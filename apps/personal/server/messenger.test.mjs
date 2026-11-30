@@ -300,8 +300,10 @@ test('remote direct chat followups send once per accepted message without approv
     res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { kind: 'message', role: 'agent', messageId: `reply-${submissions.length}`, parts: [{ kind: 'text', text: `Synthetic reply ${submissions.length}` }] } }));
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => server.close(r)));
-  const connection = (await f.api('/connections', { name: 'Synthetic Muse', type: 'a2a', url: `http://127.0.0.1:${server.address().port}/rpc` })).body;
+  const connection = (await f.api('/connections', { name: 'Synthetic Muse', type: 'a2a',
+    url: `http://127.0.0.1:${server.address().port}/rpc`, token: 'synthetic-presence-token' })).body;
   const contact = (await f.api('/contacts')).body.contacts.find(c => c.binding?.connectionId === connection.id);
+  assert.equal(contact.presence.state, 'unknown');
   const chat = (await f.api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: key() })).body;
   const body = { text: 'Hello', clientId: key(), mode: 'local', action: { toolName: 'untrusted', arguments: {} } };
   await f.api(`/threads/${chat.id}/messages`, body);
@@ -313,6 +315,26 @@ test('remote direct chat followups send once per accepted message without approv
   await f.api(`/threads/${chat.id}/messages`, { text: 'Follow up', clientId: key() });
   const done = await f.wait(chat.id, x => ['completed', 'needs_input'].includes(x.runs[1]?.status));
   assert.equal(done.runs[1].status, 'completed'); assert.equal(done.decisions.length, 0);
+  await f.restart();
+  const readPresence = async () => (await f.api(`/contacts/${contact.id}`)).body.presence;
+  const recent = await readPresence();
+  assert.equal(recent.state, 'online');
+  assert.equal(recent.source, 'a2a_response');
+  assert.equal(recent.lastSeenAt, done.runs[1].remoteVerification.observedAt);
+  assert.equal(Date.parse(recent.expiresAt) - Date.parse(recent.lastSeenAt), 120_000);
+
+  const original = f.store.get('connection', connection.id);
+  f.store.put('connection', { ...original, credentialVersion: original.credentialVersion + 1 });
+  assert.equal((await readPresence()).lastSeenAt, null);
+  f.store.put('connection', original);
+
+  const earlier = new Date(Date.now() - 121_000).toISOString();
+  f.store.updateThread(chat.id, item => {
+    for (const run of item.runs) run.remoteVerification.observedAt = earlier;
+  });
+  const stale = await readPresence();
+  assert.equal(stale.state, 'unknown');
+  assert.equal(stale.lastSeenAt, earlier);
   assert.deepEqual(done.messages.filter(m => m.role === 'assistant').map(m => m.text), ['Synthetic reply 1', 'Synthetic reply 2']);
   const context = JSON.parse(submissions[1].params.message.parts[0].text).context;
   assert.deepEqual(context.messages.map(m => m.text), ['Hello', 'Synthetic reply 1', 'Follow up']);

@@ -486,6 +486,10 @@ The local route uses the loopback Host/Origin boundary and fixed native IPC. Nat
 With the `AgentRoom-Appearance: 1` request header, desktop manifests may include a compact `appearance` descriptor for the avatar style, bundled logo identifiers, or a SHA-256 photo revision. The invitation protects `GET /agents/{id}/avatar`, which serves currently shared PNG photos up to 512,000 bytes and 256 px per side. Receivers fetch changed revisions from the enrolled origin and retain the last observation when offline. After a transient transport failure, desktop chats query the persisted task ID for up to 45 seconds without replaying `message/send`.
 
 
+### A2A contact reachability
+
+Ordinary A2A contacts report `presence.source: "a2a_response"`. A validated chat reply or completed task readback for the contact's current endpoint and credential binding sets `lastSeenAt`. For two minutes the state is `online` with `expiresAt`; after expiry it is `unknown` and retains `lastSeenAt`. The reachability read uses local chat evidence. Chat eligibility uses the saved configuration.
+
 ### Native service recovery state
 
 The desktop owner privately projects native instance readiness and durable receipt metadata to its utility. Contacts may retain `avatarService` and a bounded `avatarDataUrl` while disconnected; readiness is observed independently of a saved connection. Catalog instances include `hasCredentials: false` when the original login record is missing. This adds no HTTP or preload mutation route. Prior-generation dispatch failures can become `failed/not_sent` only with matching owner/frozen identity evidence and an intact ledger without the stable message ID; current-process timeouts remain unknown and are never replayed. See [native service recovery](personal/native-service-recovery.md).

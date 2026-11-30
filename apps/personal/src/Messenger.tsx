@@ -1,6 +1,6 @@
 import { groupAvatarMembers } from "./ContactAvatar";
 import { useConversationRead } from "./use-conversation-read";
-import { contactDescription, presenceText } from "./contact-presence";
+import { contactDescription, expireA2APresence, presenceText } from "./contact-presence";
 import { directoryContacts, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Copy, FileText, History, Info, Link2, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, RefreshCw, Reply, Search, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
@@ -109,7 +109,20 @@ function Messenger() {
   }, [matrixViewIsCurrent, matrixViewOwner]);
   const [screen, setScreen] = useState<Screen>(() => new URL(location.href).searchParams.has("artifact") ? "library" : "chats");
   const [data, setData] = useState<Bootstrap | null>(read("bootstrap", null));
-  const [contactRecords, setContacts] = useState<Contact[]>(read("contacts", []));
+  const [contactRecords, setContacts] = useState<Contact[]>(() => read<Contact[]>("contacts", []).map(contact => expireA2APresence(contact)));
+  useEffect(() => {
+    let nextExpiry = Infinity;
+    for (const contact of contactRecords) {
+      const expiry = Date.parse(contact.presence?.expiresAt || "");
+      if (Number.isFinite(expiry)) nextExpiry = Math.min(nextExpiry, expiry);
+    }
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setContacts(previous => previous.map(contact => expireA2APresence(contact, now)));
+    }, Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [contactRecords]);
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
   const [serviceOpeners, setServiceOpeners] = useState<Record<string, string>>({});
@@ -709,7 +722,7 @@ function Messenger() {
                 <div className="im-contact-status">
                   {contact.kind === "agent" && !contact.presence && <span className={contact.availability === "ready" ? "im-online-dot" : "im-offline-dot"} aria-hidden="true" />}
                   <span>{contact.kind === "human" ? "本地联系人" : contact.configurationError || presenceText(contact, false) || availabilityText[contact.availability]}</span>
-                  {contact.presence?.lastSeenAt && contact.presence.state !== "online" && <small><History size={12} aria-hidden="true" />上次在线 {new Date(contact.presence.lastSeenAt).toLocaleString("zh-CN")}</small>}
+                  {contact.presence?.lastSeenAt && contact.presence.state !== "online" && <small><History size={12} aria-hidden="true" />{contact.presence.source === "a2a_response" ? "上次可用" : "上次在线"} {new Date(contact.presence.lastSeenAt).toLocaleString("zh-CN")}</small>}
                 </div>
               </div>
               {canOpenAgentSharing(contact) && <button type="button" className="im-contact-share im-icon"

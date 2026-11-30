@@ -506,6 +506,8 @@ Added agents use the existing contact, direct-message and group test IDs. Connec
 
 Remote chat distinguishes sending, a confirmed receipt awaiting reply, and a confirmed execution failure. In ordinary conversations, a confirmed failure opens the execution record via `im-run-recovery`. Unknown outcomes with a task ID offer reconciliation of that same task.
 
+For ordinary A2A contacts, a verified chat reply under the current connection shows a green `im-presence-dot` and “近期可用” in `im-header-status` for two minutes. Without fresh evidence the dot is gray and the label reads “状态待确认”. The contact view keeps the previous reply time as “上次可用”.
+
 Native service recovery keeps the existing `im-run-status` and `im-execution-record` selectors. Group failure labels include the original Bot name, and a known unsent failure reads “未发送”. Unknown runs without a task receipt offer “检查连接”; this opens connection preferences without issuing a task query. `personal-service-instance` includes a safe avatar, while `personal-service-missing` retains an owned legacy connection whose service metadata is unavailable. Missing credential records cannot be removed through a nonexistent native instance.
 
 

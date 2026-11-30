@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { defaultAgentAvatar, normalizeAgentAvatar, agentAvatarActivity, avatarChoices } from './agent-avatar.mjs';
 import { nodePresence } from './remote-nodes.mjs';
 import { validateConfiguration, resolveExecution } from './agent-profiles.mjs';
-import { APIError, digest, id, now } from './store.mjs';
+import { APIError, connectionIdentity, digest, id, now } from './store.mjs';
 import { imSettings, addReaction, REACTIONS } from './im-participation.mjs';
 import { validateGroupAvatar } from './group-avatar.mjs';
 import { nativeSource } from './native-services.mjs';
@@ -13,6 +13,7 @@ import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
 
 const SELF = 'self';
+const A2A_PRESENCE_TTL_MS = 120_000;
 const policies = ['auto', 'mention', 'always', 'manual'];
 const fail = (message, status = 400, code = 'bad_request') => { throw new APIError(status, code, message); };
 const text = (value, max, fallback = '') => {
@@ -23,6 +24,28 @@ const text = (value, max, fallback = '') => {
 const identity = contact => ({ id: contact.id, kind: contact.kind, name: contact.name, handle: contact.handle, discovered: Boolean(contact.discovered),
   ...(contact.systemRole === 'guide' ? { systemRole: 'guide' } : {}),
   description: contact.description, instructions: contact.instructions, color: contact.color, icon: contact.icon || 'auto', ...(contact.kind === 'agent' ? { avatar: contact.avatar === undefined ? (!contact.discovered && !contact.avatarDataUrl && !contact.avatarService && (!contact.icon || contact.icon === 'auto') ? defaultAgentAvatar(contact) : null) : contact.avatar } : {}), avatarAgent: contact.avatarAgent || (contact.binding?.type === 'local' ? contact.binding.localAgentId : null), version: contact.version });
+
+function a2aPresence(store, connection, runs) {
+  const binding = connectionIdentity(connection);
+  const currentTime = Date.now();
+  let lastReply = -Infinity;
+  for (const run of runs) {
+    if (run.connectionId !== connection.id) continue;
+    const evidence = run.remoteVerification;
+    const replied = evidence?.scope === 'a2a_message_response' && evidence.state === 'message_received'
+      || evidence?.scope === 'a2a_tasks_get' && evidence.state === 'completed';
+    if (!replied) continue;
+    const observed = Date.parse(evidence.observedAt);
+    if (!Number.isFinite(observed) || observed <= lastReply || observed > currentTime) continue;
+    if (isDeepStrictEqual(store.get('message_identity', run.id), { ...binding, id: run.id })) lastReply = observed;
+  }
+  const recent = currentTime < lastReply + A2A_PRESENCE_TTL_MS;
+  return {
+    state: recent ? 'online' : 'unknown', source: 'a2a_response', deviceName: '',
+    lastSeenAt: Number.isFinite(lastReply) ? new Date(lastReply).toISOString() : null,
+    ...(recent ? { expiresAt: new Date(lastReply + A2A_PRESENCE_TTL_MS).toISOString() } : {}),
+  };
+}
 
 /** Personal, single-owner address book. Discovery updates capability facts, never a user's identity. */
 export class Messenger {
@@ -97,6 +120,7 @@ export class Messenger {
         ...(configurationError ? { reason: configurationError } : {}),
         running: runs.filter(run => ['running', 'verifying'].includes(run.status)).length, waiting: runs.filter(run => run.status === 'needs_input').length, lastSeenAt: null }
       : native ? { state: native.status === 'ready' ? 'online' : 'attention', deviceName: '这台 Mac', reason: native.status === 'ready' ? '' : '原服务连接未恢复', lastSeenAt: null }
+      : connection?.type === 'a2a' && !connection.node ? a2aPresence(this.store, connection, runs)
       : { state: connection ? 'unknown' : 'offline', deviceName: '', lastSeenAt: null };
     let remoteAvailability = null;
     if (node) {

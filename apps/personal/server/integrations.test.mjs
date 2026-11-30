@@ -193,6 +193,7 @@ test('v1 A2A note statistics preserve a validated structured result in the final
   const { app, request } = await fixture(t);
   const connection = (await request('/integrations/connect', { url: base })).body;
   const contact = (await request('/contacts')).body.contacts.find(c => c.binding?.connectionId === connection.id);
+  assert.equal(contact.presence.state, 'unknown');
   const chat = (await request('/chats', { kind: 'direct', memberIds: [contact.id], clientId: 'note-stats-chat' })).body;
   const thread = () => app.store.require('thread', chat.id);
   await request(`/threads/${chat.id}/messages`, { text: 'How many notes?', clientId: 'stats-valid' });
@@ -200,6 +201,9 @@ test('v1 A2A note statistics preserve a validated structured result in the final
   const first = (await request(`/threads/${chat.id}`)).body.messages.at(-1);
   assert.equal(first.text, '共有 **5,048** 条笔记。');
   assert.deepEqual(first.noteStatistics, { ...stats, asOf: '2026-11-29T12:00:00.000Z' });
+  const observed = (await request(`/contacts/${contact.id}`)).body.presence;
+  assert.equal(observed.state, 'online');
+  assert.equal(observed.lastSeenAt, thread().runs[0].remoteVerification.observedAt);
 
   for (const [index, invalid] of ['unsafe-citation', 'invalid-count'].entries()) {
     result = invalid;
