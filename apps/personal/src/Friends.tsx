@@ -3,7 +3,7 @@ import { ArrowLeft, Check, Link2, RefreshCw, Send, UserPlus } from "lucide-react
 import { api, key, RequestError } from "./api";
 import { FriendRoom, FriendRooms, friendAction as act, friendError as errorText, type FriendRoomSummary, type SourceAgent } from "./FriendsGroups";
 import { FriendsSignIn } from "./FriendsSignIn";
-import { FriendShareEntry, ShareField } from "./FriendShare";
+import { FriendShareEntry, ShareField, SharedAgentIdentity } from "./FriendShare";
 import { readFriendShareHash, readFriendShareUrl, type FriendShareTarget } from "./friend-share-links";
 import "./friends.css";
 
@@ -324,6 +324,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const candidateState = candidate && (state?.relationships.find(item => item.person.code === candidate.person.code) || candidate.relationship);
   const activeLink = link && state?.invitation?.id === link.id ? link : null;
   const selectedFriend = selected && accepted.find(item => item.person.code === selected.code);
+  const agentToShare = shareAgentId ? sourceAgents.find(agent => agent.id === shareAgentId) : undefined;
 
   const profileCard = state?.profile && (
     <section className="friends-card" aria-label="我的好友名片">
@@ -370,8 +371,9 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         onSwitchAccount={state.auth?.signedIn && room.agentId ? () => void signOut() : undefined}
         back={() => setOpenedRoom(null)} refreshState={refresh} />
       : selectedFriend ? <FriendChat key={`${state.profile.code}:${selectedFriend.person.code}`} profile={state.profile} friend={selectedFriend.person} revision={state.revision} refreshCount={refreshCount} onBack={() => setSelected(null)} /> : <>
-      {profileCard}
-      {shareAgentId && <p className="friends-muted">选择或新建好友群，在群内确认可以使用这位 Agent 的账号。</p>}
+      {agentToShare ? <SharedAgentIdentity name={agentToShare.name} owner={state.profile.name}>
+        <p>选择或新建好友群，在群内确认可以使用这位 Agent 的账号。</p>
+      </SharedAgentIdentity> : profileCard}
       <form className="friends-field" onSubmit={search}>
         <label htmlFor="friend-search">加好友</label>
         <div className="friends-row"><input id="friend-search" value={query} maxLength={500} placeholder="输入好友码或粘贴分享链接" onChange={event => setQuery(event.target.value)} data-testid="friends-search" />
