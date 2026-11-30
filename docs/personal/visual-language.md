@@ -8,7 +8,7 @@ The native window places its system traffic lights in a shallow, uninterrupted t
 
 All conversations use the same row layout with a portrait, name, time, and latest-message preview when available. Pinned rows stay at the top in the saved order. Other rows follow most recent activity. The contact header sits in the chat toolbar.
 
-Agent replies use rounded gray chat bubbles, with Grok as the reference for the neutral incoming surface. Direct chats, group chats and streaming replies share the same bubble treatment. They have no repeated identity, timestamp, model label or document link. The owner's messages use a deep slate-blue bubble with white text and the same even radius. Group portraits align with the beginning of their reply. Failure, incomplete delivery and approvals remain explicit.
+Direct chats, group chats and streaming replies use the same sender portrait and bubble layout. Incoming messages use neutral gray and outgoing messages use deep slate-blue with white text. Each portrait aligns with the top of the sender’s first bubble. Consecutive messages from one sender within five minutes retain the same text alignment and share that portrait. Group conversations include sender names for attribution. Failure, incomplete delivery and approvals remain explicit.
 
 | Token | Light | Role |
 | --- | --- | --- |

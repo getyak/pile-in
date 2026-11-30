@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft } from "lucide-react";
-import { Avatar } from "./ContactAvatar";
+import { Avatar, type AvatarContact } from "./ContactAvatar";
+import { ChatBubble, MessageAvatar, ownMessagePortrait } from "./ChatMessage";
 import { Modal } from "./ConversationPanels";
 import { FederatedAgentCards, FederatedAgentSelector } from "./FederatedAgentCards";
 import { defaultFederatedAgentSelections, type AgentCallDuration, type AgentCallState, type AgentIdentityOutbox, type AgentTemplateImport, type AgentTemplateRuntime, type FederatedAgentConversation,
@@ -307,8 +308,8 @@ export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgen
   </Modal>;
 }
 
-export function MatrixAgentChat({ target, groupTitle, act, bridge, onBack, onImported }: Omit<AgentRoom, "roomId"> & {
-  target: MatrixAgentTarget; groupTitle?: string; onBack(): void; onImported(contactId: string): void;
+export function MatrixAgentChat({ target, groupTitle, owner = ownMessagePortrait, act, bridge, onBack, onImported }: Omit<AgentRoom, "roomId"> & {
+  target: MatrixAgentTarget; groupTitle?: string; owner?: AvatarContact; onBack(): void; onImported(contactId: string): void;
 }) {
   const { roomId, publicationId, targetKey, groupRoomId } = target;
   const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, true, targetKey, groupRoomId);
@@ -318,7 +319,9 @@ export function MatrixAgentChat({ target, groupTitle, act, bridge, onBack, onImp
   const timeline = useRef<HTMLDivElement>(null);
   const card = view?.cards.find(item => item.targetKey === targetKey);
   const avatar = card?.avatar ?? (view?.ready ? null : target.avatar);
-  const portrait = <Avatar contact={{ id: targetKey, kind: "agent", name: card?.name ?? target.name, color: avatar?.palette ?? "teal", avatar }} size="small" />;
+  const sender: AvatarContact = { id: targetKey, kind: "agent", name: card?.name ?? target.name, color: avatar?.palette ?? "teal", avatar };
+  const portrait = <Avatar contact={sender} size="small" />;
+  const openIdentity = !groupRoomId && (card || view?.identityOutbox.length) ? () => setIdentityOpen(true) : undefined;
   const calls = view?.outgoing.filter(call => call.targetKey === targetKey) ?? [];
   const last = calls.at(-1);
   useEffect(() => { if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight; }, [last?.id, last?.result]);
@@ -337,22 +340,30 @@ export function MatrixAgentChat({ target, groupTitle, act, bridge, onBack, onImp
   return <>
     <header className="im-header im-conversation-header">
       <button className="im-icon" type="button" aria-label={groupRoomId ? "返回群聊" : "返回好友会话"} data-testid="matrix-agent-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
-      {!groupRoomId && (card || view?.identityOutbox.length) ? <button className="im-icon" type="button" aria-label={`查看 ${card?.name ?? target.name} 的身份`} data-testid="matrix-agent-identity-open"
-        onClick={() => setIdentityOpen(true)}>{portrait}</button> : portrait}
+      {openIdentity ? <button className="im-icon" type="button" aria-label={`查看 ${card?.name ?? target.name} 的身份`} data-testid="matrix-agent-identity-open"
+        onClick={openIdentity}>{portrait}</button> : portrait}
       <span className="im-header-copy"><strong>{card?.name ?? target.name}</strong><small>{groupRoomId ? `${groupTitle ?? "群 Agent"} · 私密调用` : card ? "好友的 Agent" : "Agent 状态待确认"}</small></span>
     </header>
     {identityOpen && <IdentityEditor roomId={roomId} card={card} outbox={view?.identityOutbox ?? []} perform={perform} pending={pending} error={error}
       templateRuntimes={view?.templateRuntimes} act={act} onImported={onImported} onClose={() => setIdentityOpen(false)} />}
-    <div className="im-timeline friends-messages" ref={timeline} data-testid="matrix-agent-chat" aria-live="polite">
-      {calls.map(call => <article className="friends-card" key={call.id} data-testid="matrix-agent-call-result">
-        <strong>{call.agentName}</strong><small>{call.reason === "scope-changed" ? "授权范围已变化，请重新申请" : call.state ? statusLabels[call.state] : call.sentAt ? "已发送，等待来源设备" : "发送待确认"}</small>
-        <p className="matrix-agent-text">{call.purpose}</p>
-        {call.result && <p className="matrix-agent-text" data-testid="matrix-agent-result-text">{call.result}</p>}
-        {view?.ready && call.canRetry !== false && (!call.state || retryableCallStates.includes(call.state)) && Date.now() - call.createdAt <= 86_400_000 &&
-          (!call.sentAt || Date.now() - call.sentAt >= 30_000) &&
-          <button type="button" className="friends-button" data-testid="matrix-agent-retry" disabled={pending}
-            onClick={() => void perform({ action: "agent-call", roomId, groupRoomId, requestId: call.id, publicationId, targetKey, purpose: call.purpose })}>{call.state ? "重新获取状态" : "重试发送"}</button>}
-      </article>)}
+    <div className="im-timeline matrix-chat-timeline" ref={timeline} data-testid="matrix-agent-chat" aria-live="polite">
+      {calls.map(call => <div key={call.id} data-testid="matrix-agent-call-result">
+        <ChatBubble incoming={false} label="你的消息" testId="matrix-agent-request-message" messageId={call.id}
+          avatar={<MessageAvatar contact={owner} />}>
+          <p className="matrix-chat-text" dir="auto">{call.purpose}</p>
+        </ChatBubble>
+        <div className="matrix-agent-call-status">
+          <small>{call.reason === "scope-changed" ? "授权范围已变化，请重新申请" : call.state ? statusLabels[call.state] : call.sentAt ? "已发送，等待来源设备" : "发送待确认"}</small>
+          {view?.ready && call.canRetry !== false && (!call.state || retryableCallStates.includes(call.state)) && Date.now() - call.createdAt <= 86_400_000 &&
+            (!call.sentAt || Date.now() - call.sentAt >= 30_000) &&
+            <button type="button" className="im-text-button" data-testid="matrix-agent-retry" disabled={pending}
+              onClick={() => void perform({ action: "agent-call", roomId, groupRoomId, publicationId, targetKey, requestId: call.id, purpose: call.purpose })}>{call.state ? "重新获取状态" : "重试发送"}</button>}
+        </div>
+        {call.result && <ChatBubble incoming label={`${call.agentName}的回复`} testId="matrix-agent-reply-message" messageId={call.id}
+          avatar={<MessageAvatar contact={{ ...sender, name: call.agentName }} onOpen={openIdentity} />}>
+          <p className="matrix-chat-text" data-testid="matrix-agent-result-text" dir="auto">{call.result}</p>
+        </ChatBubble>}
+      </div>)}
     </div>
     {error && <p className="friends-error" role="alert">{error}</p>}
     {card?.availability === "ready" ? <form className="im-composer" data-testid="matrix-agent-call-form" onSubmit={event => void submit(event)}>

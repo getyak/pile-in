@@ -31,57 +31,19 @@
   .matrix-contact-sidebar { flex: 1; border-inline-start: 0; }
 }
 
-.matrix-chat-message {
-  display: flex;
-  align-items: flex-end;
-  gap: 9px;
-  margin-block: 0 14px;
-}
-.matrix-chat-message.mine { flex-direction: row-reverse; }
-.matrix-message-contact { display: inline-flex; flex-shrink: 0; padding: 0; border-radius: 50%; }
 .matrix-contact-card { width: 100%; max-width: 720px; }
 .matrix-contact-card .im-contact-summary { align-items: center; }
 .matrix-contact-card .im-contact-summary > .im-avatar { width: 64px; height: 64px; flex: 0 0 64px; }
 .matrix-contact-card .im-contact-summary h2 { font-size: 21px; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
 .matrix-contact-card .im-profile-actions { margin: 12px 0 0; }
-.matrix-chat-message-body {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  max-width: min(39rem, 78%);
+.matrix-chat-text { font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.matrix-chat-meta { display: block; margin-top: 3px; font-size: 11px; color: var(--im-muted); }
+.im-message.outgoing .matrix-chat-text, .im-message.outgoing .matrix-chat-text a { color: #fff; }
+.im-message.outgoing .matrix-chat-meta { color: rgb(255 255 255 / 80%); }
+.matrix-agent-call-status {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  margin: -12px 41px 14px 0; color: var(--im-muted); font-size: 12px;
 }
-.matrix-chat-message.mine .matrix-chat-message-body { justify-items: end; }
-.matrix-chat-bubble {
-  width: fit-content;
-  min-width: 0;
-  max-width: 100%;
-  padding: 8px 13px;
-  background: var(--im-incoming);
-  border-radius: 15px 15px 15px 5px;
-  color: var(--im-ink);
-  font-size: 14px;
-  line-height: 1.55;
-  text-align: start;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.matrix-chat-message.mine .matrix-chat-bubble {
-  border-radius: 15px 15px 5px 15px;
-  background: var(--im-outgoing);
-  color: #fff;
-}
-.matrix-chat-agent-byline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
-  color: var(--im-muted);
-  overflow-wrap: anywhere;
-}
-.matrix-chat-message.mine .matrix-chat-agent-byline { justify-content: flex-end; }
-.matrix-chat-agent-byline strong { font-size: 11px; color: var(--im-ink); }
-.matrix-chat-agent-byline small { font-size: 10px; }
-.matrix-chat-agent-failure { color: var(--danger); font-size: 11px; overflow-wrap: anywhere; }
 .matrix-chat-composer { align-items: flex-end; }
 .matrix-chat-composer-input { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
 .matrix-chat-composer textarea { width: 100%; flex: auto; }

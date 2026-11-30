@@ -225,6 +225,9 @@ async function exercise(stage, { a, b, evaluationId }) {
     await page.getByTestId('matrix-composer').fill('Federated encrypted reply after Alice restart');
     await page.getByTestId('matrix-send').click();
     await assertMessage(page, 'Federated encrypted reply after Alice restart');
+    const sent = page.getByTestId('matrix-message').filter({ hasText: 'Federated encrypted reply after Alice restart' });
+    const ownerAvatar = page.getByTestId('im-profile').getByTestId('im-avatar-image');
+    assert.equal(await sent.getByTestId('im-message-avatar').getByTestId('im-avatar-image').getAttribute('src'), await ownerAvatar.getAttribute('src'));
     assert(!((await page.getByTestId('matrix-timeline').innerText()).includes(b.mxid)));
     const profile = page.getByTestId('matrix-contact-sidebar');
     const closeProfile = profile.getByTestId('matrix-contact-sidebar-close');
@@ -404,6 +407,7 @@ async function verifyAgentRequest(a, b) {
       const approval = alice.getByTestId('matrix-agent-approval').filter({ hasText: purpose });
       await approval.getByTestId('matrix-agent-deny').click({ timeout: 40_000 });
       await bob.getByTestId('matrix-agent-call-result').filter({ hasText: '已拒绝' }).waitFor({ timeout: 30_000 });
+      await bob.getByTestId('matrix-agent-request-message').getByTestId('im-message-avatar').waitFor();
     // Alice's launch already owns the host-wide lock for this isolated pair.
     }, '', {}, join(artifact, 'paired-desktop.lock'));
   });

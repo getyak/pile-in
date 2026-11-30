@@ -110,6 +110,8 @@ try {
   assert.equal(firstRequest.text, firstMessage);
   await reply(firstMessage, firstReply);
   await expect(guest.getByTestId('agent-share-message-agent')).toContainText(firstReply);
+  await expect(guest.getByTestId('agent-share-message-agent').getByTestId('im-message-avatar')).toBeVisible();
+  await expect(guest.getByTestId('agent-share-message-visitor').getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'person');
   await expect(guest.getByTestId('agent-share-conversation')).toHaveAttribute('data-access', 'allowed');
   assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await guest.reload();

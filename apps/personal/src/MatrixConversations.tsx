@@ -3,7 +3,8 @@ import { ArrowLeft, ChevronRight, LockKeyhole, MessageCircle, Sparkles, Users, X
 import { isMatrixInvitation, isMatrixOutgoingRequest, type MatrixCommand, type MatrixMessage, type MatrixRoomSummary, type MatrixSnapshot } from "./matrix-contract";
 import type { PersonalDesktopBridge } from "./desktop-contract";
 import { MatrixAgents, MatrixFriendAgentProfile, MatrixGroupAgentPanel, type MatrixAgentTarget } from "./MatrixAgents";
-import { Avatar } from "./ContactAvatar";
+import { Avatar, type AvatarContact } from "./ContactAvatar";
+import { ChatBubble, continuesMessage, MessageAvatar, ownMessagePortrait } from "./ChatMessage";
 import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { MatrixChatComposer } from "./MatrixChatComposer";
@@ -530,37 +531,46 @@ function MatrixContactAgents({ room, account, act, bridge, onOpenAgent, onImport
   </div>;
 }
 
-function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, contactPanelId, contactPanelOpen, onOpenContact }: {
-  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; failedAgent?: string;
+function matrixMessageSender(message: MatrixMessage) {
+  return JSON.stringify([message.sender, message.agent?.name, message.agent?.runtime]);
+}
+
+function MatrixConversationMessage({ message, room, mxid, owner, continuation, failedAgent, contactPanelId, contactPanelOpen, onOpenContact }: {
+  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; owner: AvatarContact; continuation: boolean; failedAgent?: string;
   contactPanelId: string; contactPanelOpen: boolean; onOpenContact?(event: MouseEvent<HTMLButtonElement>): void;
 }) {
   const mine = message.sender === mxid;
-  const senderName = mine ? ownName || "我" : room?.peerMxid === message.sender ? matrixRoomName(room) :
+  const group = room?.kind === "group";
+  const senderName = mine ? owner.name : room?.peerMxid === message.sender ? matrixRoomName(room) :
     matrixNickname(message.senderName, message.sender) ?? "好友";
   const { agent } = message;
-  const portrait = agent ? {
-    id: `${message.sender}/${agent.name}`, kind: "agent" as const, name: agent.name, color: "teal",
-    avatarAgent: agent.runtime, avatar: null,
-  } : { id: message.sender, kind: "human" as const, name: senderName, color: "teal" };
-  return <article className={`matrix-chat-message ${mine ? "mine" : ""}`} data-testid="matrix-message">
-    {!mine && !agent && room?.peerMxid === message.sender && onOpenContact ?
-      <button type="button" className="matrix-message-contact" data-testid="matrix-message-contact"
-        aria-label={`${senderName}的联系人信息`} aria-expanded={contactPanelOpen}
-        aria-controls={contactPanelOpen ? contactPanelId : undefined} onClick={onOpenContact}><Avatar contact={portrait} size="small" /></button> :
-      <Avatar contact={portrait} size="small" />}
-    <div className="matrix-chat-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
-      {agent && <div className="matrix-chat-agent-byline">
-        <strong>{agent.name}</strong><small>{mine ? "我的 Agent" : `${senderName} 的 Agent`}</small>
+  const portrait: AvatarContact = agent ? {
+    id: matrixMessageSender(message), kind: "agent", name: agent.name, color: "teal", avatarAgent: agent.runtime, avatar: null,
+  } : mine ? owner : { id: message.sender, kind: "human", name: senderName, color: "teal" };
+  const opensProfile = !mine && !agent && room?.peerMxid === message.sender && onOpenContact;
+  const sentAt = new Date(message.sentAt);
+  return <ChatBubble incoming={!mine || !!agent} label={mine && !agent ? "你的消息" : `${portrait.name}的消息`}
+    testId="matrix-message" contactId={message.sender} messageId={message.id} group={group} continuation={continuation}
+    avatar={!continuation && <MessageAvatar contact={portrait} onOpen={opensProfile || undefined}
+      testId={opensProfile ? "matrix-message-contact" : undefined} expanded={opensProfile ? contactPanelOpen : undefined}
+      controls={opensProfile && contactPanelOpen ? contactPanelId : undefined} />}>
+    <div data-testid={agent ? "matrix-agent-message" : undefined}>
+      {(agent || group) && !continuation && <div className="group-message-sender">
+        {agent ? agent.name : mine ? "你" : senderName}
+        {agent && <span>{mine ? "我的 Agent" : `${senderName} 的 Agent`}</span>}
       </div>}
-      <p className="matrix-chat-bubble" dir="auto">{message.text === null ? "正在等待解密密钥" : <GroupInvitationMessage text={message.text} />}</p>
-      {mine && !agent && failedAgent && <small className="matrix-chat-agent-failure" data-testid="matrix-own-agent-failure">{failedAgent} 未回复</small>}
+      <p className="matrix-chat-text" dir="auto">{message.text === null ? "正在等待解密密钥" : <GroupInvitationMessage text={message.text} />}</p>
+      {group && Number.isFinite(sentAt.getTime()) && <time className="matrix-chat-meta" dateTime={sentAt.toISOString()}>
+        {sentAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}
+      </time>}
+      {mine && !agent && failedAgent && <small className="matrix-chat-meta" data-testid="matrix-own-agent-failure">{failedAgent} 未回复</small>}
     </div>
-  </article>;
+  </ChatBubble>;
 }
 
-export function MatrixChat({ roomId, room, contactRoom, mxid, ownName, ownAgents, act, onBack, onOpenAgent, onOpenRoom, onImported, bridge, identityReady }: {
+export function MatrixChat({ roomId, room, contactRoom, mxid, owner = ownMessagePortrait, ownAgents, act, onBack, onOpenAgent, onOpenRoom, onImported, bridge, identityReady }: {
   roomId: string; room?: MatrixRoomSummary; contactRoom?: MatrixRoomSummary; mxid?: string;
-  ownName?: string; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
+  owner?: AvatarContact; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
   onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void; onImported(contactId: string): void;
   bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
@@ -624,17 +634,13 @@ export function MatrixChat({ roomId, room, contactRoom, mxid, ownName, ownAgents
       </header>
       {canSend && room?.kind === "group" && groupAgentsOpen && <MatrixGroupAgentPanel roomId={roomId} act={act} bridge={bridge}
         onClose={() => setGroupAgentsOpen(false)} onOpenAgent={onOpenAgent} onOpenRoom={onOpenRoom} />}
-      <div className={`im-timeline ${isGroup ? "friends-messages" : "matrix-chat-timeline"}`} ref={timeline} data-testid="matrix-timeline" aria-live="polite">
-        {messages.map(message => {
-          if (!isGroup) return <MatrixContactMessage key={message.id} message={message} room={room} mxid={mxid} ownName={ownName}
+      <div className="im-timeline matrix-chat-timeline" ref={timeline} data-testid="matrix-timeline" aria-live="polite">
+        {messages.map((message, index) => {
+          const previous = messages[index - 1];
+          const continuation = !!previous && continuesMessage(matrixMessageSender(previous), matrixMessageSender(message), previous.sentAt, message.sentAt);
+          return <MatrixConversationMessage key={message.id} message={message} room={room} mxid={mxid} owner={owner} continuation={continuation}
             contactPanelId={contactPanelId} contactPanelOpen={contactPanelOpen} onOpenContact={contactRoom ? openContact : undefined}
             failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />;
-          const sentAt = new Date(message.sentAt);
-          return <article key={message.id} className={`friends-message ${message.sender === mxid ? "mine" : ""}`} data-testid="matrix-message">
-            <small>{message.sender}</small>
-            <span>{message.text ?? "正在等待解密密钥"}</span>
-            {Number.isFinite(sentAt.getTime()) && <time dateTime={sentAt.toISOString()}>{sentAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time>}
-          </article>;
         })}
       </div>
       {canSend ? <MatrixChatComposer roomId={roomId} isGroup={isGroup} agents={contact ? ownAgents : undefined} act={act}

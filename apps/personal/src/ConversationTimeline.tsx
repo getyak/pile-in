@@ -1,6 +1,6 @@
 import { Clock3, FileText, Reply, SmilePlus } from "lucide-react";
-import { ChatBubble, CopyMessageButton } from "./ChatMessage";
-import { Avatar } from "./ContactAvatar";
+import { ChatBubble, continuesMessage, CopyMessageButton, MessageAvatar, ownMessagePortrait } from "./ChatMessage";
+import { Avatar, type AvatarContact } from "./ContactAvatar";
 import { runLabel, runRecovery } from "./ConversationDetails";
 import { conversationRows } from "./conversation-rows";
 import { RichText } from "./Markdown";
@@ -35,12 +35,18 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
 export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, viewerId = "self", ownerControls = true, onOpenGroup }: {
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: () => void; onReply: (message: Message) => void;
-  onContact: (id: string) => void; onSource: (source: Attachment) => void;
+  onContact?: (id: string) => void; onSource: (source: Attachment) => void;
   onRun: (run: Run, action: string) => void; onReaction: (message: Message, emoji: string, active: boolean) => void; onError: (error: string) => void; busy: string;
   onDecide?: (decision: Decision, choice: string) => void;
   onOpenChat?: (threadId: string) => void;
   originalAction?: (decision: Decision) => (() => void) | undefined;
 }) {
+  const contactsById = new Map(contacts.map(contact => [contact.id, contact]));
+  const directPeer = thread.kind === "direct" ? thread.memberIds?.find(id => id !== viewerId) : undefined;
+  const senderId = (message?: Message, run?: Run) => {
+    if (!message || message.role === "system" || message.groupCard) return undefined;
+    return message.contactId ?? message.contactSnapshot?.id ?? run?.contactId ?? (message.role === "user" ? viewerId : directPeer);
+  };
   const allRows = conversationRows(thread).filter(row => !(thread.kind === "group" && row.type === "reply" && !row.run.groupTask && !row.messages.length && !row.run.progress?.text && !row.run.remoteReconnecting && pendingStatuses.includes(row.run.status))), rows = allRows.slice(-limit * 2);
   const recovery = (run: Run) => run.mode === "connection" && !run.externalTaskId && contacts.some(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run.connectionId && contact.availability !== "ready")
     ? { action: "connection", label: "检查连接" } : runRecovery(run);
@@ -51,7 +57,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   };
   const runState = (run: Run, hasMessage: boolean) => {
     if (run.status === "completed" && (!run.groupTask || hasMessage)) return null;
-    const contact = run.contactSnapshot || (run.groupTask ? contacts.find(item => item.id === run.contactId) : undefined);
+    const contact = run.contactSnapshot || contactsById.get(run.contactId ?? directPeer ?? "");
     const running = runningStatuses.includes(run.status);
     const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;
     const text = activeStatus ? runLabel(run)
@@ -68,7 +74,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       : canStop ? { action: "cancel", label: "停止" }
       : !active && (run.requiresReconciliation || (run.status !== "cancelled" && attentionStatuses.includes(run.status))) ? recovery(run) : null;
     return <div className={`im-reply-state ${run.status === "queued" ? "queued" : ""} ${attentionStatuses.includes(run.status) ? "attention" : ""}`} data-testid="im-run-status" data-run-id={run.id}>
-      {thread.kind === "group" && !hasMessage && !run.progress?.text && <Avatar contact={contact ? { ...contact, avatar: contact.avatar ?? null, ...originalAvatar(run) } : undefined} size="small" />}
+      {!hasMessage && !run.progress?.text && <MessageAvatar
+        contact={contact ? { ...contact, avatar: contact.avatar ?? null, ...originalAvatar(run) } : { name: "助手", kind: "agent", color: "teal" }} />}
       <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
       {action && <button className="im-text-button" disabled={busy === run.id} aria-label={action.action === "cancel" ? `停止${contact?.name || "助手"}的任务` : undefined} data-testid={run.groupTask ? `im-group-task-${action.action}` : managedACP && action.action === "cancel" ? "im-acp-stop" : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
     </div>;
@@ -79,18 +86,26 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const person = approvalContact(approval, contacts), sender = approvalSender(approval, person);
     return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision"><div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} /></div>;
   };
-  const bubble = (message: Message, run?: Run, preview = false) => {
+  const bubble = (message: Message, previous?: Message, run?: Run, preview = false) => {
     if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? "邀请等你确认" : message.groupCard.state === "published" ? "公开范围已确认" : "伙伴已在群里"}</span><small>打开群聊</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
-    const current = contacts.find(contact => contact.id === message.contactId);
-    const sender = message.contactSnapshot ? { ...message.contactSnapshot, avatar: message.contactSnapshot.avatar ?? null, ...(run?.connectionId ? originalAvatar(run) : {}) } : current;
+    const id = senderId(message, run);
+    const incoming = id ? id !== viewerId : message.role !== "user";
+    const current = id ? contactsById.get(id) : undefined;
+    const snapshot = message.contactSnapshot;
+    const sender = snapshot ? { ...snapshot, avatar: snapshot.avatar ?? null, ...(run?.connectionId ? originalAvatar(run) : {}) } : current;
+    const portrait: AvatarContact = sender ? { ...sender, id } : incoming
+      ? { id, name: message.role === "assistant" ? "助手" : "朋友", kind: message.role === "assistant" ? "agent" : "human", color: "teal", ...originalAvatar(run) }
+      : ownMessagePortrait;
+    const continuation = continuesMessage(senderId(previous), id, Date.parse(previous?.createdAt ?? ""), Date.parse(message.createdAt));
     const reply = message.replyTo ? thread.messages.find(item => item.id === message.replyTo) : null;
-    const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";
+    const group = thread.kind === "group";
     const incomplete = preview && !["running", "verifying"].includes(run?.status || "");
-    return <ChatBubble incoming={incoming} label={incoming ? `${sender?.name || "助手"}的回复` : "你的消息"}
+    return <ChatBubble incoming={incoming} label={incoming ? `${portrait.name}的回复` : "你的消息"}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
-      avatar={incoming && group && <button className="im-message-avatar" aria-label={`查看${sender?.name || "助手"}`} title={sender?.name || "助手"} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>} actions={!preview && <div className="im-message-actions" data-testid="im-message-actions"><button className="im-icon" aria-label="回复这条消息" data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button><CopyMessageButton text={message.text} onError={onError} /><details className="im-reaction-picker"><summary className="im-icon" aria-label="回应这条消息" data-testid={`im-react-${message.id}`}><SmilePlus size={15} /></summary><div aria-label="选择回应表情">{["👍", "❤️", "😂", "🎉", "🤔", "👀", "✅"].map(emoji => <button type="button" key={emoji} data-testid={`im-react-choice-${message.id}-${emoji}`} aria-label={`回应 ${emoji}`} disabled={busy === message.id} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); onReaction(message, emoji, !(message.reactions || []).some(reaction => reaction.contactId === viewerId && reaction.emoji === emoji)); }}>{emoji}</button>)}</div></details></div>}>
-        {group && <div className="group-message-sender">{message.contactId === viewerId ? "你" : sender?.name || "朋友"}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? "主人" : "朋友"}</span></div>}
+      continuation={continuation} avatar={!continuation && <MessageAvatar contact={portrait}
+        onOpen={current && incoming && onContact ? () => onContact(current.id) : undefined} />} actions={!preview && <div className="im-message-actions" data-testid="im-message-actions"><button className="im-icon" aria-label="回复这条消息" data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button><CopyMessageButton text={message.text} onError={onError} /><details className="im-reaction-picker"><summary className="im-icon" aria-label="回应这条消息" data-testid={`im-react-${message.id}`}><SmilePlus size={15} /></summary><div aria-label="选择回应表情">{["👍", "❤️", "😂", "🎉", "🤔", "👀", "✅"].map(emoji => <button type="button" key={emoji} data-testid={`im-react-choice-${message.id}-${emoji}`} aria-label={`回应 ${emoji}`} disabled={busy === message.id} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); onReaction(message, emoji, !(message.reactions || []).some(reaction => reaction.contactId === viewerId && reaction.emoji === emoji)); }}>{emoji}</button>)}</div></details></div>}>
+        {group && !continuation && <div className="group-message-sender">{incoming ? portrait.name : "你"}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? "主人" : "朋友"}</span></div>}
         {reply && <div className="im-reply-quote"><span>{reply.contactId === viewerId ? "你" : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || "朋友"}</span>{reply.text.slice(0, 120)}</div>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
@@ -111,13 +126,15 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     {rows.map((row, i) => {
       const at = row.type === "message" ? row.message.createdAt : row.run.createdAt;
       const previous = rows[i - 1]; const previousAt = previous?.type === "message" ? previous.message.createdAt : previous?.run.createdAt;
+      const startsDay = !previousAt || date(at) !== date(previousAt);
+      const priorMessage = startsDay || !previous ? undefined : previous.type === "message" ? previous.message : previous.messages.at(-1);
       return <div key={row.id} className="im-message-group" data-testid={row.type === "reply" ? `im-response-${row.id}` : undefined}>
-        {(!previousAt || date(at) !== date(previousAt)) && <div className="im-date"><span>{date(at)}</span></div>}
-        {row.type === "message" ? bubble(row.message) : <>
-          {row.messages.map(message => <div key={message.id}>{bubble(message, row.run)}</div>)}
+        {startsDay && <div className="im-date"><span>{date(at)}</span></div>}
+        {row.type === "message" ? bubble(row.message, priorMessage) : <>
+          {row.messages.map((message, index) => <div key={message.id}>{bubble(message, index ? row.messages[index - 1] : priorMessage, row.run)}</div>)}
           {thread.decisions.filter(decision => decision.runId === row.run.id).map(request)}
           {Boolean(row.run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">已拒绝助手的额外权限请求（{row.run.acpPermissionsDenied} 次）</p>}
-          {!row.messages.length && (row.run.mode !== "connection" || runningStatuses.includes(row.run.status)) && row.run.progress?.text && bubble({ id: `preview-${row.run.id}`, text: row.run.progress.text, role: "assistant", createdAt: row.run.startedAt || row.run.createdAt, contactId: row.run.contactId, contactSnapshot: row.run.contactSnapshot }, row.run, true)}
+          {!row.messages.length && (row.run.mode !== "connection" || runningStatuses.includes(row.run.status)) && row.run.progress?.text && bubble({ id: `preview-${row.run.id}`, text: row.run.progress.text, role: "assistant", createdAt: row.run.startedAt || row.run.createdAt, contactId: row.run.contactId, contactSnapshot: row.run.contactSnapshot }, priorMessage, row.run, true)}
           {runState(row.run, Boolean(row.messages.length))}
         </>}
       </div>;

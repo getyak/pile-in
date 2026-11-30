@@ -48,7 +48,7 @@ try {
     page = application.windows().find(w => w.url().startsWith('file:'));
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('file:')).setBounds({ width: 1200, height: 800 }));
   } else {
-    server = await createPersonalServer({ port: 0, dataDir: join(output, 'data'), staticDir: resolve('apps/personal/dist'), codexCommand: env.AGENTSTUDIO_CODEX_BIN,
+    server = await createPersonalServer({ port: 0, dataDir: join(output, 'data'), staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'), codexCommand: env.AGENTSTUDIO_CODEX_BIN,
       localAgentDeps: { env, commands: { pi: cli, codex: env.AGENTSTUDIO_CODEX_BIN, claude: env.AGENTSTUDIO_CLAUDE_BIN, gemini: env.AGENTSTUDIO_GEMINI_BIN, opencode: env.AGENTSTUDIO_OPENCODE_BIN } } });
     await server.listen(); browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
     page = await browser.newPage({ viewport: { width: 1320, height: 860 } }); await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -73,6 +73,7 @@ try {
   await page.getByTestId('im-start-chat').click(); await expect(page.getByTestId('im-message-input')).toBeVisible(); const id = new URL(page.url()).searchParams.get('thread');
   await send('第一问 FIRST：帮我整理这段想法。');
   await expect(page.getByTestId('im-streaming-message')).toContainText('第一段', { timeout: 15000 });
+  await expect(page.getByTestId('im-streaming-message').getByTestId('im-message-avatar').getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'custom');
   expect((await request(`/threads/${id}`)).artifacts).toHaveLength(0);
   await page.getByTestId('im-message-input').fill('第二问 SECOND：也考虑一下排队。'); await expect(page.getByTestId('im-send')).toBeEnabled();
   await page.getByTestId('im-send').click();

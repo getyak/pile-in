@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowDownToLine, ArrowUpRight, ChevronRight, MessageCircle, ShieldCheck } from "lucide-react";
-import { ChatBubble, ChatSendButton, CopyMessageButton } from "./ChatMessage";
+import { ChatBubble, ChatSendButton, continuesMessage, CopyMessageButton, MessageAvatar, ownMessagePortrait } from "./ChatMessage";
 import { Modal } from "./ConversationPanels";
 import { Avatar } from "./ContactAvatar";
 import { SharedAgentProfile, sharedAgentPortrait, type SharedAgentCard } from "./SharedAgentProfile";
@@ -299,12 +299,16 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
         {view.messages.map((message, index) => {
           const incoming = message.role === "agent";
           const day = message.createdAt ? date(message.createdAt) : null;
-          const previousAt = view.messages[index - 1]?.createdAt;
+          const previous = view.messages[index - 1];
+          const previousAt = previous?.createdAt;
+          const continuation = !!message.createdAt && !!previousAt && day === date(previousAt) && continuesMessage(previous.role, message.role, previousAt, message.createdAt);
           return <div key={message.id} className="agent-share-message-group">
             {day && (!previousAt || day !== date(previousAt)) && <div className="im-date"><span>{day}</span></div>}
             <ChatBubble incoming={incoming} label={incoming ? `${card.name} 的回复` : "你的消息"}
               messageId={message.id} testId={`agent-share-message-${message.role}`}
-              avatar={incoming && <button type="button" className="im-message-avatar" aria-label="查看 Agent 名片" onClick={() => setProfileOpen(true)}><Avatar contact={portrait} size="small" /></button>}
+              continuation={continuation} avatar={!continuation && <MessageAvatar
+                contact={incoming ? portrait : { ...ownMessagePortrait, name: view.conversation.nickname || ownMessagePortrait.name }}
+                onOpen={incoming ? () => setProfileOpen(true) : undefined} />}
               actions={<div className="im-message-actions"><CopyMessageButton text={message.text} onError={setProblem} onCopied={() => setCopyNotice("已复制消息")} /></div>}>
               {incoming ? <RichText text={message.text} /> : <span className="agent-share-plain-message">{message.text}</span>}
             </ChatBubble>

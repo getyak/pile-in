@@ -80,7 +80,8 @@ try {
   const cleanReply = page.getByTestId('im-message').last();
   await expect(cleanReply).not.toContainText('打开原文');
   expect(await cleanReply.getByTestId('im-message-content').evaluate(node => Boolean(node.querySelector('time, button.im-sender, .im-message-meta')))).toBe(false);
-  await expect(cleanReply.getByTestId('im-avatar')).toHaveCount(0);
+  await expect(page.getByTestId('im-message').first().getByTestId('im-message-avatar').getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'person');
+  await expect(cleanReply.getByTestId('im-message-avatar').getByTestId('im-avatar')).toBeVisible({ timeout: 4000 });
   await page.getByTestId('im-results').click();
   await expect(page.getByTestId('im-artifact')).toHaveCount(1);
   await page.getByTestId('im-artifact').click();

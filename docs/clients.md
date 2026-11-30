@@ -122,7 +122,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
 | Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
 | Group task actions | `im-group-task-cancel`, `im-group-task-reconcile`, `im-group-task-details` inside `im-response-<runId>` |
-| Avatar / group sender profile | `im-avatar` (`data-avatar-source`), `im-message-avatar` |
+| Message sender portrait / profile | `im-avatar` (`data-avatar-source`), `im-message-avatar` |
 | Composer / text / send / file / mentions | `im-composer`, `im-message-input`, `im-send`, `im-attach`, `im-mention-list`, `im-mention-<contactId>` |
 | Draft attachment list / item / preview / remove (zero-based index) | `im-draft-files`, `im-draft-file`, `im-draft-preview-<index>`, `im-draft-remove-<index>` |
 | Approvals / return | `im-pending-bar`, `im-approval-open-chat`, `im-approval-receipt` |
@@ -219,7 +219,7 @@ The personal Contacts screen opens Friends through `im-friends-open` or the add-
 | 好友 Agent 会话 | `matrix-agent-chat-row`, `matrix-agent-chat`, `matrix-agent-chat-back` |
 | Agent 作品审核 | `matrix-agent-artifact-draft`, `matrix-agent-artifact-file`, `matrix-agent-artifact-save`, `matrix-agent-artifact-dismiss` |
 
-Matrix 私聊使用联系人昵称、人物头像和左右气泡。点击聊天标题或对方的消息头像会打开右侧联系人资料，聊天仍可使用。窗口较窄时，资料占用聊天区，关闭后回到原聊天和草稿。资料直接显示对方的昵称、Matrix ID 和已分享的 Agent，身份核验和自己的分享设置在下方。联系人列表复用同一份资料，从那里发送消息会回到已有私聊。在已接受的加密好友私聊中，输入 `@` 或点击输入栏的 `@` 可选择已添加的本机 Agent。Agent 会结合本条提及之前已解密且可见的近期消息来回答，并以标明归属的气泡回到原会话。执行失败时，仅发起者在对应消息下看到简短提示。
+Matrix 私聊、群聊和好友 Agent 会话使用统一的消息气泡和发送者头像。同一发送者连续发言只在开头显示头像。点击聊天标题或对方的消息头像会打开右侧联系人资料，聊天仍可使用。窗口较窄时，资料占用聊天区，关闭后回到原聊天和草稿。资料直接显示对方的昵称、Matrix ID 和已分享的 Agent，身份核验和自己的分享设置在下方。联系人列表复用同一份资料，从那里发送消息会回到已有私聊。在已接受的加密好友私聊中，输入 `@` 或点击输入栏的 `@` 可选择已添加的本机 Agent。Agent 会结合本条提及之前已解密且可见的近期消息来回答，并以标明归属的气泡回到原会话。执行失败时，仅发起者在对应消息下看到简短提示。
 
 
 ## Retained Matrix clients
