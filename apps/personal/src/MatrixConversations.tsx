@@ -121,8 +121,12 @@ function matrixNickname(name?: string, mxid?: string) {
   return /^@([^\s:]+):/.exec(mxid ?? cleanName ?? "")?.[1];
 }
 
-export function matrixRoomName(room: MatrixRoomSummary) {
-  return room.kind === "group" ? room.title : matrixNickname(room.title, room.peerMxid) ?? "好友";
+export type MatrixRoomView = MatrixRoomSummary & { contactRemark?: string };
+
+export function matrixRoomName(room: MatrixRoomView, useRemark = true) {
+  if (room.kind === "group") return room.title;
+  if (useRemark && room.contactRemark) return room.contactRemark;
+  return matrixNickname(room.title, room.peerMxid) ?? "好友";
 }
 
 export function isEstablishedMatrixContact(room: MatrixRoomSummary): room is MatrixRoomSummary & { peerMxid: string } {
@@ -130,12 +134,12 @@ export function isEstablishedMatrixContact(room: MatrixRoomSummary): room is Mat
     room.accepted && !room.primaryContactRoomId && room.peerMembership !== "leave");
 }
 
-function matrixPeer(room: MatrixRoomSummary) {
+export function matrixPeer(room: MatrixRoomView) {
   return { id: room.peerMxid ?? room.id, name: matrixRoomName(room), kind: "human" as const, color: "teal" };
 }
 
 export function MatrixRoomRow({ room, selected, onOpen, contactRow = false }: {
-  room: MatrixRoomSummary; selected?: boolean; onOpen(): void; contactRow?: boolean;
+  room: MatrixRoomView; selected?: boolean; onOpen(): void; contactRow?: boolean;
 }) {
   const isGroup = room.kind === "group";
   const name = matrixRoomName(room);
@@ -149,24 +153,42 @@ export function MatrixRoomRow({ room, selected, onOpen, contactRow = false }: {
   </button>;
 }
 
-export function MatrixContactCard({ room, onChat }: { room: MatrixRoomSummary; onChat(): void }) {
+export function MatrixContactCard({ room, onChat, onSaveRemark }: {
+  room: MatrixRoomView; onChat(): void; onSaveRemark(remark: string): boolean;
+}) {
+  const originalName = matrixRoomName(room, false);
+  const [draft, setDraft] = useState<string>();
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState(false);
+  const saved = room.contactRemark ?? "";
+  const value = draft ?? saved;
+  const save = (remark: string) => {
+    const name = remark.trim();
+    const success = onSaveRemark(name);
+    setError(!success);
+    setNotice(success ? (name ? "备注已保存。" : "已恢复对方的原名。") : "暂时无法保存备注，请重试。");
+    if (success) setDraft(undefined);
+  };
   return <div className="im-contact-identity matrix-contact-card" data-testid="matrix-contact-card">
-    <ContactSummary contact={matrixPeer(room)} />
+    <ContactSummary contact={matrixPeer(room)}>
+      {saved && <p>原名 {originalName}</p>}
+      <p className="im-handle">{room.peerMxid}</p>
+    </ContactSummary>
+    <form className="friends-panel matrix-contact-remark" onSubmit={event => { event.preventDefault(); save(value); }}>
+      <label className="friends-field">备注名
+        <input value={value} maxLength={48} placeholder={originalName} autoComplete="off" data-testid="matrix-contact-remark"
+          onChange={event => { setDraft(event.target.value); setNotice(""); }} />
+      </label>
+      <div className="friends-actions">
+        <button type="submit" className="friends-button" disabled={value.trim() === saved} data-testid="matrix-contact-remark-save">保存备注</button>
+        {saved && <button type="button" className="friends-text" data-testid="matrix-contact-remark-clear" onClick={() => save("")}>清除备注</button>}
+      </div>
+      <small className={error && notice ? "friends-error" : "friends-muted"} role="status">{notice || "仅自己可见"}</small>
+    </form>
     <div className="im-profile-actions">
       <button className="im-primary" type="button" data-testid="matrix-contact-send" onClick={onChat}><MessageCircle size={18} />发送消息</button>
     </div>
   </div>;
-}
-
-export function MatrixAgentRow({ conversation, peer, selected, onOpen }: {
-  conversation: FederatedAgentConversation; peer?: string; selected: boolean; onOpen(): void;
-}) {
-  const { name, publicationId, avatar } = conversation;
-  return <button type="button" className={`im-chat-row ${selected ? "selected" : ""}`} data-testid="matrix-agent-chat-row" onClick={onOpen}>
-    <Avatar contact={{ id: publicationId, kind: "agent", name, color: avatar?.palette ?? "teal", avatar }} size="small" />
-    <span className="im-row-copy"><strong>{name}</strong><small>{peer || "好友的 Agent"}</small></span>
-    <ChevronRight size={16} className="im-muted" aria-hidden="true" />
-  </button>;
 }
 
 function displayError(error: unknown) {
@@ -314,15 +336,14 @@ export function MatrixConnectionSettings({ snapshot, act, managedAvailable, conn
   </div>;
 }
 
-export function MatrixFriends({ snapshot, act, open, localContacts, bridge }: {
-  snapshot?: MatrixSnapshot; act: MatrixAction; open(roomId: string): void; localContacts: readonly Contact[]; bridge?: PersonalDesktopBridge;
+export function MatrixFriends({ snapshot, rooms, act, open, localContacts, bridge }: {
+  snapshot?: MatrixSnapshot; rooms: MatrixRoomView[]; act: MatrixAction; open(roomId: string): void; localContacts: readonly Contact[]; bridge?: PersonalDesktopBridge;
 }) {
   const [title, setTitle] = useState("");
   const [members, setMembers] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [openingInvitation, setOpeningInvitation] = useState<string>();
-  const rooms = snapshot?.rooms ?? [];
   useEffect(() => {
     const joined = snapshot?.rooms.find(room => room.id === openingInvitation && room.membership === "join" &&
       (room.kind !== "contact" || room.accepted));
@@ -397,7 +418,7 @@ export function MatrixFriends({ snapshot, act, open, localContacts, bridge }: {
 }
 
 function MatrixContactDetails({ room, act, bridge, onClose, onOpenAgent, onImported }: {
-  room: MatrixRoomSummary; act: MatrixAction; bridge?: PersonalDesktopBridge; onClose(): void;
+  room: MatrixRoomView; act: MatrixAction; bridge?: PersonalDesktopBridge; onClose(): void;
   onOpenAgent(target: MatrixAgentTarget): void; onImported(contactId: string): void;
 }) {
   const [pending, setPending] = useState(false);
@@ -453,7 +474,7 @@ function MatrixContactDetails({ room, act, bridge, onClose, onOpenAgent, onImpor
 }
 
 function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, onOpenContact }: {
-  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; failedAgent?: string; onOpenContact?(): void;
+  message: MatrixMessage; room?: MatrixRoomView; mxid?: string; ownName?: string; failedAgent?: string; onOpenContact?(): void;
 }) {
   const mine = message.sender === mxid;
   const senderName = mine ? ownName || "我" : room?.peerMxid === message.sender ? matrixRoomName(room) :
@@ -479,7 +500,7 @@ function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, onOpe
 }
 
 export function MatrixChat({ roomId, room, mxid, ownName, ownAgents, act, onBack, onOpenAgent, onOpenRoom, onImported, onOpenContact, bridge }: {
-  roomId: string; room?: MatrixRoomSummary; mxid?: string; ownName?: string; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
+  roomId: string; room?: MatrixRoomView; mxid?: string; ownName?: string; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
   onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void; onImported(contactId: string): void; onOpenContact?(): void; bridge?: PersonalDesktopBridge;
 }) {
   const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures">>({});
