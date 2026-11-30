@@ -99,6 +99,37 @@ test("an acknowledged send uses its existing sync echo", async () => {
   assert.equal(send.mock.calls.length, 0);
 });
 
+test("a Matrix quote sends a reply relation and binds retries to the quoted event", async () => {
+  const { client, room } = fixture();
+  const original = encryptedEvent("$original", peer);
+  const other = encryptedEvent("$other", peer);
+  await room.addLiveEvents([original, other], { addToState: true });
+  const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$answer" });
+  const options = { replyTo: "$original" };
+  await sendMatrixText(client, room, "Answer", "quote-once", options);
+  assert.deepEqual(send.mock.calls[0], [roomId, {
+    msgtype: MsgType.Text, body: "Answer", "m.relates_to": { "m.in_reply_to": { event_id: "$original" } },
+  }, "quote-once"]);
+
+  const echo = encryptedEvent("$answer", own, { body: "Answer", "m.relates_to": { "m.in_reply_to": { event_id: "$original" } } });
+  echo.getWireContent()["m.relates_to"] = { "m.in_reply_to": { event_id: "$original" } };
+  echo.getUnsigned().transaction_id = "quote-once";
+  await room.addLiveEvents([echo], { addToState: true });
+  await sendMatrixText(client, room, "Answer", "quote-once", options);
+  await assert.rejects(sendMatrixText(client, room, "Answer", "quote-once", { replyTo: "$other" }), /发送标识/);
+  await assert.rejects(sendMatrixText(client, room, "Answer", "quote-missing", { replyTo: "$absent" }), /原消息/);
+  assert.equal(send.mock.calls.length, 1);
+});
+
+test("a received Matrix quote exposes the target and removes the legacy quote fallback", () => {
+  const reply = encryptedEvent("$answer", peer, { body: "> <@alice:alpha.example> Original\n> second line\n\nAnswer" });
+  reply.getWireContent()["m.relates_to"] = { "m.in_reply_to": { event_id: "$original" } };
+  const plain = encryptedEvent("$plain", peer, { body: "> A plain Markdown quote\n\nAnswer" });
+  assert.deepEqual(readEncryptedMatrixMessages([reply, plain]).map(row => [row.replyTo, row.text]), [
+    ["$original", "Answer"], [undefined, "> A plain Markdown quote\n\nAnswer"],
+  ]);
+});
+
 test("an undecryptable prior record leaves the retry unresolved without sending new content", async () => {
   const { client, room } = fixture();
   const opaque = new MatrixEvent({ event_id: "$confirmed", sender: own, room_id: roomId, type: EventType.RoomMessageEncrypted,
@@ -158,12 +189,12 @@ test("an encrypted owned Agent reply has distinct attribution and cannot replace
   const { client, room } = fixture();
   vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([marked]);
   const send = vi.spyOn(client, "sendMessage");
-  await sendMatrixText(client, room, text, transactionId, agent);
+  await sendMatrixText(client, room, text, transactionId, { agent });
   await assert.rejects(sendMatrixText(client, room, text, transactionId), /发送标识/);
   assert.equal(send.mock.calls.length, 0);
   vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([]);
   send.mockResolvedValue({ event_id: "$new" });
-  await sendMatrixText(client, room, text, "new-agent-reply", agent);
+  await sendMatrixText(client, room, text, "new-agent-reply", { agent });
   assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body: text, "com.agentstudio.own_agent.v1": agent });
 });
 

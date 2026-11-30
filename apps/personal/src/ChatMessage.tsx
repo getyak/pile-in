@@ -13,14 +13,14 @@ export function ChatBubble({ incoming, label, testId, contactId, messageId, grou
   </article>;
 }
 
-export function CopyMessageButton({ text, onError, onCopied }: { text: string; onError(message: string): void; onCopied?(): void }) {
+export function CopyMessageButton({ text, onError, onCopied, testId }: { text: string; onError(message: string): void; onCopied?(): void; testId?: string }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
       onCopied?.();
     } catch { onError("暂时无法复制，请选中文字复制"); }
   };
-  return <button className="im-icon" type="button" aria-label="复制消息" title="复制消息" onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button>;
+  return <button className="im-icon" type="button" aria-label="复制消息" title="复制消息" data-testid={testId} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button>;
 }
 
 export function ChatSendButton({ disabled, sending, label = "发送消息", testId = "im-send" }: {

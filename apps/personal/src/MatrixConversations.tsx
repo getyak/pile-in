@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, ChevronRight, Ellipsis, Hash, LockKeyhole, MessageCircle, Pencil, SmilePlus, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, ChevronRight, Ellipsis, Hash, LockKeyhole, MessageCircle, Pencil, Reply, SmilePlus, Sparkles, Users } from "lucide-react";
 import { isMatrixInvitation, isMatrixOutgoingRequest, MATRIX_REACTION_EMOJI, type MatrixCommand, type MatrixMessage, type MatrixReactionEmoji, type MatrixRoomSummary, type MatrixSnapshot } from "./matrix-contract";
 import type { PersonalDesktopBridge } from "./desktop-contract";
 import { MatrixAgents, MatrixFriendAgentProfile, MatrixGroupAgentPanel, type MatrixAgentTarget } from "./MatrixAgents";
@@ -7,7 +7,8 @@ import { Avatar } from "./ContactAvatar";
 import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
 import { Modal } from "./ConversationPanels";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
-import { MatrixChatComposer } from "./MatrixChatComposer";
+import { MatrixChatComposer, type MatrixQuote } from "./MatrixChatComposer";
+import { CopyMessageButton } from "./ChatMessage";
 import { FederatedAgentSelector } from "./FederatedAgentCards";
 import { defaultFederatedAgentSelections, type FederatedAgentCandidate, type FederatedAgentConversation, type FederatedAgentSelection, type FederatedApproval } from "./federated-agent-contract";
 import type { Contact } from "./types";
@@ -563,45 +564,74 @@ function MatrixContactDetails({ room, account, act, bridge, onClose, onOpenAgent
   </Modal>;
 }
 
-function MatrixMessageReactions({ message, mxid, busy, onReact }: {
-  message: MatrixMessage; mxid?: string; busy: boolean; onReact?: (emoji: MatrixReactionEmoji | null) => void;
+function MatrixMessageReactions({ message, mxid, busy, onChoose }: {
+  message: MatrixMessage; mxid?: string; busy: boolean; onChoose?: (emoji: MatrixReactionEmoji) => void;
 }) {
   const reactions = message.reactions ?? [];
-  const mine = new Set(reactions.filter(reaction => reaction.sender === mxid).map(reaction => reaction.emoji));
-  const nextReaction = (emoji: MatrixReactionEmoji) => mine.size === 1 && mine.has(emoji) ? null : emoji;
-  if (!onReact && !reactions.length) return null;
-  return <div className="matrix-message-reactions">
-    {reactions.length > 0 && <div className="im-reactions" data-testid={`matrix-reactions-${message.id}`} aria-label="消息回应">
-      {[...new Set(reactions.map(reaction => reaction.emoji))].map(emoji => {
-        const actors = reactions.filter(reaction => reaction.emoji === emoji);
-        const names = actors.map(reaction => reaction.sender === mxid ? "你" : reaction.senderName).join("、");
-        return <button type="button" key={emoji} aria-pressed={mine.has(emoji)} aria-label={`${names} 回应 ${emoji}`} title={names}
-          data-testid={`matrix-reaction-${message.id}-${emoji}`} disabled={busy || !onReact} onClick={() => onReact?.(nextReaction(emoji))}>
-          <span>{emoji}</span>{actors.length > 1 && <small>{actors.length}</small>}
-        </button>;
-      })}
-    </div>}
-    {onReact && <details className="im-reaction-picker matrix-reaction-picker">
-      <summary className="im-icon" aria-label="回应这条消息" data-testid={`matrix-react-${message.id}`}><SmilePlus size={15} aria-hidden="true" /></summary>
-      <div aria-label="选择回应表情">{MATRIX_REACTION_EMOJI.map(emoji => <button type="button" key={emoji} aria-label={`回应 ${emoji}`}
-        aria-pressed={mine.has(emoji)} data-testid={`matrix-react-choice-${message.id}-${emoji}`} disabled={busy} onClick={event => {
-          const picker = event.currentTarget.closest("details");
-          picker?.removeAttribute("open");
-          picker?.querySelector("summary")?.focus();
-          onReact(nextReaction(emoji));
-        }}>{emoji}</button>)}</div>
-    </details>}
+  if (!reactions.length) return null;
+  return <div className="im-reactions matrix-message-reactions" data-testid={`matrix-reactions-${message.id}`} aria-label="消息回应">
+    {[...new Set(reactions.map(reaction => reaction.emoji))].map(emoji => {
+      const actors = reactions.filter(reaction => reaction.emoji === emoji);
+      const names = actors.map(reaction => reaction.sender === mxid ? "你" : reaction.senderName).join("、");
+      return <button type="button" key={emoji} aria-pressed={actors.some(reaction => reaction.sender === mxid)} aria-label={`${names} 回应 ${emoji}`} title={names}
+        data-testid={`matrix-reaction-${message.id}-${emoji}`} disabled={busy || !onChoose} onClick={() => onChoose?.(emoji)}>
+        <span>{emoji}</span>{actors.length > 1 && <small>{actors.length}</small>}
+      </button>;
+    })}
   </div>;
 }
 
-function MatrixChatMessage({ message, room, mxid, ownName, failedAgent, reactions, onOpenContact }: {
-  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; failedAgent?: string; reactions: ReactNode; onOpenContact?(trigger: HTMLButtonElement): void;
+function MatrixReactionPicker({ messageId, selected, busy, onChoose }: {
+  messageId: string; selected: ReadonlySet<MatrixReactionEmoji>; busy: boolean; onChoose: (emoji: MatrixReactionEmoji) => void;
+}) {
+  return <details className="im-reaction-picker matrix-reaction-picker"
+    onToggle={event => {
+      const picker = event.currentTarget;
+      if (!picker.open) return;
+      const choices = picker.querySelector("div");
+      const timeline = picker.closest(".matrix-chat-timeline");
+      if (!choices || !timeline) return;
+      const roomAbove = picker.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+      picker.toggleAttribute("data-open-above", roomAbove >= choices.offsetHeight + 4);
+    }}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    }}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || !event.currentTarget.open) return;
+      event.stopPropagation();
+      event.currentTarget.open = false;
+      event.currentTarget.querySelector("summary")?.focus();
+    }}>
+    <summary className="im-icon" aria-label="回应这条消息" title="回应这条消息" data-testid={`matrix-react-${messageId}`}><SmilePlus size={15} aria-hidden="true" /></summary>
+    <div role="group" aria-label="选择回应表情">{MATRIX_REACTION_EMOJI.map(emoji => <button type="button" key={emoji} aria-label={`回应 ${emoji}`}
+      aria-pressed={selected.has(emoji)} data-testid={`matrix-react-choice-${messageId}-${emoji}`} disabled={busy} onClick={event => {
+        const picker = event.currentTarget.closest("details");
+        if (picker) picker.open = false;
+        if (event.detail === 0) picker?.querySelector("summary")?.focus();
+        onChoose(emoji);
+      }}>{emoji}</button>)}</div>
+  </details>;
+}
+
+function matrixMessageSender(message: MatrixMessage, room?: MatrixRoomSummary, mxid?: string, ownName?: string) {
+  if (message.sender === mxid) return ownName || "我";
+  if (room && room.peerMxid === message.sender) return matrixRoomName(room);
+  return matrixNickname(message.senderName, message.sender) ?? "好友";
+}
+
+function MatrixChatMessage({ message, room, mxid, ownName, failedAgent, quote, busy, onReact, onQuote, onCopyError, onOpenContact }: {
+  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; failedAgent?: string; quote?: MatrixQuote; busy: boolean;
+  onReact?: (emoji: MatrixReactionEmoji | null) => void; onQuote?: () => void; onCopyError(message: string): void;
+  onOpenContact?(trigger: HTMLButtonElement): void;
 }) {
   const mine = message.sender === mxid;
   const isGroup = room?.kind === "group";
-  const senderName = mine ? ownName || "我" : room?.peerMxid === message.sender ? matrixRoomName(room) :
-    matrixNickname(message.senderName, message.sender) ?? "好友";
+  const senderName = matrixMessageSender(message, room, mxid, ownName);
   const { agent } = message;
+  const ownReactions = new Set(message.reactions?.filter(reaction => reaction.sender === mxid).map(reaction => reaction.emoji));
+  const onChoose = onReact && ((emoji: MatrixReactionEmoji) => onReact(ownReactions.size === 1 && ownReactions.has(emoji) ? null : emoji));
+  const reactions = <MatrixMessageReactions message={message} mxid={mxid} busy={busy} onChoose={onChoose} />;
   const sentAt = isGroup ? new Date(message.sentAt) : null;
   const portrait = agent ? {
     id: `${message.sender}/${agent.name}`, kind: "agent" as const, name: agent.name, color: "teal",
@@ -616,11 +646,31 @@ function MatrixChatMessage({ message, room, mxid, ownName, failedAgent, reaction
         aria-label={`${senderName}的联系人信息`} aria-haspopup="dialog" onClick={event => onOpenContact(event.currentTarget)}><Avatar contact={portrait} size="small" /></button> :
       <Avatar contact={portrait} size="small" />}
     <div className="matrix-chat-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
-      {isGroup && (agent || !mine) ? <details className="matrix-group-sender">
-        <summary data-testid="matrix-group-message-sender-toggle">{byline}<ChevronRight size={12} aria-hidden="true" /></summary>
-        <p dir="ltr" data-testid="matrix-group-message-sender-id">{message.sender}</p>
-      </details> : agent && byline}
-      <p className="matrix-chat-bubble" dir="auto">{message.text === null ? "正在等待解密密钥" : isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
+      <div className="matrix-message-content" data-testid="matrix-message-content" onPointerLeave={event => {
+        if (event.pointerType !== "mouse") return;
+        const picker = event.currentTarget.querySelector<HTMLDetailsElement>(".matrix-reaction-picker[open]");
+        if (picker && !picker.querySelector(":focus-visible")) picker.open = false;
+      }}>
+        {isGroup && (agent || !mine) ? <details className="matrix-group-sender">
+          <summary data-testid="matrix-group-message-sender-toggle">{byline}<ChevronRight size={12} aria-hidden="true" /></summary>
+          <p dir="ltr" data-testid="matrix-group-message-sender-id">{message.sender}</p>
+        </details> : agent && byline}
+        <div className="matrix-chat-bubble">
+          {quote && <blockquote className="matrix-message-quote" data-testid="matrix-message-quote">
+            {quote.sender && <strong>{quote.sender}</strong>}
+            <span dir="auto">{quote.text ?? "原消息不可用"}</span>
+          </blockquote>}
+          <p dir="auto">{message.text === null ? "正在等待解密密钥" : isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
+        </div>
+        {message.text !== null && <div className="matrix-message-action-area">
+          <div className="matrix-message-actions" role="group" aria-label="消息操作" data-testid="matrix-message-actions">
+            {onChoose && <MatrixReactionPicker messageId={message.id} selected={ownReactions} busy={busy} onChoose={onChoose} />}
+            {onQuote && <button className="im-icon" type="button" aria-label="引用回复" title="引用回复" data-testid="matrix-message-reply"
+              onClick={onQuote}><Reply size={15} aria-hidden="true" /></button>}
+            <CopyMessageButton text={message.text} onError={onCopyError} onCopied={() => onCopyError("")} testId="matrix-message-copy" />
+          </div>
+        </div>}
+      </div>
       {isGroup ? <div className="matrix-group-message-meta">
         {sentAt && Number.isFinite(sentAt.getTime()) &&
           <time className="matrix-chat-time" dateTime={sentAt.toISOString()}>{sentAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time>}
@@ -644,6 +694,14 @@ export function MatrixChat({ roomId, room, mxid, ownName, ownAgents, act, onBack
   const reactionRequests = useRef(new Set<string>());
   const [reacting, setReacting] = useState(new Set<string>());
   const [reactionError, setReactionError] = useState("");
+  const [copyError, setCopyError] = useState("");
+  const [replyTo, setReplyTo] = useState<string>();
+  const messagesById = new Map(messages.map(message => [message.id, message]));
+  const quoteFor = (id: string): MatrixQuote => {
+    const original = messagesById.get(id);
+    if (!original || original.text === null) return { id };
+    return { id, text: original.text, sender: original.agent?.name || matrixMessageSender(original, room, mxid, ownName) };
+  };
   const timeline = useRef<HTMLDivElement>(null);
   const timelineRequest = useRef(0);
   const loadTimeline = useCallback(async () => {
@@ -709,14 +767,18 @@ export function MatrixChat({ roomId, room, mxid, ownName, ownAgents, act, onBack
     <div className="im-timeline matrix-chat-timeline" ref={timeline} data-testid="matrix-timeline" aria-live="polite">
       {messages.map(message => {
         const canReact = canSend && mxid && message.text !== null && message.id.startsWith("$");
-        const reactions = <MatrixMessageReactions message={message} mxid={mxid} busy={reacting.has(message.id)}
-          onReact={canReact ? emoji => void react(message.id, emoji) : undefined} />;
         return <MatrixChatMessage key={message.id} message={message} room={room} mxid={mxid} ownName={ownName} onOpenContact={onOpenContact}
-          reactions={reactions} failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />;
+          busy={reacting.has(message.id)} onReact={canReact ? emoji => void react(message.id, emoji) : undefined}
+          onQuote={canReact ? () => { setReplyTo(message.id); composerRef.current?.focus(); } : undefined}
+          quote={message.replyTo ? quoteFor(message.replyTo) : undefined} onCopyError={setCopyError}
+          failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />;
       })}
     </div>
     {reactionError && <p className="im-composer-hint friends-error" role="alert" data-testid="matrix-reaction-error">{reactionError}</p>}
+    {copyError && <p className="im-composer-hint friends-error" role="alert">{copyError}</p>}
     {canSend ? <MatrixChatComposer inputRef={composerRef} roomId={roomId} isGroup={isGroup} agents={contact ? ownAgents : undefined} act={act}
+      quote={replyTo ? quoteFor(replyTo) : undefined} mxid={mxid}
+      clearQuote={id => setReplyTo(current => current === id ? undefined : current)}
       onSent={result => {
         if (result.messages) setChatTimeline(current => ({ messages: result.messages, ownAgentFailures: result.ownAgentFailures ?? current.ownAgentFailures }));
         void loadTimeline();

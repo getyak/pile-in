@@ -35,6 +35,8 @@
   max-width: min(39rem, 78%);
 }
 .matrix-chat-message.mine .matrix-chat-message-body { justify-items: end; }
+.matrix-message-content { position: relative; display: grid; gap: 4px; min-width: 0; max-width: 100%; width: fit-content; }
+.mine .matrix-message-content { justify-items: end; }
 .matrix-chat-bubble {
   width: fit-content;
   min-width: 0;
@@ -54,15 +56,25 @@
   background: var(--im-outgoing);
   color: #fff;
 }
-.matrix-message-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.mine .matrix-message-reactions { justify-content: flex-end; }
-.matrix-message-reactions > .im-reactions { margin-top: 0; }
-.matrix-reaction-picker > summary { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 4px; }
+.matrix-message-quote {
+  min-width: 0; margin: 0 0 5px; padding: 3px 7px; border-inline-start: 2px solid currentColor;
+  border-radius: 3px; background: var(--im-well); color: var(--im-muted); font-size: 12px; line-height: 1.4;
+}
+.matrix-message-quote > :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mine .matrix-message-quote { background: rgb(255 255 255 / 9%); color: #e1ebf1; }
+.matrix-message-reactions.im-reactions { margin-top: 0; }
+.matrix-message-actions {
+  display: flex; align-items: center; gap: 2px; width: max-content; padding: 2px;
+  border: 1px solid var(--im-line); border-radius: 11px; background: var(--im-paper);
+  box-shadow: 0 2px 8px rgb(25 30 43 / 10%); z-index: 2;
+}
+.mine .matrix-message-actions { flex-direction: row-reverse; }
+.matrix-message-actions .im-icon { width: 26px; height: 26px; padding: 4px; border-radius: 8px; }
+.matrix-message-actions .matrix-reaction-picker > div { inset: 100% auto auto 0; flex-wrap: wrap; max-width: calc(100vw - 86px); }
+.matrix-message-actions .matrix-reaction-picker[data-open-above] > div { inset-block: auto 100%; }
+.mine .matrix-message-actions .matrix-reaction-picker > div { inset-inline: auto 0; }
+.matrix-message-actions .matrix-reaction-picker button { width: 29px; }
 .matrix-reaction-picker button[aria-pressed="true"] { background: var(--im-blue-soft); }
-.matrix-message-reactions .matrix-reaction-picker > div { inset-inline: 0 auto; }
-.mine .matrix-message-reactions .matrix-reaction-picker > div { inset-inline: auto 0; }
-.matrix-chat-message:first-child .matrix-reaction-picker > div,
-.friends-message:first-child .matrix-reaction-picker > div { inset-block: 100% auto; }
 .matrix-chat-agent-byline {
   display: flex;
   flex-wrap: wrap;
@@ -119,6 +131,21 @@
 @media (max-width: 760px) {
   .im-timeline.matrix-chat-timeline { padding-top: 16px; }
   .matrix-chat-composer-area .matrix-chat-mentions { inset-inline: 12px; }
+}
+
+@media (hover: hover) {
+  .im-timeline.matrix-chat-timeline { padding-block-start: 0; }
+  .matrix-chat-timeline > .matrix-chat-message:first-child { margin-block-start: 34px; }
+  .matrix-message-action-area {
+    position: absolute; inset-block: -28px 0; inset-inline-start: 0;
+    width: max-content; z-index: 2; pointer-events: none;
+  }
+  .mine .matrix-message-action-area { inset-inline: auto 0; }
+  .matrix-message-actions {
+    position: sticky; inset-block-start: 2px; opacity: 0;
+  }
+  .matrix-message-content:hover .matrix-message-actions,
+  .matrix-message-actions:has(:focus-visible) { opacity: 1; pointer-events: auto; }
 }
 
 .matrix-chat-context-option { display: flex; align-items: center; gap: 5px; color: var(--im-muted); font-size: 12px; }

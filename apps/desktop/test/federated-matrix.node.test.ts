@@ -40,6 +40,9 @@ test("the Matrix bridge accepts only configured homeserver origins and fixed com
   assert.throws(() => readMatrixCommand({ action: "friend-request", mxid: bob, url: "https://example.org" }));
   assert.throws(() => readMatrixCommand({ action: "send", roomId: "../../account", text: "hi", transactionId: "once" }));
   assert.throws(() => readMatrixCommand({ action: "send", roomId, text: "hi", transactionId: "bad/path" }));
+  const reply = { action: "send", roomId, text: "hi", transactionId: "once", replyTo: "$original" };
+  assert.deepEqual(readMatrixCommand(reply), reply);
+  assert.throws(() => readMatrixCommand({ ...reply, replyTo: "not an event ID" }));
   assert.throws(() => readMatrixCommand({ action: "group-create", title: "Test", members: [bob, bob] }));
   assert.throws(() => readMatrixCommand({ action: "agent-authority" }));
   assert.throws(() => readMatrixCommand({ action: "agent-device-send", roomId }));

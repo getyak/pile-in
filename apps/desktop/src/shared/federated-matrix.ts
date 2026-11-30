@@ -121,6 +121,16 @@ function readRoomId(value: unknown): string {
   return id;
 }
 
+export function isMatrixEventId(value: unknown): value is string {
+  return typeof value === "string" && new TextEncoder().encode(value).length <= 255 &&
+    (/^\$[^\s/?#\p{C}]+$/u.test(value) || /^\$[A-Za-z0-9+/]{43}$/.test(value));
+}
+
+function readMatrixEventId(value: unknown): string {
+  if (!isMatrixEventId(value)) throw new Error("无效的 Matrix 消息标识");
+  return value;
+}
+
 function readAgentConversation(value: Record<string, unknown>) {
   const roomId = readRoomId(value.roomId);
   if (value.groupRoomId === undefined) return { roomId };
@@ -337,15 +347,15 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       return { action, roomId: readRoomId(raw.roomId), agentId: agentIdentifier(raw.agentId), text, transactionId, ...(raw.includeHistory && { includeHistory: true }) };
     }
     case "send": {
-      checkKeys("roomId", "text", "transactionId");
+      checkKeys("roomId", "text", "transactionId", "replyTo");
       const transactionId = field(raw.transactionId, "发送标识", 128);
       if (!/^[A-Za-z0-9_-]+$/.test(transactionId)) throw new Error("无效的发送标识");
-      return { action, roomId: readRoomId(raw.roomId), text: field(raw.text, "消息", 32768, false), transactionId };
+      return { action, roomId: readRoomId(raw.roomId), text: field(raw.text, "消息", 32768, false), transactionId,
+        ...(raw.replyTo !== undefined && { replyTo: readMatrixEventId(raw.replyTo) }) };
     }
     case "react": {
       checkKeys("roomId", "eventId", "emoji");
-      const eventId = field(raw.eventId, "消息标识", 255, false);
-      if (!/^\$[^\s/?#\p{C}]+$/u.test(eventId) && !/^\$[A-Za-z0-9+/]{43}$/.test(eventId)) throw new Error("无效的 Matrix 消息标识");
+      const eventId = readMatrixEventId(raw.eventId);
       const emoji = raw.emoji === null ? null : matrixReactionEmoji(raw.emoji);
       if (emoji === undefined) throw new Error("请选择支持的回应表情");
       return { action, roomId: readRoomId(raw.roomId), eventId, emoji };

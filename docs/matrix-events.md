@@ -32,6 +32,8 @@ homeserver 允许直接注册或提供单步骤 `m.login.dummy` 时，可以在�
 
 已确认的加密好友会话和已加入的加密群聊可对时间线中的已解密消息发送表情。回应使用 Matrix 的 `m.reaction` 和 `m.annotation` 跨服务器同步。选另一个表情会发送新的回应并撤回自己的旧回应，再选同一表情会撤回。客户端按发送者和表情合并重复事件，收到撤回后更新回应计数。消息正文继续由 Megolm 加密。Matrix 服务器可见回应的表情、发送者和所引用的消息 ID。 [Matrix 消息回应](https://spec.matrix.org/latest/client-server-api/#event-annotations-and-reactions)
 
+引用回复使用 `m.relates_to.m.in_reply_to.event_id`。气泡从当前会话已解密的时间线显示引用摘要，原消息不可用时显示占位提示。 [Matrix 引用回复](https://spec.matrix.org/latest/client-server-api/#rich-replies)
+
 桌面通过专用 Matrix 进程取得短期来源租约。租约包含已核验的账号和来源设备、好友成员关系及确认事件，以及对方的交叉签名身份和已核验设备。来源进程会重新检查租约，身份、房间成员或设备变化时暂停或失效。
 
 已核验好友的 Agent 名片、调用和回执通过 `com.agentstudio.agent.call.v1` 的 Olm 设备消息传输。发起端核对公布名片的来源设备，来源端只向原发起设备交付回执，并复核该设备的当前信任和密钥。客户端根据持久申请标识重投，由来源端识别重复调用。服务器确认表示接受投递，调用状态和结果由随后收到的来源回执确认。支持联邦对话的 Agent 默认发布基础名片，其他已展示的 Agent 只显示名称。技能名称和身份文件需要明确选择。关闭展示会撤回名片并结束对应的调用授权。重新开启会产生新的发布标识，进阶共享内容可以重新选择。 [联邦 IM 设计](superpowers/specs/2026-11-29-federated-im-design.md)
