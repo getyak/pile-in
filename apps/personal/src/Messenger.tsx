@@ -32,6 +32,7 @@ import { DraftAttachments } from "./DraftAttachments";
 import { WorkspaceFilePicker } from "./WorkspaceFilePicker";
 import { approvalContact, approvalSender } from "./approval-identity";
 import { ConversationList, ListToolbar, NavigationRail } from "./MessengerNavigation";
+import { DesktopUpdateControl } from "./DesktopUpdateControl";
 import { emptyDraft, restoreDraft, settleCreatedDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
 import { Avatar, availabilityText, ContactEditor, GroupEditor } from "./MessengerDialogs";
@@ -478,7 +479,12 @@ function Messenger() {
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">测试模式 · 独立资料</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">跳到聊天内容</a>
 
-    <NavigationRail ownerContact={ownerContact} screen={screen} owner={data?.workspace?.displayName || ownerContact?.name || "我"} pending={pending.length} unread={(data?.threads || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0)} onScreen={switchScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} />
+    <NavigationRail ownerContact={ownerContact} screen={screen} owner={data?.workspace?.displayName || ownerContact?.name || "我"} pending={pending.length} unread={(data?.threads || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0)} onScreen={switchScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+      if (draftWarning) return false;
+      if (!currentId.current || write(`draft.${currentId.current}`, draftRef.current)) return true;
+      setDraftWarning(true);
+      return false;
+    }} />} />
     <aside className="im-list-panel" id="im-list" data-testid="im-list-panel" aria-label={screen === "chats" ? "会话列表" : screen === "contacts" ? "联系人列表" : screen === "library" ? "作品列表" : "审批列表"}>
       <ListToolbar screen={screen} search={search} filter={filter} pending={screen === "approvals" ? scopedApprovals.filter(unresolvedApproval).length : pending.length} inputRef={searchInput} onSearch={setSearch} onFilter={setFilter} onNew={() => screen === "contacts" ? setLocalPicker("local") : setNewChat(true)} />
       {screen === "approvals" && approvalAgentId && <div className="im-approval-scope" data-testid="im-approval-agent-scope">
