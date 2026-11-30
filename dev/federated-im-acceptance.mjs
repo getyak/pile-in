@@ -154,7 +154,7 @@ async function assertMessage(page, text) {
 
 async function assertContactCard(page, nickname) {
   const card = page.getByTestId('matrix-contact-card').filter({ hasText: new RegExp(nickname, 'i') });
-  await card.getByTestId('matrix-contact-send').waitFor();
+  await card.waitFor();
   assert.match(await card.innerText(), new RegExp(nickname, 'i'));
   assert.equal((await card.getByTestId('im-avatar').getAttribute('aria-label'))?.toLowerCase(), nickname);
 }
@@ -226,8 +226,13 @@ async function exercise(stage, { a, b, evaluationId }) {
     await page.getByTestId('matrix-send').click();
     await assertMessage(page, 'Federated encrypted reply after Alice restart');
     assert(!((await page.getByTestId('matrix-timeline').innerText()).includes(b.mxid)));
+    const profile = page.getByTestId('matrix-contact-sidebar');
+    const closeProfile = profile.getByTestId('matrix-contact-sidebar-close');
     await page.getByTestId('matrix-chat-contact').click();
+    await profile.waitFor();
     await assertContactCard(page, bobDisplayName.toLowerCase());
+    assert.equal(await page.getByTestId('matrix-timeline').isVisible(), true);
+    assert.equal(await page.getByTestId('personal-modal').count(), 0);
     if (testFriendOnboarding) {
       const card = page.getByTestId('matrix-contact-card');
       await card.getByTestId('matrix-contact-alias').click();
@@ -235,11 +240,13 @@ async function exercise(stage, { a, b, evaluationId }) {
       await card.getByTestId('matrix-contact-alias-save').click();
       await assertContactCard(page, '小河');
     }
-    await page.getByTestId('personal-modal-close').click();
+    await closeProfile.click();
+    await profile.waitFor({ state: 'hidden' });
     await page.getByTestId('matrix-message').filter({ hasText: 'Federated encrypted reply from Bob' })
       .getByTestId('matrix-message-contact').click();
+    await profile.waitFor();
     await assertContactCard(page, testFriendOnboarding ? '小河' : 'bob');
-    await page.getByTestId('personal-modal-close').click();
+    await closeProfile.click();
     if (testFriendOnboarding) {
       const created = await page.evaluate(async name => {
         const bridge = window.agentStudioPersonal;
@@ -250,18 +257,15 @@ async function exercise(stage, { a, b, evaluationId }) {
         } })).status;
       }, previewAgentName);
       assert.equal(created, 201);
-      await page.getByTestId('matrix-contact-agents-open').click();
+      await page.getByTestId('matrix-chat-contact').click();
       await page.getByTestId('matrix-preview-share-edit').click();
       const option = page.getByTestId('federated-agent-option').filter({ hasText: previewAgentName });
       await option.getByTestId('federated-agent-select').check();
       await page.getByTestId('matrix-preview-share-save').click();
       await page.getByTestId('matrix-preview-share-edit').filter({ hasText: '管理已选 Agent' }).waitFor({ timeout: 20_000 });
-      await page.getByTestId('personal-modal-close').click();
+      await closeProfile.click();
     }
     assert.equal(await page.getByTestId('matrix-verification').isVisible(), false);
-    await page.getByTestId('matrix-chat-details').click();
-    await page.getByTestId('matrix-chat-details-panel').getByTestId('matrix-verify-open').waitFor();
-    await page.getByTestId('personal-modal-close').click();
     const remark = '设计搭档';
     const card = page.getByTestId('matrix-contact-card');
     const heading = page.getByTestId('matrix-chat-contact');
@@ -274,7 +278,7 @@ async function exercise(stage, { a, b, evaluationId }) {
     await assertContactCard(page, remark.toLowerCase());
     assert((await card.innerText()).includes(b.mxid), 'Keep the original Matrix ID visible');
     if (!remoteClient) await page.screenshot({ path: join(artifact, 'contact-remark-profile.png') });
-    await page.getByTestId('personal-modal-close').click();
+    await closeProfile.click();
     await heading.filter({ hasText: remark }).waitFor();
     await friendRow.filter({ hasText: remark }).waitFor();
     const localThread = await page.evaluate(async () => {
@@ -348,11 +352,12 @@ async function exercise(stage, { a, b, evaluationId }) {
     await page.getByTestId('matrix-contact-send').click();
     await assertMessage(page, 'Federated encrypted reply after Alice restart');
     if (testFriendOnboarding) {
-      await page.getByTestId('matrix-contact-agent-preview').filter({ hasText: previewAgentName }).waitFor({ timeout: 30_000 });
-      await page.getByTestId('matrix-contact-agent-preview-open').click();
-      await page.getByTestId('matrix-agent-verify-and-open').waitFor();
-      assert.equal(await page.getByTestId('personal-modal').getByTestId('federated-agent-call-open').count(), 0);
-      await page.getByTestId('personal-modal-close').click();
+      await page.getByTestId('matrix-chat-contact').click();
+      const profile = page.getByTestId('matrix-contact-sidebar');
+      await profile.getByTestId('matrix-contact-agent-preview').filter({ hasText: previewAgentName }).waitFor({ timeout: 30_000 });
+      await profile.getByTestId('matrix-agent-verify-and-open').waitFor();
+      assert.equal(await profile.getByTestId('federated-agent-call-open').count(), 0);
+      await profile.getByTestId('matrix-contact-sidebar-close').click();
     }
     if (testOwnAgent) {
       await assertMessage(page, '@Codex ' + ownAgentQuestion);
@@ -382,7 +387,6 @@ async function verifyAgentRequest(a, b) {
       await matrixAccount(bob, b.mxid);
       await bob.getByTestId('personal-modal').getByTestId('matrix-room-row').filter({ hasText: 'alice' }).click({ timeout: 30_000 });
       await bob.getByTestId('matrix-chat-contact').click();
-      await bob.getByTestId('matrix-contact-agent-directory').click();
       await bob.getByTestId('matrix-agent-verify-and-open').click();
       await alice.getByTestId('matrix-verify-request').click({ timeout: 30_000 });
       await alice.getByTestId('matrix-verify-accept').click();
@@ -392,8 +396,6 @@ async function verifyAgentRequest(a, b) {
       assert.equal(await comparison(alice).innerText(), await comparison(bob).innerText());
       await Promise.all([alice.getByTestId('matrix-verify-match').click(), bob.getByTestId('matrix-verify-match').click()]);
       await alice.getByTestId('matrix-verify-open').filter({ hasText: '加密身份已验证' }).waitFor({ timeout: 30_000 });
-      await alice.getByTestId('personal-modal-close').click();
-      await alice.getByTestId('matrix-contact-agents-open').click();
 
       const card = bob.getByTestId('federated-agent-card').filter({ hasText: previewAgentName });
       await card.getByTestId('federated-agent-call-open').click({ timeout: 40_000 });

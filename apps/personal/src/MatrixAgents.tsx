@@ -52,14 +52,13 @@ function useRoomAgents({ roomId, act, bridge }: AgentRoom, open: boolean, target
   return { view, perform, pending, error };
 }
 
-export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, initiallyOpen = false }: AgentRoom & {
+export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported }: AgentRoom & {
   onOpenAgent(card: FederatedRemoteAgentCard): void; onImported(contactId: string): void;
-  initiallyOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(initiallyOpen);
   const [editingShare, setEditingShare] = useState<{ revision: number; selections: FederatedAgentSelection[] }>();
   const [identity, setIdentity] = useState<string>();
-  const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, open);
+  const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, true);
+  const profileNames = view?.profileNames?.filter(name => !view.cards.some(card => card.name === name)) ?? [];
 
   function edit() {
     if (!view) return;
@@ -67,18 +66,17 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, ini
     setEditingShare({ revision: shared?.revision ?? 0, selections: view.proposedShare ?? (shared?.revision ? view.sharedSelections ?? [] : defaultFederatedAgentSelections(view.candidates)) });
   }
 
-  return <details className="friends-panel matrix-agent-panel" data-testid="matrix-agent-panel" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary data-testid="matrix-agent-panel-open">Agent 名片与授权</summary>
-    {open && (!view?.ready ? <p className="friends-notice" data-testid="matrix-agents-waiting">等待两位好友的加密身份和设备同步。</p> : <>
-      {!!view.profileNames?.length && <section className="friends-card" data-testid="matrix-friend-agent-profile">
-        <h3>好友名片上的 Agent</h3>
-        <ul className="friends-profile-agents">{view.profileNames.map(name => <li key={name}>{name}</li>)}</ul>
-      </section>}
-      <FederatedAgentCards cards={view.cards} onCall={onOpenAgent} onIdentity={card => setIdentity(card.targetKey)} />
+  return <div className="matrix-agent-panel" data-testid="matrix-agent-panel">
+    {!view?.ready ? <p className="friends-notice" data-testid="matrix-agents-waiting">正在同步好友的加密身份和设备。</p> : <>
+      {profileNames.length > 0 && <ul className="friends-profile-agents" data-testid="matrix-friend-agent-profile">
+        {profileNames.map(name => <li key={name} dir="auto">{name}</li>)}
+      </ul>}
+      {(view.cards.length > 0 || !profileNames.length) && <FederatedAgentCards cards={view.cards}
+        onCall={onOpenAgent} onIdentity={card => setIdentity(card.targetKey)} />}
       {identity && <IdentityEditor key={identity} roomId={roomId} card={view.cards.find(card => card.targetKey === identity)}
         outbox={view.identityOutbox.filter(item => item.targetKey === identity)} perform={perform} pending={pending} error={error}
         templateRuntimes={view.templateRuntimes} act={act} onImported={onImported} onClose={() => setIdentity(undefined)} />}
-      <div className="friends-actions"><button type="button" className="friends-button" data-testid="matrix-agent-share-edit" onClick={edit} disabled={pending}>{view.proposedShare ? "确认好友申请时选择的 Agent" : "管理我展示的 Agent"}</button></div>
+      <div className="friends-actions matrix-agent-manage"><button type="button" className="friends-text" data-testid="matrix-agent-share-edit" onClick={edit} disabled={pending}>{view.proposedShare ? "确认好友申请时选择的 Agent" : "管理我展示的 Agent"}</button></div>
       {editingShare && <section className="friends-card">
         <FederatedAgentSelector candidates={view.candidates} selections={editingShare.selections} disabled={pending}
           onChange={selections => setEditingShare({ ...editingShare, selections })} />
@@ -109,8 +107,8 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, ini
         preview={async () => (await act({ action: "agent-workspace-edit-preview", roomId, draftId: draft.id })).workspaceEdit}
         review={decision => void perform({ action: "agent-workspace-edit-review", roomId, draftId: draft.id, version: draft.version, decision })} />)}
       {error && <p className="friends-error" role="alert">{error}</p>}
-    </>)}
-  </details>;
+    </>}
+  </div>;
 }
 
 export function MatrixFriendAgentProfile({ roomId, act, bridge }: AgentRoom) {

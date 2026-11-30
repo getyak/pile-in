@@ -207,11 +207,11 @@ The personal Contacts screen opens Friends through `im-friends-open` or the add-
 | 群 Agent | `matrix-group-agent-open`, `matrix-group-agent-panel`, `matrix-group-agent-own`, `matrix-group-agent-set`, `matrix-group-agent-offer`, `matrix-group-agent-call`, `matrix-group-agent-friend` |
 | 好友备注名 | `matrix-contact-card`, `matrix-contact-alias`, `matrix-contact-alias-input`, `matrix-contact-alias-save` |
 | 会话和筛选 | `matrix-room-row`, `matrix-chat-back`, `matrix-timeline`, `matrix-message`, `matrix-composer`, `matrix-send`, `im-filter-agent`, `im-filter-human` |
-| 好友名片 | `matrix-contact-row`, `matrix-chat-contact`, `matrix-message-contact`, `matrix-contact-card`, `matrix-contact-send`, `matrix-contact-agent-directory`, `matrix-contact-alias`, `matrix-display-name` |
-| 好友 Agent 预览 | `matrix-contact-agents-open`, `matrix-contact-agent-preview`, `matrix-preview-share-edit`, `matrix-preview-share-save`, `matrix-agent-verify-and-open` |
-| 私聊详情和 @Agent | `matrix-chat-details`, `matrix-chat-details-panel`, `matrix-mention-open`, `matrix-mention-list`, `matrix-mention-option`, `matrix-mention-selected`, `matrix-mention-include-history`（默认关闭，仅用于本次提问）, `matrix-agent-message`, `matrix-own-agent-failure` |
+| 好友名片 | `matrix-contact-row`, `matrix-chat-contact`, `matrix-message-contact`, `matrix-contact-sidebar`, `matrix-contact-sidebar-close`, `matrix-contact-card`, `matrix-contact-send`, `matrix-contact-alias`, `matrix-display-name` |
+| 好友 Agent 预览 | `matrix-contact-agent-preview`, `matrix-preview-share-edit`, `matrix-preview-share-save`, `matrix-agent-verify-and-open` |
+| 私聊 @Agent | `matrix-mention-open`, `matrix-mention-list`, `matrix-mention-option`, `matrix-mention-selected`, `matrix-mention-include-history`（默认关闭，仅用于本次提问）, `matrix-agent-message`, `matrix-own-agent-failure` |
 | 好友加密核验 | `matrix-verification`, `matrix-verify-open`, `matrix-verify-setup`, `matrix-verify-start`, `matrix-verify-accept`, `matrix-verify-match`, `matrix-verify-mismatch`, `matrix-verify-cancel` |
-| Agent 名片与分享 | `matrix-agent-panel`, `matrix-agent-panel-open`, `matrix-agents-waiting`, `federated-agent-cards`, `federated-agent-card`, `federated-agent-call-open`, `federated-agent-selector`, `federated-agent-select`, `federated-agent-skill-select`, `matrix-agent-share-edit`, `matrix-agent-share-save` |
+| Agent 名片与分享 | `matrix-agent-panel`, `matrix-agents-waiting`, `federated-agent-cards`, `federated-agent-card`, `federated-agent-call-open`, `federated-agent-selector`, `federated-agent-select`, `federated-agent-skill-select`, `matrix-agent-share-edit`, `matrix-agent-share-save` |
 | Agent 调用与授权 | `matrix-agent-call-form`, `matrix-agent-call-purpose`, `matrix-agent-call-submit`, `matrix-agent-approval`, `matrix-agent-duration`, `matrix-agent-workspace-open`, `matrix-agent-workspace-file`, `matrix-agent-allow`, `matrix-agent-deny`, `matrix-agent-grant`, `matrix-agent-revoke`, `matrix-agent-call-result`, `matrix-agent-result-text`, `matrix-agent-retry` |
 | Agent 文件改动审阅 | `matrix-agent-workspace-edit`, `matrix-agent-workspace-edit-preview`, `matrix-agent-workspace-edit-patch`, `matrix-agent-workspace-edit-apply`, `matrix-agent-workspace-edit-conflict`, `matrix-agent-workspace-edit-dismiss` |
 | Agent 身份分享与提案 | `matrix-agent-identity-share-open`, `matrix-agent-identity-share`, `matrix-agent-identity-share-update`, `matrix-agent-identity-open`, `matrix-agent-identity-editor`, `matrix-agent-identity-file`, `matrix-agent-identity-edit`, `matrix-agent-identity-text`, `matrix-agent-identity-send`, `matrix-agent-identity-status`, `matrix-agent-identity-retry`, `matrix-agent-identity-review`, `matrix-agent-identity-approve`, `matrix-agent-identity-reject` |
@@ -219,7 +219,7 @@ The personal Contacts screen opens Friends through `im-friends-open` or the add-
 | 好友 Agent 会话 | `matrix-agent-chat-row`, `matrix-agent-chat`, `matrix-agent-chat-back` |
 | Agent 作品审核 | `matrix-agent-artifact-draft`, `matrix-agent-artifact-file`, `matrix-agent-artifact-save`, `matrix-agent-artifact-dismiss` |
 
-Matrix 私聊使用联系人昵称、人物头像和左右气泡。点击聊天标题、对方的消息头像或联系人列表中的好友可打开同一张名片，从名片发送消息会回到已有的私聊。核验加密身份和管理 Agent 分享在聊天详情里。在已接受的加密好友私聊中，输入 `@` 或点击输入栏的 `@` 可选择已添加的本机 Agent。Agent 会结合本条提及之前已解密且可见的近期消息来回答，并以标明归属的气泡回到原会话。执行失败时，仅发起者在对应消息下看到简短提示。
+Matrix 私聊使用联系人昵称、人物头像和左右气泡。点击聊天标题或对方的消息头像会打开右侧联系人资料，聊天仍可使用。窗口较窄时，资料占用聊天区，关闭后回到原聊天和草稿。资料直接显示对方的昵称、Matrix ID 和已分享的 Agent，身份核验和自己的分享设置在下方。联系人列表复用同一份资料，从那里发送消息会回到已有私聊。在已接受的加密好友私聊中，输入 `@` 或点击输入栏的 `@` 可选择已添加的本机 Agent。Agent 会结合本条提及之前已解密且可见的近期消息来回答，并以标明归属的气泡回到原会话。执行失败时，仅发起者在对应消息下看到简短提示。
 
 
 ## Retained Matrix clients

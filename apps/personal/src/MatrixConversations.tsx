@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronRight, Ellipsis, LockKeyhole, MessageCircle, Sparkles, Users } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { ArrowLeft, ChevronRight, LockKeyhole, MessageCircle, Sparkles, Users, X } from "lucide-react";
 import { isMatrixInvitation, isMatrixOutgoingRequest, type MatrixCommand, type MatrixMessage, type MatrixRoomSummary, type MatrixSnapshot } from "./matrix-contract";
 import type { PersonalDesktopBridge } from "./desktop-contract";
 import { MatrixAgents, MatrixFriendAgentProfile, MatrixGroupAgentPanel, type MatrixAgentTarget } from "./MatrixAgents";
 import { Avatar } from "./ContactAvatar";
 import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
-import { Modal } from "./ConversationPanels";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { MatrixChatComposer } from "./MatrixChatComposer";
 import { FederatedAgentSelector } from "./FederatedAgentCards";
@@ -179,31 +178,25 @@ function MatrixNameEditor({ name, label, hint, testId, optional, save }: {
   </form>;
 }
 
-function MatrixPreviewNames({ names, open }: { names: string[]; open?(): void }) {
-  if (!names.length) return null;
-  return <section className="matrix-agent-preview" data-testid="matrix-contact-agent-preview" aria-label="分享给你的 Agent">
-    <div className="matrix-agent-preview-header"><Sparkles size={16} aria-hidden="true" /><strong>分享给你的 Agent</strong>
-      {open && <button type="button" className="friends-text" data-testid="matrix-contact-agent-preview-open" onClick={open}>查看 Agent</button>}</div>
-    <ul>{names.map(name => <li key={name} dir="auto">{name}</li>)}</ul>
-  </section>;
-}
-
-export function MatrixContactCard({ room, account, act, onChat, onAgents }: {
-  room: MatrixRoomSummary; account?: string; act: MatrixAction; onChat(): void; onAgents(): void;
+export function MatrixContactCard({ room, account, act, bridge, onChat, onOpenAgent, onImported, localAgents, identityReady, verificationRequested }: {
+  room: MatrixRoomSummary; account?: string; act: MatrixAction; bridge?: PersonalDesktopBridge; onChat?(): void;
+  onOpenAgent(target: MatrixAgentTarget): void; onImported(contactId: string): void;
+  localAgents: readonly Contact[]; identityReady?: boolean; verificationRequested?: boolean;
 }) {
   useEffect(() => { void act({ action: "contact-preview-view", roomId: room.id }).catch(() => {}); }, [act, room.id]);
+  const originalName = matrixRoomName(room, false);
   return <div className="im-contact-identity matrix-contact-card" data-testid="matrix-contact-card">
     <ContactSummary contact={matrixPeer(room)}>
-      {room.alias && <p>原名 {matrixRoomName(room, false)}</p>}
+      {room.alias && room.alias !== originalName && <p>原名 {originalName}</p>}
       <p className="im-handle matrix-contact-mxid">{room.peerMxid}</p>
     </ContactSummary>
     <div className="im-profile-actions">
-      <button className="im-primary" type="button" data-testid="matrix-contact-send" onClick={onChat}><MessageCircle size={18} />发送消息</button>
-      <button className="friends-button" type="button" data-testid="matrix-contact-agent-directory" onClick={onAgents}><Sparkles size={15} aria-hidden="true" />查看 Agent</button>
+      {onChat && <button className="im-primary" type="button" data-testid="matrix-contact-send" onClick={onChat}><MessageCircle size={18} />发送消息</button>}
       <MatrixNameEditor key={JSON.stringify([account, room.peerMxid])} name={room.alias ?? ""} label="设置备注" hint="仅此设备可见。清空后恢复对方的显示名。" optional
         testId="matrix-contact-alias" save={name => act({ action: "contact-alias-set", roomId: room.id, name, expectedAccount: account })} />
     </div>
-    <MatrixPreviewNames names={room.agentPreview ?? []} />
+    <MatrixContactAgents room={room} account={account} act={act} bridge={bridge} onOpenAgent={onOpenAgent} onImported={onImported}
+      localAgents={localAgents} identityReady={identityReady} verificationRequested={verificationRequested} />
   </div>;
 }
 
@@ -443,14 +436,18 @@ export function MatrixFriends({ snapshot, act, open, localContacts, bridge }: {
   </div>;
 }
 
-function MatrixContactDetails({ room, account, act, bridge, onClose, onOpenAgent, onImported, localAgents, showAgents, identityReady }: {
-  room: MatrixRoomSummary; account?: string; act: MatrixAction; bridge?: PersonalDesktopBridge; onClose(): void;
+function MatrixContactAgents({ room, account, act, bridge, onOpenAgent, onImported, localAgents, identityReady, verificationRequested }: {
+  room: MatrixRoomSummary; account?: string; act: MatrixAction; bridge?: PersonalDesktopBridge;
   onOpenAgent(target: MatrixAgentTarget): void; onImported(contactId: string): void;
-  localAgents: readonly Contact[]; showAgents: boolean; identityReady?: boolean;
+  localAgents: readonly Contact[]; identityReady?: boolean; verificationRequested?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [verificationOpen, setVerificationOpen] = useState(false);
+  const verificationButton = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (verificationRequested) verificationButton.current?.focus();
+  }, [verificationRequested]);
   const [previewSelection, setPreviewSelection] = useState<FederatedAgentSelection[]>();
   const roomId = room.id;
   const verification = room.verification;
@@ -466,72 +463,76 @@ function MatrixContactDetails({ room, account, act, bridge, onClose, onOpenAgent
   const candidates = invitationCandidates(localAgents);
   const beginVerification = () => {
     setVerificationOpen(true);
+    verificationButton.current?.focus();
     if (verification?.phase === "offer") void verify({ action: "verify-accept", roomId, flowId: verification.flowId });
     else if (!active) void verify({ action: "verify-start", roomId });
   };
-  return <Modal title={matrixRoomName(room)} className="im-dialog im-friends-dialog" onClose={onClose}>
-    <div className="friends-panel matrix-chat-details" data-testid="matrix-chat-details-panel">
-      {!verified && <section className="friends-card matrix-agent-start" data-testid="matrix-agent-start">
-        <div className="matrix-agent-preview-header"><Sparkles size={16} aria-hidden="true" /><strong>好友 Agent</strong></div>
-        {room.agentPreview?.length ? <>
-          <MatrixPreviewNames names={room.agentPreview} />
-          <button type="button" className="friends-button primary" data-testid="matrix-agent-verify-and-open" disabled={pending} onClick={beginVerification}>核验后打开对话</button>
-        </> : null}
-        {previewSelection ? <>
-          <FederatedAgentSelector candidates={candidates} selections={previewSelection} onChange={setPreviewSelection} disabled={pending} />
-          <div className="friends-actions">
-            <button type="button" className="friends-button primary" disabled={pending} data-testid="matrix-preview-share-save" onClick={async () => {
-              const entries = candidates.filter(candidate => previewSelection.some(selection => selection.agentId === candidate.agentId))
-                .map(({ agentId, name, visibilityVersion }) => ({ agentId, name, visibilityVersion }));
-              if (await verify({ action: "contact-preview-share", roomId, entries, expectedAccount: account })) setPreviewSelection(undefined);
-            }}>分享预览</button>
-            <button type="button" className="friends-text" disabled={pending} onClick={() => setPreviewSelection(undefined)}>取消</button>
-          </div>
-        </> : <button type="button" className="friends-button" data-testid="matrix-preview-share-edit" disabled={pending}
-          onClick={() => setPreviewSelection(room.previewSelections ?? [])}>{room.previewSelections?.length ? "管理已选 Agent" : "分享我的 Agent"}</button>}
-        <small>好友可以先看名称。首次对话需要核验身份和获得授权。</small>
-      </section>}
-      <details className="friends-card" data-testid="matrix-verification" open={active || verificationOpen}
-        onToggle={event => { if (!active) setVerificationOpen(event.currentTarget.open); }}>
-        <summary data-testid="matrix-verify-open">{verification?.phase === "verified" ? "加密身份已验证" :
-          verification?.phase === "offer" ? "收到核验请求" : verification?.phase === "compare" ? "核对验证码" : "核验加密身份"}</summary>
-        {verification?.phase === "compare" && <div className="friends-field">
-          <strong>和对方核对验证码</strong>
-          {verification.emoji && <p aria-label="表情验证码">{verification.emoji.map(([emoji]) => emoji).join(" ")}</p>}
-          {verification.decimal && <p aria-label="数字验证码">{verification.decimal.join("　")}</p>}
-          <div className="friends-actions">
-            <button className="friends-button primary" type="button" data-testid="matrix-verify-match" disabled={pending}
-              onClick={() => void verify({ action: "verify-reply", roomId, flowId: verification.flowId, comparisonId: verification.comparisonId, matches: true })}>一致</button>
-            <button className="friends-text" type="button" data-testid="matrix-verify-mismatch" disabled={pending}
-              onClick={() => void verify({ action: "verify-reply", roomId, flowId: verification.flowId, comparisonId: verification.comparisonId, matches: false })}>不一致</button>
-          </div>
-        </div>}
-        {verification?.phase === "verified" && <small>此会话中的好友身份已核验。</small>}
-        {verification?.phase !== "verified" && verification?.phase !== "compare" && <div className="friends-field">
-          {verification?.phase === "waiting" && <p>等待对方完成核验</p>}
-          <div className="friends-actions">
-            {verification?.phase !== "waiting" && <button className="friends-button" type="button" disabled={pending}
-              data-testid={verification?.phase === "offer" ? "matrix-verify-accept" : "matrix-verify-start"}
-              onClick={() => void verify(verification?.phase === "offer"
-                ? { action: "verify-accept", roomId, flowId: verification.flowId } : { action: "verify-start", roomId })}>
-              {verification?.phase === "offer" ? "接受核验" : "发起核验"}
-            </button>}
-            {(verification?.phase === "offer" || verification?.phase === "waiting") && <button className="friends-text" type="button" disabled={pending}
-              data-testid="matrix-verify-cancel" onClick={() => void verify({ action: "verify-cancel", roomId, flowId: verification.flowId })}>取消</button>}
-            {!identityReady && <button className="friends-button" type="button" data-testid="matrix-verify-setup" disabled={pending}
-              onClick={() => void verify({ action: "verify-setup", roomId })}>启用加密身份</button>}
-          </div>
-        </div>}
-      </details>
-      {error && <p className="friends-error" role="alert">{error}</p>}
-      {verified && <MatrixAgents roomId={roomId} act={act} bridge={bridge} onImported={onImported} initiallyOpen={showAgents}
-        onOpenAgent={card => onOpenAgent({ roomId, publicationId: card.publicationId, targetKey: card.targetKey, name: card.name, avatar: card.avatar })} />}
-    </div>
-  </Modal>;
+  const previewNames = room.agentPreview ?? [];
+  return <div className="friends-panel matrix-contact-agents">
+    <h3 className="matrix-contact-agent-heading"><Sparkles size={16} aria-hidden="true" />对方的 Agent</h3>
+    {verified ? <MatrixAgents roomId={roomId} act={act} bridge={bridge} onImported={onImported}
+      onOpenAgent={card => onOpenAgent({ roomId, publicationId: card.publicationId, targetKey: card.targetKey, name: card.name, avatar: card.avatar })} />
+      : <div className="matrix-agent-preview" data-testid="matrix-contact-agent-preview">
+        {previewNames.length ? <>
+          <ul>{previewNames.map(name => <li key={name} dir="auto">{name}</li>)}</ul>
+          <button type="button" className="friends-button" data-testid="matrix-agent-verify-and-open"
+            disabled={pending} onClick={beginVerification}>核验身份后对话</button>
+        </> : <p className="friends-muted">对方还没有分享 Agent</p>}
+      </div>}
+    {!verified && <div className="matrix-agent-start">
+      {previewSelection ? <>
+        <FederatedAgentSelector candidates={candidates} selections={previewSelection} onChange={setPreviewSelection} disabled={pending} />
+        <small>好友可先看到名称。首次对话需要核验身份并获得授权。</small>
+        <div className="friends-actions">
+          <button type="button" className="friends-button primary" disabled={pending} data-testid="matrix-preview-share-save" onClick={async () => {
+            const entries = candidates.filter(candidate => previewSelection.some(selection => selection.agentId === candidate.agentId))
+              .map(({ agentId, name, visibilityVersion }) => ({ agentId, name, visibilityVersion }));
+            if (await verify({ action: "contact-preview-share", roomId, entries, expectedAccount: account })) setPreviewSelection(undefined);
+          }}>分享预览</button>
+          <button type="button" className="friends-text" disabled={pending} onClick={() => setPreviewSelection(undefined)}>取消</button>
+        </div>
+      </> : <button type="button" className="friends-text" data-testid="matrix-preview-share-edit" disabled={pending}
+        onClick={() => setPreviewSelection(room.previewSelections ?? [])}>{room.previewSelections?.length ? "管理已选 Agent" : "分享我的 Agent"}</button>}
+    </div>}
+    <details className="matrix-contact-verification" data-testid="matrix-verification" open={active || verificationOpen}
+      onToggle={event => { if (!active) setVerificationOpen(event.currentTarget.open); }}>
+      <summary ref={verificationButton} data-testid="matrix-verify-open">{verification?.phase === "verified" ? "加密身份已验证" :
+        verification?.phase === "offer" ? "收到核验请求" : verification?.phase === "compare" ? "核对验证码" : "核验加密身份"}</summary>
+      {verification?.phase === "compare" && <div className="friends-field">
+        <strong>和对方核对验证码</strong>
+        {verification.emoji && <p aria-label="表情验证码">{verification.emoji.map(([emoji]) => emoji).join(" ")}</p>}
+        {verification.decimal && <p aria-label="数字验证码">{verification.decimal.join("　")}</p>}
+        <div className="friends-actions">
+          <button className="friends-button primary" type="button" data-testid="matrix-verify-match" disabled={pending}
+            onClick={() => void verify({ action: "verify-reply", roomId, flowId: verification.flowId, comparisonId: verification.comparisonId, matches: true })}>一致</button>
+          <button className="friends-text" type="button" data-testid="matrix-verify-mismatch" disabled={pending}
+            onClick={() => void verify({ action: "verify-reply", roomId, flowId: verification.flowId, comparisonId: verification.comparisonId, matches: false })}>不一致</button>
+        </div>
+      </div>}
+      {verification?.phase === "verified" && <small>此会话中的好友身份已核验。</small>}
+      {verification?.phase !== "verified" && verification?.phase !== "compare" && <div className="friends-field">
+        {verification?.phase === "waiting" && <p>等待对方完成核验</p>}
+        <div className="friends-actions">
+          {verification?.phase !== "waiting" && <button className="friends-button" type="button" disabled={pending}
+            data-testid={verification?.phase === "offer" ? "matrix-verify-accept" : "matrix-verify-start"}
+            onClick={() => void verify(verification?.phase === "offer"
+              ? { action: "verify-accept", roomId, flowId: verification.flowId } : { action: "verify-start", roomId })}>
+            {verification?.phase === "offer" ? "接受核验" : "发起核验"}
+          </button>}
+          {(verification?.phase === "offer" || verification?.phase === "waiting") && <button className="friends-text" type="button" disabled={pending}
+            data-testid="matrix-verify-cancel" onClick={() => void verify({ action: "verify-cancel", roomId, flowId: verification.flowId })}>取消</button>}
+          {!identityReady && <button className="friends-button" type="button" data-testid="matrix-verify-setup" disabled={pending}
+            onClick={() => void verify({ action: "verify-setup", roomId })}>启用加密身份</button>}
+        </div>
+      </div>}
+    </details>
+    {error && <p className="friends-error" role="alert">{error}</p>}
+  </div>;
 }
 
-function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, onOpenContact }: {
-  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; failedAgent?: string; onOpenContact?(): void;
+function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, contactPanelId, contactPanelOpen, onOpenContact }: {
+  message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; failedAgent?: string;
+  contactPanelId: string; contactPanelOpen: boolean; onOpenContact?(event: MouseEvent<HTMLButtonElement>): void;
 }) {
   const mine = message.sender === mxid;
   const senderName = mine ? ownName || "我" : room?.peerMxid === message.sender ? matrixRoomName(room) :
@@ -544,7 +545,8 @@ function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, onOpe
   return <article className={`matrix-chat-message ${mine ? "mine" : ""}`} data-testid="matrix-message">
     {!mine && !agent && room?.peerMxid === message.sender && onOpenContact ?
       <button type="button" className="matrix-message-contact" data-testid="matrix-message-contact"
-        aria-label={`${senderName}的联系人信息`} aria-haspopup="dialog" onClick={onOpenContact}><Avatar contact={portrait} size="small" /></button> :
+        aria-label={`${senderName}的联系人信息`} aria-expanded={contactPanelOpen}
+        aria-controls={contactPanelOpen ? contactPanelId : undefined} onClick={onOpenContact}><Avatar contact={portrait} size="small" /></button> :
       <Avatar contact={portrait} size="small" />}
     <div className="matrix-chat-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
       {agent && <div className="matrix-chat-agent-byline">
@@ -556,15 +558,29 @@ function MatrixContactMessage({ message, room, mxid, ownName, failedAgent, onOpe
   </article>;
 }
 
-export function MatrixChat({ roomId, room, mxid, ownName, ownAgents, act, onBack, onOpenAgent, onOpenRoom, onImported, onOpenContact, bridge, identityReady, contactDetailsOpen, setContactDetailsOpen }: {
-  contactDetailsOpen: "chat" | "agents" | null; setContactDetailsOpen(value: "chat" | "agents" | null): void;
-  roomId: string; room?: MatrixRoomSummary; mxid?: string; ownName?: string; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
-  onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void; onImported(contactId: string): void; onOpenContact?(): void; bridge?: PersonalDesktopBridge; identityReady?: boolean;
+export function MatrixChat({ roomId, room, contactRoom, mxid, ownName, ownAgents, act, onBack, onOpenAgent, onOpenRoom, onImported, bridge, identityReady }: {
+  roomId: string; room?: MatrixRoomSummary; contactRoom?: MatrixRoomSummary; mxid?: string;
+  ownName?: string; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
+  onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void; onImported(contactId: string): void;
+  bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
   const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures">>({});
   const messages = chatTimeline.messages ?? [];
   const failures = new Map(chatTimeline.ownAgentFailures?.map(({ requestId, name }) => [requestId, name]));
   const [groupAgentsOpen, setGroupAgentsOpen] = useState(false);
+  const [contactPanel, setContactPanel] = useState<"profile" | "verification" | null>(null);
+  const contactPanelId = useId();
+  const contactPanelOpen = Boolean(contactRoom && contactPanel);
+  const contactTrigger = useRef<HTMLButtonElement>(null);
+  const closeContact = () => {
+    setContactPanel(null);
+    requestAnimationFrame(() => contactTrigger.current?.focus({ preventScroll: true }));
+  };
+  const openContact = (event: MouseEvent<HTMLButtonElement>) => {
+    if (contactPanelOpen) { closeContact(); return; }
+    contactTrigger.current = event.currentTarget;
+    setContactPanel("profile");
+  };
   const timeline = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
@@ -579,52 +595,69 @@ export function MatrixChat({ roomId, room, mxid, ownName, ownAgents, act, onBack
 
   const canSend = room?.membership === "join" && room.encrypted && (room.kind !== "contact" || room.accepted);
   const isGroup = room?.kind === "group";
-  const verificationRequest = room?.verification?.phase === "offer" ? "收到核验请求" :
-    room?.verification?.phase === "compare" ? "核对验证码" : undefined;
+  const verificationPhase = contactRoom?.verification?.phase;
+  const verificationRequest = verificationPhase === "offer" ? "收到核验请求" :
+    verificationPhase === "compare" ? "核对验证码" : undefined;
   const contact = canSend && room?.kind === "contact" ? room : undefined;
   const name = room ? matrixRoomName(room) : "正在同步会话";
-  return <>
-    <header className="im-header im-conversation-header">
-      <button className="im-icon" type="button" aria-label="返回聊天列表" data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
-      {room && !isGroup && onOpenContact ?
-        <ConversationIdentity name={name} portrait={<Avatar contact={matrixPeer(room)} size="small" />} testId="matrix-chat-contact" onOpen={onOpenContact} /> :
-        <>
-          {room && !isGroup && <Avatar contact={matrixPeer(room)} size="small" />}
-          <span className="im-header-copy"><strong>{name}</strong>{isGroup && <small>{room.encrypted ? "端到端加密" : "Matrix"}</small>}</span>
-        </>}
-      {contact && <div className="im-header-actions">
-        <button className="im-text-button matrix-chat-agents-trigger" type="button" data-testid="matrix-contact-agents-open" aria-haspopup="dialog"
-          onClick={() => setContactDetailsOpen("agents")}><Sparkles size={15} aria-hidden="true" />Agent</button>
-        {verificationRequest && <button className="im-text-button matrix-chat-verify-request" type="button" aria-haspopup="dialog" data-testid="matrix-verify-request"
-          onClick={() => setContactDetailsOpen("chat")}>{verificationRequest}</button>}
-        <button className="im-icon" type="button" aria-label="聊天详情" title="聊天详情" aria-haspopup="dialog"
-          data-testid="matrix-chat-details" onClick={() => setContactDetailsOpen("chat")}><Ellipsis size={21} /></button>
-      </div>}
-      {canSend && isGroup && <div className="im-header-actions">
-        <button className="im-text-button" type="button" aria-haspopup="dialog" data-testid="matrix-group-agent-open" onClick={() => setGroupAgentsOpen(true)}>群 Agent</button>
-      </div>}
-    </header>
-    {contact && <MatrixPreviewNames names={contact.agentPreview ?? []} open={() => setContactDetailsOpen("agents")} />}
-    {contact && contactDetailsOpen && <MatrixContactDetails room={contact} account={mxid} act={act} bridge={bridge} onClose={() => setContactDetailsOpen(null)}
-      onOpenAgent={onOpenAgent} onImported={onImported} localAgents={ownAgents} showAgents={contactDetailsOpen === "agents"} identityReady={identityReady} />}
-    {canSend && room?.kind === "group" && groupAgentsOpen && <MatrixGroupAgentPanel roomId={roomId} act={act} bridge={bridge}
-      onClose={() => setGroupAgentsOpen(false)} onOpenAgent={onOpenAgent} onOpenRoom={onOpenRoom} />}
-    <div className={`im-timeline ${isGroup ? "friends-messages" : "matrix-chat-timeline"}`} ref={timeline} data-testid="matrix-timeline" aria-live="polite">
-      {messages.map(message => {
-        if (!isGroup) return <MatrixContactMessage key={message.id} message={message} room={room} mxid={mxid} ownName={ownName} onOpenContact={onOpenContact}
-          failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />;
-        const sentAt = new Date(message.sentAt);
-        return <article key={message.id} className={`friends-message ${message.sender === mxid ? "mine" : ""}`} data-testid="matrix-message">
-          <small>{message.sender}</small>
-          <span>{message.text ?? "正在等待解密密钥"}</span>
-          {Number.isFinite(sentAt.getTime()) && <time dateTime={sentAt.toISOString()}>{sentAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time>}
-        </article>;
-      })}
+  return <div className="matrix-chat-layout">
+    <div className="matrix-chat-content">
+      <header className="im-header im-conversation-header">
+        <button className="im-icon" type="button" aria-label="返回聊天列表" data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
+        {room && contactRoom ?
+          <ConversationIdentity name={name} portrait={<Avatar contact={matrixPeer(room)} size="small" />} testId="matrix-chat-contact"
+            onOpen={openContact} expanded={contactPanelOpen} controls={contactPanelOpen ? contactPanelId : undefined} /> :
+          <>
+            {room && !isGroup && <Avatar contact={matrixPeer(room)} size="small" />}
+            <span className="im-header-copy"><strong>{name}</strong>{isGroup && <small>{room.encrypted ? "端到端加密" : "Matrix"}</small>}</span>
+          </>}
+        {contactRoom && verificationRequest && <div className="im-header-actions">
+          <button className="im-text-button matrix-chat-verify-request" type="button" data-testid="matrix-verify-request"
+            aria-controls={contactPanelOpen ? contactPanelId : undefined} onClick={event => {
+              contactTrigger.current = event.currentTarget;
+              setContactPanel("verification");
+            }}>{verificationRequest}</button>
+        </div>}
+        {canSend && isGroup && <div className="im-header-actions">
+          <button className="im-text-button" type="button" aria-haspopup="dialog" data-testid="matrix-group-agent-open" onClick={() => setGroupAgentsOpen(true)}>群 Agent</button>
+        </div>}
+      </header>
+      {canSend && room?.kind === "group" && groupAgentsOpen && <MatrixGroupAgentPanel roomId={roomId} act={act} bridge={bridge}
+        onClose={() => setGroupAgentsOpen(false)} onOpenAgent={onOpenAgent} onOpenRoom={onOpenRoom} />}
+      <div className={`im-timeline ${isGroup ? "friends-messages" : "matrix-chat-timeline"}`} ref={timeline} data-testid="matrix-timeline" aria-live="polite">
+        {messages.map(message => {
+          if (!isGroup) return <MatrixContactMessage key={message.id} message={message} room={room} mxid={mxid} ownName={ownName}
+            contactPanelId={contactPanelId} contactPanelOpen={contactPanelOpen} onOpenContact={contactRoom ? openContact : undefined}
+            failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />;
+          const sentAt = new Date(message.sentAt);
+          return <article key={message.id} className={`friends-message ${message.sender === mxid ? "mine" : ""}`} data-testid="matrix-message">
+            <small>{message.sender}</small>
+            <span>{message.text ?? "正在等待解密密钥"}</span>
+            {Number.isFinite(sentAt.getTime()) && <time dateTime={sentAt.toISOString()}>{sentAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time>}
+          </article>;
+        })}
+      </div>
+      {canSend ? <MatrixChatComposer roomId={roomId} isGroup={isGroup} agents={contact ? ownAgents : undefined} act={act}
+        onSent={result => {
+          if (result.messages) setChatTimeline(current => ({ messages: result.messages, ownAgentFailures: result.ownAgentFailures ?? current.ownAgentFailures }));
+        }} />
+        : <p className="im-composer-hint">{room?.kind === "contact" ? room.peerMembership === "leave" ? "好友会话已结束" : "等待好友确认" : "等待加密会话就绪"}</p>}
     </div>
-    {canSend ? <MatrixChatComposer roomId={roomId} isGroup={isGroup} agents={contact ? ownAgents : undefined} act={act}
-      onSent={result => {
-        if (result.messages) setChatTimeline(current => ({ messages: result.messages, ownAgentFailures: result.ownAgentFailures ?? current.ownAgentFailures }));
-      }} />
-      : <p className="im-composer-hint">{room?.kind === "contact" ? room.peerMembership === "leave" ? "好友会话已结束" : "等待好友确认" : "等待加密会话就绪"}</p>}
-  </>;
+    {contactRoom && contactPanelOpen && <aside className="matrix-contact-sidebar" id={contactPanelId}
+      aria-labelledby={`${contactPanelId}-title`} data-testid="matrix-contact-sidebar" onKeyDown={event => {
+        if (event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault(); closeContact();
+        }
+      }}>
+      <header className="matrix-contact-sidebar-header">
+        <h2 id={`${contactPanelId}-title`}>联系人资料</h2>
+        <button className="im-icon" type="button" autoFocus aria-label="关闭联系人资料" data-testid="matrix-contact-sidebar-close"
+          onClick={closeContact}><X size={18} /></button>
+      </header>
+      <div className="matrix-contact-sidebar-body">
+        <MatrixContactCard key={contactRoom.id} room={contactRoom} account={mxid} act={act} bridge={bridge} onOpenAgent={onOpenAgent}
+          onImported={onImported} localAgents={ownAgents} identityReady={identityReady} verificationRequested={contactPanel === "verification"} />
+      </div>
+    </aside>}
+  </div>;
 }
