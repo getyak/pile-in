@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { discoverLocalAgents, executeLocalAgent, LocalAgentError, LOCAL_AGENT_IDS } from './local-agents.mjs';
+import { guestCodexSession } from './codex-isolation.mjs';
 
 const SECRET = 'SYNTHETIC_PRIVATE_VALUE_NEVER_RETURN_479';
 const FAKE = String.raw`
@@ -41,7 +42,9 @@ else if (args[0] === 'app-server') {
   });
 }
 else if (args.includes('rpc')) { process.stdin.setEncoding('utf8'); process.stdin.on('data', line => { const c = JSON.parse(line); write(JSON.stringify({ id:c.id, success:true, data:{models:[{provider:'synthetic',id:'model-a',reasoning:true}]} }) + '\n'); }); }
-else if (args[0] === 'mcp' && args[1] === 'list') write(fixture.mcpServers || [{name:'unrelated-service',enabled:true},...(args.includes('--disable') && args.includes('apps') ? [] : [{name:'codex_app',enabled:true}])]);
+else if (args[0] === 'mcp' && args[1] === 'list') setTimeout(() => write(
+  fixture.mcpServers || [{name:'unrelated-service',enabled:true},...(args.includes('--disable') && args.includes('apps') ? [] : [{name:'codex_app',enabled:true}])]
+), fixture.mcpDelayMs || 0);
 else if (args[0] === 'features' && args[1] === 'list') write(mode === 'missing-tool-control' ? 'shell_tool stable true' : 'apps browser_use browser_use_external computer_use view_image shell_tool unified_exec multi_agent plugins remote_plugin code_mode_host in_app_browser memories hooks skill_search skip_host_skill_discovery');
 else if (args[0] === 'exec' && args.includes('--help')) write('--ignore-user-config --ignore-rules');
 else if ((args[0] === 'login' || args[0] === 'auth') && args[1] === 'status') later(() => {
@@ -68,6 +71,21 @@ else if (args[0] === '--help') {
     if (mode === 'quota') { process.stderr.write('429 quota exceeded ' + secret); process.exitCode = 1; return; }
     if (mode === 'malicious-output') { write(JSON.stringify({ type: 'tool_result', text: secret })); process.stderr.write(secret); return; }
     const done = () => {
+      if (mode === 'codex-transport-error') {
+        write(JSON.stringify({ type: 'turn.failed', error: { message: 'stream disconnected before completion: error sending request ' + secret } }) + '\n');
+        process.exitCode = 1;
+        return;
+      }
+      if (mode === 'codex-quota-stderr') {
+        write(JSON.stringify({ type: 'turn.failed', error: { message: 'request failed' } }) + '\n');
+        process.stderr.write('429 quota exceeded ' + secret);
+        process.exitCode = 1;
+        return;
+      }
+      if (mode === 'codex-empty-reply') {
+        write(JSON.stringify({ type: 'turn.completed' }) + '\n');
+        return;
+      }
       if (id === 'claude') write({ type: 'result', subtype: 'success', is_error: mode === 'failed-event', result: '# 合成文档\n\nActual fixture result.' });
       else {
         if (mode === 'recovered-stream-error') write(JSON.stringify({ type: 'error', message: 'Reconnecting... 1/5 ' + secret }) + '\n');
@@ -138,6 +156,21 @@ test('native tools isolate inherited MCP names containing spaces, dots, Unicode 
   assert.ok(!call.args.some(arg => arg.startsWith('mcp_servers.service.with.dots.')));
 });
 
+test('a slow MCP inventory can complete beyond the general probe deadline', async t => {
+  const f = await fixture(t, { mcpDelayMs: 900 });
+  f.deps.probeTimeoutMs = 600;
+  await f.execute('codex', { deviceAccess: 'chat' });
+  const call = f.calls.find(item => item.args[0] === 'exec');
+  assert.ok(call.args.includes('mcp_servers={"unrelated-service"={enabled=false}}'));
+});
+
+test('an MCP inventory timeout is reported before any model call', async t => {
+  const f = await fixture(t, { mcpDelayMs: 900 });
+  f.deps.mcpInventoryTimeoutMs = 600;
+  await assert.rejects(f.execute('codex', { deviceAccess: 'chat' }), safeError('mcp_inventory_timeout'));
+  assert.ok(!f.calls.some(item => item.args[0] === 'exec'));
+});
+
 test('unrepresentable MCP inventories fail before model execution with an isolation error', async t => {
   for (const mcpServers of [[{ name: 'bad\nname' }], [{ name: null }], { unexpected: true }]) {
     const f = await fixture(t, { mcpServers });
@@ -162,6 +195,26 @@ test('guest mode discards user customization and private environment while retai
   assert.equal(call.options.env.PRIVATE_OWNER_CONTEXT, undefined);
   assert.ok(call.args.includes('model-a'));
 });
+
+test('isolated Codex chat can run read-only without a tool session or its owning global instructions', async t => {
+  const f = await fixture(t, { version: '0.163.0' });
+  const ownerHome = join(f.directory, '.codex');
+  await mkdir(ownerHome);
+  await writeFile(join(ownerHome, 'auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: SECRET }), { mode: 0o600 });
+  await writeFile(join(ownerHome, 'AGENTS.md'), 'PRIVATE GLOBAL INSTRUCTIONS');
+  const isolated = await guestCodexSession(f.workspace, f.deps);
+  t.after(isolated.close);
+  const executionSnapshot = { model: 'model-a', provider: 'openai', thinking: 'medium' };
+  await f.execute('codex', { deviceAccess: 'chat', isolateUserContext: true, executionSnapshot, deps: isolated.deps });
+  const call = f.calls.find(item => item.args[0] === 'exec' && !item.args.includes('--help'));
+  assert.equal(call.args[call.args.indexOf('-s') + 1], 'read-only');
+  assert.ok(call.args.includes('--ephemeral'));
+  assert.ok(!call.args.some(arg => arg.startsWith('mcp_servers.agentroom.')));
+  assert.equal(call.options.env.AGENTROOM_TOOL_TOKEN, undefined);
+  assert.notEqual(call.options.env.CODEX_HOME, ownerHome);
+  await assert.rejects(readFile(join(call.options.env.CODEX_HOME, 'AGENTS.md')), { code: 'ENOENT' });
+});
+
 async function until(predicate, timeout = 3000) {
   const deadline = Date.now() + timeout;
   while (!(await predicate())) {
@@ -299,6 +352,18 @@ test('Codex accepts a completed response after a recoverable stream error', asyn
   const result = await f.execute('codex');
   assert.match(result.markdown, /Actual fixture result/);
   assert.ok(!JSON.stringify(result).includes(SECRET));
+});
+
+test('Codex classifies a failed provider connection separately from an empty completed reply', async t => {
+  const f = await fixture(t, { mode: 'codex-transport-error' });
+  await assert.rejects(f.execute(), safeError('provider_unreachable'));
+  f.setMode('codex-empty-reply');
+  await assert.rejects(f.execute(), safeError('reply_missing'));
+});
+
+test('generic Codex failure events keep known provider errors from stderr', async t => {
+  const f = await fixture(t, { mode: 'codex-quota-stderr' });
+  await assert.rejects(f.execute(), safeError('provider_limit'));
 });
 
 test('malicious, incomplete, and failed structured output cannot turn stderr or tool results into a report', async t => {

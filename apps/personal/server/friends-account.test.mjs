@@ -61,6 +61,33 @@ async function login(client, outbox, email, name = '新账号') {
   return state;
 }
 
+test('profile Agent cards are visible only to the owner and accepted verified friends', async t => {
+  const f = await fixture(t);
+  const owner = f.desktop().client(), friend = f.desktop().client(), stranger = f.desktop().client();
+  const { profile } = await login(owner, f.outbox, 'card-owner@example.test');
+  const peer = (await login(friend, f.outbox, 'card-friend@example.test')).profile;
+  await login(stranger, f.outbox, 'card-stranger@example.test');
+  const agentId = 'a'.repeat(64);
+  assert.equal((await f.raw('profile-agents', { code: profile.code })).status, 401);
+  assert.deepEqual((await owner.state()).profileAgents, []);
+  assert.throws(() => owner.act({ action: 'profile-agent-visibility', agentId, name: '写作伙伴', visible: true, instructions: 'private' }), { code: 'invalid_input' });
+  await owner.act({ action: 'profile-agent-visibility', agentId, name: '写作伙伴', visible: true });
+  assert.deepEqual((await owner.state()).profileAgents, [{ id: agentId, name: '写作伙伴' }]);
+  await assert.rejects(stranger.act({ action: 'profile-agents', code: profile.code }), { code: 'friend_access_denied' });
+  const pending = await friend.act({ action: 'request', code: profile.code, version: 0 });
+  await assert.rejects(friend.act({ action: 'profile-agents', code: profile.code }), { code: 'friend_access_denied' });
+  const accepted = await owner.act({ action: 'respond', code: peer.code, version: pending.relationship.version, decision: 'accept' });
+  assert.deepEqual(await friend.act({ action: 'profile-agents', code: profile.code }), { agents: [{ name: '写作伙伴' }] });
+  assert.equal((await friend.act({ action: 'lookup', code: profile.code })).agents, undefined);
+  const revision = (await friend.state()).revision;
+  await owner.act({ action: 'profile-agent-visibility', agentId, visible: false });
+  assert.deepEqual(await friend.act({ action: 'profile-agents', code: profile.code }), { agents: [] });
+  assert.ok((await friend.state()).revision > revision);
+  await owner.act({ action: 'profile-agent-visibility', agentId, name: '写作伙伴', visible: true });
+  await owner.act({ action: 'respond', code: peer.code, version: accepted.relationship.version, decision: 'remove' });
+  await assert.rejects(friend.act({ action: 'profile-agents', code: profile.code }), { code: 'friend_access_denied' });
+});
+
 test('verified browser and desktop sessions recover the same friend code, requests and messages', async t => {
   const f = await fixture(t, true);
   const a = f.desktop(), b = f.desktop();
@@ -348,4 +375,18 @@ test('a verified source Mac can recover legacy ownership if the first login resp
   const retry = await verifyEmail();
   assert.deepEqual(retry.body.profile, original.body.profile);
   assert.equal(retry.body.legacyLinked, true);
+});
+
+
+test('an inbox decision bound to another profile leaves the pending friendship intact', async t => {
+  const f = await fixture(t, true);
+  const alice = f.desktop().client(), bob = f.desktop().client();
+  const first = await alice.act({ action: 'register', clientId: randomUUID(), name: 'Alice' });
+  const second = await bob.act({ action: 'register', clientId: randomUUID(), name: 'Bob' });
+  const pending = await alice.act({ action: 'request', code: second.profile.code, version: 0 });
+  const command = { action: 'respond', code: first.profile.code, version: pending.relationship.version, decision: 'accept' };
+  await assert.rejects(bob.actForProfile(command, first.profile.code), { code: 'friend_login_changed' });
+  assert.equal((await bob.state()).relationships[0].state, 'pending');
+  const accepted = await bob.actForProfile(command, second.profile.code);
+  assert.equal(accepted.relationship.state, 'accepted');
 });
