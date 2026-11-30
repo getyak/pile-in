@@ -511,10 +511,16 @@ export class MatrixHost {
     try {
       if (this.agentAccount !== account || this.signingOut) throw new Error("Matrix 账号已切换");
       const sent = await this.send({ action: "own-agent-message", scope, text: humanText, transactionId: command.transactionId });
-      if (!sent.ownAgentScope || !sameMatrixOwnAgentScope(scope, sent.ownAgentScope) || this.agentAccount !== account) {
+      if (!sent.ownAgentScope || !sameMatrixOwnAgentScope(scope, sent.ownAgentScope) || this.agentAccount !== account || this.signingOut) {
         throw new Error("好友私聊已变化，Agent 未加入本轮");
       }
-      await utility({ action: "matrix-dm-dispatch", ...request });
+      const humanTextHash = createHash("sha256").update(humanText).digest("hex");
+      const result = await this.send({ action: "own-agent-confirm", scope, transactionId: command.transactionId, humanTextHash });
+      const current = result.ownAgentScope;
+      if (this.agentAccount !== account || this.signingOut || current === null || (current && !sameMatrixOwnAgentScope(scope, current))) {
+        throw new Error("好友私聊已变化，Agent 未加入本轮");
+      }
+      if (current && result.ownAgentReceipt) await utility({ action: "matrix-dm-dispatch", ...request, receipt: result.ownAgentReceipt });
       return sent.snapshot;
     } finally { this.queueOwnAgentReplies(); }
   }
@@ -569,8 +575,8 @@ export class MatrixHost {
           if (signal.aborted || this.agentAccount !== account || this.signingOut) return;
           const current = result.ownAgentScope;
           if (!current || !sameMatrixOwnAgentScope(scope, current)) continue;
-          if (result.ownAgentAcknowledged === true) {
-            await utility({ action: "matrix-dm-dispatch", scope, requestId });
+          if (result.ownAgentReceipt) {
+            await utility({ action: "matrix-dm-dispatch", scope, requestId, receipt: result.ownAgentReceipt });
             retry = true;
           }
         } catch { retry = true; }

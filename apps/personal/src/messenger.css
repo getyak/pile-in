@@ -173,6 +173,7 @@
 .im-mentions button:hover, .im-mentions button[aria-selected="true"] { background: var(--im-hover); }
 .im-mentions button > span:last-child { display: flex; flex-direction: column; font-size: 12px; }
 .im-mentions small { color: var(--im-muted); font-size: 10px; }
+.im-mentions .im-mention-empty { padding: 9px 10px; color: var(--im-muted); font-size: 12px; }
 .im-mention-hint { margin: 5px 8px 1px; padding-top: 6px; border-top: 1px solid var(--im-line); color: var(--im-muted); font-size: 11px; }
 .im-welcome { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 50px 28px 80px; overflow: auto; }
 .im-welcome-symbol { color: var(--im-blue); width: 56px; height: 56px; display: grid; place-items: center; margin-bottom: 22px; }
@@ -193,7 +194,7 @@
 .im-contact-summary { display: flex; align-items: flex-start; gap: 20px; width: 100%; max-width: 720px; min-width: 0; }
 .im-contact-summary > div { flex: 1; min-width: 0; }
 .im-contact-summary .im-avatar.hero { width: 72px; height: 72px; border-radius: 22px; font-size: 28px; }
-.im-contact-detail h2 { font-size: 22px; line-height: 1.4; font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
+.im-contact-summary h2 { font-size: 22px; line-height: 1.4; font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
 .im-contact-summary p { margin-top: 10px; font-size: 13px; line-height: 1.8; color: var(--im-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .im-handle { color: var(--im-blue); font-size: 12px; overflow-wrap: anywhere; }
 .im-contact-detail > p { margin-top: 18px; text-align: center; max-width: 420px; font-size: 13px; color: var(--im-muted); white-space: pre-wrap; }

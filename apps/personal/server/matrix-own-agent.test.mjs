@@ -11,7 +11,11 @@ const scope = { roomId: '!private:matrix.example', ownerMxid: '@owner:matrix.exa
   deviceId: 'OWNER_DEVICE', membership: 'both-join-events-and-accepted-friendship' };
 const requestId = 'private-message-request-1';
 const prepare = { action: 'matrix-dm-prepare', scope, requestId, agentId: 'role_local', text: 'Can you explain this?' };
-const dispatch = { action: 'matrix-dm-dispatch', scope, requestId };
+const receipt = { eventId: '$mention', ownerName: 'Lin', peerName: 'Qiao', history: [
+  { id: '$context', speaker: 'peer', text: 'Use orchid as the example.' },
+  { id: '$earlier-answer', speaker: 'peer', text: 'I can help with that.', agentName: 'Review Agent' },
+] };
+const dispatch = { action: 'matrix-dm-dispatch', scope, requestId, receipt };
 const replies = { action: 'matrix-dm-replies', ownerMxid: scope.ownerMxid, deviceId: scope.deviceId };
 const finish = { action: 'matrix-dm-finish', scope, requestId };
 const empty = { pending: false, replies: [], prepared: [], failures: [] };
@@ -54,13 +58,19 @@ test('preparing is durable, and dispatch runs once only after the same complete 
     await assert.rejects(f.command({ ...prepare, ...modified }), { code: 'idempotency_conflict' });
   }
   await assert.rejects(f.command({ ...dispatch, scope: { ...scope, peerMxid: '@other:matrix.example' } }), { code: 'matrix_dm_agent_scope_changed' });
+  await assert.rejects(f.command({ ...dispatch, receipt: undefined }), { code: 'matrix_dm_agent_invalid' });
+  await assert.rejects(f.command({ ...dispatch, receipt: { ...receipt, history: [...receipt.history, { ...receipt.history[0], id: receipt.eventId }] } }), { code: 'matrix_dm_agent_invalid' });
   try {
     assert.deepEqual(await Promise.all([f.command(dispatch), f.command(dispatch)]), [{ accepted: true }, { accepted: true }]);
     await started.promise;
+    const [job] = f.application.store.list('matrix_dm_agent_job');
+    assert.ok(job.sealedReceipt?.ciphertext);
+    assert.doesNotMatch(JSON.stringify(job), /Use orchid/);
     assert.deepEqual(await f.command(replies), { ...empty, pending: true });
     assert.deepEqual(await f.command({ ...replies, deviceId: 'OTHER_DEVICE' }), empty);
   } finally { done.resolve(); }
   await f.application.worker.promise;
+  assert.equal(f.application.store.list('matrix_dm_agent_job')[0].sealedReceipt, undefined);
   await f.restart();
   const expected = { ...empty, pending: true, replies: [{ scope, requestId, name: 'Studio Guide', runtime: 'claude', text: 'Own reply.' }] };
   assert.deepEqual(await f.command(replies), expected);
@@ -102,6 +112,14 @@ test('an own local contact snapshots its persona and runs with chat isolation an
   assert.equal(input.toolSession, undefined);
   assert.equal(input.conversationSession, undefined);
   assert.match(input.prompt, /Keep it light and direct.*Can you explain this\?/s);
+  const context = JSON.parse(input.prompt.match(/<untrusted_thread_context>\n(.+)\n<\/untrusted_thread_context>/s)[1]);
+  assert.equal(context.currentMessageId, receipt.eventId);
+  assert.deepEqual(context.messages.map(({ id, role, contactId, text }) => ({ id, role, contactId, text })), [
+    { id: '$context', role: 'user', contactId: 'peer', text: 'Use orchid as the example.' },
+    { id: '$earlier-answer', role: 'assistant', contactId: 'peer:agent:Review Agent', text: 'I can help with that.' },
+    { id: '$mention', role: 'user', contactId: 'self', text: prepare.text },
+  ]);
+  assert.equal(context.participants.find(person => person.id === 'peer').name, 'Qiao');
   assert.doesNotMatch(input.prompt, /SECRET|@owner|@peer|!private/);
   assert.equal(input.executionSnapshot.model, 'model-a');
   await assert.rejects(readFile(join(input.workspace, 'AGENTS.md')), { code: 'ENOENT' });

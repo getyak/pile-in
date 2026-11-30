@@ -9,6 +9,13 @@ export function sameMatrixOwnAgentScope(a: MatrixOwnAgentScope, b: MatrixOwnAgen
     a.deviceId === b.deviceId && a.membership === b.membership;
 }
 
+export type MatrixOwnAgentReceipt = {
+  eventId: string;
+  ownerName: string;
+  peerName: string;
+  history: { id: string; speaker: "owner" | "peer"; text: string; agentName?: string }[];
+};
+
 export const MATRIX_CONTACT_TYPE = "com.agentstudio.contact.v1";
 export const MATRIX_CONTACT_ACCEPT = "com.agentstudio.contact.accept.v1";
 export const MATRIX_CONTACT_ACCOUNT_DATA = "com.agentstudio.contact.receipt.v1";
@@ -51,7 +58,7 @@ export type MatrixShareDraft = { roomId: string; peerMxid: string; invitationId?
 
 export type MatrixRuntimeResult = { snapshot: MatrixSnapshot; session?: MatrixSessionRecord; agentAuthority?: MatrixAgentAuthority; encryptedKeys?: string;
   ownAgentScope?: MatrixOwnAgentScope | null;
-  ownAgentAcknowledged?: boolean;
+  ownAgentReceipt?: MatrixOwnAgentReceipt;
   agentPackets?: Array<{ inboxId: string; packet: AgentDeviceIncoming }>; deviceAck?: AgentDeviceAck; shareDrafts?: MatrixShareDraft[]; shareDraft?: MatrixShareDraft };
 
 export interface ContactMembership {
