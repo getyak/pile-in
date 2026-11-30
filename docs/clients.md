@@ -197,13 +197,15 @@ The personal Contacts screen opens Friends through `im-friends-open` or the add-
 
 ### 个人 Messenger 的 Matrix 会话
 
+「Matrix 好友」弹窗顶部显示账号和连接状态，下方依次提供发送申请、处理邀请和查看好友的入口。群聊与加密历史工具默认折叠，短窗口可滚动正文，标题与关闭按钮始终可见。
+
 | UI | Test hook |
 | --- | --- |
 | 账号入口、注册与连接 | `matrix-open`, `matrix-login`, `matrix-homeserver`, `matrix-username`, `matrix-password`, `matrix-register-toggle`, `matrix-login-submit`, `matrix-account` |
 | 加密历史密钥导出与导入 | `matrix-keys-open`, `matrix-keys-mode`, `matrix-keys-password`, `matrix-keys-confirm`, `matrix-keys-submit`, `matrix-keys-result`, `matrix-keys-error` |
 | 退出账号和恢复 | `matrix-logout`, `matrix-forget-session` |
 | 好友和邀请 | `matrix-friend-input`, `matrix-friend-send`, `matrix-invitations`, `matrix-invitation`, `matrix-outgoing`, `matrix-accept`, `matrix-reject`, `matrix-friend-remove`, `matrix-friend-removal-retry`, `matrix-contact-history-open`, `matrix-contact-history` |
-| 群聊 | `matrix-group-title`, `matrix-group-member`, `matrix-group-create` |
+| 群聊 | `matrix-group-open`, `matrix-group-title`, `matrix-group-member`, `matrix-group-create` |
 | 群 Agent | `matrix-group-agent-open`, `matrix-group-agent-panel`, `matrix-group-agent-own`, `matrix-group-agent-set`, `matrix-group-agent-offer`, `matrix-group-agent-call`, `matrix-group-agent-friend` |
 | 会话和筛选 | `matrix-room-row`, `matrix-chat-back`, `matrix-timeline`, `matrix-message`, `matrix-composer`, `matrix-send`, `im-filter-agent`, `im-filter-human` |
 | 好友名片 | `matrix-contact-row`, `matrix-chat-contact`, `matrix-message-contact`, `matrix-contact-card`, `matrix-contact-send` |

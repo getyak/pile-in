@@ -1,0 +1,201 @@
+.im-app .im-dialog.matrix-friends-dialog.modal {
+  --matrix-friends-inset: clamp(16px, 4vw, 24px);
+  width: min(560px, calc(100vw - 24px));
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+.im-app .im-dialog.matrix-friends-dialog .modal-inner {
+  height: auto;
+  max-height: calc(100dvh - 26px);
+  overflow: hidden;
+}
+.im-app .im-dialog.matrix-friends-dialog .modal-header {
+  padding: 12px var(--matrix-friends-inset);
+}
+.matrix-friends-panel {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 20px;
+  min-height: 0;
+  padding: 18px var(--matrix-friends-inset) 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.matrix-friends-panel .friends-button,
+.matrix-friends-panel .friends-text {
+  flex: none;
+  min-height: 34px;
+}
+.matrix-friends-panel .friends-text {
+  padding-inline: 8px;
+  border-radius: 7px;
+  color: var(--im-muted);
+  text-decoration: none;
+}
+.matrix-friends-panel .friends-text:hover:not(:disabled) {
+  background: var(--im-hover);
+  color: var(--im-ink);
+}
+.matrix-friends-panel .friends-button.primary {
+  background: var(--im-outgoing);
+  color: #fff;
+}
+.matrix-friends-panel .friends-button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--im-outgoing) 90%, #000);
+}
+
+.matrix-friends-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "status logout" "id logout";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--im-hover);
+}
+.matrix-friends-status {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.matrix-friends-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--im-muted);
+}
+.matrix-friends-status[data-state="ready"]::before {
+  background: #3a9b70;
+}
+.matrix-friends-account .matrix-friends-id {
+  grid-area: id;
+  color: var(--im-muted);
+  opacity: 1;
+  font-size: 11px;
+  user-select: text;
+}
+.matrix-friends-account .friends-text {
+  grid-area: logout;
+  white-space: nowrap;
+}
+.matrix-friends-add > label {
+  font-weight: 600;
+}
+.matrix-friends-add-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.matrix-friends-add-controls input,
+.matrix-friends-add-controls .friends-button {
+  min-height: 38px;
+}
+
+.matrix-friends-directory {
+  display: grid;
+  gap: 8px;
+}
+.matrix-friends-list {
+  border: 1px solid var(--im-line);
+  border-radius: 11px;
+}
+.matrix-friends-list > div {
+  padding: 4px 8px;
+}
+.matrix-friends-list > div + div {
+  border-top: 1px solid var(--im-line);
+}
+.matrix-friends-contact .im-chat-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  margin: 0;
+  padding: 5px 6px;
+}
+.matrix-friends-contact .im-chat-row > .im-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+.matrix-friends-contact .friends-text {
+  white-space: nowrap;
+}
+.matrix-friends-contact .friends-text:hover:not(:disabled) {
+  color: var(--danger);
+}
+.matrix-friends-empty {
+  padding: 11px 0;
+  color: var(--im-muted);
+  font-size: 13px;
+}
+
+.matrix-friends-tools {
+  border-block: 1px solid var(--im-line);
+}
+.matrix-friends-tools > details + details {
+  border-top: 1px solid var(--im-line);
+}
+.matrix-friends-tools > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin: 0;
+  padding-inline: 6px;
+  border-radius: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+.matrix-friends-tools > details > summary::-webkit-details-marker {
+  display: none;
+}
+.matrix-friends-tools > details > summary:hover {
+  background: var(--im-hover);
+}
+.matrix-friends-tools > details > summary > span {
+  flex: 1;
+}
+.matrix-friends-tools > details > summary > svg {
+  flex: none;
+  color: var(--im-muted);
+}
+.matrix-friends-panel .matrix-friends-tools > details[open] > summary {
+  margin: 0;
+}
+.matrix-friends-tools > details[open] > summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.matrix-friends-tools > details > .friends-field {
+  padding: 8px 6px 14px;
+}
+.matrix-friends-tools .friends-field > .friends-text {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.matrix-friends-tools .friends-options label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 410px) {
+  .matrix-friends-panel {
+    gap: 16px;
+  }
+  .matrix-friends-account {
+    grid-template-areas: "status logout" "id id";
+  }
+}
+@media (max-width: 340px) {
+  .matrix-friends-add-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .matrix-friends-add-controls .friends-button {
+    justify-self: start;
+  }
+}

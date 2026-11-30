@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ChevronRight, Ellipsis, LockKeyhole, MessageCircle, Users } from "lucide-react";
+import { ArrowLeft, ChevronRight, Ellipsis, History, LockKeyhole, MessageCircle, Users } from "lucide-react";
 import { isMatrixInvitation, isMatrixOutgoingRequest, type MatrixCommand, type MatrixMessage, type MatrixRoomSummary, type MatrixSnapshot } from "./matrix-contract";
 import type { PersonalDesktopBridge } from "./desktop-contract";
 import { MatrixAgents, MatrixFriendAgentProfile, MatrixGroupAgentPanel, type MatrixAgentTarget } from "./MatrixAgents";
@@ -12,6 +12,7 @@ import { defaultFederatedAgentSelections, type FederatedAgentCandidate, type Fed
 import type { Contact } from "./types";
 import "./friends.css";
 import "./matrix-chat.css";
+import "./matrix-friends.css";
 
 export type MatrixAction = (command: MatrixCommand) => Promise<MatrixSnapshot>;
 
@@ -137,8 +138,8 @@ function MatrixKeyFiles({ act, disabled }: { act: MatrixAction; disabled: boolea
     catch (failure) { setError(displayError(failure)); }
     finally { setPending(false); }
   }
-  return <details className="friends-card" onToggle={event => { if (!event.currentTarget.open) clear(); }}>
-    <summary data-testid="matrix-keys-open">恢复加密历史</summary>
+  return <details onToggle={event => { if (!event.currentTarget.open) clear(); }}>
+    <summary data-testid="matrix-keys-open"><LockKeyhole size={16} aria-hidden="true" /><span>备份与恢复加密历史</span><ChevronRight size={16} aria-hidden="true" /></summary>
     <form className="friends-field" onSubmit={event => void submit(event)}>
       <label className="friends-field">房间密钥
         <select data-testid="matrix-keys-mode" disabled={pending || disabled} value={mode}
@@ -238,7 +239,7 @@ export function MatrixAccount({ snapshot, act, open, localContacts, bridge }: {
     finally { setPending(false); }
   }
 
-  if (!snapshot?.account) return <form className="friends-panel" data-testid="matrix-login" onSubmit={event => {
+  if (!snapshot?.account) return <form className="friends-panel matrix-friends-panel" data-testid="matrix-login" onSubmit={event => {
     event.preventDefault();
     void run({ action: registering ? "register" : "login", homeserver, username, password }, () => setPassword(""));
   }}>
@@ -254,16 +255,21 @@ export function MatrixAccount({ snapshot, act, open, localContacts, bridge }: {
     </div>
   </form>;
 
-  return <div className="friends-panel" data-testid="matrix-account">
-    <div className="friends-row">
-      <span><strong>{snapshot.account.mxid}</strong><small>{snapshot.state === "ready" ? "已连接" : snapshot.state === "offline" ? "正在重连" : "正在同步"}</small></span>
-      <button className="friends-button" type="button" data-testid="matrix-logout" disabled={pending} onClick={() => void run({ action: "logout" })}>退出</button>
+  return <div className="friends-panel matrix-friends-panel" data-testid="matrix-account">
+    <div className="matrix-friends-account">
+      <span className="matrix-friends-status" data-state={snapshot.state} role="status">
+        {snapshot.state === "ready" ? "已连接" : snapshot.state === "offline" ? "正在重连" : "正在同步"}
+      </span>
+      <small className="matrix-friends-id">{snapshot.account.mxid}</small>
+      <button className="friends-text" type="button" data-testid="matrix-logout" disabled={pending} onClick={() => void run({ action: "logout" })}>退出登录</button>
     </div>
-    <MatrixKeyFiles key={snapshot.account.mxid} act={act} disabled={pending} />
     {error && <p className="friends-error" role="alert">{error}</p>}
-    <form className="friends-field" onSubmit={event => { event.preventDefault(); void run({ action: "friend-request", mxid: friend }, () => setFriend("")); }}>
-      <label className="friends-field">添加好友<input value={friend} onChange={event => setFriend(event.target.value)} placeholder="@朋友:服务器" data-testid="matrix-friend-input" required /></label>
-      <div className="friends-actions"><button className="friends-button primary" data-testid="matrix-friend-send" disabled={pending}>发送好友申请</button></div>
+    <form className="friends-field matrix-friends-add" onSubmit={event => { event.preventDefault(); void run({ action: "friend-request", mxid: friend }, () => setFriend("")); }}>
+      <label htmlFor="matrix-friend-id">添加好友</label>
+      <div className="matrix-friends-add-controls">
+        <input id="matrix-friend-id" value={friend} onChange={event => setFriend(event.target.value)} placeholder="@朋友:服务器" data-testid="matrix-friend-input" required />
+        <button type="submit" className="friends-button primary" data-testid="matrix-friend-send" disabled={pending}>发送申请</button>
+      </div>
     </form>
     {invitations.length > 0 && <section className="friends-list" data-testid="matrix-invitations"><h3>收到的申请</h3>
       {invitations.map(room => <MatrixInvitationCard key={room.id} room={room} contacts={localContacts} pending={pending} respond={command => {
@@ -279,11 +285,12 @@ export function MatrixAccount({ snapshot, act, open, localContacts, bridge }: {
       <span>{room.title}</span><button type="button" className="friends-text" data-testid="matrix-friend-removal-retry" disabled={pending}
         onClick={() => void run({ action: "friend-remove", roomId: room.id })}>重试退出</button>
     </div>)}</section>}
-    {friends.length > 0 && <>
-      <section className="friends-list"><h3>好友</h3>{friends.map(room => {
+    <section className="matrix-friends-directory">
+      <h3>好友</h3>
+      {friends.length > 0 ? <div className="matrix-friends-list">{friends.map(room => {
         const otherChats = rooms.filter(item => item.primaryContactRoomId === room.id && (item.accepted || item.contactHistoryAvailable) && item.membership === "join");
         return <div key={room.id}>
-          <div className="friends-row">
+          <div className="friends-row matrix-friends-contact">
             <MatrixRoomRow room={room} onOpen={() => open(room.id)} />
             <button type="button" className="friends-text" data-testid="matrix-friend-remove" disabled={pending}
               onClick={() => void run({ action: "friend-remove", roomId: room.id })}>移除</button>
@@ -295,23 +302,29 @@ export function MatrixAccount({ snapshot, act, open, localContacts, bridge }: {
               onClick={() => open(item.id)}>{new Date(item.updatedAt).toLocaleString()} 的会话</button>)}
           </details>}
         </div>;
-      })}</section>
-      <details className="friends-card"><summary>建立群聊</summary><form className="friends-field" onSubmit={event => {
-        event.preventDefault(); void run({ action: "group-create", title, members }, receipt => { if (receipt.activeRoomId) open(receipt.activeRoomId); });
-      }}><label className="friends-field">群名称<input data-testid="matrix-group-title" required value={title} onChange={event => setTitle(event.target.value)} /></label>
-        <fieldset className="friends-options"><legend>邀请好友</legend>{friends.map(room => <label key={room.id}>
-          <input type="checkbox" data-testid="matrix-group-member" checked={members.includes(room.peerMxid!)}
-            onChange={event => setMembers(old => event.target.checked ? [...old, room.peerMxid!] : old.filter(member => member !== room.peerMxid))} />
-          {room.title}
-        </label>)}</fieldset>
-        <div className="friends-actions"><button className="friends-button primary" data-testid="matrix-group-create" disabled={pending || !members.length}>建立加密群聊</button></div>
-      </form></details>
-    </>}
-    {departedChats.length > 0 && <details className="friends-card">
-      <summary data-testid="matrix-contact-history-open">过去的会话</summary>
-      {departedChats.map(room => <button type="button" className="friends-text" key={room.id} data-testid="matrix-contact-history"
-        onClick={() => open(room.id)}>{room.title} · {new Date(room.updatedAt).toLocaleString()}</button>)}
-    </details>}
+      })}</div> : <p className="matrix-friends-empty">还没有好友。输入对方的 Matrix ID 发送申请。</p>}
+    </section>
+    <div className="matrix-friends-tools">
+      {friends.length > 0 && <details>
+        <summary data-testid="matrix-group-open"><Users size={16} aria-hidden="true" /><span>建立群聊</span><ChevronRight size={16} aria-hidden="true" /></summary>
+        <form className="friends-field" onSubmit={event => {
+          event.preventDefault(); void run({ action: "group-create", title, members }, receipt => { if (receipt.activeRoomId) open(receipt.activeRoomId); });
+        }}><label className="friends-field">群名称<input data-testid="matrix-group-title" required value={title} onChange={event => setTitle(event.target.value)} /></label>
+          <fieldset className="friends-options"><legend>邀请好友</legend>{friends.map(room => <label key={room.id}>
+            <input type="checkbox" data-testid="matrix-group-member" checked={members.includes(room.peerMxid!)}
+              onChange={event => setMembers(old => event.target.checked ? [...old, room.peerMxid!] : old.filter(member => member !== room.peerMxid))} />
+            <span>{room.title}</span>
+          </label>)}</fieldset>
+          <div className="friends-actions"><button className="friends-button primary" data-testid="matrix-group-create" disabled={pending || !members.length}>建立加密群聊</button></div>
+        </form>
+      </details>}
+      {departedChats.length > 0 && <details>
+        <summary data-testid="matrix-contact-history-open"><History size={16} aria-hidden="true" /><span>过去的会话</span><ChevronRight size={16} aria-hidden="true" /></summary>
+        <div className="friends-field">{departedChats.map(room => <button type="button" className="friends-text" key={room.id} data-testid="matrix-contact-history"
+          onClick={() => open(room.id)}>{room.title} · {new Date(room.updatedAt).toLocaleString()}</button>)}</div>
+      </details>}
+      <MatrixKeyFiles key={snapshot.account.mxid} act={act} disabled={pending} />
+    </div>
   </div>;
 }
 

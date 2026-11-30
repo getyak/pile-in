@@ -778,7 +778,7 @@ function Messenger() {
       <Friends key={shareAgentId ?? "friends-panel"} ownerName={data?.workspace?.displayName || ""}
         sourceAgents={shareableFriendAgents} shareTarget={friendShare?.target} shareAgentId={shareAgentId} />
     </Modal>}
-    {matrixOpen && <Modal title="Matrix 好友" className="im-dialog im-friends-dialog" onClose={() => setMatrixOpen(false)}>
+    {matrixOpen && <Modal title="Matrix 好友" className="im-dialog matrix-friends-dialog" onClose={() => setMatrixOpen(false)}>
       <MatrixAccount snapshot={matrix.snapshot} act={matrix.act} open={openMatrixRoom} localContacts={contacts} bridge={desktop} />
     </Modal>}
     {matrixProfile && <Modal title="联系人信息" className="im-dialog im-friends-dialog" onClose={() => setMatrixProfilePeer(null)}>
