@@ -50,6 +50,7 @@ try {
     if (request.method() === 'POST') mutations.push({ path, body });
     if (path === '/bootstrap') return fulfill({ threads: Object.values(threads), connections: [], memories: [], settings: { defaultMode: 'local', codexAvailable: true } });
     if (path === '/contacts') return fulfill({ contacts });
+    if (path === '/contact-labels' && request.method() === 'GET') return fulfill({ revision: 0, labels: [], assignments: {} });
     if (path === '/approvals') return fulfill({ approvals: ['researcher', 'remote'].map(id => ({
       id: `decision_${id}`, title: `测试审批 ${id}`, state: 'pending', preview: '{}',
       choices: [{ key: 'approve', label: '确认' }], threadId: 'thr_group', threadTitle: '合成讨论室',
@@ -273,7 +274,7 @@ try {
   await expect(page.getByTestId('friends-notice')).toContainText('已复制');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'AR-1111-2222-3333');
   const missingModel = page.getByTestId('im-me-agent-missing_model');
-  await expect(missingModel).toContainText('无法确认本机默认模型');
+  await expect(missingModel).toContainText('待配置');
   await expect(missingModel.getByTestId('im-presence-dot')).toHaveCount(0);
   await expect(page.getByTestId('im-me-agent-discovered_only')).toBeVisible();
   await expect(page.getByTestId('im-me-agent-not_installed')).toHaveCount(0);
