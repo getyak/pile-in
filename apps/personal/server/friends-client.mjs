@@ -21,6 +21,7 @@ export class FriendsClient {
   constructor(store, { origin, fetch: fetchRequest = fetch } = {}) {
     this.store = store;
     this.fetch = fetchRequest;
+    this.sessionExpired = false;
     try { this.origin = origin ? friendsOrigin(origin) : null; } catch { this.origin = null; }
     this.endpoint = this.origin && `${this.origin}/api/friends`;
   }
@@ -56,7 +57,7 @@ export class FriendsClient {
       await response.body?.cancel().catch(() => {});
       if (!sameSession()) throw loginChanged();
       if (response.status === 401) {
-        this.setSession(null);
+        this.setSession(null, undefined, undefined, true);
         throw loginRequired();
       }
       throw managedMatrixError(response.status);
@@ -87,7 +88,7 @@ export class FriendsClient {
     return account ? this.store.vault.authorization(account) : {};
   }
 
-  setSession(token, profileCode, legacyLinked) {
+  setSession(token, profileCode, legacyLinked, expired = false) {
     const previous = this.session;
     if (token) {
       const legacy = legacyLinked && this.store.get('friends_identity', this.legacyID);
@@ -99,6 +100,7 @@ export class FriendsClient {
       this.store.delete('friends_identity', this.sessionID);
     }
     if (previous?.credentialRef) this.store.vault.remove(previous.credentialRef);
+    this.sessionExpired = expired;
   }
 
   async call(input, signal) {
@@ -115,6 +117,7 @@ export class FriendsClient {
     } catch { throw unreachable(); }
     const payload = await response.json().catch(() => null);
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw unreachable();
+    if (!input && this.session?.credentialRef !== sessionRef) throw loginChanged();
     const { sessionToken, legacyLinked, ...result } = payload;
     if (!response.ok) {
       const error = this.store.vault.redact(result.error);
@@ -126,15 +129,21 @@ export class FriendsClient {
       if (this.session?.credentialRef !== sessionRef) throw loginChanged();
       this.setSession(sessionToken, result.profile.code, legacyLinked === true);
     }
-    if (input?.action === 'auth-logout' && this.session?.credentialRef === sessionRef) this.setSession(null);
+    if (input?.action === 'auth-logout') {
+      if (this.session?.credentialRef !== sessionRef) throw loginChanged();
+      this.setSession(null);
+    }
     if (!input && sessionRef && this.session?.credentialRef === sessionRef && result.enabled === true &&
-      result.auth?.required === true && result.auth.signedIn === false && result.profile === null && Array.isArray(result.relationships)) this.setSession(null);
+      result.auth?.required === true && result.auth.signedIn === false && result.profile === null && Array.isArray(result.relationships)) {
+      this.setSession(null, undefined, undefined, true);
+    }
     return this.store.vault.redact(result);
   }
 
   async state() {
     if (!this.origin) return { enabled: false, profile: null, relationships: [], invitation: null };
-    return { ...await this.call(), origin: this.origin };
+    const state = await this.call();
+    return { ...state, origin: this.origin, ...(this.sessionExpired && !state.auth?.signedIn && { sessionExpired: true }) };
   }
 
   async actForProfile(input, expectedProfileCode) {
@@ -143,7 +152,9 @@ export class FriendsClient {
     if (profile?.code !== expectedProfileCode || this.session?.credentialRef !== sessionRef) {
       throw new APIError(409, 'friend_login_changed', '好友账号已变化，请刷新后重试');
     }
-    return this.act(input);
+    const result = await this.act(input);
+    if (input.action !== 'auth-logout' && this.session?.credentialRef !== sessionRef) throw loginChanged();
+    return result;
   }
 
   act(input, signal) {

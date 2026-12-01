@@ -278,7 +278,7 @@ test('Friends state clears a revoked native session only if the returned state m
   const logout = await f.raw({ action: 'auth-logout' }, desktop.credential(), '/api/friends');
   await logout.body?.cancel();
   delayNextState = true;
-  const stale = desktop.state();
+  const stale = assert.rejects(desktop.state(), { code: 'friend_login_changed' });
   try {
     await gotState.promise;
     await login(desktop, f, 'new@example.test');
@@ -286,7 +286,7 @@ test('Friends state clears a revoked native session only if the returned state m
   } finally {
     deliverState.resolve();
   }
-  assert.equal((await stale).auth.signedIn, false);
+  await stale;
   assert.ok(desktop.managedMatrixAccount());
   const newLogout = await f.raw({ action: 'auth-logout' }, desktop.credential(), '/api/friends');
   await newLogout.body?.cancel();
