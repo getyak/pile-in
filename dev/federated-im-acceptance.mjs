@@ -942,6 +942,10 @@ async function verifyAgentRequest(a, b) {
       await openCall.click();
       const field = bob.getByTestId('matrix-agent-call-purpose');
       await field.fill(question);
+      const consent = bob.getByTestId('matrix-agent-owner-consent');
+      await bob.getByTestId('matrix-agent-owner-disclosure').waitFor();
+      assert.equal(await bob.getByTestId('matrix-agent-call-submit').isDisabled(), true);
+      await consent.check();
       if (testAgentComposer) {
         await field.evaluate(el => el.setSelectionRange(0, 0));
         await bob.getByTestId('im-composer-emoji').click();
@@ -1013,6 +1017,18 @@ async function verifyAgentRequest(a, b) {
           assert.equal(await bob.getByTestId('matrix-agent-result-text').count(), 1);
           await bob.screenshot({ path: join(artifact, 'friend-agent-repeat-denied.png') });
           await alice.getByTestId('im-nav-chats').click();
+          assert.equal(await alice.getByTestId('im-list-scroll').getByTestId('matrix-agent-chat-row').count(), 0);
+          await alice.getByTestId('im-agent-activity-open').click();
+          await alice.getByTestId('owner-agent-activity-row').filter({ hasText: previewAgentName }).click();
+          const ownerHistory = alice.getByTestId('owner-agent-activity-history');
+          await ownerHistory.getByTestId('im-message').filter({ hasText: purpose }).waitFor();
+          await ownerHistory.getByTestId('im-message').getByText(marker, { exact: true }).waitFor();
+          assert.equal(await alice.getByTestId('im-message-input').count(), 0);
+          await alice.getByTestId('owner-agent-activity-back').click();
+          await alice.getByTestId('owner-agent-activity-sharing').click();
+          await alice.getByTestId('owner-agent-activity-agent').selectOption({ label: previewAgentName });
+          await alice.getByTestId('owner-agent-activity-grant').getByText('额度用完', { exact: true }).waitFor();
+          await alice.getByTestId('owner-agent-activity-back').click();
           await alice.getByTestId('im-list-scroll').getByTestId('matrix-room-row').filter({ hasText: '小河' }).click();
           await alice.getByTestId('matrix-contact-agents-open').click();
           await defaultCard.waitFor();

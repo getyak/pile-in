@@ -26,7 +26,7 @@ export type FederatedAgentCard = FederatedAgentSummary & {
   identityFiles?: SharedAgentIdentityFile[];
   allowTemplateImport?: true;
 };
-export type FederatedRemoteAgentCard = FederatedAgentCard & { targetKey: string; templateKey?: string };
+export type FederatedRemoteAgentCard = FederatedAgentCard & { targetKey: string; templateKey?: string; ownerReadable?: true };
 
 export type FederatedAgentCandidate = FederatedAgentSummary & { visibilityVersion: number; skills: { id: string; name: string }[]; identityFiles?: SharedAgentIdentityVersion[] };
 export type FederatedAgentSelection = { agentId: string; skillIds: string[]; identityFiles?: SharedAgentIdentityVersion[]; allowTemplateImport?: boolean };
@@ -55,9 +55,23 @@ export type FederatedOwnerGrant = {
   expiresAt: string | null; usesRemaining: number; costUnitsRemaining: number; activeCount: number;
   workspaceFiles?: WorkspaceReference[];
 };
+export type OwnerAgentActivityGrant = FederatedOwnerGrant & { agentId: string; publicationId: string; conversationId: string; lastUsedAt: string | null };
+export type OwnerAgentActivityConversation = {
+  id: string; roomId: string; agentId: string; peerMxid: string; publicationId: string; updatedAt: string; lastUsedAt: string | null; turnCount: number;
+};
+export type OwnerAgentActivity = {
+  agents: { id: string; name: string; shareable: boolean }[];
+  friends: { roomId: string; peerMxid: string; directoryRevision: number; sharedAgentIds: string[]; availableAgentIds: string[]; grants: OwnerAgentActivityGrant[] }[];
+  conversations: OwnerAgentActivityConversation[];
+};
+export type OwnerAgentActivityHistory = {
+  conversationId: string; beforeId?: string;
+  turns: { id: string; prompt: string; reply?: string; createdAt: string; state: AgentCallState }[];
+};
+
 export type FederatedOutgoingCall = {
   id: string; publicationId: string; targetKey: string; agentName: string; purpose: string; createdAt: number;
-  sentAt: number | null; state: AgentCallState | null; reason?: AgentCallReason; result?: string; groupRoomId?: string; canRetry?: boolean;
+  sentAt: number | null; state: AgentCallState | null; reason?: AgentCallReason; result?: string; groupRoomId?: string; canRetry?: boolean; ownerReadable?: true;
 };
 export type FederatedArtifactDraft = {
   id: string; title: string; requestKey: string; state: "proposed" | "saved" | "dismissed"; version: number;
