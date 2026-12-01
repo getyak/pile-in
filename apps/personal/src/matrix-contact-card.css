@@ -171,9 +171,105 @@
   border-radius: 14px;
 }
 
-.im-app .im-dialog.matrix-contact-sheet.modal { width: min(580px, calc(100vw - 24px)); }
-.matrix-contact-sheet .matrix-chat-details { display: grid; gap: 18px; min-width: 0; padding: 4px 22px 22px; }
-.matrix-contact-sheet .matrix-verification { font-size: 13px; }
+.im-app .im-dialog.matrix-contact-sheet.modal {
+  --contact-sheet-inset: clamp(14px, 4vw, 22px);
+  width: min(506px, calc(100vw - 24px));
+  max-height: calc(100dvh - 28px);
+  overflow: hidden;
+}
+.im-app .im-dialog.matrix-contact-sheet .modal-inner { max-height: min(660px, calc(100dvh - 28px)); overflow: hidden; }
+.im-app .im-dialog.matrix-contact-sheet .modal-header { padding: 11px var(--contact-sheet-inset); gap: 12px; }
+.matrix-contact-sheet .modal-header :is(h2, .icon-button) { min-width: 0; }
+.matrix-contact-sheet .modal-header .icon-button { flex: none; width: 32px; height: 32px; }
+.matrix-contact-sheet .matrix-chat-details,
+.matrix-preview-editor-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--contact-sheet-inset);
+}
+.matrix-contact-sheet .matrix-chat-details { gap: 0; padding-block: 4px 12px; }
+.matrix-contact-sheet .contact-agent-directory > h3 { display: none; }
+.matrix-contact-sheet .contact-agent-empty { padding-block: 14px; }
+.matrix-agent-start { padding-block-end: 10px; }
+.matrix-preview-access, .matrix-preview-share-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.matrix-preview-access { padding: 9px 10px 9px 12px; margin-block-start: 12px; border-radius: 10px; background: var(--im-well); }
+.matrix-preview-access .im-secondary { flex: none; min-height: 32px; padding: 5px 9px; }
+.matrix-preview-access p, .matrix-preview-share-row p { color: var(--im-muted); font-size: 12px; }
+.matrix-preview-share-row { padding-block: 13px; border-top: 1px solid var(--im-line); }
+.matrix-preview-share-row > div { min-width: 0; }
+.matrix-preview-share-row h3 { margin-block-end: 2px; font-size: 13px; font-weight: 650; }
+.matrix-preview-shared-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.matrix-preview-share-row .im-text-button { flex: none; gap: 3px; min-height: 34px; white-space: nowrap; }
+.matrix-contact-sheet .matrix-verification {
+  border-top: 1px solid var(--im-line);
+  padding-block-start: 5px;
+  font-size: 13px;
+}
+.matrix-agent-panel + .matrix-verification { margin-block-start: 12px; }
+.matrix-verification > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  margin-inline: -8px;
+  border-radius: 8px;
+  color: var(--im-muted);
+  cursor: pointer;
+}
+.matrix-verification > summary:hover { background: var(--im-hover); color: var(--im-ink); }
+.matrix-verification > summary::-webkit-details-marker { display: none; }
+.matrix-verification > summary > svg:last-child { margin-inline-start: auto; }
+.matrix-verification[open] > summary > svg:last-child { transform: rotate(90deg); }
+.matrix-verification > summary ~ :last-child { margin-block-end: 6px; }
+.matrix-contact-sheet .matrix-chat-details > .friends-error { margin-block-start: 8px; }
+
+.matrix-preview-editor.friends-panel { display: flex; flex-direction: column; gap: 0; min-height: 0; }
+.matrix-preview-editor-body { padding-block: 12px 14px; }
+.matrix-preview-editor .matrix-preview-intro { margin-block-end: 10px; color: var(--im-muted); font-size: 13px; overflow-wrap: anywhere; }
+.matrix-preview-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-block-end: 10px;
+  color: var(--im-muted);
+}
+.matrix-preview-search > svg { position: absolute; inset-inline-start: 10px; pointer-events: none; }
+.matrix-preview-editor .matrix-preview-search input { min-height: 34px; padding: 5px 9px 5px 32px; background: var(--im-well); font-size: 13px; }
+.matrix-preview-options.friends-options { gap: 2px; padding: 0; border: 0; }
+.matrix-preview-options > div > label {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 41px;
+  padding: 4px 9px 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.matrix-preview-options > div > label:is(:hover, :focus-within) { background: var(--im-hover); }
+.matrix-preview-options > div > label:has(input:checked) { background: var(--im-blue-soft); }
+.matrix-preview-options > div > label:has(input:disabled) { cursor: default; }
+.matrix-preview-options label input[type="checkbox"] {
+  order: 1;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 0;
+  accent-color: var(--im-outgoing);
+  cursor: inherit;
+}
+.matrix-preview-options strong { font-size: 13px; font-weight: 600; }
+.matrix-preview-footer { flex: none; padding: 10px var(--contact-sheet-inset); border-top: 1px solid var(--im-line); }
+.matrix-preview-footer .friends-error { margin-block-end: 8px; }
+.matrix-preview-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.matrix-preview-footer-row > span { color: var(--im-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.matrix-preview-footer-row .friends-actions { margin-inline-start: auto; }
+.matrix-preview-footer-row .im-primary { min-height: 34px; padding: 6px 13px; }
 .matrix-profile-hero.profile-card-header {
   display: grid;
   gap: 14px;
@@ -239,7 +335,6 @@
 
 @media (max-width: 480px) {
   .matrix-profile-hero.profile-card-header { grid-template-columns: minmax(0, 1fr); }
-  .matrix-contact-sheet .matrix-chat-details { padding-inline: 14px; }
 }
 
 .matrix-contact-server { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--im-muted); }

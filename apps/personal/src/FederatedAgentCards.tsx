@@ -9,15 +9,15 @@ const capabilityLabel = { conversation: "对话", "read-only": "只读协作" };
 const compareAgentCards = (a: FederatedAgentCard | FederatedAgentCandidate, b: FederatedAgentCard | FederatedAgentCandidate) =>
   availabilityRank[a.availability] - availabilityRank[b.availability] || a.name.localeCompare(b.name, "zh-CN") || a.agentId.localeCompare(b.agentId);
 
-function CardIdentity({ agent, onIdentity }: { agent: FederatedAgentCard | FederatedAgentCandidate; onIdentity?(): void }) {
+function CardIdentity({ agent, onIdentity, namesOnly }: { agent: FederatedAgentCard | FederatedAgentCandidate; onIdentity?(): void; namesOnly?: boolean }) {
   const avatar = <Avatar contact={{ id: agent.agentId, kind: "agent", name: agent.name, color: agent.avatar?.palette ?? "teal", avatar: agent.avatar }} size="small" />;
   const Capability = agent.capability === "conversation" ? MessageCircle : ShieldCheck;
   return <span className="friends-directory-identity">
     {onIdentity ? <button className="im-icon" type="button" aria-label={`查看 ${agent.name} 的身份`} data-testid="matrix-agent-identity-open" onClick={onIdentity}>{avatar}</button> : avatar}
-    <span><span className="agent-title-with-origin"><strong>{agent.name}</strong></span><small className="friends-directory-facts">
+    <span><span className="agent-title-with-origin"><strong dir="auto">{agent.name}</strong></span>{!namesOnly && <small className="friends-directory-facts">
       <span><Capability size={12} aria-hidden="true" />{capabilityLabel[agent.capability]}</span>
       <span><i data-availability={agent.availability} aria-hidden="true" />{availabilityLabel[agent.availability]}</span>
-    </small></span>
+    </small>}</span>
   </span>;
 }
 
@@ -53,14 +53,15 @@ export function FederatedAgentCards({ cards, names = [], outgoing = [], onCall, 
   </section>;
 }
 
-export function FederatedAgentSelector({ candidates, selections, onChange, disabled }: {
+export function FederatedAgentSelector({ candidates, selections, onChange, disabled, namesOnly }: {
   candidates: readonly FederatedAgentCandidate[];
   selections: readonly FederatedAgentSelection[];
   onChange(selections: FederatedAgentSelection[]): void;
   disabled?: boolean;
+  namesOnly?: boolean;
 }) {
-  return <fieldset className="friends-options" data-testid="federated-agent-selector" disabled={disabled}>
-    <legend>向这位好友展示</legend>
+  return <fieldset className={namesOnly ? "friends-options matrix-preview-options" : "friends-options"} data-testid="federated-agent-selector" disabled={disabled}>
+    <legend className={namesOnly ? "sr-only" : undefined}>向这位好友展示</legend>
     {candidates.length ? [...candidates].sort(compareAgentCards).map(candidate => {
       const selection = selections.find(item => item.agentId === candidate.agentId);
       const availableFiles = candidate.identityFiles ?? [];
@@ -69,8 +70,8 @@ export function FederatedAgentSelector({ candidates, selections, onChange, disab
       return <div key={candidate.agentId} data-testid="federated-agent-option">
         <label><input type="checkbox" checked={Boolean(selection)} data-testid="federated-agent-select" onChange={event => {
           onChange(event.target.checked ? [...selections, { agentId: candidate.agentId, skillIds: [] }] : selections.filter(item => item.agentId !== candidate.agentId));
-        }} /><CardIdentity agent={candidate} /></label>
-        {selection && candidate.skills.length > 0 && <details>
+        }} /><CardIdentity agent={candidate} namesOnly={namesOnly} /></label>
+        {!namesOnly && selection && candidate.skills.length > 0 && <details>
           <summary>可公开的技能名称</summary>
           {candidate.skills.map(skill => <label key={skill.id}>
             <input type="checkbox" checked={selection.skillIds.includes(skill.id)} data-testid="federated-agent-skill-select"
@@ -80,7 +81,7 @@ export function FederatedAgentSelector({ candidates, selections, onChange, disab
               }} />{skill.name}
           </label>)}
         </details>}
-        {selection && paths.length > 0 && <details>
+        {!namesOnly && selection && paths.length > 0 && <details>
           <summary data-testid="matrix-agent-identity-share-open">分享身份文件版本</summary>
           {paths.map(path => {
             const current = availableFiles.find(file => file.path === path);

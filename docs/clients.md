@@ -240,7 +240,7 @@ The personal Contacts screen opens Friends through `im-friends-open` or the add-
 | 群聊发送人账号 | `matrix-group-message-sender-toggle`, `matrix-group-message-sender-id` |
 | 消息回应 | `matrix-react-<eventId>`, `matrix-react-picker-<eventId>`, `matrix-react-choice-<eventId>-<emoji>`, `matrix-reactions-<eventId>`, `matrix-reaction-<eventId>-<emoji>`, `matrix-reaction-error` |
 | 好友名片 | `matrix-contact-row`, `matrix-chat-contact`, `matrix-message-contact`, `matrix-contact-card`, `matrix-contact-send`, `matrix-contact-agent-directory`, `matrix-contact-account`, `matrix-contact-account-toggle`, `matrix-contact-mxid`, `matrix-contact-alias`, `matrix-display-name` |
-| 好友 Agent 预览 | `matrix-contact-agents-open`, `matrix-contact-agent-preview`, `matrix-preview-share-edit`, `matrix-preview-share-save`, `matrix-agent-verify-and-open` |
+| 好友 Agent 预览 | `matrix-contact-agents-open`, `matrix-contact-agent-preview`, `matrix-preview-share-edit`, `matrix-preview-share-search`（超过 8 个可选 Agent 时显示）, `matrix-preview-share-count`, `matrix-preview-share-cancel`, `matrix-preview-share-save`, `matrix-agent-verify-and-open` |
 | 私聊详情和 @Agent | `matrix-chat-details`, `matrix-chat-details-panel`, `matrix-mention-open`, `matrix-mention-list`, `matrix-mention-option`, `matrix-mention-selected`, `matrix-mention-include-history`（默认关闭，仅用于本次提问）, `matrix-agent-message`, `matrix-own-agent-failure` |
 | 好友加密核验 | `matrix-verification`, `matrix-verify-open`, `matrix-verify-setup`, `matrix-verify-start`, `matrix-verify-accept`, `matrix-verify-match`, `matrix-verify-mismatch`, `matrix-verify-cancel` |
 | Agent 名片与分享 | `matrix-agent-panel`, `matrix-agent-panel-open`, `matrix-agents-waiting`, `federated-agent-cards`, `federated-agent-card`, `federated-agent-call-open`, `federated-agent-selector`, `federated-agent-select`, `federated-agent-skill-select`, `matrix-agent-share-edit`, `matrix-agent-share-save` |
@@ -254,6 +254,8 @@ The personal Contacts screen opens Friends through `im-friends-open` or the add-
 Matrix chat keeps unsent text and quote IDs in the desktop renderer's local storage, partitioned by Matrix account and room. On the original Matrix device, explicit retry reuses the original transaction, recipient and content after the screen reloads. A new device can recover the draft and cannot retry the old transaction. A newer draft is retained when the original send resolves. Discarding an uncertain transaction requires a second confirmation.
 
 Matrix 私聊使用联系人昵称、人物头像和左右气泡。点击聊天标题或对方的消息头像时，名片在点击位置旁打开。联系人列表选中的好友在详情区显示同一张名片。从名片发送消息会回到已有的私聊，完整的 Matrix ID 可以在「Matrix 账号」中展开。已核验好友的档案直接列出 Agent，提供申请、查看待审申请和继续对话入口。「我 → 我的 Agent」可控制展示。核验加密身份和进阶共享授权在聊天详情里。好友 Agent 的首条消息进入主人审批，获准后的回复使用与本机 Agent 一样的气泡、Markdown、表格和代码块。在已接受的加密好友私聊中，输入 `@` 或点击输入栏的 `@` 可选择已添加的本机 Agent。Agent 会结合本条提及之前已解密且可见的近期消息来回答，并以标明归属的气泡回到原会话。执行失败时，仅发起者在对应消息下看到简短提示。
+
+核验前，好友 Agent 弹窗展示对方分享的名称，并通过「我的分享」打开单独的名单编辑页。筛选列表时保留其他已选项，保存和取消操作固定在底部。取消编辑会恢复到上次保存的名单，可保存空名单以撤下全部预览。
 
 
 ## Retained Matrix clients

@@ -108,8 +108,6 @@
 .matrix-name-editor { max-width: 27rem; padding-block: 10px; }
 .matrix-name-editor small { color: var(--im-muted); }
 .matrix-chat-agents-trigger { display: inline-flex; gap: 5px; align-items: center; color: var(--im-blue); white-space: nowrap; }
-.matrix-agent-start { display: grid; gap: 10px; justify-items: start; }
-.matrix-agent-start > small { color: var(--im-muted); }
 .matrix-agent-preview {
   display: grid; gap: 7px; padding: 9px 13px;
   background: var(--im-blue-soft); border-radius: 11px; color: var(--im-ink);

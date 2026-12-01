@@ -696,6 +696,15 @@ async function exercise(stage, { a, b, evaluationId }) {
       await page.getByTestId('matrix-contact-agents-open').click();
       await page.getByTestId('matrix-preview-share-edit').click();
       const option = page.getByTestId('federated-agent-option').filter({ hasText: previewAgentName });
+      const count = page.getByTestId('matrix-preview-share-count');
+      const originalCount = await count.innerText();
+      assert.equal(await option.getByTestId('federated-agent-select').isChecked(), false);
+      await option.getByTestId('federated-agent-select').check();
+      assert.notEqual(await count.innerText(), originalCount);
+      await page.getByTestId('matrix-preview-share-cancel').click();
+      await page.getByTestId('matrix-preview-share-edit').click();
+      assert.equal(await count.innerText(), originalCount);
+      assert.equal(await option.getByTestId('federated-agent-select').isChecked(), false);
       await option.getByTestId('federated-agent-select').check();
       await page.getByTestId('matrix-preview-share-save').click();
       await page.getByTestId('matrix-preview-share-edit').filter({ hasText: '管理已选 Agent' }).waitFor({ timeout: 20_000 });
