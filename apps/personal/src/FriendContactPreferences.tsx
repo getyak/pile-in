@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Plus, Star, X } from "lucide-react";
 import { RequestError } from "./api";
 import { friendAction, friendError } from "./friend-api";
+import type { FriendsState } from "./Friends";
 import { useFriendsAccount } from "./FriendsAccount";
 import { contactLabelNameKey, friendLabelTarget, useContactLabels } from "./ContactLabels";
 import { desktopBridge } from "./native";
@@ -13,7 +14,7 @@ export type FriendContactPreference = {
   alias: string;
   note: string;
   labels: string[];
-  labelsSet: boolean;
+  labelsSet?: boolean;
   favorite: boolean;
   hidden: boolean;
 };
@@ -22,32 +23,35 @@ export function SyncedFriendContactPreferences({ actorCode, code }: { actorCode:
   const { state, getSnapshot, setState, refresh } = useFriendsAccount();
   const localLabels = useContactLabels();
   if (state?.profile?.code !== actorCode || !state.auth?.signedIn || !state.contactPreferences) return null;
+  const { origin } = state;
   const preference = state.contactPreferences.find(item => item.code === code);
-  const target = friendLabelTarget(state.origin, actorCode, code);
+  const target = friendLabelTarget(origin, actorCode, code);
   const assigned = target && localLabels?.snapshot.assignments[target];
   const legacyLabels = localLabels?.snapshot.labels.filter(label => assigned && assigned.includes(label.id)).map(label => label.name) ?? [];
-  const isCurrent = () => {
-    const { state } = getSnapshot();
-    return state?.auth?.signedIn === true && state.profile?.code === actorCode;
+  const currentAccount = (candidate: FriendsState | null) => {
+    return candidate?.auth?.signedIn === true && candidate.profile?.code === actorCode && candidate.origin === origin;
   };
   async function save(value: FriendContactPreference) {
-    if (!isCurrent()) throw new Error("登录状态已改变，请刷新后重试");
+    const { state: current } = getSnapshot();
+    if (!currentAccount(current)) throw new Error("登录状态已改变，请刷新后重试");
+    const { labelsSet, ...fields } = value;
     try {
       const { contactPreference } = await friendAction<{ contactPreference: FriendContactPreference }>("contact-preferences-set", {
-        ...value, actorCode, ...(desktopBridge() && { expectedProfileCode: actorCode }),
+        ...fields, ...(current?.contactPreferenceLabelState === true && { labelsSet }),
+        actorCode, ...(desktopBridge() && { expectedProfileCode: actorCode }),
       });
       setState(current => {
-        if (current?.auth?.signedIn !== true || current.profile?.code !== actorCode) return current;
+        if (!current || !currentAccount(current)) return current;
         const preferences = current.contactPreferences ?? [];
         const existing = preferences.find(item => item.code === code);
         if (existing && existing.version > contactPreference.version) return current;
         return { ...current, contactPreferences: [...preferences.filter(item => item.code !== code), contactPreference] };
       });
     } finally {
-      if (isCurrent()) void refresh({ fresh: true });
+      if (currentAccount(getSnapshot().state)) void refresh({ fresh: true });
     }
   }
-  return <FriendContactPreferences key={`${actorCode}:${code}`} code={code} value={preference} legacyLabels={legacyLabels} onSave={save} />;
+  return <FriendContactPreferences key={JSON.stringify([origin, actorCode, code])} code={code} value={preference} legacyLabels={legacyLabels} onSave={save} />;
 }
 
 function FriendContactPreferences({ code, value, legacyLabels, onSave }: {
@@ -63,9 +67,8 @@ function FriendContactPreferences({ code, value, legacyLabels, onSave }: {
 
   function edit() {
     const initial = value ?? { code, version: 0, alias: "", note: "", labels: [], labelsSet: false, favorite: false, hidden: false };
-    setDraft(!initial.labelsSet && legacyLabels.length
-      ? { ...initial, labels: legacyLabels.slice(0, 12), labelsSet: true }
-      : initial);
+    const labelsSet = initial.labelsSet ?? (initial.labels.length > 0);
+    setDraft({ ...initial, labelsSet, labels: labelsSet ? initial.labels : legacyLabels.slice(0, 12) });
     setNewLabel("");
     setError("");
   }
@@ -84,7 +87,7 @@ function FriendContactPreferences({ code, value, legacyLabels, onSave }: {
     setSaving(true);
     setError("");
     try {
-      await onSave(draft);
+      await onSave(draft.labelsSet ? draft : { ...draft, labels: [] });
       setDraft(undefined);
     } catch (error) {
       setError(error instanceof RequestError && error.code === "friend_state_changed"

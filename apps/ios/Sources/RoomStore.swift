@@ -154,6 +154,7 @@ final class RoomStore {
     @ObservationIgnored private var accountSources: [AccountSourceDirectory.Entry] = []
     @ObservationIgnored private var onlineSources: Set<String> = []
     @ObservationIgnored private var contactState: FriendState?
+    @ObservationIgnored private var contactPreferenceLabelState = false
     @ObservationIgnored private var contactPreferencesRevision = 0
     @ObservationIgnored private var friendPreviews: [String: FriendInbox.Entry] = [:]
     @ObservationIgnored private var friendRead: [String: String] = [:]
@@ -987,6 +988,7 @@ final class RoomStore {
         guard let preferences = state.contactPreferences, let revision = state.revision,
               revision >= contactPreferencesRevision else { return }
         contactPreferences = Dictionary(preferences.map { ($0.code, $0) }, uniquingKeysWith: { _, latest in latest })
+        contactPreferenceLabelState = state.contactPreferenceLabelState == true
         contactPreferencesRevision = revision
     }
 
@@ -996,11 +998,15 @@ final class RoomStore {
             throw RoomServerError(status: 401, message: String(localized: "Sign in again to edit this contact."))
         }
         let service = FriendsTransport(http: http, origin: current.origin)
+        var flags = ["favorite": preference.favorite, "hidden": preference.hidden]
+        if contactPreferenceLabelState {
+            flags["labelsSet"] = preference.labelsSet ?? (!preference.labels.isEmpty)
+        }
         do {
             let result = try await service.action(ContactPreferenceReply.self, "contact-preferences-set", token: current.token,
                 fields: ["actorCode": current.profile.code, "code": preference.code, "alias": preference.alias, "note": preference.note],
                 numbers: ["version": preference.version],
-                flags: ["favorite": preference.favorite, "hidden": preference.hidden, "labelsSet": preference.labelsSet],
+                flags: flags,
                 lists: ["labels": preference.labels])
             guard accountSessionID == expectedSessionID, !Task.isCancelled,
                   result.contactPreference.code == preference.code else { throw CancellationError() }
@@ -1209,6 +1215,7 @@ final class RoomStore {
         deferredInviteURL = nil
         contactState = nil
         contactPreferences = nil
+        contactPreferenceLabelState = false
         contactPreferencesRevision = 0
         friendPreviews = [:]
         friendRead = [:]

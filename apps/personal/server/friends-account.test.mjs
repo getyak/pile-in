@@ -86,6 +86,7 @@ test('private contact preferences follow the owner between sessions and can clas
   const start = await f.raw('auth-start', { email: ownerEmail });
   const verified = await f.raw('auth-verify', { challengeId: start.body.challengeId, code: f.outbox.get(ownerEmail) });
   const browser = { Cookie: verified.cookie.split(';')[0] };
+  assert.equal(verified.body.contactPreferenceLabelState, true);
   assert.deepEqual(verified.body.contactPreferences, [stored]);
   const { action, ...fields } = command;
   assert.equal((await f.raw(action, { ...fields, actorCode: peer.code }, browser)).status, 409);
@@ -101,13 +102,27 @@ test('private contact preferences follow the owner between sessions and can clas
   assert.deepEqual(hidden.body.contactPreference, { ...stored, version: 2, hidden: true });
   assert.deepEqual((await inviter.state()).contactPreferences, []);
   assert.equal((await friend.state()).relationships.find(item => item.person.code === owner.code).state, 'accepted');
+
+  const aliasOnly = await f.raw(action, { ...fields, alias: '研究伙伴', version: 2, labels: [], labelsSet: false, hidden: true }, browser);
+  assert.deepEqual(aliasOnly.body.contactPreference, { ...stored, alias: '研究伙伴', version: 3, hidden: true });
+
   const clearLegacy = { code: owner.code, alias: '', note: '', labels: [], labelsSet: true, favorite: false, hidden: false };
-  const cleared = await friend.act({ action, actorCode: peer.code, version: 0, ...clearLegacy });
-  assert.deepEqual(cleared.contactPreference, { ...clearLegacy, version: 1 });
+  const { labelsSet, ...legacyFields } = clearLegacy;
+  const legacyCommand = { action, actorCode: peer.code, ...legacyFields };
+  const legacyAlias = await friend.act({ ...legacyCommand, alias: 'Original Mac', version: 0 });
+  assert.deepEqual(legacyAlias.contactPreference, { ...legacyFields, alias: 'Original Mac', labelsSet: false, version: 1 });
+  const cleared = await friend.act({ ...legacyCommand, labelsSet, version: 1 });
+  assert.deepEqual(cleared.contactPreference, { ...clearLegacy, version: 2 });
+  const legacyTag = await friend.act({ ...legacyCommand, labels: ['Legacy client'], version: 2 });
+  assert.deepEqual(legacyTag.contactPreference, { ...clearLegacy, labels: ['Legacy client'], version: 3 });
+  const legacyClear = await friend.act({ ...legacyCommand, version: 3 });
+  assert.deepEqual(legacyClear.contactPreference, { ...clearLegacy, version: 4 });
   await f.restart(true);
   const restored = (await f.raw(undefined, {}, browser)).body.contactPreferences;
   assert.equal(restored.find(item => item.code === peer.code).hidden, true);
   assert.equal(restored.find(item => item.code === agentOwner.code).alias, 'Agent 来源');
+  friend.endpoint = f.origin + '/api/friends';
+  assert.deepEqual((await friend.state()).contactPreferences, [{ ...clearLegacy, version: 4 }]);
 });
 
 test('desktop distinguishes an expired local session from signing out', async t => {

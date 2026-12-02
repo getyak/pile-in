@@ -321,13 +321,14 @@ class FriendDirectory {
   setContactPreferences(owner, input) {
     const peer = peerCode(input.code);
     if (peer === owner || !Number.isSafeInteger(input.version) || input.version < 0 ||
-        typeof input.favorite !== 'boolean' || typeof input.hidden !== 'boolean' || typeof input.labelsSet !== 'boolean' ||
+        typeof input.favorite !== 'boolean' || typeof input.hidden !== 'boolean' ||
+        input.labelsSet !== undefined && typeof input.labelsSet !== 'boolean' ||
         !Array.isArray(input.labels) || input.labels.length > 12) throw invalid();
     const alias = preferenceText(input.alias, 64);
     const note = preferenceText(input.note, 500);
-    const labels = input.labels.map(readContactLabelName);
-    if (new Set(labels.map(label => label.toLowerCase())).size !== labels.length || labels.length && !input.labelsSet) throw invalid();
-    const encodedLabels = JSON.stringify(labels);
+    const requestedLabels = input.labels.map(readContactLabelName);
+    if (new Set(requestedLabels.map(label => label.toLowerCase())).size !== requestedLabels.length ||
+        input.labelsSet === false && requestedLabels.length) throw invalid();
     return this.transaction(() => {
       const existing = this.db.prepare('SELECT * FROM friend_contact_preferences WHERE owner=? AND peer=?').get(owner, peer);
       if (!existing) {
@@ -336,7 +337,9 @@ class FriendDirectory {
             !this.agentCards?.hasEmailInvitationFrom(owner, peer)) throw missing();
       }
       const version = existing?.version ?? 0;
-      const labelsSet = input.labelsSet || Boolean(existing?.labels_set);
+      const labels = input.labelsSet === false && existing ? JSON.parse(existing.labels) : requestedLabels;
+      const encodedLabels = JSON.stringify(labels);
+      const labelsSet = input.labelsSet === true || labels.length > 0 || Boolean(existing?.labels_set);
       const unchanged = existing ? existing.alias === alias && existing.note === note && existing.labels === encodedLabels &&
         Boolean(existing.labels_set) === labelsSet && Boolean(existing.favorite) === input.favorite && Boolean(existing.hidden) === input.hidden
         : !alias && !note && !labelsSet && !input.favorite && !input.hidden;
@@ -976,6 +979,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           readPositions: true,
           emailDiscovery: accounts.emailDiscovery(person.code),
           profileNameEditing: true,
+          contactPreferenceLabelState: true,
           contactPreferences: directory.contactPreferences(person.code),
         }),
         ...(person && { socialProfile: directory.socialProfile(person.code, person.code), socialContacts: directory.socialContacts(person.code) }),

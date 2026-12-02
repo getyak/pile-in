@@ -53,6 +53,7 @@ export type FriendsState = {
   messageReactions?: boolean;
   socialProfile?: SocialProfile;
   socialContacts?: SocialContact[];
+  contactPreferenceLabelState?: boolean;
   contactPreferences?: FriendContactPreference[];
 };
 type Invite = { id: string; url: string; expiresAt: string };
@@ -322,7 +323,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     setState(current => current && actor && accountKey(current) === actor ? {
       ...current, profile: null, relationships: [], invitation: null, rooms: [], revision: undefined,
       profileAgents: undefined, localProfileAgents: undefined, otherProfileAgents: undefined,
-      socialProfile: undefined, socialContacts: undefined, contactPreferences: undefined, messageReactions: undefined, emailDiscovery: undefined,
+      socialProfile: undefined, socialContacts: undefined, contactPreferences: undefined, contactPreferenceLabelState: undefined,
+      messageReactions: undefined, emailDiscovery: undefined,
       auth: { ...current.auth, required: true, available: current.auth?.available ?? false, signedIn: false },
       sessionExpired: true,
     } : current);

@@ -87,7 +87,7 @@ Synapse 使用 `jwt_config.enabled: true`、`algorithm: HS256`、`issuer: agentr
 | `lookup` | `code` |
 | `lookup-email` | `email, actorCode`，只允许已验证账号按完整邮箱查找。无可添加结果统一返回 `{person: null}` |
 | `set-email-discovery` | `enabled, actorCode`，修改当前已验证账号的发现许可，返回 `{emailDiscovery}` |
-| `contact-preferences-set` | `actorCode, code, version, alias, note, labels, labelsSet, favorite, hidden`，保存当前验证账号对该联系人的私人分类，返回 `{contactPreference,revision}` |
+| `contact-preferences-set` | `actorCode, code, version, alias, note, labels, favorite, hidden`，服务端提供 `contactPreferenceLabelState` 时可传 `labelsSet`，返回 `{contactPreference,revision}` |
 | `profile-agents` | `code`，仅验证账号本人或已互加好友可读取，只返回展示名称 |
 | `profile-agent-visibility` | `agentId, visible, name?`，验证账号修改自己的名片。Mac 通过本机联系人取展示名并生成独立标识 |
 | `request` | `code, version, actorCode?` |
@@ -109,7 +109,7 @@ Synapse 使用 `jwt_config.enabled: true`、`algorithm: HS256`、`issuer: agentr
 
 已验证账号还会收到自己的 `contactPreferences`。每条设置以对方的好友码为标识，新记录的版本从 0 开始。已互加好友、有关注关系的联系人和指定邮箱的 Agent 分享者可以添加分类。备注最多 500 字符，每位联系人最多 12 个标签。保存分类只更新当前账号的修订号。隐藏用于整理列表，已有好友与 Agent 调用权限继续按各自授权判断。
 
-账号未保存标签时，Mac 在编辑联系人时带入该联系人在本机已有的标签。保存后使用账号标签参与筛选。明确清空标签也会同步，旧本机标签不会重新出现。
+账号未保存标签时，Mac 在编辑联系人时带入该联系人在本机已有的标签。单独保存备注或备注名时，本机标签仍留在本机。编辑或清空标签后，各设备按账号保存的标签筛选。
 
 只有已互加的验证好友可以从 `profile-view` 收到当前可见的 `presence` 及其剩余有效期 `presenceExpiresInMs`。状态隐藏或过期时，两项都会省略。
 
