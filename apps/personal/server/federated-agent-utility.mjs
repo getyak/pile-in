@@ -688,7 +688,10 @@ export class FederatedAgentUtility {
     return ordered.slice(0, 100).map(record => this.host.permissions.getRequest(record.id))
       .filter(record => !state || record.state === state).map(current => {
         const view = requestView(current);
-        if (!current.scope.group && !current.request.ownerReadable) view.purpose = '这条请求未确认向主人共享消息。';
+        if (!current.scope.group) {
+          if (current.request.ownerReadable) view.activityConversationId = current.scopeId;
+          else view.purpose = '这条请求未确认向主人共享消息。';
+        }
         if (current.state !== 'pending') return view;
         try {
           return { ...view, workspaceChoices: this.workspaces.index(current.scope.agentId) };

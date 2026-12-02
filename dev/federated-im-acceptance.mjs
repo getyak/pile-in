@@ -967,6 +967,15 @@ async function verifyAgentRequest(a, b) {
           await ownerDecision.waitFor();
           const identity = await detail.innerText();
           assert(identity.includes(b.mxid) && identity.includes(previewAgentName));
+          const conversationShortcut = alice.getByTestId('im-approval-open-chat');
+          assert.equal(await conversationShortcut.innerText(), '查看 Agent 对话');
+          await conversationShortcut.click();
+          const sharedConversation = alice.getByTestId('owner-agent-activity-history');
+          await sharedConversation.getByTestId('im-message').filter({ hasText: purpose }).waitFor();
+          assert.equal(await alice.getByTestId('im-message-input').count(), 0);
+          await alice.getByTestId('im-chat-inbox-open').click();
+          await alice.getByTestId('im-approval-relationship-agents').filter({ hasText: previewAgentName }).click();
+          await ownerDecision.waitFor();
         }
         const pendingTurn = bob.getByTestId('matrix-agent-call-result').filter({ hasText: marker });
         await pendingTurn.filter({ hasText: '等待对方审批' }).waitFor();

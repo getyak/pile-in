@@ -17,15 +17,16 @@ type Props = {
   bridge: PersonalDesktopBridge;
   account: NonNullable<MatrixSnapshot["account"]>;
   friendNames: ReadonlyMap<string, string>;
+  initialConversationId?: string;
   toolbar?: ReactNode;
   onBack(): void;
 };
 
-export function OwnerAgentActivity({ bridge, account, friendNames, toolbar, onBack }: Props) {
+export function OwnerAgentActivity({ bridge, account, friendNames, initialConversationId, toolbar, onBack }: Props) {
   const [activity, setActivity] = useState<Activity>();
   const [agentId, setAgentId] = useState("");
   const [mode, setMode] = useState<"conversations" | "sharing">("conversations");
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialConversationId);
   const [history, setHistory] = useState<History>();
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
