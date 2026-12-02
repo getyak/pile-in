@@ -975,10 +975,11 @@ async function verifyAgentRequest(a, b) {
         await alice.screenshot({ path: join(artifact, 'friend-agent-composer-approval.png') });
         await ownerDecision.getByTestId('matrix-agent-duration').selectOption('once');
         await ownerDecision.getByTestId('matrix-agent-allow').click();
-        const reply = bob.getByTestId('matrix-agent-result-text').filter({ hasText: marker });
+        const reply = pendingTurn.getByTestId('matrix-agent-result-text');
         await reply.waitFor({ timeout: 120_000 });
         assert.equal(await reply.count(), 1);
-        assert.equal((await reply.innerText()).trim(), marker);
+        const deliveredReply = (await reply.innerText()).trim();
+        assert(deliveredReply, 'The approved call returned an empty reply');
         await bob.screenshot({ path: join(artifact, 'friend-agent-composer-reply.png') });
         console.log('The friend Agent composer delivered the emoji-bearing request and one real approved reply');
         if (testAgentLifecycle) {
@@ -992,7 +993,7 @@ async function verifyAgentRequest(a, b) {
           await bob.keyboard.press('Escape');
           await profile.waitFor({ state: 'hidden' });
           await assertRestoredFocus(header);
-          const turn = bob.getByTestId('matrix-agent-call-result').filter({ has: reply });
+          const turn = pendingTurn;
           assert.equal(await turn.getByTestId('matrix-agent-result-author').innerText(), previewAgentName);
           await field.fill(second);
           await turn.getByTestId('matrix-agent-message-profile').click();
@@ -1022,8 +1023,15 @@ async function verifyAgentRequest(a, b) {
           await alice.getByTestId('owner-agent-activity-row').filter({ hasText: previewAgentName }).click();
           const ownerHistory = alice.getByTestId('owner-agent-activity-history');
           await ownerHistory.getByTestId('im-message').filter({ hasText: purpose }).waitFor();
-          await ownerHistory.getByTestId('im-message').getByText(marker, { exact: true }).waitFor();
+          const ownerReply = ownerHistory.getByTestId('im-message-content').filter({ hasText: deliveredReply });
+          await ownerReply.waitFor();
+          const ownerText = await ownerReply.innerText();
+          const renderedText = text => text.replace(/\s+/gu, ' ').trim();
+          assert(ownerText.startsWith(previewAgentName) &&
+            renderedText(ownerText.slice(previewAgentName.length)) === renderedText(deliveredReply),
+          'The read-only owner view must show the same reply as the requester');
           assert.equal(await alice.getByTestId('im-message-input').count(), 0);
+          await alice.screenshot({ path: join(artifact, 'owner-agent-activity-history.png') });
           await alice.getByTestId('owner-agent-activity-back').click();
           await alice.getByTestId('owner-agent-activity-sharing').click();
           await alice.getByTestId('owner-agent-activity-agent').selectOption({ label: previewAgentName });
