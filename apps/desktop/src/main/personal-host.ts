@@ -7,7 +7,7 @@ import { isArtifactId, readPersonalRequest, type PersonalChange, type PersonalRe
 import type { NativeIntegrationReply } from "@agentstudio/personal/desktop-contract";
 import type { WorkspaceReference } from "../../../personal/src/conversation-state";
 import type { AgentCallDuration, AgentIdentityProposalInput, AgentIdentityState, AgentTemplateImport, FederatedAgentCandidate, FederatedAgentConversation, FederatedAgentDirectorySnapshot, FederatedAgentSelection,
-  FederatedApproval, FederatedArtifactDraft, FederatedFriendScope, FederatedGroupAgents, FederatedInvitationSelection, FederatedOwnerGrant, FederatedOwnerRequest, FederatedRoomAgents, FederatedWorkspaceEdit, ImportedAgent } from "../../../personal/src/federated-agent-contract";
+  FederatedApproval, FederatedArtifactDraft, FederatedFriendScope, FederatedGroupAgents, FederatedInvitationSelection, FederatedOwnerGrant, FederatedOwnerRequest, FederatedRoomAgents, FederatedWorkspaceEdit, ImportedAgent, OwnerAgentActivity, OwnerAgentActivityHistory } from "../../../personal/src/federated-agent-contract";
 import type { AgentDeviceAck, AgentDeviceIncoming, AgentDeviceReceipt, AgentDeviceSend } from "../shared/matrix-agent-device";
 import type { FederatedAuthoritySnapshot, FederatedSourceOwner } from "../shared/matrix-agent-authority";
 import type { ManagedMatrixAccount, ManagedMatrixSession, MatrixOwnAgentReceipt } from "../shared/federated-matrix";
@@ -37,14 +37,17 @@ export type FederatedAgentCommand =
   | { action: "profile-visibility"; ownerMxid: string; contactId: string; visible: boolean }
   | ({ owner: FederatedSourceOwner } & (
     { action: "candidates" | "requests" | "device-conversations" | "approval-inbox" }
+    | { action: "owner-activity" }
+    | { action: "owner-activity-history"; conversationId: string; beforeId?: string }
     | { action: "directory"; scope: FederatedFriendScope; includeDefaults?: boolean }
     | { action: "profile-shared"; scope: FederatedFriendScope }
+    | { action: "set-agent-sharing"; scope: FederatedFriendScope; input: { expectedVersion: number; agentId: string; enabled: boolean } }
     | { action: "save-directory"; scope: FederatedFriendScope; input: { expectedVersion: number; selections: FederatedAgentSelection[] } }
     | { action: "apply-invitation-directory"; scope: FederatedFriendScope; receiptId: string; selections: FederatedInvitationSelection[] }
     | { action: "device-view"; scope: FederatedFriendScope; targetKey?: string; groupRoomId?: string }
     | { action: "group-agent-view"; roomId: string }
     | { action: "import-agent-template"; scope: FederatedFriendScope; input: AgentTemplateImport }
-    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string } }
+    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true } }
     | { action: "device-call-sent"; scope: FederatedFriendScope; requestId: string }
     | { action: "prepare-device-identity"; scope: FederatedFriendScope; input: { targetKey: string; proposal: AgentIdentityProposalInput } }
     | { action: "device-identity-sent"; scope: FederatedFriendScope; proposalId: string }
@@ -63,6 +66,7 @@ export type FederatedReply = {
   "profile-visibility": FederatedReply["profile-list"];
   "profile-shared": FederatedReply["profile-list"];
   "replace-authority": { sequence: number }; receive: FederatedOwnerRequest; candidates: FederatedAgentCandidate[];
+  "set-agent-sharing": FederatedAgentDirectorySnapshot;
   directory: FederatedAgentDirectorySnapshot | null; "save-directory": FederatedAgentDirectorySnapshot; requests: FederatedOwnerRequest[];
   grant: FederatedOwnerGrant; decide: FederatedOwnerRequest; revoke: FederatedOwnerGrant; reconcile: FederatedOwnerRequest;
   "receive-device": FederatedOwnerRequest | { accepted: true }; "device-view": FederatedRoomAgents;
@@ -75,6 +79,8 @@ export type FederatedReply = {
   "device-artifact-review": FederatedArtifactDraft;
   "device-workspace-edit-preview": FederatedWorkspaceEdit; "device-workspace-edit-review": FederatedWorkspaceEdit;
   "device-conversations": FederatedAgentConversation[];
+  "owner-activity": OwnerAgentActivity;
+  "owner-activity-history": OwnerAgentActivityHistory;
   "matrix-dm-prepare": { humanText: string };
   "matrix-dm-dispatch": { accepted: true };
   "matrix-dm-replies": { pending: boolean; replies: MatrixOwnAgentReply[];

@@ -337,6 +337,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, labelTarget, act, b
   const { roomId, publicationId, targetKey, groupRoomId } = target;
   const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, true, targetKey, groupRoomId);
   const [purpose, setPurpose] = useState("");
+  const [shareAcknowledged, setShareAcknowledged] = useState(false);
   const [profileAnchor, setProfileAnchor] = useState<HTMLButtonElement | null>(null);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [copyError, setCopyError] = useState("");
@@ -354,7 +355,12 @@ export function MatrixAgentChat({ target, groupTitle, owner, labelTarget, act, b
   const last = calls.at(-1);
   const waiting = !groupRoomId && last && (last.state === "pending" || (last.state === null && !!last.sentAt));
   const application = !groupRoomId && (!last || last.state === "denied" || last.state === "revoked" || last.state === "expired");
-  const canSend = card?.availability === "ready" && !waiting && !pending && Boolean(purpose.trim());
+  const sharedDirect = !groupRoomId && card?.ownerReadable === true;
+  const hasSharedCalls = calls.some(call => call.ownerReadable);
+  const needsShareAcknowledgement = sharedDirect && !hasSharedCalls;
+  const legacyConversation = !sharedDirect && !hasSharedCalls && calls.length > 0;
+  const sendEnabled = Boolean(groupRoomId || legacyConversation || (sharedDirect && (!needsShareAcknowledgement || shareAcknowledged)));
+  const canSend = card?.availability === "ready" && sendEnabled && !waiting && !pending && Boolean(purpose.trim());
   useEffect(() => {
     if (timeline.current && nearBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
   }, [last?.id, last?.state, last?.result]);
@@ -363,7 +369,10 @@ export function MatrixAgentChat({ target, groupTitle, owner, labelTarget, act, b
     if (!canSend) return;
     const text = purpose.trim();
     const prior = attempt.current;
-    const command: Draft = prior?.purpose === text ? prior : { action: "agent-call", roomId, groupRoomId, publicationId, targetKey, requestId: crypto.randomUUID(), purpose: text };
+    const ownerReadable = sharedDirect ? true : undefined;
+    const command: Draft = prior?.purpose === text && prior.ownerReadable === ownerReadable ? prior : {
+      action: "agent-call", roomId, groupRoomId, publicationId, targetKey, requestId: crypto.randomUUID(), purpose: text, ownerReadable,
+    };
     attempt.current = command;
     nearBottom.current = true;
     if (await perform(command)) { setPurpose(current => current.trim() === text ? "" : current); attempt.current = undefined; }
@@ -429,12 +438,21 @@ export function MatrixAgentChat({ target, groupTitle, owner, labelTarget, act, b
         {view?.ready && call.canRetry !== false && (!call.state || retryableCallStates.includes(call.state)) && Date.now() - call.createdAt <= 86_400_000 &&
           (!call.sentAt || Date.now() - call.sentAt >= 30_000) &&
           <button type="button" className="im-text-button matrix-agent-retry" data-testid="matrix-agent-retry" disabled={pending}
-            onClick={() => void perform({ action: "agent-call", roomId, groupRoomId, requestId: call.id, publicationId, targetKey, purpose: call.purpose })}>{call.state ? "重新获取状态" : "重试发送"}</button>}
+            onClick={() => void perform({ action: "agent-call", roomId, groupRoomId, requestId: call.id, publicationId, targetKey, purpose: call.purpose, ...(call.ownerReadable ? { ownerReadable: true } : {}) })}>{call.state ? "重新获取状态" : "重试发送"}</button>}
       </div>)}
     </div>
     <div className="im-composer-area">
       {(error || copyError) && <p className="im-error" role="alert">{error || copyError}</p>}
-      {card?.availability === "ready" ? <>
+      {!groupRoomId && (sharedDirect || hasSharedCalls) && <div className="im-composer-hint" data-testid="matrix-agent-owner-disclosure">
+        {owner?.name ?? "这位好友"}可以查看你在本次确认后发送的消息和 Agent 的回复。
+        {needsShareAcknowledgement && <label className="matrix-agent-consent">
+          <input type="checkbox" data-testid="matrix-agent-owner-consent" checked={shareAcknowledged}
+            onChange={event => setShareAcknowledged(event.target.checked)} />
+          我同意向 Agent 的主人共享接下来的对话
+        </label>}
+      </div>}
+      {legacyConversation && !groupRoomId && <p className="im-composer-hint">这段旧对话可按原设置继续，记录未纳入主人的 Agent 活动。</p>}
+      {card?.availability === "ready" && (sharedDirect || groupRoomId || legacyConversation) ? <>
         <form className="im-composer" data-testid="matrix-agent-call-form" onSubmit={event => { event.preventDefault(); void send(); }}>
           <textarea ref={composerInput} aria-label={`给 ${card.name} 的消息`} placeholder={waiting ? "对方同意后可以继续对话" : application ? calls.length ? "写下要再次申请的问题…" : "写下第一个问题…" : "发送消息…"}
             data-testid="matrix-agent-call-purpose" value={purpose} maxLength={2000} rows={1} disabled={Boolean(waiting)}
@@ -442,7 +460,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, labelTarget, act, b
           <ComposerEmojiButton input={composerInput} onChange={setPurpose} disabled={Boolean(waiting)} />
           <ChatSendButton testId="matrix-agent-call-submit" label={application ? "发送对话申请" : "发送消息"} disabled={!canSend} sending={pending} />
         </form>
-      </> : <p className="im-composer-hint">{view?.ready ? "这个 Agent 当前不可用。" : "正在同步好友设备与 Agent 权限…"}</p>}
+      </> : <p className="im-composer-hint">{card?.availability === "ready" ? "请好友更新 AgentRoom 并同步分享后开启新对话。" : view?.ready ? "这个 Agent 当前不可用。" : "正在同步好友设备与 Agent 权限…"}</p>}
     </div>
   </>;
 }

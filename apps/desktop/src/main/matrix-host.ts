@@ -554,14 +554,14 @@ export class MatrixHost {
     const interval = Math.floor(Date.now() / 120_000);
     const wire = wireAgentDirectory(current);
     const transactionId = createHash("sha256").update(JSON.stringify([owner, edge.roomId, edge.channelGeneration, edge.peerDeviceIds, interval, current,
-      ...(wire.identityFiles ? ["identity-sidecar"] : [])])).digest("hex");
+      ...(wire.identityFiles ? ["identity-sidecar"] : []), "owner-readable-v1"])).digest("hex");
     if (this.sharedTransactions.get(edge.roomId) === transactionId) return;
     const controller = new AbortController();
     this.directorySends.add(controller);
     try {
       await this.publishDevicePacket({ owner, peerIdentityKey: edge.peerIdentityKey,
         envelope: { version: 1, kind: "directory", transactionId, addressedTo: edge.peerMxid, createdAt: interval * 120_000, roomId: edge.roomId,
-          membershipGeneration: edge.membershipGeneration, channelGeneration: edge.channelGeneration, ...wire } },
+          membershipGeneration: edge.membershipGeneration, channelGeneration: edge.channelGeneration, ...wire, ownerReadable: true } },
       AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]));
       if (!controller.signal.aborted) this.sharedTransactions.set(edge.roomId, transactionId);
     } finally { this.directorySends.delete(controller); }
@@ -640,11 +640,12 @@ export class MatrixHost {
       if (command.action === "agent-view") return { ...snapshot, agents: waitingAgents() };
       throw new Error("好友或设备状态已变化，请刷新再试");
     }
+    const applicableDraft = shareDraft?.peerMxid === scope.peerMxid &&
+      (shareDraft.preview ? shareDraft.receiptId === edge.channelGeneration : shareDraft.receiptId !== edge.channelGeneration) ? shareDraft : undefined;
     if (command.action === "agent-view") {
       if (targetKey || groupRoomId) return { ...snapshot, agents: view };
-      const proposedShare = shareDraft?.peerMxid === scope.peerMxid &&
-        (shareDraft.preview ? shareDraft.receiptId === edge.channelGeneration : shareDraft.receiptId !== edge.channelGeneration)
-        ? shareDraft.selections.flatMap(({ agentId, skillIds, visibilityVersion }) => {
+      const proposedShare = applicableDraft
+        ? applicableDraft.selections.flatMap(({ agentId, skillIds, visibilityVersion }) => {
             const candidate = view.candidates.find(item => item.agentId === agentId && item.visibilityVersion === visibilityVersion);
             return candidate ? [{ agentId, skillIds: skillIds.filter(id => candidate.skills.some(skill => skill.id === id)) }] : [];
           }) : undefined;
@@ -666,9 +667,19 @@ export class MatrixHost {
         await this.sendAgentDirectory(owner, edge, directory, epoch, directoryEpoch);
         break;
       }
+      case "agent-share-one": {
+        if (applicableDraft) throw new Error("请先到这位好友的会话确认待同步的分享设置");
+        const { expectedVersion, agentId, enabled } = command;
+        const directory = await this.changeAgentVisibility(() => this.agentAction!({ action: "set-agent-sharing", owner, scope,
+          input: { expectedVersion, agentId, enabled } }));
+        await this.sendAgentDirectory(owner, edge, directory, epoch, this.directoryEpoch).catch(() => {
+          throw new Error("本机已保存分享设置，等待好友设备同步");
+        });
+        break;
+      }
       case "agent-call": {
-        const { requestId, publicationId, targetKey, purpose, groupRoomId } = command;
-        const delivery = await this.agentAction({ action: "prepare-device-call", owner, scope, input: { requestId, publicationId, targetKey, purpose, groupRoomId } });
+        const { requestId, publicationId, targetKey, purpose, groupRoomId, ownerReadable } = command;
+        const delivery = await this.agentAction({ action: "prepare-device-call", owner, scope, input: { requestId, publicationId, targetKey, purpose, groupRoomId, ownerReadable } });
         if (delivery) {
           await this.publishDevicePacket(delivery);
           await this.agentAction({ action: "device-call-sent", owner, scope, requestId });
@@ -943,6 +954,21 @@ export class MatrixHost {
       const result = await this.changeAgentVisibility(() => this.agentAction!({ action: "profile-visibility", ownerMxid: expectedAccount,
         contactId: command.agentId, visible: command.visible }));
       return { ...snapshot, profileAgents: result.cards };
+    }
+    if (command.action === "owner-agent-activity") {
+      const { snapshot } = await this.send({ action: "status" });
+      const proof = this.agentAuthority, epoch = this.authorityEpoch;
+      if (this.signingOut || !expectedAccount || snapshot.account?.mxid !== expectedAccount ||
+          proof?.owner?.ownerMxid !== expectedAccount || proof.validUntil <= Date.now() || !this.agentAction) {
+        this.recheckAgentAuthority();
+        throw new Error("等待核对当前 Matrix 账号和来源设备");
+      }
+      const result = command.conversationId
+        ? { ownerAgentActivityHistory: await this.agentAction({ action: "owner-activity-history", owner: proof.owner,
+          conversationId: command.conversationId, beforeId: command.beforeId }) }
+        : { ownerAgentActivity: await this.agentAction({ action: "owner-activity", owner: proof.owner }) };
+      if (this.signingOut || epoch !== this.authorityEpoch || proof.validUntil <= Date.now()) throw new Error("账号或好友状态已变化，请刷新后再试");
+      return { ...snapshot, ...result };
     }
     if (command.action === "own-agent-ask") return this.askOwnAgent(command);
     if (command.action === "contact-preview-share") {
