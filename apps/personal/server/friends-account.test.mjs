@@ -77,8 +77,10 @@ test('private contact preferences follow the owner between sessions and can clas
   };
   const command = { action: 'contact-preferences-set', actorCode: owner.code, version: 0, ...preference };
   const first = await mac.act(command);
-  const stored = { ...preference, version: 1 };
+  const { labelsSet, ...previousProtocolPreference } = preference;
+  const stored = { ...previousProtocolPreference, version: 1 };
   assert.deepEqual(first.contactPreference, stored);
+  assert.equal(first.labelsSet, labelsSet);
   assert.equal((await mac.act(command)).revision, first.revision);
   const { labelsSet: omittedByOlderClient, ...olderCommand } = command;
   assert.equal(omittedByOlderClient, true);
@@ -91,6 +93,9 @@ test('private contact preferences follow the owner between sessions and can clas
   const browser = { Cookie: verified.cookie.split(';')[0] };
   assert.deepEqual(verified.body.contactPreferences, [stored]);
   assert.equal(verified.body.contactLabelOverrides, true);
+  assert.deepEqual(verified.body.contactLabelsSet, [peer.code]);
+  const oldReplyFields = new Set(['code', 'version', 'alias', 'note', 'labels', 'favorite', 'hidden']);
+  assert.ok(Object.keys(verified.body.contactPreferences[0]).every(key => oldReplyFields.has(key)));
   const { action, ...fields } = command;
   assert.equal((await f.raw(action, { ...fields, actorCode: peer.code }, browser)).status, 409);
   assert.equal((await f.raw(action, { ...fields, note: 'stale edit' }, browser)).status, 409);
@@ -107,13 +112,18 @@ test('private contact preferences follow the owner between sessions and can clas
   assert.equal((await friend.state()).relationships.find(item => item.person.code === owner.code).state, 'accepted');
   const clearLegacy = { code: owner.code, alias: '', note: '', labels: [], labelsSet: true, favorite: false, hidden: false };
   const cleared = await friend.act({ action, actorCode: peer.code, version: 0, ...clearLegacy });
-  assert.deepEqual(cleared.contactPreference, { ...clearLegacy, version: 1 });
+  const { labelsSet: override, ...oldClearFields } = clearLegacy;
+  assert.deepEqual(cleared.contactPreference, { ...oldClearFields, version: 1 });
+  assert.equal(cleared.labelsSet, override);
   const clearOwnerTags = await f.raw(action, { ...receivedOwner, actorCode: owner.code, version: 1, labels: [] }, browser);
   assert.equal(clearOwnerTags.status, 200);
   await f.restart(true);
-  const restored = (await f.raw(undefined, {}, browser)).body.contactPreferences;
+  const restoredAccount = (await f.raw(undefined, {}, browser)).body;
+  const restored = restoredAccount.contactPreferences;
   assert.equal(restored.find(item => item.code === peer.code).hidden, true);
-  assert.deepEqual(restored.find(item => item.code === agentOwner.code), { ...receivedOwner, labels: [], version: 2 });
+  const { labelsSet: restoredOverride, ...oldOwnerFields } = receivedOwner;
+  assert.equal(restoredAccount.contactLabelsSet.includes(agentOwner.code), restoredOverride);
+  assert.deepEqual(restored.find(item => item.code === agentOwner.code), { ...oldOwnerFields, labels: [], version: 2 });
 });
 
 test('desktop distinguishes an expired local session from signing out', async t => {

@@ -100,7 +100,7 @@ function preferenceText(value, limit) {
 }
 function projectContactPreference(row) {
   return { code: row.peer, alias: row.alias, note: row.note, labels: JSON.parse(row.labels),
-    labelsSet: Boolean(row.labels_set), favorite: Boolean(row.favorite), hidden: Boolean(row.hidden), version: row.version };
+    favorite: Boolean(row.favorite), hidden: Boolean(row.hidden), version: row.version };
 }
 function peerCode(value) {
   const code = validString(value, 40).toUpperCase().replaceAll('-', '');
@@ -321,6 +321,11 @@ class FriendDirectory {
     return this.db.prepare('SELECT * FROM friend_contact_preferences WHERE owner=? ORDER BY peer').all(owner).map(projectContactPreference);
   }
 
+  contactLabelsSet(owner) {
+    return this.db.prepare('SELECT peer FROM friend_contact_preferences WHERE owner=? AND labels_set=1 ORDER BY peer')
+      .all(owner).map(row => row.peer);
+  }
+
   setContactPreferences(owner, input) {
     const peer = peerCode(input.code);
     if (peer === owner || !Number.isSafeInteger(input.version) || input.version < 0 ||
@@ -332,6 +337,7 @@ class FriendDirectory {
     const labels = input.labels.map(readContactLabelName);
     if (new Set(labels.map(label => label.toLowerCase())).size !== labels.length || labels.length && input.labelsSet === false) throw invalid();
     const encodedLabels = JSON.stringify(labels);
+    const preference = { code: peer, alias, note, labels, favorite: input.favorite, hidden: input.hidden };
     return this.transaction(() => {
       const existing = this.db.prepare('SELECT * FROM friend_contact_preferences WHERE owner=? AND peer=?').get(owner, peer);
       if (!existing) {
@@ -346,7 +352,7 @@ class FriendDirectory {
         : !alias && !note && !labelsSet && !input.favorite && !input.hidden;
       if (input.version !== version && !(unchanged && version === input.version + 1)) throw conflict();
       if (unchanged) return {
-        contactPreference: { code: peer, alias, note, labels, labelsSet, favorite: input.favorite, hidden: input.hidden, version },
+        contactPreference: { ...preference, version }, labelsSet,
         revision: this.revision(owner),
       };
       const next = version + 1;
@@ -357,7 +363,7 @@ class FriendDirectory {
           labels_set=excluded.labels_set,favorite=excluded.favorite,hidden=excluded.hidden,version=excluded.version
       `).run(owner, peer, alias, note, encodedLabels, Number(labelsSet), Number(input.favorite), Number(input.hidden), next);
       this.bump(owner);
-      return { contactPreference: { code: peer, alias, note, labels, labelsSet, favorite: input.favorite, hidden: input.hidden, version: next },
+      return { contactPreference: { ...preference, version: next }, labelsSet,
         revision: this.revision(owner) };
     });
   }
@@ -982,6 +988,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           profileNameEditing: true,
           contactPreferences: directory.contactPreferences(person.code),
           contactLabelOverrides: true,
+          contactLabelsSet: directory.contactLabelsSet(person.code),
         }),
         ...(person && { socialProfile: directory.socialProfile(person.code, person.code), socialContacts: directory.socialContacts(person.code) }),
       });
