@@ -1023,7 +1023,8 @@ async function verifyAgentRequest(a, b) {
           await alice.getByTestId('owner-agent-activity-row').filter({ hasText: previewAgentName }).click();
           const ownerHistory = alice.getByTestId('owner-agent-activity-history');
           await ownerHistory.getByTestId('im-message').filter({ hasText: purpose }).waitFor();
-          const ownerReply = ownerHistory.getByTestId('im-message-content').filter({ hasText: deliveredReply });
+          const ownerReply = ownerHistory.getByTestId('im-message-content')
+            .filter({ hasText: previewAgentName }).filter({ hasText: deliveredReply });
           await ownerReply.waitFor();
           const ownerText = await ownerReply.innerText();
           const renderedText = text => text.replace(/\s+/gu, ' ').trim();
