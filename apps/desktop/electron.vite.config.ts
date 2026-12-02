@@ -77,7 +77,7 @@ export default defineConfig({
     build: { externalizeDeps: { exclude: ["@agentstudio/brand", "@agentstudio/personal"] } },
   },
   preload: {
-    build: { isolatedEntries: true, rollupOptions: { input: {
+    build: { externalizeDeps: { exclude: ["@agentstudio/personal"] }, isolatedEntries: true, rollupOptions: { input: {
       index: resolve(__dirname, "src/preload/index.ts"),
       personal: resolve(__dirname, "src/preload/personal.ts"),
       matrix: resolve(__dirname, "src/preload/matrix.ts"),

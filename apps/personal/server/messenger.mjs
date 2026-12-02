@@ -292,7 +292,7 @@ export class Messenger {
     return { threadId: accepted.id, runId: accepted.runs.at(-1).id };
   }
 
-  appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule }) {
+  appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, clientId }) {
     if (thread.purpose === 'roomie') fail('请使用小伴的配置对话入口', 409, 'roomie_route');
     if (!thread.memberIds.includes(actorId)) fail('你已不在这个群聊中', 403, 'membership_required');
     const publication = this.options.groupSharing?.prepareMessage(thread, body, actorId);
@@ -367,6 +367,7 @@ export class Messenger {
       thread.messages.push({ id: messageId, role: 'user', text: basic.text, attachments: basic.attachments.map(a => ({ ...a, id: id('att'), size: Buffer.byteLength(a.text) })), createdAt: now() });
     }
     const message = thread.messages.find(m => m.id === messageId);
+    if (clientId) message.clientId = clientId;
     Object.assign(message, { contactId: actorId, recipientIds: [...thread.memberIds], replyTo: reply?.id || null, ...(publication ? { groupShareId: publication.id } : {}), ...(skippedContacts.length ? { skippedContacts } : {}), deliveryState: publication ? 'saved' : thread.memberIds.some(x => x !== SELF && this.store.require('contact', x).kind === 'human') ? 'local_only' : 'saved' });
     if (workspaceTrigger) Object.assign(message, { role: 'system', contactId: null, trigger: `agent_workspace_${workspaceTrigger.kind}` });
     this.options.groupSharing?.acceptedMessage(publication, inputs.length);

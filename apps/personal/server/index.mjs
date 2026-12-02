@@ -869,13 +869,17 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/messages$/))) {
         const threadId = match[1], body = await readJSON(request);
-        if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', '请从联邦会话发起新的调用');
-        if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', '角色准备请使用专用进度和取消入口');
-        const detected = await localAgents();
-        if (store.require('thread', threadId).kind) messenger.sync(detected);
+        const existing = store.require('thread', threadId);
+        if (existing.federatedAgentScope) throw new APIError(409, 'federated_call_thread', '请从联邦会话发起新的调用');
+        if (existing.purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', '角色准备请使用专用进度和取消入口');
+        const recipientId = existing.kind === 'direct' ? existing.memberIds?.find(memberId => memberId !== 'self') : undefined;
+        const binding = recipientId ? store.get('contact', recipientId)?.binding : undefined;
+        const isA2ADirect = binding?.type === 'connection' && store.get('connection', binding.connectionId)?.type === 'a2a';
+        const detected = isA2ADirect ? null : await localAgents();
+        if (existing.kind && detected) messenger.sync(detected);
         const result = store.idempotent(`threads:${threadId}:messages`, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
-          if (thread.kind) return messenger.appendMessage(thread, body, input => validateInput(store, input));
+          if (thread.kind) return messenger.appendMessage(thread, body, input => validateInput(store, input), 'self', { clientId: body.clientId });
           const input = acceptedLocalInput(body, detected);
           store.appendRun(thread, input); return store.put('thread', thread);
         });

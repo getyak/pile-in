@@ -1,7 +1,9 @@
-// Pure types shared by the bundled renderer and its narrow Electron preload.
+// Contract shared by the bundled renderer and its narrow Electron preload.
 // Credentials, filesystem APIs and arbitrary network destinations are not exposed.
 import type { MatrixBridge } from "./matrix-contract";
 import type { FriendShareTarget } from "./friend-share-links";
+
+export const PERSONAL_REQUEST_BODY_MAX_BYTES = 2_000_000;
 
 export type DesktopCommand = "new" | "search" | "settings";
 export type DesktopMethod = "GET" | "POST" | "DELETE";

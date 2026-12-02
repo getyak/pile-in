@@ -19,7 +19,7 @@ async function fixture(t, inventory = detected) {
   const changes = new EventEmitter(); let app;
   const start = async () => {
     app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath,
-      codexArgs: ['--input-type=module', '-e', fake], discoverLocalAgents: async () => inventory,
+      codexArgs: ['--input-type=module', '-e', fake], discoverLocalAgents: async () => typeof inventory === 'function' ? inventory() : inventory,
       onChange: () => changes.emit('change') });
     await app.listen();
   };
@@ -289,6 +289,41 @@ test('addressed remote group chat sends immediately with scoped identity and a n
   const approvals = (await f.api('/approvals')).body.approvals;
   assert.equal(approvals.length, 0);
   assert.equal(submissions.length, 1);
+});
+
+test('remote direct chat accepts a follow-up while local discovery and the earlier reply are unavailable', { timeout: 10000 }, async t => {
+  let blockDiscovery = false;
+  const f = await fixture(t, () => {
+    if (blockDiscovery) throw new Error('unrelated local inventory unavailable');
+    return detected;
+  });
+  const { promise: firstDispatch, resolve: didDispatch } = Promise.withResolvers();
+  let submissions = 0;
+  const server = http.createServer(async req => {
+    for await (const _chunk of req) { /* consume the synthetic request and hold the reply */ }
+    submissions++;
+    didDispatch();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const { body: connection } = await f.api('/connections', { name: 'Synthetic A2A', type: 'a2a', url: `http://127.0.0.1:${server.address().port}/rpc` });
+  const { body: { contacts } } = await f.api('/contacts');
+  const contact = contacts.find(item => item.binding?.connectionId === connection.id);
+  const { body: thread, status } = await f.api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: key() });
+  assert.equal(status, 201);
+  blockDiscovery = true;
+  const path = `/threads/${thread.id}/messages`;
+  const first = { text: 'First message', clientId: key() };
+  const second = { text: 'Follow up before reply', clientId: key() };
+  assert.equal((await f.api(path, first)).status, 200);
+  await firstDispatch;
+  const accepted = await f.api(path, second);
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(accepted.body.messages.map(message => [message.text, message.clientId]), [[first.text, first.clientId], [second.text, second.clientId]]);
+  assert.equal(accepted.body.runs[1].status, 'queued');
+  assert.deepEqual((await f.api(path, second)).body, accepted.body);
+  assert.equal(f.store.get('thread', thread.id).messages.length, 2);
+  assert.equal(submissions, 1);
 });
 
 test('remote direct chat followups send once per accepted message without approval', async t => {

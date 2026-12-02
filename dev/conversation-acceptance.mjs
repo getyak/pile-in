@@ -44,7 +44,7 @@ try {
     page = await application.firstWindow();
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1200, height: 780 }));
   } else {
-    server = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, codexCommand: 'agentstudio-intentionally-missing-test-cli', staticDir: resolve('apps/personal/dist') });
+    server = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, codexCommand: 'agentstudio-intentionally-missing-test-cli', staticDir: resolve(process.env.AGENTSTUDIO_CONVERSATION_STATIC_DIR || 'apps/personal/dist') });
     await server.listen();
     browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
     page = await (await browser.newContext({ acceptDownloads: true, viewport: { width: 1320, height: 860 } })).newPage();
@@ -131,6 +131,108 @@ try {
     await page.reload(); await expect(page.getByTestId('im-message-input')).toHaveValue('先打开新会话后补写的草稿');
     await page.unroute('**/api/threads');
     check('late creation response preserves edits made after opening the new conversation');
+
+    const person = await request('/contacts', { kind: 'human', name: '合成收件人', handle: 'send-recipient', clientId: 'send-recipient' });
+    const direct = await request('/chats', { kind: 'direct', memberIds: [person.id], clientId: 'send-direct-thread' });
+    await open(direct.id);
+    const messagePath = `**/api/threads/${direct.id}/messages`;
+    const sentText = '合成消息：回执尚未返回';
+    const nextText = '合成消息：发送后继续输入';
+    const input = page.getByTestId('im-message-input');
+    const sendButton = page.getByTestId('im-send');
+    let received, releaseSend, abortFirst = true;
+    const intercepted = new Promise(resolve => { received = resolve; });
+    const held = new Promise(resolve => { releaseSend = resolve; });
+    const attempts = [];
+    await page.route(messagePath, async route => {
+      attempts.push(route.request().postDataJSON());
+      if (!abortFirst) return route.continue();
+      abortFirst = false;
+      received();
+      await held;
+      await route.abort();
+    });
+    try {
+      await input.fill(sentText);
+      await sendButton.click();
+      await intercepted;
+      await expect(page.getByTestId('im-message').filter({ hasText: sentText })).toBeVisible({ timeout: 2000 });
+      await expect(page.getByTestId('im-pending-chat-send')).toHaveText('发送中');
+      await expect(input).toHaveValue('');
+      await page.screenshot({ path: join(output, 'chat-sending.png') });
+      await input.fill(nextText);
+      releaseSend();
+      await expect(page.getByTestId('im-message').filter({ hasText: sentText })).toContainText('发送尚未确认');
+      await page.reload();
+      await expect(input).toHaveValue(nextText);
+      await page.getByTestId('im-retry-chat-send').click();
+      await expect(page.getByTestId('im-message').filter({ hasText: sentText })).toHaveCount(1);
+      await expect(sendButton).toBeEnabled();
+      await expect(input).toHaveValue(nextText);
+      expect(attempts[1]).toEqual(attempts[0]);
+      await sendButton.click();
+      await waitThread(direct.id, current => current.messages.length === 2);
+      await expect(page.getByTestId('im-message').filter({ hasText: nextText })).toHaveCount(1);
+      check('a delayed receipt shows the sent bubble immediately, and retry preserves the next draft without duplicating the original');
+    } finally {
+      releaseSend();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+
+    const acceptedText = '合成消息：已保存但丢失回执';
+    const { promise: didSave, resolve: saved } = Promise.withResolvers();
+    const { promise: holdReceipt, resolve: releaseReceipt } = Promise.withResolvers();
+    const { promise: holdBootstrap, resolve: releaseBootstrap } = Promise.withResolvers();
+    await page.route('**/api/bootstrap', async route => {
+      await holdBootstrap;
+      await route.fulfill({ status: 500, json: { error: { message: '合成本机清单刷新失败' } } });
+    });
+    await page.route(messagePath, async route => {
+      if (route.request().postDataJSON().text !== acceptedText) return route.continue();
+      const response = await route.fetch();
+      saved(response.ok());
+      await holdReceipt;
+      await route.abort();
+    });
+    try {
+      await input.fill(acceptedText);
+      await sendButton.click();
+      expect(await didSave).toBe(true);
+      await expect(page.getByTestId('im-pending-chat-send')).toHaveCount(0);
+      releaseBootstrap();
+      await expect(page.getByTestId('im-error')).toContainText('合成本机清单刷新失败');
+      await input.fill('合成消息：会话刷新后继续发送');
+      await expect(sendButton).toBeEnabled();
+      await sendButton.click();
+      releaseReceipt();
+      const current = await waitThread(direct.id, thread => thread.messages.length === 4);
+      expect(current.messages.filter(message => message.text === acceptedText)).toHaveLength(1);
+      await expect(page.getByTestId('im-message').filter({ hasText: acceptedText })).toHaveCount(1);
+      await expect(page.getByTestId('im-retry-chat-send')).toHaveCount(0);
+      check('chat history confirms acceptance and keeps follow-ups available even when the workspace refresh fails');
+    } finally {
+      releaseReceipt(); releaseBootstrap();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
+
+    await page.route(messagePath, route => route.fulfill({ status: 409, json: { error: { code: 'agent_unavailable', message: '合成发送拒绝' } } }));
+    try {
+      await input.fill('合成消息：取回失败的草稿');
+      await sendButton.click();
+      await expect(page.getByTestId('im-pending-chat-send')).toHaveText('合成发送拒绝');
+      await page.getByTestId('im-edit-chat-send').click();
+      await expect(input).toHaveValue('合成消息：取回失败的草稿');
+      await expect(page.getByTestId('im-pending-chat-send')).toHaveCount(0);
+      check('a definitive rejection returns the original content to the composer for editing');
+    } finally { await page.unroute(messagePath); }
+
+    await page.getByTestId('im-attach').setInputFiles({ name: 'large-escaped.txt', mimeType: 'text/plain', buffer: Buffer.alloc(400000, 1) });
+    await expect(page.getByTestId('im-draft-file')).toHaveCount(1);
+    await sendButton.click();
+    await expect(page.getByTestId('im-error')).toContainText('发送内容超过 2 MB');
+    await expect(input).toHaveValue('合成消息：取回失败的草稿');
+    await expect(page.getByTestId('im-pending-chat-send')).toHaveCount(0);
+    check('oversized serialized attachments stay editable in the composer');
   }
   await page.getByTestId('im-settings').click();
   await expect(page.getByTestId('im-app')).toBeVisible();

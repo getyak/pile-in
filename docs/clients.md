@@ -105,6 +105,8 @@ The Mac Electron app opens the personal workspace by default. Its renderer share
 
 The existing native window and traffic lights remain. Closing hides it while work continues; Dock activation reopens it, and quit closes its utility. Native menu commands are New (`⌘N`), Search (`⌘K`) and Settings (`⌘,`). macOS Messages informs navigation and reading comfort; AgentRoom has its own [visual language](personal/visual-language.md). A quiet sidebar frames rounded gray Agent reply bubbles in direct and group chats, including streaming replies, while deep slate-blue outgoing bubbles identify the owner's messages. Contact identity is aligned with the conversation toolbar. There is no top-left app logo. Narrow widths use a single list or chat with Back. Reload/deep links restore the selected chat. A save action opens the native dialog, then reports the saved artifact's byte hash.
 
+Direct and group chat submission moves the composer contents into a pending bubble. A local receipt removes the pending label and frees the next send while Agent replies continue in the timeline. If the receipt is lost, the renderer checks the saved conversation and retries the same request ID when needed. The next draft stays separate from the pending message.
+
 | Messenger element | `data-testid` |
 | --- | --- |
 | App / navigation | `im-app`, `im-nav-chats`, `im-nav-contacts`, `im-nav-approvals` |
@@ -135,6 +137,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Original quoted message / unavailable | `im-reply-quote`, `im-reply-quote-unavailable` |
 | Avatar / group sender profile | `im-avatar` (`data-avatar-source`), `im-message-avatar` |
 | Composer / text / send / file / mentions | `im-composer`, `im-message-input`, `im-send`, `im-attach`, `im-mention-list`, `im-mention-<contactId>` |
+| Outgoing chat message / recovery | `im-pending-chat-send`, `im-retry-chat-send`, `im-edit-chat-send`, `im-discard-chat-send` |
 | Emoji insertion / individual choice | `im-composer-emoji`, `im-composer-emoji-<emoji>` |
 | Draft attachment list / item / preview / remove (zero-based index) | `im-draft-files`, `im-draft-file`, `im-draft-preview-<index>`, `im-draft-remove-<index>` |
 | Approvals / return | `im-pending-bar`, `im-approval-open-chat`, `im-approval-receipt` |

@@ -1,4 +1,4 @@
-import type { PersonalDesktopBridge, DesktopCommand } from "@agentstudio/personal/desktop-contract";
+import { PERSONAL_REQUEST_BODY_MAX_BYTES, type PersonalDesktopBridge, type DesktopCommand } from "@agentstudio/personal/desktop-contract";
 import type { NativeIntegrationRequest } from "@agentstudio/personal/desktop-contract";
 export type { PersonalDesktopBridge as AgentStudioPersonal, DesktopMethod } from "@agentstudio/personal/desktop-contract";
 export type PersonalCommand = DesktopCommand;
@@ -138,7 +138,7 @@ export function readPersonalRequest(value: unknown): PersonalRequest {
   if (!routes[method].some((route) => route.test(input.path as string))) throw new Error("Personal route is not allowed");
   if (method === "POST") {
     if (!input.body || typeof input.body !== "object" || Array.isArray(input.body)) throw new Error("A JSON object is required");
-    if (new TextEncoder().encode(JSON.stringify(input.body)).byteLength > 2_000_000) throw new Error("Personal request is too large");
+    if (new TextEncoder().encode(JSON.stringify(input.body)).byteLength > PERSONAL_REQUEST_BODY_MAX_BYTES) throw new Error("Personal request is too large");
   } else if (input.body !== undefined) throw new Error("This personal method does not accept a body");
   return { path: input.path, method, ...(input.body === undefined ? {} : { body: input.body }) };
 }

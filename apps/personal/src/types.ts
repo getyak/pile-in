@@ -70,6 +70,7 @@ export type Message = {
   groupCard?: { threadId: string; title: string; state: string; originRunId: string };
   reactions?: Reaction[];
   id: string;
+  clientId?: string;
   role: "user" | "assistant" | "system";
   text: string;
   createdAt: string;

@@ -532,6 +532,9 @@
 .im-message.outgoing .code-block code { background: transparent; }
 .im-message-notice { margin-top: 7px !important; font-size: 11px; color: var(--im-muted); }
 .im-message.outgoing .im-message-notice, .im-message.outgoing .im-field-hint { color: #fff; }
+.im-pending-chat-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }
+.im-pending-chat-actions button { min-height: 28px; color: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.im-pending-chat-actions button:disabled { opacity: .5; }
 .im-message.outgoing .im-reply-quote { color: #fff; border-color: rgb(255 255 255 / 65%); background: rgb(0 0 0 / 8%); }
 .im-message.outgoing .im-reply-quote span, .im-message.outgoing .im-attachment { color: #fff; }
 .im-header-actions { gap: 3px; }

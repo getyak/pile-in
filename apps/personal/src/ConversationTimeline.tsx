@@ -8,6 +8,7 @@ import { conversationRows } from "./conversation-rows";
 import { RichText } from "./Markdown";
 import { DecisionView } from "./ConversationPanels";
 import { approvalContact, approvalSender } from "./approval-identity";
+import type { ChatSend } from "./conversation-state";
 import type { Approval, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
 
@@ -48,7 +49,7 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, viewerId = "self", ownerControls = true, onOpenGroup }: {
+export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, viewerId = "self", ownerControls = true, onOpenGroup, pendingSend }: {
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void;
@@ -56,8 +57,15 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   onDecide?: (decision: Decision, choice: string) => void;
   onOpenChat?: (threadId: string) => void;
   originalAction?: (decision: Decision) => (() => void) | undefined;
+  pendingSend?: { request: ChatSend; submitting: boolean; onRetry?: () => void; onEdit?: () => void; onDiscard?: () => void };
 }) {
-  const allRows = conversationRows(thread).filter(row => !(thread.kind === "group" && row.type === "reply" && !row.run.groupTask && !row.messages.length && !row.run.progress?.text && !row.run.remoteReconnecting && pendingStatuses.includes(row.run.status))), rows = allRows.slice(-limit * 2);
+  const outgoing = pendingSend?.request;
+  const pendingMessage: Message | undefined = outgoing && !thread.messages.some(message => message.clientId === outgoing.body.clientId) ? {
+    id: `pending-${outgoing.body.clientId}`, role: "user", contactId: viewerId, createdAt: outgoing.submittedAt,
+    text: outgoing.body.text.trim(), attachments: outgoing.body.attachments, replyTo: outgoing.body.replyTo,
+  } : undefined;
+  const allRows = conversationRows(pendingMessage ? { ...thread, messages: [...thread.messages, pendingMessage] } : thread)
+    .filter(row => !(thread.kind === "group" && row.type === "reply" && !row.run.groupTask && !row.messages.length && !row.run.progress?.text && !row.run.remoteReconnecting && pendingStatuses.includes(row.run.status))), rows = allRows.slice(-limit * 2);
   const pendingJump = useRef<{ id: string; threadId: string; timeline: HTMLElement } | null>(null);
   const locate = (timeline: HTMLElement, id: string) => {
     const node = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
@@ -125,6 +133,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}><div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} /></div>;
   };
   const bubble = (message: Message, run?: Run, preview = false) => {
+    const send = message === pendingMessage ? pendingSend : undefined;
     if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? "邀请等你确认" : message.groupCard.state === "published" ? "公开范围已确认" : "伙伴已在群里"}</span><small>打开群聊</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
     const current = contacts.find(contact => contact.id === message.contactId);
@@ -132,7 +141,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const reply = message.replyTo ? thread.messages.find(item => item.id === message.replyTo) : null;
     const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";
     const incomplete = preview && !["running", "verifying"].includes(run?.status || "");
-    const noDispatch = groupHasAgents && !incoming && message.role === "user" && !dispatchedMessageIds.has(message.id);
+    const noDispatch = !send && groupHasAgents && !incoming && message.role === "user" && !dispatchedMessageIds.has(message.id);
     const stage = group && run ? groupStageLabel(run, thread.runs) : undefined;
     const reactions = message.reactions ?? [];
     const selected = (emoji: string) => reactions.some(reaction => reaction.contactId === viewerId && reaction.emoji === emoji);
@@ -140,13 +149,13 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     return <ChatBubble incoming={incoming} label={incoming ? `${sender?.name || "助手"}的回复` : "你的消息"}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
       avatar={incoming && group && <button className="im-message-avatar" aria-label={`查看${sender?.name || "助手"}`} title={sender?.name || "助手"} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>}
-      actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
+      actions={!preview && !send && <div className="im-message-actions" data-testid="im-message-actions">
         <button type="button" className="im-icon" aria-label="回复这条消息" data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button>
         <CopyMessageButton text={message.text} onError={onError} />
         <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
           selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
       </div>}
-      reactions={!preview && <MessageReactionChips scope="im" messageId={message.id} disabled={busy === message.id}
+      reactions={!preview && !send && <MessageReactionChips scope="im" messageId={message.id} disabled={busy === message.id}
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,
           name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || "助手" }))}
         onSelect={chooseReaction} />}>
@@ -161,6 +170,14 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
           : <RichText text={message.text} onSource={sourceId => { const found = thread.messages.flatMap(item => item.attachments || []).find(source => source.id === sourceId); if (found) onSource(found); else onError("找不到这处引用的原始资料"); }} />}
         {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">主动建议 · 采样于 {new Date(message.roomieObservation.sampledAt).toLocaleString("zh-CN")}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>本机环境与配置 · {new Date(source.sampledAt).toLocaleString("zh-CN")}</p> : <button className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || "来源群聊"} · {source.messageId?.slice(-8)}</button>)}</details>}
         {message.attachments?.map((source, i) => <button className="im-attachment" key={source.id || i} onClick={() => onSource(source)}><FileText size={17} />{source.name}</button>)}
+        {send && <>
+          <p className="im-message-notice" data-testid="im-pending-chat-send" role="status">{send.submitting ? "发送中" : send.request.rejection || "发送尚未确认"}</p>
+          {!send.submitting && <div className="im-pending-chat-actions">
+            <button type="button" data-testid="im-retry-chat-send" disabled={!send.onRetry} onClick={send.onRetry}>重试</button>
+            {send.onEdit && <button type="button" data-testid="im-edit-chat-send" onClick={send.onEdit}>取回草稿</button>}
+            {send.onDiscard && <button type="button" data-testid="im-discard-chat-send" onClick={send.onDiscard}>移除失败消息</button>}
+          </div>}
+        </>}
         {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{contact.name} 未参与回复：{contact.reason}</p>)}
         {(incomplete || message.deliveryState === "local_only" || noDispatch) && <p className="im-message-notice" role="status">
           {incomplete ? "未完成的回复" : noDispatch

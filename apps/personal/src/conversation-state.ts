@@ -1,6 +1,12 @@
 import type { Attachment, Mode } from "./types";
 
 export type WorkspaceReference = { path: string; revision: number };
+type LegacySend = { body: Record<string, unknown>; revision: number; create?: boolean; submittedAt?: undefined };
+export type ChatSend = {
+  body: { clientId: string; text: string; attachments: Attachment[]; replyTo?: string; memoryIds: string[]; workspaceFiles?: WorkspaceReference[] };
+  submittedAt: string;
+  rejection?: string;
+};
 
 export type ConversationDraft = {
   text: string;
@@ -11,7 +17,7 @@ export type ConversationDraft = {
   connectionId?: string;
   recoveryError?: string;
   revision: number;
-  pending?: { body: Record<string, unknown>; revision: number; create?: boolean };
+  pending?: LegacySend | ChatSend;
 };
 export const emptyDraft = (): ConversationDraft => ({ text: "", attachments: [], revision: 0 });
 export function settleCreatedDraft(current: ConversationDraft, revision: number, destination: ConversationDraft, ownsView: boolean): { source: ConversationDraft; target: ConversationDraft | null } {
