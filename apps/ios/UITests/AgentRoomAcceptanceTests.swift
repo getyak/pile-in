@@ -21,6 +21,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let password: String
         let roomId: String
         let recoveryKey: String?
+        let contactRoomId: String?
     }
 
     private struct Code: Decodable { let code: String? }
@@ -200,6 +201,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["room-matrix-message-send"])
         let verified: Status = try await read("matrix-peer-verify", at: endpoint)
         XCTAssertTrue(verified.ok)
+
+        if let contactRoomId = matrix.contactRoomId {
+            XCTAssertNotNil(matrix.recoveryKey)
+            back(in: app)
+            tap(identified("room-matrix-chat-" + contactRoomId, in: app))
+            wait(app.staticTexts["Encrypted contact message from before iPhone login."])
+            let contactSent: Status = try await read("matrix-contact-peer-send", at: endpoint)
+            XCTAssertTrue(contactSent.ok)
+            wait(app.staticTexts["Encrypted contact message from desktop."])
+            let contactComposer = app.textFields["room-matrix-message-composer"]
+            tap(contactComposer)
+            contactComposer.typeText("Encrypted contact message from iPhone.")
+            tap(app.buttons["room-matrix-message-send"])
+            let contactVerified: Status = try await read("matrix-contact-peer-verify", at: endpoint)
+            XCTAssertTrue(contactVerified.ok)
+        }
     }
 
     private func qrInvite(_ invitation: String) throws -> String {
