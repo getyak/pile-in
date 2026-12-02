@@ -187,9 +187,6 @@ control = createServer(async (request, response) => {
     if (command === 'matrix-contact-peer-send' && matrix?.contract.contactRoomId) {
       return responseJSON(response, { ok: await matrix.send({ contact: true }) });
     }
-    if (command === 'matrix-contact-peer-verify' && matrix?.contract.contactRoomId) {
-      return responseJSON(response, { ok: await matrix.verify({ contact: true }) });
-    }
     return responseJSON(response, {}, 404);
   } catch {
     return responseJSON(response, { error: 'Fixture state did not satisfy the requested operation' }, 409);

@@ -19,6 +19,7 @@ struct RoomMatrixAccount: Codable, Equatable, Sendable {
 struct RoomMatrixRoom: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
+    let kind: RoomMatrixRoomKind
 }
 
 enum RoomMatrixMessageState: Equatable, Sendable {
@@ -261,33 +262,22 @@ final class RoomMatrixTransport {
     @discardableResult
     func send(roomId: String, text: String, owner: RoomMatrixOwner) async -> Bool {
         guard self.owner == owner, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              rooms.contains(where: { $0.id == roomId && $0.kind.allowsSending }),
               let client, let selection = selectedTimeline, selection.roomId == roomId,
-              let timeline = selection.timeline else { return false }
+              selection.contactProof == nil, let timeline = selection.timeline else { return false }
         let currentEpoch = epoch
 
         do {
             guard let room = try client.getRoom(roomId: roomId),
-                  try await room.latestEncryptionState() == .encrypted, let access = await roomAccess(room),
-                  isCurrent(currentEpoch, selection: selection), !Task.isCancelled,
-                  updateContactAccess(access, selection: selection) else {
+                  try await room.latestEncryptionState() == .encrypted,
+                  await roomKind(room) == .standard,
+                  isCurrent(currentEpoch, selection: selection), !Task.isCancelled else {
                 report("This room is no longer available for encrypted messages.",
                        epoch: currentEpoch, selection: selection)
-                if isCurrent(currentEpoch, selection: selection), !Task.isCancelled, selection.contactProof != nil {
-                    invalidateContactRooms([roomId])
-                }
                 return false
             }
-            switch access {
-            case .standard:
-                let content = try messageEventContentNew(msgtype: .text(content: .init(body: text, formatted: nil)))
-                _ = try await timeline.send(msg: content)
-            case .contact:
-                // The SDK encrypts this in the joined Megolm room. Send once now
-                // so a queued retry cannot outlive the freshly checked contact proof.
-                let content = try JSONEncoder().encode(["msgtype": "m.text", "body": text])
-                _ = try await room.sendRaw(eventType: "m.room.message", content: String(decoding: content, as: UTF8.self),
-                                           requestConfigOverride: .init(retryLimit: 0, timeout: 10_000))
-            }
+            let content = try messageEventContentNew(msgtype: .text(content: .init(body: text, formatted: nil)))
+            _ = try await timeline.send(msg: content)
             return isCurrent(currentEpoch, selection: selection) && !Task.isCancelled
         } catch {
             report("Couldn’t send the encrypted message.", epoch: currentEpoch, selection: selection)
@@ -440,13 +430,13 @@ final class RoomMatrixTransport {
                 let roomId = room.id()
                 switch access {
                 case .standard:
-                    available.append(.init(id: roomId, title: room.displayName() ?? "Encrypted room"))
+                    available.append(.init(id: roomId, title: room.displayName() ?? "Encrypted room", kind: .standard))
                 case .contact(let proof):
                     guard let userId = account?.userId else { continue }
                     approvedContacts[roomId] = proof
                     let peer = proof.peer(for: userId)
                     let displayName = (try? await room.memberDisplayName(userId: peer)) ?? peer
-                    available.append(.init(id: roomId, title: displayName))
+                    available.append(.init(id: roomId, title: displayName, kind: .contact))
                 }
             }
             guard epoch == currentEpoch, !Task.isCancelled else { return }
@@ -517,27 +507,16 @@ final class RoomMatrixTransport {
         if let contact = current.contactProof {
             let access = await roomAccess(room)
             guard isCurrent(currentEpoch, selection: current), current.snapshotVersion == version else { return }
-            guard let access, updateContactAccess(access, selection: current) else {
+            guard case .contact(let fresh)? = access, contact.matches(fresh) else {
                 invalidateContactRooms([current.roomId])
                 return
             }
+            current.contactProof = fresh
+            contactProofs[current.roomId] = fresh
+            scheduleContactExpiry()
             messages[current.roomId] = items.filter { $0.sender == contact.state.initiator || $0.sender == contact.state.recipient }
         } else {
             messages[current.roomId] = items
-        }
-    }
-
-    private func updateContactAccess(_ access: RoomAccess, selection: MatrixOpenTimeline) -> Bool {
-        switch (selection.contactProof, access) {
-        case (nil, .standard):
-            return true
-        case (.some(let previous), .contact(let fresh)) where previous.matches(fresh):
-            selection.contactProof = fresh
-            contactProofs[selection.roomId] = fresh
-            scheduleContactExpiry()
-            return true
-        default:
-            return false
         }
     }
 
@@ -581,23 +560,27 @@ final class RoomMatrixTransport {
         return input.index(after: input.startIndex) < separator && input.index(after: separator) < input.endIndex
     }
 
-    private func roomAccess(_ room: Room) async -> RoomAccess? {
+    private func roomKind(_ room: Room) async -> RoomMatrixRoomKind? {
         let requestEpoch = epoch
-        let authority = contactAuthority
         guard room.membership() == .joined, !room.isSpace(), room.encryptionState() == .encrypted,
               let creation = try? await room.stateEvents(eventType: .roomCreate),
               let creationContent = Self.stateContent(creation),
-              let roomVersion = creationContent["room_version"] as? String, !roomVersion.isEmpty,
+              let kind = RoomMatrixRoomKind.fromCreation(creationContent),
               let encryption = try? await room.stateEvents(eventType: .roomEncryption),
               let encryptionContent = Self.stateContent(encryption),
               encryptionContent["algorithm"] as? String == RoomMatrixContactEvidence.megolm,
               epoch == requestEpoch, !Task.isCancelled, room.membership() == .joined,
               room.encryptionState() == .encrypted else { return nil }
 
-        // Older Matrix redactions could strip both the type and room_version.
-        if creationContent["type"] == nil { return .standard }
-        guard creationContent["type"] as? String == RoomMatrixContactEvidence.roomType,
-              let session, authority == contactAuthority else { return nil }
+        return kind
+    }
+
+    private func roomAccess(_ room: Room) async -> RoomAccess? {
+        let requestEpoch = epoch
+        let authority = contactAuthority
+        guard let kind = await roomKind(room) else { return nil }
+        if kind == .standard { return .standard }
+        guard let session, epoch == requestEpoch, authority == contactAuthority else { return nil }
         let verifier = RoomMatrixContactVerifier(http: http, homeserver: session.account.homeserver,
                                                  owner: session.account.userId, token: session.accessToken)
         guard let proof = try? await verifier.proof(for: room),

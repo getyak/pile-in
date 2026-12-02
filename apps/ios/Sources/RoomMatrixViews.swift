@@ -126,9 +126,12 @@ private struct RoomMatrixChatView: View {
     @State private var draft = ""
     @State private var sending = false
 
-    private var isAvailable: Bool {
-        matrix.owner == owner && matrix.rooms.contains { $0.id == room.id }
+    private var currentRoom: RoomMatrixRoom? {
+        guard matrix.owner == owner else { return nil }
+        return matrix.rooms.first { $0.id == room.id }
     }
+
+    private var isAvailable: Bool { currentRoom != nil }
 
     private var messages: [RoomMatrixMessage] {
         isAvailable ? (matrix.messages[room.id] ?? []) : []
@@ -184,25 +187,40 @@ private struct RoomMatrixChatView: View {
         .refreshable { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
         .onDisappear { matrix.closeMessages(roomId: room.id, owner: owner) }
         .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
-                TextField("Message", text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .accessibilityIdentifier("room-matrix-message-composer")
-                Button("Send", systemImage: "arrow.up.circle.fill", action: send)
-                    .labelStyle(.iconOnly)
-                    .font(.title2)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("room-matrix-message-send")
+            if currentRoom?.kind.allowsSending == true {
+                HStack(spacing: 12) {
+                    TextField("Message", text: $draft, axis: .vertical)
+                        .lineLimit(1...5)
+                        .accessibilityIdentifier("room-matrix-message-composer")
+                    Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("room-matrix-message-send")
+                }
+                .padding(.horizontal)
+                .background(.bar)
+            } else if currentRoom?.kind == .contact {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("Read-only on iPhone", systemImage: "lock")
+                        .font(.subheadline.weight(.medium))
+                        .accessibilityIdentifier("room-matrix-contact-read-only")
+                    Text("Send messages from AgentRoom on your Mac.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.vertical, 10)
+                .background(.bar)
             }
-            .padding(.horizontal)
-            .background(.bar)
-            .disabled(!isAvailable)
         }
         .modifier(RoomMatrixErrorAlert(matrix: matrix))
     }
 
     private func send() {
+        guard currentRoom?.kind.allowsSending == true else { return }
         let text = draft
         sending = true
         Task {

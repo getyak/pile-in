@@ -85,6 +85,20 @@ struct RoomMatrixContactEvent: Decodable, Equatable, Sendable {
     }
 }
 
+enum RoomMatrixRoomKind: Equatable, Sendable {
+    case standard
+    case contact
+
+    var allowsSending: Bool { self == .standard }
+
+    static func fromCreation(_ content: [String: Any]) -> Self? {
+        // Older Matrix redactions could strip both the type and room_version.
+        guard let version = content["room_version"] as? String, !version.isEmpty else { return nil }
+        if content["type"] == nil { return .standard }
+        return content["type"] as? String == RoomMatrixContactEvidence.roomType ? .contact : nil
+    }
+}
+
 enum RoomMatrixContactEvidence {
     static let roomType = "com.agentstudio.contact.v1"
     static let receiptType = "com.agentstudio.contact.accept.v1"

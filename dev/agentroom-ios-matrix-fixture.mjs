@@ -231,18 +231,15 @@ export async function openMatrixFixture(directory, python, clientPort, { prepare
         await readEncryptedEvent(peer, targetRoom, eventId, desktop.userId);
         return true;
       },
-      async verify({ contact = false } = {}) {
-        const targetRoom = contact ? contactRoomId : roomId;
-        if (!targetRoom) return false;
-        const text = contact ? 'Encrypted contact message from iPhone.' : 'Encrypted message from iPhone.';
+      async verify() {
         return Boolean(await until(async () => {
-          const events = peer.getRoom(targetRoom)?.getLiveTimeline().getEvents() || [];
+          const events = peer.getRoom(roomId)?.getLiveTimeline().getEvents() || [];
           for (const event of events) {
             if (event.getSender() !== phone.userId || event.getWireType() !== EventType.RoomMessageEncrypted ||
                 !event.getId()) continue;
             await peer.decryptEventIfNeeded(event);
-            if (event.getType() === EventType.RoomMessage && event.getContent().body === text) {
-              await readEncryptedEvent(peer, targetRoom, event.getId(), phone.userId);
+            if (event.getType() === EventType.RoomMessage && event.getContent().body === 'Encrypted message from iPhone.') {
+              await readEncryptedEvent(peer, roomId, event.getId(), phone.userId);
               return true;
             }
           }

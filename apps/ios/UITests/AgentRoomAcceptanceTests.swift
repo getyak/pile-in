@@ -210,12 +210,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             let contactSent: Status = try await read("matrix-contact-peer-send", at: endpoint)
             XCTAssertTrue(contactSent.ok)
             wait(app.staticTexts["Encrypted contact message from desktop."])
-            let contactComposer = app.textFields["room-matrix-message-composer"]
-            tap(contactComposer)
-            contactComposer.typeText("Encrypted contact message from iPhone.")
-            tap(app.buttons["room-matrix-message-send"])
-            let contactVerified: Status = try await read("matrix-contact-peer-verify", at: endpoint)
-            XCTAssertTrue(contactVerified.ok)
+            wait(identified("room-matrix-contact-read-only", in: app))
+            XCTAssertFalse(app.textFields["room-matrix-message-composer"].exists)
+            XCTAssertFalse(app.buttons["room-matrix-message-send"].exists)
         }
     }
 

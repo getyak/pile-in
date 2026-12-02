@@ -7,6 +7,15 @@ struct RoomMatrixContactEvidenceTests {
     static let peer = "@second:example.test"
 
     static func main() async throws {
+        check(RoomMatrixRoomKind.fromCreation(["room_version": "11"])?.allowsSending == true,
+              "ordinary encrypted rooms can send")
+        let contact = RoomMatrixRoomKind.fromCreation(["room_version": "11", "type": "com.agentstudio.contact.v1"])
+        check(contact == .contact && contact?.allowsSending == false, "a verified contact stays read-only")
+        check(RoomMatrixRoomKind.fromCreation(["room_version": "11", "type": "m.space"]) == nil,
+              "another custom room cannot be treated as standard")
+        check(RoomMatrixRoomKind.fromCreation(["creator": own]) == nil,
+              "ambiguous or redacted creation state cannot become writable")
+
         let create = event("$create", "m.room.create", own, key: "", body: [
             "type": "com.agentstudio.contact.v1", "room_version": "11", "com.agentstudio.contact.recipient": peer,
         ])
