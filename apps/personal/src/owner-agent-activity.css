@@ -1,3 +1,4 @@
+.im-header > .im-icon.owner-activity-back:first-child { display: inline-flex; }
 .owner-activity-body { overflow: auto; min-height: 0; padding: 14px; }
 .owner-activity-controls, .owner-activity-tabs, .owner-activity-friend-heading {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;

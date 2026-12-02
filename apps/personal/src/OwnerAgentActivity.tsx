@@ -135,7 +135,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, toolbar, onBa
 
   return <>
     <header className="im-header" data-testid="owner-agent-activity">
-      <button type="button" className="im-icon" aria-label={conversation ? "返回外部会话列表" : "返回聊天"} data-testid="owner-agent-activity-back"
+      <button type="button" className="im-icon owner-activity-back" aria-label={conversation ? "返回外部会话列表" : "返回聊天"} data-testid="owner-agent-activity-back"
         onClick={() => conversation ? open() : onBack()}><ArrowLeft size={19} /></button>
       {toolbar}
       <div className="im-header-copy">
