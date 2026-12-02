@@ -55,6 +55,14 @@ final class RoomMatrixTransport {
     @ObservationIgnored private var epoch = UUID()
     @ObservationIgnored private var selectedTimeline: MatrixOpenTimeline?
     @ObservationIgnored private let http = RoomHTTP()
+    @ObservationIgnored private var contactProofs: [String: RoomMatrixContactProof] = [:]
+    @ObservationIgnored private var contactExpiry: Task<Void, Never>?
+    @ObservationIgnored private var contactAuthority = UUID()
+
+    private enum RoomAccess {
+        case standard
+        case contact(RoomMatrixContactProof)
+    }
 
     private struct LoginReply: Decodable, Sendable {
         let userId: String
@@ -167,7 +175,8 @@ final class RoomMatrixTransport {
     func loadMessages(roomId: String, owner: RoomMatrixOwner) async -> Bool {
         guard self.owner == owner, let client, rooms.contains(where: { $0.id == roomId }) else { return false }
         let currentEpoch = epoch
-        if let selectedTimeline, selectedTimeline.roomId == roomId, selectedTimeline.timeline != nil {
+        if let selectedTimeline, selectedTimeline.roomId == roomId, selectedTimeline.timeline != nil,
+           selectedTimeline.contactProof.map({ $0.expires > .now }) ?? true {
             return true
         }
         clearTimeline()
@@ -178,14 +187,22 @@ final class RoomMatrixTransport {
         }
 
         do {
-            guard let room = try client.getRoom(roomId: roomId), await Self.isEligible(room),
-                  isCurrent(currentEpoch, selection: selection), !Task.isCancelled else { return false }
+            guard let room = try client.getRoom(roomId: roomId), let access = await roomAccess(room),
+                  isCurrent(currentEpoch, selection: selection), !Task.isCancelled else {
+                if isCurrent(currentEpoch, selection: selection), !Task.isCancelled { invalidateContactRooms([roomId]) }
+                return false
+            }
+            if case .contact(let proof) = access {
+                selection.contactProof = proof
+                contactProofs[roomId] = proof
+                scheduleContactExpiry()
+            }
             selection.room = room
             let timeline = try await room.timeline()
             guard isCurrent(currentEpoch, selection: selection), !Task.isCancelled else { return false }
             let listener = MatrixTimelineListener { [weak self, selectionId = selection.id] version, items in
                 Task { @MainActor in
-                    self?.applyMessages(items, version: version, epoch: currentEpoch, selectionId: selectionId)
+                    await self?.applyMessages(items, version: version, epoch: currentEpoch, selectionId: selectionId)
                 }
             }
             let handle = await timeline.addListener(listener: listener)
@@ -250,18 +267,30 @@ final class RoomMatrixTransport {
 
         do {
             guard let room = try client.getRoom(roomId: roomId),
-                  try await room.latestEncryptionState() == .encrypted, await Self.isEligible(room),
-                  isCurrent(currentEpoch, selection: selection), !Task.isCancelled else {
+                  try await room.latestEncryptionState() == .encrypted, let access = await roomAccess(room),
+                  isCurrent(currentEpoch, selection: selection), !Task.isCancelled,
+                  updateContactAccess(access, selection: selection) else {
                 report("This room is no longer available for encrypted messages.",
                        epoch: currentEpoch, selection: selection)
+                if isCurrent(currentEpoch, selection: selection), !Task.isCancelled, selection.contactProof != nil {
+                    invalidateContactRooms([roomId])
+                }
                 return false
             }
-            // The Rust SDK send queue handles Megolm encryption and local echo.
-            let content = try messageEventContentNew(msgtype: .text(content: .init(body: text, formatted: nil)))
-            _ = try await timeline.send(msg: content)
+            switch access {
+            case .standard:
+                let content = try messageEventContentNew(msgtype: .text(content: .init(body: text, formatted: nil)))
+                _ = try await timeline.send(msg: content)
+            case .contact:
+                // The SDK encrypts this in the joined Megolm room. Send once now
+                // so a queued retry cannot outlive the freshly checked contact proof.
+                let content = try JSONEncoder().encode(["msgtype": "m.text", "body": text])
+                _ = try await room.sendRaw(eventType: "m.room.message", content: String(decoding: content, as: UTF8.self),
+                                           requestConfigOverride: .init(retryLimit: 0, timeout: 10_000))
+            }
             return isCurrent(currentEpoch, selection: selection) && !Task.isCancelled
         } catch {
-            report("Couldn’t queue the encrypted message.", epoch: currentEpoch, selection: selection)
+            report("Couldn’t send the encrypted message.", epoch: currentEpoch, selection: selection)
             return false
         }
     }
@@ -345,6 +374,10 @@ final class RoomMatrixTransport {
         roomRefresh?.cancel()
         roomRefresh = nil
         needsRoomRefresh = false
+        contactAuthority = UUID()
+        contactExpiry?.cancel()
+        contactExpiry = nil
+        contactProofs.removeAll()
         clearTimeline()
         client = nil
         session = nil
@@ -369,14 +402,16 @@ final class RoomMatrixTransport {
                 do {
                     // The SDK persists and reuses its own incrementing sync token.
                     // The FFI continuous loop ends on an error, so retry one-shot long polls here.
-                    _ = try await client.syncOnceV2(settings: .init(timeoutMs: 30_000, fullState: fullState))
+                    let changes = try await client.syncOnceV2(settings: .init(timeoutMs: 30_000, fullState: fullState))
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
+                    self?.invalidateContactRooms(Set(changes.rooms.left))
                     fullState = false
                     backoffSeconds = 1
                     self?.scheduleRoomRefresh(epoch: currentEpoch)
                     try await Task.sleep(for: .milliseconds(250))
                 } catch {
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
+                    self?.invalidateAllContactRooms()
                     try? await Task.sleep(for: .seconds(backoffSeconds))
                     backoffSeconds = min(backoffSeconds * 2, 30)
                 }
@@ -397,22 +432,72 @@ final class RoomMatrixTransport {
         while epoch == currentEpoch, needsRoomRefresh, !Task.isCancelled {
             needsRoomRefresh = false
             var available: [RoomMatrixRoom] = []
+            var approvedContacts: [String: RoomMatrixContactProof] = [:]
+            let authority = contactAuthority
             for room in client.rooms() {
                 guard epoch == currentEpoch, !Task.isCancelled else { return }
-                if await Self.isEligible(room) {
-                    available.append(.init(id: room.id(), title: room.displayName() ?? "Encrypted room"))
+                guard let access = await roomAccess(room) else { continue }
+                let roomId = room.id()
+                switch access {
+                case .standard:
+                    available.append(.init(id: roomId, title: room.displayName() ?? "Encrypted room"))
+                case .contact(let proof):
+                    guard let userId = account?.userId else { continue }
+                    approvedContacts[roomId] = proof
+                    let peer = proof.peer(for: userId)
+                    let displayName = (try? await room.memberDisplayName(userId: peer)) ?? peer
+                    available.append(.init(id: roomId, title: displayName))
                 }
             }
             guard epoch == currentEpoch, !Task.isCancelled else { return }
-            rooms = available.sorted {
+            let now = ContinuousClock.now
+            if authority == contactAuthority {
+                contactProofs = approvedContacts.filter { $0.value.expires > now }
+            }
+            rooms = available.filter {
+                approvedContacts[$0.id] == nil || (authority == contactAuthority && contactProofs[$0.id] != nil)
+            }.sorted {
                 let titleOrder = $0.title.localizedStandardCompare($1.title)
                 return titleOrder == .orderedSame ? $0.id < $1.id : titleOrder == .orderedAscending
             }
-            if let selectedTimeline, !rooms.contains(where: { $0.id == selectedTimeline.roomId }) {
-                clearTimeline()
+            if let selectedTimeline {
+                if !rooms.contains(where: { $0.id == selectedTimeline.roomId }) {
+                    clearTimeline()
+                } else if let contact = selectedTimeline.contactProof, let replacement = contactProofs[selectedTimeline.roomId] {
+                    if contact.matches(replacement) { selectedTimeline.contactProof = replacement }
+                    else { clearTimeline() }
+                }
             }
+            scheduleContactExpiry()
         }
         if epoch == currentEpoch { roomRefresh = nil }
+    }
+
+    private func invalidateAllContactRooms() {
+        contactAuthority = UUID()
+        invalidateContactRooms(Set(contactProofs.keys))
+    }
+
+    private func invalidateContactRooms(_ ids: Set<String>) {
+        let affected = ids.intersection(contactProofs.keys)
+        guard !affected.isEmpty else { return }
+        contactAuthority = UUID()
+        for id in affected { contactProofs[id] = nil }
+        rooms.removeAll { affected.contains($0.id) }
+        if let selectedTimeline, affected.contains(selectedTimeline.roomId) { clearTimeline() }
+        scheduleContactExpiry()
+    }
+
+    private func scheduleContactExpiry() {
+        contactExpiry?.cancel()
+        contactExpiry = nil
+        guard let next = contactProofs.values.map(\.expires).min() else { return }
+        contactExpiry = Task { [weak self] in
+            do { try await Task.sleep(until: next, clock: .continuous) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.invalidateContactRooms(Set(self.contactProofs.filter { $0.value.expires <= .now }.keys))
+        }
     }
 
     private func clearTimeline() {
@@ -424,12 +509,36 @@ final class RoomMatrixTransport {
     }
 
     private func applyMessages(_ items: [RoomMatrixMessage], version: UInt64, epoch currentEpoch: UUID,
-                               selectionId: UUID) {
+                               selectionId: UUID) async {
         guard epoch == currentEpoch, let current = selectedTimeline, current.id == selectionId,
-              current.snapshotVersion < version, current.room?.membership() == .joined,
-              current.room?.encryptionState() == .encrypted, rooms.contains(where: { $0.id == current.roomId }) else { return }
+              current.snapshotVersion < version, let room = current.room, room.membership() == .joined,
+              room.encryptionState() == .encrypted, rooms.contains(where: { $0.id == current.roomId }) else { return }
         current.snapshotVersion = version
-        messages[current.roomId] = items
+        if let contact = current.contactProof {
+            let access = await roomAccess(room)
+            guard isCurrent(currentEpoch, selection: current), current.snapshotVersion == version else { return }
+            guard let access, updateContactAccess(access, selection: current) else {
+                invalidateContactRooms([current.roomId])
+                return
+            }
+            messages[current.roomId] = items.filter { $0.sender == contact.state.initiator || $0.sender == contact.state.recipient }
+        } else {
+            messages[current.roomId] = items
+        }
+    }
+
+    private func updateContactAccess(_ access: RoomAccess, selection: MatrixOpenTimeline) -> Bool {
+        switch (selection.contactProof, access) {
+        case (nil, .standard):
+            return true
+        case (.some(let previous), .contact(let fresh)) where previous.matches(fresh):
+            selection.contactProof = fresh
+            contactProofs[selection.roomId] = fresh
+            scheduleContactExpiry()
+            return true
+        default:
+            return false
+        }
     }
 
     private func isCurrent(_ currentEpoch: UUID, selection: MatrixOpenTimeline) -> Bool {
@@ -472,18 +581,28 @@ final class RoomMatrixTransport {
         return input.index(after: input.startIndex) < separator && input.index(after: separator) < input.endIndex
     }
 
-    private static func isEligible(_ room: Room) async -> Bool {
+    private func roomAccess(_ room: Room) async -> RoomAccess? {
+        let requestEpoch = epoch
+        let authority = contactAuthority
         guard room.membership() == .joined, !room.isSpace(), room.encryptionState() == .encrypted,
               let creation = try? await room.stateEvents(eventType: .roomCreate),
-              let creationContent = Self.stateContent(creation), creationContent["type"] == nil,
+              let creationContent = Self.stateContent(creation),
               let roomVersion = creationContent["room_version"] as? String, !roomVersion.isEmpty,
               let encryption = try? await room.stateEvents(eventType: .roomEncryption),
               let encryptionContent = Self.stateContent(encryption),
-              encryptionContent["algorithm"] as? String == "m.megolm.v1.aes-sha2" else { return false }
+              encryptionContent["algorithm"] as? String == RoomMatrixContactEvidence.megolm,
+              epoch == requestEpoch, !Task.isCancelled, room.membership() == .joined,
+              room.encryptionState() == .encrypted else { return nil }
 
-        // AgentRoom contact rooms carry a custom creation type. Require a version
-        // too, since older Matrix redactions could strip both the type and version.
-        return room.membership() == .joined && room.encryptionState() == .encrypted
+        // Older Matrix redactions could strip both the type and room_version.
+        if creationContent["type"] == nil { return .standard }
+        guard creationContent["type"] as? String == RoomMatrixContactEvidence.roomType,
+              let session, authority == contactAuthority else { return nil }
+        let verifier = RoomMatrixContactVerifier(http: http, homeserver: session.account.homeserver,
+                                                 owner: session.account.userId, token: session.accessToken)
+        guard let proof = try? await verifier.proof(for: room),
+              epoch == requestEpoch, authority == contactAuthority, !Task.isCancelled else { return nil }
+        return .contact(proof)
     }
 
     private static func stateContent(_ events: [RoomStateEvent]) -> [String: Any]? {
@@ -498,6 +617,7 @@ private final class MatrixOpenTimeline {
     let id = UUID()
     let roomId: String
     var room: Room?
+    var contactProof: RoomMatrixContactProof?
     var timeline: Timeline?
     var handle: TaskHandle?
     var snapshotVersion: UInt64 = 0

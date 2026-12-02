@@ -126,8 +126,12 @@ private struct RoomMatrixChatView: View {
     @State private var draft = ""
     @State private var sending = false
 
+    private var isAvailable: Bool {
+        matrix.owner == owner && matrix.rooms.contains { $0.id == room.id }
+    }
+
     private var messages: [RoomMatrixMessage] {
-        matrix.owner == owner ? (matrix.messages[room.id] ?? []) : []
+        isAvailable ? (matrix.messages[room.id] ?? []) : []
     }
 
     var body: some View {
@@ -169,7 +173,14 @@ private struct RoomMatrixChatView: View {
         .navigationTitle(room.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
-        .task(id: room.id) { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
+        .task(id: isAvailable) {
+            if isAvailable { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
+        }
+        .overlay {
+            if !isAvailable {
+                ContentUnavailableView("Encrypted chat unavailable", systemImage: "lock")
+            }
+        }
         .refreshable { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
         .onDisappear { matrix.closeMessages(roomId: room.id, owner: owner) }
         .safeAreaInset(edge: .bottom) {
@@ -186,6 +197,7 @@ private struct RoomMatrixChatView: View {
             }
             .padding(.horizontal)
             .background(.bar)
+            .disabled(!isAvailable)
         }
         .modifier(RoomMatrixErrorAlert(matrix: matrix))
     }
