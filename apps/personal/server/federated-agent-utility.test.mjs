@@ -509,6 +509,13 @@ test('a requester pins the group membership and the selected source device on ou
   const groupChat = () => f.command({ action: 'device-view', scope, targetKey: card.targetKey, groupRoomId });
   assert.equal((await groupChat()).outgoing[0].id, requestId);
   assert.equal((await groupChat()).outgoing[0].canRetry, true);
+  const receipt = { kind: 'receipt', event: { version: 1, requestId, publicationId: card.publicationId,
+    requestVersion: 1, state: 'denied' } };
+  await assert.rejects(f.packet(receipt, peerDevice, channel, true), { code: 'agent_call_access_changed' });
+  await f.utility.command({ action: 'replace-authority', snapshot: { ...f.snapshot([{ ...channel, friendshipOnly: true }]), groups: [group] } });
+  await assert.rejects(f.packet(receipt), { code: 'agent_call_access_changed' });
+  await publishProof(group);
+  assert.equal((await groupChat()).outgoing[0].state, null);
   const view = await f.command({ action: 'group-agent-view', roomId: groupRoomId });
   assert.deepEqual(view.offers.map(({ card: offered, channelRoomId }) => [offered?.targetKey, channelRoomId]), [[card.targetKey, roomId]]);
   assert.deepEqual(view.reviews, []);
@@ -641,8 +648,8 @@ async function fixture(t, { waitBeforeOutput, output, deliver } = {}) {
   t.after(async () => { await application.close(); await rm(dir, { recursive: true, force: true }); });
   return {
     utility, application, sent, executed, delivered,
-    packet(envelope, sender = peerDevice, edge = channel) {
-      return utility.command({ action: 'receive-device', packet: { owner, sender: { mxid: edge.peerMxid, identityKey: edge.peerIdentityKey, ...sender },
+    packet(envelope, sender = peerDevice, edge = channel, friendshipOnly) {
+      return utility.command({ action: 'receive-device', packet: { owner, friendshipOnly, sender: { mxid: edge.peerMxid, identityKey: edge.peerIdentityKey, ...sender },
         envelope: { version: 1, transactionId: 'matrix-transport-ID-001', addressedTo: owner.ownerMxid, createdAt: time,
           roomId: edge.roomId, membershipGeneration: edge.membershipGeneration, channelGeneration: edge.channelGeneration, ...envelope } } });
     },
@@ -771,6 +778,32 @@ test('owners can widen a legacy restricted profile without restoring call access
   await f.command({ action: 'directory', scope });
   assert.deepEqual((await f.command({ action: 'directory', scope, includeDefaults: true })).cards, []);
   assert.deepEqual((await names()).cards, discoverable.cards);
+});
+
+test('accepted friendship permits passive profiles and a pending direct call while keeping advanced packets fenced', async t => {
+  const f = await fixture(t);
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot([{ ...channel, friendshipOnly: true }]) });
+  const view = () => f.command({ action: 'device-view', scope });
+  const profile = { kind: 'profile-roster', profileEpoch: 'accepted-roster-epoch', profileRevision: 1,
+    agents: [{ id: digest('passive').slice(0, 32), name: 'Passive Agent', status: 'offline', avatar: null }] };
+  await f.packet(profile);
+  assert.equal((await view()).friendshipOnly, true);
+  assert.equal((await view()).friendAgentProfiles[0].status, 'offline');
+  const card = await f.publish();
+  const call = { kind: 'call', requestId, publicationId: card.publicationId, purpose: 'First direct question' };
+  await assert.rejects(f.packet({ ...call, kind: 'group-call', group: { roomId: '!group:beta.test',
+    ownerJoinEventId: '$owner', requesterJoinEventId: '$peer', enableEventId: '$enabled' } }), { code: 'agent_call_access_changed' });
+  await assert.rejects(f.packet({ kind: 'identity-receipt' }), { code: 'agent_call_access_changed' });
+  const pending = await f.packet(call);
+  assert.equal(pending.state, 'pending');
+  assert.equal(f.executed.length, 0);
+  assert.deepEqual((await f.command({ action: 'approval-inbox' })).map(row => row.request.id), [pending.id]);
+  assert.equal((await view()).requests[0].workspaceChoices, undefined);
+  await assert.rejects(f.command({ action: 'decide', requestKey: pending.id, decision: { action: 'allow', version: pending.version,
+    workspaceFiles: [{ path: 'IDENTITY.md', revision: 1 }] } }), { code: 'agent_call_access_changed' });
+  await f.command({ action: 'decide', requestKey: pending.id, decision: { action: 'allow', version: pending.version } });
+  await f.application.worker.promise;
+  assert.equal(f.executed.length, 1);
 });
 
 test('the verified friend roster keeps passive Agents and ages their status without granting a call', async t => {

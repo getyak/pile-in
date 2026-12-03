@@ -553,21 +553,27 @@ export class MatrixHost {
   private async sendAgentDirectory(owner: FederatedSourceOwner, edge: VerifiedRoom, directory: FederatedAgentDirectorySnapshot, epoch: number, directoryEpoch: number) {
     if (!directory.revision || this.directoryWrites || directoryEpoch !== this.directoryEpoch || epoch !== this.authorityEpoch || this.signingOut) return;
     const current = await this.agentAction?.({ action: "directory", owner, scope: { ownerMxid: owner.ownerMxid, peerMxid: edge.peerMxid, roomId: edge.roomId } });
-    if (!current || current.revision !== directory.revision || this.directoryWrites || directoryEpoch !== this.directoryEpoch || epoch !== this.authorityEpoch || this.signingOut) return;
+    if (!current || current.revision !== directory.revision) return;
+    const full = wireAgentDirectory(current);
+    const needsBase = full.identityFiles || full.directory.cards.some(card => card.skills.length);
+    const variants = edge.friendshipOnly ? [wireAgentDirectory(current, true)] :
+      needsBase ? [wireAgentDirectory(current, true), full] : [full];
     const interval = Math.floor(Date.now() / 120_000);
-    const wire = wireAgentDirectory(current);
-    const transactionId = createHash("sha256").update(JSON.stringify([owner, edge.roomId, edge.channelGeneration, edge.peerDeviceIds, interval, current,
-      ...(wire.identityFiles ? ["identity-sidecar"] : [])])).digest("hex");
-    if (this.sharedTransactions.get(edge.roomId) === transactionId) return;
-    const controller = new AbortController();
-    this.directorySends.add(controller);
-    try {
-      await this.publishDevicePacket({ owner, peerIdentityKey: edge.peerIdentityKey,
-        envelope: { version: 1, kind: "directory", transactionId, addressedTo: edge.peerMxid, createdAt: interval * 120_000, roomId: edge.roomId,
-          membershipGeneration: edge.membershipGeneration, channelGeneration: edge.channelGeneration, ...wire } },
-      AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]));
-      if (!controller.signal.aborted) this.sharedTransactions.set(edge.roomId, transactionId);
-    } finally { this.directorySends.delete(controller); }
+    for (const wire of variants) {
+      if (this.directoryWrites || directoryEpoch !== this.directoryEpoch || epoch !== this.authorityEpoch || this.signingOut) return;
+      const key = wire.friendshipOnly ? `friend-directory:${edge.roomId}` : edge.roomId;
+      const transactionId = createHash("sha256").update(JSON.stringify([owner, key, edge.channelGeneration, edge.peerDeviceIds, interval, wire])).digest("hex");
+      if (this.sharedTransactions.get(key) === transactionId) continue;
+      const controller = new AbortController();
+      this.directorySends.add(controller);
+      try {
+        await this.publishDevicePacket({ owner, peerIdentityKey: edge.peerIdentityKey,
+          envelope: { version: 1, kind: "directory", transactionId, addressedTo: edge.peerMxid, createdAt: interval * 120_000, roomId: edge.roomId,
+            membershipGeneration: edge.membershipGeneration, channelGeneration: edge.channelGeneration, ...wire } },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]));
+        if (!controller.signal.aborted) this.sharedTransactions.set(key, transactionId);
+      } finally { this.directorySends.delete(controller); }
+    }
   }
 
   private async syncAgentShares(proof: MatrixAgentAuthority, epoch: number, drafts: MatrixShareDraft[]) {
@@ -653,7 +659,7 @@ export class MatrixHost {
     if (this.signingOut || !this.agentAction || !room || !proof?.owner || proof.validUntil <= Date.now() || edge?.state !== "verified" || edge.peerMxid !== room.peerMxid) {
       this.recheckAgentAuthority();
       if (command.action === "agent-view") return { ...snapshot, agents: waitingAgents() };
-      throw new Error("请先核验这位好友的加密身份，等待双方设备同步");
+      throw new Error("正在同步这位好友的 Agent，请稍后重试");
     }
     const owner = proof.owner, epoch = this.authorityEpoch;
     const scope = { ownerMxid: owner.ownerMxid, roomId: edge.roomId, peerMxid: edge.peerMxid };
@@ -1047,7 +1053,7 @@ export class MatrixHost {
           throw new Error("正在核对你的设备，请稍后重试");
         }
         const channel = proof.channels.find(edge => edge.roomId === command.roomId);
-        if (this.promotingShares.has(command.roomId) || channel?.state === "verified" || channel?.state === "closed") {
+        if (this.promotingShares.has(command.roomId) || (channel?.state === "verified" && !channel.friendshipOnly) || channel?.state === "closed") {
           throw new Error("好友核验状态已变化，请刷新后管理 Agent 分享");
         }
         const candidates = await this.agentAction({ action: "candidates", owner: proof.owner });

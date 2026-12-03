@@ -1,6 +1,6 @@
 import type { FederatedSourceOwner } from "./matrix-agent-authority";
 import type { AgentCallReason, AgentCallState, AgentIdentityPath, AgentIdentityProposalInput, AgentIdentityState, FederatedAgentDirectorySnapshot, FederatedAgentRosterEntry, SharedAgentIdentityFile } from "../../../personal/src/federated-agent-contract";
-import { friendAgentProfileLifetime, readFriendAgentRoster } from "../../../personal/server/friend-agent-roster.mjs";
+import { friendAgentProfileLifetime, friendConversationCard, readFriendAgentRoster } from "../../../personal/server/friend-agent-roster.mjs";
 
 export const AGENT_DEVICE_EVENT = "com.agentstudio.agent.call.v1";
 
@@ -19,7 +19,8 @@ export type AgentDeviceEnvelope = AgentDeviceScope & {
   ({ kind: "call" } & AgentCallInput)
   | ({ kind: "group-call"; group: AgentCallGroup } & AgentCallInput)
   | { kind: "receipt"; event: AgentCallEvent }
-  | { kind: "directory"; directory: FederatedAgentDirectorySnapshot; identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[] }
+  | { kind: "directory"; directory: FederatedAgentDirectorySnapshot; friendshipOnly?: true;
+      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[] }
   | { kind: "profile-card"; profileEpoch: string; profileRevision: number; names: string[] }
   | { kind: "profile-roster"; profileEpoch: string; profileRevision: number; agents: FederatedAgentRosterEntry[] }
   | { kind: "identity-proposal"; proposal: AgentIdentityProposalInput }
@@ -28,6 +29,7 @@ export type AgentDeviceEnvelope = AgentDeviceScope & {
 
 export type AgentDeviceIncoming = {
   owner: FederatedSourceOwner; sender: { mxid: string; identityKey: string; deviceId: string; curveKey: string; edKey: string }; envelope: AgentDeviceEnvelope;
+  friendshipOnly?: true;
 };
 
 export type AgentDeviceReceipt = {
@@ -50,11 +52,23 @@ const id = (value: unknown): value is string => typeof value === "string" && /^[
 const matrixEventId = (value: unknown): value is string => token(value) && value.startsWith("$") && value.length > 1;
 export const identityPath = (value: unknown): value is AgentIdentityPath => value === "IDENTITY.md" || value === "SOUL.md" || value === "AGENTS.md";
 
-export function wireAgentDirectory(directory: FederatedAgentDirectorySnapshot): Pick<Extract<AgentDeviceEnvelope, { kind: "directory" }>, "directory" | "identityFiles" | "templateImports"> {
+export function wireAgentDirectory(directory: FederatedAgentDirectorySnapshot, friendshipOnly?: true): Pick<Extract<AgentDeviceEnvelope, { kind: "directory" }>,
+  "directory" | "identityFiles" | "templateImports" | "friendshipOnly"> {
+  if (friendshipOnly) return { directory: { ...directory, cards: directory.cards.map(friendConversationCard) }, friendshipOnly };
   if (!directory.cards.some(card => card.identityFiles?.length)) return { directory };
   return { directory: { ...directory, cards: directory.cards.map(({ identityFiles: _files, allowTemplateImport: _template, ...card }) => card) },
     identityFiles: directory.cards.map(card => card.identityFiles ?? null),
     ...(directory.cards.some(card => card.allowTemplateImport) ? { templateImports: directory.cards.map(card => card.allowTemplateImport === true) } : {}) };
+}
+
+export function isFriendshipAgentEnvelope(envelope: AgentDeviceEnvelope): boolean {
+  switch (envelope.kind) {
+    case "profile-card": case "profile-roster": case "call": case "receipt": return true;
+    case "directory": return envelope.identityFiles === undefined && envelope.templateImports === undefined &&
+      Array.isArray(envelope.directory.cards) && envelope.directory.cards.every(card =>
+        card && Array.isArray(card.skills) && card.skills.length === 0 && card.identityFiles === undefined && card.allowTemplateImport === undefined);
+    default: return false;
+  }
 }
 
 export function readAgentIdentityProposal(value: unknown): AgentIdentityProposalInput | undefined {
@@ -91,7 +105,8 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
   }
   if (frame.kind === "directory" && frame.directory && typeof frame.directory === "object" && !Array.isArray(frame.directory) &&
       new TextEncoder().encode(JSON.stringify(frame.directory)).length <= 25_000) {
-    const { identityFiles, templateImports } = frame;
+    const { identityFiles, templateImports, friendshipOnly } = frame;
+    if (friendshipOnly !== undefined && (friendshipOnly !== true || identityFiles !== undefined || templateImports !== undefined)) return;
     if (identityFiles !== undefined && (!Array.isArray(identityFiles) || identityFiles.length > 30 ||
         identityFiles.some(files => files !== null && (!Array.isArray(files) || files.length > 3)))) return;
     if (templateImports !== undefined && (!Array.isArray(templateImports) || templateImports.length > 30 || templateImports.some(flag => typeof flag !== "boolean"))) return;
@@ -99,6 +114,7 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
     // The originating utility owns the strict directory schema. The recipient
     // validates it again before persisting anything or exposing any card.
     return { ...base, kind: "directory", directory: frame.directory as FederatedAgentDirectorySnapshot,
+      ...(friendshipOnly === true ? { friendshipOnly } : {}),
       ...(identityFiles === undefined ? {} : { identityFiles: identityFiles as (SharedAgentIdentityFile[] | null)[] }),
       ...(templateImports === undefined ? {} : { templateImports: templateImports as boolean[] }) };
   }

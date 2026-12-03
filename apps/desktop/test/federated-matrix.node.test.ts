@@ -4,7 +4,7 @@ import {
   canSendMatrixText, contactAccepted, matchesPriorContactInvite, MATRIX_CONTACT_AGENT_PREVIEW, organizeMatrixContactRooms,
   readContactAgentPreview, readMatrixCommand, readMatrixHome,
 } from "../src/shared/federated-matrix";
-import { readAgentDeviceEnvelope, wireAgentDirectory } from "../src/shared/matrix-agent-device";
+import { isFriendshipAgentEnvelope, readAgentDeviceEnvelope, wireAgentDirectory } from "../src/shared/matrix-agent-device";
 import { readEnabledGroupAgent } from "../src/shared/matrix-agent-authority";
 import { mayCancelMatrixApproval, type MatrixRoomSummary } from "../../personal/src/matrix-contract";
 import { beginMatrixSend, matrixAgentMentionAt, updateMatrixDraft } from "../../personal/src/matrix-draft";
@@ -236,6 +236,14 @@ test("identity snapshots leave the version-one card directory readable to older 
   assert.deepEqual(withTemplate.templateImports, [true]);
   assert.deepEqual(readAgentDeviceEnvelope({ ...frame, ...withTemplate }, now), { ...frame, ...withTemplate });
   assert.equal(readAgentDeviceEnvelope({ ...frame, templateImports: ["true"] }, now), undefined);
+  const baseDirectory = wireAgentDirectory({ ...directory, cards: [{ ...directory.cards[0]!, skills: ["Workspace skill"], allowTemplateImport: true }] }, true);
+  const baseFrame = { ...frame, ...baseDirectory, identityFiles: undefined };
+  const accepted = readAgentDeviceEnvelope(baseFrame, now)!;
+  assert.equal(accepted.kind, "directory");
+  assert.equal(isFriendshipAgentEnvelope(accepted), true);
+  assert.equal(isFriendshipAgentEnvelope(readAgentDeviceEnvelope(frame, now)!), false);
+  const skillsOnly = readAgentDeviceEnvelope({ ...baseFrame, friendshipOnly: undefined, directory: { ...directory, cards: [{ ...card, skills: ["Advanced"] }] } }, now)!;
+  assert.equal(isFriendshipAgentEnvelope(skillsOnly), false);
 });
 
 test("template import accepts local runtime and version references without caller-supplied file contents", () => {

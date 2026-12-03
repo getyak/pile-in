@@ -83,6 +83,7 @@ export type FederatedApproval = { channelRoomId: string; groupRoomId?: string; r
   | { kind: "workspace"; draft: FederatedWorkspaceEdit }
 );
 export type FederatedRoomAgents = {
+  friendshipOnly?: true;
   profileNames?: string[];
   friendAgentProfiles?: FederatedFriendAgentProfile[];
   showAllFriendProfiles?: boolean;

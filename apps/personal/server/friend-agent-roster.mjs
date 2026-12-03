@@ -7,6 +7,10 @@ export const maxFriendAgentRoster = 128;
 export const friendAgentRosterFreshness = 10 * 60_000;
 export const friendAgentProfileLifetime = 30 * 60_000;
 
+export function friendConversationCard({ skills: _skills, identityFiles: _files, allowTemplateImport: _import, ...card }) {
+  return { ...card, skills: [] };
+}
+
 function presence(contact) {
   const { availability, presence, avatarActivity } = contact;
   if (presence?.state === 'offline' || availability === 'disconnected') return 'offline';
