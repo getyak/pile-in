@@ -471,7 +471,32 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(decline)
         wait(confirmation)
         XCTAssertEqual(confirmation.label, "Decline")
-        tap(app.sheets.buttons["Cancel"].firstMatch)
+        let cancel = app.sheets.buttons["Cancel"].firstMatch
+        if cancel.exists && cancel.isHittable {
+            tap(cancel)
+        } else {
+            // The compact confirmation can present an anchored popover without a Cancel button.
+            let dismissRegion = app.otherElements["PopoverDismissRegion"].firstMatch
+            let popover = app.sheets["Confirm your decision"].firstMatch
+            wait(dismissRegion)
+            wait(popover)
+            let appFrame = app.frame
+            let region = dismissRegion.frame.intersection(appFrame)
+            let popoverFrame = popover.frame
+            let top = max(region.minY, popoverFrame.maxY) + 44
+            let bottom = region.maxY - 44
+            guard !popoverFrame.isEmpty, !region.isEmpty, top < bottom else {
+                XCTFail("Expected a tappable dismissal region below the guest approval popover.")
+                return
+            }
+            let offset = CGVector(dx: region.midX - appFrame.minX, dy: (top + bottom) / 2 - appFrame.minY)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+        }
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
+        if fixture.inference != nil {
+            let pending: Status = try await read("check-visitor-pending", at: endpoint)
+            XCTAssertTrue(pending.ok, "Dismissing Decline should leave the original guest request pending.")
+        }
 
         tap(app.buttons["room-approval-duration"])
         let day = app.buttons["room-choice-1d"]
