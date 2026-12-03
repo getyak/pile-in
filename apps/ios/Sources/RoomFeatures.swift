@@ -1352,7 +1352,8 @@ struct RoomApprovalView: View {
             }
             .disabled(!store.isCurrentApprovalConsent(consent))
             .accessibilityIdentifier("room-confirm-choice")
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel") { selected = nil }
+                .accessibilityIdentifier("room-cancel-choice")
         } message: { consent in
             Text(verbatim: [consent.approval.displayTitle, consent.approval.source].filter { !$0.isEmpty }.joined(separator: "\n"))
         }

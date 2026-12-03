@@ -424,14 +424,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(decline)
         wait(confirmation)
         XCTAssertEqual(confirmation.label, "Decline")
-        let cancel = app.sheets.buttons["Cancel"].firstMatch
-        if cancel.isHittable {
-            cancel.tap()
-        } else {
-            let dismissRegion = identified("PopoverDismissRegion", in: app)
-            wait(dismissRegion)
-            dismissRegion.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
-        }
+        tap(app.sheets.buttons["room-cancel-choice"].firstMatch)
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 10))
 
         tap(app.buttons["room-approval-duration"])
