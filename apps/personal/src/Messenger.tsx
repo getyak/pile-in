@@ -121,9 +121,6 @@ function Messenger() {
   const currentAgentActivity = matrixAccount && agentActivity?.mxid === matrixAccount.mxid && agentActivity.deviceId === matrixAccount.deviceId
     ? agentActivity : undefined;
   const agentActivityOpen = Boolean(currentAgentActivity);
-  useEffect(() => {
-    if (agentActivity && !currentAgentActivity) setAgentActivity(undefined);
-  }, [agentActivity, currentAgentActivity]);
   const [screen, setScreen] = useState<Screen>(() => new URL(location.href).searchParams.has("artifact") ? "library" : "chats");
   const [data, setData] = useState<Bootstrap | null>(read("bootstrap", null));
   const [contactRecords, setContacts] = useState<Contact[]>(read("contacts", []));
@@ -165,6 +162,12 @@ function Messenger() {
   const [contactSelection, setContactSelection] = useState<{ kind: "local" | "matrix"; id: string } | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [mobileDetail, setMobileDetail] = useState(() => Boolean(selectedId() || new URL(location.href).searchParams.get("artifact")));
+  useEffect(() => {
+    if (agentActivity && !currentAgentActivity) {
+      setAgentActivity(undefined);
+      if (screen === "chats") setMobileDetail(false);
+    }
+  }, [agentActivity, currentAgentActivity, screen]);
   const [listHidden, setListHidden] = useState(() => read<unknown>("listHidden", false) === true);
   const [preferences, setPreferences] = useState<boolean | "account">(false), [newChat, setNewChat] = useState(false);
   const managedMatrixProfile = matrix.enabled && friendsState?.managedMatrix && friendsState.auth?.signedIn
@@ -632,6 +635,18 @@ function Messenger() {
     setAgentActivity({ mxid: matrixAccount.mxid, deviceId: matrixAccount.deviceId, conversationId });
     setMobileDetail(true);
   };
+  const closeAgentActivity = () => {
+    setAgentActivity(undefined);
+    setMobileDetail(false);
+  };
+
+  const activePage = screen === "chats" && agentActivityOpen ? "agent-activity" : screen;
+  const switchRailScreen = (value: Screen) => {
+    if (value === "chats" && activePage === "agent-activity") {
+      closeAgentActivity();
+      setListHidden(false);
+    } else switchScreen(value);
+  };
   const labelFocusRequest = labels?.focusRequest;
   useEffect(() => {
     if (!labelFocusRequest) return;
@@ -859,21 +874,17 @@ function Messenger() {
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">测试模式 · 独立资料</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">跳到聊天内容</a>
 
-    <NavigationRail ownerContact={ownerContact} screen={screen} owner={data?.workspace?.displayName || ownerContact?.name || "我"} pending={pendingCount} unread={(data?.threads || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0)} onScreen={switchScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+    <NavigationRail ownerContact={ownerContact} page={activePage} owner={data?.workspace?.displayName || ownerContact?.name || "我"}
+      pending={pendingCount} unread={(data?.threads || []).reduce((sum, item) => sum + (item.unreadCount || 0), 0)}
+      onScreen={switchRailScreen} onAgentActivity={desktop && matrixAccount ? () => {
+        if (activePage !== "agent-activity") openAgentActivity();
+      } : undefined} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || write(`draft.${currentId.current}`, draftRef.current)) return true;
       setDraftWarning(true);
       return false;
     }} />} />
     <aside className={`im-list-panel${screen === "contacts" ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" aria-label={screen === "chats" ? "会话列表" : screen === "contacts" ? "联系人列表" : screen === "library" ? "作品列表" : "审批列表"}>
-      {screen === "chats" && <div className="im-chat-view-actions">
-        {desktop && matrixAccount && <button className="friends-button" type="button" aria-pressed={!agentActivityOpen}
-          data-testid="im-my-chats-open" onClick={() => { setAgentActivity(undefined); setMobileDetail(false); }}>我的聊天</button>}
-        {desktop && matrixAccount && <button className="friends-button" type="button" aria-pressed={agentActivityOpen}
-          data-testid="im-agent-activity-open" onClick={() => openAgentActivity()}>Agent 活动</button>}
-        <button className="friends-button" type="button" data-testid="im-chat-inbox-open"
-          onClick={() => switchScreen("approvals")}>待处理{pendingCount > 0 && ` · ${pendingCount}`}</button>
-      </div>}
       <ListToolbar screen={screen} search={search} filter={filter} pending={screen === "approvals" ? scopedApprovals.filter(unresolvedApproval).length + relationshipPending.length + scopedVisitorPending : pendingCount} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput} onSearch={value => { if (screen === "approvals") { setApprovalId(null); setVisitorRequestId(undefined); setApprovalNotice(""); } setSearch(value); }}
         onFilter={value => { if (screen === "approvals") { setApprovalId(null); setVisitorRequestId(undefined); setApprovalNotice(""); } setFilter(value); }} onNew={() => screen === "contacts" ? setLocalPicker("local") : setNewChat(true)} />
       {screen === "contacts" && <ContactLabelFilters />}
@@ -951,7 +962,7 @@ function Messenger() {
         key={JSON.stringify([matrixAccount.mxid, matrixAccount.deviceId, currentAgentActivity.conversationId])} bridge={desktop} account={matrixAccount}
         initialConversationId={currentAgentActivity.conversationId}
         friendNames={new Map(matrixContacts.map(room => [room.id, matrixRoomName(room)]))} toolbar={focusControl}
-        onBack={() => { setAgentActivity(undefined); setMobileDetail(false); }} />
+        onBack={closeAgentActivity} />
         : screen === "library" && artifactId ? <ArtifactWorkspace key={`${artifactId}:${artifactRevision || "head"}`} artifactId={artifactId} initialRevisionId={artifactRevision || undefined} contacts={contacts} threads={data?.threads || []} toolbar={focusControl} onBack={() => setMobileDetail(false)} onOpenThread={openThread} onChanged={refresh} /> : screen === "contacts" && selectedMatrixContact ? <>
         <header className="im-header im-contact-header"><IconButton label="返回联系人" testId="im-back" onClick={() => setMobileDetail(false)}><ArrowLeft size={19} /></IconButton>{focusControl}<strong>联系人</strong></header>
         <div className="im-contact-detail matrix-contact-pane" data-testid="im-contact-detail">

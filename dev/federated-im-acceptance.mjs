@@ -973,7 +973,9 @@ async function verifyAgentRequest(a, b) {
           const sharedConversation = alice.getByTestId('owner-agent-activity-history');
           await sharedConversation.getByTestId('im-message').filter({ hasText: purpose }).waitFor();
           assert.equal(await alice.getByTestId('im-message-input').count(), 0);
-          await alice.getByTestId('im-chat-inbox-open').click();
+          const approvalsNav = alice.getByTestId('im-rail').getByTestId('im-nav-approvals');
+          assert.match(await approvalsNav.getAttribute('aria-label'), /[1-9]\d* 项待处理/u);
+          await approvalsNav.click();
           await alice.getByTestId('im-approval-relationship-agents').filter({ hasText: previewAgentName }).click();
           await ownerDecision.waitFor();
         }
@@ -1028,8 +1030,10 @@ async function verifyAgentRequest(a, b) {
           await bob.screenshot({ path: join(artifact, 'friend-agent-repeat-denied.png') });
           await alice.getByTestId('im-nav-chats').click();
           assert.equal(await alice.getByTestId('im-list-scroll').getByTestId('matrix-agent-chat-row').count(), 0);
-          await alice.getByTestId('im-agent-activity-open').click();
+          const activityNav = alice.getByTestId('im-rail').getByTestId('im-nav-agent-activity');
+          await activityNav.click();
           await alice.getByTestId('owner-agent-activity-row').filter({ hasText: previewAgentName }).click();
+          assert.equal(await activityNav.getAttribute('aria-current'), 'page');
           const ownerHistory = alice.getByTestId('owner-agent-activity-history');
           await ownerHistory.getByTestId('im-message').filter({ hasText: purpose }).waitFor();
           const ownerReply = ownerHistory.getByTestId('im-message-content')

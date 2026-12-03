@@ -12,8 +12,5 @@
 .owner-activity-message { padding: 0 14px; }
 .owner-activity-timeline .im-composer-hint { display: flex; align-items: center; justify-content: center; gap: 5px; }
 .matrix-agent-consent { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 5px; }
-.im-chat-view-actions { display: flex; align-items: center; gap: 4px; margin: 0 12px 8px; }
-.im-chat-view-actions .friends-button { padding: 4px 7px; border-radius: 6px; white-space: nowrap; }
-.im-chat-view-actions button[aria-pressed="true"] { color: var(--im-blue); background: var(--im-blue-soft); }
 .owner-activity-row-label { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .owner-activity-row-label small { color: var(--im-muted); }

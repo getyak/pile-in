@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, Check, FolderOpen, LockKeyhole, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Check, FolderOpen, LockKeyhole, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
@@ -11,18 +11,40 @@ import type { Contact, ThreadSummary } from "./types";
 
 export type MessengerScreen = "chats" | "contacts" | "approvals" | "library";
 
+const railPages = [
+  ["chats", MessageCircle, "聊天"],
+  ["agent-activity", Activity, "Agent 活动"],
+  ["contacts", Users, "联系人"],
+  ["approvals", ShieldCheck, "审批"],
+  ["library", FolderOpen, "作品"],
+] as const;
+
 function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) {
   return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={`${count} 条未读消息`}>{count > 99 ? "99+" : count}</span> : null;
 }
 
-export function NavigationRail({ screen, owner, ownerContact, pending, unread = 0, onScreen, onProfile, onSettings, onRefresh, updateControl }: {
-  screen: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number;
+export function NavigationRail({ page, owner, ownerContact, pending, unread = 0, onScreen, onAgentActivity, onProfile, onSettings, onRefresh, updateControl }: {
+  page: MessengerScreen | "agent-activity"; owner: string; ownerContact?: Contact; pending: number; unread?: number;
   onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; updateControl?: ReactNode;
+  onAgentActivity?: () => void;
 }) {
   return <nav className="im-rail" aria-label="主导航" data-testid="im-rail">
     <div className="im-rail-drag" />
     <button className="im-owner" aria-label="我" title={owner || "我"} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || "我", kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
-    <div className="im-rail-pages">{([["chats", MessageCircle, "聊天"], ["contacts", Users, "联系人"], ["approvals", ShieldCheck, "审批"], ["library", FolderOpen, "作品"]] as const).map(([id, Icon, label]) => <button key={id} className={`im-nav-item ${screen === id ? "selected" : ""}`} aria-label={id === "chats" && unread > 0 ? `${label}，${unread} 条未读消息` : label} title={label} aria-current={screen === id ? "page" : undefined} data-testid={`im-nav-${id}`} onClick={() => onScreen(id)}><span><Icon size={21} strokeWidth={1.7} />{id === "chats" && <UnreadBadge count={unread} testId="im-unread-total" />}{id === "approvals" && pending > 0 && <b>{pending}</b>}</span></button>)}</div>
+    <div className="im-rail-pages">{railPages.map(([id, Icon, label]) => {
+      const onClick = id === "agent-activity" ? onAgentActivity : () => onScreen(id);
+      if (!onClick) return null;
+      const status = id === "chats" && unread > 0 ? `，${unread} 条未读消息`
+        : id === "approvals" && pending > 0 ? `，${pending} 项待处理` : "";
+      return <button key={id} type="button" className={`im-nav-item ${page === id ? "selected" : ""}`}
+        aria-label={label + status} title={label + status} aria-current={page === id ? "page" : undefined}
+        data-testid={`im-nav-${id}`} onClick={onClick}>
+        <span aria-hidden="true"><Icon size={21} strokeWidth={1.7} />
+          {id === "chats" && <UnreadBadge count={unread} testId="im-unread-total" />}
+          {id === "approvals" && pending > 0 && <b>{pending}</b>}
+        </span>
+      </button>;
+    })}</div>
     <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label="刷新联系人和会话" title="刷新联系人和会话" data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label="连接与设置" title="连接与设置" data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
