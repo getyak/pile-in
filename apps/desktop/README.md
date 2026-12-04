@@ -14,7 +14,7 @@ The macOS Electron app opens the personal messenger by default: contacts, direct
 
 ## Build and run the Mac app
 
-Packaged macOS builds check [GitHub Releases](https://github.com/getyak/agentroom/releases). See [macOS updates](#macos-updates) for eligibility and the release workflow.
+Packaged macOS builds check [GitHub Releases](https://github.com/getyak/pile-in/releases). See [macOS updates](#macos-updates) for eligibility and the release workflow.
 
 From the repository root, with Node 22.13+ and pnpm installed:
 
@@ -150,7 +150,7 @@ AgentRoom keeps running during the download. Slow transfers can continue as long
 
 For existing ad-hoc or development-signed packages and read-only installs, the button saves the verified ZIP to Downloads for manual installation. The first Developer ID release must be installed manually. Source builds, the isolated test workspace and automation instances skip release checks.
 
-The [macOS release workflow](../../.github/workflows/macos-release.yml) runs when you push a `v<version>` tag to `getyak/agentroom`. Tag a commit on `main` whose desktop package version matches the tag. For example, with desktop version `0.2.0-alpha.7`, push `v0.2.0-alpha.7`. The workflow builds Apple Silicon, signs with Hardened Runtime, notarizes and staples the app, and verifies the bundle and ZIP. It uploads the update ZIP, `SHA256SUMS.txt` and `release.json` to a draft. GitHub's asset digests must match before the release becomes public. The workflow then reads the public metadata with the same archive selector used by the desktop client. For a transient failure, rerun the failed jobs in Actions. If release tooling changed, open **Publish macOS release** in Actions and dispatch it on `main` with the original tag. The build still uses the original tagged commit.
+The [macOS release workflow](../../.github/workflows/macos-release.yml) runs when you push a `v<version>` tag to `getyak/pile-in`. Tag a commit on `main` whose desktop package version matches the tag. For example, with desktop version `0.2.0-alpha.7`, push `v0.2.0-alpha.7`. The workflow builds Apple Silicon, signs with Hardened Runtime, notarizes and staples the app, and verifies the bundle and ZIP. It uploads the update ZIP, `SHA256SUMS.txt` and `release.json` to a draft. GitHub's asset digests must match before the release becomes public. The workflow then reads the public metadata with the same archive selector used by the desktop client. For a transient failure, rerun the failed jobs in Actions. If release tooling changed, open **Publish macOS release** in Actions and dispatch it on `main` with the original tag. The build still uses the original tagged commit.
 
 Configure the `macos-release` GitHub environment before pushing the first tag. Restrict deployments to the `main` branch. The tag workflow has read-only permissions. The privileged workflow loads from `main` and verifies the tag and source ancestry before using Apple credentials.
 

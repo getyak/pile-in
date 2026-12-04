@@ -2,11 +2,11 @@
 
 ## Canonical repository
 
-All new development, issues, PRs, CI and releases use **https://github.com/getyak/agentroom** and its `main` branch. Fetch it before substantial work. New local checkouts use this repository as `origin`; the regular checkout on the shared host is `~/data/agentroom`. Preserve active legacy AgentStudio worktrees rather than rewriting their shared remotes. See `docs/repository.md`.
+All new development, issues, PRs, CI and releases use **https://github.com/getyak/pile-in** and its `main` branch. Fetch it before substantial work. New local checkouts use this repository as `origin`; the regular checkout on the shared host is `~/data/agentroom`. Preserve active legacy AgentStudio worktrees rather than rewriting their shared remotes. See `docs/repository.md`.
 
 This repository change does not rename `@agentstudio/*`, the Go module, bundle/IPC identities or existing data directories. Such migrations need their own design and acceptance.
 
-For substantial changes, commit and push the branch, then open a PR against `getyak/agentroom:main` and run one independent review of the PR. Fix confirmed P0/P1 findings and verify the fixes. When the latest PR head has passed applicable CI and repository gates and has no unresolved P0/P1 findings, merge it directly and verify the merged state. This workflow also applies to work without a Linear issue.
+For substantial changes, commit and push the branch, then open a PR against `getyak/pile-in:main` and run one independent review of the PR. Fix confirmed P0/P1 findings and verify the fixes. When the latest PR head has passed applicable CI and repository gates and has no unresolved P0/P1 findings, merge it directly and verify the merged state. This workflow also applies to work without a Linear issue.
 
 Pile In is an open-source inbox for your chats and your AI agents (Apache-2.0). Read these first; they are the contracts:
 

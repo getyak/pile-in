@@ -1,6 +1,6 @@
 # Contributing to Pile In
 
-Development now happens at **[getyak/agentroom](https://github.com/getyak/agentroom)**. Open new issues and PRs here, targeting `main`. The [repository guide](docs/repository.md) explains existing checkouts and the internal AgentStudio identifiers that remain compatible.
+Development now happens at **[getyak/pile-in](https://github.com/getyak/pile-in)**. Open new issues and PRs here, targeting `main`. The [repository guide](docs/repository.md) explains existing checkouts and the internal AgentStudio identifiers that remain compatible.
 
 ## Before you start
 
@@ -13,8 +13,8 @@ Read [AGENTS.md](AGENTS.md), [architecture](docs/architecture.md), [detailed des
 Use macOS, Node **22.13+** and the pnpm version pinned in `package.json`:
 
 ```sh
-git clone https://github.com/getyak/agentroom.git
-cd agentroom
+git clone https://github.com/getyak/pile-in.git
+cd pile-in
 pnpm install --frozen-lockfile
 pnpm --filter @agentstudio/core build
 pnpm dev:desktop
@@ -54,6 +54,6 @@ Connectors reach your own agents with your own accounts on your own Mac. Preserv
 
 ## Send it
 
-Open the PR against **`getyak/agentroom:main`**, with the concrete problem, resulting behavior and relevant validation. Link the associated Linear issue where applicable. Risky changes receive independent review; merge only after applicable latest CI and repository gates pass. Close delivery issues after their actual acceptance, then read back the result.
+Open the PR against **`getyak/pile-in:main`**, with the concrete problem, resulting behavior and relevant validation. Link the associated Linear issue where applicable. Risky changes receive independent review; merge only after applicable latest CI and repository gates pass. Close delivery issues after their actual acceptance, then read back the result.
 
 By contributing, you agree that your contribution is under [Apache-2.0](LICENSE). Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).

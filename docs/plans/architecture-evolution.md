@@ -1,6 +1,6 @@
-# AgentRoom 架构演进实施方案
+# Pile In 架构演进实施方案
 
-这是 GET-519 的设计交付，**尚未启动以下代码重构**。基线为 `v0.2.0-alpha.1`，不承诺日期。后续从 `getyak/agentroom:main` 开始，每期独立关联 Linear、PR、测试与验收。
+这是 GET-519 的设计交付，**尚未启动以下代码重构**。基线为 `v0.2.0-alpha.1`，不承诺日期。后续从 `getyak/pile-in:main` 开始，每期独立关联 Linear、PR、测试与验收。
 
 ## 共同约束
 
