@@ -502,7 +502,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           onClick={owned.loadMore}>{owned.error ? "重试加载工作区会话" : "更多工作区会话"}</button>}
       </div>
     </aside>
-    <div className="web-conversation-detail" ref={detailRef} tabIndex={-1}>
+    <div className="web-conversation-detail" ref={detailRef} tabIndex={-1} role="region" aria-label="会话内容">
       <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
         message="这个会话没有加载成功。可以选择其他会话，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开会话…</p>}>
       {agent ? <WebAgentChat key={agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}

@@ -51,6 +51,9 @@ try {
   await expect(page.getByTestId('web-view-error-reload')).toBeVisible();
   await expect(page.getByTestId('web-workspace')).toBeVisible();
   await expect(page.getByTestId('web-nav-chats')).toBeVisible();
+  // The failure belongs to the conversation, so the list stays usable beside it.
+  await expect(page.locator('.web-conversation-detail [data-testid="web-view-error"]')).toBeVisible();
+  await expect(page.getByTestId('web-agent-conversation')).toBeVisible();
   assert.ok(blocked > 0, 'the acceptance refused the Agent chat chunk');
   await page.screenshot({ path: join(evidence, 'view-chunk-failure.png') });
 
