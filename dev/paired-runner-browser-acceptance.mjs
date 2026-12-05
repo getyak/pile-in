@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
@@ -276,6 +276,18 @@ try {
   await expect(panel.getByTestId('runner-error')).toHaveCount(0, { timeout: 20_000 });
   await expect(chat.getByTestId(`runner-reply-${sixthJobId}`)).toHaveText(reply);
   assert.equal(executions, executionsBeforeOutage, 'a reconnect must not re-run a finished turn');
+
+  // The evidence names every request, the device that took it and the committed result, without message text.
+  const history = await page.request.post(service.origin + '/api/agent-runner', {
+    headers: { Origin: service.origin }, data: { action: 'chat', runnerId: pair.runner.id, limit: 30 },
+  });
+  const committed = (await history.json()).turns.map(turn => ({
+    jobId: turn.id, clientId: turn.outgoingClientId, status: turn.status, replied: Boolean(turn.reply),
+  }));
+  await writeFile(join(evidence, 'receipt.json'), JSON.stringify({
+    runner: { id: pair.runner.id, name: pair.runner.name, platform: pair.runner.platform, harness: pair.runner.harness },
+    executions, turns: committed,
+  }, null, 2));
 
   // The composer follows the revoke control in keyboard order. A browser that makes a
   // scrollable region without focusable content keyboard focusable may put the message
