@@ -230,6 +230,38 @@ async function returningScreen() {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the narrow list does not overflow');
     await page.screenshot({ path: join(evidence, 'returning-390-list.png') });
 
+    // Opening a conversation must not rebuild the inbox: the reader keeps their filters, their place and their focus.
+    await page.setViewportSize(viewports[0]);
+    await page.goto(service.origin + '/app');
+    await expect(page.getByTestId('web-friend-conversation')).toBeVisible();
+    await page.evaluate(() => document.querySelector('.web-inbox').setAttribute('data-kept', 'yes'));
+    await page.getByTestId('web-conversation-search').fill('回访');
+    await page.getByTestId('web-friend-conversation').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('friends-message-input')).toBeVisible();
+    assert.equal(await page.evaluate(() => document.querySelector('.web-inbox')?.getAttribute('data-kept')), 'yes',
+      'opening a conversation keeps the inbox the reader was looking at');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')), { timeout: 3000 })
+      .toBe('web-friend-conversation');
+    await page.getByTestId('friends-chat-back').click();
+    await expect(page.getByTestId('web-friend-conversation')).toBeVisible();
+    assert.equal(await page.getByTestId('web-conversation-search').inputValue(), '回访',
+      'the search term survives opening and closing a conversation');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')), { timeout: 3000 })
+      .toBe('web-friend-conversation');
+
+    // A phone hides the list instead, so focus has to travel into the conversation and back to the row.
+    await page.setViewportSize(viewports[2]);
+    await page.getByTestId('web-friend-conversation').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('friends-message-input')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('web-conversation-detail') ?? false), { timeout: 3000 })
+      .toBe(true);
+    await page.getByTestId('friends-chat-back').click();
+    await expect(page.locator('.web-inbox')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')), { timeout: 3000 })
+      .toBe('web-friend-conversation');
+
     // An explicit deep link is restored after a reload.
     await page.setViewportSize(viewports[0]);
     await page.goto(service.origin + '/app?agent=returning-agent');

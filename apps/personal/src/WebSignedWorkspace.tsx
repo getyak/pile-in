@@ -229,7 +229,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         data-testid="web-account-profile-link"
         onClick={event => intercept(event, { view: "settings" }, go)}><span aria-hidden="true">{Array.from(profile.name).slice(0, 1).join("") || "我"}</span><strong>{profile.name}</strong></a>
     </header>
-    <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
+    <ErrorBoundary key={route.view + (route.runnerSetup ? "-setup" : "")} className="web-view-error" testId="web-view-error"
       message="这部分页面没有加载成功。可以切换到其他页面，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开页面…</p>}>{inboxOpen && <ConversationWorkspace route={route} profile={profile}
       agents={agents} people={people} rooms={state.rooms ?? []} friendInbox={state.friendInbox} receivedConversations={state.receivedConversations}
       matrixWebOrigin={state.matrixWebOrigin}
@@ -300,6 +300,9 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
   const organization = useConversationPreferences(profile.code);
   const reading = useConversationReading(profile.code);
   const pendingReadOpen = useRef<{ key: string; ready: () => Promise<boolean> }>(undefined);
+  const inboxRef = useRef<HTMLElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const openedRow = useRef<HTMLAnchorElement | null>(null);
   const conversationReady = useCallback((key: string) => {
     const pending = pendingReadOpen.current;
     if (pending?.key !== key) return;
@@ -325,6 +328,42 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
   const groupOpen = Boolean(route.group) && rooms.some(room => room.id === route.group);
   const runnerOpen = Boolean(route.runner) && (loadingRunners || Boolean(runnerError) || runners.some(runner => runner.id === route.runner));
   const back = () => { pendingReadOpen.current = undefined; go(newChats); };
+  const selection = hasSelection ? routeHref(route) : "";
+  const settledSelection = useRef(selection);
+  // The inbox stays mounted while a conversation opens, so the reader keeps their filters, their scroll and their
+  // place. A narrow layout hides the inbox instead, so focus moves into the conversation and back to the row.
+  useEffect(() => {
+    if (settledSelection.current === selection) return;
+    settledSelection.current = selection;
+    let frame = 0;
+    const deadline = performance.now() + 2000;
+    const attempt = () => {
+      const inbox = inboxRef.current;
+      const detail = detailRef.current;
+      const inboxVisible = Boolean(inbox && inbox.getClientRects().length > 0);
+      const active = document.activeElement;
+      if (selection) {
+        if (inboxVisible) return;
+        if (detail && detail.getClientRects().length > 0) {
+          detail.focus({ preventScroll: true });
+          if (document.activeElement === detail) return;
+        }
+      } else {
+        // Only take over when the control the reader used is gone; a link they activated keeps its focus.
+        if (active && active !== document.body && active.isConnected && active.getClientRects().length > 0) return;
+        if (!inboxVisible) return;
+        const row = openedRow.current;
+        const target = row && row.isConnected && row.getClientRects().length > 0 ? row : inbox?.querySelector<HTMLElement>("h1");
+        if (target) {
+          target.focus({ preventScroll: true });
+          if (document.activeElement === target) return;
+        }
+      }
+      if (performance.now() < deadline) frame = requestAnimationFrame(attempt);
+    };
+    attempt();
+    return () => cancelAnimationFrame(frame);
+  }, [selection]);
   const openGroup = (group: string) => go({ view: "chats", group });
   const unreadPeople = new Set(friendInbox?.direct.filter(item => item.unread).map(item => item.code));
   const unreadGroups = new Set(friendInbox?.groupUnread);
@@ -395,6 +434,9 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
       aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
+          if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
+            openedRow.current = event.currentTarget;
+          }
           intercept(event, next, destination => {
             if (!active) {
               const ready = reading.prepareOpen(key);
@@ -424,7 +466,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
   };
 
   return <main className="web-conversations" data-detail={hasSelection || undefined} data-empty={emptyInbox || undefined} data-testid="web-conversations">
-    <aside className="web-inbox" aria-label={archived ? "已归档会话" : "会话列表"}>
+    <aside className="web-inbox" ref={inboxRef} aria-label={archived ? "已归档会话" : "会话列表"}>
       <header className="web-inbox-header">
         <h1 tabIndex={-1}>{archived ? "已归档" : "会话"}</h1>
         <label className="web-search" data-testid="web-conversation-search-field"><Search size={17} aria-hidden="true" />
@@ -460,7 +502,9 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           onClick={owned.loadMore}>{owned.error ? "重试加载工作区会话" : "更多工作区会话"}</button>}
       </div>
     </aside>
-    <div className="web-conversation-detail">
+    <div className="web-conversation-detail" ref={detailRef} tabIndex={-1}>
+      <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
+        message="这个会话没有加载成功。可以选择其他会话，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开会话…</p>}>
       {agent ? <WebAgentChat key={agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
@@ -498,6 +542,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           <p>从列表选择会话，或查看可用的 Agent。</p>
           <a className="web-button web-primary" href={routeHref({ view: "agents" })} onClick={event => intercept(event, { view: "agents" }, go)}>查看 Agent <ArrowRight size={16} aria-hidden="true" /></a>
         </div>}
+      </Suspense></ErrorBoundary>
     </div>
   </main>;
 }
