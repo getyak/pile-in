@@ -221,6 +221,7 @@ try {
     await editing.getByTestId('agent-share-pending-discard').click();
     await expect(editing.getByTestId('agent-share-pending-message')).toHaveCount(0);
     await expect(editing.getByTestId('agent-share-abandoned-note')).toBeVisible();
+    await expect(editing.getByTestId('agent-share-abandoned-message')).toContainText(abandonedText);
     await editor.fill(abandonedText);
     await sendDraft.click();
     await expect.poll(() => abandoned.length).toBe(2);
@@ -228,6 +229,7 @@ try {
     await editing.unroute(endpoint, loseAbandonedReceipt);
     await expect(editing.getByTestId('agent-share-message-visitor').filter({ hasText: abandonedText })).toHaveCount(1);
     await expect(editing.getByTestId('agent-share-abandoned-note')).toHaveCount(0);
+    await expect(editing.getByTestId('agent-share-abandoned-message')).toHaveCount(0);
     await reply(abandonedText, '放弃后重发只执行了一次');
     await expect(replyRows.last()).toContainText('放弃后重发只执行了一次');
     console.log('PASS abandoning an unconfirmed card send keeps its client id for an identical retry');

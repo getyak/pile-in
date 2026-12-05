@@ -144,7 +144,10 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   }, [attemptKey, matched, sending]);
 
   const missingTurn = useRef(0);
+  const readTurns = useRef<Turn[] | undefined>(undefined);
   useEffect(() => {
+    if (turns === readTurns.current) return;
+    readTurns.current = turns;
     if (!loaded || sending || historyError || !attempt?.jobId || matched) { missingTurn.current = 0; return; }
     missingTurn.current += 1;
     // A confirmed job that two successful reads never show was cleared or lost elsewhere, so keep the client id
@@ -160,7 +163,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     setSearchVersion(current => current + 1);
   };
 
+  const liveDraft = useRef(draft);
   const updateDraft = (value: string) => {
+    liveDraft.current = value;
     writeStored(draftKey, value);
     setDraft(value);
   };
@@ -394,13 +399,13 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         // The stored receipt belongs to a turn that was cleared elsewhere, so this send created nothing.
         updateAttempt(null);
         // The composer may already hold something the reader typed while this send was in flight.
-        const restore = !(readStored(draftKey) ?? "").trim();
+        const restore = !liveDraft.current.trim();
         if (restore) {
           updateDraft(input.text);
           setFiles(input.files ?? []);
         }
         setActionError(restore ? "这条消息的记录已被清空，没有重新发送。内容已放回输入框。"
-          : "这条消息的记录已被清空，没有重新发送。输入框里已有的内容保持不变。");
+          : "这条消息的记录已被清空，没有重新发送。原内容已丢弃，输入框里已有的内容保持不变。");
       } else {
         setConfirmedJob(result.jobId);
         updateAttempt({ ...input, jobId: result.jobId });
@@ -603,7 +608,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       {Boolean(files.length) && <ul className="web-file-list">
         {files.map((file, index) => <li key={`${file.name}-${index}`}>
           <Paperclip size={14} aria-hidden="true" />{file.name}
-          {!attempt && <button type="button" className="web-icon-button" aria-label={`移除 ${file.name}`} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>}
+          {(!attempt || attempt.abandoned) && <button type="button" className="web-icon-button" aria-label={`移除 ${file.name}`} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>}
         </li>)}
       </ul>}
       <ChatComposer tools={<>

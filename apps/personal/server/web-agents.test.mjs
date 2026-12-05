@@ -241,6 +241,13 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   const waitingId = randomUUID();
   insert.run(waitingId, owner.actorCode, agentId, waitingBinding, randomUUID(), 'Slow reply after a queue wait', 'queued', null,
     queuedAt, queuedAt + 180_000, clock);
+  // The service has to dispatch the row before the clock moves, otherwise the queue expiry would fail it first.
+  for (let tries = 0; tries < 15; tries++) {
+    const result = await agentPost(owner, { action: 'chat', agentId });
+    const turn = result.body.turns.find(value => value.id === waitingId);
+    if (turn && turn.status !== 'queued') break;
+    await delay(200);
+  }
   let waitingTurn;
   for (let tries = 0; tries < 25; tries++) {
     await delay(2000);

@@ -246,6 +246,7 @@ try {
   await chat.getByTestId('runner-pending-discard').click();
   await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
   await expect(chat.getByTestId('runner-abandoned-note')).toBeVisible();
+  await expect(chat.getByTestId('runner-abandoned-message')).toContainText(seventh);
   const seventhReceipt = page.waitForResponse(response => response.url() === endpoint &&
     response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
   await chat.getByTestId('runner-message').fill(seventh);
@@ -257,6 +258,7 @@ try {
   await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === seventh).length,
     { timeout: 12_000, message: 'the abandoned request executes once' }).toBe(1);
   await expect(chat.getByTestId('runner-abandoned-note')).toHaveCount(0);
+  await expect(chat.getByTestId('runner-abandoned-message')).toHaveCount(0);
   console.log('PASS abandoning an unconfirmed runner send keeps its client id for an identical retry');
 
   // A user stop waits for the execution side to confirm and publishes no reply.

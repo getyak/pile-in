@@ -404,6 +404,10 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
       }}>
         <AgentShareMessages card={card} messages={view.messages} onProfile={() => setProfileOpen(true)}
           onError={setProblem} onCopied={() => setCopyNotice("已复制消息")} />
+        {outgoing?.abandoned && <ChatBubble incoming={false} label="已放弃的消息" testId="agent-share-abandoned-message">
+          <p className="im-pending-chat-text">{outgoing.text}</p>
+          <p className="im-message-notice" role="status">已放弃，可能已经发出。</p>
+        </ChatBubble>}
         {outgoing?.abandoned && <p className="im-message-notice" role="status" data-testid="agent-share-abandoned-note">
           已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
         {outgoing && !outgoing.abandoned && <ChatBubble incoming={false} label="待发消息" testId="agent-share-pending-message">

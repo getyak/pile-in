@@ -172,6 +172,7 @@
 .friends-message.mine { align-self: flex-end; background: var(--pile-lilac, #ede8fc); color: var(--pile-ink, #24243a); }
 .friends-message > span { white-space: pre-wrap; }
 .friends-message time { opacity: .7; font-size: .7rem; display: block; }
+.friends-message.mine.runner-abandoned-message { background: transparent; border-style: dashed; color: var(--pile-ink, #24243a); }
 .friends-image-draft { display: flex; align-items: center; gap: 10px; }
 .friends-image-draft img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; }
 .friends-image-message { display: grid; justify-items: start; gap: 6px; margin-block: 5px; }
