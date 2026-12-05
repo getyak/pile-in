@@ -271,6 +271,13 @@ async function returningScreen() {
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid')), { timeout: 3000 })
       .toBe('web-friend-conversation');
 
+    // A deep link that opens a conversation on a phone has to move focus into it as well.
+    await page.setViewportSize(viewports[2]);
+    await page.goto(service.origin + '/app?agent=returning-agent');
+    await expect(page.getByTestId('web-agent-chat')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('web-conversation-detail') ?? false), { timeout: 3000 })
+      .toBe(true);
+
     // An explicit deep link is restored after a reload.
     await page.setViewportSize(viewports[0]);
     await page.goto(service.origin + '/app?agent=returning-agent');

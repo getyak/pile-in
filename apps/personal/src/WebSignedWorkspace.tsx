@@ -329,7 +329,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
   const runnerOpen = Boolean(route.runner) && (loadingRunners || Boolean(runnerError) || runners.some(runner => runner.id === route.runner));
   const back = () => { pendingReadOpen.current = undefined; go(newChats); };
   const selection = hasSelection ? routeHref(route) : "";
-  const settledSelection = useRef(selection);
+  const settledSelection = useRef("");
   // The inbox stays mounted while a conversation opens, so the reader keeps their filters, their scroll and their
   // place. A narrow layout hides the inbox instead, so focus moves into the conversation and back to the row.
   useEffect(() => {
