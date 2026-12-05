@@ -125,6 +125,12 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
     if (reviewing && (reviewing.actorCode !== actorCode || previews !== undefined && !sourceStillShares)) setReviewing(undefined);
   }, [actorCode, previews, reviewing, sourceStillShares]);
 
+  // The answer is announced by moving focus to its status. An effect runs after the status is committed, so a
+  // slow commit or a re-render can no longer leave the answer unfocused.
+  useEffect(() => {
+    if (notice?.actorCode === actorCode) result.current?.focus();
+  }, [actorCode, notice]);
+
   const closeReview = () => {
     setReviewing(undefined);
     requestAnimationFrame(() => {
@@ -142,9 +148,6 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
       item.source.id === sourceId && item.state === "ready"
         ? { ...item, approvals: item.approvals.filter(approval => approval.id !== approvalId) } : item));
     setAnswerRefresh(count => count + 1);
-    requestAnimationFrame(() => {
-      if (getSnapshot().state?.profile?.code === actorCode) result.current?.focus();
-    });
   };
 
   return <section className="friends-list" aria-labelledby="web-owned-approval-heading" data-testid="web-owned-approval-preview">
