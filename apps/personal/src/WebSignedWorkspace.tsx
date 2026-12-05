@@ -7,12 +7,7 @@ import type { FriendsState } from "./Friends";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { WebAccountSessions } from "./WebAccountSessions";
 import { Brand } from "./WebBrand";
-import { ReceivedAgentInvitations } from "./ReceivedAgentInvitations";
-import { WebOwnedAgentSources } from "./WebOwnedAgentSources";
-import { WebOwnedShares } from "./WebOwnedShares";
-import { WebFriendRequests } from "./WebFriendRequests";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
 import { useConversationReading } from "./conversation-reading";
@@ -29,6 +24,12 @@ const Friends = lazy(() => import("./Friends").then(module => ({ default: module
 const PairedRunnerPanel = lazy(() => import("./PairedRunnerPanel").then(module => ({ default: module.PairedRunnerPanel })));
 const WebAgentChat = lazy(() => import("./WebAgentChat").then(module => ({ default: module.WebAgentChat })));
 const WebOwnedWorkspaceChat = lazy(() => import("./WebOwnedWorkspaceChat").then(module => ({ default: module.WebOwnedWorkspaceChat })));
+// The other views are only reachable from the navigation, so their panels load when a reader opens them.
+const WebFriendRequests = lazy(() => import("./WebFriendRequests").then(module => ({ default: module.WebFriendRequests })));
+const ReceivedAgentInvitations = lazy(() => import("./ReceivedAgentInvitations").then(module => ({ default: module.ReceivedAgentInvitations })));
+const WebOwnedAgentSources = lazy(() => import("./WebOwnedAgentSources").then(module => ({ default: module.WebOwnedAgentSources })));
+const WebOwnedShares = lazy(() => import("./WebOwnedShares").then(module => ({ default: module.WebOwnedShares })));
+const WebAccountSessions = lazy(() => import("./WebAccountSessions").then(module => ({ default: module.WebAccountSessions })));
 
 const navigation = [
   { id: "chats", label: "会话", icon: MessageCircle },

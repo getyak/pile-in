@@ -72,6 +72,10 @@ async function firstScreen({ label, matrixWeb }) {
     const warmed = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name)
       .filter(name => /\/assets\/(Friends|Markdown|ChatMessage)-[^/]+\.js$/.test(name)));
     assert.deepEqual(warmed, [], `a new account does not download the chat chunks: ${JSON.stringify(warmed)}`);
+    // The other views load when a reader opens them, so the first screen does not download their panels either.
+    const viewPanels = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(name => /\/assets\/(WebFriendRequests|WebAccountSessions|ReceivedAgentInvitations|WebOwnedAgentSources|WebOwnedShares|SentAgentRequests)-[^/]+\.js$/.test(name)));
+    assert.deepEqual(viewPanels, [], `a new account does not download the other views: ${JSON.stringify(viewPanels)}`);
     const connect = page.getByTestId('web-welcome-connect');
     await expect(connect).toBeVisible();
     assert.match(await connect.innerText(), /连接一台电脑/);
