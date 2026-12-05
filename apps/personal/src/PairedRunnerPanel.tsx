@@ -17,7 +17,7 @@ type Turn = {
 };
 type Chat = { runner: PairedRunner; turns: Turn[]; nextBefore: string | null; historyLoaded?: boolean };
 type Pair = { code: string; expiresAt: string };
-type PendingSend = { clientId: string; text: string; jobId?: string; detached?: true };
+type PendingSend = { clientId: string; text: string; jobId?: string; detached?: true; abandoned?: true };
 type Draft = { text: string; pending: PendingSend | null };
 
 const failureReason: Record<string, string> = {
@@ -59,7 +59,8 @@ function storedDraft(account: string | undefined, runnerId: string): Draft {
       return { text: value.text, pending: null };
     }
     return { text: pending.detached !== true && value.text.trim() === pending.text ? "" : value.text,
-      pending: { clientId: pending.clientId, text: pending.text, jobId: typeof pending.jobId === "string" ? pending.jobId : undefined, detached: true } };
+      pending: { clientId: pending.clientId, text: pending.text, jobId: typeof pending.jobId === "string" ? pending.jobId : undefined, detached: true,
+        ...(pending.abandoned === true ? { abandoned: true as const } : {}) } };
 
   } catch { return defaultDraft; }
 }
@@ -116,7 +117,8 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
   const tailStatus = chat?.turns.at(-1)?.status;
   const committed = pendingSend && chat?.turns.some(turn =>
     turn.id === pendingSend.jobId || turn.outgoingClientId === pendingSend.clientId);
-  const outgoing = committed ? null : pendingSend;
+  const outgoing = committed || pendingSend?.abandoned ? null : pendingSend;
+  const pendingRetry = pendingSend && !pendingSend.abandoned ? pendingSend : null;
   const pairExpired = pair !== undefined && Date.parse(pair.expiresAt) <= Date.now();
 
   useLayoutEffect(() => {
@@ -257,11 +259,16 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
   function send() {
     if (!chat || applying.current || sessionInvalid || committed || awaiting.current?.jobId) return;
     const runnerId = chat.runner.id;
-    const input: PendingSend | null = awaiting.current ?? (draft.trim() ? {
-      clientId: crypto.randomUUID(), text: draft.trim(), detached: true,
+    const retry = awaiting.current && !awaiting.current.abandoned ? awaiting.current : null;
+    const text = draft.trim();
+    // An abandoned send keeps its client id, so retyping the same text cannot run the request twice.
+    const reused = pendingSend?.abandoned && pendingSend.text === text
+      ? { clientId: pendingSend.clientId, text, detached: true as const } : null;
+    const input: PendingSend | null = retry ?? reused ?? (text ? {
+      clientId: crypto.randomUUID(), text, detached: true,
     } : null);
     if (!input) return;
-    if (!awaiting.current) {
+    if (!retry) {
       if (!saveDraft(runnerId, "", input, true)) {
         setError("无法在此设备保存待发消息，草稿已保留。");
         return;
@@ -414,12 +421,15 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           {outgoing && !chat.runner.revoked && <div className="friends-message mine" data-testid="runner-pending-message">
             <span>{outgoing.text}</span>
             <small role="status">{busy ? "发送中…" : outgoing.jobId ? "已发送，正在同步…" : "发送尚未确认"}</small>
-            {!busy && !outgoing.jobId && <button className="friends-text" type="button" onClick={() => {
-              saveDraft(chat.runner.id, draft, null);
-              selectPending(null);
-            }}>移除待发送消息</button>}
+            {!busy && !outgoing.jobId && <button className="friends-text" type="button" data-testid="runner-pending-discard" onClick={() => {
+              // The runner may already have received this message, so its client id stays stored for an identical retry.
+              saveDraft(chat.runner.id, draft, { ...outgoing, abandoned: true });
+              selectPending({ ...outgoing, abandoned: true });
+            }}>放弃这条消息</button>}
           </div>}
         </div>
+        {pendingSend?.abandoned && <p className="runner-status-note" role="status" data-testid="runner-abandoned-note">
+          已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
         {!chat.runner.revoked && <form className="friends-chat" onSubmit={event => { event.preventDefault(); send(); }}>
           <label className="friends-field">发给 {chat.runner.name}
             <textarea rows={2} maxLength={4000} data-testid="runner-message" value={draft}
@@ -427,8 +437,8 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           </label>
           <div className="friends-actions">
             <button type="submit" className="friends-button primary" data-testid="runner-send"
-              disabled={busy || Boolean(pendingSend?.jobId) || Boolean(committed) || (!pendingSend && (waiting || !chat.runner.ready || !draft.trim()))}>
-              {pendingSend && !pendingSend.jobId ? "重试发送" : "发送"}
+              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!pendingRetry && (waiting || !chat.runner.ready || !draft.trim()))}>
+              {pendingRetry && !pendingRetry.jobId ? "重试发送" : "发送"}
             </button>
           </div>
         </form>}

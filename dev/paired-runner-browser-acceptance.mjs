@@ -227,6 +227,38 @@ try {
   await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === fourth).length,
     { timeout: 12_000, message: 'the retried request executes once' }).toBe(1);
 
+  // Abandoning an unconfirmed send keeps the request identity, so retyping the same text cannot run it twice.
+  const seventh = '第七轮：放弃后重打相同内容。';
+  expectedPrompt = seventh;
+  const sentIds = [];
+  let droppedSeventh = false;
+  const dropSeventh = async route => {
+    if (route.request().method() !== 'POST' || route.request().postDataJSON()?.action !== 'send') return route.fallback();
+    sentIds.push(route.request().postDataJSON().clientId);
+    if (droppedSeventh) return route.fallback();
+    droppedSeventh = true;
+    return route.abort('connectionreset');
+  };
+  await page.route(endpoint, dropSeventh);
+  await chat.getByTestId('runner-message').fill(seventh);
+  await chat.getByTestId('runner-send').click();
+  await expect(chat.getByTestId('runner-pending-message')).toContainText('发送尚未确认', { timeout: 10_000 });
+  await chat.getByTestId('runner-pending-discard').click();
+  await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
+  await expect(chat.getByTestId('runner-abandoned-note')).toBeVisible();
+  const seventhReceipt = page.waitForResponse(response => response.url() === endpoint &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
+  await chat.getByTestId('runner-message').fill(seventh);
+  await chat.getByTestId('runner-send').click();
+  await (await seventhReceipt).json();
+  await page.unroute(endpoint, dropSeventh);
+  assert.equal(sentIds.length, 2);
+  assert.equal(sentIds[0], sentIds[1], 'an identical retry after abandoning reuses the client id');
+  await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === seventh).length,
+    { timeout: 12_000, message: 'the abandoned request executes once' }).toBe(1);
+  await expect(chat.getByTestId('runner-abandoned-note')).toHaveCount(0);
+  console.log('PASS abandoning an unconfirmed runner send keeps its client id for an identical retry');
+
   // A user stop waits for the execution side to confirm and publishes no reply.
   let releaseStop;
   gate = { promise: new Promise(resolve => { releaseStop = resolve; }) };
