@@ -326,13 +326,17 @@ test('reopening the host preserves device identity, credential and accepted resu
   await f.host.close();
   const reopened = await createPersonalServer({ dataDir: join(f.root, 'host'), port: 0, codexCommand: '/missing', discoverLocalAgents: discover,
     sharingAddresses: () => ['127.0.0.1'], sharingPort: 0, nodePollMs: 0, executeLocalAgent: async () => assert.fail('completed remote task must not execute again') });
-  t.after(() => reopened.close()); await reopened.listen();
+  let reopenedClosed = false;
+  const closeReopened = async () => { if (reopenedClosed) return; reopenedClosed = true; await reopened.close(); };
+  t.after(closeReopened); await reopened.listen();
   await until(() => reopened.sharing.status().url);
   const next = reopened.sharing.invitation();
   assert.equal(next.token, invite.token); assert.equal(reopened.sharing.identity.nodeId, identity);
   const task = await send(next.url, 'tasks/get', { id: 'persisted-peer-message' });
   assert.equal(task.status.state, 'completed'); assert.ok(task.artifacts[0].parts[0].text.includes('来自 Mac mini'));
   assert.equal(f.calls(), 1);
+  // The fixture removes its directory in an earlier after hook, and Windows cannot remove an open database.
+  await closeReopened();
 });
 
 function deviceRPC(invite, contactId, method, params, headers = {}) {

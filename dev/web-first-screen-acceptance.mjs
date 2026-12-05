@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
+
+// A brand new account must land on the guide instead of an empty inbox, and every step of that guide has to
+// stay usable from the keyboard at desktop, laptop and phone widths.
+const evidence = process.env.AGENTROOM_EVIDENCE_DIR;
+assert.ok(evidence, 'Set AGENTROOM_EVIDENCE_DIR to an isolated evidence directory');
+await mkdir(evidence, { recursive: true, mode: 0o700 });
+const requireDesktop = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
+const { chromium, expect } = requireDesktop('@playwright/test');
+
+const viewports = [
+  { name: '1440', width: 1440, height: 900 },
+  { name: '1024', width: 1024, height: 768 },
+  { name: '390', width: 390, height: 844 },
+];
+// The deployment gate needs two separate HTTPS hosts, so the acceptance serves the client state instead.
+const matrixWebOrigin = 'https://matrix.agentroom.test';
+
+async function firstScreen({ label, matrixWeb }) {
+  const dataDir = await mkdtemp(join(evidence, `web-first-screen-${label}-`));
+  const codes = new Map();
+  const service = await openFriendsService({
+    dataDir,
+    staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
+    sendCode: async (email, code) => { codes.set(email, code); },
+  });
+  const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
+  try {
+    const page = await (await browser.newContext({ viewport: viewports[0] })).newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const email = `first-screen-${label}@example.test`;
+    await page.goto(service.origin + '/app');
+    await expect(page.getByTestId('web-sign-in')).toBeVisible();
+    const emailOption = page.getByTestId('friends-account-email-option');
+    if (await emailOption.count()) await emailOption.click();
+    await page.getByTestId('friends-account-email').fill(email);
+    await page.getByTestId('friends-account-start').click();
+    await expect(page.getByTestId('friends-account-code')).toBeVisible();
+    await page.getByTestId('friends-account-code').fill(codes.get(email));
+    await page.getByTestId('friends-account-name').fill('首屏验收');
+    await page.getByTestId('friends-account-verify').click();
+    await expect(page.getByTestId('web-workspace')).toBeVisible();
+    if (matrixWeb) {
+      await page.route('**/api/friends', async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        return route.fulfill({ response, json: { ...(await response.json()), matrixWebOrigin } });
+      });
+      await page.reload();
+      await expect(page.getByTestId('web-workspace')).toBeVisible();
+    }
+
+    await expect(page.getByTestId('web-welcome')).toBeVisible();
+    const connect = page.getByTestId('web-welcome-connect');
+    await expect(connect).toBeVisible();
+    assert.match(await connect.innerText(), /连接一台电脑/);
+    assert.match(await connect.getAttribute('href'), /view=agents/);
+    assert.match(await connect.getAttribute('href'), /setup=runner/);
+    if (matrixWeb) {
+      await expect(page.getByTestId('web-welcome-group-status')).toHaveCount(0);
+      assert.equal(await page.getByTestId('web-welcome-group-open').getAttribute('href'), matrixWebOrigin);
+    } else {
+      await expect(page.getByTestId('web-welcome-group-open')).toHaveCount(0);
+      assert.equal(await page.getByTestId('web-welcome-group-status').getAttribute('data-status'), 'preparing');
+    }
+
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.waitForTimeout(150);
+      const metrics = await page.evaluate(() => {
+        const box = testid => document.querySelector(`[data-testid="${testid}"]`)?.getBoundingClientRect().toJSON();
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          welcome: box('web-welcome'),
+          connect: box('web-welcome-connect'),
+        };
+      });
+      assert.ok(metrics.scrollWidth <= metrics.innerWidth, `${label} ${viewport.name} overflows horizontally: ${JSON.stringify(metrics)}`);
+      assert.ok(metrics.connect && metrics.connect.width > 0 && metrics.connect.height >= 38,
+        `${label} ${viewport.name} keeps a usable connect target: ${JSON.stringify(metrics)}`);
+      assert.ok(metrics.welcome && metrics.welcome.top >= 0 && metrics.welcome.top < viewport.height,
+        `${label} ${viewport.name} keeps the guide above the fold: ${JSON.stringify(metrics)}`);
+      await page.screenshot({ path: join(evidence, `${label}-${viewport.name}.png`) });
+    }
+
+    await page.setViewportSize(viewports[0]);
+    await page.evaluate(() => document.body.focus());
+    let reached = false;
+    for (let step = 0; step < 40 && !reached; step += 1) {
+      await page.keyboard.press('Tab');
+      reached = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'web-welcome-connect');
+    }
+    assert.ok(reached, `${label} reaches the connect action from the keyboard`);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('web-agents')).toBeVisible();
+    await expect(page.getByTestId('runner-setup')).toBeVisible();
+    assert.equal(await page.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), 'H1:Agent',
+      `${label} moves focus to the view heading`);
+
+    await page.getByTestId('web-nav-chats').click();
+    await expect(page.getByTestId('web-conversations')).toBeVisible();
+    assert.equal(await page.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), 'H1:会话',
+      `${label} moves focus back to the list heading`);
+    await page.getByTestId('web-nav-agents').click();
+    await expect(page.getByTestId('web-agents')).toBeVisible();
+    const toggle = page.getByTestId('runner-setup-open');
+    assert.match(await toggle.innerText(), /添加设备/);
+    await toggle.click();
+    await expect(page.getByTestId('runner-setup')).toBeVisible();
+    assert.equal(await toggle.innerText(), '收起接入步骤');
+    await toggle.click();
+    await expect(page.getByTestId('runner-setup')).toHaveCount(0);
+    assert.match(await toggle.innerText(), /添加设备/);
+    await page.screenshot({ path: join(evidence, `${label}-agents.png`) });
+    assert.deepEqual(errors, [], `${label} raised page errors`);
+    console.log(`PASS ${label}: the first screen guides a new account and stays keyboard and narrow-screen usable`);
+  } finally {
+    await browser.close();
+    await service.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+await firstScreen({ label: 'preparing', matrixWeb: false });
+await firstScreen({ label: 'matrix-web', matrixWeb: true });

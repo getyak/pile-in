@@ -37,7 +37,6 @@ test('a hosted Agent batch read preserves a result that completed after the list
 
 test('the public workspace entry uses the Friends session and dispatches only granted agents', async t => {
   const root = await mkdtemp(join(tmpdir(), 'agentroom-web-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'web.html'), 'AgentRoom Web');
   await writeFile(join(root, 'friends.html'), 'Friends');
   const requests = [];
@@ -70,6 +69,8 @@ test('the public workspace entry uses the Friends session and dispatches only gr
       token: 'test-upstream-token', emails: ['allowed@example.test', 'also-allowed@example.test'] }],
   });
   t.after(() => service.close());
+  // After hooks run in registration order, and Windows cannot remove a directory whose database is still open.
+  t.after(() => rm(root, { recursive: true, force: true }));
   assert.equal(await (await fetch(service.origin)).text(), 'AgentRoom Web');
   assert.equal(await (await fetch(service.origin + '/app')).text(), 'AgentRoom Web');
   assert.equal(await (await fetch(service.origin + '/friends')).text(), 'Friends');
@@ -158,7 +159,8 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   const other = await signIn('also-allowed@example.test');
   assert.deepEqual((await agentPost(owner, { action: 'list' })).body, { agents: [{ id: agentId, name: 'Remote' }] });
   const db = new DatabaseSync(join(root, 'data', 'friends.sqlite'));
-  t.after(() => db.close());
+  // The directory removal runs in an earlier after hook, and Windows cannot unlink a database another connection holds.
+  t.after(() => { try { db.close(); } catch { /* already closed at the end of the test */ } });
   const insert = db.prepare(`INSERT INTO web_agent_turns
     (id,owner,agent,binding,client_id,question,status,reply,created,deadline,retry_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
   const fixtureTurn = (actor, question, status = 'completed', reply = 'Café reply') => {
@@ -215,4 +217,5 @@ test('the public workspace entry uses the Friends session and dispatches only gr
     }
     assert.fail(`Expected turn status ${status}`);
   }
+  db.close();
 });
