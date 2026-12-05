@@ -156,6 +156,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     // A confirmed job that two successful reads never show was cleared or lost elsewhere, so keep the client id
     // but let the reader retry or discard it instead of leaving the composer locked.
     if (missingTurn.current < 2) return;
+    // The next retry starts its own two reads, otherwise a single read would unlock it again.
+    missingTurn.current = 0;
     setConfirmedJob(undefined);
     updateAttempt({ ...attempt, jobId: undefined });
   }, [attempt, historyError, loaded, matched, sending, turns]);
