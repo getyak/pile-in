@@ -203,6 +203,35 @@ try {
     await reply(retryText, '只执行了一次');
     await expect(replyRows.last()).toContainText('只执行了一次');
 
+    // Abandoning an unconfirmed send keeps the request identity, so retyping the same text cannot run it twice.
+    const abandonedText = '放弃后重打同一段文字';
+    const abandoned = [];
+    const loseAbandonedReceipt = async route => {
+      const body = route.request().method() === 'POST' && route.request().postDataJSON();
+      if (body?.action !== 'card-send' || body?.text !== abandonedText) return route.fallback();
+      abandoned.push(body.clientId);
+      if (abandoned.length !== 1) return route.continue();
+      return route.abort('failed');
+    };
+    await editing.route(endpoint, loseAbandonedReceipt);
+    await editor.fill(abandonedText);
+    await sendDraft.click();
+    await expect.poll(() => abandoned.length).toBe(1);
+    await expect(editing.getByTestId('agent-share-pending-message')).toContainText(abandonedText);
+    await editing.getByTestId('agent-share-pending-discard').click();
+    await expect(editing.getByTestId('agent-share-pending-message')).toHaveCount(0);
+    await expect(editing.getByTestId('agent-share-abandoned-note')).toBeVisible();
+    await editor.fill(abandonedText);
+    await sendDraft.click();
+    await expect.poll(() => abandoned.length).toBe(2);
+    assert.equal(abandoned[0], abandoned[1], 'an identical retry after abandoning reuses the client id');
+    await editing.unroute(endpoint, loseAbandonedReceipt);
+    await expect(editing.getByTestId('agent-share-message-visitor').filter({ hasText: abandonedText })).toHaveCount(1);
+    await expect(editing.getByTestId('agent-share-abandoned-note')).toHaveCount(0);
+    await reply(abandonedText, '放弃后重发只执行了一次');
+    await expect(replyRows.last()).toContainText('放弃后重发只执行了一次');
+    console.log('PASS abandoning an unconfirmed card send keeps its client id for an identical retry');
+
     const previousGuestDraft = '上一位访客的未发送草稿';
     await editor.fill(previousGuestDraft);
     await editing.context().clearCookies();

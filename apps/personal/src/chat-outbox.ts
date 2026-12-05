@@ -22,6 +22,7 @@ export type ChatSend = {
   mediaExpired?: true;
   target?: string;
   attempted?: true;
+  abandoned?: true;
   relationshipVersion?: number;
 };
 
@@ -37,6 +38,7 @@ function isChatSend(value: unknown): value is ChatSend {
     (item.target === undefined || typeof item.target === "string") &&
     (item.image === undefined || typeof item.image === "string") &&
     (item.attempted === undefined || item.attempted === true) &&
+    (item.abandoned === undefined || item.abandoned === true) &&
     (item.relationshipVersion === undefined || Number.isSafeInteger(item.relationshipVersion)) &&
     (item.mediaExpired === undefined || item.mediaExpired === true) &&
     (item.media === undefined || Array.isArray(item.media) && item.media.length <= 10 &&

@@ -12,7 +12,7 @@
 | 04 Linux / WSL 2 一条命令接入 | 未验证 | WSL 2 内没有 Node，安装命令被权限门禁拒绝。CI 用 `dev/agentroom-web-real-runner.sh wsl2 --ci` 覆盖；面板仍提供下载、`doctor` 与配对码流程 |
 | 05 Mac App 连接并继续原会话 | 未验证 | 本机没有 Mac App 与签名环境 |
 | 06 原生 Windows 接入 | 未开放 | 平台枚举不含 win32；Node ≥ 18.20 拒绝无 shell 启动 `.cmd`；`codexAuthSource` 在 win32 抛错。Web 侧如实标注「需要 WSL 2」，不提供无效入口 |
-| 07 Web 对话与运行状态 | 已完成 | 待发消息去重、停止、刷新只执行一次与回执；`runner-status-note` 与 `runner-empty`；`dev/paired-runner-browser-acceptance.mjs` 七轮含执行机离线、浏览器断网与 `receipt.json`；新增登录失效验收 |
+| 07 Web 对话与运行状态 | 已完成 | 待发消息去重、停止、刷新只执行一次与回执；放弃未确认的发送保留原请求标识（远程 Agent 与运行器面板）；慢速同步回复不再被传输超时与租约丢弃；`runner-status-note` 与 `runner-empty`；`dev/paired-runner-browser-acceptance.mjs` 八轮含执行机离线、浏览器断网、放弃后重打与 `receipt.json`；新增登录失效验收 |
 | 08 独立验收与发布判定 | 本页 | 见下 |
 
 ## 本机结果
@@ -20,7 +20,7 @@
 | 范围 | 已观察到的结果 |
 | --- | --- |
 | 服务端套件 | 116 个文件 / 1159 通过 / 0 失败 / 78 跳过，全部 exit 0（含扩展后的 `friends-static.test.mjs`）。Windows 上按平台显式分支或跳过并写明原因，没有弱化 POSIX 权限位、访客 Codex 隔离与 Pi 会话所有权断言 |
-| 浏览器验收 | 17 项在本机 Chrome 与真实服务上全部通过：首屏、登录失效、视图韧性、好友实时更新、好友请求、本机房间审批、受邀 Agent 恢复、受邀 Agent 去重、设备撤销、好友主对话、好友回复、好友已读、好友图片、账号草稿、待发消息、Agent 名片、配对运行器。头像改动后重跑一遍，本机房间审批出现过一次焦点时序失败，修复后单独连续 10 次通过。今晚全部改动完成后复跑 22 项（含新增的共享分页验收与此前失败的 `owned-agent-directory-browser`）全部通过；处理第三轮复核后复跑 28 项（含共享分页、视图韧性与全部好友、Agent、群聊相关脚本）同样全部 `code:0`；之后每一轮修复后都重跑，最终状态（52 个提交）复跑 28 项仍全部 `code:0` |
+| 浏览器验收 | 17 项在本机 Chrome 与真实服务上全部通过：首屏、登录失效、视图韧性、好友实时更新、好友请求、本机房间审批、受邀 Agent 恢复、受邀 Agent 去重、设备撤销、好友主对话、好友回复、好友已读、好友图片、账号草稿、待发消息、Agent 名片、配对运行器。头像改动后重跑一遍，本机房间审批出现过一次焦点时序失败，修复后单独连续 10 次通过。今晚全部改动完成后复跑 22 项（含新增的共享分页验收与此前失败的 `owned-agent-directory-browser`）全部通过；处理第三轮复核后复跑 28 项（含共享分页、视图韧性与全部好友、Agent、群聊相关脚本）同样全部 `code:0`；之后每一轮修复后都重跑，最终状态（52 个提交）复跑 28 项仍全部 `code:0`；处理第六轮复核与运行器面板修复后，最终状态（57 个提交）再次复跑同样 28 项，仍全部 `code:0` |
 | 登录失效 | 另一台设备撤销当前浏览器会话后，工作区在 17–23 ms 内关闭，显示 `web-session-expired` 且不保留会话内容；带失效 Cookie 重载仍显示该说明；重新登录后按原 URL 恢复会话并保留未发送草稿；不返回该说明的旧服务由浏览器自己说明原因。三处变异验证：去掉撤销后的唤醒耗时 7519 ms；去掉状态存储的过期记忆或服务端的过期标记后，对应断言失败 |
 | 焦点指示 | 会话搜索是工作区里唯一没有自身轮廓的控件，容器现在显示与输入框一致的焦点环；`dev/web-first-screen-acceptance.mjs` 对三个场景断言该焦点环，去掉焦点环后该断言失败 |
 | 会话切换与收件箱 | 打开会话原本会重建整个会话列表（错误边界按路由重置），搜索词、筛选与焦点一并丢失，焦点落回 body。改为页面级边界按视图重置、会话级边界只包住阅读区之后，列表节点保持不变，关闭会话后搜索词仍在。首屏验收断言列表节点不变、搜索词保留、宽屏焦点留在所打开的行、窄屏焦点先进入阅读区并在返回时回到原行；把路由键放回外层边界或关闭焦点效果都会失败。宽屏与 390px 下好友、群聊、远程 Agent 三类会话实测一致。韧性验收另外断言会话脚本块失败时错误只出现在阅读区、列表仍可用，去掉会话级边界即失败；分块下载期间列表与焦点同样保持，只有阅读区显示「正在打开会话…」。窄屏直接打开深链时焦点同样进入阅读区；把初始选择当作已处理即失败。已知限制：窄屏深链的焦点落在仍显示「正在打开会话…」的阅读区，内容到达后不再移动焦点，本轮没有改 |
@@ -50,6 +50,37 @@
 | 极端内容 | 400 字符无空格 token、300 字符链接、160 个连续汉字与 80 字符名称，在 6 个视图 × 3 个视口共 18 个组合中没有横向溢出，也没有可横向滚动的容器，0 页面错误 |
 | 此前通过的验收 | 今晚改动后补跑：`roo-chat`、`group-avatar`、`agentroom`、`roomie`、`roomie-context`、`friend-agent-roster`、`discovery-browser-eval`、`playrooms` 与 `integrated-groups` 全部通过。`owned-agent-directory-browser` 此前在本机失败：独立浏览器上下文读取已归档的工作区会话时源端返回 503 `owned_workspace_offline`；把前端源码回退到今晚改动前的提交后失败点完全一致（脚本第 531 行），因此不是今晚改动引起的。会话切换改动后重跑 16 项浏览器验收全部通过，其中该脚本这一次也通过，说明它与时序或环境有关，仍需在 CI 复核 |
 | 发布门禁 | `/downloads/pile-in-runner` 105,687 字节，sha256 `a836d7a91edb84fae3cb941d4a48fff0ed894111588a15bf04900a7830937be6` 与发布的校验和一致；`dev/check-friends-release.mjs` 对真实 Friends 库接受当前运行时 |
+
+## 第六轮复核（远程 Agent 对话、面板与阅读状态）
+
+两轮只读复核同时进行，分别覆盖远程 Agent 对话链路与面板、阅读状态。
+
+### 远程 Agent 对话
+
+| 发现 | 处理 | 证据 |
+| --- | --- | --- |
+| 高危：「移除待发送消息」擦除 `clientId`，而服务端唯一的幂等键就是 `client_id`，回执丢失后放弃再重打会执行第二次 | 改为「放弃这条消息」，保留 `clientId`；重新发送相同正文与附件时复用原 `clientId`，服务端按原回执返回而不重复执行。按钮为 `web-agent-pending-discard`，说明为 `web-agent-abandoned-note` | 探针 `.local/web-audit/agent-pending.mjs`：放弃后卡片消失且出现说明，相同内容重发的第二个请求与第一个 `clientId` 相同；改回 `updateAttempt(null)` 后三项断言失败 |
+| 中危：回执返回 `cleared: true` 时静默丢弃消息 | 现在说明「这条消息的记录已被清空，没有重新发送」并把正文放回输入框 | 同一探针：改回静默分支后等待错误元素超时失败 |
+| 中危：`confirmedJob` 只在内存里，刷新后卡片退回「发送尚未确认」 | 确认的 `jobId` 与待发消息一起写入 `sessionStorage`，刷新后仍显示「已发送，正在同步…」 | 同一探针：去掉持久化后刷新断言失败 |
+| 中危：`leaseTime=25_000` 与 A2A 传输 15 秒超时都不够慢速同步回复，回复被丢弃并标记 `unknown` | `message/send` 用 170 秒超时，同步派发的租约改为 185 秒（轮询租约仍为 25 秒） | `apps/personal/server/web-agents.test.mjs` 新增 30 秒慢回复用例；退回默认超时或退回轮询租约各自失败 |
+| 低危：三个控件没有 `data-testid`；轮次状态行没有 `role="status"` | 补 `web-agent-pending-discard`、`web-agent-jump-latest`、`web-agent-clear-cancel`；状态行加 `role="status"`，日志区加 `aria-relevant` | 已写入 `docs/clients.md` |
+
+未改：发送、导出与搜索分页没有 `AbortSignal`。卸载后的状态更新在 React 18 上是空操作，`requestInFlight` 在重挂载时是新的引用，没有可观察的差异。
+
+### 运行器面板的同类问题
+
+远程 Agent 对话的放弃路径修好之后，核对运行器面板（`PairedRunnerPanel`）确认存在同样的擦除：放弃即清空 `clientId`，重打相同内容会用新的 `clientId` 再执行一次。已按同一方案修复：放弃后保留 `clientId`，重新发送相同正文时复用；`runner-pending-discard` 与 `runner-abandoned-note` 已写入 `docs/clients.md`。`dev/paired-runner-browser-acceptance.mjs` 新增第七轮：拦截第一次发送使其不到达服务端，放弃后重打相同内容，断言两次请求的 `clientId` 相同且只执行一次；把复用判断改回 `null` 即失败。`AgentShareCard` 的访客名片对话确认存在同样的擦除，已按同一方案修复：放弃后保留 `clientId`，重新发送相同正文时复用；`chat-outbox` 的 `ChatSend` 增加可选的 `abandoned` 标记（只影响名片自己的存储范围）。`dev/agent-card-browser-acceptance.mjs` 新增一段：拦截第一次发送使其不到达服务端，放弃后重打相同内容，断言两次请求的 `clientId` 相同、只出现一条访客消息并只回复一次；把复用判断改回 `null` 即失败。
+
+### 面板与阅读状态
+
+| 发现 | 处理 | 证据 |
+| --- | --- | --- |
+| 高危：登录设备面板的「刷新」在浏览器会话更换后永远无法恢复 | **实测为误报，没有改代码**。服务端对过期的 `expectedCurrentSessionId` 返回 409 `friend_login_changed`，客户端按会话变更处理并重读 | 探针 `.local/web-audit/sessions-refresh.mjs`：用第二个浏览器登录并替换本标签页的会话 Cookie 后点「刷新」，列表显示两台设备且没有错误 |
+| 中危：置顶、归档、静音后焦点落到 `body` | 关闭菜单后把焦点交回菜单摘要 | `dev/friends-read-browser-acceptance.mjs` 新增焦点断言，去掉 `focus()` 即失败 |
+| 中危：分享面板的 `sessionChanging` 是单向闩锁，另一个页签在登录中途关闭时永远停在「正在读取分享记录…」 | 「changing」之后 10 秒自动恢复读取，「changed」立即恢复 | 探针 `.local/web-audit/shares-latch.mjs`：去掉定时器即停在加载行 |
+| 中危：群邀请不校验回执，且 `committed` 只按房间 id 记录，之后的重新邀请永不出现 | 刷新后账号仍把该房间列为 `invited` 时不隐藏邀请，并提示「这次邀请还没有处理成功，请再试一次」 | 探针 `.local/web-audit/group-answer.mjs`：拦截 `group-answer` 返回 200 但不改变邀请，改回原逻辑即隐藏邀请 |
+| 中危：已读/未读的在途去重键不含目标状态 | 判定当前界面不可达：切换按钮在手动已读操作在途时是禁用的，构造不出两次点击 | 记录，未改 |
+| 低危：一次列表读取失败会禁用全部「查看申请」；`Modal` 打开时焦点落在关闭图标、关闭时恢复焦点未判断元素是否仍在文档中 | 未改 | 前者需要再造一次读取失败场景，后者是桌面与 Web 共用组件且桌面测试本机无法运行 |
 
 ## 五个优先场景
 

@@ -33,7 +33,7 @@ type CardPreview = {
   authProviders?: FriendsProvider[];
   macDownloadUrl?: string;
 };
-type DraftAttempt = { conversationId: string; text: string; clientId: string };
+type DraftAttempt = { conversationId: string; text: string; clientId: string; abandoned?: true };
 const cardSendScope = (conversationId: string) => JSON.stringify(["agent-card", conversationId]);
 const releaseUrl = "https://github.com/getyak/pile-in/releases";
 const errorCode = (error: unknown) => error instanceof RequestError ? error.code : "";
@@ -107,7 +107,8 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
       if (conversationId && next?.access !== "denied" && !next?.shareExpired) {
         const stored = readChatSend(cardSendScope(conversationId));
         if (stored) {
-          pending.current = { conversationId, clientId: stored.clientId, text: stored.text };
+          pending.current = { conversationId, clientId: stored.clientId, text: stored.text,
+            ...(stored.abandoned === true ? { abandoned: true as const } : {}) };
           setOutgoing(pending.current);
         }
       }
@@ -306,8 +307,12 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
   const send = (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || !view || action.current || pending.current || view.busy || view.access === "pending" || view.access === "denied") return;
-    const attempt = { conversationId: view.conversation.id, text, clientId: key() };
+    if (!text || !view || action.current || (pending.current && !pending.current.abandoned) || view.busy ||
+        view.access === "pending" || view.access === "denied") return;
+    // An abandoned send keeps its client id, so retyping the same text cannot run the request twice.
+    const reused = pending.current?.abandoned && pending.current.conversationId === view.conversation.id && pending.current.text === text
+      ? pending.current : null;
+    const attempt = reused ?? { conversationId: view.conversation.id, text, clientId: key() };
     if (!saveChatSend(cardSendScope(attempt.conversationId), { text, clientId: attempt.clientId, createdAt: new Date().toISOString() })) {
       setProblem("无法在此设备保存待发消息，草稿已保留。");
       return;
@@ -399,14 +404,22 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
       }}>
         <AgentShareMessages card={card} messages={view.messages} onProfile={() => setProfileOpen(true)}
           onError={setProblem} onCopied={() => setCopyNotice("已复制消息")} />
-        {outgoing && <ChatBubble incoming={false} label="待发消息" testId="agent-share-pending-message">
+        {outgoing?.abandoned && <p className="im-message-notice" role="status" data-testid="agent-share-abandoned-note">
+          已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
+        {outgoing && !outgoing.abandoned && <ChatBubble incoming={false} label="待发消息" testId="agent-share-pending-message">
           <p className="im-pending-chat-text">{outgoing.text}</p>
           <p className="im-message-notice" role="status">{busy ? "发送中…" : "发送尚未确认"}</p>
           {!busy && !locked && <>
             <button className="im-text-button" type="button" data-testid="agent-share-pending-retry" onClick={() => transmit(outgoing)}>重试发送</button>
-            <button className="im-text-button" type="button" onClick={() => {
-              if (saveChatSend(cardSendScope(outgoing.conversationId), undefined)) { pending.current = null; setOutgoing(null); }
-            }}>移除待发送消息</button>
+            <button className="im-text-button" type="button" data-testid="agent-share-pending-discard" onClick={() => {
+              const scope = cardSendScope(outgoing.conversationId);
+              const createdAt = readChatSend(scope)?.createdAt ?? new Date().toISOString();
+              // The Agent may already have received this message, so its client id stays stored for an identical retry.
+              if (saveChatSend(scope, { text: outgoing.text, clientId: outgoing.clientId, createdAt, abandoned: true })) {
+                pending.current = { ...outgoing, abandoned: true };
+                setOutgoing({ ...outgoing, abandoned: true });
+              }
+            }}>放弃这条消息</button>
           </>}
         </ChatBubble>}
         {!outgoing && !view.messages.length && <div className="im-conversation-start"
@@ -432,7 +445,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
       </div>}
       {!locked && <form className="im-composer-area" onSubmit={send}>
         <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={editDraft} disabled={view.busy} />}
-          send={<ChatSendButton testId="agent-share-send" disabled={busy || Boolean(outgoing) || view.busy || !draft.trim()} sending={busy} />}>
+          send={<ChatSendButton testId="agent-share-send" disabled={busy || Boolean(outgoing && !outgoing.abandoned) || view.busy || !draft.trim()} sending={busy} />}>
           <textarea ref={composerInput} aria-label={`给 ${card.name} 的消息`} data-testid="agent-share-message-input" placeholder="发送消息…" rows={1} maxLength={4000}
             value={draft} onChange={event => editDraft(event.target.value)} onKeyDown={submitComposerOnEnter} />
         </ChatComposer>
