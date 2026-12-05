@@ -167,6 +167,7 @@
 .web-empty p { color: var(--web-muted); }
 .web-empty h2 { font-size: 22px; }
 .web-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid var(--web-line); border-radius: 16px; color: var(--web-accent); background: var(--web-bg); }
+.web-workspace :is(main, aside) h1:focus { outline: none; }
 .web-welcome-portrait { border-radius: 16px; }
 .web-welcome p { max-width: 30em; }
 .web-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }

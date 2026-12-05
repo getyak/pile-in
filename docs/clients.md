@@ -802,7 +802,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 启用独立 Matrix Web 源站后，已验证的浏览器用户在「设置」使用 `web-matrix-open` 打开独立加密会话入口。
 
-没有任何会话的新账号在首屏显示 `web-welcome`。`web-welcome-connect` 打开 Agent 页的设备接入步骤。部署提供独立 Matrix Web 源站时，首屏显示 `web-welcome-group-open`；否则显示 `web-welcome-group-status` 且 `data-status="preparing"`。Agent 页的设备入口仍是 `runner-setup-open`，文案为「添加设备」。
+在 `web-workspace` 内切换页面后，键盘焦点移到该页标题（会话、联系人、Agent 或账号设置），不留在已卸载的入口上。没有任何会话的新账号在首屏显示 `web-welcome`。`web-welcome-connect` 打开 Agent 页的设备接入步骤。部署提供独立 Matrix Web 源站时，首屏显示 `web-welcome-group-open`；否则显示 `web-welcome-group-status` 且 `data-status="preparing"`。Agent 页的设备入口仍是 `runner-setup-open`，文案为「添加设备」。
 
 独立入口的 `matrix-web-message` 使用 `data-message-id` 标识已加载的事件，仅在原始加密 JPEG 或 PNG 可查看时显示 `matrix-web-image-open`。用户点击后打开 `matrix-web-image-preview`，通过 `matrix-web-image-status` 查看核验进度，`matrix-web-image-content` 显示临时预览，`matrix-web-image-close` 关闭。切换会话、撤回消息或授权失效时预览自动关闭。
 

@@ -98,6 +98,29 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     setRoute(next);
   };
 
+  // A view change moves focus to that view's heading so keyboard and screen reader
+  // users keep their place instead of falling back to the document body.
+  const focusedView = useRef(route.view);
+  useEffect(() => {
+    if (focusedView.current === route.view) return;
+    focusedView.current = route.view;
+    let frame = 0;
+    const deadline = performance.now() + 2000;
+    // A suspended transition keeps the previous view mounted but hidden, so only a
+    // rendered heading counts, and focus has to be confirmed before stopping.
+    const focusHeading = () => {
+      const heading = [...document.querySelectorAll<HTMLElement>(".web-workspace :is(main, aside) h1")]
+        .find(node => node.getClientRects().length > 0);
+      if (heading) {
+        heading.focus({ preventScroll: true });
+        if (document.activeElement === heading) return;
+      }
+      if (performance.now() < deadline) frame = requestAnimationFrame(focusHeading);
+    };
+    focusHeading();
+    return () => cancelAnimationFrame(frame);
+  }, [route.view]);
+
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -201,14 +224,14 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       error={error} runnerError={runnerError} go={go} onReload={reload} onRead={onRead} onSessionChanged={onSessionChanged} />}
     {route.view === "requests" && <WebFriendRequests actorCode={code} onSessionChanged={onSessionChanged} />}
     {route.view === "contacts" && <main className="web-page" data-testid="web-contacts">
-      <div className="web-page-inner"><header className="web-page-header"><h1>联系人</h1></header>
+      <div className="web-page-inner"><header className="web-page-header"><h1 tabIndex={-1}>联系人</h1></header>
         <section className="friends-panel web-received-agents"><ReceivedAgentInvitations actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
         <Friends browser webWorkspace={{ onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
       </div>
     </main>}
     {route.view === "agents" && <main className="web-page" data-testid="web-agents">
       <div className="web-page-inner">
-        <header className="web-page-header"><h1>Agent</h1></header>
+        <header className="web-page-header"><h1 tabIndex={-1}>Agent</h1></header>
         <section className="friends-panel web-runner-area" aria-label="本机 Agent"><PairedRunnerPanel key={String(Boolean(route.runnerSetup))} initiallyExpanded
           initiallySetupOpen={route.runnerSetup} accountScope={code}
           onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} /></section>
@@ -229,7 +252,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       </div>
     </main>}
     {route.view === "settings" && <main className="web-page" data-testid="web-settings">
-      <div className="web-page-inner"><header className="web-page-header"><h1>账号设置</h1></header>
+      <div className="web-page-inner"><header className="web-page-header"><h1 tabIndex={-1}>账号设置</h1></header>
         {state.matrixWebOrigin && <section className="web-session-list">
           <header><h2>加密会话</h2><a className="web-button" href={state.matrixWebOrigin} target="_blank" rel="noopener noreferrer"
             data-testid="web-matrix-open">打开 Matrix <ArrowRight size={15} aria-hidden="true" /></a></header>
@@ -383,7 +406,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
   return <main className="web-conversations" data-detail={hasSelection || undefined} data-empty={emptyInbox || undefined} data-testid="web-conversations">
     <aside className="web-inbox" aria-label={archived ? "已归档会话" : "会话列表"}>
       <header className="web-inbox-header">
-        <h1>{archived ? "已归档" : "会话"}</h1>
+        <h1 tabIndex={-1}>{archived ? "已归档" : "会话"}</h1>
         <label className="web-search"><Search size={17} aria-hidden="true" />
           <input type="search" aria-label="搜索会话" placeholder="搜索会话" data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
@@ -403,7 +426,8 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
         {shared.error && <p role="alert">{shared.error}</p>}
         {owned.error && <p role="alert">{owned.error}</p>}
         {!loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
-          <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。" : "你可从 Agent 或联系人开始新会话。"}</p>}
+          <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。"
+            : emptyInbox ? "连接一台电脑，或从 Agent、联系人开始。" : "你可从 Agent 或联系人开始新会话。"}</p>}
         {pinned.length > 0 && <section aria-label="置顶会话" data-testid="web-chat-pinned-section"><h2>置顶</h2>
           <ul>{pinned.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
