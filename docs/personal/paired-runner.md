@@ -1,6 +1,6 @@
 # 在 AgentRoom 网页使用本机 Agent
 
-在 AgentRoom 网页登录已验证的账号，从「Agent → 本机 Agent」点击「接入主机」。个人工作区的「设置 → 连接」也可直接打开这个流程。旧的好友页也保留这个入口。运行器支持 Linux、Windows WSL 2 和 macOS。一份安装包可在这些系统上运行，需要 Node.js 22.13 或更新版本及已经配置的 Codex 或 Pi。
+在 AgentRoom 网页登录已验证的账号，从「Agent → 本机 Agent」点击「添加设备」。个人工作区的「设置 → 连接」也可直接打开这个流程。旧的好友页也保留这个入口。运行器支持 Linux、Windows WSL 2 和 macOS。一份安装包可在这些系统上运行，需要 Node.js 22.13 或更新版本及已经配置的 Codex 或 Pi。
 
 ## 安装、配对和启动
 

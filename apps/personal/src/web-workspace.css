@@ -167,6 +167,10 @@
 .web-empty p { color: var(--web-muted); }
 .web-empty h2 { font-size: 22px; }
 .web-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid var(--web-line); border-radius: 16px; color: var(--web-accent); background: var(--web-bg); }
+.web-welcome-portrait { border-radius: 16px; }
+.web-welcome p { max-width: 30em; }
+.web-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.web-welcome-group { margin: 0; color: var(--web-muted); font-size: 13px; }
 
 .web-page, .web-conversation-pane { min-height: 0; overflow: auto; }
 .web-page-inner, .web-conversation-pane { width: min(100%, 800px); margin-inline: auto; padding: clamp(16px, 4vw, 36px); }
@@ -335,6 +339,9 @@
   .web-brand img { width: 27px; height: 27px; }
   .web-conversations { grid-template-columns: minmax(0, 1fr); }
   .web-conversations[data-detail] .web-inbox, .web-conversations:not([data-detail]) .web-conversation-detail { display: none; }
+  /* A new account has no list to show: keep the guide as the narrow first screen. */
+  .web-conversations[data-empty]:not([data-detail]) .web-inbox { display: none; }
+  .web-conversations[data-empty]:not([data-detail]) .web-conversation-detail { display: block; }
   .web-inbox { border-right: 0; }
   .web-chat-back { display: grid; }
   .web-page .friends-row, .web-conversation-pane .friends-row { flex-wrap: wrap; }

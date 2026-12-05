@@ -9,11 +9,11 @@ import { executeACP } from './acp-client.mjs';
 import { StringDecoder } from 'node:string_decoder';
 import { piThinkingLevels, readAgentProfile, resolveExecution, withCodexModelCatalog } from './agent-profiles.mjs';
 import { codexQuota, codexUsageDays } from './agent-info.mjs';
-import { spawn as nativeSpawn } from 'node:child_process';
+import { spawn as nativeSpawn, spawnSync } from 'node:child_process';
 import { access, stat, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Server-only adapters. Never pass renderer input into deps, commands or env.
@@ -99,6 +99,12 @@ const windowsDirectories = (deps) => platformOf(deps) !== 'win32' ? [] :
   [deps.env.APPDATA && join(deps.env.APPDATA, 'npm'), deps.env.LOCALAPPDATA && join(deps.env.LOCALAPPDATA, 'pnpm'),
     deps.env.NPM_CONFIG_PREFIX].filter(Boolean);
 
+// taskkill /T /F is the only tree-wide termination Windows offers without a job object.
+function taskkillTree(pid) {
+  try { spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000, stdio: 'ignore' }); }
+  catch { /* The direct child kill below still applies. */ }
+}
+
 async function executableFor(agent, deps) {
   // An explicit server command override is authoritative, including a missing
   // test command: never fall back to the user's working CLI in that case.
@@ -110,7 +116,8 @@ async function executableFor(agent, deps) {
     '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])];
   const names = command.includes('/') || command.includes('\\') ? [resolve(command)] : directories.map((directory) => join(directory, command));
   const extensions = windowsExtensions(deps);
-  const candidates = names.flatMap((name) => extensions.length && !extname(name)
+  const hasWindowsExtension = (name) => extensions.some((extension) => name.toLowerCase().endsWith(extension.toLowerCase()));
+  const candidates = names.flatMap((name) => extensions.length && !hasWindowsExtension(name)
     ? [name, ...extensions.map((extension) => name + extension)] : [name]);
   for (const path of candidates) {
     try { await access(path, constants.X_OK); if ((await stat(path)).isFile()) return path; }
@@ -184,7 +191,13 @@ function run(command, args, deps, { cwd, input = '', signal, probe = false, onLi
       if (!child || closed) return;
       try {
         if (child.pid && process.platform !== 'win32') (deps.kill || process.kill)(-child.pid, kind);
-        else child.kill(kind);
+        else {
+          // Windows has no signalable process group here, and a CLI shim can
+          // leave its real worker running after the direct child is terminated.
+          // Terminate the whole tree for a real child; injected spawns stay fakes.
+          if (child.pid && deps.spawn === nativeSpawn) taskkillTree(child.pid);
+          child.kill(kind);
+        }
       } catch { try { child.kill(kind); } catch { /* Only this owned child may be signaled. */ } }
     };
     const stop = (reason) => {

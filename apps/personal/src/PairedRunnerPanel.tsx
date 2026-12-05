@@ -277,7 +277,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
             setNotice("");
             setError("");
           }}>
-          <Laptop size={15} aria-hidden="true" /> {setupOpen ? "收起接入步骤" : "接入主机"}
+          <Laptop size={15} aria-hidden="true" /> {setupOpen ? "收起接入步骤" : "添加设备"}
         </button>
         {!setupOpen && downloads}
       </div>

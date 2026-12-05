@@ -16,6 +16,10 @@ export function validateBearerToken(token) {
 }
 
 function syncDirectory(path) {
+  // Directory fsync is a POSIX durability step. Windows cannot open a directory
+  // handle for fsync (EPERM), and the immutable hard-link creation below is what
+  // prevents an existing key or credential from being overwritten.
+  if (process.platform === 'win32') return;
   const fd = openSync(path, 'r');
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
