@@ -8,6 +8,7 @@ Pile In's brand assets and official images of the services it connects to. The s
 | `kit.png` | Kit's chartreuse portrait | Produced by the same icon export, with a separate face from the product mark. |
 | `agentstudio.png`, `agentroom-favicon.png` | Historic AgentRoom artwork and favicon | [Original design and source](../../docs/personal/brand/agentroom-icon.md). |
 | `people-anime-*.png` | Six original anime human portraits for the owner and people contacts | Generated with built-in imagegen on 2026-11-13; Apache-2.0 like the repo. [Prompts and source](../../docs/personal/brand/people-anime-prompts.md). |
+| `people-anime-*-288.png` | The same six portraits at the 288 px avatar size (96 px at 3x) | Downscaled from the originals with `node dev/brand-portrait-variants.mjs`; the personal renderer ships these instead of the 1254 px files. |
 | `grokbot.png` | Grok Bot app icon | The macOS app bundle `Grok Bot.app/Contents/Resources/icon.icns` (0.78.3), cropped |
 | `cue.png` | Cue app icon | The macOS app bundle `Cue.app/Contents/Resources/icon.icns` (1.0.12), cropped |
 | `muse.jpg` | Muse mascot | `https://muse.ai/images/landing/brand/hatch.jpg` |

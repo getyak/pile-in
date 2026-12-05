@@ -171,12 +171,31 @@ async function returningScreen() {
     const page = await owner.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    const images = [];
+    page.on('response', response => {
+      if (response.request().resourceType() !== 'image') return;
+      images.push(response.body().then(body => ({ url: new URL(response.url()).pathname, bytes: body.length }), () => null));
+    });
     await page.setViewportSize(viewports[0]);
     await page.goto(service.origin + '/app');
     await expect(page.getByTestId('web-workspace')).toBeVisible();
     await expect(page.getByTestId('web-welcome')).toHaveCount(0);
     await expect(page.getByTestId('web-agent-conversation')).toHaveCount(1);
     await expect(page.getByTestId('web-friend-conversation')).toHaveCount(1);
+
+    // Bundled human portraits are painted at most 96 CSS px, so they ship at 288 px: a signed-in screen must not
+    // download a multi-megabyte original for a 31 px row, and the shipped size must still cover 3x displays.
+    const portraits = (await Promise.all(images)).filter(Boolean).filter(item => item.url.includes('people-anime-'));
+    assert.ok(portraits.length > 0, 'the signed-in first screen paints a bundled human portrait');
+    for (const portrait of portraits) assert.ok(portrait.bytes <= 120_000, `a bundled portrait stays small: ${JSON.stringify(portrait)}`);
+    const painted = await page.evaluate(() => [...document.querySelectorAll('img[data-testid="im-avatar-image"]')]
+      .filter(image => image.currentSrc.includes('people-anime-'))
+      .map(image => ({ width: image.getBoundingClientRect().width, natural: image.naturalWidth })));
+    assert.ok(painted.length > 0, 'the portrait image is rendered');
+    for (const box of painted) {
+      assert.ok(box.natural <= 288, `a portrait ships at the avatar size, not the original: ${JSON.stringify(box)}`);
+      assert.ok(box.width <= 96 && box.width * 3 <= box.natural, `a portrait stays sharp on 3x displays: ${JSON.stringify(box)}`);
+    }
 
     const columns = () => page.evaluate(() => {
       const box = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON();

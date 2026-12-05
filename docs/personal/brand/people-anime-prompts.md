@@ -8,4 +8,6 @@ The same helper supplies the owner rail, people contacts, messages, group collag
 
 Tool: built-in `image_gen.imagegen`, 2026-11-13. All images are copied without pixel edits, with opaque pale backgrounds suitable for rounded-square/circle avatar masks. Asset files: `packages/brand/assets/people-anime-{green,coral,sky,amber,violet,silver}.png`.
 
+Avatars never paint a portrait larger than 96 CSS px, so the personal renderer ships the derived 288 px copies `people-anime-*-288.png` (96 px at 3x, about 62–67 kB each) instead of the 1254 px originals (2.1–2.4 MB each). Regenerate them from the originals with `node dev/brand-portrait-variants.mjs`; the originals stay in the package for the iOS asset catalog and any full-size use.
+
 The green portrait used the application icon as a palette/personality reference. Subsequent characters used the green portrait as a style/framing reference, with different fictional adult subjects. The [exact prompts](people-anime-prompts.json) include the initial green prompt's original workspace-steward framing; the finished portrait is used for the owner after the user clarified the target.
