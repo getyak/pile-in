@@ -24,7 +24,11 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
     // A read that cannot be used keeps the pages the reader already has and says why, instead of emptying the list.
     const keep = (error: string) => {
       if (controller.signal.aborted) return;
-      setIndex(previous => ({ actor: actorCode, revision, next: cursor, error, chats: previous?.actor === actorCode ? previous.chats : [] }));
+      // The pages the reader already has stay, and so does the cursor after them, so the list does not offer a page it has.
+      setIndex(previous => {
+        const mine = previous?.actor === actorCode ? previous : undefined;
+        return { actor: actorCode, revision, next: mine ? mine.next : cursor, error, chats: mine?.chats ?? [] };
+      });
     };
     const load = async () => {
       const chats: ReceivedAgentInvitation[] = [];
@@ -32,7 +36,7 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
       for (let offset = 1; offset < limit && next; offset++) {
         const page = await receivedAgents(actorCode, next, controller.signal, "conversations");
         // The account moved on while this page was read, so these rows no longer belong to the first page the reader has.
-        if (page.revision !== revision) return keep("共享会话列表已更新，请重试。");
+        if (page.revision !== revision) return keep("共享会话列表已更新，稍后自动重新读取。");
         chats.push(...page.invitations);
         next = page.nextCursor;
       }

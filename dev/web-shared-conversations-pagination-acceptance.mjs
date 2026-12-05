@@ -112,10 +112,14 @@ try {
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const notice = page.getByTestId('web-shared-conversations-error');
   await expect(notice).toBeVisible();
+  assert.match(await notice.innerText(), /共享会话列表已更新/, 'the notice says the list moved on');
   await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
+  // The next account read clears it, and that read has to land before the notice can be gone.
+  const readsBefore = pageReads.length;
   skew = false;
   revision = 4;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => pageReads.length, { timeout: 5000 }).toBe(readsBefore + 1);
   await expect(notice).toHaveCount(0);
   await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
   assert.deepEqual(errors, [], 'the shared pagination check raised page errors');
