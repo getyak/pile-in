@@ -13,7 +13,11 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
   // Every account read rebuilds this object, so keep one identity per cursor position: otherwise each read
   // restarts the effect and re-fetches every page the reader already loaded.
   const cursor = useMemo(() => initial?.nextCursor, [initial?.nextCursor?.createdAt, initial?.nextCursor?.id]);
-  const current = index?.actor === actorCode && index?.revision === revision ? index : undefined;
+  const loaded = index?.actor === actorCode ? index : undefined;
+  // Any friend write moves the account revision, so a page read under the old one stays on screen while it is read
+  // again; it is dropped only when the new first page has no cursor left to read it from.
+  const current = loaded && (loaded.revision === revision || cursor !== undefined) ? loaded : undefined;
+  const fresh = current?.revision === revision ? current : undefined;
   useEffect(() => {
     if (!actorCode || revision === undefined || !cursor || limit < 2) return;
     const controller = new AbortController();
@@ -29,18 +33,24 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
       if (!controller.signal.aborted) setIndex({ actor: actorCode, revision, chats, next });
     };
     const timer = globalThis.setTimeout(() => void load().catch(error => {
-      if (!controller.signal.aborted) setIndex({ actor: actorCode, revision, chats: [], next: cursor, error: friendError(error) });
+      // A failed re-read keeps the pages the reader already has instead of emptying the list.
+      if (!controller.signal.aborted) setIndex(previous => ({
+        actor: actorCode, revision, next: cursor, error: friendError(error),
+        chats: previous?.actor === actorCode ? previous.chats : [],
+      }));
     }), 250);
     return () => { globalThis.clearTimeout(timer); controller.abort(); };
   }, [actorCode, cursor, limit, revision]);
-  const next = current ? current.next : cursor;
+  const next = fresh ? fresh.next : cursor;
   const loadMore = () => {
     if (actorCode && next) setWindow({ actor: actorCode, pages: limit + 1 });
   };
   const chats = actorCode ? [...(initial?.invitations ?? []), ...(current?.chats ?? [])] : [];
   const byId = new Map<string, Conversation>();
   for (const row of chats) {
-    if (row.conversationId && row.url) byId.set(row.conversationId, { ...row, conversationId: row.conversationId, url: row.url });
+    if (!row.conversationId || !row.url) continue;
+    // The first page the account read just returned wins over a page that was read earlier.
+    if (!byId.has(row.conversationId)) byId.set(row.conversationId, { ...row, conversationId: row.conversationId, url: row.url });
   }
-  return { chats: [...byId.values()], hasMore: Boolean(actorCode && next), loadMore, error: current?.error };
+  return { chats: [...byId.values()], hasMore: Boolean(actorCode && next), loadMore, error: fresh?.error };
 }

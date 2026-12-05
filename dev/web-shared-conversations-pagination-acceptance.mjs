@@ -39,6 +39,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const pageReads = [];
+  let revision = 1;
   // Synthetic shared conversations: a card share link on this origin, accepted, so the inbox can open it.
   const invitation = index => ({
     id: `card-${index}`,
@@ -59,14 +60,14 @@ try {
       try { body = JSON.parse(request.postData() ?? '{}'); } catch { body = {}; }
       if (body.action !== 'card-received') return route.continue();
       pageReads.push(body.before ? 'next-page' : 'first-page');
-      return route.fulfill({ json: { revision: 1, invitations: [invitation(3)] } });
+      return route.fulfill({ json: { revision, invitations: [invitation(3)] } });
     }
     const response = await route.fetch();
     return route.fulfill({
       response,
       json: {
         ...(await response.json()),
-        receivedConversations: { revision: 1, invitations: [invitation(1), invitation(2)], nextCursor: { createdAt: 1_700_000_000_000, id: 'cursor-1' } },
+        receivedConversations: { revision, invitations: [invitation(1), invitation(2)], nextCursor: { createdAt: 1_700_000_000_000, id: 'cursor-1' } },
       },
     });
   });
@@ -87,8 +88,23 @@ try {
   }
   await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
   assert.deepEqual(pageReads, ['next-page'], `later account reads keep the loaded page: ${JSON.stringify(pageReads)}`);
+
+  // Any friend write moves the account revision. The page the reader already has stays on screen while it is read
+  // again, and it is read exactly once more.
+  revision = 2;
+  const fewest = await page.evaluate(() => new Promise(done => {
+    const count = () => document.querySelectorAll('[data-testid="web-shared-conversation"]').length;
+    let minimum = count();
+    const observer = new MutationObserver(() => { minimum = Math.min(minimum, count()); });
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    setTimeout(() => { observer.disconnect(); done(minimum); }, 2500);
+  }));
+  assert.equal(fewest, 3, `a revision change keeps the loaded page on screen: ${fewest} rows`);
+  await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
+  assert.deepEqual(pageReads, ['next-page', 'next-page'], `a revision change re-reads the loaded page once: ${JSON.stringify(pageReads)}`);
   assert.deepEqual(errors, [], 'the shared pagination check raised page errors');
-  console.log('PASS shared pagination: a loaded page of shared conversations is not re-fetched on later account reads');
+  console.log('PASS shared pagination: a loaded page of shared conversations is not re-fetched on later account reads, and survives a revision change');
 } finally {
   await browser?.close();
   await service?.close();
