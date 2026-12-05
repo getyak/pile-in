@@ -88,4 +88,6 @@
 
 `dev/web-friends-live-acceptance.mjs` 用隔离 Friends 账号和 Web 构建验证会话列表、Agent 页面与好友对话的实时更新，并检查页面隐藏、账号切换及旧服务回退。
 
+`dev/web-first-screen-acceptance.mjs` 在 1440、1024 和 390px 下验证新账号首屏的引导、键盘顺序、焦点与无横向滚动，并验证已有会话的账号在宽屏保持列表与阅读区并排、在窄屏只显示一栏且可返回，以及刷新后恢复显式深链。
+
 `dev/agentroom-web-real-runner.sh` 在隔离 Linux 或 WSL 2 上测试打包运行器及 A2A 接口。它验证一次性验证码业务流程，并启动实际 llama.cpp、Qwen 和 Pi。正式邮件投递需在隔离服务上另用真实测试邮箱验证。宿主、模型、版本和真实邮箱送达分别记录。

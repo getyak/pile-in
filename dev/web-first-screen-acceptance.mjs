@@ -5,7 +5,9 @@ import { join, resolve } from 'node:path';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
 
 // A brand new account must land on the guide instead of an empty inbox, and every step of that guide has to
-// stay usable from the keyboard at desktop, laptop and phone widths.
+// stay usable from the keyboard at desktop, laptop and phone widths. An account that already has conversations
+// keeps the list beside the reading pane on a wide screen, shows one column on a phone, and restores an explicit
+// deep link after a reload.
 const evidence = process.env.AGENTROOM_EVIDENCE_DIR;
 assert.ok(evidence, 'Set AGENTROOM_EVIDENCE_DIR to an isolated evidence directory');
 await mkdir(evidence, { recursive: true, mode: 0o700 });
@@ -127,5 +129,85 @@ async function firstScreen({ label, matrixWeb }) {
   }
 }
 
+async function returningScreen() {
+  const dataDir = await mkdtemp(join(evidence, 'web-returning-screen-'));
+  const codes = new Map();
+  const ownerEmail = 'returning-owner@example.test';
+  const peerEmail = 'returning-peer@example.test';
+  const service = await openFriendsService({
+    dataDir,
+    staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
+    sendCode: async (email, code) => { codes.set(email, code); },
+    webAgents: [{ id: 'returning-agent', name: '回访 Agent', url: 'http://127.0.0.1:1', emails: [ownerEmail] }],
+  });
+  const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
+  try {
+    const owner = await browser.newContext();
+    const peer = await browser.newContext();
+    const act = async (client, action, fields = {}) => {
+      const response = await client.request.post(service.origin + '/api/friends', {
+        headers: { Origin: service.origin }, data: { ...fields, action },
+      });
+      assert.equal(response.status(), 200, 'Friends fixture action ' + action);
+      return response.json();
+    };
+    const signIn = async (client, email, name) => {
+      const { challengeId } = await act(client, 'auth-start', { email });
+      const { profile } = await act(client, 'auth-verify', { challengeId, code: codes.get(email), name });
+      return profile.code;
+    };
+    const [ownerCode, peerCode] = await Promise.all([signIn(owner, ownerEmail, '回访所有者'), signIn(peer, peerEmail, '回访好友')]);
+    const { relationship } = await act(peer, 'request', { code: ownerCode, version: 0 });
+    await act(owner, 'respond', { code: peerCode, version: relationship.version, decision: 'accept' });
+
+    const page = await owner.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize(viewports[0]);
+    await page.goto(service.origin + '/app');
+    await expect(page.getByTestId('web-workspace')).toBeVisible();
+    await expect(page.getByTestId('web-welcome')).toHaveCount(0);
+    await expect(page.getByTestId('web-agent-conversation')).toHaveCount(1);
+    await expect(page.getByTestId('web-friend-conversation')).toHaveCount(1);
+
+    const columns = () => page.evaluate(() => {
+      const box = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON();
+      return { inbox: box('.web-inbox'), detail: box('.web-conversation-detail') };
+    });
+    const wide = await columns();
+    assert.ok(wide.inbox && wide.detail && wide.detail.left >= wide.inbox.right - 1 && wide.inbox.width > 0,
+      'a wide screen keeps the list beside the reading pane: ' + JSON.stringify(wide));
+
+    await page.getByTestId('web-agent-conversation').click();
+    await expect(page.getByTestId('web-agent-chat')).toBeVisible();
+    await expect(page.getByTestId('web-conversations')).toHaveAttribute('data-detail', 'true');
+    await expect(page.locator('.web-inbox')).toBeVisible();
+    await page.screenshot({ path: join(evidence, 'returning-1440-agent.png') });
+
+    // A phone shows one column: the list leaves while a conversation is open and returns with the back control.
+    await page.setViewportSize(viewports[2]);
+    await expect(page.locator('.web-inbox')).toBeHidden();
+    await page.getByTestId('web-chat-back').click();
+    await expect(page.locator('.web-inbox')).toBeVisible();
+    await expect(page.getByTestId('web-agent-chat')).toHaveCount(0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the narrow list does not overflow');
+    await page.screenshot({ path: join(evidence, 'returning-390-list.png') });
+
+    // An explicit deep link is restored after a reload.
+    await page.setViewportSize(viewports[0]);
+    await page.goto(service.origin + '/app?agent=returning-agent');
+    await expect(page.getByTestId('web-agent-chat')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('web-agent-chat')).toBeVisible();
+    assert.deepEqual(errors, [], 'the returning account raised page errors');
+    console.log('PASS returning: an account with conversations keeps two columns on a wide screen, one on a phone, and restores a deep link');
+  } finally {
+    await browser.close();
+    await service.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
 await firstScreen({ label: 'preparing', matrixWeb: false });
 await firstScreen({ label: 'matrix-web', matrixWeb: true });
+await returningScreen();
