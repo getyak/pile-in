@@ -39,7 +39,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
           data-testid={`web-chat-organization-${field}`}
           onClick={event => {
             const details = event.currentTarget.closest("details");
-            if (details) details.open = false;
+            if (details) { details.open = false; details.querySelector("summary")?.focus(); }
             void organization.update(key, field, !preference?.[field]);
           }}><Icon size={16} aria-hidden="true" />{label}</button>)}
     </div>

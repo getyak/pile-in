@@ -51,10 +51,15 @@ export function WebFriendRequests({ actorCode, onSessionChanged }: {
         setNotice(result);
         void refresh({ fresh: true });
       } else {
-        setCommitted(current => new Set(current).add(key));
         const fresh = await refresh({ fresh: true });
         if (!matchesAccount()) return;
-        setNotice(fresh ? result : `${result} 列表将重新同步。`);
+        // A room the account still lists as invited was not answered, so it has to stay available for another try.
+        if (fresh?.rooms?.some(room => room.id === decision.groupId && room.membership === "invited")) {
+          setDecisionError("这次邀请还没有处理成功，请再试一次。");
+        } else {
+          setCommitted(current => new Set(current).add(key));
+          setNotice(fresh ? result : `${result} 列表将重新同步。`);
+        }
       }
       heading.current?.focus();
     } catch (error) {

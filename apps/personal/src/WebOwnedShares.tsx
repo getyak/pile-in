@@ -25,13 +25,25 @@ export function WebOwnedShares({ actorCode, revision, onSessionChanged }: {
   const [sessionChanging, setSessionChanging] = useState(false);
   const request = useRef<AbortController | null>(null);
 
-  useEffect(() => subscribeLegacyBrowserFriendsAuth(event => {
-    request.current?.abort();
-    setPage(undefined);
-    setProblem("");
-    if (event === "changing") setSessionChanging(true);
-    else onSessionChanged();
-  }), [onSessionChanged]);
+  useEffect(() => {
+    let timer: number | undefined;
+    const stop = subscribeLegacyBrowserFriendsAuth(event => {
+      request.current?.abort();
+      setPage(undefined);
+      setProblem("");
+      if (event === "changing") {
+        // The tab that started signing in can close before it settles, so this wait cannot be open ended.
+        setSessionChanging(true);
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => setSessionChanging(false), 10_000);
+      } else {
+        window.clearTimeout(timer);
+        setSessionChanging(false);
+        onSessionChanged();
+      }
+    });
+    return () => { window.clearTimeout(timer); stop?.(); };
+  }, [onSessionChanged]);
 
   useEffect(() => {
     if (!expanded || sessionChanging) return;

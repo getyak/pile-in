@@ -172,6 +172,8 @@ try {
   };
   await focus(page);
   await organize(page, direct(page), 'muted');
+  // The menu closes on the action, so focus has to return to its own summary.
+  await expect(rowOptions(page, direct(page)).getByTestId('web-chat-organization-menu')).toBeFocused();
   await organize(page, group(page), 'muted');
   await focus(readerPage);
   for (const chat of [direct(readerPage), group(readerPage)]) {
