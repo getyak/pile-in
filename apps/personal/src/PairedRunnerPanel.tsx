@@ -117,6 +117,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
   const committed = pendingSend && chat?.turns.some(turn =>
     turn.id === pendingSend.jobId || turn.outgoingClientId === pendingSend.clientId);
   const outgoing = committed ? null : pendingSend;
+  const pairExpired = pair !== undefined && Date.parse(pair.expiresAt) <= Date.now();
 
   useLayoutEffect(() => {
     if (messages.current && loadingScroll.current) {
@@ -142,7 +143,11 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
     if (!unfolded || sessionInvalid) return;
     const controller = new AbortController();
     let timeout: number;
+    // One chain only: a wake-up while a read is in flight must not start a second chain that keeps polling on its own.
+    let inFlight = false;
     const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
       const request = ++latest.current;
       try {
         if (document.visibilityState === "hidden") return;
@@ -160,6 +165,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           sessionFailed(error);
         }
       } finally {
+        inFlight = false;
         // A hidden tab makes no requests, so it stops scheduling them and resumes when it becomes visible again.
         if (!controller.signal.aborted && document.visibilityState !== "hidden") timeout = window.setTimeout(() => void poll(), 4000);
       }
@@ -347,9 +353,11 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
             {pair && <>
               <ShareField label="在解压目录运行配对命令" value={`node runner.mjs pair --origin ${shellArgument(location.origin)} --harness ${harness}`}
                 testId="runner-pair-command" onCopied={setNotice} />
-              <ShareField label="一次性配对码" value={pair.code} testId="runner-pair-code" onCopied={setNotice} />
+              {!pairExpired && <ShareField label="一次性配对码" value={pair.code} testId="runner-pair-code" onCopied={setNotice} />}
               <p className="friends-muted">将配对码粘贴到终端提示中。配对后运行 <code>node runner.mjs run</code>，等主机显示「在线 · 就绪」。</p>
-              <small>配对码有效至 <time dateTime={pair.expiresAt}>{new Date(pair.expiresAt).toLocaleTimeString()}</time>。</small>
+              {pairExpired
+                ? <small role="status" data-testid="runner-pair-expired">配对码已过期，请重新生成。</small>
+                : <small>配对码有效至 <time dateTime={pair.expiresAt}>{new Date(pair.expiresAt).toLocaleTimeString()}</time>。</small>}
             </>}
           </section>
           {notice && <small role="status">{notice}</small>}
