@@ -457,6 +457,8 @@ try {
       assert.equal(confirmedWork.request, excerpt);
       await peerAction('card-finish', { ...claimAfterClosing, text: '收到第二次明确提交的选段。' });
       await closing.press('Escape');
+      await expect(closing).toHaveCount(0);
+      await expect(chat.getByTestId('web-owned-chat-input')).toBeFocused();
     } finally {
       releaseSecondReceipt.resolve();
       writeSource(sourceMessage.text);

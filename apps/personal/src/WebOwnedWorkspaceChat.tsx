@@ -316,7 +316,12 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       onBegin={beginExcerpt} onFinished={finishExcerpt}
       onClose={() => {
         setExcerptDialog(undefined);
-        if (excerptAttemptRef.current) window.requestAnimationFrame(() => pendingExcerptButton.current?.focus());
+        // Finishing the receipt removes the pending button, so the dialog cannot hand focus back to it.
+        window.requestAnimationFrame(() => {
+          const pendingButton = pendingExcerptButton.current;
+          if (pendingButton?.isConnected) { pendingButton.focus(); return; }
+          if (!document.activeElement || document.activeElement === document.body) composerInput.current?.focus();
+        });
       }} onSessionChanged={onSessionChanged} />}
   </section>;
 }
