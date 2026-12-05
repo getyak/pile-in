@@ -855,7 +855,7 @@ Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-olde
 - `received-agent-resume-manage-request` — 进入原 Agent 对话，核对和撤回仍在等待批准的申请。
 - `received-agent-resume-profile` / `received-agent-resume-back` — 查看名片和返回会话列表。
 
-远程会话使用 `web-agent-chat`、`web-agent-input`、`web-agent-send` 和 `web-agent-message`，消息的 `data-author` 区分 `user` 和 `agent`。草稿和未确认发送按账号及 Agent 保留在当前浏览器标签页，重试复用原请求标识。`web-agent-status` 的 `data-status` 表示排队、运行、失败、停止或结果未知。`web-agent-stop` 请求停止当前任务。结果未知时，`web-agent-recheck` 核查已知的远程任务，`web-agent-acknowledge` 记录用户已在远程服务核对并恢复发送。`web-agent-older` 加载更早消息。`web-agent-search-toggle` 和 `web-agent-search` 搜索完整聊天记录，匹配项在 `web-agent-search-results` 中以 `web-agent-search-turn` 展示，`web-agent-search-more` 加载更早的匹配项。
+远程会话使用 `web-agent-chat`、`web-agent-input`、`web-agent-send` 和 `web-agent-message`，消息的 `data-author` 区分 `user` 和 `agent`。草稿和未确认发送按账号及 Agent 保留在当前浏览器标签页，重试复用原请求标识。`web-agent-pending-message` 显示未确认的发送，`web-agent-pending-discard` 放弃它但保留原请求标识，`web-agent-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行。服务端已确认的发送在刷新后仍显示为已确认；回执指向已被清空的记录时，界面说明没有重新发送并把内容放回输入框。`web-agent-status` 的 `data-status` 表示排队、运行、失败、停止或结果未知。`web-agent-stop` 请求停止当前任务。结果未知时，`web-agent-recheck` 核查已知的远程任务，`web-agent-acknowledge` 记录用户已在远程服务核对并恢复发送。`web-agent-older` 加载更早消息。`web-agent-search-toggle` 和 `web-agent-search` 搜索完整聊天记录，匹配项在 `web-agent-search-results` 中以 `web-agent-search-turn` 展示，`web-agent-search-more` 加载更早的匹配项。
 
 `web-agent-unread` 统计远程 Agent 的未读终态结果。浏览器获得焦点并在会话时间线中实际显示对应回复或终态提示后，才会提交逐条已读回执。查看搜索结果保留原来的未读状态。
 
@@ -863,7 +863,7 @@ Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-olde
 
 设备退出的独立 Chromium 回归使用 `AGENTROOM_FRIENDS_STATIC_DIR` 指向已构建的 Web 目录，用 `AGENTROOM_EVIDENCE_DIR` 保存证据。它覆盖同账号切换、丢失回执、原设备再次授权和 390px 宽度的键盘操作。 [设备退出回归](../dev/web-device-revocation-acceptance.mjs)
 
-远程会话的文本附件使用 `web-agent-attach` 和 `web-agent-file-input`。记录导出使用 `web-agent-export`，单条完成的回复用 `web-agent-download-reply` 下载 Markdown。清空和确认使用 `web-agent-clear`、`web-agent-clear-confirm`。
+远程会话的文本附件使用 `web-agent-attach` 和 `web-agent-file-input`。记录导出使用 `web-agent-export`，单条完成的回复用 `web-agent-download-reply` 下载 Markdown。清空和确认使用 `web-agent-clear`、`web-agent-clear-confirm`，取消清空使用 `web-agent-clear-cancel`，回到最新消息使用 `web-agent-jump-latest`。
 
 ### 临时组队
 

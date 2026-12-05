@@ -18,7 +18,7 @@ type History = { turns: Turn[]; hasMore: boolean; epoch?: number };
 type SearchPage = { turns: Turn[]; nextBefore: string | null; epoch: number };
 type ReadReceipt = { id: string; version: number };
 type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; hasMore: boolean; epoch?: number };
-type SendAttempt = { clientId: string; text: string; files?: Attachment[] };
+type SendAttempt = { clientId: string; text: string; files?: Attachment[]; jobId?: string; abandoned?: boolean };
 type JobAction = "cancel" | "recheck" | "acknowledge";
 
 const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
@@ -49,13 +49,29 @@ function readAttempt(name: string): SendAttempt | null {
     const value = JSON.parse(readStored(name) ?? "null") as Partial<SendAttempt> | null;
     const files = Array.isArray(value?.files) && value.files.every(file => typeof file?.name === "string" && typeof file.text === "string")
       ? value.files : undefined;
-    return typeof value?.clientId === "string" && typeof value.text === "string" ? { clientId: value.clientId, text: value.text, files } : null;
+    return typeof value?.clientId === "string" && typeof value.text === "string" ? {
+      clientId: value.clientId, text: value.text, files,
+      ...(typeof value.jobId === "string" ? { jobId: value.jobId } : {}),
+      ...(value.abandoned === true ? { abandoned: true } : {}),
+    } : null;
   } catch { return null; }
 }
 
 function mergeTurns(first: Turn[], second: Turn[]) {
   return [...new Map([...first, ...second].map(turn => [turn.id, turn])).values()];
 }
+
+// The server de-duplicates a send by its client id, so an abandoned attempt can only be retried safely while that id survives.
+function sameAttachments(first: Attachment[] | undefined, second: Attachment[]) {
+  return (first?.length ?? 0) === second.length && (first ?? []).every((file, index) => {
+    const other = second[index];
+    return other !== undefined && file.name === other.name && file.text === other.text;
+  });
+}
+
+const sendPayload = (value: SendAttempt) => ({
+  clientId: value.clientId, text: value.text, ...(value.files?.length && { files: value.files }),
+});
 
 const textFile = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
 const attachmentLimit = 8192;
@@ -97,7 +113,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const [historyError, setHistoryError] = useState("");
   const [actionError, setActionError] = useState("");
   const [sending, setSending] = useState(false);
-  const [confirmedJob, setConfirmedJob] = useState<string>();
+  const [confirmedJob, setConfirmedJob] = useState<string | undefined>(() => readAttempt(attemptKey)?.jobId);
   const [jobAction, setJobAction] = useState<{ id: string; action: JobAction }>();
   const [atBottom, setAtBottom] = useState(true);
   const list = useRef<HTMLDivElement>(null);
@@ -117,7 +133,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const readReceipts = useRef(new Set<string>());
   const term = query.trim();
   const matched = attempt && turns.some(turn => turn.outgoingClientId === attempt.clientId || turn.id === confirmedJob);
-  const preview = matched ? null : attempt;
+  const preview = matched || attempt?.abandoned ? null : attempt;
 
   useEffect(() => {
     if (matched && !sending) {
@@ -343,13 +359,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (requestInFlight.current || confirmedJob || matched || readingFiles || historyAction || (!attempt && (!text || waitForReply))) return;
-    const input = attempt ?? { clientId: key(), text, ...(files.length && { files }) };
-    if (!attempt && !updateAttempt(input)) {
+    if (requestInFlight.current || confirmedJob || matched || readingFiles || historyAction) return;
+    const pending = attempt && !attempt.abandoned ? attempt : undefined;
+    const reused = attempt?.abandoned && attempt.text === text && sameAttachments(attempt.files, files) ? attempt : undefined;
+    if (!pending && (!text || waitForReply)) return;
+    const input = pending ?? { clientId: reused?.clientId ?? key(), text, ...(files.length && { files }) };
+    if (!pending && !updateAttempt(input)) {
       setActionError("无法在此设备保存待发消息，草稿已保留。");
       return;
     }
-    if (!attempt) {
+    if (!pending) {
       updateDraft("");
       setFiles([]);
     }
@@ -359,9 +378,17 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     setQuery("");
     attach.current = true;
     try {
-      const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...input });
-      if (result.cleared) updateAttempt(null);
-      else setConfirmedJob(result.jobId);
+      const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
+      if (result.cleared) {
+        // The stored receipt belongs to a turn that was cleared elsewhere, so this send created nothing.
+        updateAttempt(null);
+        updateDraft(input.text);
+        setFiles(input.files ?? []);
+        setActionError("这条消息的记录已被清空，没有重新发送。内容已放回输入框。");
+      } else {
+        setConfirmedJob(result.jobId);
+        updateAttempt({ ...input, jobId: result.jobId });
+      }
       setRefresh(current => current + 1);
     } catch (error) {
       if (webSessionChanged(error)) {
@@ -473,7 +500,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       <div data-read-id={interactive && turn.status === "completed" && turn.readVersion !== undefined ? turn.id : undefined}
         data-read-version={interactive && turn.status === "completed" ? turn.readVersion : undefined}><RichText text={turn.reply || turn.partial || ""} /></div>
     </div>}
-    {turn.status !== "completed" && <div className="web-turn-status" data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
+    {turn.status !== "completed" && <div className="web-turn-status" role={interactive ? "status" : undefined} data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
       <span>{turn.status === "unknown" && turn.error ? turn.error : statusLabel[turn.status]}{turn.status === "failed" && turn.error ? `。${turn.error}` : ""}</span>
@@ -497,13 +524,13 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       <span className="web-identity"><Bot size={21} aria-hidden="true" /></span>
       <div className="web-chat-heading"><h2>{agent.name}</h2><span>远程 Agent</span></div>
       <button type="button" className="web-icon-button" aria-label="导出聊天记录" data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" disabled={Boolean(historyAction) || !turns.length || waitForReply || Boolean(attempt)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" disabled={Boolean(historyAction) || !turns.length || waitForReply || Boolean(attempt && !attempt.abandoned)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button web-chat-search-toggle" aria-label="搜索消息" aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
     </header>
     {clearConfirm && <div className="web-inline-status" role="group" aria-label="确认清空会话">
       <span>清空本服务保存的消息与文件。此操作无法撤销。</span>
       <button type="button" className="web-button" data-testid="web-agent-clear-confirm" disabled={Boolean(historyAction)} onClick={() => void manageHistory("clear")}>确认清空</button>
-      <button type="button" className="web-button" disabled={Boolean(historyAction)} onClick={() => setClearConfirm(false)}>返回</button>
+      <button type="button" className="web-button" data-testid="web-agent-clear-cancel" disabled={Boolean(historyAction)} onClick={() => setClearConfirm(false)}>返回</button>
     </div>}
     {search && <label className="web-search web-message-search">
       <Search size={17} aria-hidden="true" />
@@ -527,7 +554,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       attach.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72;
       setAtBottom(attach.current);
     }}>
-      <div className="web-chat-content" ref={content} role="log" aria-label="会话消息">
+      <div className="web-chat-content" ref={content} role="log" aria-label="会话消息" aria-relevant="additions text">
         {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? "正在加载…" : "加载更早的消息"}</button>}
         {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>重试</button></div>}
         {!loaded && !historyError && <p className="web-empty-line" role="status">正在读取会话…</p>}
@@ -537,17 +564,20 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           <p>{preview.text}</p>
           {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
           <small role="status">{sending ? "发送中…" : confirmedJob ? "已发送，正在同步…" : "发送尚未确认"}</small>
-          {!sending && !confirmedJob && <button className="web-button" type="button" onClick={() => {
-            updateAttempt(null); setActionError("");
-          }}>移除待发送消息</button>}
+          {!sending && !confirmedJob && <button className="web-button" type="button" data-testid="web-agent-pending-discard" onClick={() => {
+            // The message may already have been dispatched, so its client id stays stored for an identical retry.
+            updateAttempt({ ...preview, abandoned: true }); setActionError("");
+          }}>放弃这条消息</button>}
         </div>}
       </div>
     </div>
-    {!atBottom && !term && <button type="button" className="web-button web-jump" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
+    {!atBottom && !term && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
     <form className="web-composer" onSubmit={send}>
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
       {needsReview && <p className="web-attempt-hint" role="status">核对上一轮结果后即可继续发送消息。</p>}
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
+      {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
+        已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
       {Boolean(files.length) && <ul className="web-file-list">
         {files.map((file, index) => <li key={`${file.name}-${index}`}>
           <Paperclip size={14} aria-hidden="true" />{file.name}
@@ -564,7 +594,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
       </>} send={preview && !sending && !confirmedJob
         ? <button type="submit" className="im-send" disabled={readingFiles || Boolean(historyAction)} data-testid="web-agent-send">重试发送</button>
-        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt) || readingFiles || Boolean(historyAction) || !draft.trim() || waitForReply}
+        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || waitForReply}
             sending={sending} />}>
         <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
           data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onKeyDown={submitComposerOnEnter} />
