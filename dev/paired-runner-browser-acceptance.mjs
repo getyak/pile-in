@@ -22,6 +22,7 @@ let service, browser, run, loginCode;
 let executions = 0;
 const jobs = [];
 let gate = null;
+let pausedPolls = null;
 let expectedPrompt;
 
 try {
@@ -99,6 +100,8 @@ try {
   run = runPairedRunner({
     client: {
       async act(action, fields, signal) {
+        // Holding the poll back stops the heartbeat that keeps the runner online.
+        if (action === 'poll' && pausedPolls) await pausedPolls.promise;
         const result = await workerClient.act(action, fields, signal);
         if (action === 'finish') finishedJobs.add(fields.jobId);
         return result;
@@ -243,6 +246,35 @@ try {
   await expect(chat.getByTestId(`runner-reply-${stopJobId}`)).toHaveCount(0);
   assert.equal(jobs.filter(job => job.messages.at(-1)?.text === fifth).length, 1);
 
+  // The execution machine going offline explains itself, blocks a new send and recovers without re-running a turn.
+  const sixth = '第六轮：设备离线后恢复。';
+  expectedPrompt = sixth;
+  pausedPolls = Promise.withResolvers();
+  await chat.getByTestId('runner-message').fill(sixth);
+  await expect(chat.getByTestId('runner-status-note')).toHaveAttribute('data-status', 'offline', { timeout: 45_000 });
+  assert.match(await chat.getByTestId('runner-status-note').innerText(), /离线/);
+  await expect(chat.getByTestId('runner-send')).toBeDisabled();
+  await expect(chat.getByTestId('runner-message')).toHaveValue(sixth);
+  pausedPolls.resolve();
+  pausedPolls = null;
+  await expect(chat.getByTestId('runner-status-note')).toHaveCount(0, { timeout: 15_000 });
+  const sixthReceipt = page.waitForResponse(response => response.url() === endpoint &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
+  await chat.getByTestId('runner-send').click();
+  const { jobId: sixthJobId } = await (await sixthReceipt).json();
+  await expect.poll(() => finishedJobs.has(sixthJobId), { timeout: 12_000, message: 'Runner acknowledges the recovered job' }).toBe(true);
+  await expect(chat.getByTestId(`runner-reply-${sixthJobId}`)).toHaveText(reply, { timeout: 10_000 });
+  assert.equal(jobs.filter(job => job.messages.at(-1)?.text === sixth).length, 1);
+
+  // A browser network outage names the lost connection and reads the same thread back without re-running a turn.
+  const executionsBeforeOutage = executions;
+  await page.context().setOffline(true);
+  await expect(panel.getByTestId('runner-error')).toBeVisible({ timeout: 15_000 });
+  await page.context().setOffline(false);
+  await expect(panel.getByTestId('runner-error')).toHaveCount(0, { timeout: 20_000 });
+  await expect(chat.getByTestId(`runner-reply-${sixthJobId}`)).toHaveText(reply);
+  assert.equal(executions, executionsBeforeOutage, 'a reconnect must not re-run a finished turn');
+
   // The composer follows the revoke control in keyboard order. A browser that makes a
   // scrollable region without focusable content keyboard focusable may put the message
   // list in between, so that stop is accepted and named.
@@ -262,7 +294,7 @@ try {
   await expect(chat.getByTestId('runner-send')).toHaveCount(0);
   assert.equal((await run)?.status, 401);
   assert.deepEqual(errors, []);
-  console.log('PASS verified Friends browser sign-in, pairing, online state, harness reply, and revocation');
+  console.log('PASS verified Friends browser sign-in, pairing, online state, harness reply, offline recovery, reconnect and revocation');
 } finally {
   stop.abort();
   await run;
