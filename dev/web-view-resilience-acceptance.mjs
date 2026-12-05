@@ -15,6 +15,7 @@ const { chromium, expect } = requireDesktop('@playwright/test');
 const codes = new Map();
 const email = 'view-resilience@example.test';
 const narrowEmail = 'view-narrow@example.test';
+const failedEmail = 'view-failed@example.test';
 
 const signIn = async (page, address, name) => {
   await page.goto(service.origin + '/app');
@@ -107,10 +108,24 @@ try {
   await slow.getByTestId('web-nav-settings').click();
   await expect(slow.getByTestId('web-view-error')).toBeVisible();
   assert.ok(refusedSettings > 0, 'the acceptance refused the settings chunk');
-  await slow.waitForTimeout(1200);
-  const settled = await slow.evaluate(() => window.__frames);
-  await slow.waitForTimeout(1000);
-  const later = await slow.evaluate(() => window.__frames);
+
+  // A view whose own chunk fails has no heading to wait for: the wait stops as soon as the failure is reported.
+  const failed = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await failed.addInitScript(() => {
+    window.__frames = 0;
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => frame(time => { window.__frames += 1; callback(time); });
+  });
+  await signIn(failed, failedEmail, '失败验收');
+  let refusedRequests = 0;
+  await failed.route('**/assets/*WebFriendRequests*.js', route => { refusedRequests += 1; return route.abort(); });
+  await failed.getByTestId('web-nav-requests').click();
+  await expect(failed.getByTestId('web-view-error')).toBeVisible();
+  assert.ok(refusedRequests > 0, 'the acceptance refused the requests chunk');
+  await failed.waitForTimeout(1200);
+  const settled = await failed.evaluate(() => window.__frames);
+  await failed.waitForTimeout(1000);
+  const later = await failed.evaluate(() => window.__frames);
   assert.equal(later, settled, `a failed view stops waiting for its heading: ${settled} frames then ${later}`);
   // A view whose panels arrive late still renders its own heading: the page appears at once, focus lands on that
   // heading, and only the panel waits for its chunk.
