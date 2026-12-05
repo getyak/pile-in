@@ -107,6 +107,26 @@ try {
   await slow.waitForTimeout(1000);
   const later = await slow.evaluate(() => window.__frames);
   assert.equal(later, settled, `a failed view stops waiting for its heading: ${settled} frames then ${later}`);
+  // A view whose panels arrive late still renders its own heading: the page appears at once, focus lands on that
+  // heading, and only the panel waits for its chunk.
+  const late = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await signIn(late, 'view-panels@example.test', '面板验收');
+  let held = 0;
+  let release;
+  const gate = new Promise(done => { release = done; });
+  await late.route('**/assets/*WebAccountSessions*.js', async route => {
+    held += 1;
+    await gate;
+    return route.continue();
+  });
+  await late.getByTestId('web-nav-settings').click();
+  await expect(late.getByTestId('web-settings')).toBeVisible({ timeout: 2000 });
+  assert.equal(await late.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), 'H1:账号设置',
+    'the view heading takes focus while its panels are still loading');
+  assert.ok(held > 0, 'the acceptance held the settings panel chunk');
+  await late.screenshot({ path: join(evidence, 'view-panel-loading.png') });
+  release();
+  await expect(late.getByTestId('web-sessions')).toBeVisible();
   assert.deepEqual(errors, [], 'the refused chunk raised no uncaught page error');
   console.log('PASS resilience: a view whose chunk fails keeps the shell usable and offers one recovery action');
 } finally {

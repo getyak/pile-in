@@ -246,19 +246,23 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     {route.view === "requests" && <WebFriendRequests actorCode={code} onSessionChanged={onSessionChanged} />}
     {route.view === "contacts" && <main className="web-page" data-testid="web-contacts">
       <div className="web-page-inner"><header className="web-page-header"><h1 tabIndex={-1}>联系人</h1></header>
-        <section className="friends-panel web-received-agents"><ReceivedAgentInvitations actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
-        <Friends browser webWorkspace={{ onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
+        <Suspense fallback={<p className="web-view-loading" role="status">正在读取联系人…</p>}>
+          <section className="friends-panel web-received-agents"><ReceivedAgentInvitations actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
+          <Friends browser webWorkspace={{ onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
+        </Suspense>
       </div>
     </main>}
     {route.view === "agents" && <main className="web-page" data-testid="web-agents">
       <div className="web-page-inner">
         <header className="web-page-header"><h1 tabIndex={-1}>Agent</h1></header>
-        <section className="friends-panel web-runner-area" aria-label="本机 Agent"><PairedRunnerPanel key={String(Boolean(route.runnerSetup))} initiallyExpanded
-          initiallySetupOpen={route.runnerSetup} accountScope={code}
-          onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} /></section>
-        <WebOwnedAgentSources actorCode={code} onSessionChanged={onSessionChanged}
-          onOpenChat={(sourceId, agentId) => go({ view: "chats", workspace: `${sourceId}.${agentId}` })} />
-        {state.cardOwnedShares && <WebOwnedShares actorCode={code} revision={state.revision} onSessionChanged={onSessionChanged} />}
+        <Suspense fallback={<p className="web-view-loading" role="status">正在读取本机 Agent…</p>}>
+          <section className="friends-panel web-runner-area" aria-label="本机 Agent"><PairedRunnerPanel key={String(Boolean(route.runnerSetup))} initiallyExpanded
+            initiallySetupOpen={route.runnerSetup} accountScope={code}
+            onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} /></section>
+          <WebOwnedAgentSources actorCode={code} onSessionChanged={onSessionChanged}
+            onOpenChat={(sourceId, agentId) => go({ view: "chats", workspace: `${sourceId}.${agentId}` })} />
+          {state.cardOwnedShares && <WebOwnedShares actorCode={code} revision={state.revision} onSessionChanged={onSessionChanged} />}
+        </Suspense>
         <section className="web-agent-catalog" aria-label="远程 Agent">
           <header><h2>远程 Agent</h2><button type="button" className="web-button" onClick={reload}>刷新</button></header>
           {error && <p className="web-action-error" role="alert">{error}</p>}
@@ -278,8 +282,10 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
           <header><h2>加密会话</h2><a className="web-button" href={state.matrixWebOrigin} target="_blank" rel="noopener noreferrer"
             data-testid="web-matrix-open">打开 Matrix <ArrowRight size={15} aria-hidden="true" /></a></header>
         </section>}
-        <Friends browser accountOnly shareProfile webWorkspace={{}} />
-        <WebAccountSessions actorCode={code} boundSessionRevocation={state.boundSessionRevocation} onSessionChanged={onSessionChanged} />
+        <Suspense fallback={<p className="web-view-loading" role="status">正在读取账号设置…</p>}>
+          <Friends browser accountOnly shareProfile webWorkspace={{}} />
+          <WebAccountSessions actorCode={code} boundSessionRevocation={state.boundSessionRevocation} onSessionChanged={onSessionChanged} />
+        </Suspense>
       </div>
     </main>}</Suspense></ErrorBoundary>
   </div>;
