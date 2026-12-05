@@ -1251,13 +1251,18 @@ function json(response, status, result, headers = {}) {
 }
 
 const compressibleTypes = new Set(['.html', '.js', '.css', '.svg']);
-// A client can refuse gzip outright with q=0, so the header is read as a list of weighted codings.
-const acceptsGzip = (header = '') => header.split(',').some(part => {
-  const [coding, ...parameters] = part.trim().split(';');
-  if (!['gzip', 'x-gzip'].includes(coding.trim().toLowerCase())) return false;
-  const quality = parameters.map(parameter => /^\s*q=([0-9.]+)\s*$/i.exec(parameter)).find(Boolean);
-  return quality ? Number(quality[1]) > 0 : true;
-});
+// A client can refuse gzip outright with q=0, so the header is read as a list of weighted codings; a coding named
+// twice keeps its last weight, which is the one a browser acts on, and x-gzip is the same coding under an old name.
+const acceptsGzip = (header = '') => {
+  const weights = new Map();
+  for (const part of header.split(',')) {
+    const [coding, ...parameters] = part.trim().split(';');
+    if (!['gzip', 'x-gzip'].includes(coding.trim().toLowerCase())) continue;
+    const quality = parameters.map(parameter => /^\s*q=([0-9.]+)\s*$/i.exec(parameter)).find(Boolean);
+    weights.set('gzip', quality ? Number(quality[1]) : 1);
+  }
+  return (weights.get('gzip') ?? 0) > 0;
+};
 
 function staticFile(request, response, directory, pathname) {
   const file = pathname === '/' || pathname === '/app' ? 'web.html'

@@ -63,6 +63,15 @@ test('the web client is served compressed only when the browser accepts gzip', a
   assert.equal(weighted.headers['content-encoding'], 'gzip');
   assert.equal(gunzipSync(weighted.body).toString('utf8'), script);
 
+  // A coding named twice keeps its last weight, and x-gzip is the same coding under an old name.
+  const repeated = await read('/assets/app.js', 'gzip, gzip;q=0');
+  assert.equal(repeated.headers['content-encoding'], undefined, 'a later q=0 refuses gzip');
+  assert.equal(repeated.body.toString('utf8'), script);
+  const aliasRefused = await read('/assets/app.js', 'x-gzip, gzip;q=0');
+  assert.equal(aliasRefused.headers['content-encoding'], undefined, 'x-gzip does not outvote a later refusal');
+  const aliasAccepted = await read('/assets/app.js', 'gzip;q=0, x-gzip');
+  assert.equal(aliasAccepted.headers['content-encoding'], 'gzip', 'a later x-gzip accepts gzip');
+
   const plain = await read('/assets/app.js', 'identity');
   assert.equal(plain.status, 200);
   assert.equal(plain.headers['content-encoding'], undefined);
