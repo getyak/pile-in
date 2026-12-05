@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import nodeTest from 'node:test';
 import { guestPiSession, piGuestBindings } from './pi-isolation.mjs';
+// A Pi guest config is proven private with POSIX permission bits and uid ownership, which Windows cannot express.
+const test = process.platform === 'win32'
+  ? (name, fn) => nodeTest(name, { skip: 'Pi guest isolation requires POSIX permission bits' }, fn)
+  : nodeTest;
 
 test('Pi guest keeps the selected transport and credential in a private home', async t => {
   const root = await mkdtemp(join(tmpdir(), 'agentroom-pi-guest-'));

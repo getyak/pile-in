@@ -752,7 +752,7 @@ test('opt-in configuration requires a private regular file and a pre-hashed code
   await assert.rejects(readMobileCompanionConfig(path), { code: 'mobile_config_invalid' });
 });
 
-test('Web approval preview requires the separate owned Web chat opt-in', async t => {
+test('Web approval preview requires the separate owned Web chat opt-in', { skip: process.platform === 'win32' ? 'the pairing config privacy check requires POSIX permission bits' : false }, async t => {
   const path = await mkdtemp(join(tmpdir(), 'agentroom-companion-config-'));
   t.after(() => rm(path, { recursive: true, force: true }));
   const file = join(path, 'mobile-companion.json');

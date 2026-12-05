@@ -226,7 +226,8 @@ test('local organization is real, durable, idempotent, and hash-verified', async
   await f.restart();
   assert.equal((await f.api(`/api/threads/${done.id}`)).body.status, 'completed');
   assert.equal((await f.api(`/api/artifacts/${artifact.body.id}`)).body.sha256, artifact.body.sha256);
-  for (const name of ['personal.sqlite', 'personal.sqlite-wal', 'personal.sqlite-shm']) assert.equal((await stat(join(f.directory, name))).mode & 0o777, 0o600);
+  // Windows has no POSIX mode bits: Node reports 0o666 for every path and NTFS ACLs decide access.
+  if (process.platform !== 'win32') for (const name of ['personal.sqlite', 'personal.sqlite-wal', 'personal.sqlite-shm']) assert.equal((await stat(join(f.directory, name))).mode & 0o777, 0o600);
 });
 
 test('new messages continue one thread and a retry does not duplicate source attachments', async (t) => {

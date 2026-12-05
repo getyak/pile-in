@@ -1,4 +1,8 @@
 import { test } from 'node:test';
+// Guest execution needs an isolated Codex file-auth home, which Windows does not provide.
+const guestTest = process.platform === 'win32'
+  ? (name, fn) => test(name, { skip: 'guest Codex isolation is not available on Windows' }, fn)
+  : test;
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readlink, lstat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +11,7 @@ import { APIError, PersonalStore } from './store.mjs';
 import { createPlayExecutor, guestCodexSession } from './play-executor.mjs';
 import { spawn } from 'node:child_process';
 
-test('guest execution supplies exactly one room read tool and closes its authority after completion', async t => {
+guestTest('guest execution supplies exactly one room read tool and closes its authority after completion', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'play-executor-')); const store = new PersonalStore(dir);
   await mkdir(join(dir, '.codex')); await writeFile(join(dir, '.codex/auth.json'), JSON.stringify({ OPENAI_API_KEY: 'synthetic-local-only' }), { mode: 0o600 });
   let accepted, calls = 0, permitted = true;
@@ -71,7 +75,7 @@ test('approved workspace tool rechecks permission and closes on abort before a d
   assert.equal(reads, 2);
 });
 
-test('isolated auth keeps one private owner file, rejects conflicting sources, and sweeps a killed session without following its link', async t => {
+guestTest('isolated auth keeps one private owner file, rejects conflicting sources, and sweeps a killed session without following its link', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'play-auth-')); t.after(() => rm(dir, { recursive: true, force: true }));
   const source = join(dir, 'source'), root = join(dir, 'workspace'), room = join(root, 'play-work/pr_fixture');
   await mkdir(source); await mkdir(room, { recursive: true });

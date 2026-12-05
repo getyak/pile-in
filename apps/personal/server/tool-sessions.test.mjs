@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { ToolSessions } from './tool-sessions.mjs';
 
 const tools = [{ name: 'artifact_probe', description: 'Read the synthetic probe.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }];
@@ -65,7 +66,7 @@ test('a cached tool result still requires current policy authorization on replay
 
 test('stdio MCP proxy negotiates, lists only session tools and returns structured real broker results', async t => {
   const f = await fixture(t);
-  const child = spawn(process.execPath, [new URL('./agentroom-tool-proxy.mjs', import.meta.url).pathname], {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./agentroom-tool-proxy.mjs', import.meta.url))], {
     env: { ...process.env, AGENTROOM_TOOL_ENDPOINT: f.session.endpoint, AGENTROOM_TOOL_TOKEN: f.session.token }, stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => child.kill());
