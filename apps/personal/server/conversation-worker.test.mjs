@@ -1,4 +1,8 @@
-import {test} from 'node:test';
+import {test as nodeTest} from 'node:test';
+// Every case here drives a Pi conversation session, whose ownership proof needs POSIX permission bits Windows cannot express.
+const test=process.platform==='win32'
+ ? (name,fn)=>nodeTest(name,{skip:'Pi transcript ownership requires POSIX permission bits'},fn)
+ : nodeTest;
 import assert from 'node:assert/strict';
 import {readFile,writeFile,appendFile} from 'node:fs/promises';
 import {join} from 'node:path';

@@ -835,7 +835,8 @@ test('a failed group push outbox write rolls back the message and its revision',
   const groupId = await joinedGroup(call, sender, recipient);
   assert.equal((await call('mobile-push-register', recipient.token, { token: 'af'.repeat(32), groupMessages: 1 })).status, 200);
   const db = new DatabaseSync(databasePath);
-  t.after(() => db.close());
+  // The fixture removes its directory in an earlier after hook, and Windows cannot unlink a WAL file this connection holds.
+  t.after(() => { try { db.close(); } catch { /* already closed at the end of the test */ } });
   const revision = code => db.prepare('SELECT version FROM friend_revisions WHERE code=?').get(code).version;
   const prior = revision(recipient.code);
   db.exec(`CREATE TRIGGER fixture_outbox_failure BEFORE INSERT ON mobile_push_group_delivery
@@ -851,6 +852,7 @@ test('a failed group push outbox write rolls back the message and its revision',
   assert.equal((await call('group-view', recipient.token, { groupId })).messages.length, 1);
   assert.equal(revision(recipient.code), prior + 1);
   assert.equal(notices.length, 1);
+  db.close();
 });
 
 test('account conversation mute syncs privately and keeps direct and group messages unread', async t => {

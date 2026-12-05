@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPersonalServer } from './index.mjs';
 
-test('desktop HTTP serves only flat assets from its explicitly configured resource directory', async t => {
+test('desktop HTTP serves only flat assets from its explicitly configured resource directory', { skip: process.platform === 'win32' ? 'creating a file symlink needs a privilege Windows does not grant by default' : false }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'desktop-browser-assets-'));
   const personal = join(root, 'renderer/personal'), assets = join(root, 'renderer/assets');
   await mkdir(personal, { recursive: true }); await mkdir(assets);

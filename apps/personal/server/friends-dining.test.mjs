@@ -4,8 +4,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import test from 'node:test';
+import nodeTest from 'node:test';
 import { openFriendsService } from './friends-service.mjs';
+// The trusted dining catalog is accepted only when its POSIX mode bits prove it is not group or world writable.
+const test = process.platform === 'win32'
+  ? (name, fn) => nodeTest(name, { skip: 'the trusted dining catalog check requires POSIX permission bits' }, fn)
+  : nodeTest;
 
 async function fixture(t, catalogLifetime = 3600_000) {
   const root = await mkdtemp(join(tmpdir(), 'friends-dining-'));
