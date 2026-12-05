@@ -198,6 +198,20 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     };
   }, [code, inboxOpen, onSessionChanged, revision]);
 
+  // Opening the first conversation otherwise waits for the chat chunks. Warm them while the inbox is idle; a
+  // refused chunk stays refused, because the view asks for it again when it is actually opened.
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData || !navigator.onLine) return;
+    const warm = () => { void import("./Friends").catch(() => {}); };
+    if (typeof window.requestIdleCallback === "function") {
+      const idle = window.requestIdleCallback(warm, { timeout: 2000 });
+      return () => window.cancelIdleCallback(idle);
+    }
+    const timer = window.setTimeout(warm, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const agents = catalog?.agents ?? [];
   const people = [...new Map([
     ...(state.socialContacts ?? []).filter(contact => contact.canMessage).map(contact => [contact.person.code, contact.person] as const),

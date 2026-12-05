@@ -205,6 +205,16 @@ async function returningScreen() {
     assert.ok(wide.inbox && wide.detail && wide.detail.left >= wide.inbox.right - 1 && wide.inbox.width > 0,
       'a wide screen keeps the list beside the reading pane: ' + JSON.stringify(wide));
 
+    // The chat chunks are warmed while the inbox is idle, so the first conversation opens without a new download.
+    const assets = () => page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
+    await expect.poll(async () => (await assets()).filter(name => /\/assets\/(Friends|Markdown|ChatMessage|PairedRunnerPanel)-[^/]+\.js$/.test(name)).length,
+      { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
+    const before = new Set((await assets()).filter(name => name.includes('/assets/')));
+    await page.getByTestId('web-friend-conversation').click();
+    await expect(page.getByTestId('friends-message-input')).toBeVisible();
+    assert.deepEqual((await assets()).filter(name => name.includes('/assets/') && !before.has(name)), [],
+      'opening a friend conversation downloads no new asset');
+
     await page.getByTestId('web-agent-conversation').click();
     await expect(page.getByTestId('web-agent-chat')).toBeVisible();
     await expect(page.getByTestId('web-conversations')).toHaveAttribute('data-detail', 'true');

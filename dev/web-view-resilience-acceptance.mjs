@@ -21,6 +21,7 @@ try {
     dataDir,
     staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
     sendCode: async (recipient, code) => { codes.set(recipient, code); },
+    webAgents: [{ id: 'resilience-agent', name: '韧性 Agent', url: 'http://127.0.0.1:1', emails: [email] }],
   });
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
@@ -38,17 +39,19 @@ try {
   await page.getByTestId('friends-account-verify').click();
   await expect(page.getByTestId('web-workspace')).toBeVisible();
 
-  // The Agent view loads its panel from its own chunk, so refusing that chunk stands in for a stale index.html.
+  // An Agent conversation loads its chat from its own chunk, which the workspace never prefetches, so refusing that
+  // chunk stands in for a stale index.html.
   let blocked = 0;
-  await page.route('**/assets/*PairedRunnerPanel*.js', route => { blocked += 1; return route.abort(); });
-  await page.getByTestId('web-nav-agents').click();
+  await page.route('**/assets/*WebAgentChat*.js', route => { blocked += 1; return route.abort(); });
+  await page.goto(service.origin + '/app?agent=resilience-agent');
+  await expect(page.getByTestId('web-workspace')).toBeVisible();
   const failure = page.getByTestId('web-view-error');
   await expect(failure).toBeVisible();
   await expect(failure).toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('web-view-error-reload')).toBeVisible();
   await expect(page.getByTestId('web-workspace')).toBeVisible();
   await expect(page.getByTestId('web-nav-chats')).toBeVisible();
-  assert.ok(blocked > 0, 'the acceptance refused the Agent view chunk');
+  assert.ok(blocked > 0, 'the acceptance refused the Agent chat chunk');
   await page.screenshot({ path: join(evidence, 'view-chunk-failure.png') });
 
   // The shell keeps working: another view opens and clears the failure.
