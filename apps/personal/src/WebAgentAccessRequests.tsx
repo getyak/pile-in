@@ -158,7 +158,7 @@ export function WebAgentAccessRequests({ actorCode, revision, reloadVersion, onS
         {item.decidedAt !== undefined && <small>处理于 {date(item.decidedAt)}</small>}
       </span>
       {item.status === "pending" && <button type="button" className="web-button" aria-expanded={review?.request.requestId === item.requestId}
-        disabled={Boolean(review) || busy || Boolean(readError)} data-testid="web-agent-access-review-open" onClick={() => {
+        disabled={Boolean(review) || busy} data-testid="web-agent-access-review-open" onClick={() => {
           setReview({ request: item, decision: "", submitted: false });
           setNotice("");
           setDecisionError("");
