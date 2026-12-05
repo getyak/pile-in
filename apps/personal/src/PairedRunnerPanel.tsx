@@ -427,11 +427,11 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
               selectPending({ ...outgoing, abandoned: true });
             }}>放弃这条消息</button>}
           </div>}
+          {pendingSend?.abandoned && !committed && <div className="friends-message mine runner-abandoned-message" data-testid="runner-abandoned-message">
+            <span>{pendingSend.text}</span>
+            <small role="status">已放弃，可能已经发出。</small>
+          </div>}
         </div>
-        {pendingSend?.abandoned && !committed && <div className="friends-message mine runner-abandoned-message" data-testid="runner-abandoned-message">
-          <span>{pendingSend.text}</span>
-          <small role="status">已放弃，可能已经发出。</small>
-        </div>}
         {pendingSend?.abandoned && <p className="runner-status-note" role="status" data-testid="runner-abandoned-note">
           已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
         {!chat.runner.revoked && <form className="friends-chat" onSubmit={event => { event.preventDefault(); send(); }}>

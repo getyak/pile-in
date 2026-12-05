@@ -855,7 +855,7 @@ Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-olde
 - `received-agent-resume-manage-request` — 进入原 Agent 对话，核对和撤回仍在等待批准的申请。
 - `received-agent-resume-profile` / `received-agent-resume-back` — 查看名片和返回会话列表。
 
-远程会话使用 `web-agent-chat`、`web-agent-input`、`web-agent-send` 和 `web-agent-message`，消息的 `data-author` 区分 `user` 和 `agent`。草稿和未确认发送按账号及 Agent 保留在当前浏览器标签页，重试复用原请求标识。`web-agent-pending-message` 显示未确认的发送，`web-agent-pending-discard` 放弃它但保留原请求标识，`web-agent-abandoned-message` 保留被放弃消息的文字与附件名，`web-agent-abandoned-note` 说明这条消息可能已经发出、重新发送相同的文字和附件不会重复执行（放弃后可以重新添加同样的附件）。服务端已确认的发送在刷新后仍显示为已确认，直到连续两次成功读取都没有出现这条记录为止，之后回到可重试或可放弃的未确认状态（保留原请求标识）；回执指向已被清空的记录时，界面说明没有重新发送，输入框为空才把内容放回去，否则保留读者已经写好的内容并说明原内容已丢弃。放弃后重新添加的附件可以单独移除。`web-agent-status` 的 `data-status` 表示排队、运行、失败、停止或结果未知。`web-agent-stop` 请求停止当前任务。结果未知时，`web-agent-recheck` 核查已知的远程任务，`web-agent-acknowledge` 记录用户已在远程服务核对并恢复发送。`web-agent-older` 加载更早消息。`web-agent-search-toggle` 和 `web-agent-search` 搜索完整聊天记录，匹配项在 `web-agent-search-results` 中以 `web-agent-search-turn` 展示，`web-agent-search-more` 加载更早的匹配项。
+远程会话使用 `web-agent-chat`、`web-agent-input`、`web-agent-send` 和 `web-agent-message`，消息的 `data-author` 区分 `user` 和 `agent`。草稿和未确认发送按账号及 Agent 保留在当前浏览器标签页，重试复用原请求标识。`web-agent-pending-message` 显示未确认的发送，`web-agent-pending-discard` 放弃它但保留原请求标识，`web-agent-abandoned-message` 保留被放弃消息的文字与附件名，`web-agent-abandoned-note` 说明这条消息可能已经发出、重新发送相同的文字和附件不会重复执行（放弃后可以重新添加同样的附件）。服务端已确认的发送在刷新后仍显示为已确认，直到连续两次成功读取都没有出现这条记录为止，之后回到可重试或可放弃的未确认状态（保留原请求标识）；回执指向已被清空的记录时，界面说明没有重新发送，输入框为空才把内容放回去，否则保留读者已经写好的内容并说明原内容已丢弃。放弃后重新添加的附件可以单独移除；文字或附件与上次不同时，`web-agent-abandoned-changed` 说明这次会作为新消息发送、可能重复执行（只有完全相同的文字和附件才能复用原请求标识）。`web-agent-status` 的 `data-status` 表示排队、运行、失败、停止或结果未知。`web-agent-stop` 请求停止当前任务。结果未知时，`web-agent-recheck` 核查已知的远程任务，`web-agent-acknowledge` 记录用户已在远程服务核对并恢复发送。`web-agent-older` 加载更早消息。`web-agent-search-toggle` 和 `web-agent-search` 搜索完整聊天记录，匹配项在 `web-agent-search-results` 中以 `web-agent-search-turn` 展示，`web-agent-search-more` 加载更早的匹配项。
 
 `web-agent-unread` 统计远程 Agent 的未读终态结果。浏览器获得焦点并在会话时间线中实际显示对应回复或终态提示后，才会提交逐条已读回执。查看搜索结果保留原来的未读状态。
 
@@ -880,7 +880,7 @@ Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-olde
 
 ### 发送和同步
 
-按下发送后，当前客户端先接受消息并清空输入框。文字会先以待发消息出现在时间线，后台继续同步好友服务、加密会话或来源工作区。存有下一条草稿时，上一条回执保留新草稿。Friends 私信和群聊按会话排队，以 `friends-pending-message` 显示待发内容。照片与说明一同移动到待发消息，预览为 `friends-pending-image`。通过 `friends-pending-retry` 重试时沿用原请求 ID。尚未确认的发送会保留相应的状态和恢复入口。配对运行器通过 `runner-pending-message` 显示本地消息，回执到达后保留此时正在编辑的新草稿。`runner-pending-discard` 放弃未确认的发送但保留原请求标识，`runner-abandoned-message` 保留被放弃消息的文字，`runner-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行。
+按下发送后，当前客户端先接受消息并清空输入框。文字会先以待发消息出现在时间线，后台继续同步好友服务、加密会话或来源工作区。存有下一条草稿时，上一条回执保留新草稿。Friends 私信和群聊按会话排队，以 `friends-pending-message` 显示待发内容。照片与说明一同移动到待发消息，预览为 `friends-pending-image`。通过 `friends-pending-retry` 重试时沿用原请求 ID。尚未确认的发送会保留相应的状态和恢复入口。配对运行器通过 `runner-pending-message` 显示本地消息，回执到达后保留此时正在编辑的新草稿。`runner-pending-discard` 放弃未确认的发送但保留原请求标识，`runner-abandoned-message` 在 `runner-messages` 实时区域内保留被放弃消息的文字，`runner-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行。运行器读取因登录变更被拒时，独立的 `/friends` 页与工作区一样立刻回到登录入口。
 
 ## Marketing website
 

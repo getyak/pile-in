@@ -1480,7 +1480,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
             </div>}
         </div>) : <p className="friends-muted">{matrix ? "还没有旧版好友。" : "还没有好友。"}</p>}
       </section>
-      {browser && !webWorkspace && !shareTarget && state.auth?.signedIn && <PairedRunnerPanel key={state.profile.code} accountScope={state.profile.code} />}
+      {browser && !webWorkspace && !shareTarget && state.auth?.signedIn && <PairedRunnerPanel key={state.profile.code} accountScope={state.profile.code}
+        onSessionChanged={() => { lockAccount(activeAccountKey); void refresh({ fresh: true }); }} />}
       </>}
     </>)}
     {browser && sharedContactCode && <a className="friends-text" href="/friends">返回 Pile In 好友</a>}

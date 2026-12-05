@@ -134,6 +134,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const term = query.trim();
   const matched = attempt && turns.some(turn => turn.outgoingClientId === attempt.clientId || turn.id === confirmedJob);
   const preview = matched || attempt?.abandoned ? null : attempt;
+  // Only an identical text and attachment set can reuse the stored client id, so anything else becomes a new message.
+  const diverged = Boolean(attempt?.abandoned && !matched && (draft.trim() || files.length) &&
+    (attempt.text !== draft.trim() || !sameAttachments(attempt.files, files)));
 
   useEffect(() => {
     if (matched && !sending) {
@@ -605,6 +608,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
+      {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">
+        内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
       {Boolean(files.length) && <ul className="web-file-list">
         {files.map((file, index) => <li key={`${file.name}-${index}`}>
           <Paperclip size={14} aria-hidden="true" />{file.name}

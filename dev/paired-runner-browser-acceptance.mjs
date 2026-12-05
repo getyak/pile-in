@@ -247,6 +247,7 @@ try {
   await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
   await expect(chat.getByTestId('runner-abandoned-note')).toBeVisible();
   await expect(chat.getByTestId('runner-abandoned-message')).toContainText(seventh);
+  await expect(chat.getByTestId('runner-messages').getByTestId('runner-abandoned-message')).toHaveCount(1);
   const seventhReceipt = page.waitForResponse(response => response.url() === endpoint &&
     response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
   await chat.getByTestId('runner-message').fill(seventh);
