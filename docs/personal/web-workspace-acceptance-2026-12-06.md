@@ -32,7 +32,7 @@
 | 响应式与可访问性 | 10 个视图 × 3 个视口，浅色与深色各一次，共 60 个组合，0 问题：无横向溢出、无对比度不足、无未命名控件、无未标注输入、无缺失 alt、0 未测量节点、0 页面错误 |
 | 动效 | 正常与「减少动态」两种偏好下，8 个视图与登录页都没有运行中的动画；唯一的声明过渡是输入框聚焦，在「减少动态」下关闭 |
 | 极端内容 | 400 字符无空格 token、300 字符链接、160 个连续汉字与 80 字符名称，在 6 个视图 × 3 个视口共 18 个组合中没有横向溢出，也没有可横向滚动的容器，0 页面错误 |
-| 此前通过的验收 | 本轮之前在本机跑通并通过、本轮没有重跑：`roo-chat`、`group-avatar`、`agentroom`、`roomie`、`roomie-context`、`friend-agent-roster`、`discovery-browser-eval`、`playrooms`、`owned-agent-directory-browser` |
+| 此前通过的验收 | 今晚改动后补跑：`roo-chat`、`group-avatar`、`agentroom`、`roomie`、`roomie-context`、`friend-agent-roster`、`discovery-browser-eval`、`playrooms` 与 `integrated-groups` 全部通过。`owned-agent-directory-browser` 在本机失败：独立浏览器上下文读取已归档的工作区会话时源端返回 503 `owned_workspace_offline`；把前端源码回退到今晚改动前的提交后失败点完全一致（脚本第 531 行），因此不是今晚改动引起的 |
 | 发布门禁 | `/downloads/pile-in-runner` 105,687 字节，sha256 `a836d7a91edb84fae3cb941d4a48fff0ed894111588a15bf04900a7830937be6` 与发布的校验和一致；`dev/check-friends-release.mjs` 对真实 Friends 库接受当前运行时 |
 
 ## 五个优先场景
