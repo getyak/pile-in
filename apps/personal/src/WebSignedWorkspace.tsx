@@ -107,18 +107,19 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     if (focusedView.current === route.view) return;
     focusedView.current = route.view;
     let frame = 0;
-    // Every view but the inbox arrives in its own chunk, so on a slow connection its heading can take several
-    // seconds to render: keep trying until it does, and stop once the view reports that it failed instead.
+    // The requests view arrives in its own chunk, so on a slow connection its heading can take several seconds to
+    // render: keep trying until it does. Stop once the view has rendered a heading that is hidden (a narrow layout
+    // with a conversation open has none to focus) or once the view itself reports that it failed.
     const deadline = performance.now() + 15000;
     // A suspended transition keeps the previous view mounted but hidden, so only a
     // rendered heading counts, and focus has to be confirmed before stopping.
     const focusHeading = () => {
-      const heading = [...document.querySelectorAll<HTMLElement>(".web-workspace :is(main, aside) h1")]
-        .find(node => node.getClientRects().length > 0);
+      const headings = [...document.querySelectorAll<HTMLElement>(".web-workspace :is(main, aside) h1")];
+      const heading = headings.find(node => node.getClientRects().length > 0);
       if (heading) {
         heading.focus({ preventScroll: true });
         if (document.activeElement === heading) return;
-      } else if (document.querySelector('[data-testid="web-view-error"]')) return;
+      } else if (headings.length > 0 || document.querySelector('[data-testid="web-view-error"]')) return;
       if (performance.now() < deadline) frame = requestAnimationFrame(focusHeading);
     };
     focusHeading();
@@ -496,7 +497,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           <button type="button" className="web-button" onClick={onReload}>重试</button></div>}
         {organization.error && <p role="alert">{organization.error}</p>}
         {reading.error && <p role="alert">{reading.error}</p>}
-        {shared.error && <p role="alert">{shared.error}</p>}
+        {shared.error && <p role="alert" data-testid="web-shared-conversations-error">{shared.error}</p>}
         {owned.error && <p role="alert">{owned.error}</p>}
         {!loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
           <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。"

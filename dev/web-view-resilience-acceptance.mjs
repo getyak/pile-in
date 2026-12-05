@@ -14,6 +14,7 @@ const requireDesktop = createRequire(new URL('../apps/desktop/package.json', imp
 const { chromium, expect } = requireDesktop('@playwright/test');
 const codes = new Map();
 const email = 'view-resilience@example.test';
+const narrowEmail = 'view-narrow@example.test';
 
 const signIn = async (page, address, name) => {
   await page.goto(service.origin + '/app');
@@ -24,7 +25,8 @@ const signIn = async (page, address, name) => {
   await page.getByTestId('friends-account-start').click();
   await expect(page.getByTestId('friends-account-code')).toBeVisible();
   await page.getByTestId('friends-account-code').fill(codes.get(address));
-  await page.getByTestId('friends-account-name').fill(name);
+  const nameField = page.getByTestId('friends-account-name');
+  if (await nameField.count()) await nameField.fill(name);
   await page.getByTestId('friends-account-verify').click();
   await expect(page.getByTestId('web-workspace')).toBeVisible();
 };
@@ -35,7 +37,10 @@ try {
     dataDir,
     staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
     sendCode: async (recipient, code) => { codes.set(recipient, code); },
-    webAgents: [{ id: 'resilience-agent', name: '韧性 Agent', url: 'http://127.0.0.1:1', emails: [email] }],
+    webAgents: [
+      { id: 'resilience-agent', name: '韧性 Agent', url: 'http://127.0.0.1:1', emails: [email] },
+      { id: 'narrow-agent', name: '窄屏 Agent', url: 'http://127.0.0.1:1', emails: [narrowEmail] },
+    ],
   });
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
@@ -127,6 +132,25 @@ try {
   await late.screenshot({ path: join(evidence, 'view-panel-loading.png') });
   release();
   await expect(late.getByTestId('web-sessions')).toBeVisible();
+
+  // A narrow layout with a conversation open hides the list, so the view has no visible heading to wait for: the wait
+  // stops as soon as the conversation renders instead of polling for the rest of the window.
+  const narrow = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await narrow.addInitScript(() => {
+    window.__frames = 0;
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => frame(time => { window.__frames += 1; callback(time); });
+  });
+  await signIn(narrow, narrowEmail, '窄屏验收');
+  await narrow.getByTestId('web-nav-agents').click();
+  await expect(narrow.getByTestId('web-agent-open')).toBeVisible();
+  await narrow.getByTestId('web-agent-open').click();
+  await expect(narrow.getByTestId('web-agent-chat')).toBeVisible();
+  await narrow.waitForTimeout(1200);
+  const settledNarrow = await narrow.evaluate(() => window.__frames);
+  await narrow.waitForTimeout(1000);
+  const laterNarrow = await narrow.evaluate(() => window.__frames);
+  assert.equal(laterNarrow, settledNarrow, `a hidden list heading stops the wait: ${settledNarrow} frames then ${laterNarrow}`);
   assert.deepEqual(errors, [], 'the refused chunk raised no uncaught page error');
   console.log('PASS resilience: a view whose chunk fails keeps the shell usable and offers one recovery action');
 } finally {
