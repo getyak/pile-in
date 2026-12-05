@@ -40,6 +40,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const pageReads = [];
   let revision = 1;
+  let skew = false;
   // Synthetic shared conversations: a card share link on this origin, accepted, so the inbox can open it.
   const invitation = index => ({
     id: `card-${index}`,
@@ -60,7 +61,7 @@ try {
       try { body = JSON.parse(request.postData() ?? '{}'); } catch { body = {}; }
       if (body.action !== 'card-received') return route.continue();
       pageReads.push(body.before ? 'next-page' : 'first-page');
-      return route.fulfill({ json: { revision, invitations: [invitation(3)] } });
+      return route.fulfill({ json: { revision: skew ? revision + 1 : revision, invitations: [invitation(3)] } });
     }
     const response = await route.fetch();
     return route.fulfill({
@@ -103,6 +104,20 @@ try {
   assert.equal(fewest, 3, `a revision change keeps the loaded page on screen: ${fewest} rows`);
   await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
   assert.deepEqual(pageReads, ['next-page', 'next-page'], `a revision change re-reads the loaded page once: ${JSON.stringify(pageReads)}`);
+
+  // A page that comes back under a newer revision cannot be mixed with the first page the reader has: the rows stay
+  // on screen and the list says it has to be read again.
+  revision = 3;
+  skew = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const notice = page.getByTestId('web-shared-conversations-error');
+  await expect(notice).toBeVisible();
+  await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
+  skew = false;
+  revision = 4;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
   assert.deepEqual(errors, [], 'the shared pagination check raised page errors');
   console.log('PASS shared pagination: a loaded page of shared conversations is not re-fetched on later account reads, and survives a revision change');
 } finally {

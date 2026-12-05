@@ -21,24 +21,24 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
   useEffect(() => {
     if (!actorCode || revision === undefined || !cursor || limit < 2) return;
     const controller = new AbortController();
+    // A read that cannot be used keeps the pages the reader already has and says why, instead of emptying the list.
+    const keep = (error: string) => {
+      if (controller.signal.aborted) return;
+      setIndex(previous => ({ actor: actorCode, revision, next: cursor, error, chats: previous?.actor === actorCode ? previous.chats : [] }));
+    };
     const load = async () => {
       const chats: ReceivedAgentInvitation[] = [];
       let next: ReceivedAgentCursor | undefined = cursor;
       for (let offset = 1; offset < limit && next; offset++) {
         const page = await receivedAgents(actorCode, next, controller.signal, "conversations");
-        if (page.revision !== revision) return;
+        // The account moved on while this page was read, so these rows no longer belong to the first page the reader has.
+        if (page.revision !== revision) return keep("共享会话列表已更新，请重试。");
         chats.push(...page.invitations);
         next = page.nextCursor;
       }
       if (!controller.signal.aborted) setIndex({ actor: actorCode, revision, chats, next });
     };
-    const timer = globalThis.setTimeout(() => void load().catch(error => {
-      // A failed re-read keeps the pages the reader already has instead of emptying the list.
-      if (!controller.signal.aborted) setIndex(previous => ({
-        actor: actorCode, revision, next: cursor, error: friendError(error),
-        chats: previous?.actor === actorCode ? previous.chats : [],
-      }));
-    }), 250);
+    const timer = globalThis.setTimeout(() => void load().catch(error => keep(friendError(error))), 250);
     return () => { globalThis.clearTimeout(timer); controller.abort(); };
   }, [actorCode, cursor, limit, revision]);
   const next = fresh ? fresh.next : cursor;

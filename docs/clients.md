@@ -833,7 +833,7 @@ Web 会话列表行使用 `web-conversation-row`。整理入口使用 `web-chat-
 
 好友私聊和群聊使用 `web-chat-organization-muted`、`im-menu-mute` 或 `room-chat-mute` 切换静音。在 Web 和 Mac 上，静音图标分别使用 `web-chat-muted` 和 `im-chat-muted`。会话仍保留未读圆点，可访问名称包含静音状态。
 
-已接收的 Agent 对话在会话列表使用 `web-shared-conversation`、`im-received-chat-<conversationId>` 或 `room-chat-shared/<conversationId>`。各端通过 `web-shared-conversations-more`、`im-shared-conversations-more` 或 `room-shared-chats-more` 续页。归档中的链接继续打开原授权会话。
+已接收的 Agent 对话在会话列表使用 `web-shared-conversation`、`im-received-chat-<conversationId>` 或 `room-chat-shared/<conversationId>`。各端通过 `web-shared-conversations-more`、`im-shared-conversations-more` 或 `room-shared-chats-more` 续页。已加载的分页在账号 revision 变化时留在列表里并重读一次；重读无法使用时列表保留已有行并显示 `web-shared-conversations-error`。归档中的链接继续打开原授权会话。
 
 自有工作区的 Web 会话行使用 `web-workspace-conversation` 和 `data-thread-id`，以 `web-owned-conversations-more` 续页。归档行链接包含来源、Agent 和原线程。恢复后回到会话列表并保留原置顶状态。
 
