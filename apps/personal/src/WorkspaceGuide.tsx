@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Search, Settings2, Sparkles, UserPlus, Users } from "lucide-react";
-import guidePortrait from "@agentstudio/brand/assets/agentstudio.png";
+import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { api, key } from "./api";
 import type { Bootstrap } from "./types";
 import type { MatrixAction } from "./MatrixConversations";

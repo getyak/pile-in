@@ -1,4 +1,4 @@
-import guidePortrait from "@agentstudio/brand/assets/agentstudio.png";
+import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";

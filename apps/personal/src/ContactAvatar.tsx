@@ -12,7 +12,7 @@ import opencodeIcon from "@agentstudio/brand/assets/opencode.png";
 import grokIcon from "@agentstudio/brand/assets/grokbot.png";
 import museIcon from "@agentstudio/brand/assets/muse-mark.png";
 import cueIcon from "@agentstudio/brand/assets/cue.png";
-import guidePortrait from "@agentstudio/brand/assets/agentstudio.png";
+import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { contactPresenceBadge, contactStatus, type ContactPresenceInput } from "./contact-presence";
 import { GroupAvatar } from "./GroupAvatar";
 import type { AvatarActivity, Contact } from "./types";

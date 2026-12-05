@@ -15,7 +15,7 @@ import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
 import { DecisionView, Modal, Preferences, Reader } from "./ConversationPanels";
 import { WorkspaceWelcome } from "./WorkspaceTools";
-import guidePortrait from "@agentstudio/brand/assets/agentstudio.png";
+import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from "./WorkspaceGuide";
 import { RoomieChat } from "./RoomieChat";

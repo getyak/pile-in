@@ -58,6 +58,15 @@ async function firstScreen({ label, matrixWeb }) {
     }
 
     await expect(page.getByTestId('web-welcome')).toBeVisible();
+    // The guide portrait is painted at 56 px, so it ships at the 288 px avatar size instead of the 1024 px original.
+    const portrait = await page.evaluate(async () => {
+      const image = document.querySelector('.web-welcome-portrait');
+      const response = await fetch(image.currentSrc);
+      return { bytes: (await response.arrayBuffer()).byteLength, natural: image.naturalWidth, width: Math.round(image.getBoundingClientRect().width) };
+    });
+    assert.ok(portrait.bytes <= 120_000, `the guide portrait stays small: ${JSON.stringify(portrait)}`);
+    assert.ok(portrait.natural <= 288 && portrait.width * 3 <= portrait.natural,
+      `the guide portrait stays sharp on 3x displays: ${JSON.stringify(portrait)}`);
     const connect = page.getByTestId('web-welcome-connect');
     await expect(connect).toBeVisible();
     assert.match(await connect.innerText(), /连接一台电脑/);

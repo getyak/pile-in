@@ -26,7 +26,7 @@ The exporter crops just inside the source tile at `(100, 94, 1056, 1056)` in App
 | --- | --- |
 | Desktop window/Dock and README | `apps/desktop/resources/icon.png` — 1024 px with transparent native padding |
 | Packaged macOS bundle | `apps/desktop/resources/icon.icns` — all standard 16–1024 px representations |
-| In-app brand/sign-in image | `packages/brand/assets/agentstudio.png` — opaque 1024 px |
+| In-app brand/sign-in image | `packages/brand/assets/agentstudio.png` — opaque 1024 px; the personal renderer ships the derived `agentstudio-288.png` because it never paints the artwork above 96 px |
 | Expo app icon | `apps/mobile/assets/icon.png` — opaque 1024 px |
 | Expo web favicon | `apps/mobile/assets/favicon.png` — 48 px with transparent padding |
 
