@@ -72,6 +72,17 @@ test('the web client is served compressed only when the browser accepts gzip', a
   const aliasAccepted = await read('/assets/app.js', 'gzip;q=0, x-gzip');
   assert.equal(aliasAccepted.headers['content-encoding'], 'gzip', 'a later x-gzip accepts gzip');
 
+  // A weight outside the qvalue grammar makes the element unusable, and "*" covers a coding that is not named.
+  const unparsable = await read('/assets/app.js', 'gzip;q=abc');
+  assert.equal(unparsable.headers['content-encoding'], undefined, 'an unparsable weight refuses gzip');
+  assert.equal(unparsable.body.toString('utf8'), script);
+  const tooPrecise = await read('/assets/app.js', 'gzip;q=1.0000');
+  assert.equal(tooPrecise.headers['content-encoding'], undefined, 'a weight outside the qvalue grammar refuses gzip');
+  const wildcard = await read('/assets/app.js', '*');
+  assert.equal(wildcard.headers['content-encoding'], 'gzip', '* accepts gzip');
+  const namedRefusal = await read('/assets/app.js', '*, gzip;q=0');
+  assert.equal(namedRefusal.headers['content-encoding'], undefined, 'a named refusal outranks *');
+
   const plain = await read('/assets/app.js', 'identity');
   assert.equal(plain.status, 200);
   assert.equal(plain.headers['content-encoding'], undefined);
