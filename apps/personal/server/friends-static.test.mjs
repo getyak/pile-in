@@ -16,6 +16,8 @@ test('the web client is served compressed only when the browser accepts gzip', a
   const photo = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   await writeFile(join(dist, 'web.html'), html);
   await writeFile(join(dist, 'assets/app.js'), script);
+  await writeFile(join(dist, 'assets/app-DNiim3Op.js'), script);
+  await writeFile(join(dist, 'assets/people-anime-green-288.png'), photo);
   await writeFile(join(dist, 'assets/photo.png'), photo);
   const service = await openFriendsService({ dataDir: join(root, 'data'), staticDir: dist });
   t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
@@ -42,6 +44,24 @@ test('the web client is served compressed only when the browser accepts gzip', a
   assert.equal(bundle.headers['content-encoding'], 'gzip');
   assert.equal(bundle.headers['cache-control'], 'public, max-age=86400');
   assert.equal(gunzipSync(bundle.body).toString('utf8'), script);
+
+  // A content-hashed asset never changes in place, so a returning reader keeps it for good; the page itself never caches.
+  const hashed = await read('/assets/app-DNiim3Op.js', 'gzip');
+  assert.equal(hashed.status, 200);
+  assert.equal(hashed.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal(page.headers['cache-control'], 'no-store');
+  // A name that only looks hashed keeps the one-day cache.
+  const lookalike = await read('/assets/people-anime-green-288.png', 'identity');
+  assert.equal(lookalike.headers['cache-control'], 'public, max-age=86400');
+
+  const refused = await read('/assets/app.js', 'gzip;q=0, identity');
+  assert.equal(refused.status, 200);
+  assert.equal(refused.headers['content-encoding'], undefined);
+  assert.equal(refused.body.toString('utf8'), script);
+
+  const weighted = await read('/assets/app.js', 'gzip;q=0.5');
+  assert.equal(weighted.headers['content-encoding'], 'gzip');
+  assert.equal(gunzipSync(weighted.body).toString('utf8'), script);
 
   const plain = await read('/assets/app.js', 'identity');
   assert.equal(plain.status, 200);

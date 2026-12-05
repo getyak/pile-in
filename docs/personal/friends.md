@@ -61,7 +61,7 @@ AGENTROOM_FRIENDS_URL=https://friends.example.org \
   pnpm start:friends
 ```
 
-服务对 HTML、JS、CSS 与 SVG 静态资源做 gzip 协商压缩（浏览器声明支持时发送 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`），图片与字体保持原样；反向代理可以再叠加自己的压缩。默认端口为 18753，可用 `AGENTROOM_FRIENDS_PORT` 修改。默认静态目录为个人 Web 构建的 `apps/personal/dist`，可用 `AGENTROOM_FRIENDS_STATIC_DIR` 覆盖。默认数据库位置为仓库的 `.local/friends`，长期部署应设独立持久目录并备份 SQLite。只在回环端口由受控反向代理接入且该代理会覆盖访客 IP 头时设置 `AGENTROOM_FRIENDS_TRUST_PROXY=1`。默认读取 `X-Real-IP`。由 Cloudflare Tunnel 直接接入时，可以设置 `AGENTROOM_FRIENDS_PROXY_IP_HEADER=cf-connecting-ip`。
+服务对 HTML、JS、CSS 与 SVG 静态资源做 gzip 协商压缩（浏览器声明支持 gzip 且没有用 `q=0` 拒绝时发送 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`），图片与字体保持原样；反向代理可以再叠加自己的压缩。`assets/` 下带八位内容哈希的文件名发送 `Cache-Control: public, max-age=31536000, immutable`，回访不再重新下载；其余 `assets/` 文件保留一天缓存，页面本身始终是 `no-store`。默认端口为 18753，可用 `AGENTROOM_FRIENDS_PORT` 修改。默认静态目录为个人 Web 构建的 `apps/personal/dist`，可用 `AGENTROOM_FRIENDS_STATIC_DIR` 覆盖。默认数据库位置为仓库的 `.local/friends`，长期部署应设独立持久目录并备份 SQLite。只在回环端口由受控反向代理接入且该代理会覆盖访客 IP 头时设置 `AGENTROOM_FRIENDS_TRUST_PROXY=1`。默认读取 `X-Real-IP`。由 Cloudflare Tunnel 直接接入时，可以设置 `AGENTROOM_FRIENDS_PROXY_IP_HEADER=cf-connecting-ip`。
 
 回滚时先运行 `node dev/check-friends-release.mjs <friends.sqlite> <候选服务的 agent-card-sharing.mjs>`。存在未撤销的限时分享时，目标服务必须支持到期检查，包括已到期且只读的原会话。存在仍未撤销且要求首问审批的定向分享时，目标服务必须支持该审批规则。若检查拒绝，保留当前服务端。需要回退界面时可将静态目录切回上一个已验证版本。
 

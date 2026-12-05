@@ -1251,6 +1251,13 @@ function json(response, status, result, headers = {}) {
 }
 
 const compressibleTypes = new Set(['.html', '.js', '.css', '.svg']);
+// A client can refuse gzip outright with q=0, so the header is read as a list of weighted codings.
+const acceptsGzip = (header = '') => header.split(',').some(part => {
+  const [coding, ...parameters] = part.trim().split(';');
+  if (!['gzip', 'x-gzip'].includes(coding.trim().toLowerCase())) return false;
+  const quality = parameters.map(parameter => /^\s*q=([0-9.]+)\s*$/i.exec(parameter)).find(Boolean);
+  return quality ? Number(quality[1]) > 0 : true;
+});
 
 function staticFile(request, response, directory, pathname) {
   const file = pathname === '/' || pathname === '/app' ? 'web.html'
@@ -1261,10 +1268,13 @@ function staticFile(request, response, directory, pathname) {
   if (!mime || !existsSync(path) || !statSync(path).isFile()) return false;
   // Text assets shrink by about two thirds on the wire; images and fonts are already compressed.
   const compressible = compressibleTypes.has(extname(file)) && statSync(path).size >= 1024;
-  const gzip = compressible && /\bgzip\b/.test(request.headers['accept-encoding'] || '');
+  const gzip = compressible && acceptsGzip(request.headers['accept-encoding']);
+  // The build writes every asset under a content-hashed name, so those never change in place and a returning
+  // reader never has to download them again; anything else under assets/ keeps the one-day cache.
+  const hashed = file.startsWith('assets/') && /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/.test(file);
   response.writeHead(200, {
     ...(file.endsWith('.html') ? staticHeaders : secureHeaders), 'Content-Type': mime,
-    ...(file.startsWith('assets/') ? { 'Cache-Control': 'public, max-age=86400' } : {}),
+    ...(file.startsWith('assets/') ? { 'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' } : {}),
     ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
     ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
   });
