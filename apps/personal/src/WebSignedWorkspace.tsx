@@ -198,9 +198,17 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     };
   }, [code, inboxOpen, onSessionChanged, revision]);
 
-  // Opening the first conversation otherwise waits for the chat chunks. Warm them while the inbox is idle; a
+  const agents = catalog?.agents ?? [];
+  const people = [...new Map([
+    ...(state.socialContacts ?? []).filter(contact => contact.canMessage).map(contact => [contact.person.code, contact.person] as const),
+    ...state.relationships.filter(relationship => relationship.state === "accepted").map(relationship => [relationship.person.code, relationship.person] as const),
+  ]).values()];
+  // Opening the first friend or group conversation otherwise waits for the chat chunks. Warm them while the inbox is
+  // idle, and only for an account that has one to open, so a new account does not download a chat it cannot start; a
   // refused chunk stays refused, because the view asks for it again when it is actually opened.
+  const warmChat = people.length > 0 || (state.rooms ?? []).length > 0;
   useEffect(() => {
+    if (!warmChat) return;
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (connection?.saveData || !navigator.onLine) return;
     const warm = () => { void import("./Friends").catch(() => {}); };
@@ -210,13 +218,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     }
     const timer = window.setTimeout(warm, 1200);
     return () => window.clearTimeout(timer);
-  }, []);
-
-  const agents = catalog?.agents ?? [];
-  const people = [...new Map([
-    ...(state.socialContacts ?? []).filter(contact => contact.canMessage).map(contact => [contact.person.code, contact.person] as const),
-    ...state.relationships.filter(relationship => relationship.state === "accepted").map(relationship => [relationship.person.code, relationship.person] as const),
-  ]).values()];
+  }, [warmChat]);
 
   return <div className="web-workspace" data-testid="web-workspace">
     <header className="web-topbar">

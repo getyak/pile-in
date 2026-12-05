@@ -67,6 +67,11 @@ async function firstScreen({ label, matrixWeb }) {
     assert.ok(portrait.bytes <= 120_000, `the guide portrait stays small: ${JSON.stringify(portrait)}`);
     assert.ok(portrait.natural <= 288 && portrait.width * 3 <= portrait.natural,
       `the guide portrait stays sharp on 3x displays: ${JSON.stringify(portrait)}`);
+    // A new account has no friend or group conversation to open, so the chat chunks stay on disk.
+    await page.waitForTimeout(2500);
+    const warmed = await page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(name => /\/assets\/(Friends|Markdown|ChatMessage)-[^/]+\.js$/.test(name)));
+    assert.deepEqual(warmed, [], `a new account does not download the chat chunks: ${JSON.stringify(warmed)}`);
     const connect = page.getByTestId('web-welcome-connect');
     await expect(connect).toBeVisible();
     assert.match(await connect.innerText(), /连接一台电脑/);
