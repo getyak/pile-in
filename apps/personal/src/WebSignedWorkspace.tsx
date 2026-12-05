@@ -6,6 +6,7 @@ import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, Inbox, Laptop, MessageCir
 import type { FriendsState } from "./Friends";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { WebAccountSessions } from "./WebAccountSessions";
 import { Brand } from "./WebBrand";
 import { ReceivedAgentInvitations } from "./ReceivedAgentInvitations";
@@ -214,7 +215,8 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         data-testid="web-account-profile-link"
         onClick={event => intercept(event, { view: "settings" }, go)}><span aria-hidden="true">{Array.from(profile.name).slice(0, 1).join("") || "我"}</span><strong>{profile.name}</strong></a>
     </header>
-    <Suspense fallback={<p className="web-view-loading" role="status">正在打开页面…</p>}>{inboxOpen && <ConversationWorkspace route={route} profile={profile}
+    <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
+      message="这部分页面没有加载成功。可以切换到其他页面，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开页面…</p>}>{inboxOpen && <ConversationWorkspace route={route} profile={profile}
       agents={agents} people={people} rooms={state.rooms ?? []} friendInbox={state.friendInbox} receivedConversations={state.receivedConversations}
       matrixWebOrigin={state.matrixWebOrigin}
       receivedAgentResume={receivedAgentResume}
@@ -260,7 +262,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         <Friends browser accountOnly shareProfile webWorkspace={{}} />
         <WebAccountSessions actorCode={code} boundSessionRevocation={state.boundSessionRevocation} onSessionChanged={onSessionChanged} />
       </div>
-    </main>}</Suspense>
+    </main>}</Suspense></ErrorBoundary>
   </div>;
 }
 

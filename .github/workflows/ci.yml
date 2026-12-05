@@ -117,6 +117,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-main-chat" node dev/friends-main-chat-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/account-drafts" node dev/account-drafts-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-first-screen" node dev/web-first-screen-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-view-resilience" node dev/web-view-resilience-acceptance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -149,4 +150,5 @@ jobs:
             output/playwright/agent-card/
             output/playwright/paired-runner/
             ${{ runner.temp }}/web-first-screen/
+            ${{ runner.temp }}/web-view-resilience/
           if-no-files-found: ignore
