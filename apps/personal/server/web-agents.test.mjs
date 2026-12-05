@@ -234,5 +234,24 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   assert.equal(slowTurn.status, 'completed');
   assert.equal(slowTurn.reply, 'Verified reply');
   console.log('PASS a synchronous reply that arrives after the poll lease is still recorded');
+
+  // A turn that waited in the queue keeps its whole reply window from the moment it is dispatched.
+  const waitingBinding = db.prepare('SELECT binding FROM web_agent_turns WHERE id=?').get(slowId).binding;
+  const queuedAt = clock - 20_000;
+  const waitingId = randomUUID();
+  insert.run(waitingId, owner.actorCode, agentId, waitingBinding, randomUUID(), 'Slow reply after a queue wait', 'queued', null,
+    queuedAt, queuedAt + 180_000, clock);
+  let waitingTurn;
+  for (let tries = 0; tries < 25; tries++) {
+    await delay(2000);
+    // The frozen clock only ages the row when this test moves it, and by then the row has been dispatched.
+    if (tries === 0) clock += 170_000;
+    const result = await agentPost(owner, { action: 'chat', agentId });
+    waitingTurn = result.body.turns.find(value => value.id === waitingId);
+    if (waitingTurn && waitingTurn.status !== 'queued' && waitingTurn.status !== 'running') break;
+  }
+  assert.equal(waitingTurn.status, 'completed');
+  assert.equal(waitingTurn.reply, 'Verified reply');
+  console.log('PASS a reply that waited in the queue keeps its full window from dispatch');
   db.close();
 });

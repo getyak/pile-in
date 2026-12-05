@@ -143,6 +143,17 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     }
   }, [attemptKey, matched, sending]);
 
+  const missingTurn = useRef(0);
+  useEffect(() => {
+    if (!loaded || sending || historyError || !attempt?.jobId || matched) { missingTurn.current = 0; return; }
+    missingTurn.current += 1;
+    // A confirmed job that two successful reads never show was cleared or lost elsewhere, so keep the client id
+    // but let the reader retry or discard it instead of leaving the composer locked.
+    if (missingTurn.current < 2) return;
+    setConfirmedJob(undefined);
+    updateAttempt({ ...attempt, jobId: undefined });
+  }, [attempt, historyError, loaded, matched, sending, turns]);
+
   const resetSearch = () => {
     searchOlder.current?.abort();
     setSearchPage(undefined);
@@ -382,9 +393,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       if (result.cleared) {
         // The stored receipt belongs to a turn that was cleared elsewhere, so this send created nothing.
         updateAttempt(null);
-        updateDraft(input.text);
-        setFiles(input.files ?? []);
-        setActionError("这条消息的记录已被清空，没有重新发送。内容已放回输入框。");
+        // The composer may already hold something the reader typed while this send was in flight.
+        const restore = !(readStored(draftKey) ?? "").trim();
+        if (restore) {
+          updateDraft(input.text);
+          setFiles(input.files ?? []);
+        }
+        setActionError(restore ? "这条消息的记录已被清空，没有重新发送。内容已放回输入框。"
+          : "这条消息的记录已被清空，没有重新发送。输入框里已有的内容保持不变。");
       } else {
         setConfirmedJob(result.jobId);
         updateAttempt({ ...input, jobId: result.jobId });
@@ -392,7 +408,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       setRefresh(current => current + 1);
     } catch (error) {
       if (webSessionChanged(error)) {
-        updateAttempt(null);
+        // The outcome is unknown, so the client id stays stored for an identical retry instead of being dropped.
+        updateAttempt({ ...input, abandoned: true });
         onSessionChanged();
       }
       if (error instanceof RequestError && error.status === 409) setRefresh(current => current + 1);
@@ -569,6 +586,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
             updateAttempt({ ...preview, abandoned: true }); setActionError("");
           }}>放弃这条消息</button>}
         </div>}
+        {attempt?.abandoned && !matched && <div className="web-message web-user-message web-abandoned-message" data-testid="web-agent-abandoned-message">
+          <p>{attempt.text}</p>
+          {Boolean(attempt.files?.length) && <ul className="web-file-list">{attempt.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
+          <small role="status">已放弃，可能已经发出。</small>
+        </div>}
       </div>
     </div>
     {!atBottom && !term && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
@@ -577,7 +599,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       {needsReview && <p className="web-attempt-hint" role="status">核对上一轮结果后即可继续发送消息。</p>}
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
-        已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
+        已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
       {Boolean(files.length) && <ul className="web-file-list">
         {files.map((file, index) => <li key={`${file.name}-${index}`}>
           <Paperclip size={14} aria-hidden="true" />{file.name}
@@ -588,7 +610,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         <input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
           data-testid="web-agent-file-input" onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label="添加文本文件" title="选择要发给远程 Agent 的文本文件"
-          data-testid="web-agent-attach" disabled={sending || readingFiles || Boolean(attempt)} onClick={() => fileInput.current?.click()}>
+          data-testid="web-agent-attach" disabled={sending || readingFiles || Boolean(attempt && !attempt.abandoned)} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button>
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />

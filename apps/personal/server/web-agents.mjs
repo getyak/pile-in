@@ -408,10 +408,11 @@ export class WebAgentService {
       const lease = randomUUID();
       const row = this.db.prepare(`UPDATE web_agent_turns SET status='running', lease_id=?,
         lease_until=CASE WHEN task_id IS NULL THEN ? ELSE ? END,
+        deadline=CASE WHEN task_id IS NULL THEN ? ELSE deadline END,
         cancel_requested=CASE WHEN cancel_requested=1 THEN 2 ELSE cancel_requested END
         WHERE rowid = (SELECT rowid FROM web_agent_turns WHERE retry_at<=? AND
           (status='queued' OR (status='running' AND task_id IS NOT NULL AND cancel_requested<>2 AND (lease_id IS NULL OR lease_until<=?)))
-          ORDER BY retry_at,rowid LIMIT 1) RETURNING *`).get(lease, now + sendLease, now + leaseTime, now, now);
+          ORDER BY retry_at,rowid LIMIT 1) RETURNING *`).get(lease, now + sendLease, now + leaseTime, now + runTime, now, now);
       if (!row) return;
       const controller = new AbortController();
       const promise = this.run(row, controller.signal).catch(() => {
