@@ -12,6 +12,8 @@ const TOKEN_A = 'SYNTHETIC_TEST_BEARER_ACCOUNT_A_GET476_012345';
 const TOKEN_B = 'SYNTHETIC_TEST_BEARER_ACCOUNT_B_GET476_987654';
 let serial = 0;
 const key = () => `auth-test-request-${++serial}`;
+// Windows has no POSIX mode bits: Node reports 0o666/0o777 for every path and NTFS ACLs decide access.
+const privateMode = (info, expected) => { if (process.platform !== 'win32') assert.equal(info.mode & 0o777, expected); };
 
 async function fixture(t, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'agentstudio-auth-test-'));
@@ -114,11 +116,11 @@ test('Bearer A2A connections survive restart, keep same-endpoint accounts separa
   assert.equal(credentialFiles.length, 2);
   for (const filename of credentialFiles) {
     const path = join(f.directory, 'vault/credentials', filename), bytes = await readFile(path, 'utf8');
-    assertNoSecrets(bytes); assert.equal((await stat(path)).mode & 0o777, 0o600); assert.equal(JSON.parse(bytes).format, 1);
+    assertNoSecrets(bytes); privateMode(await stat(path), 0o600); assert.equal(JSON.parse(bytes).format, 1);
   }
   assert.equal((await stat(join(f.directory, 'vault/master.key'))).size, 32);
-  assert.equal((await stat(join(f.directory, 'vault/master.key'))).mode & 0o777, 0o600);
-  assert.equal((await stat(join(f.directory, 'vault'))).mode & 0o777, 0o700);
+  privateMode(await stat(join(f.directory, 'vault/master.key')), 0o600);
+  privateMode(await stat(join(f.directory, 'vault')), 0o700);
 });
 
 test('MCP authenticates initialization, discovery, and tools/call; sanitized raw receipts and catalog never expose the token to the model', async (t) => {

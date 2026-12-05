@@ -1,4 +1,8 @@
 import { test } from 'node:test';
+// The worker fixtures run a native Codex conversation, which needs an isolated file-auth home Windows cannot build.
+const workerTest = process.platform === 'win32'
+  ? (name, fn) => test(name, { skip: 'guest Codex isolation is not available on Windows' }, fn)
+  : test;
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -184,7 +188,7 @@ async function workerFixture(t) {
   return { restart, api, send, wait, calls, chat, deps:options.localAgentDeps, configPath:join(authDirectory,'config.toml'), get app() { return app; } };
 }
 
-test('private Codex chat resumes one native thread after a worker restart', async t => {
+workerTest('private Codex chat resumes one native thread after a worker restart', async t => {
   const fixture = await workerFixture(t);
   const first = await fixture.send('Original synthetic note');
   assert.equal(first.runs[0].contextDispatch?.mode,'bootstrap',first.runs[0].error);
@@ -199,7 +203,7 @@ test('private Codex chat resumes one native thread after a worker restart', asyn
   assert.ok(!JSON.stringify((await fixture.api(`/threads/${fixture.chat.id}`)).body).includes(threadId));
 });
 
-test('Codex interruption after dispatch retains uncertainty and never submits a second turn', async t => {
+workerTest('Codex interruption after dispatch retains uncertainty and never submits a second turn', async t => {
   const fixture = await workerFixture(t);
   const failed = await fixture.send('[DROP]');
   const run = failed.runs[0];
@@ -210,7 +214,7 @@ test('Codex interruption after dispatch retains uncertainty and never submits a 
   assert.equal((await fixture.api(`/threads/${fixture.chat.id}/messages`,{text:'Later request'})).status,409);
 });
 
-test('a confirmed owner stop retires the native Codex generation and allows a new message', async t => {
+workerTest('a confirmed owner stop retires the native Codex generation and allows a new message', async t => {
   const fixture = await workerFixture(t);
   const path = `/threads/${fixture.chat.id}`;
   assert.equal((await fixture.api(`${path}/messages`,{text:'[HOLD]'})).status,200);
@@ -227,7 +231,7 @@ test('a confirmed owner stop retires the native Codex generation and allows a ne
   assert.deepEqual((await fixture.calls()).map(call=>call.threadMethod),['thread/start','thread/start']);
 });
 
-test('official Codex continuation preserves configured transport and rejects ambiguous overrides', async t => {
+workerTest('official Codex continuation preserves configured transport and rejects ambiguous overrides', async t => {
   const fixture = await workerFixture(t);
   const executionSnapshot = {provider:'openai',model:'fixture-model',thinking:'low'};
   const capability = deps=>conversationCodexCapability({deps,executionSnapshot});
@@ -241,7 +245,7 @@ test('official Codex continuation preserves configured transport and rejects amb
   assert.equal(await capability({...fixture.deps,env:{...fixture.deps.env,OPENAI_BASE_URL:'https://example.invalid'}}),null);
 });
 
-test('long Codex inputs keep legacy compatibility while native prompt echoes stay bounded separately', async t => {
+workerTest('long Codex inputs keep legacy compatibility while native prompt echoes stay bounded separately', async t => {
   const fixture = await workerFixture(t);
   const path = `/threads/${fixture.chat.id}/messages`;
   const attachments = sizes=>sizes.map((size,index)=>({name:`synthetic-${index}.txt`,text:'x'.repeat(size)}));

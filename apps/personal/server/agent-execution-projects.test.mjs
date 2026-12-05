@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { createPersonalServer } from './index.mjs';
@@ -86,7 +86,7 @@ test('desktop private chat inherits the Agent directory and stages files outside
   const run = await f.wait(result.runs.at(-1).id);
   assert.equal(run.status, 'completed', run.error);
   assert.equal(f.executions[0].childDirectory, f.projects.first);
-  assert.ok(f.executions[0].mediaFiles[0].path.startsWith(join(f.app.store.dataDir, 'workspaces') + '/'));
+  assert.ok(f.executions[0].mediaFiles[0].path.startsWith(join(f.app.store.dataDir, 'workspaces') + sep));
   assert.deepEqual(await readdir(f.projects.first), []);
 });
 
@@ -148,7 +148,8 @@ test('Pi cannot launch a selected project with a pending legacy directory migrat
   const f = await fixture(t, 'pi');
   const path = `/threads/${f.thread.id}`;
   await mkdir(join(f.projects.second, 'commands'));
-  await symlink(f.projects.second, join(f.projects.first, '.pi'));
+  // Windows only allows unprivileged directory links as junctions; both report as symbolic links to lstat.
+  await symlink(f.projects.second, join(f.projects.first, '.pi'), process.platform === 'win32' ? 'junction' : 'dir');
   const project = await f.app.registerExecutionProject(f.projects.first);
   await f.api(`${path}/working-directory`, { selection: project.id });
   const result = await f.api(`${path}/messages`, { text: 'Read the selected directory', workingProjectId: project.id });

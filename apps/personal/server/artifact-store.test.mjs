@@ -42,7 +42,8 @@ test('staging preserves expected hashes and rejects path traversal or symlink es
   const stage = f.artifacts.stage(base.artifact.id, 'editing', base.revision.id, actor);
   assert.throws(() => f.artifacts.write(stage.id, { path: '../escape', text: 'bad', expectedHash: null }, actor), code('invalid_path'));
   assert.throws(() => f.artifacts.write(stage.id, { path: 'brief.md', text: 'bad', expectedHash: 'wrong' }, actor), code('file_conflict'));
-  symlinkSync(f.directory, join(stage.directory, 'outside'));
+  // Windows only allows unprivileged directory links as junctions; both report as symbolic links to lstat.
+  symlinkSync(f.directory, join(stage.directory, 'outside'), process.platform === 'win32' ? 'junction' : 'dir');
   assert.throws(() => f.artifacts.write(stage.id, { path: 'outside/private.md', text: 'bad', expectedHash: null }, actor), code('invalid_path'));
   assert.ok(!existsSync(join(f.directory, 'private.md')));
 });

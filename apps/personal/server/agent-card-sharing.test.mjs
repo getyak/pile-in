@@ -531,7 +531,8 @@ test('a share deadline stops new claims and late delivery while an authorized re
   assert.equal(incoming.conversationId, opened.conversation.id);
   assert.equal((await f.ok('card-list', {}, owner.auth)).cards.find(item => item.id === card.id).expired, true);
   const database = new DatabaseSync(f.databasePath, { readOnly: true });
-  t.after(() => database.close());
+  // The fixture removes its directory in an earlier after hook, and Windows cannot unlink a WAL file this connection holds.
+  t.after(() => { try { database.close(); } catch { /* already closed at the end of the test */ } });
   const currentRuntime = await readFile(new URL('./agent-card-sharing.mjs', import.meta.url), 'utf8');
   assert.throws(() => checkFriendsRelease(database, ''), /unrevoked timed shares/);
   assert.doesNotThrow(() => checkFriendsRelease(database, currentRuntime));
@@ -539,6 +540,7 @@ test('a share deadline stops new claims and late delivery while an authorized re
   assert.equal((await f.raw('card-view', fields, view.auth)).status, 404);
   for (const issued of [unopened, publicLink]) await f.ok('card-revoke', { cardId: issued.id }, owner.auth);
   assert.doesNotThrow(() => checkFriendsRelease(database, ''));
+  database.close();
 });
 
 test('sent approvals preserve receipts across later requests and stay scoped to the requesting account', async t => {
@@ -1653,7 +1655,7 @@ test('approval and withdrawal bind to source device, support day grants and stop
   }
 });
 
-test('pending question resumes on its source host and a tool read rechecks withdrawal', async t => {
+test('pending question resumes on its source host and a tool read rechecks withdrawal', { skip: process.platform === 'win32' ? 'guest Codex isolation is not available on Windows' : false }, async t => {
   const f = await fixture(t);
   const owner = await f.login('owner@example.test');
   const dataDir = await mkdtemp(join(tmpdir(), 'agentroom-card-revocation-'));

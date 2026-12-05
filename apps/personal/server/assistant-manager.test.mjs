@@ -1,4 +1,8 @@
-import test from 'node:test';
+import nodeTest from 'node:test';
+// Every fixture here installs POSIX shell executables, tar links and signalable process groups, none of which exist on Windows.
+const test = process.platform === 'win32'
+  ? (name, fn) => nodeTest(name, { skip: 'installer fixtures need POSIX executables, links and process groups' }, fn)
+  : nodeTest;
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, stat, access, readdir, symlink, rename } from 'node:fs/promises';
 import { join, dirname, delimiter } from 'node:path';

@@ -1,4 +1,9 @@
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+// A Pi transcript is proven owned with POSIX permission bits and inode identity. Windows reports 0o666 for every
+// path, so the session check fails closed there and no Pi conversation can be created, resumed or verified.
+const test = process.platform === 'win32'
+  ? (name, fn) => nodeTest(name, { skip: 'Pi transcript ownership requires POSIX permission bits' }, fn)
+  : nodeTest;
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, appendFile, readFile, writeFile, symlink, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
