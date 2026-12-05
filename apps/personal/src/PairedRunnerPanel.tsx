@@ -313,6 +313,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
             {platform === "wsl2" && <div className="runner-wsl-help" data-testid="runner-wsl-help">
               <p>在 PowerShell 运行 <code>wsl --list --verbose</code>，确认发行版为版本 2。用 <code>wsl --distribution &lt;发行版名称&gt;</code> 进入该发行版，再运行 <code>cd ~</code>。</p>
               <p>请在同一个 WSL 2 发行版内安装 Node.js、配置助手并执行下面的命令。</p>
+              <p>原生 Windows 入口尚未开放，目前只提供已验收的 WSL 2 路径。</p>
               <a className="friends-text" href="https://learn.microsoft.com/windows/wsl/install" target="_blank" rel="noreferrer">安装 WSL 2</a>
             </div>}
             <label className="friends-field">主机上已配置的助手

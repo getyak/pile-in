@@ -72,7 +72,8 @@ try {
   await expect(firstApprovalRow.getByTestId('received-agent-open')).toHaveAttribute('href', firstApproval.invitation.url);
   await expect(firstApprovalRow.getByTestId('received-agent-access')).toHaveCount(0);
   const access = cardRow(expired.card.id).getByTestId('received-agent-access');
-  await expect(access).toHaveAccessibleName('查看访问权限');
+  // Identical shares from one owner carry their documented share number in the accessible name.
+  await expect(access).toHaveAccessibleName(/^查看访问权限/);
   await expect(access).toHaveAttribute('href', exactPath);
   await access.focus();
   await access.press('Enter');

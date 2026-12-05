@@ -150,7 +150,7 @@ function safeError(code) {
   return error => error instanceof LocalAgentError && error.code === code && !JSON.stringify(error).includes(SECRET) && !error.message.includes(SECRET);
 }
 
-test('local account history reads only its bounded metadata command and drops thread details', async (t) => {
+test('local account history reads only its bounded metadata command and drops thread details', { skip: process.platform === 'win32' ? 'guest Codex isolation is not available on Windows' : false }, async (t) => {
   const f = await fixture(t);
   const checkedAt = '2026-11-14T08:00:00.000Z';
   const deps = { ...f.deps, now: () => Date.parse(checkedAt) };
@@ -246,7 +246,7 @@ test('guest mode discards user customization and private environment while retai
   assert.ok(call.args.includes('model-a'));
 });
 
-test('isolated Codex chat can run read-only without a tool session or its owning global instructions', async t => {
+test('isolated Codex chat can run read-only without a tool session or its owning global instructions', { skip: process.platform === 'win32' ? 'guest Codex isolation is not available on Windows' : false }, async t => {
   const f = await fixture(t, { version: '0.163.0' });
   const ownerHome = join(f.directory, '.codex');
   await mkdir(ownerHome);
@@ -478,6 +478,11 @@ test('execution timeout signals only its detached process group, escalates and a
   f.deps.kill = (pid, kind) => { signals.push({ pid, kind }); return process.kill(pid, kind); };
   await assert.rejects(f.execute(), safeError('timeout'));
   const trace = JSON.parse(await readFile(f.trace));
+  if (process.platform === 'win32') {
+    // Windows has no signalable process group: the adapter terminates its own child and waits for close.
+    assert.deepEqual(signals, []); assert.ok(f.closed.has(trace.pid));
+    return;
+  }
   assert.deepEqual(signals.map(x => x.pid), [-trace.pid, -trace.pid]);
   assert.deepEqual(signals.map(x => x.kind), ['SIGTERM', 'SIGKILL']); assert.ok(f.closed.has(trace.pid));
 });

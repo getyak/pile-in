@@ -373,7 +373,11 @@ async function until(check, timeout = 15_000) {
   }
 }
 
-test('extracted download discovers the local CLI and pairs, chats, and revokes against the verified browser API', { timeout: 45_000 }, async t => {
+// The extracted package needs a runner platform and a POSIX CLI shim; native Windows has neither yet.
+test('extracted download discovers the local CLI and pairs, chats, and revokes against the verified browser API', {
+  timeout: 45_000,
+  skip: pairedRunnerPlatform() === null ? 'this host has no supported runner platform' : false,
+}, async t => {
   const home = await mkdtemp(join(tmpdir(), 'agentroom-runner-e2e-'));
   const bin = join(home, 'bin');
   const codexHome = join(home, '.codex');
