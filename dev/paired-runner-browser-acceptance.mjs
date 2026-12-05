@@ -20,6 +20,9 @@ const finishedJobs = new Set();
 const stop = new AbortController();
 let service, browser, run, loginCode;
 let executions = 0;
+const jobs = [];
+let gate = null;
+let expectedPrompt;
 
 try {
   service = await openFriendsService({
@@ -105,7 +108,11 @@ try {
     execute: async (job, signal) => {
       signal.throwIfAborted();
       executions++;
-      assert.deepEqual(job.messages, [{ role: 'user', text: prompt }]);
+      jobs.push(job);
+      assert.equal(job.messages.at(-1)?.text, expectedPrompt ?? prompt, 'the runner receives the submitted turn last');
+      expectedPrompt = undefined;
+      if (gate) await gate.promise;
+      signal.throwIfAborted();
       return `**${reply}**`;
     },
   }).then(() => null, error => error);
@@ -154,12 +161,104 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: join(evidence, 'runner-conversation.png'), mask: [panel.getByTestId('runner-pair-code')] });
 
-  // The composer follows the revoke control in keyboard order.
+  // A second round in the same thread receives the earlier turn as context.
+  const second = '第二轮：请引用第一轮的「公园散步」。';
+  expectedPrompt = second;
+  const secondReceipt = page.waitForResponse(response => response.url() === endpoint &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
+  await chat.getByTestId('runner-message').fill(second);
+  await chat.getByTestId('runner-send').click();
+  const { jobId: secondJobId } = await (await secondReceipt).json();
+  await expect.poll(() => finishedJobs.has(secondJobId), { timeout: 12_000, message: 'Runner acknowledges the second job' }).toBe(true);
+  await expect(chat.getByTestId(`runner-reply-${secondJobId}`)).toHaveText(reply, { timeout: 10_000 });
+  assert.equal(executions, 2);
+  assert.ok(jobs[1].messages.some(message => message.role === 'user' && message.text === prompt),
+    'second job carries the first user turn: ' + JSON.stringify(jobs[1].messages));
+  assert.ok(jobs[1].messages.some(message => message.role === 'assistant' && message.text === `**${reply}**`),
+    'second job carries the first reply: ' + JSON.stringify(jobs[1].messages));
+
+  // A refresh while a turn runs reads the same turn back and still executes it once.
+  let release;
+  gate = { promise: new Promise(resolve => { release = resolve; }) };
+  const third = '第三轮：运行中刷新。';
+  expectedPrompt = third;
+  const thirdReceipt = page.waitForResponse(response => response.url() === endpoint &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
+  await chat.getByTestId('runner-message').fill(third);
+  await chat.getByTestId('runner-send').click();
+  const { jobId: thirdJobId } = await (await thirdReceipt).json();
+  await expect(chat.getByTestId(`runner-cancel-${thirdJobId}`)).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => executions, { timeout: 12_000, message: 'the runner claims the third turn' }).toBe(3);
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await panel.evaluate(details => { details.open = true; });
+  await runner.click();
+  await expect(chat.getByTestId(`runner-cancel-${thirdJobId}`)).toBeVisible({ timeout: 10_000 });
+  assert.equal(executions, 3, 'a refresh must not start a second execution');
+  release(); gate = null;
+  await expect.poll(() => finishedJobs.has(thirdJobId), { timeout: 12_000, message: 'Runner acknowledges the refreshed job' }).toBe(true);
+  await expect(chat.getByTestId(`runner-reply-${thirdJobId}`)).toHaveText(reply, { timeout: 10_000 });
+  assert.equal(executions, 3);
+
+  // A lost receipt keeps the request identity: the retry does not execute the turn twice.
+  const fourth = '第四轮：回执丢失后重提。';
+  expectedPrompt = fourth;
+  let dropped = false;
+  const drop = async route => {
+    if (dropped || route.request().method() !== 'POST' || route.request().postDataJSON()?.action !== 'send') return route.fallback();
+    dropped = true;
+    await route.fetch();
+    return route.abort('connectionreset');
+  };
+  await page.route(endpoint, drop);
+  await chat.getByTestId('runner-message').fill(fourth);
+  await chat.getByTestId('runner-send').click();
+  await expect(chat.getByTestId('runner-pending-message')).toContainText('发送尚未确认', { timeout: 10_000 });
+  await expect(panel.getByTestId('runner-error')).toBeVisible();
+  await page.unroute(endpoint, drop);
+  await expect(chat.getByTestId('runner-send')).toHaveText('重试发送');
+  await chat.getByTestId('runner-send').click();
+  await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0, { timeout: 12_000 });
+  await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === fourth).length,
+    { timeout: 12_000, message: 'the retried request executes once' }).toBe(1);
+
+  // A user stop waits for the execution side to confirm and publishes no reply.
+  let releaseStop;
+  gate = { promise: new Promise(resolve => { releaseStop = resolve; }) };
+  const fifth = '第五轮：主动停止。';
+  expectedPrompt = fifth;
+  const stopReceipt = page.waitForResponse(response => response.url() === endpoint &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
+  await chat.getByTestId('runner-message').fill(fifth);
+  await chat.getByTestId('runner-send').click();
+  const { jobId: stopJobId } = await (await stopReceipt).json();
+  const cancel = chat.getByTestId(`runner-cancel-${stopJobId}`);
+  await expect(cancel).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === fifth).length,
+    { timeout: 12_000, message: 'the runner claims the stopped turn' }).toBe(1);
+  await cancel.click();
+  await expect(chat.getByTestId('runner-messages')).toContainText('正在等待本机确认停止', { timeout: 10_000 });
+  releaseStop(); gate = null;
+  await expect(chat.getByTestId('runner-messages')).toContainText('已取消', { timeout: 15_000 });
+  await expect(chat.getByTestId(`runner-reply-${stopJobId}`)).toHaveCount(0);
+  assert.equal(jobs.filter(job => job.messages.at(-1)?.text === fifth).length, 1);
+
+  // The composer follows the revoke control in keyboard order. A browser that makes a
+  // scrollable region without focusable content keyboard focusable may put the message
+  // list in between, so that stop is accepted and named.
   await chat.getByTestId('runner-message').focus();
   await page.keyboard.press('Shift+Tab');
+  if (await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'runner-messages') {
+    await page.keyboard.press('Shift+Tab');
+  }
+  const focusables = await chat.evaluate(node => [...node.querySelectorAll('button, a[href], textarea, input, select, summary, [tabindex]')]
+    .map(element => element.getAttribute('data-testid') || element.textContent?.trim().slice(0, 12)));
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'runner-ask-revoke',
+    'keyboard order before the composer: ' + JSON.stringify(focusables));
   await page.keyboard.press('Enter');
   await chat.getByTestId('runner-revoke').click();
   await expect(chat).toContainText('已撤销');
+  await expect(chat.getByTestId('runner-status-note')).toHaveAttribute('data-status', 'revoked');
   await expect(chat.getByTestId('runner-send')).toHaveCount(0);
   assert.equal((await run)?.status, 401);
   assert.deepEqual(errors, []);

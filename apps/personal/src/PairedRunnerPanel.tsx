@@ -26,6 +26,15 @@ const failureReason: Record<string, string> = {
   stop_unconfirmed: "无法确认本机进程已经停止。", runner_revoked: "配对已撤销。",
 };
 const turnStatus = { queued: "正在等待本机领取。", running: "本机 Agent 正在回复。", cancelling: "正在等待本机确认停止。", cancelled: "已取消。" };
+const statusNotes: Partial<Record<PairedRunner["status"], string>> = {
+  waiting: "这台设备还没有启动运行器。在设备上运行 node runner.mjs run 之后即可发送。",
+  offline: "设备已离线。恢复连接后可以继续发送，已提交的消息不会重复执行。",
+  stopped: "运行器已停止。在设备上重新启动后可以继续发送。",
+  configuration_changed: "设备上的助手配置有变化。请在设备上运行 node runner.mjs doctor 检查后再发送。",
+  stop_unconfirmed: "上一次停止没有确认。请在设备上检查残留进程，再重新启动运行器。",
+  revoked: "配对已撤销，这台设备不能再接收消息。",
+};
+const statusNote = (runner: PairedRunner) => runner.ready ? undefined : statusNotes[runner.status];
 const archivePath = "/downloads/pile-in-runner";
 const platforms = [
   { id: "darwin", label: "macOS", detail: "", Icon: Laptop },
@@ -372,6 +381,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
             <button type="button" className="friends-text" disabled={busy} onClick={() => setConfirm(false)}>取消</button>
           </div>}
         </div>
+        {statusNote(chat.runner) && <p className="runner-status-note" role="status" data-testid="runner-status-note" data-status={chat.runner.status}>{statusNote(chat.runner)}</p>}
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>加载更早的消息</button>}
         <div className="friends-messages" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat">

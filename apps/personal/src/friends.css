@@ -143,6 +143,7 @@
 .runner-setup-step > .friends-button, .runner-wsl-help > a { justify-self: start; }
 .runner-setup-step code { overflow-wrap: anywhere; }
 .runner-wsl-help { display: grid; gap: 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--friends-border); font-size: .86rem; }
+.runner-status-note { margin: 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--friends-border); font-size: .86rem; overflow-wrap: anywhere; }
 .friends-draft-preview { margin: 0; max-block-size: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .friends-muted { opacity: .72; }
 .friends-profile-agents { margin: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
