@@ -86,6 +86,10 @@
 
 「已连接」与「就绪」在现有接口中是同一个 `ready`，不拆分。服务端另有 `stopped`（已停止）与 `stop_unconfirmed`（本机进程停止未确认），沿用原语义。`runner-status-note`、`web-runner-conversation` 的 `data-status` 使用同一取值。
 
+**失效深链**
+
+深链指向的会话已不在账号内时，阅读区显示 `web-conversation-unavailable`（这个会话当前不可用。）与「返回会话列表」。好友、Agent、群聊、运行器与工作区使用同一状态；运行器目录仍在读取或读取失败时保持面板原有状态，不据此判断会话是否还在。
+
 **登录会话**
 
 会话在别处被撤销或已失效时，账号读取返回未登录并带 `sessionExpired`，浏览器关闭工作区并显示 `web-session-expired`；该说明在随后的读取中保持，直到重新登录。主动登出不带该标记。

@@ -800,6 +800,8 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 
+深链指向的会话已不在账号内（好友、Agent、群聊、运行器或工作区）时，阅读区显示 `web-conversation-unavailable`（「这个会话当前不可用。」）与「返回会话列表」，不再显示各面板自己的输入错误。运行器目录仍在读取或读取失败时保持面板原有状态。
+
 启用独立 Matrix Web 源站后，已验证的浏览器用户在「设置」使用 `web-matrix-open` 打开独立加密会话入口。
 
 某个页面的脚本块加载失败或渲染出错时，页面区域显示 `web-view-error`（`role="alert"`）与 `web-view-error-reload`，顶部导航和账号入口保持可用，切换到其他页面即清除该状态；整个应用无法加载时显示 `web-load-error` 与 `web-load-error-reload`。

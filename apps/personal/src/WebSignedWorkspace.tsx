@@ -320,6 +320,10 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
   const person = people.find(person => person.code === route.person);
   const [, workspaceSource, workspaceAgent] = route.workspace?.match(/^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{1,128})$/) ?? [];
   const hasSelection = destinationKinds.some(kind => route[kind]);
+  // A deep link can outlive the conversation it names, so a group or runner is only opened while the account still
+  // lists it. While the runner catalog is loading or failed, the panel keeps its own state instead of a guess.
+  const groupOpen = Boolean(route.group) && rooms.some(room => room.id === route.group);
+  const runnerOpen = Boolean(route.runner) && (loadingRunners || Boolean(runnerError) || runners.some(runner => runner.id === route.runner));
   const back = () => { pendingReadOpen.current = undefined; go(newChats); };
   const openGroup = (group: string) => go({ view: "chats", group });
   const unreadPeople = new Set(friendInbox?.direct.filter(item => item.unread).map(item => item.code));
@@ -467,13 +471,13 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           onSessionChanged={onSessionChanged} /> :
         person ? <div className="web-conversation-pane web-friend-chat"><Friends key={person.code} browser initialChat={{ actorCode: profile.code, person }}
           onConversationReady={conversationReady} webWorkspace={{ onCloseChat: back }} /></div> :
-        route.group ? <section className="web-conversation-pane web-group-chat" aria-label="好友群会话" data-testid="web-group-chat"><Friends key={route.group} browser
+        route.group && groupOpen ? <section className="web-conversation-pane web-group-chat" aria-label="好友群会话" data-testid="web-group-chat"><Friends key={route.group} browser
           onConversationReady={conversationReady} webWorkspace={{ groupId: route.group, onOpenGroup: openGroup, onCloseChat: back }} /></section> :
-        route.runner ? <section className="web-conversation-pane web-runner-chat" aria-label="本机 Agent 会话" data-testid="web-runner-chat">
+        route.runner && runnerOpen ? <section className="web-conversation-pane web-runner-chat" aria-label="本机 Agent 会话" data-testid="web-runner-chat">
           <button type="button" className="web-button" aria-label="返回会话列表" data-testid="web-chat-back" onClick={back}><ArrowLeft size={16} aria-hidden="true" />会话</button>
           <div className="friends-panel"><PairedRunnerPanel key={route.runner} accountScope={profile.code} conversationId={route.runner} onSessionChanged={onSessionChanged} /></div>
         </section> :
-        hasSelection ? <div className="web-empty">
+        hasSelection ? <div className="web-empty" data-testid="web-conversation-unavailable">
           <p role="status">{route.agent && loadingAgents ? "正在读取 Agent…" : route.agent && error ? error : "这个会话当前不可用。"}</p>
           {route.agent && error && <button type="button" className="web-button" onClick={onReload}>重试</button>}
           <button type="button" className="web-button" onClick={back}>返回会话列表</button>

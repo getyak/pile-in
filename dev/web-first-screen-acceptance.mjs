@@ -236,6 +236,15 @@ async function returningScreen() {
     await expect(page.getByTestId('web-agent-chat')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('web-agent-chat')).toBeVisible();
+
+    // A deep link that outlives its conversation says so and offers the way back.
+    for (const [kind, id] of [['person', 'AR-0000-0000-0000'], ['group', 'fg_00000000-0000-4000-8000-000000000000'], ['runner', 'runner_gone']]) {
+      await page.goto(service.origin + `/app?${kind}=${id}`);
+      const unavailable = page.getByTestId('web-conversation-unavailable');
+      await expect(unavailable).toContainText('这个会话当前不可用。');
+      await unavailable.getByRole('button', { name: '返回会话列表' }).click();
+      await expect(page.getByTestId('web-conversations')).not.toHaveAttribute('data-detail', 'true');
+    }
     assert.deepEqual(errors, [], 'the returning account raised page errors');
     console.log('PASS returning: an account with conversations keeps two columns on a wide screen, one on a phone, and restores a deep link');
   } finally {
