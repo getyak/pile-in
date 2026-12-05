@@ -107,7 +107,9 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     if (focusedView.current === route.view) return;
     focusedView.current = route.view;
     let frame = 0;
-    const deadline = performance.now() + 2000;
+    // Every view but the inbox arrives in its own chunk, so on a slow connection its heading can take several
+    // seconds to render: keep trying until it does, and stop once the view reports that it failed instead.
+    const deadline = performance.now() + 15000;
     // A suspended transition keeps the previous view mounted but hidden, so only a
     // rendered heading counts, and focus has to be confirmed before stopping.
     const focusHeading = () => {
@@ -116,7 +118,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       if (heading) {
         heading.focus({ preventScroll: true });
         if (document.activeElement === heading) return;
-      }
+      } else if (document.querySelector('[data-testid="web-view-error"]')) return;
       if (performance.now() < deadline) frame = requestAnimationFrame(focusHeading);
     };
     focusHeading();

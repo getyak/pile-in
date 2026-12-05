@@ -15,6 +15,20 @@ const { chromium, expect } = requireDesktop('@playwright/test');
 const codes = new Map();
 const email = 'view-resilience@example.test';
 
+const signIn = async (page, address, name) => {
+  await page.goto(service.origin + '/app');
+  await expect(page.getByTestId('web-sign-in')).toBeVisible();
+  const emailOption = page.getByTestId('friends-account-email-option');
+  if (await emailOption.count()) await emailOption.click();
+  await page.getByTestId('friends-account-email').fill(address);
+  await page.getByTestId('friends-account-start').click();
+  await expect(page.getByTestId('friends-account-code')).toBeVisible();
+  await page.getByTestId('friends-account-code').fill(codes.get(address));
+  await page.getByTestId('friends-account-name').fill(name);
+  await page.getByTestId('friends-account-verify').click();
+  await expect(page.getByTestId('web-workspace')).toBeVisible();
+};
+
 let service, browser;
 try {
   service = await openFriendsService({
@@ -27,17 +41,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(service.origin + '/app');
-  await expect(page.getByTestId('web-sign-in')).toBeVisible();
-  const emailOption = page.getByTestId('friends-account-email-option');
-  if (await emailOption.count()) await emailOption.click();
-  await page.getByTestId('friends-account-email').fill(email);
-  await page.getByTestId('friends-account-start').click();
-  await expect(page.getByTestId('friends-account-code')).toBeVisible();
-  await page.getByTestId('friends-account-code').fill(codes.get(email));
-  await page.getByTestId('friends-account-name').fill('韧性验收');
-  await page.getByTestId('friends-account-verify').click();
-  await expect(page.getByTestId('web-workspace')).toBeVisible();
+  await signIn(page, email, '韧性验收');
 
   // An Agent conversation loads its chat from its own chunk, which the workspace never prefetches, so refusing that
   // chunk stands in for a stale index.html.
@@ -69,6 +73,40 @@ try {
   await expect(page.getByTestId('web-load-error-reload')).toBeVisible();
   assert.ok(refusedWorkspace > 0, 'the acceptance refused the workspace chunk');
   await page.screenshot({ path: join(evidence, 'workspace-chunk-failure.png') });
+
+  // A view that arrives late still hands focus to its heading once it renders, so a slow connection does not leave
+  // a keyboard reader parked on the navigation link.
+  const slow = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await slow.addInitScript(() => {
+    window.__frames = 0;
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => frame(time => { window.__frames += 1; callback(time); });
+  });
+  await signIn(slow, 'view-focus@example.test', '焦点验收');
+  let delayed = 0;
+  await slow.route('**/assets/*WebFriendRequests*.js', async route => {
+    delayed += 1;
+    await new Promise(done => setTimeout(done, 2600));
+    return route.continue();
+  });
+  await slow.getByTestId('web-nav-requests').click();
+  await expect(slow.getByTestId('web-requests')).toBeVisible();
+  assert.ok(delayed > 0, 'the acceptance delayed the requests chunk');
+  await expect.poll(() => slow.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), { timeout: 4000 })
+    .toBe('H1:请求');
+  await slow.screenshot({ path: join(evidence, 'view-slow-chunk-focus.png') });
+
+  // A view that fails instead stops waiting for a heading that will never render.
+  let refusedSettings = 0;
+  await slow.route('**/assets/*WebAccountSessions*.js', route => { refusedSettings += 1; return route.abort(); });
+  await slow.getByTestId('web-nav-settings').click();
+  await expect(slow.getByTestId('web-view-error')).toBeVisible();
+  assert.ok(refusedSettings > 0, 'the acceptance refused the settings chunk');
+  await slow.waitForTimeout(1200);
+  const settled = await slow.evaluate(() => window.__frames);
+  await slow.waitForTimeout(1000);
+  const later = await slow.evaluate(() => window.__frames);
+  assert.equal(later, settled, `a failed view stops waiting for its heading: ${settled} frames then ${later}`);
   assert.deepEqual(errors, [], 'the refused chunk raised no uncaught page error');
   console.log('PASS resilience: a view whose chunk fails keeps the shell usable and offers one recovery action');
 } finally {
