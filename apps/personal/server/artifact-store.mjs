@@ -41,6 +41,8 @@ function atomic(path, bytes) {
   const fd = openSync(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
   try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
   renameSync(temporary, path);
+  // Directory fsync is a POSIX durability step; Windows cannot fsync a directory handle (EPERM).
+  if (process.platform === 'win32') return;
   const parent = openSync(dirname(path), constants.O_RDONLY);
   try { fsyncSync(parent); } finally { closeSync(parent); }
 }

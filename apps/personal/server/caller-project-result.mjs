@@ -72,8 +72,11 @@ function pinnedFileOperation() {
       }
     }
     if (!matchingFile()) process.exit(2);
-    const dir = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
-    try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+    // Directory fsync is a POSIX durability step; Windows cannot fsync a directory handle.
+    if (process.platform !== 'win32') {
+      const dir = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+      try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+    }
   } catch { process.exit(2); }
 }
 
