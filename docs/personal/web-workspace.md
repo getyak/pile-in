@@ -52,6 +52,38 @@
 - 远程会话可以导出 JSON，也可以确认清空本服务保存的正文、回复和附件。用于防止误重发的回执继续保留。远程提供方及已有备份的保留期限分别由其自身管理。
 - 普通 Friends 对话和网页 Agent 对话的内容存储在 Friends 服务。运行器的模型凭据和选定工作目录留在运行设备。加密 Matrix 历史和私人桌面工作区使用各自的数据存储。
 
+## 可读状态约定
+
+实现者用现有类型映射下列状态，不新增平行枚举，也不以本地状态冒充尚未接通的服务端事实。
+
+**首登官方群**
+
+| 状态 | 含义 | Web 当前呈现 |
+|---|---|---|
+| 准备中 | 部署未提供独立 Matrix Web 源站，或托管身份尚未建立 | `web-welcome-group-status`，`data-status="preparing"` |
+| 已加入 | 浏览器 Matrix 设备已在「来都来了」房间内 | 未实现，需要托管 Matrix 身份与房间加入 |
+| 可重试 | 加入失败，Web 工作区仍可继续接入设备 | 未实现，同上 |
+| 已退出 | 用户退群后重新登录，不自动拉回 | 未实现，同上 |
+
+配置了 `AGENTROOM_WEB_MATRIX_ORIGIN` 时，首屏显示 `web-welcome-group-open` 打开独立加密入口；否则显示「准备中」。其余三行在托管身份落地前不实现。
+
+**设备**
+
+| 状态 | `PairedRunner["status"]` | 页面文案 |
+|---|---|---|
+| 未配对 | 账号没有任何运行器 | `runner-empty` |
+| 已配对尚未启动 | `waiting` | 等待首次启动 |
+| 已连接并就绪 | `ready`（最近一次心跳在 25 秒内） | 在线 · 就绪 |
+| Agent 待配置 | `configuration_changed` | 本机配置待检查 |
+| 离线 | `offline` | 离线 |
+| 已撤销 | `revoked` | 已撤销 |
+
+「已连接」与「就绪」在现有接口中是同一个 `ready`，不拆分。服务端另有 `stopped`（已停止）与 `stop_unconfirmed`（本机进程停止未确认），沿用原语义。`runner-status-note`、`web-runner-conversation` 的 `data-status` 使用同一取值。
+
+**单次运行**
+
+配对运行器的一次提交沿用 `queued`、`running`、`cancelling`、`completed`、`failed`、`cancelled`；远程 Agent 另有 `unknown`（结果未知，需核查）。请求身份是浏览器生成的 `clientId`，服务端据此去重并返回 `jobId`；回执丢失后重试沿用原 `clientId`，不会执行两次。
+
 ## 验收
 
 `dev/web-friends-live-acceptance.mjs` 用隔离 Friends 账号和 Web 构建验证会话列表、Agent 页面与好友对话的实时更新，并检查页面隐藏、账号切换及旧服务回退。

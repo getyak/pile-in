@@ -48,6 +48,7 @@ try {
   const panel = page.getByTestId('runner-panel');
   await expect(page).toHaveURL(setupUrl);
   await expect(panel.getByTestId('runner-setup')).toBeVisible();
+  await expect(panel.getByTestId('runner-empty')).toBeVisible();
   await expect(panel.getByTestId('runner-platform')).toContainText('macOS');
   await expect(panel.getByTestId('runner-platform')).toContainText('Windows');
   await expect(panel.getByTestId('runner-platform')).toContainText('Linux');
@@ -121,6 +122,7 @@ try {
   }).then(() => null, error => error);
   const runner = panel.getByTestId(`runner-open-${pair.runner.id}`);
   await expect(runner).toContainText('Linux · Codex · 在线', { timeout: 12_000 });
+  await expect(panel.getByTestId('runner-empty')).toHaveCount(0);
   await runner.click();
   const chat = panel.getByTestId('runner-chat');
   await chat.getByTestId('runner-message').fill(prompt);

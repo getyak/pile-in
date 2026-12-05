@@ -88,6 +88,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const unfolded = Boolean(conversationId) || expanded;
   const [runners, setRunners] = useState<PairedRunner[]>([]);
+  const [catalogRead, setCatalogRead] = useState(false);
   const [selected, setSelected] = useState(conversationId || "");
   const [chat, setChat] = useState<Chat>();
   const [setupOpen, setSetupOpen] = useState(initiallySetupOpen);
@@ -150,7 +151,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           selected ? readChat(accountScope, selected, controller.signal) : undefined,
         ]);
         if (controller.signal.aborted || request !== latest.current) return;
-        if (state) setRunners(state);
+        if (state) { setRunners(state); setCatalogRead(true); }
         setChat(previous => latestChat(previous, current));
         setConnectionError("");
       } catch (error) {
@@ -351,6 +352,9 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           {notice && <small role="status">{notice}</small>}
         </>}
       </div>}
+      {catalogRead && runners.length === 0 && <p className="friends-muted" role="status" data-testid="runner-empty">
+        还没有连接设备。生成配对码并在设备上启动运行器后，这里会显示这台设备。
+      </p>}
       {runners.map(runner => <div className="friends-row" key={runner.id}>
         <button className="friends-person" type="button" disabled={busy} aria-pressed={selected === runner.id}
           data-testid={`runner-open-${runner.id}`} onClick={() => open(runner.id)}>
