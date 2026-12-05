@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { openFriendsService } from './friends-service.mjs';
+
+test('the web client is served compressed only when the browser accepts gzip', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'agentroom-friends-static-'));
+  const dist = join(root, 'dist');
+  await mkdir(join(dist, 'assets'), { recursive: true });
+  const html = '<!doctype html><title>web</title><p>' + 'y'.repeat(4096) + '</p>';
+  const script = 'window.ASSET_OK=true;const filler="' + 'x'.repeat(4096) + '";';
+  const photo = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  await writeFile(join(dist, 'web.html'), html);
+  await writeFile(join(dist, 'assets/app.js'), script);
+  await writeFile(join(dist, 'assets/photo.png'), photo);
+  const service = await openFriendsService({ dataDir: join(root, 'data'), staticDir: dist });
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  const read = (path, encoding) => new Promise((resolve, reject) => {
+    const request = http.request(service.origin + path, { headers: encoding ? { 'accept-encoding': encoding } : {} }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+
+  const page = await read('/app', 'gzip, deflate, br');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers['content-encoding'], 'gzip');
+  assert.equal(page.headers.vary, 'Accept-Encoding');
+  assert.match(page.headers['content-type'], /text\/html/);
+  assert.equal(gunzipSync(page.body).toString('utf8'), html);
+  assert.ok(page.body.length < html.length / 2, `the page shrinks on the wire: ${page.body.length} of ${html.length}`);
+
+  const bundle = await read('/assets/app.js', 'gzip');
+  assert.equal(bundle.status, 200);
+  assert.equal(bundle.headers['content-encoding'], 'gzip');
+  assert.equal(bundle.headers['cache-control'], 'public, max-age=86400');
+  assert.equal(gunzipSync(bundle.body).toString('utf8'), script);
+
+  const plain = await read('/assets/app.js', 'identity');
+  assert.equal(plain.status, 200);
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.equal(plain.headers.vary, 'Accept-Encoding');
+  assert.equal(plain.body.toString('utf8'), script);
+
+  const image = await read('/assets/photo.png', 'gzip');
+  assert.equal(image.status, 200);
+  assert.equal(image.headers['content-encoding'], undefined);
+  assert.equal(image.headers.vary, undefined);
+  assert.deepEqual(image.body, photo);
+});

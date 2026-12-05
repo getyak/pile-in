@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createGzip } from 'node:zlib';
 import { isIP } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -1249,18 +1250,32 @@ function json(response, status, result, headers = {}) {
   response.end(JSON.stringify(result));
 }
 
-function staticFile(response, directory, pathname) {
+const compressibleTypes = new Set(['.html', '.js', '.css', '.svg']);
+
+function staticFile(request, response, directory, pathname) {
   const file = pathname === '/' || pathname === '/app' ? 'web.html'
     : ['/friends', '/privacy'].includes(pathname) ? pathname.slice(1) + '.html'
     : /^\/assets\/[A-Za-z0-9_.-]+$/.test(pathname) ? pathname.slice(1) : null;
   const mime = file && contentTypes[extname(file)];
   const path = file && join(directory, file);
   if (!mime || !existsSync(path) || !statSync(path).isFile()) return false;
-  response.writeHead(200, { ...(file.endsWith('.html') ? staticHeaders : secureHeaders), 'Content-Type': mime, ...(file.startsWith('assets/') ? { 'Cache-Control': 'public, max-age=86400' } : {}) });
+  // Text assets shrink by about two thirds on the wire; images and fonts are already compressed.
+  const compressible = compressibleTypes.has(extname(file)) && statSync(path).size >= 1024;
+  const gzip = compressible && /\bgzip\b/.test(request.headers['accept-encoding'] || '');
+  response.writeHead(200, {
+    ...(file.endsWith('.html') ? staticHeaders : secureHeaders), 'Content-Type': mime,
+    ...(file.startsWith('assets/') ? { 'Cache-Control': 'public, max-age=86400' } : {}),
+    ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
+    ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
+  });
   const stream = createReadStream(path);
   stream.on('error', () => response.destroy());
   response.on('close', () => stream.destroy());
-  stream.pipe(response);
+  if (gzip) {
+    const zip = createGzip();
+    zip.on('error', () => response.destroy());
+    stream.pipe(zip).pipe(response);
+  } else stream.pipe(response);
   return true;
 }
 
@@ -1494,7 +1509,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           { '/': '/friends', '#': 'contact=*' },
         ] }] } });
       }
-      if (request.method === 'GET' && staticDir && staticFile(response, staticDir, url.pathname)) return;
+      if (request.method === 'GET' && staticDir && staticFile(request, response, staticDir, url.pathname)) return;
       const runnerDownload = runnerDownloads.get(url.pathname);
       if (runnerDownload && !url.search && ['GET', 'HEAD'].includes(request.method)) {
         const { pairedRunnerArchive } = await import('./paired-runner-distribution.mjs');
