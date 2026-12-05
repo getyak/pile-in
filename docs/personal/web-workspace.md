@@ -80,6 +80,10 @@
 
 「已连接」与「就绪」在现有接口中是同一个 `ready`，不拆分。服务端另有 `stopped`（已停止）与 `stop_unconfirmed`（本机进程停止未确认），沿用原语义。`runner-status-note`、`web-runner-conversation` 的 `data-status` 使用同一取值。
 
+**登录会话**
+
+会话在别处被撤销或已失效时，账号读取返回未登录并带 `sessionExpired`，浏览器关闭工作区并显示 `web-session-expired`；该说明在随后的读取中保持，直到重新登录。主动登出不带该标记。
+
 **单次运行**
 
 配对运行器的一次提交沿用 `queued`、`running`、`cancelling`、`completed`、`failed`、`cancelled`；远程 Agent 另有 `unknown`（结果未知，需核查）。请求身份是浏览器生成的 `clientId`，服务端据此去重并返回 `jobId`；回执丢失后重试沿用原 `clientId`，不会执行两次。
@@ -89,5 +93,7 @@
 `dev/web-friends-live-acceptance.mjs` 用隔离 Friends 账号和 Web 构建验证会话列表、Agent 页面与好友对话的实时更新，并检查页面隐藏、账号切换及旧服务回退。
 
 `dev/web-first-screen-acceptance.mjs` 在 1440、1024 和 390px 下验证新账号首屏的引导、键盘顺序、焦点与无横向滚动，并验证已有会话的账号在宽屏保持列表与阅读区并排、在窄屏只显示一栏且可返回，以及刷新后恢复显式深链。
+
+`dev/web-session-expiry-acceptance.mjs` 用两台浏览器会话验证登录失效：另一台设备撤销当前会话后，工作区立即关闭、显示 `web-session-expired` 且不保留会话内容；带失效 Cookie 重载仍显示该说明；重新登录后按原 URL 恢复会话并保留未发送草稿；不返回该说明的旧服务也能由浏览器自己说明原因。
 
 `dev/agentroom-web-real-runner.sh` 在隔离 Linux 或 WSL 2 上测试打包运行器及 A2A 接口。它验证一次性验证码业务流程，并启动实际 llama.cpp、Qwen 和 Pi。正式邮件投递需在隔离服务上另用真实测试邮箱验证。宿主、模型、版本和真实邮箱送达分别记录。

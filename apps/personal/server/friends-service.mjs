@@ -1785,7 +1785,10 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           const device = readFriendsLoginDevice(request.headers, accountIdentity.browser);
           if (device) accounts.updateLoginDevice(session.code, accountIdentity, device);
         }
-        return json(response, 200, { ...state(profile, session), ...(download && { macDownloadUrl: download.href }) });
+        // A browser that still presents a session cookie whose session is gone was signed out elsewhere; name the reason.
+        const stale = accounts.required && accountIdentity.browser && Boolean(accountIdentity.token) && !session;
+        return json(response, 200, { ...state(profile, session), ...(stale && { sessionExpired: true }),
+          ...(download && { macDownloadUrl: download.href }) });
       }
       const emailDiscoveryAction = input.action === 'lookup-email' || input.action === 'set-email-discovery';
       const sessionAction = input.action === 'auth-sessions' || input.action === 'auth-revoke-session';
@@ -1833,9 +1836,13 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       }
       if (sessionAction) {
         checkRate(buckets, `auth-sessions:${session.code}`, 60);
-        return json(response, 200, input.action === 'auth-sessions'
-          ? accounts.sessions(session.code, accountIdentity, input.expectedCurrentSessionId)
-          : accounts.revokeSession(session.code, accountIdentity, input.sessionId, input.expectedCurrentSessionId));
+        if (input.action === 'auth-sessions') {
+          return json(response, 200, accounts.sessions(session.code, accountIdentity, input.expectedCurrentSessionId));
+        }
+        const revoked = accounts.revokeSession(session.code, accountIdentity, input.sessionId, input.expectedCurrentSessionId);
+        // The revoked browser keeps a long poll open; wake the account's watchers so it learns now, not at the next heartbeat.
+        directory.bump(session.code);
+        return json(response, 200, revoked);
       }
       if (input.action === 'auth-logout') {
         accounts.logout(identity);

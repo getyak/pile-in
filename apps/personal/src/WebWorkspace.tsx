@@ -36,7 +36,7 @@ export function WebWorkspace() {
           step="读取账号" origin={location.origin} retry={refreshAccount} testId={error ? "friends-error" : "friends-unconfigured"} />}
         {!state && !error && <p role="status">{browserAuthPending ? "正在核对当前账号…" : "正在连接 Pile In…"}</p>}
         {state?.enabled && <>
-          {state.sessionExpired && <p role="status">登录已过期，请重新登录以继续。</p>}
+          {state.sessionExpired && <p role="status" data-testid="web-session-expired">登录已过期，请重新登录以继续。</p>}
           <FriendsSignIn<FriendsState> available={state.enabled && state.auth?.available === true} providers={state.auth?.providers} onSignedIn={setState} />
         </>}
       </section>

@@ -107,6 +107,31 @@ test('a peer browser authentication transition clears private state and defers o
   assert.equal(reads.length, 0);
 });
 
+test('an expired session stays named as expired across reads until the account signs in again', async () => {
+  const reads = [signedOut, signedOut, signedIn('Alice')];
+  const account = createFriendsAccountState(async () => reads.shift());
+  account.setState({ ...signedOut, sessionExpired: true });
+  const first = await account.refresh();
+  assert.equal(first.profile, null);
+  assert.equal(first.sessionExpired, true);
+  assert.equal((await account.refresh({ fresh: true })).sessionExpired, true);
+  assert.equal(account.getSnapshot().state.sessionExpired, true);
+  account.setState(signedIn('Alice'));
+  assert.equal(account.getSnapshot().state.sessionExpired, undefined);
+  const again = await account.refresh({ fresh: true });
+  assert.equal(again.profile.code, 'Alice');
+  assert.equal(again.sessionExpired, undefined);
+  assert.equal(reads.length, 0);
+});
+
+test('an ordinary sign-out is not reported as an expired session', async () => {
+  const account = createFriendsAccountState(async () => signedOut);
+  account.setState(signedIn('Alice'));
+  const state = await account.refresh();
+  assert.equal(state.auth.signedIn, false);
+  assert.equal(state.sessionExpired, undefined);
+});
+
 test('successful account reads refresh the open conversation even when its revision stays the same', async () => {
   const state = { ...signedIn('Alice'), revision: 5 };
   let unavailable = false;

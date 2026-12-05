@@ -51,10 +51,21 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
   const listeners = new Set<() => void>();
   const unconfirmedRequests = new Map<string, { version: number; error: RequestError }>();
 
+  // A service read never carries the expiry, so keep it until the account is signed in again.
+  let sessionExpired = false;
+  const withSession = (state: FriendsState | null) => {
+    if (state?.auth?.signedIn === true) { sessionExpired = false; return state; }
+    if (!state || !sessionExpired || state.sessionExpired) return state;
+    return { ...state, sessionExpired: true };
+  };
+
   const publish = (state: FriendsState | null, error = "", refreshCount = snapshot.refreshCount, failure?: unknown) => {
-    if (state?.profile?.code !== snapshot.state?.profile?.code || state?.origin !== snapshot.state?.origin) unconfirmedRequests.clear();
-    snapshot = { state, error, failure, refreshCount, browserAuthEpoch, browserAuthPending };
+    if (state?.sessionExpired === true) sessionExpired = true;
+    const next = withSession(state);
+    if (next?.profile?.code !== snapshot.state?.profile?.code || next?.origin !== snapshot.state?.origin) unconfirmedRequests.clear();
+    snapshot = { state: next, error, failure, refreshCount, browserAuthEpoch, browserAuthPending };
     for (const listener of listeners) listener();
+    return next;
   };
   const withOrigin = (state: FriendsState | null) =>
     state && !state.origin && snapshot.state?.origin ? { ...state, origin: snapshot.state.origin } : state;
@@ -90,9 +101,7 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
       const request = Promise.resolve().then(() => load(() => current === version)).then(
         state => {
           if (current !== version) return null;
-          const next = withOrigin(state);
-          publish(next, "", snapshot.refreshCount + 1);
-          return next;
+          return publish(withOrigin(state), "", snapshot.refreshCount + 1);
         },
         error => {
           if (current === version) {
