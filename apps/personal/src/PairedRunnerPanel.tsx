@@ -160,11 +160,14 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           sessionFailed(error);
         }
       } finally {
-        if (!controller.signal.aborted) timeout = window.setTimeout(() => void poll(), 4000);
+        // A hidden tab makes no requests, so it stops scheduling them and resumes when it becomes visible again.
+        if (!controller.signal.aborted && document.visibilityState !== "hidden") timeout = window.setTimeout(() => void poll(), 4000);
       }
     };
+    const wake = () => { if (document.visibilityState !== "hidden") { window.clearTimeout(timeout); void poll(); } };
+    document.addEventListener("visibilitychange", wake);
     void poll();
-    return () => { controller.abort(); window.clearTimeout(timeout); };
+    return () => { controller.abort(); window.clearTimeout(timeout); document.removeEventListener("visibilitychange", wake); };
   }, [accountScope, conversationId, selected, sessionFailed, sessionInvalid, unfolded]);
 
   async function apply(task: () => Promise<void>) {

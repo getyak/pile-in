@@ -119,6 +119,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-first-screen" node dev/web-first-screen-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-view-resilience" node dev/web-view-resilience-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-session-expiry" node dev/web-session-expiry-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-shared-pagination" node dev/web-shared-conversations-pagination-acceptance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -153,4 +154,5 @@ jobs:
             ${{ runner.temp }}/web-first-screen/
             ${{ runner.temp }}/web-view-resilience/
             ${{ runner.temp }}/web-session-expiry/
+            ${{ runner.temp }}/web-shared-pagination/
           if-no-files-found: ignore

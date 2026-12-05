@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { friendError } from "./friend-api";
 import { receivedAgents, type ReceivedAgentCursor, type ReceivedAgentInvitation, type ReceivedAgentPage } from "./received-agent-api";
 
@@ -10,7 +10,9 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
   const [window, setWindow] = useState({ actor: "", pages: 1 });
   const limit = window.actor === actorCode ? window.pages : 1;
   const revision = initial?.revision;
-  const cursor = initial?.nextCursor;
+  // Every account read rebuilds this object, so keep one identity per cursor position: otherwise each read
+  // restarts the effect and re-fetches every page the reader already loaded.
+  const cursor = useMemo(() => initial?.nextCursor, [initial?.nextCursor?.createdAt, initial?.nextCursor?.id]);
   const current = index?.actor === actorCode && index?.revision === revision ? index : undefined;
   useEffect(() => {
     if (!actorCode || revision === undefined || !cursor || limit < 2) return;
