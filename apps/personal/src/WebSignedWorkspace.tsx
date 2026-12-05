@@ -409,7 +409,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
     <aside className="web-inbox" aria-label={archived ? "已归档会话" : "会话列表"}>
       <header className="web-inbox-header">
         <h1 tabIndex={-1}>{archived ? "已归档" : "会话"}</h1>
-        <label className="web-search"><Search size={17} aria-hidden="true" />
+        <label className="web-search" data-testid="web-conversation-search-field"><Search size={17} aria-hidden="true" />
           <input type="search" aria-label="搜索会话" placeholder="搜索会话" data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
         <button className="web-button web-archive-toggle" type="button" data-testid="web-chat-filter-unread"

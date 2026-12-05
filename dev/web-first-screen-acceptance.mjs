@@ -109,6 +109,14 @@ async function firstScreen({ label, matrixWeb }) {
     await expect(page.getByTestId('web-conversations')).toBeVisible();
     assert.equal(await page.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), 'H1:会话',
       `${label} moves focus back to the list heading`);
+
+    // The search input has no outline of its own, so its field has to show the ring while the input holds focus.
+    await page.getByTestId('web-conversation-search').focus();
+    const ring = await page.evaluate(() => {
+      const field = document.querySelector('[data-testid="web-conversation-search-field"]');
+      return field ? getComputedStyle(field).boxShadow : 'none';
+    });
+    assert.notEqual(ring, 'none', `${label} shows a focus ring around the conversation search`);
     await page.getByTestId('web-nav-agents').click();
     await expect(page.getByTestId('web-agents')).toBeVisible();
     const toggle = page.getByTestId('runner-setup-open');
