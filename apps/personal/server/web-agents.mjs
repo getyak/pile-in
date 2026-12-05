@@ -30,6 +30,10 @@ const terminalStatuses = "'completed','failed','cancelled','unknown'";
 const maxReply = 12000;
 const leaseTime = 25_000;
 const runTime = 180_000;
+// A task that already has a remote id can be polled again when its lease ends, but a synchronous
+// reply is only ever written while its own lease holds, so both must outlast the dispatch itself.
+const sendTimeout = runTime - 10_000;
+const sendLease = runTime + 5_000;
 
 export function webAgentsFromEnv(env) {
   const path = env.AGENTROOM_WEB_AGENTS_FILE;
@@ -402,11 +406,12 @@ export class WebAgentService {
         (status='running' AND (deadline<=? OR ((task_id IS NULL OR cancel_requested=2) AND lease_until<=?)))`).run(now, now, now);
     while (this.active.size < dispatchLimit) {
       const lease = randomUUID();
-      const row = this.db.prepare(`UPDATE web_agent_turns SET status='running', lease_id=?, lease_until=?,
+      const row = this.db.prepare(`UPDATE web_agent_turns SET status='running', lease_id=?,
+        lease_until=CASE WHEN task_id IS NULL THEN ? ELSE ? END,
         cancel_requested=CASE WHEN cancel_requested=1 THEN 2 ELSE cancel_requested END
         WHERE rowid = (SELECT rowid FROM web_agent_turns WHERE retry_at<=? AND
           (status='queued' OR (status='running' AND task_id IS NOT NULL AND cancel_requested<>2 AND (lease_id IS NULL OR lease_until<=?)))
-          ORDER BY retry_at,rowid LIMIT 1) RETURNING *`).get(lease, now + leaseTime, now, now);
+          ORDER BY retry_at,rowid LIMIT 1) RETURNING *`).get(lease, now + sendLease, now + leaseTime, now, now);
       if (!row) return;
       const controller = new AbortController();
       const promise = this.run(row, controller.signal).catch(() => {
@@ -441,7 +446,8 @@ export class WebAgentService {
       const { callStandardA2A } = await import('./a2a-transport.mjs');
       const method = cancelling ? 'tasks/cancel' : row.task_id ? 'tasks/get' : 'message/send';
       const params = row.task_id ? { id: row.task_id } : { message: { messageId: row.id, parts: [{ text: this.context(row) }] } };
-      const result = await callStandardA2A(entry.connection, method, params, signal, vault, row.id);
+      const result = await callStandardA2A(entry.connection, method, params, signal, vault, row.id,
+        method === 'message/send' ? sendTimeout : undefined);
       if (result.kind === 'message') {
         const text = result.role === 'agent' ? replyText(result.parts).trim() : '';
         this.save(row, text ? 'completed' : 'unknown', text ? { reply: text.slice(0, maxReply) } : { error: 'Agent 没有返回可确认的文字回复。' });

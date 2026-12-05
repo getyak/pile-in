@@ -208,7 +208,7 @@ function validateWireIdentity(payload, protocolBinding, method, vault) {
   }
 }
 
-export async function callStandardA2A(connection, method, params, signal, vault, requestId = id('rpc')) {
+export async function callStandardA2A(connection, method, params, signal, vault, requestId = id('rpc'), timeoutMs = 15_000) {
   const { protocolBinding, protocolVersion, tenant } = connection.a2aTransport;
   const endpoint = new URL(connection.url);
   const authorization = vault.authorization(connection);
@@ -219,7 +219,7 @@ export async function callStandardA2A(connection, method, params, signal, vault,
     if (url.origin !== endpoint.origin || url.username || url.password) throw new APIError(400, 'cross_origin_agent_card', 'A2A 接口的来源与连接地址不一致');
     const headers = new Headers(init.headers);
     for (const [key, value] of Object.entries(authorization)) headers.set(key, value);
-    const timeout = AbortSignal.timeout(15_000);
+    const timeout = AbortSignal.timeout(timeoutMs);
     // Keep the stored dispatch ID on the wire. The SDK counter is local to
     // this client, and its response parser expects its own counter back.
     const sdkRequest = protocolBinding === 'JSONRPC' ? JSON.parse(init.body) : null;

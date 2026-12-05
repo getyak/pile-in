@@ -50,6 +50,8 @@ test('the public workspace entry uses the Friends session and dispatches only gr
       req.socket.destroy();
       return;
     }
+    // A synchronous Agent that answers later than the poll lease and the default transport timeout.
+    if (envelope.params?.message?.parts?.[0]?.text.includes('Slow reply')) await delay(30_000);
     const result = { kind: 'message', messageId: 'reply-1', role: 'agent',
       parts: [{ kind: 'text', text: 'Verified reply' }] };
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -217,5 +219,20 @@ test('the public workspace entry uses the Friends session and dispatches only gr
     }
     assert.fail(`Expected turn status ${status}`);
   }
+  const slow = { action: 'send', agentId, clientId: randomUUID(), text: 'Slow reply' };
+  const slowId = (await agentPost(owner, slow)).body.jobId;
+  let slowTurn;
+  // The per-minute request budget is shared with the rest of this test, so this read stays slow.
+  for (let tries = 0; tries < 25; tries++) {
+    await delay(2000);
+    // The service clock is frozen, so the lease only ages when this test moves it past the poll lease.
+    if (tries === 0) clock += 30_000;
+    const result = await agentPost(owner, { action: 'chat', agentId });
+    slowTurn = result.body.turns.find(value => value.id === slowId);
+    if (slowTurn && slowTurn.status !== 'queued' && slowTurn.status !== 'running') break;
+  }
+  assert.equal(slowTurn.status, 'completed');
+  assert.equal(slowTurn.reply, 'Verified reply');
+  console.log('PASS a synchronous reply that arrives after the poll lease is still recorded');
   db.close();
 });
