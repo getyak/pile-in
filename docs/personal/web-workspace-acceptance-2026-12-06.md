@@ -1,0 +1,50 @@
+# Pile In Web 工作区验收记录（2026-12-06）
+
+2026-12-06，Windows 11 x64（PowerShell 5.1），本机 Chrome 与真实 Friends 服务。全部改动在本地分支 `codex/web-night-optimization` 上完成，没有推送远端。本文只记录本机实际取得的证据；合并、CI 与真实部署仍需另行读回，不能用本页代替。
+
+## 计划逐项
+
+| 目标 | 结果 | 依据 |
+| --- | --- | --- |
+| 01 基线与交接契约 | 已完成 | 依赖、类型检查、Web 构建与服务端套件可运行；三个可读状态约定写入 `docs/personal/web-workspace.md`；testid 契约写入 `docs/clients.md` |
+| 02 Web 首屏与接入向导 | 已完成 | `dev/web-first-screen-acceptance.mjs` 的准备中、Matrix Web 源站、回访账号三个场景在 1440 / 1024 / 390 通过；新账号首屏为 `web-welcome`，Agent 页入口为「添加设备」，无设备账号显示 `runner-empty` |
+| 03 首登进入官方群「来都来了」 | 未验证 | 本机没有 Matrix homeserver 与 HTTPS 双源站。Web 只显示 `web-welcome-group-status`（`data-status="preparing"`）或外链 `web-welcome-group-open`，其余三态未实现并已在文档写明 |
+| 04 Linux / WSL 2 一条命令接入 | 未验证 | WSL 2 内没有 Node，安装命令被权限门禁拒绝。CI 用 `dev/agentroom-web-real-runner.sh wsl2 --ci` 覆盖；面板仍提供下载、`doctor` 与配对码流程 |
+| 05 Mac App 连接并继续原会话 | 未验证 | 本机没有 Mac App 与签名环境 |
+| 06 原生 Windows 接入 | 未开放 | 平台枚举不含 win32；Node ≥ 18.20 拒绝无 shell 启动 `.cmd`；`codexAuthSource` 在 win32 抛错。Web 侧如实标注「需要 WSL 2」，不提供无效入口 |
+| 07 Web 对话与运行状态 | 已完成 | 待发消息去重、停止、刷新只执行一次与回执；`runner-status-note` 与 `runner-empty`；`dev/paired-runner-browser-acceptance.mjs` 七轮含执行机离线、浏览器断网与 `receipt.json`；新增登录失效验收 |
+| 08 独立验收与发布判定 | 本页 | 见下 |
+
+## 本机结果
+
+| 范围 | 已观察到的结果 |
+| --- | --- |
+| 服务端套件 | 115 个文件 / 1158 通过 / 0 失败 / 78 跳过，全部 exit 0。Windows 上按平台显式分支或跳过并写明原因，没有弱化 POSIX 权限位、访客 Codex 隔离与 Pi 会话所有权断言 |
+| 浏览器验收 | 17 项在本机 Chrome 与真实服务上全部通过：首屏、登录失效、视图韧性、好友实时更新、好友请求、本机房间审批、受邀 Agent 恢复、受邀 Agent 去重、设备撤销、好友主对话、好友回复、好友已读、好友图片、账号草稿、待发消息、Agent 名片、配对运行器 |
+| 登录失效 | 另一台设备撤销当前浏览器会话后，工作区在 17–23 ms 内关闭，显示 `web-session-expired` 且不保留会话内容；带失效 Cookie 重载仍显示该说明；重新登录后按原 URL 恢复会话并保留未发送草稿；不返回该说明的旧服务由浏览器自己说明原因。三处变异验证：去掉撤销后的唤醒耗时 7519 ms；去掉状态存储的过期记忆或服务端的过期标记后，对应断言失败 |
+| 焦点指示 | 会话搜索是工作区里唯一没有自身轮廓的控件，容器现在显示与输入框一致的焦点环；`dev/web-first-screen-acceptance.mjs` 对三个场景断言该焦点环，去掉焦点环后该断言失败 |
+| 响应式与可访问性 | 10 个视图 × 3 个视口，浅色与深色各一次，共 60 个组合，0 问题：无横向溢出、无对比度不足、无未命名控件、无未标注输入、无缺失 alt、0 未测量节点、0 页面错误 |
+| 动效 | 正常与「减少动态」两种偏好下，8 个视图与登录页都没有运行中的动画；唯一的声明过渡是输入框聚焦，在「减少动态」下关闭 |
+| 极端内容 | 400 字符无空格 token、300 字符链接、160 个连续汉字与 80 字符名称，在 6 个视图 × 3 个视口共 18 个组合中没有横向溢出，也没有可横向滚动的容器，0 页面错误 |
+| 此前通过的验收 | 本轮之前在本机跑通并通过、本轮没有重跑：`roo-chat`、`group-avatar`、`agentroom`、`roomie`、`roomie-context`、`friend-agent-roster`、`discovery-browser-eval`、`playrooms`、`owned-agent-directory-browser` |
+| 发布门禁 | `/downloads/pile-in-runner` 105,687 字节，sha256 `a836d7a91edb84fae3cb941d4a48fff0ed894111588a15bf04900a7830937be6` 与发布的校验和一致；`dev/check-friends-release.mjs` 对真实 Friends 库接受当前运行时 |
+
+## 五个优先场景
+
+| 场景 | 结果 | 依据 |
+| --- | --- | --- |
+| 受邀用户深链恢复 | 已验证 | `dev/web-received-agent-resume-acceptance.mjs` 与首屏验收中的 `?agent=` 深链刷新恢复 |
+| 同账号两端并发入群与退群重登 | 未验证 | 需要 Matrix homeserver；本机没有 |
+| 授权码重放与设备撤销 | 已验证 | `paired-runner.test.mjs` 覆盖单次使用、过期、目标不匹配与撤销；`web-device-revocation.test.mjs` 与新的登录失效验收覆盖浏览器会话撤销 |
+| 原生 Windows 取消后残留子进程 | 部分验证 | `local-agents.mjs` 在 win32 用 `taskkill /T /F`，本机用独立脚本验证进程树被清理；原生 Windows 运行器尚未开放，产品路径本身未证明 |
+| 提交回执丢失后刷新只执行一次 | 已验证 | `personal-pending-send-acceptance.mjs` 与配对运行器验收的第四轮 |
+
+## 未被证明的范围
+
+- 计划 03、04、05、06 的真实环境：Matrix homeserver、WSL 2 真机、Mac App、原生 Windows 运行器。
+- `server/` 的 Go 测试没有运行，本机没有 Go。
+- 浏览器验收使用本机已安装的 Chrome；Playwright 自带 Chromium 下载失败（ECONNRESET）。
+- 四个验收脚本在本机无法运行，原因是夹具或主机限制而非产品缺陷：`messenger-acceptance`、`group-im-acceptance`、`agent-onboarding-acceptance`、`live-conversation-acceptance`（合成 CLI 是 `#!node` shebang 文件）；`contact-context-acceptance`（`pi-isolation.mjs` 用 POSIX 权限位校验私有配置）。
+- 需要 Electron 或 macOS 的脚本：`unread-chat`、`composer-details`、`ui-craft`、`conversation-unread-desktop-web`、`personal-notification`、`artifact-coauthoring`、`grok-avatar`；需要 Synapse 的脚本：`federated-im`、`federation-outage`、`matrix-existing-device`、`matrix-web-browser`。
+- 桌面应用为 macOS 专属，其 51 个 Windows vitest 失败没有修。
+- 没有真实邮件送达、没有公网部署、没有签名与公证；证据中不含消息正文与凭据。
