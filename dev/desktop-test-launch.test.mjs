@@ -20,8 +20,11 @@ test('rejects old, unknown and mismatched builds before launching Electron', asy
     const unknown = join(root, 'old-app');
     writeFileSync(unknown, 'not the pinned runtime');
     await assert.rejects(launchDesktopTest(electron, { ...options, executablePath: unknown }, config), /Unknown native test executable/);
-    symlinkSync(unknown, join(root, 'old-app-link'));
-    await assert.rejects(launchDesktopTest(electron, { ...options, executablePath: join(root, 'old-app-link') }, config), /Unknown native test executable/);
+    // Windows refuses an unprivileged file symlink, so that rejection case cannot be built here.
+    if (process.platform !== 'win32') {
+      symlinkSync(unknown, join(root, 'old-app-link'));
+      await assert.rejects(launchDesktopTest(electron, { ...options, executablePath: join(root, 'old-app-link') }, config), /Unknown native test executable/);
+    }
     mkdirSync(join(root, 'out/main'), { recursive: true });
     writeFileSync(join(root, 'out/main/build-info.json'), JSON.stringify({ revision: 'b'.repeat(40), automation: 1 }));
     await assert.rejects(launchDesktopTest(electron, options, config), /build mismatch/);
