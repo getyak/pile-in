@@ -2,6 +2,8 @@
 
 The native SwiftUI client uses system Liquid Glass navigation and controls with the Pile In palette and app icon. Build with Xcode 27.2 or a compatible newer SDK. The deployment target is iOS 26.0. Existing installs keep their bundle ID, pairing records and Keychain entries.
 
+To try a beta build on your iPhone, open the [TestFlight invitation and installation instructions](https://pilein.im/#ios-testflight).
+
 Open `AgentRoom.xcodeproj` and choose the AgentRoom scheme. After adding or removing source files, regenerate the checked-in project with `xcodegen generate --spec apps/ios/project.yml` from the repository root.
 
 GitHub Actions compiles the unsigned Simulator target when a pull request changes the native project. The signed Simulator UI tests and a configured iPhone verify system notification delivery separately.
