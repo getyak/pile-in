@@ -94,6 +94,35 @@ export class PersonalStore {
     return this.db.prepare('SELECT body FROM documents WHERE kind=? ORDER BY rowid DESC').all(kind).map((row) => JSON.parse(row.body));
   }
 
+  threadsForProviderCard(connectionId, cardId) {
+    // Restrict the result in SQLite so a poll never materializes unrelated transcripts.
+    // Compare opaque card IDs as JSON strings to preserve escaped code units.
+    return this.db.prepare(`
+      SELECT thread.body FROM documents AS thread
+      WHERE thread.kind = 'thread' AND EXISTS (
+        SELECT 1 FROM json_each(thread.body, '$.decisions') AS decision
+        WHERE decision.type = 'object'
+          AND json_extract(decision.value, '$.providerConnectionId') = ?
+          AND json_extract(decision.value, '$.providerCardId') = json_extract(?, '$')
+      )
+      ORDER BY thread.rowid DESC
+    `).all(connectionId, JSON.stringify(cardId)).map(row => JSON.parse(row.body));
+  }
+
+  threadForProviderRun(connectionId, runId) {
+    const row = this.db.prepare(`
+      SELECT thread.body FROM documents AS thread
+      WHERE thread.kind = 'thread' AND EXISTS (
+        SELECT 1 FROM json_each(thread.body, '$.runs') AS run
+        WHERE run.type = 'object'
+          AND json_extract(run.value, '$.connectionId') = ?
+          AND json_extract(run.value, '$.id') = ?
+      )
+      ORDER BY thread.rowid DESC LIMIT 1
+    `).get(connectionId, runId);
+    return row ? JSON.parse(row.body) : null;
+  }
+
   listForThread(kind, threadId, limit = 100) {
     const select = 'SELECT body FROM documents WHERE kind=? AND thread_id=? ORDER BY rowid DESC';
     const rows = limit === null ? this.db.prepare(select).all(kind, threadId)

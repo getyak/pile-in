@@ -5,6 +5,7 @@ import remarkCjkStrike from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
 import {
   createContext,
   isValidElement,
+  memo,
   useContext,
   useEffect,
   useRef,
@@ -161,7 +162,7 @@ const previewComponents = {
 
 // A preview lives inside the chat button: keep inline emphasis, but no links,
 // fetched images, controls or block layout. Block boundaries become spaces.
-export function MarkdownPreview({ text }: { text: string }) {
+export const MarkdownPreview = memo(function MarkdownPreview({ text }: { text: string }) {
   return <span data-testid="im-chat-preview"><Markdown
     remarkPlugins={remarkPlugins}
     components={previewComponents}
@@ -169,7 +170,7 @@ export function MarkdownPreview({ text }: { text: string }) {
     unwrapDisallowed
     skipHtml
   >{text}</Markdown></span>;
-}
+});
 
 // Raw HTML stays disabled. URLs use react-markdown's safe default transform.
 // https://github.com/remarkjs/react-markdown#security

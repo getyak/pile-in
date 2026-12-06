@@ -31,6 +31,17 @@ describe("personal message presentation", () => {
     expect(html).toContain("示意图");
     expect(html).not.toMatch(/\*\*|https:\/\/example|<(?:a|img|p|ul|li|pre)\b/);
   });
+  it("bounds the list preview while the conversation retains the full reply", () => {
+    const tail = "完整回复结尾";
+    const text = `**开头保留强调**\n\n${"消息正文 ".repeat(1500)}${tail}`;
+    const html = renderToStaticMarkup(createElement(ConversationList, {
+      threads: [{ ...thread, lastMessage: { text } }],
+      contacts: [], search: "", filter: "all", selected: thread.id, loading: false, onOpen() {}, onNew() {},
+    }));
+    expect(html).toContain("<strong>开头保留强调</strong>");
+    expect(html).not.toContain(tail);
+    expect(render({ ...thread, messages: [thread.messages[0]!, { ...thread.messages[1]!, text }] })).toContain(tail);
+  });
   it("shows a bot's own raster avatar before its service logo", () => {
     const avatarDataUrl = "data:image/png;base64,iVBORw0KGgo=";
     const html = renderToStaticMarkup(createElement(Avatar, { contact: { ...sender, avatarService: "grokbot", avatarDataUrl } }));

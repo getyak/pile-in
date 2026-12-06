@@ -52,6 +52,26 @@ test('a normal resolved observation revision reconciles the same request without
  assert.equal(f.thread().decisions[0].actionState,'not_observed');assert.equal(f.thread().decisions[0].verificationState,'not_provided');
 });
 
+test('polling cards uses only matching threads and keeps identical provider card IDs separate', async t => {
+  const fixture = await approvalFixture(t, { card: { id: 'opaque_卡"\\\u0000\uD800' } });
+  const original = fixture.thread();
+  const decision = original.decisions[0];
+  fixture.store.put('thread', { ...original, id: 'other_thread', decisions: [
+    { ...decision, id: 'other_decision', providerConnectionId: 'other_connection' },
+  ] });
+  fixture.setCards([{ ...fixture.cards()[0], state: 'resolved', revision: 'resolved_2' }]);
+  const list = fixture.store.list.bind(fixture.store);
+  let transcriptScans = 0;
+  fixture.store.list = kind => {
+    if (kind === 'thread') transcriptScans++;
+    return list(kind);
+  };
+  await fixture.sync.tick();
+  assert.equal(transcriptScans, 0);
+  assert.equal(fixture.store.require('thread', original.id).decisions[0].state, 'decided');
+  assert.equal(fixture.store.require('thread', 'other_thread').decisions[0].state, 'pending');
+});
+
 test('resolved elsewhere does not acknowledge an uncertain local answer',async t=>{
  const f=await approvalFixture(t,{unknown:true});const thread=f.thread();
  f.sync.choose(thread,thread.decisions[0],{choice:'yes'});f.store.put('thread',thread);await f.sync.tick();

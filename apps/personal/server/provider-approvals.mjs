@@ -93,14 +93,15 @@ export class ProviderApprovals {
     if (card.requestGeneration !== undefined && (typeof card.requestGeneration !== 'string' || !card.requestGeneration || card.requestGeneration.length > 200)) return;
     const generation = card.requestGeneration || null;
     const baseId = `pdec_${digest(`${source.id}:${card.id}`).slice(0, 40)}`;
-    const history = this.store.list('thread').flatMap(thread => thread.decisions.filter(decision => decision.providerConnectionId === source.id && decision.providerCardId === card.id).map(decision => ({ thread, decision })));
+    const history = this.store.threadsForProviderCard(source.id, card.id)
+      .flatMap(thread => thread.decisions.filter(decision => decision.providerConnectionId === source.id && decision.providerCardId === card.id).map(decision => ({ thread, decision })));
     // Upgrade only an exact legacy observation, never infer equivalence from a
     // reused provider card ID. Ambiguous history keeps its original record.
     const existing = history.find(item => (item.decision.providerRequestGeneration || null) === generation)
       || history.find(item => !item.decision.providerRequestGeneration && item.decision.providerRevision === card.revision);
     const decisionId = existing?.decision.id || (history.length ? `pdec_${digest(`${source.id}:${card.id}:${generation}`).slice(0, 40)}` : baseId);
     let thread = existing?.thread;
-    if (!thread && card.replyTo) thread = this.store.list('thread').find(item => item.runs.some(run => run.id === card.replyTo && run.connectionId === source.id));
+    if (!thread && typeof card.replyTo === 'string' && card.replyTo) thread = this.store.threadForProviderRun(source.id, card.replyTo);
     if (!thread) {
       if (card.state !== 'pending') return; // do not import historic answered cards
       this.messenger.sync({ agents: [] });
