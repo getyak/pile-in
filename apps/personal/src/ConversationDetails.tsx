@@ -24,7 +24,8 @@ export function runLabel(run: Run) {
 export function canContinueCodexChat(thread: Thread, run: Run) {
   return thread.kind === "direct" && !thread.purpose && !thread.sharedAgent && !thread.federatedAgentScope &&
     run.mode === "codex" && run.localAgentId === "codex" && run.executionSnapshot?.runtime?.protocol !== "acp" &&
-    run.status === "unknown" && run.contextDispatch?.receiptState === "unknown" && !run.cancelPending;
+    run.status === "unknown" && (run.contextDispatch?.receiptState === "unknown" ||
+      run.contextDispatch?.receiptState === "sending") && !run.cancelPending;
 }
 
 export function runRecovery(run: Run) {

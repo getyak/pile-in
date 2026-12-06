@@ -237,7 +237,13 @@ workerTest('the owner can leave a stopped Codex turn without a receipt and conti
   const original = await fixture.send('[DROP]');
   const { id:runId } = original.runs[0];
   assert.equal(original.runs[0].status, 'unknown');
-  fixture.app.store.updateThread(fixture.chat.id, thread => { thread.runs[0].stopUnconfirmed = true; });
+  // A restart during stop can preserve the dispatch state while marking the run unknown.
+  const input = fixture.app.store.require('conversation_input', runId);
+  fixture.app.store.put('conversation_input', {...input, state:'sending'});
+  fixture.app.store.updateThread(fixture.chat.id, thread => {
+    thread.runs[0].stopUnconfirmed = true;
+    thread.runs[0].contextDispatch.receiptState = 'sending';
+  });
   assert.equal((await fixture.api(`${path}/reconcile`, {runId})).status, 409);
   assert.equal((await fixture.api(`${path}/reconcile`, {runId, continueWithoutReply:true})).status, 200);
   const recovered = await fixture.wait(thread => thread.runs[0].finishedAt && ['blocked','unknown'].includes(thread.runs[0].status));

@@ -1337,8 +1337,8 @@ export async function createPersonalServer(options = {}) {
             if (body.continueWithoutReply === true) {
               const session = conversation && store.get('conversation_session', conversation.sessionId);
               if (action !== 'reconcile' || !body.runId || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
-                  conversation?.state !== 'unknown' || session?.adapter.id !== 'codex' || session.pendingRunId !== run.id ||
-                  !store.unresolved(run) || run.cancelPending) {
+                  !['unknown', 'sending'].includes(conversation?.state) || session?.adapter.id !== 'codex' ||
+                  session.pendingRunId !== run.id || run.status !== 'unknown' || run.cancelPending) {
                 throw new APIError(409, 'codex_continue_unavailable', '仅能结束已停止、缺少回执的本机 Codex 私聊任务');
               }
               run.continueWithoutReply = true;
