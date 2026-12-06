@@ -183,15 +183,27 @@ export class WebAgentService {
     this.db.function('web_agent_search_normalize', { deterministic: true }, value => (value ?? '').normalize('NFC').toLowerCase());
     const officialEntry = this.catalog.get(pileInAiId);
     const usesHostedIdentity = Boolean(officialEntry?.hosted);
-    if (officialEntry && this.db.prepare('SELECT 1 FROM web_agent_turns WHERE agent=? LIMIT 1').get(pileInAiId)) {
-      const storedHostedIdentity = Boolean(this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='pile_in_ai_usage'").get());
-      if (storedHostedIdentity !== usesHostedIdentity) throw new Error('Pile In AI identity conflicts with an existing Web Agent conversation');
-    }
+    if (officialEntry) this.registerPileInAiIdentity(usesHostedIdentity);
     this.pileInAi = usesHostedIdentity ? new PileInAiLedger(this.db, clock) : null;
     if (this.catalog.size) {
       this.timer = setInterval(() => this.tick(), 700);
       this.timer.unref();
     }
+  }
+
+  registerPileInAiIdentity(hosted) {
+    this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS web_agent_pile_in_identity (
+        id INTEGER PRIMARY KEY CHECK(id=1), hosted INTEGER NOT NULL
+      )`);
+      const identity = this.db.prepare('SELECT hosted FROM web_agent_pile_in_identity WHERE id=1').get();
+      const history = this.db.prepare('SELECT 1 FROM web_agent_turns WHERE agent=? LIMIT 1').get(pileInAiId);
+      if (history && Boolean(identity?.hosted) !== hosted) {
+        throw new Error('Pile In AI identity conflicts with an existing Web Agent conversation');
+      }
+      this.db.prepare(`INSERT INTO web_agent_pile_in_identity(id,hosted) VALUES (1,?)
+        ON CONFLICT(id) DO UPDATE SET hosted=excluded.hosted`).run(Number(hosted));
+    }, true);
   }
 
   agentFor(owner, id) {
