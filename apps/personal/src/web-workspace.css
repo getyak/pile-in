@@ -372,6 +372,9 @@ a.web-roo-action:hover { background: var(--web-tint); }
   border: 0;
   border-radius: 0;
 }
+.web-runner-chat .runner-turn { display: flex; flex-direction: column; }
+.web-runner-chat .runner-turn > .friends-text { align-self: flex-start; }
+.web-runner-chat .runner-conversation > .friends-row > .friends-text { font-size: 13px; }
 .web-runner-chat .friends-message:not(.mine) { background: var(--web-well); border-color: transparent; }
 .web-runner-chat .friends-message.mine:not(.runner-abandoned-message) { border-color: transparent; }
 .web-session-list { margin-block: 16px 0; }

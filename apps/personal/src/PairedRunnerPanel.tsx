@@ -412,7 +412,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         {statusNote(chat.runner) && <p className="runner-status-note" role="status" data-testid="runner-status-note" data-status={chat.runner.status}>{statusNote(chat.runner)}</p>}
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>加载更早的消息</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
-          {chat.turns.map(turn => <div key={turn.id} className="friends-chat">
+          {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
             <div className="friends-message mine"><span>{turn.text}</span></div>
             {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /></div>}
             {turn.status === "failed" && <small>{failureReason[turn.reason || ""] || "本次运行未完成。"}</small>}
