@@ -2,6 +2,8 @@ import { AccountDraftConflict, useAccountConversationDraft } from "./account-con
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Bot, Forward } from "lucide-react";
 import { RequestError } from "./api";
+import type { SyncedAgentAppearance } from "./ContactAvatar";
+import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { readChatSend, saveChatSend } from "./chat-outbox";
 import { clearOwnedWorkspaceRow, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
   requestOwnedWorkspaceCancel,
@@ -12,7 +14,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
-import { openOwnedWorkspaceThread, readOwnedWorkspaceSendReceipt, webSessionChanged, type OwnedWorkspaceThread } from "./web-agent-api";
+import { openOwnedWorkspaceThread, readOwnedAgentSources, readOwnedWorkspaceSendReceipt, webSessionChanged, type OwnedWorkspaceThread } from "./web-agent-api";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
 import { useConversationReading } from "./conversation-reading";
@@ -30,13 +32,14 @@ type PendingSend = { receipt: OwnedSendReceipt; text?: string; state: "checking"
 const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: OwnedSendReceipt) =>
   JSON.stringify([actorCode, sourceId, agentId, threadId, clientId]);
 
-export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
   agentId: string;
   initialThreadId?: string;
   initialTitle?: string;
+  appearance?: SyncedAgentAppearance | null;
   desktopToolbar?: ReactNode;
   returnToInbox?: boolean;
   excerptTargets?: ReturnType<typeof useReceivedConversations>;
@@ -44,6 +47,18 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
   onSessionChanged: () => void;
   onConversationReady?: (key: string) => void;
 }) {
+  const [catalogAppearance, setCatalogAppearance] = useState<SyncedAgentAppearance>();
+  useEffect(() => {
+    if (appearance !== undefined) return;
+    const controller = new AbortController();
+    void readOwnedAgentSources(actorCode, controller.signal).then(sources => {
+      if (!controller.signal.aborted) {
+        setCatalogAppearance(sources.find(source => source.id === sourceId)?.agents.find(agent => agent.id === agentId)?.appearance);
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [actorCode, agentId, appearance, sourceId]);
+  const portrait = appearance === undefined ? catalogAppearance : appearance;
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const [thread, setThread] = useState<OwnedWorkspaceThread>();
   const organization = useConversationPreferences(actorCode);
@@ -277,7 +292,9 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
         aria-label={initialThreadId === undefined ? "返回 Agent 列表" : returnToInbox ? "返回会话列表" : "返回请求"}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
-      <span className="web-identity"><Bot size={21} aria-hidden="true" /></span>
+      <span className="web-identity" aria-hidden="true">{portrait
+        ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
+        : <Bot size={21} aria-hidden="true" />}</span>
       {desktopToolbar
         ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || "Mac 工作区"}</small></div>
         : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || "Mac 工作区"}</span></div>}

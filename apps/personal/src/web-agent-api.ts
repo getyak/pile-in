@@ -39,6 +39,7 @@ export type OwnedThreadIndexEntry = {
   title: string;
   updatedAt: number;
   online: boolean;
+  appearance?: SyncedAgentAppearance;
   readSequence?: number;
   readBaseline?: number;
 };

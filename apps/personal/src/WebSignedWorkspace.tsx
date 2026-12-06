@@ -2,6 +2,7 @@ import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
+import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users } from "lucide-react";
@@ -426,6 +427,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
   const agent = agents.find(agent => agent.id === route.agent);
   const person = people.find(person => person.code === route.person);
   const [, workspaceSource, workspaceAgent] = route.workspace?.match(/^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{1,128})$/) ?? [];
+  const workspaceEntry = owned.threads.find(item => item.sourceId === workspaceSource && item.agentId === workspaceAgent &&
+    (!route.thread || item.id === route.thread));
   const hasSelection = destinationKinds.some(kind => route[kind]);
   // A deep link can outlive the conversation it names, so a group or runner is only opened while the account still
   // lists it. While the runner catalog is loading or failed, the panel keeps its own state instead of a guess.
@@ -481,7 +484,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
       route: { view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true },
-      symbol: <Bot size={19} aria-hidden="true" />,
+      symbol: item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
+        sourceId={item.sourceId} agentId={item.agentId} size="small" /> : <Bot size={19} aria-hidden="true" />,
     })) },
     { kind: "group", title: "好友群", rows: rooms.map(room => ({ id: room.id, name: room.title,
       preferenceKey: room.membership === "joined" ? `group/${room.id}` : undefined,
@@ -658,6 +662,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread} returnToInbox={route.fromInbox}
+          sourceName={workspaceEntry?.sourceName} initialTitle={route.thread ? workspaceEntry?.title : undefined}
+          appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}
           excerptTargets={receivedAgentExcerpt ? shared : undefined}
           onConversationReady={conversationReady}

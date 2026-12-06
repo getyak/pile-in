@@ -27,7 +27,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const rows = [
-    { id: 'thr_codex', agentId: 'agent_codex', title: 'Codex' },
+    { id: 'thr_codex', agentId: 'agent_codex', title: 'Codex', appearance: { color: 'violet', icon: 'auto', avatar: null, avatarAgent: 'codex' } },
     { id: 'thr_claude', agentId: 'agent_claude', title: 'Claude Code' },
   ];
   await page.addInitScript(rows => {
@@ -97,7 +97,11 @@ try {
   const main = page.getByTestId('im-main');
   const pane = main.getByTestId('web-owned-workspace-chat');
   const row = id => page.getByTestId('im-owned-chat-workspace_book-' + id);
+  const codexPortrait = row('thr_codex').getByTestId('im-avatar-image');
+  await expect(codexPortrait).toBeVisible();
+  const codexImage = await codexPortrait.getAttribute('src');
   await row('thr_codex').click();
+  await expect(pane.getByTestId('im-avatar-image')).toHaveAttribute('src', codexImage);
   const composer = pane.getByTestId('web-owned-chat-input');
   await expect(composer).toBeInViewport();
   await expect(composer).toBeEditable();
