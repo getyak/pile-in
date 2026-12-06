@@ -448,7 +448,7 @@ a.web-roo-action:hover { background: var(--web-tint); }
   justify-self: start;
 }
 .web-agent-access > .friends-actions[role="group"] > .web-button {
-  min-height: 38px;
+  min-height: 44px;
   border-color: transparent;
   border-radius: 7px;
   background: transparent;
@@ -665,6 +665,7 @@ a.web-roo-action:hover { background: var(--web-tint); }
   .web-nav a > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-size: 11px; }
   .web-nav a:last-child { margin-block-start: 0; }
   .web-conversations { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; }
+  .web-conversations > .web-inbox { border-inline-end: 0; }
   .web-inbox, .web-conversation-detail, .web-page, .web-workspace > .web-view-error { border: 0; border-radius: 0; }
   .web-conversations[data-detail] .web-inbox, .web-conversations:not([data-detail]) .web-conversation-detail { display: none; }
   .web-conversations[data-empty]:not([data-detail]) .web-inbox { display: none; }

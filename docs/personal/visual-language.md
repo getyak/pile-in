@@ -21,7 +21,7 @@ Agent replies use rounded gray chat bubbles, with Grok as the reference for the 
 | Action | `#3b44ec` | Links, selection and focus |
 | Owner message | `#383fcb` | Separates the owner's input from Agent text |
 
-The Web workspace reads the same tokens, so a browser window and the Mac app show the same surfaces, ink and bubbles.
+The Web workspace reads the same tokens, so a browser window and the Mac app show the same surfaces, ink and bubble colours.
 
 Matrix groups share the Matrix chat bubble and composer styles. Incoming group messages put the sender above the bubble and the timestamp below it. Expanding a group sender byline reveals the full Matrix ID, including on replies attributed to an Agent. The group Agent dialog uses a compact, scrollable list with a separate identity and action for each offer.
 

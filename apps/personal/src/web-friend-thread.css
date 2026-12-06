@@ -157,8 +157,23 @@ button.web-peer-identity:hover { background: var(--web-well); }
   white-space: nowrap;
 }
 .web-peer-message.mine .web-peer-time { text-align: end; }
-.web-peer-message[data-continues] .web-peer-time { display: none; }
-.web-peer-message[data-continues]:is(:hover, :focus-within) .web-peer-time { display: block; }
+/* A run shows the time of its last message; the earlier ones stay reachable to assistive technology and
+   appear on hover or keyboard focus, so no time is lost on a touch screen. */
+.web-peer-message[data-continues] .web-peer-time {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.web-peer-message[data-continues]:is(:hover, :focus-within) .web-peer-time {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+}
 .web-peer-bubble .friends-reply-context {
   display: block;
   width: 100%;
@@ -169,6 +184,13 @@ button.web-peer-identity:hover { background: var(--web-well); }
   background: color-mix(in srgb, var(--web-accent) 7%, transparent);
   color: var(--web-ink);
 }
+/* The owner's bubble carries white ink, so a quote and a link inside it keep that ink. */
+.web-peer-message.mine .web-peer-bubble .friends-reply-context {
+  color: #fff;
+  background: color-mix(in srgb, #fff 18%, transparent);
+  border-inline-start-color: rgb(255 255 255 / 75%);
+}
+.web-peer-message.mine .web-peer-bubble a { color: #fff; text-decoration: underline; }
 .web-peer-actions {
   position: absolute;
   display: flex;
