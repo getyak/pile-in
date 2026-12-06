@@ -81,11 +81,12 @@ export function WebFriendMessage({ body, quote, author, avatar, sentAt, mine, co
       <div className="web-peer-bubble" data-testid="web-peer-bubble">
         {author && <strong className="web-peer-author" dir="auto">{author}</strong>}
         {quote}
-        <div className="web-peer-copy">{body}{Number.isFinite(timestamp.getTime()) && <time dateTime={sentAt}
-          title={`${peerMessageDay.format(timestamp)} ${peerMessageTime.format(timestamp)}`}>{peerMessageTime.format(timestamp)}</time>}</div>
+        <div className="web-peer-copy">{body}</div>
         {details}
       </div>
       {controls && <div className="web-peer-actions">{controls}</div>}
+      {Number.isFinite(timestamp.getTime()) && <time className="web-peer-time" dateTime={sentAt}
+        title={`${peerMessageDay.format(timestamp)} ${peerMessageTime.format(timestamp)}`}>{peerMessageTime.format(timestamp)}</time>}
     </div>
   </article>;
 }
