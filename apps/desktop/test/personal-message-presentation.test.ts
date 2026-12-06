@@ -42,6 +42,15 @@ describe("personal message presentation", () => {
     expect(html).not.toContain(tail);
     expect(render({ ...thread, messages: [thread.messages[0]!, { ...thread.messages[1]!, text }] })).toContain(tail);
   });
+  it.each(["[文档]", "![示意图]"])("keeps the label when %s has a long destination", label => {
+    const text = `${label}(https://example.com/${"long/".repeat(60)})`;
+    const html = renderToStaticMarkup(createElement(ConversationList, {
+      threads: [{ ...thread, lastMessage: { text } }],
+      contacts: [], search: "", filter: "all", selected: thread.id, loading: false, onOpen() {}, onNew() {},
+    }));
+    expect(html).toContain(label.slice(label.indexOf("[") + 1, -1));
+    expect(html).not.toMatch(/https:\/\/|\]\(/);
+  });
   it("shows a bot's own raster avatar before its service logo", () => {
     const avatarDataUrl = "data:image/png;base64,iVBORw0KGgo=";
     const html = renderToStaticMarkup(createElement(Avatar, { contact: { ...sender, avatarService: "grokbot", avatarDataUrl } }));
