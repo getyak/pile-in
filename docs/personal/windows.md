@@ -76,6 +76,7 @@ Node、助手、运行器和私有状态目录都应放在同一个发行版内�
 - WSL 2 与 Linux 的真实模型验收由 `.github/workflows/agentroom-web-wsl.yml` 覆盖；该工作流由 `workflow_dispatch` 或推送到 `codex/agentroom-web-acceptance` 触发，不在 PR 必跑 CI 内。
 - 本机助手发现的 Windows 分支由 `apps/personal/server/local-agents.test.mjs` 的单元测试覆盖（注入平台，不依赖宿主系统），包括 `PATHEXT` 顺序、不选中无扩展名 shim，以及 POSIX 行为不变。
 - `.bat` / `.cmd` 的参数往返由同一文件中仅在 Windows 运行的测试验证（真实 `cmd.exe`）。
+- 固定子进程保存（`caller-project-result.mjs`）在 Windows 上跳过目录 `fsync`；其决策由单元测试在任何平台验证，端到端保存测试只在原生 Windows 上能区分决策是否正确。
 - 拒绝规则（含 `"`、`%`、控制字符与长度上限）由同一文件的单元测试在任何平台验证，注入载荷 `x" & echo … & "y` 也在其中。
 - 桌面端目录 `fsync` 的 Windows 分支由 `apps/desktop/test/personal-services-sync.node.test.ts` 覆盖（断言 `fsyncSync` 在 `win32` 分支不被调用）。
 - 原生 Windows 尚未进入 CI；本页描述的原生行为以单元测试和 issue #236 的复现为准。
