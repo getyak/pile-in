@@ -67,16 +67,90 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   overflow: hidden; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: var(--im-muted);
 }
-.im-app .im-dialog.matrix-message-dialog.modal {
-  position: fixed; height: auto; max-height: calc(100dvh - 24px); margin: auto;
+.im-app .im-dialog.matrix-card-dialog.modal {
+  position: fixed;
+  inset: 0;
+  width: min(460px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: hidden;
+  border: 1px solid var(--im-line);
 }
-.im-app .im-dialog.matrix-message-dialog .modal-inner { height: auto; max-height: calc(100dvh - 24px); }
-.im-app .im-dialog.matrix-message-dialog .modal-header h2 { overflow-wrap: anywhere; min-width: 0; }
-.im-app .im-dialog.matrix-card-dialog.modal { width: min(24rem, calc(100vw - 24px)); }
+.im-app .im-dialog.matrix-card-dialog::backdrop {
+  background: rgb(20 31 43 / 22%);
+  backdrop-filter: blur(2px);
+}
+.im-app .im-dialog.matrix-card-dialog .modal-inner {
+  position: relative;
+  height: auto;
+  max-height: calc(100dvh - 34px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.im-app .im-dialog.matrix-card-dialog .modal-header {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.matrix-card-dialog .modal-header h2 { display: none; }
+.matrix-card-dialog .modal-header .icon-button { width: 32px; height: 32px; border-radius: 10px; }
+.matrix-card-dialog .modal-header .icon-button svg { width: 17px; height: 17px; }
+.matrix-agent-card-profile { --agent-card-gutter: clamp(16px, 5vw, 24px); color: var(--im-ink); }
+.matrix-agent-card-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: var(--agent-card-gutter);
+  padding-inline-end: calc(var(--agent-card-gutter) + 22px);
+  background: var(--im-well);
+  border-bottom: 1px solid var(--im-line);
+}
+.matrix-agent-card-hero > .im-avatar { width: 52px; height: 52px; }
+.matrix-agent-card-hero h3 { margin: 0; font-size: 23px; font-weight: 680; line-height: 1.2; }
+.matrix-agent-card-hero p { margin: 5px 0 0; color: var(--im-muted); font-size: 12px; }
+.matrix-agent-card-profile :is(h3, p, dd, bdi) { overflow-wrap: anywhere; }
+.matrix-agent-card-content { display: grid; gap: 15px; padding: 17px var(--agent-card-gutter); }
+.matrix-agent-card-content h4 { margin: 0 0 5px; font-size: 12px; font-weight: 650; }
+.matrix-agent-card-content p { margin: 0; color: var(--im-muted); font-size: 13px; line-height: 1.55; }
+.matrix-agent-card-profile .matrix-agent-card-skills li {
+  background: var(--im-well);
+  color: var(--im-ink);
+  padding: 4px 8px;
+  border-radius: 7px;
+}
+.matrix-agent-card-technical { font-size: 12px; color: var(--im-muted); }
+.matrix-agent-card-technical summary { width: fit-content; cursor: pointer; }
+.matrix-agent-card-technical dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 9px 0 0;
+}
+.matrix-agent-card-technical dd { margin: 0; color: var(--im-ink); }
+.matrix-agent-card-access {
+  display: grid;
+  gap: 12px;
+  padding: 14px var(--agent-card-gutter) 18px;
+  background: var(--im-well);
+  border-top: 1px solid var(--im-line);
+}
+.matrix-agent-card-access-copy strong { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.matrix-agent-card-access-copy strong svg { color: var(--im-muted); flex: none; }
+.matrix-agent-card-access-copy p { margin: 4px 0 0; color: var(--im-muted); font-size: 12px; line-height: 1.5; }
+.matrix-agent-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.matrix-agent-card-actions:empty { display: none; }
+.matrix-agent-card-actions button { justify-content: center; min-height: 38px; }
+.matrix-card-dialog :is(button, summary):focus-visible { outline: 2px solid var(--im-blue); outline-offset: 2px; }
 @media (max-width: 600px) {
   .im-app .im-dialog.matrix-card-dialog.modal { inset: auto 0 0; width: 100%; border-radius: 18px 18px 0 0; }
+  .matrix-agent-card-actions > button { flex: 1 1 auto; }
 }
-.matrix-agent-card-profile { width: 100%; padding: 14px 16px; border: 0; background: transparent; }
 .matrix-agent-card-draft { margin-block-end: 7px; }
 .matrix-agent-card-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .matrix-agent-card-heading > .im-avatar { flex: 0 0 38px; width: 38px; height: 38px; }

@@ -112,7 +112,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
       save({ text: next, agentCard: card, cardContactId: contact.id, cardSelectionId: selectionId });
       if (sendStandalone && !next.trim() && !attempt && !draft.recoveryError && !sending) setQueuedCard({ cardSelectionId: selectionId, text: next, replyTo });
       const lookup = ++cardLookup.current;
-      const canAttachPublication = contactRoom && contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId);
+      const canAttachPublication = contactRoom;
       if (canAttachPublication || contact.avatarDataUrl) {
         setPreparingCard(true);
         const publication = canAttachPublication ?
