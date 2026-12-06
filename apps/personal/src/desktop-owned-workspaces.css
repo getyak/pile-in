@@ -5,7 +5,7 @@
 /* The Mac app renders the shared workspace CSS in two places — the cross-device Agent dialog and the
    Friends peer thread — so the workspace tokens have to exist under .im-app. An undefined token makes a
    declaration invalid at computed-value time: the owner's bubble lost its fill and its white ink
-   disappeared on the paper surface, and a filled primary action lost its fill the same way. */
+   disappeared on the paper surface. */
 .im-app {
   --web-bg: var(--im-bg);
   --web-panel: var(--im-paper);
