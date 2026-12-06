@@ -117,9 +117,11 @@ struct RoomRootView: View {
         return TabView(selection: $tab) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: RoomTab.chats) {
                 NavigationStack(path: $chatPath) {
-                    RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
-                                 compose: { sheet = .compose },
-                                 openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
+                    VStack(spacing: 0) {
+                        RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
+                                     compose: { sheet = .compose },
+                                     openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
+                    }
                     .toolbar {
                         RoomHeaderActions(compose: { sheet = .compose }, scan: { sheet = .scan }, account: { sheet = .account })
                     }
@@ -161,15 +163,17 @@ struct RoomRootView: View {
             .badge(pendingRequests.count + invitationCount)
             Tab("Friends", systemImage: "person.2", value: RoomTab.friends) {
                 NavigationStack(path: $friendPath) {
-                    RoomFriendsList(store: store, matrix: matrix, openChat: showChat,
-                                    openContact: { friendPath.append(.contact($0)) })
-                        .toolbar {
-                            RoomHeaderActions(addFriend: { sheet = .addFriend }, scan: { sheet = .scan },
-                                              friendCode: { sheet = .friendCode }, account: { sheet = .account })
-                        }
-                        .navigationDestination(for: RoomWorkspaceDestination.self) { destination in
-                            workspaceDestination(destination, in: .friends, path: $friendPath)
-                        }
+                    VStack(spacing: 0) {
+                        RoomFriendsList(store: store, matrix: matrix, openChat: showChat,
+                                        openContact: { friendPath.append(.contact($0)) })
+                    }
+                    .toolbar {
+                        RoomHeaderActions(addFriend: { sheet = .addFriend }, scan: { sheet = .scan },
+                                          friendCode: { sheet = .friendCode }, account: { sheet = .account })
+                    }
+                    .navigationDestination(for: RoomWorkspaceDestination.self) { destination in
+                        workspaceDestination(destination, in: .friends, path: $friendPath)
+                    }
                 }
             }
         }

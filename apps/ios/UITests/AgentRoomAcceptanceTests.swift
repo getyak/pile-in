@@ -468,6 +468,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         defer { app.terminate() }
 
         let load = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-reply-load-")).firstMatch
+        let timeline = app.scrollViews["room-chat-detail"]
+        wait(timeline)
+        if !load.isHittable { timeline.swipeUp() }
         tap(load)
         let quote = app.buttons["room-reply-quote"]
         wait(quote)
