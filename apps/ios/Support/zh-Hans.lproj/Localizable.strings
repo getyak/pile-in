@@ -7,6 +7,8 @@
 "Slide up to cancel" = "上滑取消";
 "Release to cancel" = "松手取消";
 "Listening…" = "正在听写…";
+"Dictation language" = "听写语言";
+"Microphone ready. Hold again to speak." = "麦克风已就绪，再按住说话。";
 "Agents" = "Agent";
 "Inbox" = "待办";
 "Needs your attention" = "待处理";

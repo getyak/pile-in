@@ -16,6 +16,7 @@ struct RoomChatDictationButton: View {
     @State private var press: RoomDictationPress?
 
     private var isCancelling: Bool { press?.isCancelling == true }
+    private var offersLanguages: Bool { press == nil && !dictation.isHeld && dictation.phase == .recording }
 
     var body: some View {
         control
@@ -108,6 +109,19 @@ struct RoomChatDictationButton: View {
                     Text("Slide up to cancel").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if offersLanguages {
+                Menu {
+                    Button("Dictate in English") { restart(locale: Locale(identifier: "en-US")) }
+                    Button("Dictate in Mandarin") { restart(locale: Locale(identifier: "zh-CN")) }
+                } label: {
+                    Image(systemName: "globe")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(RoomTheme.accent)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Dictation language")
+                .accessibilityIdentifier("room-dictation-language")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -115,8 +129,8 @@ struct RoomChatDictationButton: View {
         .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(RoomTheme.incomingOutline) }
         .frame(maxWidth: 248)
         .fixedSize()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .allowsHitTesting(offersLanguages)
+        .accessibilityHidden(!offersLanguages)
         .accessibilityIdentifier("room-dictation-status")
     }
 
@@ -152,8 +166,14 @@ struct RoomChatDictationButton: View {
 
     private func start(locale: Locale, whilePressed: Bool = false) {
         guard isEnabled, scenePhase == .active else { return }
-        dictation.start(locale: locale, whilePressed: whilePressed, onTranscript: onTranscript, onFailure: onFailure)
+        dictation.start(locale: locale, mode: whilePressed ? .hold : .tap, onTranscript: onTranscript, onFailure: onFailure)
         isDictating = dictation.phase != .idle
+    }
+
+    private func restart(locale: Locale) {
+        guard offersLanguages else { return }
+        dictation.cancel()
+        start(locale: locale)
     }
 
     private func handlePress(_ event: RoomDictationPressGesture.Event) {
@@ -264,8 +284,7 @@ private final class RoomChatDictation {
     @ObservationIgnored private var onTranscript: (@MainActor (String) -> Void)?
     @ObservationIgnored private var onFailure: (@MainActor (String) -> Void)?
     @ObservationIgnored private var latestTranscript = ""
-    @ObservationIgnored private var isHeld = false
-    @ObservationIgnored private var releasedDuringAuthorization = false
+    @ObservationIgnored private(set) var isHeld = false
     @ObservationIgnored private var completionWhileHeld: Failure?
     @ObservationIgnored private var authorization: Task<Void, Never>?
     @ObservationIgnored private var finishDeadline: Task<Void, Never>?
@@ -278,17 +297,17 @@ private final class RoomChatDictation {
 
     isolated deinit { releaseResources() }
 
-    func start(locale: Locale, whilePressed: Bool, onTranscript: @escaping @MainActor (String) -> Void,
+    func start(locale: Locale, mode: RoomDictationStart, onTranscript: @escaping @MainActor (String) -> Void,
                onFailure: @escaping @MainActor (String) -> Void) {
         guard phase == .idle else { return }
         let id = UUID()
         sessionID = id
-        isHeld = whilePressed
+        isHeld = mode == .hold
         self.onTranscript = onTranscript
         self.onFailure = onFailure
         phase = .authorizing
         if AVAudioApplication.shared.recordPermission == .granted, SFSpeechRecognizer.authorizationStatus() == .authorized {
-            beginCapture(id, locale: locale)
+            beginCapture(id, locale: locale, mode: mode, afterPermissionPrompt: false)
             return
         }
         authorization = Task { [weak self] in
@@ -308,17 +327,13 @@ private final class RoomChatDictation {
                 self?.complete(id, failure: .speechPermission)
                 return
             }
-            if self?.releasedDuringAuthorization == true { self?.cancel() }
-            else { self?.beginCapture(id, locale: locale) }
+            self?.beginCapture(id, locale: locale, mode: mode, afterPermissionPrompt: true)
         }
     }
 
     func releaseHold(discard: Bool) {
-        guard isHeld else { return }
-        if phase == .authorizing {
-            // Permission prompts can interrupt the original touch. Finish requesting access without opening the microphone.
-            releasedDuringAuthorization = true
-        } else if discard {
+        guard isHeld, phase == .recording else { return }
+        if discard {
             cancel()
         } else {
             stop()
@@ -355,7 +370,6 @@ private final class RoomChatDictation {
         releaseResources()
         latestTranscript = ""
         isHeld = false
-        releasedDuringAuthorization = false
         completionWhileHeld = nil
         onTranscript = nil
         onFailure = nil
@@ -374,7 +388,16 @@ private final class RoomChatDictation {
         if Self.activeCapture === self { Self.activeCapture = nil }
     }
 
-    private func beginCapture(_ id: UUID, locale: Locale) {
+    private func beginCapture(_ id: UUID, locale: Locale, mode: RoomDictationStart, afterPermissionPrompt: Bool) {
+        // An authorization sheet can take over the original touch. A new hold is required once it closes.
+        guard mode.permitsCapture(afterPermissionPrompt: afterPermissionPrompt,
+                                  isForeground: UIApplication.shared.applicationState == .active) else {
+            cancel()
+            if mode == .hold, afterPermissionPrompt {
+                AccessibilityNotification.Announcement(String(localized: "Microphone ready. Hold again to speak.")).post()
+            }
+            return
+        }
         guard Self.activeCapture == nil else {
             complete(id, failure: .unavailable)
             return

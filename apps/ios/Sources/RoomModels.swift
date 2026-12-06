@@ -1,6 +1,14 @@
 import CryptoKit
 import Foundation
 
+enum RoomDictationStart {
+    case tap, hold
+
+    func permitsCapture(afterPermissionPrompt: Bool, isForeground: Bool) -> Bool {
+        isForeground && (self == .tap || !afterPermissionPrompt)
+    }
+}
+
 struct RoomDictationPress {
     let startY: Double
     private(set) var isCancelling = false
