@@ -117,7 +117,7 @@
 运行器面板与访客名片的放弃态正文按同一方案补齐：`runner-abandoned-message` 与 `agent-share-abandoned-message` 保留被放弃消息的文字，两处验收脚本各加两条断言（放弃后可见、重发成功后消失）；去掉这两个块时两处验收各自 `code:1`。
 ## 独立 /friends 页的运行器会话变更
 
-第八轮复核留下的「浏览器好友入口没有传入 `onSessionChanged`」已修。独立 `/friends` 页的 `PairedRunnerPanel` 现在传入 `onSessionChanged={() => { lockAccount(activeAccountKey); void refresh({ fresh: true }); }}`，与工作区内三处一致：运行器读取被拒（`friend_login_changed`）时立刻锁定当前账号并重新读取账号，面板随之卸载，页面回到登录入口。
+第八轮复核留下的「浏览器好友入口没有传入 `onSessionChanged`」已修。独立 `/friends` 页的 `PairedRunnerPanel` 现在传入引用稳定的 `onSessionChanged`（`runnerSessionChanged`：`lockAccount(activeAccountKey)` 之后 `refresh({ fresh: true })`），与工作区内三处一致：运行器读取被拒时立刻锁定当前账号并重新读取账号，面板随之卸载。
 
 探针 `.local/web-audit/friends-runner-session.mjs` 断言四件事：运行器读取确实被拒、8 秒内出现 `friends-account-login`、面板已卸载、账号读取至少发生一次。不传 `onSessionChanged` 时探针失败（`{"denied":1,"login":0,"panel":1,"accountReads":0}`，页面保持已登录且没有回到登录的路径）；传入后通过（`{"denied":1,"login":1,"panel":0,"accountReads":1}`）。只断言「最终是否回到登录页」会变空——面板自身的周期轮询稍后也会遇到同样的 401，所以断言必须包含即时性与读取次数。回调本身用 `useCallback` 固定引用，否则 Friends 的每次重渲染都会重建面板的轮询链（见第十轮复核）。被拒的读取是 401 时页面回到登录入口；`friend_login_changed` 时重新读取可能直接返回新登录的账号，页面切到该账号，同样有回到登录的路径。
 ## 第九轮复核（最近两个提交）
