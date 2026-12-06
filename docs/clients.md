@@ -2,7 +2,7 @@
 
 ## Native iPhone client
 
-Signed-in users can open and continue their own Mac Agent conversations from Agents and Chats. The source workspace shows whether it is online. Manual private pairing remains available in Account → Workspaces for a configured direct source.
+Signed-in users can open and continue their own Mac Agent conversations from Agents and Chats. The source workspace shows whether it is online. Manual private pairing remains available in Settings → Workspaces for a configured direct source.
 
 On the Mac, Contacts → My Workspaces (我的工作区) opens `im-owned-workspace-catalog` from `im-owned-workspaces-open`. It lists other sources by workspace ID. The original remote chat opens in `im-owned-workspace-chat`, and recent Chat rows use `im-owned-chat-<sourceId>-<threadId>` with `im-owned-conversations-more` for pagination. The Web workspace continues to open the same original chat from its Agents workspace directory.
 
@@ -12,6 +12,7 @@ Native acceptance uses SwiftUI accessibility identifiers and the actual target s
 |---|---|
 | Apple and Google login | `room-login-apple`, `room-login-google`, `room-login-email-option` |
 | Email verification | `room-login-email`, `room-login-code`, `room-login-submit` |
+| Settings and notifications | `room-account`, `room-notification-enable`, `room-notification-settings`, `room-notification-preview`, `room-live-activity-settings` |
 | Account sign-in devices | `room-account-sessions-open`, `room-account-sessions`, `room-account-session-current`, `room-account-session-other`, `room-account-sessions-refresh`, `room-account-sessions-empty`, `room-account-sessions-unsupported`, `room-account-sessions-error`, `room-account-session-revoke`, `room-account-session-revoke-confirm`, `room-account-session-change-status` |
 | Chats | `room-chat-list`, `room-chat-<id>`, `room-chat-detail`, `room-chat-latest`, `room-message-composer`, `room-message-send` |
 | iPhone tab actions and chat filters | `room-tab-more`, `room-compose`, `room-add-friend`, `room-account`, `room-scan`, `room-chat-filter`, `room-chat-scope-<all\|agents\|people>`, `room-chat-archive` |
@@ -21,7 +22,7 @@ Native acceptance uses SwiftUI accessibility identifiers and the actual target s
 | Agent Markdown blocks | `room-agent-markdown-heading`, `room-agent-markdown-list-item`, `room-agent-markdown-quote`, `room-agent-markdown-code` |
 | Friends message history | `room-chat-load-older`, `room-chat-load-older-error` |
 | Friends direct photos | `room-friend-photo-picker`, `room-friend-photo-draft`, `room-friend-photo-remove`, `room-friend-photo-error`, `room-friend-photo-open-<messageId>`, `room-friend-photo-preview`, `room-friend-photo-retry`, `room-friend-photo-share` |
-| Friends message replies | `room-message-reply`, `room-reply-preview`, `room-cancel-reply`, `room-reply-quote` |
+| Friends message replies | `room-message-reply`, `room-reply-preview`, `room-cancel-reply`, `room-reply-quote`, `room-reply-load-<messageId>` |
 | Friends message reactions | `room-friend-reactions-<messageId>`, `room-friend-reaction-choice-<emoji>`, `room-friend-reaction-remove`, `room-friend-reaction-retry` |
 | Workspace and Agent | `room-source-address`, `room-source-code`, `room-source-submit`, `room-agent-list`, `room-agent-<id>`, `room-open-agent-chat` |
 | Agent list filters | `room-agent-filter`, `room-agent-scope-<all\|mine\|shared>`, `room-agent-status-<status>`, `room-agent-filter-reset`, `room-agent-filter-empty` |
@@ -39,19 +40,19 @@ Native acceptance uses SwiftUI accessibility identifiers and the actual target s
 | Group Agent targeting | `room-group-agent-picker`, `room-group-agent-everyone`, `room-group-agent-<agentId>` |
 | Matrix account and recovery | `room-matrix-account`, `room-matrix-connect-managed`, `room-matrix-homeserver`, `room-matrix-user`, `room-matrix-password`, `room-matrix-login`, `room-matrix-recovery-key`, `room-matrix-recover` |
 | Encrypted Matrix rooms | `room-matrix-chats`, `room-matrix-room-list`, `room-matrix-chat-<id>`, `room-matrix-message-composer`, `room-matrix-message-send`, `room-matrix-send-unknown`, `room-matrix-load-earlier` |
-| Matrix reply references | `room-matrix-reply-jump-<messageId>`, `room-matrix-reply-unavailable-<messageId>` |
+| Matrix reply references | `room-matrix-reply-jump-<messageId>`, `room-matrix-reply-load-<messageId>`, `room-matrix-reply-unavailable-<messageId>` |
 | iPhone Matrix reply draft | `room-matrix-reply-to-<eventId>`, `room-matrix-reply-draft`, `room-matrix-reply-draft-remove`, `room-matrix-reply-draft-unavailable` |
 | Unsupported encrypted Matrix attachment | `room-matrix-unsupported-attachment-<messageId>` |
 | Matrix encrypted text file preview | `room-matrix-text-file-<messageId>`, `room-matrix-text-file-preview`, `room-matrix-text-file-content` |
 | Matrix contact account and acceptance notice | `room-matrix-contact-<roomId>`, `room-matrix-contact-more`, `room-matrix-contact-id`, `room-matrix-contact-server`, `room-matrix-contact-details-done`, `room-matrix-contact-checking`, `room-matrix-contact-unavailable`, `room-matrix-contact-retry`, `room-matrix-contact-checked` |
 
-The iPhone tab bar labels each root page. The top toolbar shows its frequent actions and opens search on demand. The More menu holds account, QR, and Agent link actions where available. The Chats filter holds chat type, archive, and encrypted chats. Archived chats show a compact title to distinguish that mode. In direct and group chats, tapping the conversation name opens contact details or group members. Chat rows show a preview when there is a message, and an empty timeline shows loading or retry feedback while history is unavailable.
+The iPhone tab bar labels each root page. The top toolbar shows its frequent actions and opens search on demand. The More menu holds Settings, QR, and Agent link actions where available. The Chats filter holds chat type, archive, and encrypted chats. The list heading changes to Archived chats when that filter is active. In direct and group chats, tapping the conversation name opens contact details or group members. Chat rows show a preview when there is a message, and an empty timeline shows loading or retry feedback while history is unavailable.
 
 The iPhone Friends contact profile shows the biography and featured Agents published on the signed-in Friends service when available. An Agent's public card opens through the same service's share flow. The contact's Friends code and service are available in the ellipsis sheet. For encrypted Matrix contacts, the ellipsis sheet holds the acceptance notice and its confirmed identity. Encrypted history stays available from the contact profile.
 
 Friends avatars use the same Friends code in chat lists, conversation titles, contact cards, group rosters and message authors. Group rows compose portraits from joined members. Agent appearance follows the authorized workspace, accepted card or group grant. The encrypted room roster and timeline display Matrix thumbnails when the active Matrix session can read them.
 
-Chats, Friends, and Agents align compact portraits and titles across their root lists. Row spacing and section titles provide grouping. Rows open on tap and keep their swipe and long-press actions. Chat rows show the latest available message on one line, with an ellipsis at the trailing edge if needed. Visible conversations that do not carry message text in the inbox fetch it through the existing authorized conversation read. Preview reads do not mark a conversation as read. Chat timestamps and unread indicators sit at the trailing edge. Contacts with a direct chat also have a contact details button.
+Chats, Friends, and Agents align compact portraits and titles in rounded rows. The pinned strip scrolls with its list. Chat rows include the Agent workspace when available. Rows open on tap and keep their swipe and long-press actions. Chat rows show the latest available message on one line, with an ellipsis at the trailing edge if needed. Visible conversations that do not carry message text in the inbox fetch it through the existing authorized conversation read. Preview reads do not mark a conversation as read. Chat timestamps and unread indicators sit at the trailing edge. Contacts with a direct chat also have a contact details button.
 
 Known workspace connectivity and Agent availability appear on the lower-right corner of the portrait. A filled dot indicates online or ready, and a ring indicates offline. VoiceOver reads the status. Friends and rows with unknown connectivity have no presence mark. Setup, sign-in, and access states remain in the Agent subtitle.
 
@@ -59,7 +60,7 @@ Friends and Agents have a filter menu in the navigation bar. Friends can show fa
 
 New chat can create a Friends group and invite accepted friends. The invite appears in Inbox. Joining opens the existing server conversation and shows messages within its membership history. The group roster identifies the owner and available Agents. The composer starts with Everyone selected. A user can select an authorized Agent for one send, and a confirmed send returns the composer to Everyone.
 
-Eligible owner messages in direct paired Agent chats expose `room-track-run-<runId>` when iOS allows Live Activities. The chat toolbar uses `room-stop-tracking-run` for the selected run. A system activity tap rechecks the exact run before opening the chat.
+Eligible owner messages in direct paired Agent chats expose `room-track-run-<runId>` when iOS allows Live Activities. The chat toolbar uses `room-stop-tracking-run` for the selected run. A system activity tap rechecks the exact run before opening the chat. The activity shows a generic label and a distinct phase symbol. Settings can send a generic local test notification using the current iOS authorization.
 
 ## Pile In account on macOS, iOS, and Web
 
@@ -224,7 +225,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Pending plain text in an existing local direct chat | `im-pending-chat-send` inside its outgoing `im-message`. The pending row disappears after a confirmed local write or a definitive rejection. An unconfirmed submission keeps its original request for retry. Drafts from before this feature continue to show `im-send-recovery`. |
 | Emoji insertion / individual choice | `im-composer-emoji`, `im-composer-emoji-<emoji>` |
 | Draft attachment list / item / preview / remove (zero-based index) | `im-draft-files`, `im-draft-file`, `im-draft-preview-<index>`, `im-draft-remove-<index>` |
-| Record voice / stop / cancel / attachment preview and download | `im-record`, `im-record-stop`, `im-record-cancel`, `im-attachment-image`, `im-attachment-audio`, `im-attachment-save`, `im-message-attachment` |
+| Record voice / stop / cancel / attachment preview and download | `im-record`, `im-record-stop`, `im-record-cancel`, `im-attachment-image`, `im-attachment-audio`, `im-attachment-save`, `im-message-attachment`. With a text caption, each file is shown in its own `im-file-message` below the caption. |
 | Approvals / return | `im-pending-bar`, `im-approval-open-chat`, `im-approval-receipt`, `im-approval-receipt-history` |
 | Relationship approval rows / detail | `im-approval-relationship-people`, `im-approval-relationship-groups`, `im-approval-relationship-agents`, `im-approval-relationship-detail` |
 | Relationship actions / failure | `im-approval-accept`, `im-approval-decline`, `im-approval-withdraw`, `im-approval-error`, `im-approval-agent-identity`, `im-approval-agent-outgoing` |
@@ -237,7 +238,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Matrix identity on relationship approvals | `im-approval-matrix-id`, `im-approval-matrix-id-toggle` |
 | Related request / expand and collapse | `im-approval-request-text`, `im-approval-request-toggle` |
 | History / scratch / mode / recovery | `im-new-notes`, `im-send-options-toggle`, `im-task-mode`, `im-task-connection`, `im-send-recovery` |
-| Results / records / artifacts | `im-results`, `im-conversation-details`, `im-artifact`, `im-execution-record`, `im-message-artifact` for an output linked to its original reply |
+| Results / records / artifacts | `im-results`, `im-conversation-details`, `im-artifact`, `im-execution-record`, `im-message-artifact` for a separate Markdown card on explicit tasks and reports |
 | Standalone website addresses | `im-web-link-card` in personal, Friends and shared Agent chats. Desktop Matrix retains `matrix-web-link-card`. The isolated shared-Agent Mac window reveals the selectable URL as `im-web-link-address`. |
 | Rail / list / skip | `im-rail`, `im-list-panel`, `im-skip` |
 | List scroll surface | `im-list-scroll` (a fresh surface when switching sections) |
@@ -248,11 +249,11 @@ The approval page combines Friends and Matrix relationship requests, verified Ag
 
 In History, resolved incoming Matrix Agent calls show the original request, the owner's decision and processing time, and the permission duration when available. The record remains visible after the original chat closes.
 
-The left rail opens Agent Activity for the current Matrix source account and device. The Chats icon returns to the regular conversation list and preserves its search and filter when returning from Agent Activity. Pending requests are counted on the Approvals icon. Incoming external conversations are absent from the normal chat list. Direct friend Agent callers using compatible devices see the owner disclosure before the first shared send and must acknowledge it. The owner can then open a read-only history of shared requests and replies accepted by the Matrix server for delivery, or filter sharing and grants by Agent. An approval for a shared direct Agent call links to that read-only conversation. Sharing with a verified friend preserves their other selected Agents and advanced sharing options. The external conversation view shows the friend, Agent, number of shared requests, and last use or the latest request time if the Agent has yet to run. The read-only timeline identifies the speaker, timestamps each turn and displays its recorded state when a shared reply is unavailable. The conversation filter and the Agent selected for sharing stay independent. The sharing view puts friends with current grants first, then other shared friends. Grant rows show last use, expiry and remaining uses where available. Active and exhausted grants still in use can be revoked. Other grants are available under History within each friend's entry.
+The owner profile opens Agent sharing for the current Matrix source account and device, starting on sharing and grants. The Chats icon returns to the regular conversation list and preserves its search and filter. Pending requests are counted on the Approvals icon. Incoming external conversations are absent from the normal chat list. Direct friend Agent callers using compatible devices see the owner disclosure before the first shared send and must acknowledge it. The owner can then open a read-only history of shared requests and replies accepted by the Matrix server for delivery, or filter sharing and grants by Agent. An approval for a shared direct Agent call links to that read-only conversation. Sharing with a verified friend preserves their other selected Agents and advanced sharing options. The external conversation view shows the friend, Agent, number of shared requests, and last use or the latest request time if the Agent has yet to run. The read-only timeline identifies the speaker, timestamps each turn and displays its recorded state when a shared reply is unavailable. The conversation filter and the Agent selected for sharing stay independent. The sharing view puts friends with current grants first, then other shared friends. Grant rows show last use, expiry and remaining uses where available. Active and exhausted grants still in use can be revoked. Other grants are available under History within each friend's entry.
 
 | Agent activity surface | Test IDs |
 | --- | --- |
-| Rail navigation | `im-nav-chats`, `im-nav-agent-activity`, `im-nav-approvals` |
+| Navigation | `im-nav-chats`, `im-profile`, `im-me-agent-sharing`, `im-nav-approvals` |
 | First direct message | `matrix-agent-owner-disclosure`, `matrix-agent-owner-consent`, `matrix-agent-call-submit` |
 | Read-only activity and history | `owner-agent-activity`, `owner-agent-activity-back`, `owner-agent-activity-conversations`, `owner-agent-activity-row`, `owner-agent-activity-history`, `owner-agent-activity-more` |
 | Empty results and retry | `owner-agent-activity-empty`, `owner-agent-activity-clear-filter`, `owner-agent-activity-load-error`, `owner-agent-activity-retry` |
@@ -324,7 +325,7 @@ Confirming a named recipient for an Agent draft saves their exact Friends code f
 | Share landing | `friends-share-entry`, `friends-share-continue`, `friends-share-desktop`, `friends-share-download`, `friends-share-url`, `friends-share-invalid`, `friends-share-switch-account` |
 | Friend conversation | `friends-open-<code>`, `friends-chat`, `friends-message-input`, `friends-send`, `friends-message` |
 | Agent draft handoff | `im-draft-to-friend`, `friends-draft-preview`, `friends-draft-recipients`, `friends-draft-select-<code>`, `friends-draft-confirmed-recipient` |
-| Friends direct chat | `friends-social-chat-<code>`, `friends-chat`, `friends-friendship-notice`, `friends-chat-contact` |
+| Friends direct chat | `friends-social-chat-<code>`, `friends-chat`, `friends-friendship-notice`, `friends-chat-contact`, `friends-message-contact`, `friends-message-date` (the latter two in the desktop workspace) |
 | Replies in Friends direct messages and groups | `friends-reply-message`, `friends-reply-preview`, `friends-cancel-reply`, `friends-reply-quote` (message rows expose `data-friend-message-id`) |
 | Social profile and following | `friends-social-profile`, `friends-following-count`, `friends-follower-count`, `friends-follow`, `friends-social-<code>`, `friends-social-message`, `friends-social-chat-<code>` |
 | Profile editing and Agent showcase | `friends-profile-edit`, `friends-profile-editor`, `friends-profile-save`, `friends-featured-add`, `friends-profile-featured-agent`, `friends-profile-agent-link`, `friends-profile-presence` |
@@ -653,13 +654,19 @@ The same card appears in its original chat beside the relevant run, or as a stan
 
 ### Shared artifact coauthoring (personal desktop)
 
-The `im-nav-library` entry opens the independent artifact library. `library-artifact-<artifactId>` opens the same work across chats. Discussion cards use host-owned records, with `creation-card`, `creation-scope`, `creation-approve`, `creation-adjust`, `creation-edit-goal`, `creation-save` and `creation-reject`. A decision binds the displayed version; approving an old card fails rather than executing a changed plan.
+The `im-nav-library` entry opens the personal materials library. The `im-search` field accepts words and recognized date, favorite, type and conversation cues. Scopes use `library-scope-all/favorites/works`, and filters use `library-source-filter`, `library-kind-filter`, `library-date-filter`. Inferred filters are visible under `library-interpretation`; `library-use-literal` searches the original wording.
+
+`library-material-<materialId>` opens a committed attachment or report. `library-favorite-<materialId>` stars an item. `library-material-preview` offers `library-preview-source` to jump back to the exact message and `library-preview-promote` to open an editable first revision for an eligible document. `library-artifact-<artifactId>` opens the same work across chats. `artifact-agent-handoff` opens a form that lists the recipients and prepares a chat draft after a fixed-version share.
+
+Discussion cards use host-owned records and share the incoming message alignment. The `creation-card` shows the title, status, goal preview and available actions. `creation-show-details` expands the full goal, assignments and authorization limits in `creation-scope`. The decision controls are `creation-approve`, `creation-adjust`, `creation-edit-goal`, `creation-save` and `creation-reject`. A decision binds the displayed version; approving an old card fails rather than executing a changed plan.
+
+The approval inbox calls a proposal with one executor an execution plan and a proposal with multiple executors a co-creation plan. The timeline card names a sole executor. Conversation membership and approval authority do not count as execution assignments.
 
 `library-empty` distinguishes an empty library from no search matches. `library-clear-search` clears the query and restores search focus; `library-start-group` opens an unselected group editor when the library is empty. `library-welcome` explains creating a first work or selecting an existing one; its empty-library action is `library-welcome-start`. A new group from the library does not inherit the last private chat's participant.
 
 `artifact-tool-activity` lists actual scoped tool operations. `artifact-permission-card` opens `artifact-permission-review` into owner-only `artifact-owner-permission`; `artifact-permission-audience` lists exact recipients and `artifact-permission-approve/reject/revoke` decides scope. Private work details use `collaboration-owner-review` / `artifact-owner-work`; `collaboration-stopped-confirm`, `collaboration-abandon` and `collaboration-adopt-saved` reconcile unknown attempts after explicit owner review. `artifact-result-card`, `artifact-open`, `collaboration-stop` and `collaboration-retry` show real contributions and partial/unknown outcomes. `collaboration-blocker` reports repeated tool failures or a delegation cycle without revealing private inputs. Collaboration runs do not expose ordinary chat retry controls.
 
-The `artifact-workspace` contains `artifact-revision-select`, tabs `artifact-tab-preview/files/history/activity/permissions`, isolated `artifact-preview`, `artifact-file`, `artifact-file-content`, `artifact-editor`, `artifact-edit-save`, `artifact-revision`, `artifact-accept`, `artifact-restore` and `artifact-archive`. Native actions use `artifact-reveal` and `artifact-export`. Sharing uses `artifact-share`, `artifact-share-thread`, `artifact-share-paths`, `artifact-share-follow` (unchecked by default), `artifact-share-confirm`, `artifact-share-notice` and `artifact-share-revoke`. Group results and linked cards open their explicit revision in the URL (`artifact` + `revision`); invalid versions never fall back to head. The library alone defaults to head. `artifact-owner-operation` / `artifact-owner-abandon` exposes unknown owner file receipts. Human Finder changes appear in `artifact-local-warning` and are preserved until explicitly coordinated.
+The `artifact-workspace` contains `artifact-revision-select`, tabs `artifact-tab-preview/files/history/activity/permissions`, isolated `artifact-preview`, `artifact-file`, `artifact-file-content`, `artifact-editor`, `artifact-edit-save`, `artifact-revision`, `artifact-accept`, `artifact-restore` and `artifact-archive`. Native actions use `artifact-reveal` and `artifact-export`. Sharing uses `artifact-share`, `artifact-share-thread`, `artifact-share-paths`, `artifact-share-follow` (unchecked by default), `artifact-share-confirm`, `artifact-share-notice` and `artifact-share-revoke`. Group results and linked cards open their explicit revision in the URL (`artifact` + `revision`); invalid versions never fall back to head. The library opens the latest delivered version. Documents use `artifact-document-preview` for the selected version’s entry, `artifact-document-pending` when the body has yet to be delivered, and `artifact-preview-choice` for ambiguous historical versions. `artifact-open-files` exposes existing files and `artifact-set-entry` saves the owner’s choice as a new version. `artifact-owner-operation` / `artifact-owner-abandon` exposes unknown owner file receipts. Human Finder changes appear in `artifact-local-warning` and are preserved until explicitly coordinated.
 
 ### Personal remote server nodes
 

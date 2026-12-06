@@ -12,6 +12,8 @@ Groups explicitly include the owner and requesting Agent. Invitations add adopte
 
 For local Codex, Claude Code and Pi runs in ordinary personal chats, `send_message` and `send_direct_message` accept optional `attachmentIds` from the accepted input message. Use the source attachment IDs from the run context, not media-storage IDs or filesystem paths. Both tools accept text, attachments, or both. Optional `files:[{name,text}]` supplies generated UTF-8 files with at most 16,000 characters each. In a combined message, existing attachments are shown in the selected order followed by generated files. The same per-message bounds apply to human and Agent binary attachments: up to five, totalling 20 MiB. The approval shows the source, target, filenames, media types, sizes and digest prefixes. It includes the exact contents of generated files. File proposals containing credentials known to the local vault are rejected, and generated content is checked again at approval. The approved operation checks the source file identity and both chat scopes again. It copies the selected files and stores generated files under new IDs bound to the destination message. It saves those files, the message and its receipt in one transaction. An absent or changed source aborts the whole send. The destination is an ordinary local workspace chat. Shared, federated and published guest sessions do not use this attachment operation. There is no automatic Agent dispatch from the resulting message.
 
+In an ordinary personal direct or group chat, tool-capable local Agents can use `reply_with_files` with `{files:[{name,text}]}` to stage up to five generated UTF-8 files with the `.md`, `.csv`, `.json` or `.txt` extension for the same reply. Each file has a 16,000-character limit. The tool returns `status: "staged"`, and the files become downloadable only when the text reply and its attachments commit together. The existing chat audience and publication checks apply, and this tool cannot choose another destination.
+
 A2A/native-service chats receive `agentroomTools:{tools,protocol}` and bounded `toolResults` in their request. A provider may return only `{"action":"tool_call","name":"list_contacts","arguments":{},"callId":"stable-id"}` to request one host-mediated round. At most eight rounds are allowed. A write result is an approval request, not execution. Remote calls receive no local tool bearer token or callback endpoint. Each continuation persists a distinct `dispatchMessageId`, original task receipt and result transcript. Unknown delivery is reconciled against that exact round, never resent. Completed-but-unsent continuations can resume after restart. Result history is capped at 40,000 characters; requests exceeding the existing native 100,000-character limit are rejected before dispatch.
 
 ## Saving a friend's Agent reply to a local project
@@ -56,18 +58,33 @@ See [test-mode boundaries](personal/testing.md).
 
 ## Coauthored artifact capabilities
 
+### Personal materials library
+
+The owner workspace exposes fixed POST routes under `/api/library/materials`. Committed personal chat files and explicit reports keep their original storage and source message. Workspace artifacts use a single row with their current committed version. Legacy committed files are backfilled. Ordinary Agent reply copies and unsent drafts stay outside the index.
+
+| Route | Request and result |
+| --- | --- |
+| `/search` | `{query?,scope?,threadId?,kind?,after?,before?,limit?,offset?}` returns `{items,threads,total,hasMore}`. The start is inclusive and the end is exclusive. Search matches metadata and a bounded UTF-8 prefix. |
+| `/open` | `{id}` returns the `item` together with its attachment, report, or artifact and revision identifiers after verifying access to the source. |
+| `/favorite` | `{id,favorite}` returns the persisted personal star. |
+| `/promote` | `{id}` imports a supported UTF-8 source as a private document and returns `{artifactId,revisionId}`. Repeated requests for the same source return its existing work. |
+
+An owner can include `expectedThreadVersion` when sharing a fixed revision for Agent handoff. The target must be an ordinary owner chat, and its version must still match the audience shown in the form. An already shared equivalent link is reused.
+
+For an Agent handoff, include `handoffAgent:{id,version}` with that share to approve the selected local Agent and contact version. The resulting chat draft submits `artifactHandoff:{artifactId,revisionId,agentId}` on the normal message route. The owner host checks the fixed share and Agent again before accepting the message and dispatches the selected Agent. An obsolete share or Agent returns a conflict and leaves the draft available to revise.
+
 These personal owner routes are allowlisted in native IPC. Agents use scoped native tools instead of these owner routes.
 
 | Method | Path | Body / result |
 | --- | --- | --- |
 | GET | `/api/library/artifacts` | Workspace artifact metadata; stable `aw_…` IDs |
-| GET | `/api/library/artifacts/:id` | Artifact, chronological committed revisions, contributions, group links, private work/permissions and owner operations |
+| GET | `/api/library/artifacts/:id` | Artifact, chronological committed revisions, contributions, group links, private work/permissions and owner operations. Document revisions include `documentPresentation: {entryPath, paths}` |
 | POST | `/api/library/artifacts/:id/files` | `{revisionId, path?}`; verified UTF-8 files and hashes, never arbitrary filesystem paths |
 | POST | `/api/library/artifacts/:id/preview` | `{revisionId}`; opaque, expiring, checked revision capability |
 | GET | `/api/library/previews/:opaqueId` | Exact file mapping; only available in the owning utility lifetime |
 | GET | `/api/library/previews/:opaqueId/files/:fileId` | Verified single file and host MIME type |
 | POST | `/api/library/artifacts/:id/share` | `{threadId, revisionId, paths, follow:false, clientId}`; snapshot current audience; `{threadId,revoke:true,expectedVersion,clientId}` withdraws a link |
-| POST | `/api/library/artifacts/:id/change` | `{action,expectedVersion,clientId,…}`; `edit` adds `path,text,expectedHash`, `restore/accept` add `revisionId`, plus `import-local/archive/unarchive`; `reconcile-owner` requires `operationId,confirmedReviewed:true` to abandon an unconfirmed receipt after review |
+| POST | `/api/library/artifacts/:id/change` | `{action,expectedVersion,clientId,…}`; `edit` adds `path,text,expectedHash`, `set-entry` adds the document `path`, `restore/accept` add `revisionId`, plus `import-local/archive/unarchive`; `reconcile-owner` requires `operationId,confirmedReviewed:true` to abandon an unconfirmed receipt after review |
 | POST | `/api/library/artifacts/:id/resolve-local` | `{action:"preserve-and-update",clientId}`; retain local backup before adopting head |
 | GET | `/api/threads/:id/creation` | Audience-safe proposals, fixed work/request status, authorized links and up to 100 indexed tool receipts; no private work free text |
 | POST | `/api/creation-proposals/:id/decision` | `{version,choice:"approve|reject",clientId}`; approve requires `ready`; reject accepts `ready` or `needs_input` without starting work |

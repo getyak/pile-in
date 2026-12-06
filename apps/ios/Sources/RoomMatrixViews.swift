@@ -263,13 +263,19 @@ struct RoomMatrixContactView: View {
                 let preference = store.matrixContactPreference(room, owner: owner, matrix: matrix)
                 let alias = preference?.alias ?? ""
                 Section {
-                    HStack(spacing: 13) {
-                        RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room, size: 56)
-                        Text(verbatim: alias.isEmpty ? room.contactDisplayName : alias).font(.title2.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 10) {
+                        RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room, size: 72)
+                        Text(verbatim: alias.isEmpty ? room.contactDisplayName : alias).font(.largeTitle.weight(.bold))
+                        Label("Encrypted contact", systemImage: "lock.fill")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(RoomTheme.accent)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
+                    .modifier(RoomIdentitySurface())
+                    .listRowInsets(EdgeInsets())
                 }
+                .listRowBackground(Color.clear)
                 if room.peer != nil {
                     NavigationLink {
                         RoomMatrixContactHistoryView(matrix: matrix, owner: owner, room: room)
@@ -291,6 +297,8 @@ struct RoomMatrixContactView: View {
                 ContentUnavailableView("Contact unavailable", systemImage: "person.crop.circle")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(RoomTheme.page.ignoresSafeArea())
         .navigationTitle("Matrix contact")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -469,6 +477,13 @@ private struct RoomMatrixChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AccessibilityFocusState private var quoteFocus: String?
     @State private var pendingQuoteFocus: RoomMatrixReplyJump?
+    @State private var quoteHistoryRequest: QuoteHistoryRequest?
+
+    private struct QuoteHistoryRequest: Equatable {
+        let timelineID: UUID
+        let replyID: String
+        let targetID: String
+    }
 
     init(matrix: RoomMatrixTransport, owner: RoomMatrixOwner, room: RoomMatrixRoom, store: RoomStore) {
         self.matrix = matrix
@@ -505,6 +520,10 @@ private struct RoomMatrixChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .task(id: room.id) { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
+        .task(id: quoteHistoryRequest) { [quoteHistoryRequest] in
+            guard let request = quoteHistoryRequest else { return }
+            await loadQuoteHistory(request)
+        }
         .refreshable { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -517,10 +536,12 @@ private struct RoomMatrixChatView: View {
         .onDisappear {
             composerFocused = false
             pendingQuoteFocus = nil
+            quoteHistoryRequest = nil
             quoteFocus = nil
             matrix.closeMessages(roomId: room.id, owner: owner)
         }
         .onChange(of: store.accountSessionID) { _, current in
+            quoteHistoryRequest = nil
             if composer.replyTarget != nil || composer.sendingSubmission?.replyTarget != nil {
                 composer = RoomMatrixComposerState()
             }
@@ -530,6 +551,7 @@ private struct RoomMatrixChatView: View {
             if phase != .active {
                 replyForegroundGeneration = UUID()
                 pendingQuoteFocus = nil
+                quoteHistoryRequest = nil
                 quoteFocus = nil
                 if matrix.imagePreview?.roomID == room.id { matrix.closeImagePreview() }
                 if matrix.textFilePreview?.roomID == room.id { matrix.closeTextFilePreview() }
@@ -613,6 +635,7 @@ private struct RoomMatrixChatView: View {
         let rows = messages
         let timelineID = matrix.openTimelineID(roomID: room.id, owner: owner)
         let replies = RoomMatrixReplyTargets(timelineID != nil ? rows : [])
+        let canLoadEarlier = timelineID != nil && !matrix.historyStartReached
         let pending = pendingQuoteFocus
         let pendingIsCurrent = pending?.isCurrent(timelineID: timelineID, rows: rows, replies: replies)
         return ScrollView {
@@ -622,7 +645,7 @@ private struct RoomMatrixChatView: View {
                         Task { await matrix.loadEarlier(roomId: room.id, owner: owner) }
                     }
                     .font(.footnote)
-                    .disabled(matrix.isLoadingEarlier)
+                    .disabled(matrix.isLoadingEarlier || quoteHistoryRequest != nil)
                     .accessibilityIdentifier("room-matrix-load-earlier")
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.displayID) { index, message in
@@ -633,7 +656,8 @@ private struct RoomMatrixChatView: View {
                            RoomChatTimeGrouping.startsGroup(at: date, after: previous, calendar: calendar) {
                             RoomChatTimeDivider(date: date, previous: previous)
                         }
-                        messageRow(message, quote: replies.quote(for: message), timelineID: timelineID, scroll: scroll)
+                        messageRow(message, reference: replies.reference(for: message, canLoadEarlier: canLoadEarlier),
+                                   timelineID: timelineID, scroll: scroll)
                     }
                     .id(message.displayID)
                     .task(id: focusRequest) {
@@ -677,11 +701,12 @@ private struct RoomMatrixChatView: View {
         }
         .onChange(of: timelineID) { _, current in
             if pendingQuoteFocus?.timelineID != current { pendingQuoteFocus = nil }
+            if quoteHistoryRequest?.timelineID != current { quoteHistoryRequest = nil }
             quoteFocus = nil
         }
     }
 
-    private func messageRow(_ message: RoomMatrixMessage, quote: RoomMatrixReplyTargets.Quote?,
+    private func messageRow(_ message: RoomMatrixMessage, reference: RoomMatrixReplyTargets.Reference,
                             timelineID: UUID?, scroll: ScrollViewProxy) -> some View {
         let canReply = timelineID != nil && message.supportsTextReply
         let canSelectReply = scenePhase == .active && hasCurrentReplyOwner && !composer.isSending
@@ -700,7 +725,7 @@ private struct RoomMatrixChatView: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         if message.replyTo != nil {
-                            replyReference(for: message, quote: quote, scroll: scroll)
+                            replyReference(for: message, reference: reference, timelineID: timelineID, scroll: scroll)
                         }
                         bubbleContent(message)
                     }
@@ -781,9 +806,10 @@ private struct RoomMatrixChatView: View {
     }
 
     @ViewBuilder
-    private func replyReference(for message: RoomMatrixMessage, quote: RoomMatrixReplyTargets.Quote?,
-                                scroll: ScrollViewProxy) -> some View {
-        if let quote {
+    private func replyReference(for message: RoomMatrixMessage, reference: RoomMatrixReplyTargets.Reference,
+                                timelineID: UUID?, scroll: ScrollViewProxy) -> some View {
+        switch reference {
+        case .loaded(let quote):
             Button {
                 let rows = messages
                 guard scenePhase == .active,
@@ -811,12 +837,43 @@ private struct RoomMatrixChatView: View {
             .font(.caption)
             .accessibilityHint("Go to the quoted message")
             .accessibilityIdentifier("room-matrix-reply-jump-\(message.id)")
-        } else {
-            Text("Quoted message unavailable")
+        case .earlier:
+            let loading = quoteHistoryRequest?.replyID == message.id
+            Button {
+                guard scenePhase == .active, hasCurrentReplyOwner, let timelineID, let targetID = message.replyTo,
+                      quoteHistoryRequest == nil, !matrix.isLoadingEarlier else { return }
+                quoteHistoryRequest = QuoteHistoryRequest(timelineID: timelineID, replyID: message.id, targetID: targetID)
+            } label: {
+                Group {
+                    if loading {
+                        ProgressView().accessibilityLabel("Loading earlier messages")
+                    } else {
+                        Label("Find quoted message", systemImage: "arrow.up")
+                    }
+                }
+                .frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .disabled(quoteHistoryRequest != nil || matrix.isLoadingEarlier)
+            .accessibilityIdentifier("room-matrix-reply-load-\(message.id)")
+        case .waitingForKey, .unavailable:
+            let label: LocalizedStringKey = reference == .waitingForKey ? "Waiting for a room key" : "Quoted message unavailable"
+            Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("room-matrix-reply-unavailable-\(message.id)")
         }
+    }
+
+    private func loadQuoteHistory(_ request: QuoteHistoryRequest) async {
+        defer { if quoteHistoryRequest == request { quoteHistoryRequest = nil } }
+        let rows = messages
+        guard !Task.isCancelled, scenePhase == .active, hasCurrentReplyOwner,
+              request.timelineID == matrix.openTimelineID(roomID: room.id, owner: owner),
+              let reply = rows.first(where: { $0.id == request.replyID && $0.replyTo == request.targetID }),
+              RoomMatrixReplyTargets(rows).reference(for: reply, canLoadEarlier: !matrix.historyStartReached) == .earlier else { return }
+        await matrix.loadEarlier(roomId: room.id, owner: owner)
     }
 
     @ViewBuilder
@@ -868,28 +925,39 @@ private struct RoomMatrixChatView: View {
     }
 
     private var replyDraft: some View {
-        HStack(spacing: 8) {
+        let original = replyOriginal
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                if let original = replyOriginal, case .text(let text) = original.body {
+                if let original, case .text(let text) = original.body {
                     Label("Replying to message", systemImage: "arrowshape.turn.up.left")
                         .font(.caption.weight(.semibold))
                     if let excerpt = RoomMatrixReplyTargets.excerpt(text) {
                         Text(verbatim: excerpt).font(.footnote).lineLimit(2)
                     }
                 } else {
-                    Text("Reply unavailable. Select the original again or remove the reply.")
+                    Text("This quote is unavailable. Your draft is still here.")
                         .font(.footnote)
                         .accessibilityIdentifier("room-matrix-reply-draft-unavailable")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Remove reply", systemImage: "xmark.circle") { composer.removeReply() }
-                .labelStyle(.iconOnly)
+            Button {
+                composer.removeReply()
+                composerFocused = true
+            } label: {
+                Group {
+                    if original == nil {
+                        Text("Continue without quote").font(.footnote.weight(.semibold))
+                    } else {
+                        Label("Remove reply", systemImage: "xmark.circle").labelStyle(.iconOnly)
+                    }
+                }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-                .buttonStyle(.plain)
-                .disabled(composer.isSending)
-                .accessibilityIdentifier("room-matrix-reply-draft-remove")
+            }
+            .buttonStyle(.plain)
+            .disabled(composer.isSending)
+            .accessibilityIdentifier("room-matrix-reply-draft-remove")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("room-matrix-reply-draft")

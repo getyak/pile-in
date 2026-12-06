@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Activity, Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
@@ -17,33 +17,29 @@ export type MessengerScreen = "chats" | "contacts" | "discover" | "approvals" | 
 
 const railPages = [
   ["chats", MessageCircle, "聊天"],
-  ["agent-activity", Activity, "Agent 活动"],
   ["contacts", Users, "联系人"],
   ["discover", Compass, "发现"],
   ["approvals", ShieldCheck, "审批"],
-  ["library", FolderOpen, "作品"],
+  ["library", FolderOpen, "资料库"],
 ] as const;
 
 function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) {
   return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={`${count} 条未读消息`}>{count > 99 ? "99+" : count}</span> : null;
 }
 
-export function NavigationRail({ page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onAgentActivity, onProfile, onSettings, onRefresh, updateControl }: {
-  page: MessengerScreen | "agent-activity"; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
+export function NavigationRail({ page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, updateControl }: {
+  page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
   onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; updateControl?: ReactNode;
-  onAgentActivity?: () => void;
 }) {
   const chatsLabel = ["聊天", unread > 0 && `${unread} 条未读消息`, friendsUnread && "有未读会话"].filter(Boolean).join("，");
   return <nav className="im-rail" aria-label="主导航" data-testid="im-rail">
     <div className="im-rail-drag" />
     <button className="im-owner" aria-label="我" title={owner || "我"} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || "我", kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
     <div className="im-rail-pages">{railPages.map(([id, Icon, label]) => {
-      const onClick = id === "agent-activity" ? onAgentActivity : () => onScreen(id);
-      if (!onClick) return null;
       const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? `${label}，${pending} 项待决定` : label;
       return <button key={id} type="button" className={`im-nav-item ${page === id ? "selected" : ""}`}
         aria-label={displayLabel} title={displayLabel} aria-current={page === id ? "page" : undefined}
-        data-testid={`im-nav-${id}`} onClick={onClick}>
+        data-testid={`im-nav-${id}`} onClick={() => onScreen(id)}>
         <span aria-hidden="true"><Icon size={21} strokeWidth={1.7} />
           {id === "chats" && <UnreadBadge count={unread} testId="im-unread-total" />}
           {id === "chats" && friendsUnread && unread === 0 && <i className="friends-unread-dot" data-testid="im-friends-unread-total" />}
@@ -65,7 +61,7 @@ export function ListToolbar({ screen, search, filter, attention = 0, inputRef, o
   useEffect(() => { if (disclosure.current) disclosure.current.open = false; }, [screen]);
   return <div className="im-list-toolbar" data-testid="im-list-toolbar">
     <div className="im-search-group" data-testid="im-search-group">
-      <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={screen === "chats" ? "搜索" : screen === "contacts" ? "搜索联系人" : screen === "library" ? "搜索作品" : "搜索审批"} aria-label="搜索" data-testid="im-search" /></label>
+      <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={screen === "chats" ? "搜索" : screen === "contacts" ? "搜索联系人" : screen === "library" ? "搜索资料或描述你要找的内容" : "搜索审批"} aria-label={screen === "library" ? "搜索资料库" : "搜索"} data-testid="im-search" /></label>
       {screen !== "library" && <details className="im-filter" ref={disclosure} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
         <summary aria-label={`筛选：${activeLabel}`} title={`筛选：${activeLabel}`} data-testid="im-filter-toggle"><SlidersHorizontal size={16} />{filter !== "all" && <span className="im-filter-active" />}</summary>
         <div className="im-filter-options" aria-label="列表筛选" data-testid="im-filter-options">{options.map(([id, label]) => <button key={id} aria-pressed={filter === id} data-testid={`im-filter-${id}`} onClick={() => { onFilter(id!); if (disclosure.current) { disclosure.current.open = false; disclosure.current.querySelector("summary")?.focus(); } }}><span>{label}</span>{filter === id && <Check size={15} />}</button>)}</div>
