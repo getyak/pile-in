@@ -291,7 +291,7 @@ export class FriendsMobileSources {
     const active = new Map(this.db.prepare('SELECT source_id,active FROM mobile_source_thread_indexes WHERE owner=?').all(owner)
       .map(row => [row.source_id, row.active]));
     const snapshot = digest(JSON.stringify([...sourcesById.values()].map(source =>
-      [source.id, source.name, active.get(source.id), source.agents.map(agent => agent.id)])));
+      [source.id, source.name, active.get(source.id), source.agents.map(agent => [agent.id, agent.appearance])])));
     if (!sourcesById.size) return { threads: [], snapshot };
     const position = before ? 'AND (thread.updated_at,thread.source_id,thread.thread_id)<(?,?,?)' : '';
     const rows = this.db.prepare(`
@@ -303,8 +303,10 @@ export class FriendsMobileSources {
     `).all(owner, ...sourcesById.keys(), ...(before ? [before.updatedAt, before.sourceId, before.threadId] : []));
     const threads = rows.slice(0, 50).map(row => {
       const source = sourcesById.get(row.source_id);
+      const appearance = source.agents.find(agent => agent.id === row.agent_id)?.appearance;
       return { sourceId: source.id, sourceName: source.name, online: source.webChat.online,
         id: row.thread_id, agentId: row.agent_id, title: row.title, updatedAt: row.updated_at,
+        ...(appearance && { appearance }),
         ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }) };
     });
     const last = threads.at(-1);

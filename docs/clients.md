@@ -50,7 +50,7 @@ The iPhone tab bar labels each root page. The top toolbar shows its frequent act
 
 The iPhone Friends contact profile shows the biography and featured Agents published on the signed-in Friends service when available. An Agent's public card opens through the same service's share flow. The contact's Friends code and service are available in the ellipsis sheet. For encrypted Matrix contacts, the ellipsis sheet holds the acceptance notice and its confirmed identity. Encrypted history stays available from the contact profile.
 
-Friends avatars use the same Friends code in chat lists, conversation titles, contact cards, group rosters and message authors. Group rows compose portraits from joined members. Agent appearance follows the authorized workspace, accepted card or group grant. The encrypted room roster and timeline display Matrix thumbnails when the active Matrix session can read them.
+Friends avatars use the same Friends code in chat lists, conversation titles, contact cards, group rosters and message authors. Group rows compose portraits from joined members. Agent appearance follows the authorized workspace, accepted card or group grant. If a paired workspace goes offline, the iPhone uses the account catalog appearance when present and falls back to the cached workspace appearance. The encrypted room roster and timeline display Matrix thumbnails when the active Matrix session can read them.
 
 Chats, Friends, and Agents align compact portraits and titles in rounded rows. The pinned strip scrolls with its list. Chat rows include the Agent workspace when available. Rows open on tap and keep their swipe and long-press actions. Chat rows show the latest available message on one line, with an ellipsis at the trailing edge if needed. Visible conversations that do not carry message text in the inbox fetch it through the existing authorized conversation read. Preview reads do not mark a conversation as read. Chat timestamps and unread indicators sit at the trailing edge. Contacts with a direct chat also have a contact details button.
 
@@ -801,7 +801,7 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 
 Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web-owned-agent-source` 通过 `data-source-id` 标识工作区并显示最近发布时间。该工作区中的 `web-owned-agent` 通过 `data-agent-id` 标识 Agent，`data-status` 为发布时记录的状态。页面可见时定期读取当前账号的目录，`web-owned-agent-sources-refresh` 可以即时刷新。`web-owned-source-remove` 展开该工作区的 `web-owned-source-confirm`，其中 `web-owned-source-remove-cancel` 取消，`web-owned-source-remove-confirm` 确认撤回账号跨设备访问。
 
-已授权 Web 的来源提供 `web-owned-agent-open`。对话使用 `web-owned-workspace-chat` 和 `data-thread-id`，消息使用 `web-owned-chat-message`，输入和发送使用 `web-owned-chat-input`、`web-owned-chat-send`。
+已授权 Web 的来源提供 `web-owned-agent-open`。Web 和 Mac 的跨设备会话列表、置顶和会话标题沿用来源 Agent 的目录头像，来源离线时继续显示最后发布的头像。对话使用 `web-owned-workspace-chat` 和 `data-thread-id`，消息使用 `web-owned-chat-message`，输入和发送使用 `web-owned-chat-input`、`web-owned-chat-send`。
 
 浏览器支持转交摘录时，已完整读取的自有 Agent 回复提供 `web-owned-excerpt-open`。用户在 `web-owned-excerpt-source` 选取原文，在 `web-owned-excerpt-target` 选择已获准的好友 Agent 原会话，使用 `web-owned-excerpt-review` 预览，并使用 `web-owned-excerpt-send` 确认。`web-owned-excerpt-result` 表示是否已加入原会话。提交结果未知时可以使用 `web-owned-excerpt-receipt` 查询，或从 `web-owned-excerpt-open-target` 打开原会话。关闭弹窗、导航回原会话或刷新后，从 `web-owned-excerpt-pending` 找回该请求的核对入口。同一标签页只保留核对所需的原请求和会话标识。
 

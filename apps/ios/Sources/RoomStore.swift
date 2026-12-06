@@ -5336,7 +5336,9 @@ final class RoomStore {
         var nextSources = sourceCredentials.map { source in
             let online = onlineSources.contains(source.sourceId)
             if let state = sourceStates[source.sourceId] {
+                let published = online ? nil : accountSources.first { $0.id == state.sourceId }
                 nextAgents += state.agents.map { agent in
+                    let appearance = published?.agents.first { $0.id == agent.id }?.appearance ?? agent.appearance
                     let id = state.sourceId + "/" + agent.id
                     agentRoutes[id] = SourceRoute(sourceId: state.sourceId, value: agent.id)
                     return RoomAgent(id: id, name: agent.name, summary: agent.description,
@@ -5347,7 +5349,7 @@ final class RoomStore {
                                      shareOnboarding: state.shareOnboarding == true,
                                      groupSharing: online && state.groupAgentSharing == true,
                                      canShareToGroup: online && agent.canShareToGroup == true,
-                                     appearance: agent.appearance)
+                                     appearance: appearance)
                 }
                 rows += state.threads.compactMap { thread in
                     let chat = roomChat(thread, sourceId: state.sourceId)

@@ -286,6 +286,17 @@ test('the private thread index commits complete snapshots from the publishing Ma
   const offline = await index();
   assert.deepEqual(offline.threads.map(thread => thread.online), [false, false]);
   assert.equal(offline.snapshot, ready.snapshot);
+  assert.equal(offline.threads[0].appearance, undefined); // Older publishers have no appearance.
+
+  const update = await publish([{ ...agent, appearance: portraitAppearance }]);
+  assert.equal(update.threadIndexGeneration, initial);
+  const updated = await index();
+  assert.equal(updated.threads[0].online, false);
+  assert.deepEqual(updated.threads[0].appearance, portraitAppearance);
+  assert.notEqual(updated.snapshot, offline.snapshot);
+  const next = await index(browser, { before: { updatedAt: live.updatedAt, sourceId, threadId: live.id } });
+  assert.equal(next.snapshot, updated.snapshot);
+  assert.deepEqual(next.threads[0].appearance, portraitAppearance);
 
   const pending = randomUUID();
   assert.equal((await write(pending, 0, [{ ...live, readSequence: 6, readBaseline: 6 }], false, mac, initial)).status, 200);

@@ -1,6 +1,7 @@
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { isComposerSendKey } from "./composer-emoji";
 import { friendPersonPortrait, groupAvatarMembers } from "./ContactAvatar";
+import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
 import { useConversationRead } from "./use-conversation-read";
 import { useConversationReading } from "./conversation-reading";
@@ -197,6 +198,8 @@ function Messenger() {
   const ownedWorkspace = ownedWorkspaceRequest?.account === ownedWorkspaceAccount ? ownedWorkspaceRequest : undefined;
   const ownedWorkspaceChat = ownedWorkspace?.chat;
   const ownedThreadIndex = useOwnedWorkspaceThreads(ownedWorkspaceActor, friendsState?.ownedAgentThreads);
+  const ownedWorkspaceEntry = ownedWorkspaceChat && ownedThreadIndex.threads.find(item =>
+    item.sourceId === ownedWorkspaceChat.sourceId && item.agentId === ownedWorkspaceChat.agentId && item.id === ownedWorkspaceChat.threadId);
   useEffect(() => {
     if (ownedWorkspaceRequest && !ownedWorkspace) setOwnedWorkspace(undefined);
   }, [ownedWorkspace, ownedWorkspaceRequest]);
@@ -1311,12 +1314,14 @@ function Messenger() {
       setMobileDetail(true);
     }
   };
-  const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && screen === "chats" ? ownedThreadIndex.threads
+  const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor && screen === "chats" ? ownedThreadIndex.threads
     .filter(item => item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
       title: item.title, searchTerms: item.sourceName, kind: "agent", updatedAt: item.updatedAt,
+      portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
+        sourceId={item.sourceId} agentId={item.agentId} />,
       fallback: item.online ? item.sourceName : `${item.sourceName} · 离线`,
       readSequence: item.readSequence, unreadCount: conversationReading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
       selected: ownedWorkspaceChat?.sourceId === item.sourceId && ownedWorkspaceChat?.threadId === item.id,
@@ -1730,6 +1735,7 @@ function Messenger() {
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
         actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} onConversationReady={conversationReady}
+        appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
         <header className="im-header im-conversation-header">

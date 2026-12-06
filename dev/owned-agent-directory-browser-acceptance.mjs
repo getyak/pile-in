@@ -145,12 +145,15 @@ try {
     ...(model && { configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } }),
   });
   await expect(sourceRow.getByTestId('web-owned-agent')).toContainText('研究 Agent', { timeout: 17_000 });
+  const portrait = await sourceRow.getByTestId('web-owned-agent').getByTestId('im-avatar-image').getAttribute('src');
+  assert.ok(portrait);
   const original = await desktop('/chats', { kind: 'direct', memberIds: [agentId], clientId: randomUUID() });
   await desktop('/threads/' + original.id + '/messages', { clientId: randomUUID(), text: question(macMarker) });
   await sourceRow.getByTestId('web-owned-agent-open').click();
   await expect(page).toHaveURL(/workspace=/);
   const chat = page.getByTestId('web-owned-workspace-chat');
   await expect(chat).toHaveAttribute('data-thread-id', original.id, { timeout: 25_000 });
+  await expect(chat.getByTestId('im-avatar-image')).toHaveAttribute('src', portrait);
   const replies = chat.getByTestId('web-owned-chat-message').and(page.locator('[data-author="assistant"]'));
   if (model) await expect(replies.first()).toContainText(macMarker, { timeout: 120_000 });
   await expect(chat.getByTestId('web-owned-chat-message').filter({ hasText: question(macMarker) })).toHaveCount(1);
@@ -410,10 +413,13 @@ try {
   }
   await page.getByTestId('web-nav-chats').click();
   await expect(threadLink(page)).toBeVisible();
+  await expect(threadLink(page).getByTestId('im-avatar-image')).toHaveAttribute('src', portrait);
   const exactConversationUrl = new URL(await threadLink(page).getAttribute('href'), friends.origin).href;
   assert.equal(new URL(exactConversationUrl).searchParams.get('thread'), original.id);
   await organize(page, 'pinned');
-  await expect(page.getByTestId('web-chat-pinned-section').getByTestId('web-workspace-conversation')).toHaveCount(1);
+  const pinnedThread = page.getByTestId('web-chat-pinned-section').getByTestId('web-workspace-conversation');
+  await expect(pinnedThread).toHaveCount(1);
+  await expect(pinnedThread.getByTestId('im-avatar-image')).toHaveAttribute('src', portrait);
   await organize(page, 'archived');
   await expect(threadLink(page)).toHaveCount(0);
 

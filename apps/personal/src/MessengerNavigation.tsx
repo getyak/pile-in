@@ -88,7 +88,7 @@ export type ConversationEntry = {
   localRead?: boolean;
   manualUnread?: boolean;
   kind?: "group" | "agent" | "human"; participantKinds?: Contact["kind"][]; updatedAt: number;
-  contact?: AvatarContact; members?: AvatarContact[]; preview?: string; fallback?: string;
+  contact?: AvatarContact; members?: AvatarContact[]; portrait?: ReactNode; preview?: string; fallback?: string;
   status?: ThreadSummary["status"]; attentionKind?: ThreadSummary["attentionKind"]; unreadCount?: number; unread?: boolean; pendingApprovals?: number; encrypted?: boolean;
   selected: boolean; onOpen(onReady?: () => void): void;
 };
@@ -279,7 +279,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
             showMenu(chat.id, e.currentTarget, rect.left, rect.bottom, rect);
           }
         }}>
-        <span className="im-chat-portrait"><Avatar group={chat.kind === "group"} members={chat.members} contact={chat.contact} />
+        <span className="im-chat-portrait">{chat.portrait ?? <Avatar group={chat.kind === "group"} members={chat.members} contact={chat.contact} />}
           <UnreadBadge count={chat.unreadCount} testId={`im-unread-${chat.id}`} /></span>
         <span className="im-row-copy">
           <span className="im-row-title"><strong>{chat.title}</strong>

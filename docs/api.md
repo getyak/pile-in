@@ -801,7 +801,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 `mobile-source-publish` 返回 `threadIndexGeneration`。识别该字段的 Mac 可提交 `mobile-source-thread-index`，请求包含 `{actorCode,sourceId,generation,previous,batch,threads,complete}`。发布设备与账号须和原来源一致。`previous` 绑定上次发布的目录，首次为 `null`。从第 0 批开始，每批最多 50 行。每行含选中 Agent 的原线程 ID、Agent ID、标题和活动时间戳。声明 `threadReadSequences` 的服务也接收已保存的 Agent 回复总数及升级时的已读基线。确认最后一批后原子替换索引，上传中断时仍返回上一次完整目录。移除 Agent 或撤回来源时同步清理可见条目。
 
-浏览器 Friends 快照中的 `ownedAgentThreads` 提供已允许 Web 连接的自有工作区会话首页。用 `owned-agent-thread-index` 的 `{actorCode,before}` 续页，`before` 为上页的 `nextCursor`。返回的 `snapshot` 标识当前索引。跨设备整理和归档按 `sourceId` 与原线程 ID 保存。打开归档时经来源 Mac 读取原线程，并再次核对它属于链接中的 Agent。
+浏览器 Friends 快照中的 `ownedAgentThreads` 提供已允许 Web 连接的自有工作区会话首页。用 `owned-agent-thread-index` 的 `{actorCode,before}` 续页，`before` 为上页的 `nextCursor`。每行可带来源 Agent 目录当前发布的 `appearance`，按 `sourceId` 和 `agentId` 读取，来源离线时仍保留。头像更换会更新 `snapshot`，已经保存的会话无需重新上传。照片继续通过同账号的 `mobile-source-portrait` 读取。跨设备整理和归档按 `sourceId` 与原线程 ID 保存。打开归档时经来源 Mac 读取原线程，并再次核对它属于链接中的 Agent。
 
 Friends 快照的 `receivedConversations` 带当前账号仍可查看的已接收 Agent 对话首页，含原始会话 ID、所有者和可续聊的链接。`card-received` 的 `scope: "conversations"` 可按 `nextCursor` 续页。尚未接受、已拒绝及撤销的邀请不会成为会话行。
 已验证的 Web 会话收到 `receivedAgentResume: true` 时，待批准、拒绝或到期的访问入口可独立只读打开原会话。从旧服务取得的名片仍使用原入口。会话绑定只供同一浏览器会话核对，不能授权打开或发送。
