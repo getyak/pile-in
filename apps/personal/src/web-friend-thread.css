@@ -1,7 +1,6 @@
 .web-peer-pane {
   --web-peer-width: 760px;
   --web-peer-gutter: clamp(14px, 3vw, 30px);
-  --web-peer-field: color-mix(in srgb, var(--web-bg) 84%, var(--web-well));
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -40,6 +39,7 @@
   border-bottom: 1px solid var(--web-line);
   background: var(--web-panel);
 }
+/* The back control stays on a wide window too: it closes the conversation and returns focus to its row. */
 .web-peer-header > .web-icon-button { margin-inline-start: -6px; }
 .web-peer-identity {
   display: flex;
@@ -61,7 +61,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
 .web-peer-identity strong { font-size: 15px; font-weight: 670; line-height: 1.35; }
 .web-peer-identity small { font-size: 12px; color: var(--web-muted); }
 
-.web-peer-reading { position: relative; flex: 1; min-height: 0; background: var(--web-peer-field); }
+.web-peer-reading { position: relative; flex: 1; min-height: 0; background: var(--web-bg); }
 .web-peer-timeline {
   height: 100%;
   min-width: 0;
@@ -91,15 +91,12 @@ button.web-peer-identity:hover { background: var(--web-well); }
   font-size: 11px;
   text-align: center;
 }
-.web-peer-date > span {
-  display: inline-block;
-  padding: 3px 9px;
-  border-radius: 15px;
-  background: var(--web-well);
-  font-weight: 580;
-}
-.web-peer-stream .friends-friendship-notice { margin: 4px 0 10px; gap: 5px; }
-.web-peer-stream .friends-friendship-notice > span { font-size: 12px; }
+.web-peer-date > span { display: inline-block; font-weight: 500; }
+/* A system notice is quiet text in the stream, the way the Mac app writes it, not a pill. */
+.web-peer-stream .friends-friendship-notice { margin: 6px 0 12px; gap: 3px; }
+.web-peer-stream .friends-friendship-notice > span { padding: 0; font-size: 12px; color: var(--web-muted); background: transparent; }
+.web-peer-stream .friends-friendship-notice > span > svg { color: var(--web-muted); }
+.web-peer-stream .friends-friendship-notice > time { font-size: 11px; color: var(--web-muted); }
 .web-peer-stream .web-peer-date + .web-peer-message { margin-top: 0; }
 
 .web-peer-message {
@@ -126,38 +123,42 @@ button.web-peer-identity:hover { background: var(--web-well); }
 .web-peer-stack {
   position: relative;
   width: fit-content;
-  max-width: min(81%, calc(100% - 62px));
+  max-width: min(72%, calc(100% - 62px));
   min-width: 0;
 }
-.web-peer-stack:has(> .web-peer-actions > .chat-pin-button) { max-width: min(81%, calc(100% - 90px)); }
+.web-peer-stack:has(> .web-peer-actions > .chat-pin-button) { max-width: min(72%, calc(100% - 90px)); }
+/* Bubbles follow the Mac chat: a neutral gray for others, the owner's fill for me. */
 .web-peer-bubble {
-  padding: 6px 10px;
-  border-radius: 12px 12px 12px 4px;
-  background: var(--web-panel);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--web-line) 74%, transparent);
+  padding: 8px 12px;
+  border-radius: 18px 18px 18px 7px;
+  background: var(--web-incoming);
   overflow-wrap: anywhere;
 }
-.web-peer-message.mine .web-peer-bubble { border-radius: 12px 12px 4px; background: var(--web-tint); box-shadow: none; }
-.web-peer-message[data-connected]:not(.mine) .web-peer-bubble { border-start-start-radius: 5px; }
-.web-peer-message.mine[data-connected] .web-peer-bubble { border-start-end-radius: 5px; }
-.web-peer-message[data-continues]:not(.mine) .web-peer-bubble { border-end-start-radius: 6px; }
-.web-peer-message.mine[data-continues] .web-peer-bubble { border-end-end-radius: 6px; }
+.web-peer-message.mine .web-peer-bubble { border-radius: 18px 18px 7px 18px; background: var(--web-outgoing); color: #fff; }
+.web-peer-message[data-connected]:not(.mine) .web-peer-bubble { border-start-start-radius: 8px; }
+.web-peer-message.mine[data-connected] .web-peer-bubble { border-start-end-radius: 8px; }
+.web-peer-message[data-continues]:not(.mine) .web-peer-bubble { border-end-start-radius: 8px; }
+.web-peer-message.mine[data-continues] .web-peer-bubble { border-end-end-radius: 8px; }
 .web-peer-message:focus-visible .web-peer-bubble {
   outline: 2px solid color-mix(in srgb, var(--web-accent) 64%, transparent);
   outline-offset: 2px;
 }
 .web-peer-author { display: block; margin-bottom: 2px; font-size: 12px; color: var(--web-accent); }
-.web-peer-copy { line-height: 1.48; }
+.web-peer-copy { line-height: 1.6; }
 .web-peer-copy [data-friend-message-body] { white-space: pre-wrap; }
-.web-peer-copy > time {
-  display: inline-block;
-  margin-inline-start: 8px;
+/* The sent time sits under the bubble, and a run of messages shares the time of its last one. */
+.web-peer-time {
+  display: block;
+  margin-block-start: 4px;
   color: var(--web-muted);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
   font-size: 10px;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+.web-peer-message.mine .web-peer-time { text-align: end; }
+.web-peer-message[data-continues] .web-peer-time { display: none; }
+.web-peer-message[data-continues]:is(:hover, :focus-within) .web-peer-time { display: block; }
 .web-peer-bubble .friends-reply-context {
   display: block;
   width: 100%;
@@ -192,11 +193,11 @@ button.web-peer-identity:hover { background: var(--web-well); }
   .web-peer-message:not(:hover):not(:focus-within) .web-peer-actions { opacity: 0; }
 }
 @media (pointer: coarse) {
-  .web-peer-stack { max-width: min(81%, calc(100% - 76px)); }
-  .web-peer-stack:has(> .web-peer-actions > .chat-pin-button) { max-width: min(81%, calc(100% - 112px)); }
+  .web-peer-stack { max-width: min(72%, calc(100% - 76px)); }
+  .web-peer-stack:has(> .web-peer-actions > .chat-pin-button) { max-width: min(72%, calc(100% - 112px)); }
   .web-peer-actions :is(.friends-reply-action, .im-reaction-trigger, .chat-pin-button) { width: 34px; height: 38px; }
 }
-.web-peer-stream > .friends-message.mine { border: 0; border-radius: 12px 12px 4px; padding: 6px 10px; margin-block-start: 8px; }
+.web-peer-stream > .friends-message.mine { border: 0; border-radius: 18px 18px 7px 18px; padding: 8px 12px; margin-block-start: 8px; background: var(--web-outgoing); color: #fff; }
 .web-peer-latest {
   position: absolute;
   inset-inline-end: max(var(--web-peer-gutter), calc((100% - var(--web-peer-width)) / 2));
@@ -208,6 +209,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
   border: 1px solid var(--web-line);
   border-radius: 50%;
   background: var(--web-panel);
+  box-shadow: var(--web-pop-shadow);
   color: var(--web-accent);
 }
 .web-peer-latest:hover { background: var(--web-tint); }
@@ -219,7 +221,6 @@ button.web-peer-identity:hover { background: var(--web-well); }
   display: grid;
   gap: 5px;
   padding: 9px var(--web-peer-gutter) 12px;
-  background: var(--web-panel);
 }
 .web-peer-feedback {
   display: grid;
@@ -233,10 +234,10 @@ button.web-peer-identity:hover { background: var(--web-well); }
 .web-peer-feedback .friends-row { flex-wrap: wrap; }
 .web-peer-feedback:empty { display: none; }
 .web-peer-footer .chat-composer .chat-composer-editor textarea { max-height: min(110px, 18dvh); }
-.web-peer-footer .chat-composer { padding: 6px 8px; border-radius: 13px; background: var(--web-bg); }
+.web-peer-footer .chat-composer { padding: 6px 8px; border-radius: 16px; background: var(--web-panel); }
 .web-peer-footer .chat-composer:focus-within {
   background: var(--web-panel);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--web-accent) 12%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--web-accent) 16%, transparent), 0 6px 18px color-mix(in srgb, var(--web-ink) 7%, transparent);
 }
 .web-peer-footer .friends-reply-preview { padding: 4px 0; }
 .web-peer-footer .friends-reply-preview .friends-reply-context { width: min(100%, 42ch); }
@@ -273,7 +274,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
   border: 1px solid var(--web-line);
   border-radius: 12px;
   background: var(--web-panel);
-  box-shadow: 0 9px 24px color-mix(in srgb, var(--web-ink) 15%, transparent);
+  box-shadow: var(--web-pop-shadow);
   overflow-wrap: anywhere;
 }
 .web-peer-roster:not([open]) .web-peer-roster-content { display: none; }

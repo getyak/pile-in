@@ -8,17 +8,20 @@ The native window places its system traffic lights in a shallow, uninterrupted t
 
 All conversations use the same row layout with a portrait, name, time, and latest-message preview when available. Pinned rows stay at the top in the saved order. Other rows follow most recent activity. The contact header sits in the chat toolbar.
 
-Agent replies use rounded gray chat bubbles, with Grok as the reference for the neutral incoming surface. Direct chats, group chats and streaming replies share the same bubble treatment. They have no repeated identity, timestamp, model label or document link. The owner's messages use a deep slate-blue bubble with white text and the same even radius. Group portraits align with the beginning of their reply. Failure, incomplete delivery and approvals remain explicit. Preparing, thinking, replying and saving use a single compact status row. Streaming replies keep the status and any stop action close to the text.
+Agent replies use rounded gray chat bubbles, with Grok as the reference for the neutral incoming surface. Direct chats, group chats and streaming replies share the same bubble treatment. They have no repeated identity, timestamp, model label or document link. The owner's messages use a deep indigo bubble with white text and the same even radius. Group portraits align with the beginning of their reply. Failure, incomplete delivery and approvals remain explicit. Preparing, thinking, replying and saving use a single compact status row. Streaming replies keep the status and any stop action close to the text.
 
 | Token | Light | Role |
 | --- | --- | --- |
 | Reading surface | `#ffffff` | Opaque conversation background |
 | Agent message | `#f2f2f2` | Neutral incoming chat bubble |
 | Sidebar | `#f3f5f7` | Quiet navigation material |
-| Ink | `#27343e` | Main text and identity |
-| Secondary ink | `#5d6b77` | Supporting text |
-| Action | `#35627b` | Links, selection and focus |
-| Owner message | `#294f68` | Separates the owner's input from Agent text |
+| Hairline | `#e3e8ec` | Pane divider and control border |
+| Ink | `#24243a` | Main text and identity |
+| Secondary ink | `#5d6076` | Supporting text |
+| Action | `#3b44ec` | Links, selection and focus |
+| Owner message | `#383fcb` | Separates the owner's input from Agent text |
+
+The Web workspace reads the same tokens, so a browser window and the Mac app show the same surfaces, ink and bubbles.
 
 Matrix groups share the Matrix chat bubble and composer styles. Incoming group messages put the sender above the bubble and the timestamp below it. Expanding a group sender byline reveals the full Matrix ID, including on replies attributed to an Agent. The group Agent dialog uses a compact, scrollable list with a separate identity and action for each offer.
 

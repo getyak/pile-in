@@ -114,6 +114,27 @@
   opacity: 1;
 }
 
+/* The icon-only send control is a circle, like the Mac app; a labelled retry button keeps its shape. */
+.web-workspace-page .chat-composer .im-send:has(> svg:only-child) { width: 36px; padding: 0; border-radius: 50%; }
+
+/* Tools inside the composer are icon controls, not form buttons. */
+.chat-composer .chat-composer-tools .friends-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--composer-muted);
+}
+.chat-composer .chat-composer-tools .friends-button:not(:disabled):hover {
+  background: var(--composer-hover);
+  color: var(--composer-accent);
+}
+
 .chat-composer .im-file-button { position: relative; cursor: pointer; }
 .chat-composer .im-file-button input {
   position: absolute;

@@ -1,21 +1,66 @@
 @import "./pile-in-theme.css";
 @import "./web-friend-thread.css";
 
+/* The Web workspace shares the Mac surfaces: a neutral chrome, a quiet list
+   material and an opaque reading surface. Warm paper tones stay on the brand
+   pages; here they would fight the hairline borders and the gray bubbles. */
 .web-workspace-page {
+  --pile-canvas: #ffffff;
+  --pile-paper: #ffffff;
+  --pile-sidebar: #f3f5f7;
+  --pile-line: #e3e8ec;
+  --pile-incoming: #f2f2f2;
   --web-bg: var(--pile-canvas);
   --web-panel: var(--pile-paper);
-  --web-chrome: color-mix(in srgb, var(--pile-sidebar) 86%, var(--pile-line));
-  --web-well: var(--pile-incoming);
+  --web-sidebar: var(--pile-sidebar);
+  --web-chrome: color-mix(in srgb, var(--web-sidebar) 86%, var(--web-line));
+  --web-line: var(--pile-line);
+  --web-well: color-mix(in srgb, var(--web-ink) 5%, transparent);
+  --web-incoming: var(--pile-incoming);
+  --web-outgoing: var(--pile-fill);
+  --web-filled: var(--pile-fill);
   --web-tint: var(--pile-lilac);
+  --web-hover: color-mix(in srgb, var(--web-accent) 7%, transparent);
+  --web-selection: var(--web-panel);
+  --web-row-shadow: 0 1px 3px rgb(25 30 43 / 6%), inset 0 0 0 1px rgb(25 30 43 / 3%);
+  --web-pop-shadow: 0 8px 28px rgb(20 40 60 / 13%);
+  --web-dialog-shadow: 0 20px 80px rgb(21 50 73 / 19%);
   --web-ink: var(--pile-ink);
   --web-muted: var(--pile-muted);
-  --web-line: var(--pile-line);
   --web-accent: var(--pile-blue);
-  --web-filled: var(--pile-fill);
   --web-danger: var(--pile-danger);
+  /* Components shared with the Mac renderer read the messenger tokens. */
+  --im-bg: var(--web-bg);
+  --im-paper: var(--web-panel);
+  --im-sidebar: var(--web-sidebar);
+  --im-ink: var(--web-ink);
+  --im-muted: var(--web-muted);
+  --im-line: var(--web-line);
+  --im-blue: var(--web-accent);
+  --im-blue-soft: var(--web-tint);
+  --im-outgoing: var(--web-outgoing);
+  --im-hover: var(--web-hover);
+  --im-incoming: var(--web-incoming);
+  --im-well: var(--web-well);
+  --im-selection: var(--web-selection);
+  --im-row-shadow: var(--web-row-shadow);
   background: var(--web-bg);
   color: var(--web-ink);
-  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .web-workspace-page {
+    --pile-canvas: #1d232a;
+    --pile-paper: #262e36;
+    --pile-sidebar: #232a32;
+    --pile-line: #39434e;
+    --pile-incoming: #343434;
+    --web-well: rgb(0 0 0 / 15%);
+    --web-selection: #35363e;
+    --web-row-shadow: 0 1px 3px rgb(0 0 0 / 13%), inset 0 0 0 1px rgb(255 255 255 / 3%);
+    --web-pop-shadow: 0 8px 28px rgb(0 0 0 / 45%);
+    --web-dialog-shadow: 0 20px 80px rgb(0 0 0 / 55%);
+  }
 }
 .web-workspace-page body { margin: 0; }
 .web-workspace-page *, .web-workspace-page *::before, .web-workspace-page *::after { box-sizing: border-box; }
@@ -27,6 +72,39 @@
 .web-workspace-page button:not(:disabled) { cursor: pointer; }
 .web-workspace-page button:disabled { opacity: .5; }
 .web-workspace-page a { color: inherit; }
+
+/* Overlay scrollbars keep the panes quiet until a reader scrolls them. */
+.web-workspace-page * {
+  --web-scrollbar: color-mix(in srgb, var(--web-muted) 28%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--web-scrollbar) transparent;
+}
+@media (hover: hover) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .web-workspace-page *:is(:hover, :focus-within) { --web-scrollbar: color-mix(in srgb, var(--web-muted) 48%, transparent); }
+}
+@supports selector(::-webkit-scrollbar) {
+  .web-workspace-page * { scrollbar-width: auto; scrollbar-color: auto; }
+  .web-workspace-page *::-webkit-scrollbar { width: 6px; height: 6px; }
+  .web-workspace-page *::-webkit-scrollbar-track, .web-workspace-page *::-webkit-scrollbar-corner { background: transparent; }
+  .web-workspace-page *::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--web-scrollbar); }
+  .web-workspace-page *::-webkit-scrollbar-thumb:hover { background: var(--web-muted); }
+  .web-workspace-page *::-webkit-scrollbar-button { display: none; }
+}
+@media (prefers-contrast: more) { .web-workspace-page * { --web-scrollbar: var(--web-ink); } }
+@media (forced-colors: active) { .web-workspace-page * { --web-scrollbar: CanvasText; } }
+
+/* Controls answer a press the way the Mac app does, without idle motion. */
+.web-workspace-page :is(.web-button, .web-icon-button, .web-inbox-tool, .web-nav a, .web-home, .web-account-link, .web-roo-action, .web-agent-catalog li a) {
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.web-workspace-page :is(.web-button, .web-icon-button, .web-inbox-tool, .web-nav a, .web-home, .web-account-link):active:not(:disabled) { transform: scale(.96); }
+@media (prefers-reduced-motion: reduce) {
+  .web-workspace-page *, .web-workspace-page *::before, .web-workspace-page *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
 .web-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 680; font-size: 17px; white-space: nowrap; }
 .web-brand img { flex: none; border-radius: 8px; }
 .web-button {
@@ -125,23 +203,35 @@
   white-space: nowrap;
 }
 .web-account-link > .im-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; }
+/* A person's photo fills its circle, as it does in the Mac app's group avatars; a tinted ring around it reads as a halo. */
+.web-workspace-page .im-avatar.im-avatar-human > img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .web-person-mark { background: var(--web-tint); color: var(--web-accent); font-weight: 650; }
 
 .web-view-error { display: grid; gap: 12px; justify-items: start; align-content: center; padding: clamp(20px, 5vw, 48px); }
 .web-view-error p { margin: 0; color: var(--web-muted); overflow-wrap: anywhere; }
-.web-conversations { min-height: 0; display: grid; grid-template-columns: clamp(242px, 22vw, 288px) minmax(0, 1fr); gap: 6px; }
+.web-conversations { min-height: 0; display: grid; grid-template-columns: clamp(242px, 22vw, 288px) minmax(0, 1fr); }
 .web-inbox, .web-conversation-detail, .web-page, .web-workspace > .web-view-error {
   min-width: 0;
   min-height: 0;
   border: 1px solid var(--web-line);
   border-radius: 16px;
-  background: var(--web-panel);
+  background: var(--web-bg);
 }
-.web-inbox { display: flex; flex-direction: column; }
+/* One window: the list and the reading pane share a frame and meet at a hairline, the way the Mac app does. */
+.web-conversations {
+  gap: 0;
+  border: 1px solid var(--web-line);
+  border-radius: 16px;
+  overflow: hidden;
+  overflow: clip;
+}
+.web-conversations > .web-inbox { border: 0; border-inline-end: 1px solid var(--web-line); border-radius: 0; }
+.web-conversations > .web-conversation-detail { border: 0; border-radius: 0; }
+.web-inbox { display: flex; flex-direction: column; background: var(--web-sidebar); }
 .web-inbox-header { padding: 16px 12px 10px; }
 .web-inbox h1, .web-page-header h1 { margin: 0; font-size: 21px; line-height: 1.28; font-weight: 690; }
 .web-inbox h1 { margin: 0 3px 11px; font-size: 18px; }
-.web-inbox-tools { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 9px; background: var(--web-well); }
+.web-inbox-tools { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 10px; background: var(--web-well); }
 .web-search {
   min-width: 0;
   display: flex;
@@ -152,7 +242,7 @@
   color: var(--web-muted);
   background: var(--web-panel);
   border: 1px solid var(--web-line);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .web-inbox-tools .web-search { flex: 1; min-height: 32px; background: transparent; border-color: transparent; }
 .web-inbox-tool {
@@ -179,7 +269,9 @@
 .web-inbox-items h2 { margin: 11px 10px 4px; font-size: 12px; color: var(--web-muted); font-weight: 620; }
 .web-inbox-items ul, .web-agent-catalog ul { list-style: none; padding: 0; margin: 0; }
 .web-inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-radius: 10px; }
-.web-inbox-row:is(:hover, :focus-within), .web-inbox-row:has(a[aria-current]), .web-guide-row[aria-current] { background: var(--web-tint); }
+.web-inbox-row:is(:hover, :focus-within), .web-guide-row:hover { background: var(--web-hover); }
+/* The open conversation reads as an inset white row, like the Mac list. */
+.web-inbox-row:has(a[aria-current]), .web-guide-row[aria-current] { background: var(--web-selection); box-shadow: var(--web-row-shadow); }
 .web-inbox-row > a { grid-area: 1 / 1 / 2 / -1; }
 .web-inbox-row:has(.web-conversation-options) > a { padding-inline-end: 40px; }
 .web-inbox-row .web-conversation-options { display: contents; }
@@ -193,35 +285,35 @@
 .web-conversation-options-header { position: relative; flex: none; }
 .web-conversation-options-header .web-conversation-option-actions {
   position: absolute; z-index: 2; right: 0; min-width: max-content; padding: 6px; flex-direction: column;
-  border: 1px solid var(--web-line); border-radius: 8px; background: var(--web-panel); box-shadow: 0 6px 20px #0002;
+  border: 1px solid var(--web-line); border-radius: 12px; background: var(--web-panel); box-shadow: var(--web-pop-shadow);
 }
 .web-inbox-items li a, .web-agent-catalog li a, .web-guide-row {
   min-width: 0;
-  min-height: 58px;
+  min-height: 64px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
+  gap: 10px;
+  padding: 8px 10px;
   text-decoration: none;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .web-agent-catalog li a:hover { background: var(--web-tint); }
 .web-inbox-items li :is(strong, small), .web-agent-catalog li :is(strong, small), .web-guide-row :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.web-inbox-items li strong, .web-agent-catalog li strong, .web-guide-row strong { font-weight: 640; }
+.web-inbox-items li strong, .web-agent-catalog li strong, .web-guide-row strong { font-size: 14px; font-weight: 600; }
 .web-inbox-items li small, .web-agent-catalog li small, .web-guide-row small { color: var(--web-muted); font-size: 12px; }
 .web-guide-row img { border-radius: 10px; }
 .web-inbox-title { display: flex; align-items: center; gap: 7px; }
 .web-unread-badge { flex: none; padding: 0 5px; border-radius: 12px; background: var(--web-filled); color: white; font-size: 11px; font-weight: 650; }
 .web-friends-unread-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--web-accent); }
-.web-identity { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--web-accent); background: var(--web-tint); }
+.web-identity { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--web-accent); background: var(--web-tint); }
 .web-person-mark { border-radius: 50%; }
 .web-conversation-detail { overflow: hidden; }
 .web-empty { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 100%; padding: 28px; text-align: center; }
 .web-empty p, .web-empty h2 { margin: 0; }
 .web-empty p { color: var(--web-muted); }
 .web-empty h2 { font-size: 22px; }
-.web-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid var(--web-line); border-radius: 16px; color: var(--web-accent); background: var(--web-bg); }
+.web-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; color: var(--web-accent); }
 .web-workspace :is(main, aside) h1:focus, .web-conversation-detail:focus { outline: none; }
 .web-welcome { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .web-welcome-header {
@@ -249,9 +341,9 @@
 .web-roo-greeting {
   width: fit-content;
   max-width: 100%;
-  padding: 13px 16px 14px;
-  border-radius: 5px 15px 15px;
-  background: var(--web-well);
+  padding: 12px 16px 13px;
+  border-radius: 18px 18px 18px 7px;
+  background: var(--web-incoming);
   overflow-wrap: anywhere;
 }
 .web-roo-greeting strong { display: block; font-size: 18px; line-height: 1.35; font-weight: 690; }
@@ -325,6 +417,47 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-page .friends-panel, .web-conversation-pane .friends-panel { --friends-accent: var(--web-accent); --friends-border: var(--web-line); }
 .web-page .friends-panel > :is(.friends-card, .friends-list), .web-page .friends-panel > .friends-field { background: var(--web-panel); }
 .web-page .friends-panel > .friends-field { border: 1px solid var(--web-line); border-radius: 13px; padding: 12px; }
+/* One card per group: a header or an option list inside a card does not draw its own frame. */
+.web-page .profile-card-header, .web-page .friends-panel .friends-options { border-color: transparent; }
+.web-page .friends-panel .friends-options { padding-inline: 0; }
+.web-page .profile-card-header { background: color-mix(in srgb, var(--web-ink) 4%, var(--web-panel)); }
+/* The first row of a card follows its title, so it is not a divider under the card's own frame. */
+.web-page .friends-panel .friends-list > .friends-row:first-child,
+.web-page .friends-panel .friends-list > :is(h2, h3) + .friends-row { border-top: 0; padding-top: 0; }
+/* An inline action in a list is a quiet text control, not an underlined link. */
+.web-page .friends-panel .friends-text {
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--web-accent);
+  text-decoration: none;
+}
+.web-page .friends-panel .friends-text:is(:hover, :focus-visible) { background: var(--web-hover); }
+/* A disabled primary action stays readable: it loses its fill, not its label. */
+.web-page .friends-panel .friends-button.primary:disabled, .web-page .web-button.web-primary:disabled {
+  opacity: 1;
+  color: var(--web-muted);
+  background: var(--web-well);
+  border-color: transparent;
+}
+/* A scope switch is one segmented control, not two buttons floating in a card. */
+.web-agent-access > .friends-actions[role="group"] {
+  gap: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--web-well);
+  justify-self: start;
+}
+.web-agent-access > .friends-actions[role="group"] > .web-button {
+  min-height: 38px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+}
+.web-agent-access > .friends-actions[role="group"] > .web-button[aria-pressed="true"] {
+  color: var(--web-ink);
+  background: var(--web-panel);
+  box-shadow: var(--web-row-shadow);
+}
 .web-agent-catalog, .web-session-list {
   margin-bottom: 16px;
   padding: 12px;
@@ -408,9 +541,17 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-turn { display: flex; flex-direction: column; gap: 12px; margin-block-end: 24px; }
 .web-turn:last-child { margin-block-end: 0; }
 .web-message { min-width: 0; overflow-wrap: anywhere; }
-.web-user-message { align-self: flex-end; max-width: 86%; padding: 8px 12px; border-radius: 13px 13px 3px 13px; background: var(--web-tint); }
+.web-user-message {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 10px 16px;
+  border-radius: 18px 18px 7px 18px;
+  background: var(--web-outgoing);
+  color: #fff;
+}
 .web-user-message p { margin: 0; white-space: pre-wrap; }
-.web-user-message time { display: block; text-align: end; color: var(--web-muted); font-size: 11px; margin-top: 4px; }
+.web-user-message a { color: #fff; text-decoration: underline; }
+.web-user-message time { display: block; text-align: end; color: rgb(255 255 255 / 72%); font-size: 11px; margin-top: 4px; }
 .web-user-message.web-abandoned-message { background: transparent; border: 1px dashed var(--web-line); color: var(--web-muted); }
 .web-abandoned-message small { display: block; margin-top: 4px; }
 .web-owned-chat-timeline { display: flex; flex-direction: column; gap: 9px; }
@@ -421,13 +562,13 @@ a.web-roo-action:hover { background: var(--web-tint); }
   min-width: 0; max-width: 86%;
 }
 .web-owned-outgoing > .web-user-message { max-width: 100%; }
-.web-owned-chat-timeline .web-agent-reply { align-self: flex-start; padding: 8px 12px; border: 1px solid var(--web-line); border-radius: 13px 13px 13px 3px; }
+.web-owned-chat-timeline .web-agent-reply { align-self: flex-start; }
 .web-excerpt-trigger { margin-block-start: 6px; }
 .web-excerpt-trigger[hidden] { display: none; }
 .web-excerpt-dialog {
   width: min(520px, calc(100vw - 28px)); max-height: calc(100dvh - 40px); padding: 0; overflow: hidden;
-  color: var(--web-ink); background: var(--web-panel); border: 1px solid var(--web-line); border-radius: 16px;
-  box-shadow: 0 18px 58px #17162838;
+  color: var(--web-ink); background: var(--web-panel); border: 1px solid var(--web-line); border-radius: 18px;
+  box-shadow: var(--web-dialog-shadow);
 }
 .web-excerpt-dialog::backdrop { background: #17162866; }
 .web-excerpt-dialog .modal-inner { display: flex; flex-direction: column; max-height: calc(100dvh - 42px); overflow: hidden; }
@@ -460,7 +601,14 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-reply-meta { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; }
 .web-reply-meta .web-icon-button { width: 29px; height: 29px; }
 .web-reply-name { display: block; color: var(--web-muted); font-size: 12px; font-weight: 600; }
-.web-agent-reply .prose { font-size: 15px; line-height: 1.65; }
+/* Agent replies read as neutral gray bubbles, with the sender above them. */
+.web-agent-reply .prose {
+  padding: 10px 16px;
+  border-radius: 18px 18px 18px 7px;
+  background: var(--web-incoming);
+  font-size: 15px;
+  line-height: 1.65;
+}
 .web-agent-reply .prose > :first-child { margin-top: 0; }
 .web-agent-reply .prose > :last-child { margin-bottom: 0; }
 .web-agent-reply .prose :is(h1, h2, h3, h4, h5, h6) { font-size: 1.13em; }
@@ -516,7 +664,7 @@ a.web-roo-action:hover { background: var(--web-tint); }
   .web-nav a { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: auto; height: 46px; }
   .web-nav a > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-size: 11px; }
   .web-nav a:last-child { margin-block-start: 0; }
-  .web-conversations { grid-template-columns: minmax(0, 1fr); }
+  .web-conversations { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; }
   .web-inbox, .web-conversation-detail, .web-page, .web-workspace > .web-view-error { border: 0; border-radius: 0; }
   .web-conversations[data-detail] .web-inbox, .web-conversations:not([data-detail]) .web-conversation-detail { display: none; }
   .web-conversations[data-empty]:not([data-detail]) .web-inbox { display: none; }
