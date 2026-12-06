@@ -54,7 +54,7 @@ try {
     page = await browser.newPage({ viewport: { width: 1320, height: 860 } }); await page.goto(`http://127.0.0.1:${server.address().port}`);
   }
   page.on('pageerror', error => errors.push(error.message));
-  await expect(page.getByTestId('workspace-guide')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('workspace-guide-pin')).toBeVisible({ timeout: 20000 });
   expect((await request('/bootstrap')).workspace.guide.agentId).toBe('pi');
   await page.getByTestId('im-nav-contacts').click(); await page.getByTestId('im-new').click();
   await page.getByTestId('im-local-customize').click();

@@ -47,6 +47,10 @@ try{
   server=await createPersonalServer({dataDir:join(output,'web-data'),port:0,staticDir:resolve('apps/personal/dist'),codexCommand:'/missing-agentroom-codex',discoverLocalAgents:async()=>({agents:[]})});await server.listen();
   browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});page=await browser.newPage({viewport:{width:1200,height:850}});page.on('pageerror',e=>errors.push(e.message));await page.goto(`http://127.0.0.1:${server.address().port}`);
  }
+ const scoutSettings = page.getByTestId('workspace-guide-pin');
+ await expect(scoutSettings).toHaveAttribute('aria-expanded', 'false');
+ await expect(page.getByTestId('im-timeline').getByTestId('workspace-guide')).toHaveCount(0);
+ await scoutSettings.click();
  await expect(page.getByTestId('workspace-guide')).toBeVisible();expect(await page.title()).toMatch(/^Pile In/);
  const initialGuide=(await request('/bootstrap')).workspace.guide;
  await expect(page.getByTestId(`im-chat-${initialGuide.threadId}`).getByTestId('im-avatar')).toHaveAttribute('data-avatar-source','agentroom');
@@ -55,10 +59,15 @@ try{
  }
  check('Scout opens first with its guide icon and all four working setup actions');
  await page.screenshot({path:join(output,'welcome.png')});
- await page.getByTestId('workspace-owner-name').fill('原工作区测试人');await page.getByTestId('workspace-guide-finish').click();await expect(page.getByTestId('workspace-guide-completed')).toBeVisible();
+ await page.getByTestId('workspace-owner-name').fill('原工作区测试人');
+ await page.getByTestId('workspace-guide-pin-close').click();
+ await expect(scoutSettings).toHaveAttribute('aria-expanded', 'false');
+ await scoutSettings.click();
+ await expect(page.getByTestId('workspace-owner-name')).toHaveValue('原工作区测试人');
+ await page.getByTestId('workspace-guide-finish').click();await expect(page.getByTestId('workspace-guide-completed')).toBeVisible();
 
  expect((await request('/contacts')).contacts.find(c=>c.id==='self').name).toBe('原工作区测试人');
- await page.reload();await expect(page.getByTestId('workspace-guide-completed')).toBeVisible();check('Scout saves owner identity and stays completed after reload');
+ await page.reload();await scoutSettings.click();await expect(page.getByTestId('workspace-guide-completed')).toBeVisible();check('Scout saves owner identity and stays completed after reload');
  await request('/memories',{text:'原工作区独有的合成记忆',clientId:crypto.randomUUID()});
  await page.evaluate(()=>localStorage.setItem('agentroom-acceptance-marker','normal-marker'));
  await page.evaluate(()=>{const url=new URL(location.href);url.searchParams.set('artifact','synthetic-old-artifact');url.searchParams.set('revision','synthetic-old-revision');history.replaceState(null,'',url);});
@@ -74,20 +83,44 @@ try{
   await expect(page.getByTestId('workspace-mode')).toHaveAttribute('data-test-mode','true');
   await page.getByTestId('im-focus-toggle').click();await expect(page.getByTestId('im-list-panel')).toBeHidden();await expect(page.getByTestId('workspace-mode')).toBeVisible();await page.getByTestId('im-focus-toggle').click();
   await page.evaluate(()=>window.dispatchEvent(new Event('offline')));await expect(page.getByTestId('workspace-mode')).toBeVisible();await page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await expect(page.getByTestId('workspace-guide')).toBeVisible();
+  await scoutSettings.click();await expect(page.getByTestId('workspace-guide')).toBeVisible();
   expect((await request('/bootstrap')).memories).toHaveLength(0);expect(await page.evaluate(()=>localStorage.getItem('agentroom-acceptance-marker'))).toBeNull();
   expect(await app.evaluate(async({session})=>(await session.defaultSession.cookies.get({name:'synthetic-profile'})).length)).toBe(0);check('entering test mode separates data, localStorage and cookies from the original profile');
   await request('/memories',{text:'本轮测试独有的合成记忆',clientId:crypto.randomUUID()});
   await page.evaluate(()=>localStorage.setItem('agentroom-acceptance-marker','test-marker'));
   await page.getByTestId('workspace-guide-finish').click();
   await preferences();await page.screenshot({path:join(output,'test-controls.png')});await bounce('workspace-reset-test');
-  await expect(page.getByTestId('workspace-guide')).toBeVisible();expect((await request('/bootstrap')).memories).toHaveLength(0);expect(await page.evaluate(()=>localStorage.getItem('agentroom-acceptance-marker'))).toBeNull();check('reset creates a fresh test identity and returns to onboarding');
+  await scoutSettings.click();await expect(page.getByTestId('workspace-guide')).toBeVisible();expect((await request('/bootstrap')).memories).toHaveLength(0);expect(await page.evaluate(()=>localStorage.getItem('agentroom-acceptance-marker'))).toBeNull();check('reset creates a fresh test identity and returns to onboarding');
   await preferences();await bounce('workspace-leave-test');
   await expect(page.getByTestId('workspace-mode')).toHaveAttribute('data-test-mode','false');
   expect((await request('/bootstrap')).memories[0].text).toBe('原工作区独有的合成记忆');expect((await request('/bootstrap')).workspace.displayName).toBe('原工作区测试人');
   expect(await page.evaluate(()=>localStorage.getItem('agentroom-acceptance-marker'))).toBe('normal-marker');
   expect(await app.evaluate(async({session})=>(await session.defaultSession.cookies.get({name:'synthetic-profile'}))[0]?.value)).toBe('normal-cookie');check('returning restores the original name, memory, localStorage and cookies');
  }else{
+  const people = await Promise.all(['one', 'two'].map(handle => request('/contacts', {
+   kind: 'human', name: '置顶验收 ' + handle, handle: 'pins-' + handle, clientId: crypto.randomUUID(),
+  })));
+  const group = await request('/chats', { kind: 'group', title: '置顶验收群', memberIds: people.map(person => person.id), clientId: crypto.randomUUID() });
+  await page.getByTestId('im-chat-' + group.id).click();
+  for (const text of ['先发的消息', '后发的消息']) {
+   await page.getByTestId('im-message-input').fill(text);
+   await page.getByTestId('im-send').click();
+   await expect(page.getByTestId('im-message').filter({ hasText: text })).toBeVisible();
+  }
+  const original = page.getByTestId('im-message').filter({ hasText: '先发的消息' });
+  await original.hover();
+  await original.getByTestId('im-message-pin').click();
+  const pins = page.getByTestId('im-chat-pins');
+  await expect(pins).toHaveAttribute('aria-expanded', 'false');
+  await page.reload();
+  await pins.click();
+  await page.getByTestId('im-chat-pins-item').filter({ hasText: '先发的消息' }).click();
+  await expect(original).toBeFocused();
+  await expect(page.getByTestId('im-message-content')).toContainText(['先发的消息', '后发的消息']);
+  await original.hover();
+  await original.getByTestId('im-message-pin').click();
+  await expect(pins).toHaveCount(0);
+  check('local group pins survive reload, jump to the original, preserve order, and can be removed');
   await preferences();await expect(page.getByTestId('workspace-enter-test')).toHaveCount(0);await page.getByTestId('workspace-reopen-welcome').click();
   await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'});await expect(page.getByTestId('workspace-guide')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:join(output,'welcome-narrow-dark.png')});check('browser keeps native reset unavailable and shows readable narrow onboarding');

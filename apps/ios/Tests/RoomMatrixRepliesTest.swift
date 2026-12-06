@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct RoomMatrixRepliesTest {
-    static func main() {
+    static func main() throws {
         let raw = #"{"event_id":"$original","sender":"@peer:example.test","type":"m.room.message","content":{"msgtype":"m.text","body":"Original"}}"#
         func accepts(_ json: String?) -> Bool {
             RoomMatrixReplyTarget.isOriginalDecryptedText(json, eventID: "$original", sender: "@peer:example.test")
@@ -71,7 +71,12 @@ struct RoomMatrixRepliesTest {
         let anotherReply = row("$otherReply", .text("Another answer"), replyTo: original.id)
         let afterReplyRemoval = [anotherReply, original]
         precondition(!jump.isCurrent(timelineID: timeline, rows: afterReplyRemoval, replies: RoomMatrixReplyTargets(afterReplyRemoval)))
-        print("Matrix reply, jump scope, and unsupported attachment projection passed.")
+        let pins = RoomMatrixMessagePins(pinned: ["$one", "$two", "$one", "$", "local-echo", "$unsafe id", "$\u{7f}"])
+        precondition(pins.ids == ["$one", "$two"])
+        let encoded = try JSONEncoder().encode(RoomMatrixMessagePins(pinned: pins.ids))
+        let decoded = try JSONDecoder().decode(RoomMatrixMessagePins.self, from: encoded)
+        precondition(decoded.ids == pins.ids)
+        print("Matrix reply, jump scope, attachment projection, and pin IDs passed.")
     }
 
     private static func row(_ id: String, _ body: RoomMatrixMessageBody?, replyTo: String? = nil,

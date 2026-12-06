@@ -32,7 +32,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin);
   await page.getByTestId('workspace-owner-name').fill('Synthetic contact QA');
-  await page.getByTestId('workspace-guide-finish').click();
+  await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-finish').click();
   await page.getByTestId('im-nav-contacts').click();
   const canvas = page.getByTestId('im-contact-connection_con_canvas');
   await expect(canvas).toContainText('CanvasDesk');

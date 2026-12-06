@@ -586,6 +586,9 @@ The Electron main process reads `GET /api/workspace/notification-snapshot` on ow
 
 `POST /api/threads/:id/read` accepts `{messageId}` for an assistant message in that conversation and returns `{unreadCount}`. It is naturally idempotent and monotonic without `clientId`: acknowledging a rendered older snapshot cannot read a later response or move the cursor backwards. It persists a separate `thread_read` document without changing the transcript, version or activity time, and invalidates snapshots only when advancing. Unknown/non-incoming message IDs return 400; unknown threads return 404. The fixed personal IPC allows this route.
 
+`POST /api/threads/:id/pins` accepts `{messageId,pinned,clientId}` on the fixed workspace-owner IPC or loopback owner API. It places or removes the ID of a saved, non-system message in that group and returns `{pinnedMessageIds}`. The idempotent change preserves message order and conversation recency. It does not dispatch a model. A group can store up to 50 pins. Existing threads with no pins omit the field. Invite guests receive only pinned IDs of messages already in their scoped transcript. Their guest actions cannot change pins.
+
+
 First upgrade baselines existing transcripts as read once; subsequent incoming messages and read cursors survive utility restarts. The renderer acknowledges only a visible, focused conversation at the latest messages with no covering modal. These are local owner read states, not receipts sent to external agents.
 
 ### Cross-device portraits
@@ -880,6 +883,15 @@ Thread and approval state come from the source. Repeat an uncertain message subm
 When the paired source advertises `textAttachments`, an owned direct Agent message can include up to three `{name,text}` attachments along with the owner's nonempty message. Each UTF-8 attachment is at most 8 KiB with a combined limit of 16 KiB. Names are safe basenames of at most 120 UTF-8 bytes. The source preserves file text, including surrounding spaces, tabs and line endings, and sends it through the existing selected Agent chat operation. The file text follows the original conversation's workspace policy. Recent messages return optional `textAttachments: [{name,byteSize}]` summaries. A successful attachment POST also returns `sentMessage: {clientId,messageId,textAttachments}`, including when the original message has aged out of the recent 100. An unchanged retry uses the same `clientId` and exact attachment snapshots. The attachment bodies remain in the source workspace.
 
 The optional companion leaves the desktop worker available if its config is invalid or the port is occupied. The desktop-only `GET /api/workspace/status` reports `mobileCompanion` as `disabled`, `starting`, `listening`, `invalid_configuration`, or `listener_unavailable`.
+
+### 好友群消息置顶
+
+已加入成员的 `group-view` 返回 `messagePins: [{id,name,text,createdAt}]` 和 `canManageMessagePins`。摘要最多保留正文前 180 个字符，最近置顶的消息排在前面。成员只会收到自己已有权阅读的原消息及摘要。旧服务可能省略这两个字段。
+
+- `group-pin-set {groupId,actorCode,messageId,pinned}`。当前群主可置顶或取消置顶同群可读消息，重复提交当前状态返回 `{ok:true}`。每群可置顶最多 50 条消息。
+- `group-pin-context {groupId,actorCode,messageId}`。已加入成员可以打开仍然置顶且有权阅读的原消息。返回 `{messages}`，包括原消息及前后各最多 10 条可读消息。
+
+两项操作通过普通好友入口提交，要求当前登录身份与 `actorCode` 一致，包括自建旧服务的持有令牌身份。置顶引用原消息，成员读取游标和时间线顺序沿用原群规则。
 
 ### 好友群聚餐
 

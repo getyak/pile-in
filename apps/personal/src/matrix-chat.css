@@ -269,3 +269,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.matrix-pin-preview { padding: 8px; }
+.matrix-pin-preview p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

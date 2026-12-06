@@ -28,6 +28,8 @@ const access = element('access'), workspace = element('workspace'), accessStatus
 const login = element<HTMLFormElement>('login'), home = element<HTMLSelectElement>('home');
 const mxid = element<HTMLInputElement>('mxid'), password = element<HTMLInputElement>('password');
 const retry = element<HTMLButtonElement>('retry'), disconnect = element<HTMLButtonElement>('disconnect');
+const pinsDisclosure = element<HTMLDetailsElement>('pins'), pinsList = element('pins-list'), pinPreview = element('pin-preview');
+const pinItems = new Map<string, { item: HTMLLIElement; open: HTMLButtonElement; remove: HTMLButtonElement }>();
 const timeline = element('timeline'), list = element('rooms'), heading = element('room-heading');
 const trust = element('trust'), friends = element<HTMLAnchorElement>('friends-link');
 const composer = element<HTMLFormElement>('composer'), message = element<HTMLTextAreaElement>('message');
@@ -45,7 +47,7 @@ const supportsWaveAudio = Boolean(audioContent.canPlayType('audio/wav'));
 const roomItems = new Map<string, { node: HTMLLIElement; button: HTMLButtonElement }>();
 const messageItems = new Map<string, { node: HTMLElement; author: HTMLElement; body: HTMLElement; time: HTMLTimeElement;
   image: HTMLButtonElement; file: HTMLButtonElement; audio: HTMLButtonElement; contact: HTMLDetailsElement; contactAddress: HTMLElement;
-  quote: HTMLElement; quoteJump: HTMLButtonElement; quoteMissing: HTMLElement; reply: HTMLButtonElement; replyText?: string; target?: string }>();
+  quote: HTMLElement; quoteJump: HTMLButtonElement; quoteMissing: HTMLElement; reply: HTMLButtonElement; pin: HTMLButtonElement; replyText?: string; target?: string }>();
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 const shortTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const accessText: Record<WorkspaceView['state'], string> = {
@@ -174,7 +176,8 @@ function roomList(rooms: RoomRow[], selected?: string) {
   element('rooms-empty').hidden = rooms.length > 0;
 }
 
-function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, prepended: boolean) {
+function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, prepended: boolean, pins: WorkspaceView['pins']) {
+  const pinnedIds = new Set(pins?.ids);
   const follow = changedRoom || !prepended && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 56;
   const top = prepended ? timeline.getBoundingClientRect().top : undefined;
   const anchor = top === undefined ? undefined : Array.from(timeline.children)
@@ -247,13 +250,22 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
         refreshComposer();
         message.focus();
       });
+      const pin = document.createElement('button');
+      pin.type = 'button';
+      pin.className = 'message-pin';
+      pin.dataset.testid = 'matrix-web-message-pin';
+      pin.addEventListener('click', () => {
+        if (activeRoom && messageItems.get(row.id)?.node === node) {
+          void controller?.changePin(activeRoom, row.id, pin.getAttribute('aria-pressed') !== 'true');
+        }
+      });
       const contact = document.createElement('details');
       contact.className = 'welcome-member-card';
       const contactLabel = document.createElement('summary'), contactAddress = document.createElement('code');
       contactLabel.textContent = '成员名片';
       contact.append(contactLabel, contactAddress);
-      node.append(meta, quote, body, image, file, audio, reply, contact);
-      item = { node, author, body, time, image, file, audio, quote, quoteJump, quoteMissing, reply, contact, contactAddress };
+      node.append(meta, quote, body, image, file, audio, reply, pin, contact);
+      item = { node, author, body, time, image, file, audio, quote, quoteJump, quoteMissing, reply, pin, contact, contactAddress };
       messageItems.set(row.id, item);
     }
     item.node.className = `message${row.from === owner ? ' mine' : ''}`;
@@ -268,6 +280,11 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     item.replyText = replyExcerpt(row);
     item.reply.hidden = !item.replyText;
     item.reply.setAttribute('aria-label', '回复 ' + authorLabel + ' 的消息');
+    const pinned = pinnedIds.has(row.id);
+    item.pin.hidden = !pins?.canEdit || !pinMessageLabel(row);
+    item.pin.disabled = pins?.busy === true;
+    item.pin.setAttribute('aria-pressed', String(pinned));
+    setText(item.pin, pinned ? '取消置顶' : '置顶');
     item.target = row.quote?.target;
     item.quote.hidden = row.replyTo === undefined;
     item.quoteJump.hidden = row.quote === undefined;
@@ -306,6 +323,69 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
   if (follow && timeline.scrollTop !== timeline.scrollHeight) timeline.scrollTop = timeline.scrollHeight;
   else if (anchor?.isConnected && offset !== undefined) timeline.scrollTop += anchor.getBoundingClientRect().top - offset;
 }
+
+function pinMessageLabel(row: MessageRow | undefined) {
+  return row?.text ?? (row?.image ? '图片' : row?.audio ? '语音' : row?.fileName ? '文件 · ' + row.fileName :
+    row?.unsupportedAttachment ? '加密附件' : undefined);
+}
+
+function showPins(pins: WorkspaceView['pins'], messages: MessageRow[], reset = false) {
+  const ids = new Set(pins?.ids);
+  if (reset || !ids.size) pinsDisclosure.open = false;
+  pinsDisclosure.hidden = !ids.size;
+  for (const [id, entry] of pinItems) {
+    if (reset || !ids.has(id)) {
+      entry.item.remove();
+      pinItems.delete(id);
+    }
+  }
+  setText(element('pins-label'), ids.size ? '置顶消息 · ' + ids.size : '置顶消息');
+  const byId = new Map(messages.map(row => [row.id, row]));
+  let position = pinsList.firstElementChild;
+  for (const id of ids) {
+    let entry = pinItems.get(id);
+    if (!entry) {
+      const item = document.createElement('li'), open = document.createElement('button'), remove = document.createElement('button');
+      open.type = remove.type = 'button';
+      open.className = 'pin-message-open';
+      open.dir = 'auto';
+      open.dataset.testid = 'matrix-web-pins-item';
+      remove.dataset.testid = 'matrix-web-pins-remove';
+      remove.textContent = '取消置顶';
+      open.addEventListener('click', () => {
+        const row = messageItems.get(id)?.node;
+        if (row?.isConnected && open.dataset.loaded === 'true') {
+          pinsDisclosure.open = false;
+          row.focus({ preventScroll: true });
+          row.scrollIntoView({ block: 'center' });
+        } else if (activeRoom) void controller?.changePin(activeRoom, id);
+      });
+      remove.addEventListener('click', () => { if (activeRoom) void controller?.changePin(activeRoom, id, false); });
+      item.append(open, remove);
+      entry = { item, open, remove };
+      pinItems.set(id, entry);
+    }
+    const label = pinMessageLabel(byId.get(id));
+    setText(entry.open, label?.trim().slice(0, 112) || '置顶消息');
+    entry.open.dataset.loaded = String(label !== undefined);
+    entry.open.disabled = !label && pins?.busy === true;
+    entry.remove.hidden = !pins?.canEdit;
+    entry.remove.disabled = pins?.busy === true;
+    if (entry.item !== position) pinsList.insertBefore(entry.item, position);
+    position = entry.item.nextElementSibling;
+  }
+  const preview = pins?.preview;
+  pinPreview.hidden = !preview;
+  setText(pinPreview, preview ? preview.failed ? '这条置顶消息当前不可查看。' :
+    pinMessageLabel(preview.message) ?? '正在读取置顶消息…' : '');
+}
+
+pinsDisclosure.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !pinsDisclosure.open) return;
+  pinsDisclosure.open = false;
+  element('pins-label').focus();
+  event.stopPropagation();
+});
 
 function showHistory(view: WorkspaceView['history']) {
   const controls = element('history');
@@ -434,6 +514,7 @@ function render(view: WorkspaceView) {
   if (!live) {
     for (const attachment of attachmentComposers) if (attachment) attachment.sync();
     showHistory(undefined);
+    showPins(undefined, [], true);
     showImage(undefined, false);
     showTextFile(undefined, false);
     showAudio(undefined, false);
@@ -480,7 +561,9 @@ function render(view: WorkspaceView) {
   setText(trust, trustText[live.trust]);
   showVerification(view);
   const nextRevision = view.history?.revision ?? 0;
-  showMessages(view.messages ?? [], live.mxid, changedRoom, !changedRoom && nextRevision > historyRevision);
+  const messages = view.messages ?? [];
+  showMessages(messages, live.mxid, changedRoom, !changedRoom && nextRevision > historyRevision, view.pins);
+  showPins(view.pins, messages, changedRoom);
   historyRevision = nextRevision;
   showHistory(view.history);
   showImage(view.image, !changedRoom);

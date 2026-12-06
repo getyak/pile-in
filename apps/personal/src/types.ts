@@ -202,6 +202,7 @@ export type ThreadSummary = {
   readHeadMessageId?: string;
 };
 export type Thread = ThreadSummary & {
+  pinnedMessageIds?: string[];
   localTextSendClientIds?: string[];
   attentionTargets?: import("./desktop-contract").PersonalNotificationTarget[];
   purpose?: string;

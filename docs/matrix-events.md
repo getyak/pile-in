@@ -54,6 +54,8 @@ Mac 好友列表、聊天顶部和名片显示双方已加入的加密好友会�
 
 已确认的加密好友会话和已加入的加密群聊可对时间线中的已解密消息发送表情。回应使用 Matrix 的 `m.reaction` 和 `m.annotation` 跨服务器同步。选另一个表情会发送新的回应并撤回自己的旧回应，再选同一表情会撤回。客户端按发送者和表情合并重复事件，收到撤回后更新回应计数。消息正文继续由 Megolm 加密。Matrix 服务器可见回应的表情、发送者和所引用的消息 ID。 [Matrix 消息回应](https://spec.matrix.org/latest/client-server-api/#event-annotations-and-reactions)
 
+加密群聊的「置顶消息」位于会话顶部。成员可展开列表并定位已加载的原消息，旧消息按当前房间权限单独读取和解密。修改权沿用 Matrix 房间状态权限。置顶状态通过标准的 `m.room.pinned_events` 同步，内容只包含房间内的事件 ID。消息正文继续使用原来的加密与历史可见性规则。无法读取或解密的置顶显示占位。 [Matrix 置顶事件](https://spec.matrix.org/latest/client-server-api/#mroompinned_events)
+
 桌面通过专用 Matrix 进程取得短期来源租约。好友接受回执绑定当前的账号、房间和成员代次。客户端将 SDK 已知的对方主密钥与服务器实时返回的密钥比对，首次同步时在本机按双方账号记录该密钥，并逐台核对由对方身份签名且未阻止的设备。以后发现对方更换主密钥或丢失过往的交叉签名信任时会关闭通道，重新完成 Matrix 身份核验后可恢复。首次建立好友通道沿用 Matrix 服务器提供的账号身份。独立核验可在聊天详情中发起。 [Matrix 交叉签名](https://spec.matrix.org/latest/client-server-api/#cross-signing)
 
 好友的 Agent 名片、普通对话申请和回执通过 `com.agentstudio.agent.call.v1` 的 Olm 设备消息传输。收发两端都核对当前好友通道和设备密钥。来源端只向原发起设备交付回执。客户端根据持久申请标识重投，由来源端识别重复调用。服务器确认表示接受投递，调用状态和结果由随后收到的来源回执确认。仅凭好友关系建立的通道发送基础目录。共享技能名称、身份文件和模板需要交叉签名核验和所有者明确选择。关闭展示会撤回名片并结束对应的调用授权。重新开启会产生新的发布标识。 [联邦 IM 设计](superpowers/specs/2026-11-29-federated-im-design.md)

@@ -2183,6 +2183,58 @@ final class RoomStore {
         }
     }
 
+    func friendGroupPinAccess(in chat: RoomChat) -> RoomFriendGroupPinAccess? {
+        guard chat.kind == .group, let detail = groupDetails[chat.id], detail.messagePins != nil,
+              case .group(let membership)? = friendsConversationScope(in: chat) else { return nil }
+        return .init(roomID: chat.id, sessionID: accountSessionID, membership: membership,
+                     historyScope: detail.room.historyScope)
+    }
+
+    func setFriendGroupPin(_ messageID: String, pinned: Bool, in chat: RoomChat,
+                           access: RoomFriendGroupPinAccess) async throws {
+        struct Receipt: Decodable { let ok: Bool }
+        guard !Task.isCancelled, friendGroupPinAccess(in: chat) == access, let current = account,
+              let detail = groupDetails[chat.id], detail.canManageMessagePins == true,
+              let pins = detail.messagePins, pins.contains(where: { $0.id == messageID }) != pinned,
+              !pinned || messages[chat.id]?.contains(where: { $0.id == messageID }) == true
+        else { throw CancellationError() }
+        let service = FriendsTransport(http: http, origin: current.origin)
+        do {
+            let result = try await service.action(Receipt.self, "group-pin-set", token: current.token,
+                fields: ["groupId": chat.id, "actorCode": current.profile.code, "messageId": messageID],
+                flags: ["pinned": pinned])
+            guard result.ok else { throw RoomServerError(status: 0, message: String(localized: "The pin change was not confirmed.")) }
+        } catch {
+            if friendGroupPinAccess(in: chat) == access, account?.token == current.token, !Task.isCancelled {
+                _ = await loadGroupMessages(chat.id, account: current)
+            }
+            throw error
+        }
+        guard !Task.isCancelled, friendGroupPinAccess(in: chat) == access, account?.token == current.token
+        else { throw CancellationError() }
+        _ = await loadGroupMessages(chat.id, account: current)
+    }
+
+    func friendGroupPinContext(_ messageID: String, in chat: RoomChat,
+                               access: RoomFriendGroupPinAccess) async throws -> [RoomMessage] {
+        struct Context: Decodable { let messages: [FriendGroupMessage] }
+        guard !Task.isCancelled, friendGroupPinAccess(in: chat) == access, let current = account,
+              groupDetails[chat.id]?.messagePins?.contains(where: { $0.id == messageID }) == true
+        else { throw CancellationError() }
+        let service = FriendsTransport(http: http, origin: current.origin)
+        let context = try await service.action(Context.self, "group-pin-context", token: current.token,
+            fields: ["groupId": chat.id, "actorCode": current.profile.code, "messageId": messageID],
+            maximumResponseBytes: 2 * 1024 * 1024)
+        guard !Task.isCancelled, friendGroupPinAccess(in: chat) == access, account?.token == current.token,
+              let detail = groupDetails[chat.id], detail.messagePins?.contains(where: { $0.id == messageID }) == true
+        else { throw CancellationError() }
+        let rows = context.messages.map { groupMessage($0, agents: detail.agents, account: current) }
+        guard rows.count <= 21, rows.contains(where: { $0.id == messageID }) else {
+            throw RoomServerError(status: 404, message: String(localized: "The pinned message is unavailable."))
+        }
+        return rows
+    }
+
     private func friendsMessagePage(before messageID: String, in chat: RoomChat, account current: AccountCredentials)
         async throws -> (messages: [RoomMessage], cursor: String?) {
         let service = FriendsTransport(http: http, origin: current.origin)

@@ -61,6 +61,11 @@ struct RoomMatrixRoom: Identifiable, Equatable, Sendable {
     }
 }
 
+struct RoomMatrixPinnedContext: Identifiable {
+    let id: String
+    let messages: [RoomMatrixMessage]
+}
+
 private enum MatrixContactPreferenceField: String, CaseIterable {
     case alias, note, labels, pinned, archived
 
@@ -224,6 +229,10 @@ final class RoomMatrixTransport {
     private(set) var imagePreview: RoomMatrixImagePreview?
     private(set) var textFilePreview: RoomMatrixTextFilePreview?
     private(set) var contactInspection: RoomMatrixContactInspection?
+    private(set) var messagePinIDs: [String]?
+    private(set) var canManageMessagePins = false
+    private(set) var messagePinWrite: UUID?
+    private(set) var pinnedContext: RoomMatrixPinnedContext?
     private(set) var sharesPresence = false
     private var contactPreferences: [String: PreferenceFields] = [:]
     var errorMessage: String?
@@ -236,6 +245,9 @@ final class RoomMatrixTransport {
     @ObservationIgnored private var needsRoomRefresh = false
     @ObservationIgnored private var epoch = UUID()
     @ObservationIgnored private var selectedTimeline: MatrixOpenTimeline?
+    @ObservationIgnored private var pinnedContextRequest: UUID?
+    @ObservationIgnored private var pinnedContextTimeline: Timeline?
+    @ObservationIgnored private var pinnedContextHandle: TaskHandle?
     @ObservationIgnored private var contactScopes: [String: ContactHistoryScope] = [:]
     @ObservationIgnored private var syncedPreferences: [String: PreferenceFields] = [:]
     @ObservationIgnored private var pendingPreferences: [String: [MatrixContactPreferenceField: PendingPreference]] = [:]
@@ -506,6 +518,7 @@ final class RoomMatrixTransport {
             }
             selection.timeline = timeline
             selection.handle = handle
+            await refreshMessagePins(in: selection, epoch: currentEpoch)
             // sync supplies the newest window. Paginate once to populate the first
             // visible conversation with a useful recent history.
             _ = await paginate(timeline, in: selection, epoch: currentEpoch, reportErrors: false)
@@ -536,6 +549,142 @@ final class RoomMatrixTransport {
               selectedRoom.membership() == .joined, selectedRoom.encryptionState() == .encrypted,
               rooms.contains(where: { $0.id == roomID && $0.kind == .standard }) else { return nil }
         return selection.id
+    }
+
+    private func refreshMessagePins(in selection: MatrixOpenTimeline, epoch currentEpoch: UUID) async {
+        guard let room = selection.room, let session, selection.contactScope == nil,
+              openTimelineID(roomID: selection.roomId, owner: session.owner) == selection.id else { return }
+        let direct = await room.isDirect()
+        guard isCurrent(currentEpoch, selection: selection), !Task.isCancelled else { return }
+        if direct {
+            messagePinIDs = nil
+            canManageMessagePins = false
+            closePinnedContext()
+            return
+        }
+        let state = try? await room.stateEvents(eventType: .roomPinnedEvents)
+        let mayEdit = await Self.permitsMessagePinWrite(room, userID: session.account.userId)
+        guard isCurrent(currentEpoch, selection: selection), !Task.isCancelled,
+              openTimelineID(roomID: selection.roomId, owner: session.owner) == selection.id else { return }
+        canManageMessagePins = mayEdit
+        guard messagePinWrite == nil, let state else { return }
+        let event = state.first { $0.stateKey.isEmpty }
+        guard messagePinIDs == nil || selection.pinObservation != event else { return }
+        selection.pinObservation = event
+        messagePinIDs = event.flatMap {
+            try? JSONDecoder().decode(RoomMatrixMessagePins.self, from: Data($0.contentJson.utf8)).ids
+        } ?? []
+        if let context = pinnedContext, messagePinIDs?.contains(context.id) != true { closePinnedContext() }
+    }
+
+    private static func permitsMessagePinWrite(_ room: Room, userID: String) async -> Bool {
+        guard let levels = try? await room.getPowerLevels() else { return false }
+        return (try? levels.canUserSendState(userId: userID, stateEvent: .roomPinnedEvents)) == true
+    }
+
+    private func confirmedPinIDs(roomID: String, session: MatrixSavedSession) async throws -> [String] {
+        do {
+            return try await http.call(RoomMatrixMessagePins.self, origin: session.account.homeserver,
+                path: "_matrix/client/v3/rooms", token: session.accessToken, maximumResponseBytes: 128 * 1024,
+                pathComponents: [roomID, "state", "m.room.pinned_events"]).ids
+        } catch let error as RoomServerError where error.status == 404 { return [] }
+    }
+
+    func setMessagePin(_ eventID: String, pinned: Bool, roomID: String, owner: RoomMatrixOwner,
+                       timelineID: UUID) async throws {
+        guard messagePinWrite == nil, canManageMessagePins, messagePinIDs != nil,
+              RoomMatrixMessagePins.isEventID(eventID), let selection = selectedTimeline, let room = selection.room,
+              let session, openTimelineID(roomID: roomID, owner: owner) == timelineID else { throw CancellationError() }
+        let request = UUID(), currentEpoch = epoch
+        messagePinWrite = request
+        defer {
+            if messagePinWrite == request {
+                messagePinWrite = nil
+                scheduleRoomRefresh(epoch: currentEpoch)
+            }
+        }
+        let userID = session.account.userId
+        guard await !room.isDirect(), await Self.permitsMessagePinWrite(room, userID: userID)
+        else { throw RoomMatrixPreviewError.unavailable }
+        if pinned {
+            guard let original = messages[roomID]?.first(where: { $0.id == eventID && $0.isPinnable }) else {
+                throw RoomMatrixPreviewError.unavailable
+            }
+            let generation = try await Self.sdkRoomGeneration(room, userID: userID)
+            let proof = try await attachmentProof(roomID: roomID, messageID: eventID, sender: original.sender,
+                                                  session: session, requireOriginal: true)
+            guard proof.generation == generation,
+                  messages[roomID]?.contains(where: { $0.id == eventID && $0.isPinnable && $0.sender == original.sender }) == true
+            else { throw RoomMatrixPreviewError.unavailable }
+        }
+        let latest = try await confirmedPinIDs(roomID: roomID, session: session)
+        guard !Task.isCancelled, isCurrent(currentEpoch, selection: selection),
+              openTimelineID(roomID: roomID, owner: owner) == timelineID else { throw CancellationError() }
+        let next = pinned
+            ? (latest.contains(eventID) ? latest : latest + [eventID])
+            : latest.filter { $0 != eventID }
+        if next != latest {
+            let content = try JSONEncoder().encode(RoomMatrixMessagePins(pinned: next))
+            _ = try await room.sendStateEventRaw(eventType: "m.room.pinned_events", stateKey: "",
+                                                 content: String(decoding: content, as: UTF8.self))
+        }
+        guard !Task.isCancelled, isCurrent(currentEpoch, selection: selection),
+              openTimelineID(roomID: roomID, owner: owner) == timelineID else { throw CancellationError() }
+        messagePinIDs = next
+        if !pinned, pinnedContext?.id == eventID { closePinnedContext() }
+    }
+
+    func openPinnedContext(_ eventID: String, roomID: String, owner: RoomMatrixOwner,
+                           timelineID: UUID) async throws {
+        guard messagePinIDs?.contains(eventID) == true, let selection = selectedTimeline, let room = selection.room,
+              let session, openTimelineID(roomID: roomID, owner: owner) == timelineID else { throw CancellationError() }
+        closePinnedContext()
+        let request = UUID(), currentEpoch = epoch
+        pinnedContextRequest = request
+        defer { if pinnedContextRequest == request, pinnedContextHandle == nil { closePinnedContext() } }
+        let timeline = try await room.timelineWithConfiguration(configuration: .init(
+            focus: .event(eventId: eventID, numContextEvents: 10, threadMode: .automatic(hideThreadedEvents: false)),
+            filter: .all, internalIdPrefix: nil, dateDividerMode: .daily, trackReadReceipts: .disabled, reportUtds: false))
+        let event = try await timeline.getEventTimelineItemByEventId(eventId: eventID)
+        guard let target = MatrixTimelineListener.message(event), target.id == eventID, target.isPinnable else {
+            throw RoomMatrixPreviewError.unavailable
+        }
+        async let pins = confirmedPinIDs(roomID: roomID, session: session)
+        async let proof = attachmentProof(roomID: roomID, messageID: eventID, sender: target.sender,
+                                          session: session, requireOriginal: true)
+        let generation = try await Self.sdkRoomGeneration(room, userID: session.account.userId)
+        let (confirmed, evidence) = try await (pins, proof)
+        guard confirmed.contains(eventID), evidence.generation == generation else { throw RoomMatrixPreviewError.unavailable }
+        func isCurrent() -> Bool {
+            !Task.isCancelled && pinnedContextRequest == request && self.isCurrent(currentEpoch, selection: selection)
+                && openTimelineID(roomID: roomID, owner: owner) == timelineID && messagePinIDs?.contains(eventID) == true
+        }
+        guard isCurrent() else { throw CancellationError() }
+        pinnedContext = .init(id: eventID, messages: [target])
+        let listener = MatrixTimelineListener { [weak self] _, rows in
+            Task { @MainActor in
+                guard let self, self.pinnedContextRequest == request,
+                      self.openTimelineID(roomID: roomID, owner: owner) == timelineID,
+                      self.messagePinIDs?.contains(eventID) == true else { return }
+                guard rows.contains(where: { $0.id == eventID && $0.isPinnable }) else {
+                    self.closePinnedContext()
+                    return
+                }
+                self.pinnedContext = .init(id: eventID, messages: rows.filter(\.isPinnable))
+            }
+        }
+        let handle = await timeline.addListener(listener: listener)
+        guard isCurrent() else { handle.cancel(); throw CancellationError() }
+        pinnedContextTimeline = timeline
+        pinnedContextHandle = handle
+    }
+
+    func closePinnedContext() {
+        pinnedContextRequest = nil
+        pinnedContextHandle?.cancel()
+        pinnedContextHandle = nil
+        pinnedContextTimeline = nil
+        pinnedContext = nil
     }
 
     func inspectContact(roomID: String, owner: RoomMatrixOwner) async {
@@ -1282,6 +1431,7 @@ final class RoomMatrixTransport {
                       epoch == currentEpoch, imagePreview?.id == preview.id {
                 closeImagePreview()
             }
+            if let selectedTimeline { await refreshMessagePins(in: selectedTimeline, epoch: currentEpoch) }
             if let preview = textFilePreview, let generation = preview.generation,
                let account, let room = selectedTimeline?.room,
                (await Self.matchesMembership(generation, room: room, account: account)) == false,
@@ -1346,6 +1496,10 @@ final class RoomMatrixTransport {
     private func clearTimeline() {
         closeImagePreview()
         closeTextFilePreview()
+        closePinnedContext()
+        messagePinIDs = nil
+        canManageMessagePins = false
+        messagePinWrite = nil
         selectedTimeline?.handle?.cancel()
         selectedTimeline = nil
         messages.removeAll()
@@ -1443,6 +1597,7 @@ private final class MatrixOpenTimeline {
     var timeline: Timeline?
     var handle: TaskHandle?
     var snapshotVersion: UInt64 = 0
+    var pinObservation: RoomStateEvent?
 
     init(roomId: String) { self.roomId = roomId }
 }
@@ -1509,6 +1664,7 @@ private final class MatrixTimelineListener: TimelineListener {
         var replyTo: String?
         var isRemoteOriginal = false
         var supportsTextReply = false
+        var isPinnable = false
         switch content.kind {
         case .message(let message):
             let shield = event.isRemote ? event.lazyProvider.getShields(strict: true) : nil
@@ -1577,6 +1733,8 @@ private final class MatrixTimelineListener: TimelineListener {
             case .some(.sendingFailed): state = .failed
             case .some(.sent), .none: state = .sent
             }
+            isPinnable = isRemoteOriginal && state == .sent && event.localSendState == nil
+                && RoomMatrixMessagePins.isEventID(id) && shield != .red(code: .mismatchedSender)
         case .unableToDecrypt(.megolmV1AesSha2):
             body = nil
             state = .unavailable
@@ -1587,7 +1745,8 @@ private final class MatrixTimelineListener: TimelineListener {
         return RoomMatrixMessage(id: id, body: body, sender: event.sender, isMine: event.isOwn,
                                  time: Date(timeIntervalSince1970: Double(event.timestamp) / 1_000), state: state,
                                  imageRevision: imageRevision, replyTo: replyTo, isRemoteOriginal: isRemoteOriginal,
-                                 textFileRevision: textFileRevision, supportsTextReply: supportsTextReply, avatarURL: avatarURL)
+                                 textFileRevision: textFileRevision, supportsTextReply: supportsTextReply, avatarURL: avatarURL,
+                                 isPinnable: isPinnable)
     }
 
     private static func displayText(_ value: String?, limit: Int, isReply: Bool) -> String? {

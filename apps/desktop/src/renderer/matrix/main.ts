@@ -16,6 +16,7 @@ import {
   MATRIX_CONTACT_TYPE, matrixProfileName, organizeMatrixContactRooms, readContactAgentPreview, sameMatrixOwnAgentScope,
   type ContactMembership, type MatrixCryptoSession, type MatrixRuntimeCommand, type MatrixRuntimeResult, type MatrixSessionRecord, type MatrixShareDraft,
 } from "../../shared/federated-matrix";
+import { changeMatrixPinnedIds, matrixPinnedStatePath, readMatrixPinnedIds } from "../../shared/matrix-pins";
 import { MatrixVerification, MatrixVerificationError } from "./verification";
 import { MatrixFriendPresence, matrixPresenceRequest } from "./friend-presence";
 import { acknowledgedMatrixText, matrixDisplayName, MatrixMentionTargetError, matrixOwnAgentReceipt, readEncryptedMatrixMessages, sendMatrixText, sendScopedMatrixText, setMatrixReaction, withScopedMatrixRecipients } from "./messages";
@@ -319,6 +320,7 @@ async function restore(session: MatrixSessionRecord, signal: AbortSignal, previo
       if (contactParticipants(room) || groupPolicyAllows(room) || room.currentState.getStateEvents(MATRIX_GROUP_AGENT).length) invalidateAuthority("rooms");
     };
     next.on(RoomStateEvent.Events, (event, roomState) => {
+      if (event.getType() === EventType.RoomPinnedEvents || event.getType() === EventType.RoomPowerLevels) changed();
       if ([EventType.RoomMember, EventType.RoomCreate, EventType.RoomJoinRules, EventType.RoomHistoryVisibility, EventType.RoomEncryption, EventType.RoomPowerLevels, MATRIX_GROUP_AGENT]
         .some(type => type === event.getType())) changedRoom(next.getRoom(roomState.roomId) ?? undefined);
     });
@@ -920,6 +922,31 @@ function roomSummary(room: Room): MatrixRoomSummary | undefined {
   };
 }
 
+function groupPins(room: Room): MatrixSnapshot["pins"] {
+  const mxid = account?.mxid;
+  const creation = room.currentState.getStateEvents(EventType.RoomCreate, "");
+  const encryption = room.currentState.getStateEvents(EventType.RoomEncryption, "");
+  if (!mxid || myMembership(room) !== KnownMembership.Join || !creation || creation.isRedacted() ||
+      creation.getOriginalContent().type !== undefined || !encryption || encryption.isRedacted() ||
+      encryption.getContent().algorithm !== "m.megolm.v1.aes-sha2") return;
+  const event = room.currentState.getStateEvents(EventType.RoomPinnedEvents, "");
+  const eventIds = readMatrixPinnedIds(event?.isRedacted() ? undefined : event?.getOriginalContent());
+  const ids = new Set(eventIds);
+  const unavailable = new Set<string>();
+  if (ids.size) for (const candidate of room.getLiveTimeline().getEvents()) {
+    const id = candidate.getId();
+    if (id && ids.has(id) && (candidate.isRedacted() || !candidate.messageVisibility().visible)) unavailable.add(id);
+    const redacted = candidate.isRedaction() && (candidate.status === null || candidate.status === EventStatus.SENT)
+      ? candidate.getAssociatedId() ?? candidate.getOriginalContent().redacts : undefined;
+    if (typeof redacted === "string" && ids.has(redacted)) unavailable.add(redacted);
+  }
+  return {
+    eventIds,
+    ...(unavailable.size && { unavailableEventIds: [...unavailable] }),
+    canEdit: state === "ready" && room.currentState.maySendStateEvent(EventType.RoomPinnedEvents, mxid),
+  };
+}
+
 function snapshot(roomId?: string, messages = false): MatrixSnapshot {
   const rooms = (client?.getRooms() ?? []).flatMap(room => {
     const view = roomSummary(room);
@@ -944,7 +971,7 @@ function snapshot(roomId?: string, messages = false): MatrixSnapshot {
   return { state, account, rooms: presenceIsLive && friendPresence ? friendPresence.project(organized) : organized,
     ...(welcome && { officialWelcomeRoom: welcome }),
     ...(roomId ? { activeRoomId: roomId } : {}), ...(mentionableMxids ? { mentionableMxids } : {}),
-    ...(roomId && messages ? { messages: timeline(roomId) } : {}) };
+    ...(roomId && messages ? { messages: timeline(roomId), pins: room ? groupPins(room) : undefined } : {}) };
 }
 
 function timeline(roomId: string): MatrixMessage[] {
@@ -957,6 +984,25 @@ function timeline(roomId: string): MatrixMessage[] {
     undefined, standardRoom ? roomId : undefined);
   return isOfficialWelcomeGroup(room) ? mergeWelcomeContacts(events, messages, roomId,
     account && room.getMember(account.mxid)?.events.member) : messages;
+}
+
+async function readRoomPins(active: MatrixClient, room: Room, signal: AbortSignal) {
+  try {
+    const content = await active.http.authedRequest(Method.Get, matrixPinnedStatePath(room.roomId), undefined, undefined,
+      { abortSignal: signal, localTimeoutMs: 8_000 });
+    return readMatrixPinnedIds(content);
+  } catch (error) {
+    if (error instanceof MatrixError && error.httpStatus === 404 && error.errcode === "M_NOT_FOUND") return [];
+    throw error;
+  }
+}
+
+function pinnedMessage(room: Room, event: MatrixEvent, eventId: string) {
+  if (event.getRoomId() !== room.roomId || event.getId() !== eventId || event.isState() || event.isRedacted() ||
+      event.status !== null && event.status !== EventStatus.SENT || event.getWireType() !== EventType.RoomMessageEncrypted ||
+      event.getWireContent().algorithm !== "m.megolm.v1.aes-sha2" || !event.messageVisibility().visible || !event.getClearContent()) return;
+  const [message] = readEncryptedMatrixMessages([event], sender => memberName(room, sender), account?.mxid, undefined, room.roomId);
+  return message?.text === null && !message.unsupportedAttachment ? undefined : message;
 }
 
 function memberName(room: Room, sender: string) {
@@ -1796,6 +1842,58 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const mediaData = await downloadMatrixMedia(attachment, mediaRequest(active, signal));
       if (resolve().file.url !== attachment.file.url) throw new MatrixMediaError("附件已变化，请重试");
       return { snapshot: snapshot(room.roomId), mediaData };
+    }
+    case "pin-set":
+    case "pin-open": {
+      const active = client, room = requireRoom(command.roomId);
+      const own = account.mxid, device = account.deviceId;
+      const membership = room.currentState.getStateEvents(EventType.RoomMember, own)?.getId();
+      const guard = () => {
+        signal.throwIfAborted();
+        if (active !== client || account?.mxid !== own || account.deviceId !== device ||
+            active.getRoom(room.roomId) !== room || !membership ||
+            room.currentState.getStateEvents(EventType.RoomMember, own)?.getId() !== membership) {
+          throw new MatrixActionError("Matrix 会话已变化，请重新打开群聊");
+        }
+        const pins = groupPins(room);
+        if (!pins) throw new MatrixActionError("请先加入加密群聊");
+        if (command.action === "pin-set" && !pins.canEdit) throw new MatrixActionError("需要群聊的置顶管理权限");
+      };
+      guard();
+      const pins = await readRoomPins(active, room, signal);
+      guard();
+      const { eventId } = command;
+      if (command.action === "pin-open") {
+        if (!pins.includes(eventId)) throw new MatrixActionError("这条消息已取消置顶");
+        const raw = await active.http.authedRequest<ConstructorParameters<typeof MatrixEvent>[0]>(
+          Method.Get, `/rooms/${encodeURIComponent(room.roomId)}/event/${encodeURIComponent(eventId)}`, undefined, undefined,
+          { abortSignal: signal, localTimeoutMs: 8_000 });
+        guard();
+        const event = new MatrixEvent(raw);
+        if (event.getId() !== eventId || event.getRoomId() !== room.roomId || event.isRedacted() ||
+            event.getWireType() !== EventType.RoomMessageEncrypted || event.isState() ||
+            event.getUnsigned()["m.relations"]?.["m.replace"]) {
+          throw new MatrixActionError("这条置顶消息当前不可查看");
+        }
+        await active.decryptEventIfNeeded(event);
+        guard();
+        if (groupPins(room)?.unavailableEventIds?.includes(eventId)) throw new MatrixActionError("这条置顶消息当前不可查看");
+        const message = pinnedMessage(room, event, eventId);
+        if (!message) throw new MatrixActionError("这条置顶消息当前不可查看");
+        return { snapshot: { ...snapshot(room.roomId, true), pinnedMessage: message } };
+      }
+      const next = changeMatrixPinnedIds(pins, eventId, command.active);
+      if (!next) return { snapshot: snapshot(room.roomId, true) };
+      if (command.active) {
+        const event = room.getLiveTimeline().getEvents().find(candidate => candidate.getId() === eventId);
+        if (!event || !pinnedMessage(room, event, eventId)) throw new MatrixActionError("这条消息当前无法置顶");
+      }
+      guard();
+      await active.http.authedRequest(Method.Put, matrixPinnedStatePath(room.roomId), undefined, { pinned: next },
+        { abortSignal: signal, localTimeoutMs: 8_000 });
+      guard();
+      const updated = snapshot(room.roomId, true);
+      return { snapshot: { ...updated, pins: updated.pins && { ...updated.pins, eventIds: next } } };
     }
     case "react": {
       const active = client;

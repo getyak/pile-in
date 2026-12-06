@@ -36,7 +36,7 @@ try {
  const guideChat = page.getByTestId(`im-chat-${threadId}`);
  await expect(page.getByTestId('im-pinned').getByTestId(`im-chat-${threadId}`)).toBeVisible();
  await guideChat.click();
- await page.getByTestId('workspace-guide-setup').click();
+ await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-setup').click();
  await expect(page.getByTestId('roomie-chat')).toBeVisible({timeout:30000});
  await expect(page.getByTestId('im-message-input')).toHaveCount(1);await expect(page.getByTestId('roomie-input')).toHaveCount(0);
  if (codexModel) {
@@ -51,7 +51,7 @@ try {
  }
  const state=await api('/roomie');expect(state.settings.agentId).toBeTruthy();expect((await api('/threads/'+threadId)).runs).toHaveLength(0);check('sidebar and setup use one automatically bound Scout conversation with one composer and no model call on opening');
  // The removed setup composer retains its unsent draft through migration.
- await page.evaluate(()=>localStorage.setItem('agentroom.roomie.draft','旧配置草稿'));await guideChat.click();await expect(page.getByTestId('im-message-input')).toHaveValue('旧配置草稿');await page.getByTestId('workspace-guide-setup').click();check('legacy setup draft transfers into the ordinary chat composer');
+ await page.evaluate(()=>localStorage.setItem('agentroom.roomie.draft','旧配置草稿'));await guideChat.click();await expect(page.getByTestId('im-message-input')).toHaveValue('旧配置草稿');await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-setup').click();check('legacy setup draft transfers into the ordinary chat composer');
  if (composerEval) {
   const settings=page.getByTestId('roo-settings');
   if (await settings.getAttribute('open') !== null) await settings.locator('summary').first().click();
@@ -90,7 +90,7 @@ try {
  await send(`你好，我是验收访客。本轮记号是 ${marker}。请用一句话打招呼并记住记号，不调用工具。`,1);
  const result=await send('我刚才给你的本轮记号是什么？只回复那个记号，不调用工具。',2);
  expect(result.messages.at(-1).text).toContain(marker);expect((await api('/roomie')).job).toBe(null);check('two CLI turns retain conversational context without starting role recommendation jobs');
- await page.reload();await guideChat.click();await page.getByTestId('workspace-guide-setup').click();expect((await api('/roomie')).threadId).toBe(threadId);expect((await api('/threads/'+threadId)).runs).toHaveLength(2);check('reopening setup and reloading retain the same messages and execution history');
+ await page.reload();await guideChat.click();await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-setup').click();expect((await api('/roomie')).threadId).toBe(threadId);expect((await api('/threads/'+threadId)).runs).toHaveLength(2);check('reopening setup and reloading retain the same messages and execution history');
  if(!real){
   await page.getByTestId('roomie-model-options').click();await page.getByTestId('im-model-select').selectOption('fixed');await page.getByTestId('im-model-name').fill('unsaved-model');await page.getByTestId('roomie-refresh').click();await expect(page.getByTestId('im-model-name')).toHaveValue('unsaved-model');
   let releaseOld,oldArrived;const oldGate=new Promise(resolve=>{releaseOld=resolve;});const oldSeen=new Promise(resolve=>{oldArrived=resolve;});await page.route('**/api/roomie',async route=>{const response=await route.fetch();oldArrived();await oldGate;await route.fulfill({response});});await page.getByTestId('roomie-refresh').click();await oldSeen;
@@ -119,6 +119,7 @@ try {
   await guideRow.click();
   await expect(page.getByTestId('im-contact-business-card')).toContainText('Scout');
   await page.getByTestId('im-start-chat').click();
+  await page.getByTestId('workspace-guide-pin').click();
   for (const [action, modal] of [['workspace-guide-local', 'im-local-picker'], ['workspace-guide-discover', 'im-host-discovery'], ['workspace-guide-roles', 'im-onboarding']]) {
    await page.getByTestId(action).click();
    await expect(page.getByTestId(modal)).toBeVisible();

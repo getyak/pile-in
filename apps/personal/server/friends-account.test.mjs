@@ -456,6 +456,86 @@ test('verified mutual followers own their DM reactions and share updates with th
   await assert.rejects(bob.act(reaction), { code: 'friend_access_denied' });
 });
 
+test('Friends group pins persist, enforce owner writes, and open only readable history', async t => {
+  const f = await fixture(t);
+  const owner = f.desktop(), member = f.desktop(), late = f.desktop();
+  const a = (await login(owner.client(), f.outbox, 'pin-owner@example.test', 'Owner')).profile.code;
+  const b = (await login(member.client(), f.outbox, 'pin-member@example.test', 'Member')).profile.code;
+  const c = (await login(late.client(), f.outbox, 'pin-late@example.test', 'Late')).profile.code;
+  const act = (person, action, fields) => person.client().act({ action, ...fields });
+  for (const [person, code] of [[member, b], [late, c]]) {
+    const { relationship } = await act(owner, 'request', { code, version: 0 });
+    await act(person, 'respond', { code: a, version: relationship.version, decision: 'accept' });
+  }
+  const { room: { id: groupId } } = await act(owner, 'group-create', { title: '置顶', people: [b, c], clientId: randomUUID() });
+  await act(member, 'group-answer', { groupId, decision: 'join' });
+  const { message } = await act(owner, 'group-send', { groupId, text: '原来的消息', clientId: randomUUID() });
+  const view = person => act(person, 'group-view', { groupId });
+  const pin = { groupId, actorCode: a, messageId: message.id, pinned: true };
+  const context = (person, actorCode) => act(person, 'group-pin-context', { groupId, actorCode, messageId: message.id });
+
+  assert.deepEqual((await view(owner)).messagePins, []);
+  assert.equal((await view(owner)).canManageMessagePins, true);
+  assert.equal((await view(member)).canManageMessagePins, false);
+  await assert.rejects(act(member, 'group-pin-set', { ...pin, actorCode: b }), { status: 403 });
+  await assert.rejects(act(member, 'group-pin-set', pin), { status: 409 });
+  assert.equal((await f.raw('group-pin-set', pin)).status, 401);
+  await assert.rejects(context(member, b), { status: 403 });
+  await assert.rejects(context(late, c), { status: 403 });
+  const revision = (await member.client().state()).revision;
+  const lateRevision = (await late.client().state()).revision;
+  assert.deepEqual(await act(owner, 'group-pin-set', pin), { ok: true });
+  assert.ok((await member.client().state()).revision > revision);
+  assert.equal((await late.client().state()).revision, lateRevision);
+  const confirmed = (await member.client().state()).revision;
+  await act(owner, 'group-pin-set', pin);
+  assert.equal((await member.client().state()).revision, confirmed);
+
+  await act(late, 'group-answer', { groupId, decision: 'join' });
+  const db = new DatabaseSync(join(f.dataDir, 'friends.sqlite'));
+  try {
+    const insert = db.prepare('INSERT INTO friend_group_messages(id,group_id,sender,text,created_at) VALUES (?,?,?,?,?)');
+    for (let index = 0; index < 101; index++) insert.run(randomUUID(), groupId, a, '较新的消息', index);
+  } finally { db.close(); }
+  await f.restart(true);
+  const memberRoom = await view(member);
+  assert.ok(memberRoom.historyCursor);
+  assert.ok(!memberRoom.messages.some(row => row.id === message.id));
+  assert.deepEqual(memberRoom.messagePins, [{ id: message.id, name: message.name, text: message.text, createdAt: message.createdAt }]);
+  assert.deepEqual((await view(late)).messagePins, []);
+  await assert.rejects(context(late, c), { status: 403 });
+  const old = await context(member, b);
+  assert.equal(old.messages.length, 11);
+  assert.equal(old.messages[0].id, message.id);
+  assert.equal(old.messages[0].text, message.text);
+  assert.equal(old.messages[0].receipt, undefined);
+
+  await act(owner, 'group-pin-set', { ...pin, pinned: false });
+  assert.deepEqual((await view(member)).messagePins, []);
+  assert.equal((await view(member)).messages.length, memberRoom.messages.length);
+  await assert.rejects(context(member, b), { status: 403 });
+});
+
+test('legacy Friends bearer profiles can pin in their own groups', async t => {
+  const f = await fixture(t, true);
+  const owner = f.desktop().client(), member = f.desktop().client();
+  const a = (await owner.act({ action: 'register', name: 'Owner', clientId: randomUUID() })).profile.code;
+  const b = (await member.act({ action: 'register', name: 'Member', clientId: randomUUID() })).profile.code;
+  const { relationship } = await owner.act({ action: 'request', code: b, version: 0 });
+  await member.act({ action: 'respond', code: a, version: relationship.version, decision: 'accept' });
+  const { room: { id: groupId } } = await owner.act({ action: 'group-create', title: '旧版好友群', people: [b], clientId: randomUUID() });
+  await member.act({ action: 'group-answer', groupId, decision: 'join' });
+  const { message } = await owner.act({ action: 'group-send', groupId, text: '约好了', clientId: randomUUID() });
+  const change = { action: 'group-pin-set', groupId, messageId: message.id, pinned: true };
+  await assert.rejects(owner.act(change), { status: 409 });
+  await assert.rejects(member.act({ ...change, actorCode: b }), { status: 403 });
+  await owner.act({ ...change, actorCode: a });
+  assert.equal((await member.act({ action: 'group-view', groupId })).messagePins[0].id, message.id);
+  const { messages } = await member.act({ action: 'group-pin-context', groupId, actorCode: b, messageId: message.id });
+  assert.equal(messages[0].text, message.text);
+  assert.equal(messages[0].receipt, undefined);
+});
+
 test('verified Friends group reactions follow message visibility and reach joined participants', async t => {
   const f = await fixture(t);
   const owner = f.desktop().client(), member = f.desktop().client(), late = f.desktop().client();

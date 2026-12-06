@@ -43,6 +43,13 @@
         </aside>
         <section class="conversation" aria-labelledby="room-heading">
           <div class="panel-heading"><button type="button" id="back" data-testid="matrix-web-back">会话列表</button><h2 id="room-heading" tabindex="-1">选择一个会话</h2><span class="welcome-encryption">端到端加密</span><button type="button" id="leave-welcome">退出群聊</button></div>
+          <details id="pins" class="pins" data-testid="matrix-web-pins" hidden>
+            <summary id="pins-label" data-testid="matrix-web-pins-toggle">置顶消息</summary>
+            <div class="pins-panel">
+              <ul id="pins-list" aria-label="置顶消息" data-testid="matrix-web-pins-list"></ul>
+              <p id="pin-preview" role="status" dir="auto" data-testid="matrix-web-pin-preview" hidden></p>
+            </div>
+          </details>
           <div id="history" class="history" hidden>
             <button id="load-older" type="button" aria-controls="timeline" data-testid="matrix-web-load-older">加载更早消息</button>
             <p id="history-status" role="status" tabindex="-1" data-testid="matrix-web-history-status"></p>

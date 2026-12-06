@@ -1067,6 +1067,21 @@ struct FriendGroupDetail: Decodable, Sendable {
     let historyCursor: String?
     let shareAudience: String?
     let shareRecipients: [String]?
+    let messagePins: [RoomFriendGroupPin]?
+    let canManageMessagePins: Bool?
+}
+
+struct RoomFriendGroupPin: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let text: String
+}
+
+struct RoomFriendGroupPinAccess: Hashable, Sendable {
+    let roomID: String
+    let sessionID: UUID
+    let membership: UUID
+    let historyScope: String?
 }
 
 struct RoomGroupAgentShare: Decodable, Identifiable, Sendable {

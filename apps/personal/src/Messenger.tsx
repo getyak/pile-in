@@ -39,6 +39,7 @@ import { CommittedMaterialActions, LibraryMaterialView } from "./LibraryMaterial
 import "./artifacts.css";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
+import { ChatPins, threadPinEntries } from "./ChatPins";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { TaskTeamDialog, TaskTeamProgress } from "./TaskTeam";
 import { ConversationIdentity } from "./MessengerIdentity";
@@ -258,6 +259,10 @@ function Messenger() {
   }, []);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [roomieOpen, setRoomieOpen] = useState(false);
+  const [openGuidePins, setOpenGuidePins] = useState<string>();
+  const [pinBusy, setPinBusy] = useState(false);
+  const pinInFlight = useRef(false);
+  const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const [rooThreadId, setRooThreadId] = useState<string | null>(null);
   const guideThreadId = rooThreadId ?? data?.workspace?.guideThreadId ?? data?.workspace?.guide?.threadId;
   const guideContactId = data?.workspace?.guideContactId ?? data?.workspace?.guide?.contactId;
@@ -504,6 +509,8 @@ function Messenger() {
     setFriendsChat(undefined);
     setOwnedWorkspace(undefined);
     setRoomieOpen(false);
+    setOpenGuidePins(undefined);
+    setPinJump(undefined);
     cancelNotificationRouting();
     setNotificationRouting(fromNotification);
     viewEpoch.current += 1;
@@ -638,7 +645,7 @@ function Messenger() {
       const state = await api<{threadId:string;contact:Contact}>("/roomie");
       setRooThreadId(state.threadId);
       setContacts(previous=>[...previous.filter(contact=>contact.id!==state.contact.id),state.contact]);
-      openThread(state.threadId); setRoomieOpen(true);
+      openThread(state.threadId); setOpenGuidePins(state.threadId); setRoomieOpen(true);
     }
     catch (e) { setError(errorText(e)); }
   };
@@ -937,6 +944,22 @@ function Messenger() {
     setBusy(message.id); setError("");
     try { await api<Thread>(`/threads/${id}/reactions`, { messageId: message.id, emoji, active, clientId }); actionRequests.current.delete(signature); await refresh(); }
     catch (error) { setError(errorText(error)); } finally { setBusy(""); }
+  };
+  const setMessagePin = async (messageId: string, pinned: boolean) => {
+    if (thread?.kind !== "group" || pinInFlight.current) return;
+    const id = thread.id, epoch = viewEpoch.current;
+    pinInFlight.current = true;
+    setPinBusy(true);
+    setError("");
+    try {
+      await api(`/threads/${id}/pins`, { messageId, pinned, clientId: key() });
+      await refresh();
+    } catch (error) {
+      if (viewEpoch.current === epoch) setError(errorText(error));
+    } finally {
+      pinInFlight.current = false;
+      setPinBusy(false);
+    }
   };
   const mutateRun = async (run: Run, action: string) => {
     if (action === "connection") { setPreferences(true); return; }
@@ -1752,6 +1775,15 @@ function Messenger() {
             <IconButton label="聊天记录与成果" testId="im-results" onClick={() => setDetails(true)}><Info size={20} /></IconButton>
           </div>
         </header>
+        {directContact?.systemRole === "guide" && selected === guideThreadId && data && <ChatPins scope={selected}
+          entries={[]} label={`${guideName} 设置`} testId="workspace-guide-pin" open={openGuidePins === selected}
+          onOpenChange={open => setOpenGuidePins(open ? selected : undefined)}>
+          <WorkspaceGuide data={data} onDiscover={() => setDiscoveryOpen(true)} onLocal={() => setLocalPicker("local")} onConnect={() => setPreferences(true)} onRoles={() => setOnboardingOpen(true)} onSetup={() => setRoomieOpen(true)} onWorkspaces={ownedWorkspaceActor ? () => openOwnedWorkspace() : undefined} onRefresh={refresh} />
+          <details className="roo-inline-settings" open={roomieOpen} onToggle={event=>setRoomieOpen(event.currentTarget.open)} data-testid="roo-settings"><summary>项目、伙伴与对话配置</summary><RoomieChat onOpenThread={openThread} onConnect={()=>setPreferences(true)} onChanged={refresh}/></details>
+        </ChatPins>}
+        {directContact?.systemRole === "guide" && guideThreadId && selected !== guideThreadId && <button className="im-secondary" data-testid="roo-open-canonical" onClick={()=>void openGuideSetup()}>回到{guideName}的对话与配置<ChevronRight size={16}/></button>}
+        {thread?.kind === "group" && <ChatPins scope={thread.id} entries={threadPinEntries(thread, contacts)}
+          onOpen={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
         {thread?.taskTeam && <TaskTeamProgress key={thread.id} thread={thread} onUpdated={saved => {
           setThread(saved); write(`thread.${saved.id}`, saved);
           if (saved.taskTeam?.finishedAt) openThread(saved.taskTeam.sourceThreadId);
@@ -1766,6 +1798,8 @@ function Messenger() {
           {thread && !visiblePendingText && thread.messages.length === 0 && thread.decisions.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? "伙伴到齐，开始聊吧。" : `和 ${directContact?.name || thread.title} 聊聊`}</h2><p>{thread.kind === "group" ? "成员会结合自己的角色选择回应；也可以 @ 指定一位伙伴。" : directContact?.instructions || directContact?.description || "发一条消息，开始这段对话。"}</p></div>}
           {thread && <ConversationTimeline onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} thread={{ ...thread, decisions: thread.decisions.map(decision => ({ ...approvals.find(approval => approval.id === decision.id && approval.threadId === thread.id), ...decision })), runs: thread.runs.filter(run => !run.collaboration) }} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}
             onTormieDraft={canDraftTormieNote ? draftTormieNote : undefined}
+            onPin={thread.kind === "group" ? (id, pinned) => void setMessagePin(id, pinned) : undefined}
+            pinBusy={pinBusy} jumpRequest={pinJump}
             onDraftToFriend={draftScope && directContact?.kind === "agent" ? text => {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
@@ -1782,9 +1816,6 @@ function Messenger() {
           </ChatBubble>}
           {directContact?.systemRole === "guide" && selected === data?.workspace?.guide?.threadId &&
             <OfficialWelcomeInvitation welcome={officialWelcome} onOpen={openMatrixRoom} />}
-          {directContact?.systemRole === "guide" && selected === guideThreadId && data && <WorkspaceGuide data={data} onDiscover={() => setDiscoveryOpen(true)} onLocal={() => setLocalPicker("local")} onConnect={() => setPreferences(true)} onRoles={() => setOnboardingOpen(true)} onSetup={() => setRoomieOpen(true)} onWorkspaces={ownedWorkspaceActor ? () => openOwnedWorkspace() : undefined} onRefresh={refresh} />}
-          {directContact?.systemRole === "guide" && selected === guideThreadId && <details className="roo-inline-settings" open={roomieOpen} onToggle={event=>setRoomieOpen(event.currentTarget.open)} data-testid="roo-settings"><summary>项目、伙伴与对话配置</summary><RoomieChat onOpenThread={openThread} onConnect={()=>setPreferences(true)} onChanged={refresh}/></details>}
-          {directContact?.systemRole === "guide" && guideThreadId && selected !== guideThreadId && <button className="im-secondary" data-testid="roo-open-canonical" onClick={()=>void openGuideSetup()}>回到{guideName}的对话与配置<ChevronRight size={16}/></button>}
           {thread && <CreationCards state={thread.creation} group={thread.kind === "group"} contacts={contacts} refresh={refresh} onOpen={openArtifact} onError={setError} />}
 
         </div>
@@ -1964,7 +1995,7 @@ function Messenger() {
         return matrix.act(command);
       }}
         managedAvailable={Boolean(managedMatrixProfile)} connectManaged={managedMatrix.connect} />}
-      onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setOwnedWorkspace(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
+      onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setOwnedWorkspace(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); if (guideThreadId) { openThread(guideThreadId); setOpenGuidePins(guideThreadId); } }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
     {reading && <Reader artifact={reading} sources={thread?.messages.flatMap(m => m.attachments || []) || []} onClose={() => setReading(null)} />}
     {source && <Modal title={source.name} className="reader-modal" onClose={() => setSource(null)}>{sourcePreview?.materialId && <div className="library-preview-toolbar"><CommittedMaterialActions key={sourcePreview.materialId} id={sourcePreview.materialId} onOpenArtifact={openArtifact} onChanged={refreshLibrary} /></div>}<div className="reader-scroll">{source.media ? <ChatAttachmentContent key={source.media.id} attachment={{ ...source, media: source.media }} /> : <RichText text={source.text} reading />}</div></Modal>}
   </div>;

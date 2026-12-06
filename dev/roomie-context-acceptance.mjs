@@ -31,7 +31,7 @@ try {
  const group=await api('/chats',{kind:'group',title:'合成发布协调',memberIds:[guideId,peer.id]});
  const sourceId=crypto.randomUUID();server.store.updateThread(group.id,t=>{t.messages.push({id:sourceId,role:'user',contactId:'self',recipientIds:[...t.memberIds],text:'合成验收项目：发布前必须验证 Safari。目前 Chrome 检查已通过，Safari 兼容性尚未核对。需要明确一个最有价值的下一步。',createdAt:new Date().toISOString()});});
  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1220,height:860}});page.on('pageerror',e=>errors.push(e.message));
- await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByTestId('workspace-guide-setup').click();await page.getByTestId('roomie-resources').locator('summary').click();
+ await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-setup').click();await page.getByTestId('roomie-resources').locator('summary').click();
  await expect(page.getByTestId('roomie-proactive')).not.toBeChecked();const ownerMessages=initial.messages.filter(m=>m.role==='user').length;
  await page.getByTestId('roomie-proactive').check();await expect(page.getByTestId('roomie-proactive')).toBeChecked();
  let state;await expect.poll(async()=>{state=await api('/roomie');return state.observation?.status;},{timeout:real?300000:15000}).toMatch(/completed|failed|interrupted/);
