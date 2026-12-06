@@ -9,6 +9,7 @@ import claudeIcon from "@agentstudio/brand/assets/claude.png";
 import piIcon from "@agentstudio/brand/assets/pi.svg";
 import geminiIcon from "@agentstudio/brand/assets/gemini.png";
 import opencodeIcon from "@agentstudio/brand/assets/opencode.png";
+import antigravityIcon from "@agentstudio/brand/assets/antigravity.png";
 import grokIcon from "@agentstudio/brand/assets/grokbot.png";
 import museIcon from "@agentstudio/brand/assets/muse-mark.png";
 import cueIcon from "@agentstudio/brand/assets/cue.png";
@@ -19,7 +20,7 @@ import type { AvatarActivity, Contact } from "./types";
 
 export const avatarIcons = { auto: SquareTerminal, spark: Sparkles, code: Code2, research: Search, write: PenLine, compass: Compass, brain: Brain, person: UserRound };
 export const avatarLabels: Record<string, string> = { auto: "助手头像", spark: "灵感", code: "代码", research: "研究", write: "写作", compass: "探索", brain: "思考", person: "伙伴" };
-const agentImages: Record<string, string> = { agentroom: guidePortrait, codex: codexIcon, claude: claudeIcon, pi: piIcon, gemini: geminiIcon, opencode: opencodeIcon, grokbot: grokIcon, muse: museIcon, dots: codexIcon, cue: cueIcon };
+const agentImages: Record<string, string> = { agentroom: guidePortrait, codex: codexIcon, claude: claudeIcon, pi: piIcon, gemini: geminiIcon, opencode: opencodeIcon, "acp_antigravity-acp": antigravityIcon, grokbot: grokIcon, muse: museIcon, dots: codexIcon, cue: cueIcon };
 export type AvatarContact = Pick<Contact, "name" | "color" | "kind"> & ContactPresenceInput &
   Partial<Pick<Contact, "systemRole" | "icon" | "avatarAgent" | "avatarDataUrl" | "id" | "handle" | "discovered" | "avatar">>;
 
