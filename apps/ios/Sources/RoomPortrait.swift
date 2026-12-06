@@ -63,6 +63,7 @@ struct RoomAvatar: View {
     var content = RoomAvatarContent()
     var store: RoomStore? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loaded: (request: RoomPortraitRequest, image: UIImage)?
 
     private static let people = ["PersonCoral", "PersonSky", "PersonAmber", "PersonViolet", "PersonSilver"]
@@ -111,7 +112,9 @@ struct RoomAvatar: View {
             guard let request = content.request, let store else { loaded = nil; return }
             if let image = await RoomPortraitImage.retry(while: { store.canLoadPortrait(request) },
                                                          load: { await store.loadPortrait(request) }) {
-                loaded = (request, image)
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                    loaded = (request, image)
+                }
             }
         }
     }

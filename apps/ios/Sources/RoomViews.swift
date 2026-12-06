@@ -1578,12 +1578,9 @@ private struct RoomFriendsList: View {
             }
         }
         .refreshable {
-            let owner = store.matrixOwner
-            let sessionID = store.accountSessionID
-            await store.refresh()
-            guard store.accountSessionID == sessionID, !Task.isCancelled else { return }
-            if store.receivedAgentInvitationError != nil { await store.refreshReceivedAgents() }
-            if let owner, store.matrixOwner == owner { await matrix.refreshContacts(owner: owner) }
+            async let friends: Void = store.refreshFriendDirectory()
+            if let owner = store.matrixOwner { await matrix.refreshContacts(owner: owner) }
+            await friends
         }
         .sheet(item: $sheet) { item in
             switch item {

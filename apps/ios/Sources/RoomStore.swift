@@ -664,6 +664,14 @@ final class RoomStore {
         _ = await (friends, companions)
     }
 
+    func refreshFriendDirectory() async {
+        guard let current = account else { return }
+        let sessionID = accountSessionID
+        await refreshFriends(current)
+        guard !Task.isCancelled, accountSessionID == sessionID, receivedAgentInvitationError != nil else { return }
+        await refreshReceivedAgents()
+    }
+
     func refreshCompanions() async {
         if let refreshTask {
             await refreshTask.value
