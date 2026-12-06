@@ -12,10 +12,19 @@ await mkdir(output, { recursive: true });
 const now = new Date().toISOString();
 const profile = { agentId: 'codex', defaults: { provider: 'synthetic', model: 'synthetic-model', thinking: 'high' }, models: [], providers: ['synthetic'], thinkingLevels: ['low', 'high'], modelThinkingLevels: {}, source: 'synthetic fixture', version: 'fixture-1', description: '' };
 const inventory = { checkedAt: now, agents: [{ id: 'codex', name: 'Codex', installed: true, version: '1.0.0', auth: { status: 'configured' }, execution: { supported: true }, profile }] };
+const antigravityId = 'acp_antigravity-acp';
+inventory.agents.push({
+  id: antigravityId, name: 'Google Antigravity', installed: true, version: '1.5.25',
+  auth: { status: 'unknown' }, execution: { supported: true, protocol: 'acp' },
+  profile: { ...profile, agentId: antigravityId, protocol: 'acp' },
+});
 const entry = (id, name, fields = {}) => ({ id, localAgentId: id, name, description: '合成助手，仅验证管理界面。', kind: 'native', installed: false, installedVersion: null, latestVersion: '2.0.0', updateAvailable: false, installSupported: true, source: null, path: null, repository: 'https://example.invalid/synthetic', ...fields });
 const catalog = { checkedAt: now, source: { status: 'fresh', checkedAt: now }, entries: [
   entry('codex', 'Codex', { installed: true, installedVersion: '1.0.0', latestVersion: '1.1.0', updateAvailable: true, source: 'system', path: '/synthetic/codex' }),
   entry('gemini', 'Gemini CLI'),
+  entry(antigravityId, 'Google Antigravity', {
+    kind: 'acp', installed: true, installedVersion: '1.5.25', latestVersion: '1.5.2', source: 'managed',
+  }),
   entry('acp_fixture', '研究伙伴', { kind: 'acp', latestVersion: '3.0.0' }),
   entry('acp_needs_uv', '缺少 uv 的伙伴', { kind: 'acp', installSupported: false, runtimeRequired: 'uv', reason: '需要 uv。' }),
   entry('acp_unsupported', '需要其他运行环境的伙伴', { kind: 'acp', installSupported: false, reason: '当前系统暂不支持这种安装方式。' }),
@@ -57,11 +66,18 @@ try {
   const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
   await open();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('添加并聊天');
+  const antigravityAvatar = page.getByTestId(`im-local-candidate-${antigravityId}`).getByTestId('im-avatar');
+  await expect(antigravityAvatar).toHaveAttribute('data-avatar-source', antigravityId);
+  const antigravityImage = await antigravityAvatar.getByTestId('im-avatar-image').getAttribute('src');
+  await expect.poll(() => antigravityAvatar.getByTestId('im-avatar-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await expect(page.getByTestId('im-assistant-update-codex')).toContainText('1.1.0');
   assert.equal(bodies.length, 0);
   await page.getByTestId('im-local-tab-local').focus(); await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('im-local-tab-discover')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('im-assistant-entry-acp_fixture')).toContainText('ACP 适配器');
+  const antigravityCatalogAvatar = page.getByTestId(`im-assistant-entry-${antigravityId}`).getByTestId('im-avatar');
+  await expect(antigravityCatalogAvatar).toHaveAttribute('data-avatar-source', antigravityId);
+  await expect(antigravityCatalogAvatar.getByTestId('im-avatar-image')).toHaveAttribute('src', antigravityImage);
   assert.ok(catalogReads >= 2, 'A refreshing catalog is observed automatically without a manual refresh');
   await page.getByTestId('im-local-search').fill('不存在的伙伴');
   await expect(page.getByTestId('im-assistant-catalog-empty')).toContainText('没有找到');
@@ -143,6 +159,11 @@ try {
   assert.equal(forcedInventoryReads, 1, 'An observed completion must not trigger refreshes on every reopening');
   assert.equal(bodies.length, count, 'Reconciliation does not submit another installation');
   check('a job completed while closed refreshes stale local inventory once and stays reconciled across reopening');
+  await page.getByTestId(`im-local-action-${antigravityId}`).click();
+  const antigravityChat = page.getByTestId('im-chat-info').getByTestId('im-avatar');
+  await expect(antigravityChat).toHaveAttribute('data-avatar-source', antigravityId);
+  await expect(antigravityChat.getByTestId('im-avatar-image')).toHaveAttribute('src', antigravityImage);
+  check('Antigravity uses the same official avatar in discovery, the local picker, and the adopted chat');
   assert.deepEqual(errors, []); status = 'passed';
 } catch (error) { await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); throw error; }
 finally { await writeFile(join(output, 'receipt.json'), JSON.stringify({ status, checks, errors, installRequests: bodies.length, synthetic: true }, null, 2)); await browser?.close(); await host.close(); }

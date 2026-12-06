@@ -18,6 +18,7 @@ Pile In's brand assets and official images of the services it connects to. The s
 | `pi.svg` | Pi's three-color mark | [Pi's official site logo](https://pi.dev/logo-auto.svg), retrieved 2026-11-11 |
 | `gemini.png` | Gemini CLI app icon | [Gemini CLI's official site icon](https://geminicli.com/icon.png), retrieved 2026-11-11 |
 | `opencode.png` | OpenCode app icon | [OpenCode's official touch icon](https://opencode.ai/apple-touch-icon-v3.png), retrieved 2026-11-11 |
+| `antigravity.png` | Google Antigravity full-color mark | [Google Antigravity press assets](https://antigravity.google/press/), resized to 288 px |
 | `a2a.png` | A2A protocol icon | `a2aproject/A2A` `docs/assets/a2a_logo/icon/color/SVG/a2a_icon_color.svg`, rendered at 256 px |
 | `acp.png` | Agent Client Protocol logo | `agentclientprotocol/agent-client-protocol` `docs/logo/fav-light.png` |
 | `hermes.png` | Hermes Agent icon (Nous Research) | `NousResearch/hermes-agent` `assets/icon-master.svg`, rendered at 256 px |
