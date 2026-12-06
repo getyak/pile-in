@@ -13,6 +13,13 @@ declare const __MATRIX_WEB_POLICY__: Policy;
 declare const __MATRIX_WEB_IMAGE_SEND__: boolean;
 declare const __MATRIX_WEB_TEXT_FILE_SEND__: boolean;
 const policy = __MATRIX_WEB_POLICY__;
+const welcomeEmbed = policy.welcomeFrame === true && window.top !== window.self &&
+  new URLSearchParams(location.search).get('welcome') === '1';
+if (welcomeEmbed) {
+  document.documentElement.dataset.welcomeEmbed = 'true';
+  document.getElementById('room-heading')?.classList.add('sr-only');
+}
+let welcomeParentConfirmed = false;
 const attachmentSending = { image: __MATRIX_WEB_IMAGE_SEND__, 'text-file': __MATRIX_WEB_TEXT_FILE_SEND__ };
 function element<T extends HTMLElement>(id: string) { return document.getElementById(id) as T; }
 function setText(node: HTMLElement, value: string) { if (node.textContent !== value) node.textContent = value; }
@@ -37,9 +44,10 @@ const audioContent = element<HTMLAudioElement>('audio-content'), audioClose = el
 const supportsWaveAudio = Boolean(audioContent.canPlayType('audio/wav'));
 const roomItems = new Map<string, { node: HTMLLIElement; button: HTMLButtonElement }>();
 const messageItems = new Map<string, { node: HTMLElement; author: HTMLElement; body: HTMLElement; time: HTMLTimeElement;
-  image: HTMLButtonElement; file: HTMLButtonElement; audio: HTMLButtonElement;
+  image: HTMLButtonElement; file: HTMLButtonElement; audio: HTMLButtonElement; contact: HTMLDetailsElement; contactAddress: HTMLElement;
   quote: HTMLElement; quoteJump: HTMLButtonElement; quoteMissing: HTMLElement; reply: HTMLButtonElement; replyText?: string; target?: string }>();
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
+const shortTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const accessText: Record<WorkspaceView['state'], string> = {
   checking: '正在核对会话…', login: '用 Matrix 账号登录。这个浏览器会登记为单独的设备。',
   connecting: '正在连接并同步加密设备…', live: '', paused: '正在等待重新连接。', locked: '', ended: '',
@@ -239,15 +247,27 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
         refreshComposer();
         message.focus();
       });
-      node.append(meta, quote, body, image, file, audio, reply);
-      item = { node, author, body, time, image, file, audio, quote, quoteJump, quoteMissing, reply };
+      const contact = document.createElement('details');
+      contact.className = 'welcome-member-card';
+      const contactLabel = document.createElement('summary'), contactAddress = document.createElement('code');
+      contactLabel.textContent = '成员名片';
+      contact.append(contactLabel, contactAddress);
+      node.append(meta, quote, body, image, file, audio, reply, contact);
+      item = { node, author, body, time, image, file, audio, quote, quoteJump, quoteMissing, reply, contact, contactAddress };
       messageItems.set(row.id, item);
     }
     item.node.className = `message${row.from === owner ? ' mine' : ''}`;
-    setText(item.author, row.from);
+    const localpart = row.from.slice(1).split(':', 1)[0] ?? '';
+    const brief = localpart.startsWith('ar_') ? '成员 ' + localpart.slice(-4) : localpart;
+    const authorLabel = row.welcomeContact || (welcomeEmbed ? row.from === owner ? '你' : row.participant || brief : row.from);
+    item.node.classList.toggle('welcome-contact', Boolean(row.welcomeContact));
+    setText(item.author, authorLabel);
+    item.author.title = row.from;
+    item.contact.hidden = !row.welcomeContact;
+    if (row.welcomeContact) setText(item.contactAddress, row.from);
     item.replyText = replyExcerpt(row);
     item.reply.hidden = !item.replyText;
-    item.reply.setAttribute('aria-label', '回复 ' + row.from + ' 的消息');
+    item.reply.setAttribute('aria-label', '回复 ' + authorLabel + ' 的消息');
     item.target = row.quote?.target;
     item.quote.hidden = row.replyTo === undefined;
     item.quoteJump.hidden = row.quote === undefined;
@@ -264,14 +284,15 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     setText(item.file, row.fileName ?? '');
     if (row.fileName) item.file.setAttribute('aria-label', '查看加密文本文件 ' + row.fileName);
     else item.file.removeAttribute('aria-label');
-    setText(item.body, item.body.hidden ? '' : unsupported ? '加密附件 · 无法预览' : row.text ?? '等待解密');
+    setText(item.body, item.body.hidden ? '' : unsupported ? '加密附件 · 无法预览' : row.welcomeContact ? '加入了官方群' : row.text ?? '等待解密');
     item.body.dataset.testid = unsupported ? 'matrix-web-unsupported-attachment' : 'matrix-web-message-body';
     item.body.classList.toggle('muted', row.text === undefined);
     item.time.hidden = row.time === undefined;
     if (row.time !== undefined) {
       const date = new Date(row.time);
       item.time.dateTime = date.toISOString();
-      setText(item.time, timeFormat.format(date));
+      item.time.title = timeFormat.format(date);
+      setText(item.time, (welcomeEmbed ? shortTime : timeFormat).format(date));
     }
     if (item.node !== position) timeline.insertBefore(item.node, position);
     position = item.node.nextElementSibling;
@@ -405,7 +426,9 @@ function showVerification(view: WorkspaceView) {
 
 function render(view: WorkspaceView) {
   accessState = view.state;
-  const live = view.state === 'live' && view.device;
+  const welcomeStatus = view.welcomeStatus ?? (['paused', 'locked', 'ended'].includes(view.state) ? 'retry' : 'joining');
+  if (welcomeEmbed) window.parent.postMessage({ type: 'pile-in-official-welcome', status: welcomeStatus }, policy.friendsOrigin);
+  const live = view.state === 'live' && (!welcomeEmbed || welcomeStatus === 'joined') && view.device;
   workspace.hidden = !live;
   access.hidden = Boolean(live);
   if (!live) {
@@ -415,9 +438,11 @@ function render(view: WorkspaceView) {
     showTextFile(undefined, false);
     showAudio(undefined, false);
   }
-  login.hidden = view.state !== 'login';
-  retry.hidden = !(['paused', 'ended', 'locked'] as const).some(state => state === view.state);
-  setText(accessStatus, view.note ?? accessText[view.state]);
+  login.hidden = welcomeEmbed || view.state !== 'login';
+  retry.hidden = welcomeEmbed ? welcomeStatus !== 'retry' : !(['paused', 'ended', 'locked'] as const).some(state => state === view.state);
+  setText(accessStatus, welcomeEmbed && welcomeStatus === 'left' ? '你已退出官方群。'
+    : welcomeEmbed && welcomeStatus === 'retry' ? '暂时无法加入官方群，请重试。'
+    : welcomeEmbed && !live ? '正在加入「来都来了」…' : view.note ?? accessText[view.state]);
   if (!live) {
     if (view.state === 'ended' || view.state === 'locked' || view.state === 'login') {
       if (view.state !== 'login') { mxid.value = ''; password.value = ''; }
@@ -468,8 +493,8 @@ function render(view: WorkspaceView) {
 }
 
 function open() {
-  if (running) return;
-  if (location.origin !== policy.appOrigin || window.top !== window.self || !window.isSecureContext || !navigator.locks || !window.indexedDB) {
+  if (running || welcomeEmbed && !welcomeParentConfirmed) return;
+  if (location.origin !== policy.appOrigin || (window.top !== window.self && !welcomeEmbed) || !window.isSecureContext || !navigator.locks || !window.indexedDB) {
     setText(accessStatus, '此页面只能在配置的安全浏览器地址中独立运行。');
     return;
   }
@@ -480,8 +505,8 @@ function open() {
     setText(accessStatus, '此浏览器无法使用独立的标签页存储。');
     return;
   }
-  friends.hidden = false;
-  const next = new MatrixWorkspace(policy, render, attachmentSending);
+  friends.hidden = welcomeEmbed;
+  const next = new MatrixWorkspace(policy, render, attachmentSending, welcomeEmbed);
   controller = next;
   running = next.run().catch(() => render({ state: 'ended', note: '浏览器无法使用独立的加密存储。' })).finally(() => {
     if (controller === next) { controller = undefined; running = undefined; }
@@ -501,8 +526,10 @@ login.addEventListener('submit', event => {
 retry.addEventListener('click', () => {
   if (!running) open();
   else if (accessState === 'ended' || accessState === 'locked') void running.then(open);
+  else if (welcomeEmbed && accessState === 'live') controller?.retryWelcome();
   else controller?.recheck();
 });
+element('leave-welcome').addEventListener('click', () => { void controller?.leaveWelcome(); });
 disconnect.addEventListener('click', () => { void controller?.disconnect(); });
 imageClose.addEventListener('click', () => controller?.closeImage());
 imageDialog.addEventListener('cancel', event => { event.preventDefault(); controller?.closeImage(); });
@@ -577,4 +604,11 @@ window.addEventListener('pagehide', () => {
   controller?.stop();
 });
 window.addEventListener('pageshow', event => { if (event.persisted) void (running ?? Promise.resolve()).then(open); });
-open();
+if (welcomeEmbed) {
+  window.addEventListener('message', event => {
+    if (event.origin !== policy.friendsOrigin || event.source !== window.parent ||
+        event.data?.type !== 'pile-in-welcome-open') return;
+    welcomeParentConfirmed = true;
+    open();
+  });
+} else open();

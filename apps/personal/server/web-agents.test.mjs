@@ -264,3 +264,20 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   console.log('PASS a reply that waited in the queue keeps its full window from dispatch');
   db.close();
 });
+
+test('only explicitly published built-ins are available to every verified account', async t => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE people (code TEXT PRIMARY KEY);
+    CREATE TABLE friend_accounts (code TEXT PRIMARY KEY, email_key TEXT);
+    INSERT INTO people VALUES ('owner'), ('second'), ('unverified');
+    INSERT INTO friend_accounts VALUES ('owner', 'owner@example.test'), ('second', 'second@example.test');`);
+  const service = new WebAgentService({ db }, { mac: () => 'binding', emailKey: email => email }, [
+    { id: 'built-in', name: 'Built in', url: 'https://agents.example.test/builtin', audience: 'registered' },
+    { id: 'private', name: 'Private', url: 'https://agents.example.test/private', emails: ['owner@example.test'] },
+  ], Date.now);
+  t.after(async () => { await service.close(); db.close(); });
+  assert.deepEqual(service.act('second', { action: 'list' }), { agents: [{ id: 'built-in', name: 'Built in', builtIn: true }] });
+  assert.equal(service.act('owner', { action: 'list' }).agents.length, 2);
+  assert.deepEqual(service.act('unverified', { action: 'list' }), { agents: [] });
+  assert.equal(service.agentFor('second', 'private'), null);
+});

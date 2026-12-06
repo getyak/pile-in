@@ -3,7 +3,7 @@ import { desktopBridge } from "./native";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import type { OwnedSendReceipt } from "./owned-workspace-send-history";
 
-export type WebAgent = { id: string; name: string; description?: string; unreadCount?: number; readSequence?: number };
+export type WebAgent = { builtIn?: true; id: string; name: string; description?: string; unreadCount?: number; readSequence?: number };
 export type OwnedAgentSource = {
   id: string;
   name: string;

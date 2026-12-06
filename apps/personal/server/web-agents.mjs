@@ -56,11 +56,12 @@ function directoryEntries(entries, accounts) {
   if (!Array.isArray(entries) || entries.length > 50) throw new Error('Invalid Web Agent directory');
   const directory = new Map();
   for (const entry of entries) {
+    const registered = entry?.audience === 'registered' && !Object.hasOwn(entry, 'emails');
     if (!entry || typeof entry.id !== 'string' || !agentId.test(entry.id) || directory.has(entry.id) ||
         typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 80 ||
         (entry.description !== undefined && (typeof entry.description !== 'string' || entry.description.length > 300)) ||
         (entry.token !== undefined && (typeof entry.token !== 'string' || !/^[A-Za-z0-9._~+\/-]+={0,2}$/.test(entry.token) || entry.token.length > 4096)) ||
-        !Array.isArray(entry.emails) || !entry.emails.length || entry.emails.length > 100) {
+        (!registered && (entry.audience !== undefined || !Array.isArray(entry.emails) || !entry.emails.length || entry.emails.length > 100))) {
       throw new Error('Invalid Web Agent entry');
     }
     let url;
@@ -74,8 +75,8 @@ function directoryEntries(entries, accounts) {
     const description = entry.description?.trim();
     const token = entry.token;
     directory.set(entry.id, {
-      view: { id: entry.id, name, ...(description && { description }) },
-      audiences: new Set(entry.emails.map(email => accounts.emailKey(email))),
+      view: { id: entry.id, name, ...(registered && { builtIn: true }), ...(description && { description }) },
+      audiences: registered ? null : new Set(entry.emails.map(email => accounts.emailKey(email))),
       binding: accounts.mac('web-agent-binding', url.href, protocolVersion, token ?? null),
       connection: { url: url.href, name, a2aTransport: { protocolBinding: 'JSONRPC', protocolVersion, tenant: '' } },
       redact: value => token ? value.replaceAll(token, '[已隐藏]') : value,
@@ -185,7 +186,7 @@ export class WebAgentService {
     const entry = this.catalog.get(id);
     if (!entry) return null;
     const account = this.db.prepare('SELECT email_key FROM friend_accounts WHERE code=?').get(owner);
-    return entry.audiences.has(account?.email_key) ? entry : null;
+    return account && (!entry.audiences || entry.audiences.has(account.email_key)) ? entry : null;
   }
 
   act(owner, input) {

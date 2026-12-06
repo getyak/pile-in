@@ -432,3 +432,64 @@ test('managed Web eligibility requires the admitted cookie, exact origin and its
   await f.directory('auth-logout', { actorCode: owner.actorCode }, { Cookie: owner.cookie });
   assert.equal((await f.checkEligibility(owner.cookie, sessionBinding)).status, 401);
 });
+
+test('official Web enrollment binds a bounded Matrix lease to the exact signed-in browser session', async t => {
+  const appserviceToken = randomBytes(32).toString('hex');
+  const home = 'https://matrix.agentroom.test';
+  const roomId = '!official:matrix.agentroom.test';
+  const endpoint = '/api/friends/matrix-web/welcome-session';
+  const calls = [];
+  const f = await fixture(t, encrypted, {
+    welcomeMatrix: { homeserver: home, serverName: 'matrix.agentroom.test', appserviceToken, roomId, via: ['matrix.agentroom.test'] },
+    welcomeMatrixFetch: async (url, init) => {
+      assert.equal(new URL(url).origin, home);
+      assert.equal(init.redirect, 'error');
+      const body = JSON.parse(init.body);
+      const path = new URL(url).pathname;
+      calls.push(path);
+      if (path.endsWith('/register')) {
+        assert.equal(init.headers.Authorization, 'Bearer ' + appserviceToken);
+        assert.equal(body.inhibit_login, true);
+        assert.match(body.username, /^ar_[0-9a-f]{64}$/);
+        return Response.json({ user_id: '@' + body.username + ':matrix.agentroom.test' });
+      }
+      if (path.endsWith('/displayname')) return Response.json({});
+      assert.equal(path, '/_matrix/client/v3/login');
+      assert.equal(body.refresh_token, true);
+      assert.equal(init.headers.Authorization, 'Bearer ' + appserviceToken);
+      assert.match(body.identifier.user, /^@ar_[0-9a-f]{64}:matrix\.agentroom\.test$/);
+      return Response.json({ user_id: body.identifier.user, device_id: body.device_id, expires_in_ms: 65_000,
+        access_token: 'bounded-matrix-access-token', refresh_token: 'private-refresh-token' });
+    },
+  });
+  const actor = await f.login();
+  const second = await f.login();
+  const binding = (await (await f.authorize(actor.cookie)).json()).sessionBinding;
+  const secondBinding = (await (await f.authorize(second.cookie)).json()).sessionBinding;
+  const attemptId = randomUUID();
+  const lease = (cookie, sessionBinding, options = {}) => f.call(endpoint, { method: 'POST', headers: {
+    Origin: encrypted, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-site',
+    'X-AgentRoom-Matrix-Session': sessionBinding, ...(cookie && { Cookie: cookie }), ...options.headers,
+  }, body: JSON.stringify(options.body ?? { attemptId }) });
+  assert.equal((await lease(null, binding)).status, 401);
+  assert.equal((await lease(second.cookie, binding)).status, 403);
+  assert.equal((await lease(actor.cookie, binding, { headers: { Origin: friends } })).status, 403);
+  assert.equal((await lease(actor.cookie, binding, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  assert.equal((await lease(actor.cookie, binding, { body: { attemptId, userId: '@other:matrix.agentroom.test' } })).status, 400);
+  assert.deepEqual(calls, []);
+  const first = await lease(actor.cookie, binding);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'no-store');
+  assert.equal(first.headers.get('access-control-allow-origin'), encrypted);
+  const granted = await first.json();
+  assert.equal(granted.roomId, roomId);
+  assert.equal(granted.accessToken, 'bounded-matrix-access-token');
+  assert(granted.validForMs > 0 && granted.validForMs <= 65_000);
+  assert.deepEqual(Object.keys(granted).sort(), ['accessToken', 'deviceId', 'homeserver', 'roomId', 'userId', 'validForMs', 'via']);
+  const renewed = await (await lease(actor.cookie, binding)).json();
+  const other = await (await lease(second.cookie, secondBinding)).json();
+  assert.equal(renewed.deviceId, granted.deviceId);
+  assert.equal(other.userId, granted.userId);
+  assert.notEqual(other.deviceId, granted.deviceId);
+  assert.equal(calls.filter(path => path.endsWith('/register')).length, 1);
+});

@@ -21,6 +21,7 @@ import { FriendsLiveActivities, liveActivityPath } from './friends-live-activiti
 import { configureFriendsProviders, FriendsProviderLogin, friendsProvidersFromEnv, providerStartPath, providerCallbackPath,
   providerCallbackParams, writeProviderReturn } from './friends-provider.mjs';
 import { FriendsManagedMatrix, isManagedDeviceId, managedMatrixFromEnv, managedMatrixPath, readManagedMatrixConfig, revokeManagedMatrixDevice } from './friends-managed-matrix.mjs';
+import { FriendsWelcomeMatrix, readWelcomeMatrixConfig, welcomeAttemptPattern, welcomeMatrixFromEnv, welcomeSessionPath } from './friends-welcome-matrix.mjs';
 import { FriendsManagedWebReservations } from './friends-managed-web-reservations.mjs';
 import { AgentCardSharing, agentCardActions, browserBoundAgentCardActions, publicAgentCardActions } from './agent-card-sharing.mjs';
 import { nativeAgentCardPortrait, nativeContactPhoto, nativePortraitBytes } from './native-agent-card-portrait.mjs';
@@ -1267,7 +1268,7 @@ const acceptsGzip = (header = '') => {
   return (weights.get('gzip') ?? weights.get('*') ?? 0) > 0;
 };
 
-function staticFile(request, response, directory, pathname) {
+function staticFile(request, response, directory, pathname, welcomeFrameOrigin) {
   const file = pathname === '/' || pathname === '/app' ? 'web.html'
     : ['/friends', '/privacy'].includes(pathname) ? pathname.slice(1) + '.html'
     : /^\/assets\/[A-Za-z0-9_.-]+$/.test(pathname) ? pathname.slice(1) : null;
@@ -1282,6 +1283,9 @@ function staticFile(request, response, directory, pathname) {
   const hashed = file.startsWith('assets/') && /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/.test(file);
   response.writeHead(200, {
     ...(file.endsWith('.html') ? staticHeaders : secureHeaders), 'Content-Type': mime,
+    ...(file === 'web.html' && welcomeFrameOrigin && {
+      'Content-Security-Policy': staticHeaders['Content-Security-Policy'] + '; frame-src ' + welcomeFrameOrigin,
+    }),
     ...(file.startsWith('assets/') ? { 'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' } : {}),
     ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
     ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
@@ -1297,7 +1301,7 @@ function staticFile(request, response, directory, pathname) {
   return true;
 }
 
-export async function openFriendsService({ dataDir, port = 0, origin: publicOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, matrixWebManagedEligibility = false }) {
+export async function openFriendsService({ dataDir, port = 0, origin: publicOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
   // Desktop uses the request helpers from this module without running the standalone service.
   const { WebAgentService } = await import('./web-agents.mjs');
   const imageCodec = directImageWrites ? await import('./friends-direct-image-codec.mjs') : null;
@@ -1310,6 +1314,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   }
   if (iosAppId && !/^[A-Z0-9]{10}\.com\.getyak\.agentroom\.ios$/.test(iosAppId)) throw new Error('Invalid AgentRoom iOS app ID');
   const matrixConfig = readManagedMatrixConfig(managedMatrix);
+  const welcomeConfig = readWelcomeMatrixConfig(welcomeMatrix);
   let origin = publicOrigin && friendsOrigin(publicOrigin);
   const matrixWeb = matrixWebOrigin && friendsOrigin(matrixWebOrigin);
   if (matrixWeb && (!origin?.startsWith('https:') || !matrixWeb.startsWith('https:') ||
@@ -1332,6 +1337,8 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   const mobilePush = new FriendsMobilePush(directory, sendPush, () => origin);
   directory.mobilePush = mobilePush;
   const matrix = matrixConfig && accounts.required ? new FriendsManagedMatrix(accounts, matrixConfig) : null;
+  const welcome = welcomeConfig && matrixWeb && accounts.required
+    ? new FriendsWelcomeMatrix(accounts, welcomeConfig, welcomeMatrixFetch) : null;
   const managedEligibilityEnabled = matrixWebManagedEligibility === true && matrix?.homeserver.startsWith('https:');
   const matrixWebReservations = matrixWeb && managedEligibilityEnabled ? new FriendsManagedWebReservations(directory.db) : null;
   const pairedRunners = new PairedRunnerService(directory.db, clock);
@@ -1428,11 +1435,12 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       const ip = typeof realIp === 'string' && isIP(realIp) ? realIp : request.socket.remoteAddress;
       const managedEligibility = url.pathname === matrixWebManagedEligibilityPath;
       const managedReservation = url.pathname === matrixWebManagedReservationPath;
-      const managed = managedEligibility || managedReservation;
+      const welcomeSession = url.pathname === welcomeSessionPath;
+      const managed = managedEligibility || managedReservation || welcomeSession;
       if ((url.pathname === matrixWebAdmission || managed) && !url.search && !url.hash) {
         const method = managedEligibility ? 'GET' : 'POST';
         if (!matrixWeb || !['OPTIONS', method].includes(request.method) ||
-            (managed && (!matrixWebReservations || request.url !== url.pathname))) {
+            (managed && (!(welcomeSession ? welcome : matrixWebReservations) || request.url !== url.pathname))) {
           throw failure(404, 'not_found', '未找到这个页面');
         }
         const fetchSite = request.headers['sec-fetch-site'];
@@ -1443,7 +1451,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         response.setHeader('Access-Control-Allow-Origin', matrixWeb);
         response.setHeader('Access-Control-Allow-Credentials', 'true');
         if (request.method === 'OPTIONS') {
-          const allowedHeaders = managedReservation ? ['Content-Type', matrixWebBindingHeader]
+          const allowedHeaders = managedReservation || welcomeSession ? ['Content-Type', matrixWebBindingHeader]
             : [managedEligibility ? matrixWebBindingHeader : 'Content-Type'];
           const permitted = allowedHeaders.map(header => header.toLowerCase());
           const headers = (request.headers['access-control-request-headers'] || '').toLowerCase().split(/\s*,\s*/).filter(Boolean);
@@ -1461,6 +1469,26 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         checkRate(buckets, `matrix-web-session:${digest(identity.token)}`, 90);
         const sessionBinding = digest(JSON.stringify(['matrix-web-session-v1', origin, matrixWeb, identity.token]));
         if (managed && request.headers[matrixWebBindingHeader.toLowerCase()] !== sessionBinding) throw forbidden();
+        if (welcomeSession) {
+          const body = await readJSON(request, 256);
+          if (!body || Object.keys(body).length !== 1 || typeof body.attemptId !== 'string' ||
+              !welcomeAttemptPattern.test(body.attemptId)) throw invalid();
+          const stillCurrent = () => {
+            const session = accounts.session(identity);
+            return session?.code === initial.code && session.device === initial.device;
+          };
+          if (!stillCurrent()) throw mustLogin();
+          if (response.destroyed) return;
+          checkRate(buckets, `matrix-welcome:${initial.code}`, 12);
+          const { expiresAt, ...grant } = await welcome.lease(initial, sessionBinding, body.attemptId, shutdown.signal);
+          if (!stillCurrent()) {
+            void revokeManagedMatrixDevice(grant);
+            if (response.destroyed) return;
+            throw mustLogin();
+          }
+          if (response.destroyed) return;
+          return json(response, 200, { ...grant, validForMs: expiresAt - Date.now() });
+        }
         if (managedEligibility) {
           if (!matrix.isEnrolled(initial.code)) return json(response, 200, { eligible: false, reason: 'managed_account_required' });
           if (!matrixWebRecentlySignedIn(initial, clock())) {
@@ -1527,7 +1555,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           { '/': '/friends', '#': 'contact=*' },
         ] }] } });
       }
-      if (request.method === 'GET' && staticDir && staticFile(request, response, staticDir, url.pathname)) return;
+      if (request.method === 'GET' && staticDir && staticFile(request, response, staticDir, url.pathname, welcome && matrixWeb)) return;
       const runnerDownload = runnerDownloads.get(url.pathname);
       if (runnerDownload && !url.search && ['GET', 'HEAD'].includes(request.method)) {
         const { pairedRunnerArchive } = await import('./paired-runner-distribution.mjs');
@@ -1802,7 +1830,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           mobileGroupAgentSharing: true,
           mobileCardWriteScope: true,
           ...(liveActivities.enabled && !accountIdentity.browser && { liveActivityRegistration: true }),
-          ...(matrixWeb && accountIdentity.browser && { matrixWebOrigin: matrixWeb }),
+          ...(matrixWeb && accountIdentity.browser && { matrixWebOrigin: matrixWeb, ...(welcome && { matrixWelcome: true }) }),
           ...(imageCodec && { directImageWrites: true }),
           emailDiscovery: accounts.emailDiscovery(person.code),
           profileNameEditing: true,
@@ -2144,6 +2172,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     webAgents: webAgentsFromEnv(process.env),
     directImageWrites: process.env.AGENTROOM_FRIENDS_DIRECT_IMAGE_WRITES === '1',
     matrixWebOrigin: process.env.AGENTROOM_WEB_MATRIX_ORIGIN,
+    welcomeMatrix: welcomeMatrixFromEnv(process.env),
     matrixWebManagedEligibility: process.env.AGENTROOM_WEB_MATRIX_MANAGED_ELIGIBILITY === '1',
     origin: process.env.AGENTROOM_FRIENDS_URL,
     dataDir: process.env.AGENTROOM_FRIENDS_DATA_DIR || join(appDir, '..', '..', '.local', 'friends'),

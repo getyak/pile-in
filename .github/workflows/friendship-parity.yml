@@ -5,11 +5,13 @@ on:
     paths:
       - 'apps/desktop/**'
       - 'apps/personal/**'
+      - 'apps/matrix-web/**'
       - 'packages/**'
       - 'dev/desktop-test-env.mjs'
       - 'dev/federated-im-acceptance.mjs'
       - 'dev/agentroom-ios-matrix-fixture.mjs'
       - 'dev/official-welcome-acceptance.test.mjs'
+      - 'dev/web-official-community-acceptance.mjs'
       - '.github/workflows/friendship-parity.yml'
       - 'pnpm-lock.yaml'
   workflow_dispatch:
@@ -64,3 +66,14 @@ jobs:
           export AGENTROOM_SYNAPSE_PYTHON="$(command -v python)"
           mkdir -m 700 "$DEV_ARTIFACT_DIR"
           node --experimental-strip-types --test --test-force-exit dev/official-welcome-acceptance.test.mjs
+      - name: Verify new Web accounts enter the official room inside Pile In
+        if: matrix.topology == 'two-homeservers'
+        shell: bash
+        run: |
+          export DEV_ARTIFACT_DIR="$RUNNER_TEMP/web-official-community"
+          export AGENTROOM_SYNAPSE_PYTHON="$(command -v python)"
+          export AGENTROOM_FRIENDS_STATIC_DIR="$DEV_ARTIFACT_DIR/web"
+          mkdir -m 700 "$DEV_ARTIFACT_DIR"
+          pnpm --filter @agentstudio/desktop exec playwright install chromium
+          pnpm --filter @agentstudio/personal exec vite build --outDir "$AGENTROOM_FRIENDS_STATIC_DIR"
+          node --experimental-strip-types dev/web-official-community-acceptance.mjs

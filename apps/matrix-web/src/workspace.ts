@@ -5,7 +5,7 @@ import { CryptoEvent, VerificationPhase, VerificationRequestEvent, VerifierEvent
   type ShowSasCallbacks, type VerificationRequest, type Verifier } from 'matrix-js-sdk/lib/crypto-api/index.js';
 import { eligibleRoom, joinedStandardRoom, messageRow, roomRow, selectedAudio, selectedImage, selectedReply, selectedTextFile, timelineLimit,
   type MessageRow, type RoomRow } from './rooms.ts';
-import { AuthorityFailure, loginMatrix, logoutMatrix, matchesBinding, matrixFetch, parseSavedSession,
+import { AuthorityFailure, authorizeWelcome, loginMatrix, logoutMatrix, matchesBinding, matrixFetch, parseSavedSession,
   sessionKey, storageNamespace, verifyMatrixIdentity, type FriendsBinding, type Policy, type Session } from './transport.ts';
 import { expiredPermit, permitDeadline, requestPermit, type Permit } from './permit.ts';
 import { isCurrentCryptoScope, rememberCryptoScope, retireCryptoScope } from './crypto-scope.ts';
@@ -21,13 +21,15 @@ import { BlobPreview, ScopedPreview, type BlobPreviewView, type PreviewView } fr
 import type { MatrixImageContent } from './image-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
 import type { MatrixTextFileContent } from './text-file-send.ts';
+import { isJoinedWelcomeRoom, joinOfficialWelcome, welcomeContactRow } from './welcome.ts';
 
 type DeviceTrust = 'unknown' | 'unverified' | 'verified';
+type WelcomeStatus = 'joining' | 'joined' | 'left' | 'retry';
 type ViewState = 'checking' | 'login' | 'connecting' | 'live' | 'paused' | 'locked' | 'ended';
 type VerificationView = { device?: string; phase: 'incoming' | 'waiting' | 'ready' | 'comparing';
   emoji?: [string, string][]; decimal?: number[] };
 export type WorkspaceView = {
-  state: ViewState; note?: string; rooms?: RoomRow[]; messages?: MessageRow[]; roomId?: string;
+  state: ViewState; note?: string; welcomeStatus?: WelcomeStatus; rooms?: RoomRow[]; messages?: MessageRow[]; roomId?: string;
   device?: { mxid: string; id: string; home: string; trust: DeviceTrust }; verification?: VerificationView;
   image?: BlobPreviewView; textFile?: PreviewView<TextFileContent>; audio?: BlobPreviewView; history?: HistoryView;
 };
@@ -56,6 +58,12 @@ export class MatrixWorkspace {
   private readonly attachmentSending: Partial<Record<AttachmentKind, boolean>>;
   private readonly render: (view: WorkspaceView) => void;
   private readonly lifetime = new AbortController();
+  private readonly welcomeMode: boolean;
+  private readonly storageKey: string;
+  private readonly scopeKey?: string;
+  private welcomeStatus: WelcomeStatus = 'joining';
+  private welcomePending = false;
+  private welcomeRequested = false;
   private readonly dismissed = Promise.withResolvers<void>();
   private commands: Promise<void> = Promise.resolve();
   private foreground = new AbortController();
@@ -95,7 +103,10 @@ export class MatrixWorkspace {
   private sas?: ShowSasCallbacks;
   private verificationBusy = false;
 
-  constructor(policy: Policy, render: (view: WorkspaceView) => void, attachmentSending: Partial<Record<AttachmentKind, boolean>> = {}) {
+  constructor(policy: Policy, render: (view: WorkspaceView) => void, attachmentSending: Partial<Record<AttachmentKind, boolean>> = {}, welcomeMode = false) {
+    this.welcomeMode = welcomeMode;
+    this.storageKey = welcomeMode ? sessionKey + '-welcome' : sessionKey;
+    this.scopeKey = welcomeMode ? 'agentroom-welcome-crypto-scope-v1' : undefined;
     this.policy = policy;
     this.render = render;
     this.attachmentSending = attachmentSending;
@@ -104,26 +115,26 @@ export class MatrixWorkspace {
   // The callback holds the lock through SDK cancellation and retirement of the current crypto scope.
   async run() {
     this.show('checking');
-    await navigator.locks.request('agentroom:matrix-web-device:v1', { ifAvailable: true }, async lock => {
+    await navigator.locks.request('agentroom:matrix-web-device:v1' + (this.welcomeMode ? ':welcome' : ''), { ifAvailable: true }, async lock => {
       if (!lock) {
         // A duplicated tab can inherit sessionStorage. It does not get to reuse it later.
-        sessionStorage.removeItem(sessionKey);
+        sessionStorage.removeItem(this.storageKey);
         this.show('locked', '另一个标签页正在使用 Matrix。关闭该标签页后可以重试。');
         return;
       }
       try {
         if (this.lifetime.signal.aborted) return;
-        const raw = sessionStorage.getItem(sessionKey);
+        const raw = sessionStorage.getItem(this.storageKey);
         // Capture the retirement handle before admission, without starting the SDK.
         const saved = parseSavedSession(raw, this.policy);
-        if (saved) {
+        if (saved && Boolean(saved.welcome) === this.welcomeMode) {
           const prefix = await storageNamespace(saved);
-          if (isCurrentCryptoScope(localStorage, prefix)) {
+          if (isCurrentCryptoScope(localStorage, prefix, this.scopeKey)) {
             this.session = saved;
             this.namespace = prefix;
           }
         }
-        if (raw && !this.session) sessionStorage.removeItem(sessionKey);
+        if (raw && !this.session) sessionStorage.removeItem(this.storageKey);
         if (this.lifetime.signal.aborted) return;
         document.addEventListener('visibilitychange', this.visibilityChanged);
         document.addEventListener('freeze', this.freeze);
@@ -150,7 +161,7 @@ export class MatrixWorkspace {
             const client = cleanupClient ?? createClient({ baseUrl: session.home, logger, disableVoip: true,
               fetchFn: matrixFetch(session.home, this.lifetime.signal) });
             return client.clearStores({ cryptoDatabasePrefix: prefix });
-          }).catch(() => {});
+          }, this.scopeKey).catch(() => {});
           const [confirmed] = await Promise.all([receipt, cleanup]);
           if (this.explicitDisconnect) this.show('ended', confirmed ? '已断开此浏览器设备。' : '已清除本地会话。请在 Matrix 客户端核对旧设备。');
         } else await this.commands;
@@ -166,7 +177,7 @@ export class MatrixWorkspace {
     this.discard = disposition !== 'keep' || this.provisional;
     this.revoke = disposition === 'revoke' || this.provisional;
     if (this.discard) {
-      try { sessionStorage.removeItem(sessionKey); } catch { /* A blocked store cannot restore the session. */ }
+      try { sessionStorage.removeItem(this.storageKey); } catch { /* A blocked store cannot restore the session. */ }
     }
     this.lifetime.abort();
     this.unconfirmedSends.clear();
@@ -186,8 +197,17 @@ export class MatrixWorkspace {
         if (!this.isForeground(wave)) return;
         if (this.session) await this.activate(this.session, wave);
         else {
-          await this.matchingPermit(wave);
-          this.show('login');
+          const permit = await this.matchingPermit(wave);
+          if (this.welcomeMode) {
+            this.show('connecting');
+            const attempt = sessionStorage.getItem('pile-in-welcome-attempt') ?? crypto.randomUUID();
+            sessionStorage.setItem('pile-in-welcome-attempt', attempt);
+            const issued = await authorizeWelcome(this.policy, permit.binding, attempt, AbortSignal.timeout(12_000));
+            if (!this.isForeground(wave)) { await logoutMatrix(issued); return; }
+            this.session = issued;
+            this.provisional = true;
+            await this.activate(issued, wave);
+          } else this.show('login');
         }
       } catch (error) {
         if (this.isForeground(wave)) this.authorizationError(error);
@@ -232,14 +252,29 @@ export class MatrixWorkspace {
   }
 
   private async activate(session: Session, wave: AbortSignal) {
+    if (session.welcome && (session.welcome.expiresAt - Date.now() < 30_000 || !this.client && !this.provisional)) {
+      const permit = await this.matchingPermit(wave, session);
+      const fresh = await authorizeWelcome(this.policy, permit.binding, session.welcome.attempt, wave);
+      if (fresh.home !== session.home || fresh.mxid !== session.mxid || fresh.device !== session.device ||
+          fresh.welcome?.roomId !== session.welcome.roomId) {
+        void logoutMatrix(fresh);
+        throw new AuthorityFailure('官方群的账号、设备或房间已变化。', true);
+      }
+      await verifyMatrixIdentity(fresh, wave);
+      this.assertForeground(wave);
+      session.token = fresh.token;
+      session.welcome.expiresAt = fresh.welcome.expiresAt;
+      sessionStorage.setItem(this.storageKey, JSON.stringify(session));
+      this.client?.setAccessToken(session.token);
+    }
     await this.checkSession(session, wave);
     if (this.provisional) {
       const prefix = await storageNamespace(session);
       this.assertForeground(wave);
       this.namespace = prefix;
       try {
-        rememberCryptoScope(localStorage, prefix);
-        sessionStorage.setItem(sessionKey, JSON.stringify(session));
+        rememberCryptoScope(localStorage, prefix, this.scopeKey);
+        sessionStorage.setItem(this.storageKey, JSON.stringify(session));
       }
       catch { throw new AuthorityFailure('浏览器无法保护此标签页的加密会话。', true); }
       this.provisional = false;
@@ -755,7 +790,11 @@ export class MatrixWorkspace {
         else if (this.hasAuthority()) this.schedulePublish();
       });
       client.on(HttpApiEvent.SessionLoggedOut, () => {
-        if (this.client === client && !sync.signal.aborted) this.stop('Matrix 设备已失效，请重新连接。', 'forget');
+        if (this.client !== client || sync.signal.aborted) return;
+        if (session.welcome) {
+          session.welcome.expiresAt = 0;
+          this.authorizationError(new AuthorityFailure('正在续接官方群。', false));
+        } else this.stop('Matrix 设备已失效，请重新连接。', 'forget');
       });
       client.on(ClientEvent.Room, this.schedulePublish);
       client.on(RoomEvent.MyMembership, this.timelineChanged);
@@ -907,19 +946,79 @@ export class MatrixWorkspace {
     this.schedulePublish();
   };
 
+  retryWelcome() {
+    this.requestWelcome(true);
+  }
+
+  async leaveWelcome() {
+    const client = this.client, session = this.session, wave = this.foreground.signal;
+    const roomId = session?.welcome?.roomId;
+    if (!client || !session || !roomId || this.welcomeStatus !== 'joined' || !this.hasAuthority()) return;
+    try {
+      await this.checkSession(session, wave);
+      await client.leave(roomId);
+      if (this.client !== client || !this.isForeground(wave)) return;
+      this.welcomeStatus = 'left';
+      this.publish();
+    } catch { if (this.hasAuthority()) this.publish('暂时无法退出官方群。'); }
+  }
+
+  private requestWelcome(retry = false) {
+    const client = this.client, session = this.session, wave = this.foreground.signal;
+    const welcome = session?.welcome;
+    if (!client || !session || !welcome || !this.hasAuthority() || !this.synchronized || this.welcomePending ||
+        this.welcomeStatus === 'left' || this.welcomeRequested && !retry) return;
+    this.welcomeRequested = this.welcomePending = true;
+    this.welcomeStatus = 'joining';
+    void this.queue(async () => {
+      const assertCurrent = () => {
+        this.assertForeground(wave);
+        if (this.client !== client || this.session !== session || !this.hasAuthority()) throw expiredPermit();
+      };
+      try {
+        await this.checkSession(session, wave);
+        const result = await joinOfficialWelcome(client, welcome, wave, assertCurrent, retry);
+        assertCurrent();
+        this.welcomeStatus = result === 'joined' ? 'joining' : result;
+      } catch {
+        if (this.client === client && this.isForeground(wave)) this.welcomeStatus = 'retry';
+        else this.welcomeRequested = false;
+      } finally {
+        this.welcomePending = false;
+        if (this.hasAuthority()) this.publish();
+      }
+    });
+  }
+
   private publish(note?: string) {
     this.revalidateAttachments();
     if (!this.hasAuthority() || !this.client || !this.session) return;
     if (!this.synchronized) { this.show('connecting', note); return; }
-    const rooms = this.client.getRooms().filter(eligibleRoom);
+    const welcomeRoom = this.session.welcome?.roomId;
+    const rooms = this.client.getRooms().filter(room => welcomeRoom ?
+      welcomeRoom === room.roomId && isJoinedWelcomeRoom(room, this.session!.mxid) : eligibleRoom(room));
+    if (welcomeRoom) {
+      const member = this.client.getRoom(welcomeRoom);
+      const state = member?.getMyMembership();
+      if (state === 'leave' || state === 'ban') this.welcomeStatus = 'left';
+      if (this.welcomeStatus !== 'left' && isJoinedWelcomeRoom(member, this.session.mxid)) {
+        this.welcomeStatus = 'joined';
+        this.roomId = welcomeRoom;
+      } else if (this.welcomeStatus === 'joined') {
+        this.welcomeStatus = 'retry';
+      } else if (this.welcomeStatus === 'joining') this.requestWelcome();
+    }
     const room = rooms.find(item => item.roomId === this.roomId);
     if (!room) this.roomId = undefined;
     const history = this.historyFor(room, this.session);
     const visible = room && history?.visible().flatMap(event => {
-      const row = event.getRoomId() === room.roomId ? messageRow(event) : null;
+      const row = event.getRoomId() === room.roomId ? messageRow(event) ??
+        (welcomeRoom && welcomeContactRow(event, welcomeRoom) || null) : null;
       if (!row) return [];
       const txn = row.from === this.session?.mxid ? event.getTxnId() ?? event.getUnsigned().transaction_id : undefined;
-      return [{ ...row, ...(typeof txn === 'string' && { ownTransactionId: txn }) }];
+      const name = welcomeRoom && room.getMember(row.from)?.name;
+      const participant = typeof name === 'string' && name !== row.from ? name.trim().slice(0, 80).toWellFormed() : undefined;
+      return [{ ...row, participant, ...(typeof txn === 'string' && { ownTransactionId: txn }) }];
     });
     const messages = visible && withReplyQuotes(visible);
     const request = this.request;
@@ -930,7 +1029,7 @@ export class MatrixWorkspace {
       emoji: this.sas?.sas.emoji, decimal: this.sas?.sas.decimal,
     };
     this.current = 'live';
-    this.render({ state: 'live', note, rooms: rooms.map(roomRow), roomId: room?.roomId, messages,
+    this.render({ state: 'live', note, welcomeStatus: welcomeRoom ? this.welcomeStatus : undefined, rooms: rooms.map(roomRow), roomId: room?.roomId, messages,
       device: { mxid: this.session.mxid, home: this.session.home, id: this.session.device, trust: this.trust }, verification,
       image: this.imagePreview.view, textFile: this.textFilePreview.view, audio: this.audioPreview.view,
       history: this.history?.allowOlder ? history?.view() : undefined });
