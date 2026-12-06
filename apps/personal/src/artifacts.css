@@ -96,8 +96,8 @@
   color: var(--im-muted);
   font-size: 12px;
 }
-.library-view-meta > span { flex: none; }
-.library-view-meta > span + .library-origin { margin-inline-start: 4px; }
+.library-view-meta > :is(span, time) { flex: none; }
+.library-view-meta > :is(span, time) + .library-origin { margin-inline-start: 4px; }
 .library-origin { padding: 1px 3px; border-radius: 4px; }
 .library-origin:hover { background: var(--im-hover); color: var(--im-blue); }
 .library-origin span { flex: none; }

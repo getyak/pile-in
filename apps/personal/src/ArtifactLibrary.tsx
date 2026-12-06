@@ -226,17 +226,17 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
       </div>
       <div className="material-library-filters" role="group" aria-label="资料筛选">
         <LibrarySelect icon={<Shapes size={14} />} label="类型" active={Boolean(activeKind)} testId="library-kind-filter"
-          value={activeKind} onChange={value => { dismissFacet("kind"); setKind(value as LibraryKind | ""); }}>
+          value={activeKind} selectedLabel={activeKind ? libraryKinds[activeKind] : undefined} onChange={value => { dismissFacet("kind"); setKind(value as LibraryKind | ""); }}>
           <option value="">类型</option>
           {Object.entries(libraryKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </LibrarySelect>
         <LibrarySelect icon={<MessageCircle size={14} />} label="来源会话" active={Boolean(activeThreadId)} testId="library-source-filter"
-          value={activeThreadId} onChange={value => { dismissFacet("source"); setThreadId(value); }}>
+          value={activeThreadId} selectedLabel={threads.find(thread => thread.id === activeThreadId)?.title} onChange={value => { dismissFacet("source"); setThreadId(value); }}>
           <option value="">来源</option>
           {threads.map(thread => <option key={thread.id} value={thread.id}>{thread.title}</option>)}
         </LibrarySelect>
         <LibrarySelect icon={<CalendarDays size={14} />} label="时间范围" active={Boolean(activeDate)} testId="library-date-filter"
-          value={activeDate} onChange={value => { dismissFacet("date"); setDate(value as LibraryDateFilter); }}>
+          value={activeDate} selectedLabel={activeDate === "custom" ? "自定义时间" : activeDate ? libraryDates[activeDate] : undefined} onChange={value => { dismissFacet("date"); setDate(value as LibraryDateFilter); }}>
           <option value="">时间</option>
           {Object.entries(libraryDates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           <option value="custom">自定义时间</option>
@@ -307,12 +307,12 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
   </section>;
 }
 
-function LibrarySelect({ icon, label, active, value, testId, onChange, children }: {
-  icon: ReactNode; label: string; active: boolean; value: string; testId: string; onChange: (value: string) => void; children: ReactNode;
+function LibrarySelect({ icon, label, active, value, selectedLabel, testId, onChange, children }: {
+  icon: ReactNode; label: string; active: boolean; value: string; selectedLabel?: string; testId: string; onChange: (value: string) => void; children: ReactNode;
 }) {
   return <label className="material-filter" data-active={active}>
     {icon}
-    <select aria-label={label} value={value} data-testid={testId} onChange={event => onChange(event.target.value)}>{children}</select>
+    <select aria-label={label} title={selectedLabel} value={value} data-testid={testId} onChange={event => onChange(event.target.value)}>{children}</select>
     <ChevronDown size={12} aria-hidden="true" />
   </label>;
 }

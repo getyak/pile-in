@@ -123,6 +123,7 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
   }, [id, attempt, refreshKey]);
   const item = result?.item;
   const origin = item?.source;
+  const createdAt = item && new Date(item.createdAt);
   const attachment = result?.attachment;
   const report = result?.report;
 
@@ -133,7 +134,9 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
       <div className="library-view-identity">
         <h1 title={item?.title} dir="auto">{item?.title || "资料预览"}</h1>
         {item && <div className="library-view-meta">
-          <span>{new Date(item.createdAt).toLocaleDateString("zh-CN", { dateStyle: "medium" })}</span>
+          {createdAt && <time dateTime={item.createdAt} title={createdAt.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}>
+            {createdAt.toLocaleDateString("zh-CN", { dateStyle: "medium" })}
+          </time>}
           {origin && <button type="button" className="library-origin" data-testid="library-preview-source"
             title={`${origin.threadTitle} · 原消息`} onClick={() => onOpenSource(origin)}>
             <CornerUpLeft size={13} aria-hidden="true" /><span className="library-origin-title" dir="auto">{origin.threadTitle}</span><span>原消息</span>

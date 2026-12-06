@@ -89,6 +89,14 @@
   font-size: 12px;
   text-overflow: ellipsis;
 }
+.material-library-filters:has(.material-filter[data-active="true"]) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.material-library-filters:has(.material-filter[data-active="true"]) .material-filter select {
+  width: auto;
+  max-width: min(100%, 168px);
+}
 .material-filter option {
   color: var(--im-ink);
   background: var(--im-paper);
