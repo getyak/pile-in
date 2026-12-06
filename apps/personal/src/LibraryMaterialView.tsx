@@ -12,6 +12,7 @@ type MaterialActionsProps = {
   item: LibraryMaterial;
   onOpenArtifact: (id: string, revision?: string) => void;
   onChanged: () => void;
+  inHeader?: boolean;
 };
 
 function openMaterial(id: string, signal: AbortSignal) {
@@ -35,7 +36,7 @@ function InlineFile({ attachment }: { attachment: Attachment }) {
   </div>;
 }
 
-function MaterialActions({ item, onOpenArtifact, onChanged }: MaterialActionsProps) {
+function MaterialActions({ item, onOpenArtifact, onChanged, inHeader }: MaterialActionsProps) {
   const [favorite, setFavorite] = useState(item.favorite);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -68,18 +69,20 @@ function MaterialActions({ item, onOpenArtifact, onChanged }: MaterialActionsPro
     }
   };
 
+  const actionClass = inHeader ? "library-view-action" : "im-secondary";
   return <>
-    <div className="library-material-actions">
-      <button type="button" className="im-secondary" aria-pressed={favorite} disabled={Boolean(busy)}
+    <div className={inHeader ? "library-view-actions library-material-actions" : "library-material-actions"}>
+      <button type="button" className={actionClass} aria-label="收藏" title="收藏" aria-pressed={favorite} disabled={Boolean(busy)}
         data-testid="library-preview-favorite" onClick={() => void action("favorite")}>
-        <Star size={16} fill={favorite ? "currentColor" : "none"} />{favorite ? "已收藏" : "收藏"}
+        <Star size={16} aria-hidden="true" fill={favorite ? "currentColor" : "none"} /><span>{favorite ? "已收藏" : "收藏"}</span>
       </button>
-      {(item.canPromote || item.promotedArtifactId) && <button type="button" className="im-secondary"
-        disabled={Boolean(busy)} data-testid="library-preview-promote" onClick={() => void action("promote")}>
-        <FilePlus2 size={16} />{item.promotedArtifactId ? "打开作品" : busy === "promote" ? "正在存入…" : "存为作品"}
+      {(item.canPromote || item.promotedArtifactId) && <button type="button" className={actionClass} aria-label={item.promotedArtifactId ? "打开作品" : "存为作品"}
+        title={item.promotedArtifactId ? "打开作品" : "存为作品"} disabled={Boolean(busy)}
+        data-testid="library-preview-promote" onClick={() => void action("promote")}>
+        <FilePlus2 size={16} aria-hidden="true" /><span>{item.promotedArtifactId ? "打开作品" : busy === "promote" ? "正在存入…" : "存为作品"}</span>
       </button>}
     </div>
-    {error && <p className="im-error" role="alert">{error}</p>}
+    {error && <p className={inHeader ? "im-error library-action-error" : "im-error"} role="alert">{error}</p>}
   </>;
 }
 
@@ -120,24 +123,28 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
   }, [id, attempt, refreshKey]);
   const item = result?.item;
   const origin = item?.source;
+  const createdAt = item && new Date(item.createdAt);
   const attachment = result?.attachment;
   const report = result?.report;
 
   return <section className="artifact-workspace" data-testid="library-material-preview">
-    <header className="im-header">
+    <header className="im-header library-view-header">
       <button type="button" className="im-icon" aria-label="返回资料列表" onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
-      <div className="im-header-copy">
-        <strong dir="auto">{item?.title || "资料预览"}</strong>
-        {item && <small>{new Date(item.createdAt).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}</small>}
+      <div className="library-view-identity">
+        <h1 title={item?.title} dir="auto">{item?.title || "资料预览"}</h1>
+        {item && <div className="library-view-meta">
+          {createdAt && <time dateTime={item.createdAt} title={createdAt.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}>
+            {createdAt.toLocaleDateString("zh-CN", { dateStyle: "medium" })}
+          </time>}
+          {origin && <button type="button" className="library-origin" data-testid="library-preview-source"
+            title={`${origin.threadTitle} · 原消息`} onClick={() => onOpenSource(origin)}>
+            <CornerUpLeft size={13} aria-hidden="true" /><span className="library-origin-title" dir="auto">{origin.threadTitle}</span><span>原消息</span>
+          </button>}
+        </div>}
       </div>
+      {item && <MaterialActions key={item.id} item={item} {...actions} inHeader />}
     </header>
-    {item && <div className="library-preview-toolbar">
-      <MaterialActions key={item.id} item={item} {...actions} />
-      {origin && <button type="button" className="im-secondary" data-testid="library-preview-source" onClick={() => onOpenSource(origin)}>
-        <CornerUpLeft size={16} aria-hidden="true" /><span dir="auto">{origin.threadTitle} · 原消息</span>
-      </button>}
-    </div>}
     <div className="artifact-content library-preview-content">
       {error && <div className="artifact-notice">
         <p className="im-error" role="alert">{error}</p>
