@@ -108,6 +108,16 @@ test('approved steps create genuinely attributed revisions without broadcasting 
   assert.deepEqual(actual.map(c => c.contactId).sort(), ['agent_codex', 'agent_pi']);
   assert.ok(!JSON.stringify(f.store.require('thread', f.group.id).messages).includes('PRIVATE_WORK_REPLY'));
   assert.equal(f.store.require('workspace_artifact', work.artifactId).headRevisionId, work.finalRevisionId);
+
+  const laterThread = f.send();
+  const cards = f.service.forThread(f.group.id);
+  const order = f.store.conversationOrder.project(laterThread, cards);
+  const delivery = order[`delivery:${work.id}`];
+  const later = order[`message:${laterThread.messages.at(-1).id}`];
+  assert.equal(delivery.at, work.finishedAt);
+  assert.ok(delivery.sequence < later.sequence);
+  assert.equal(cards.collaborations[0].finalRevisionId, work.finalRevisionId);
+  assert.equal(cards.links[0].sourceWorkId, work.id);
 });
 
 test('pinned cross-group sharing cannot read a future head or bypass an ungranted recipient', t => {

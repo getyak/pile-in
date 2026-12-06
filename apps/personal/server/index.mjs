@@ -155,7 +155,7 @@ function connectionView(connection) {
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs']) {
+  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs']) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
@@ -512,6 +512,10 @@ export async function createPersonalServer(options = {}) {
     const result = messenger.appendMessage(thread, body, input => validateInput(store, input, threadId), 'self', acceptedOptions);
     if (binary) bindChatAttachments(store, threadId, result.messages.findLast(message => message.role === 'user'));
     return result;
+  };
+  const projectTimeline = thread => {
+    const cards = creation.forThread(thread.id);
+    return { creation: cards, timelineOrder: store.conversationOrder.project(thread, cards) };
   };
   const localTextSendReceipt = 'local_text_send_receipt';
   const recordChatSend = (result, originalLength, clientId) => {
@@ -1046,12 +1050,12 @@ export async function createPersonalServer(options = {}) {
           return messenger.finishTaskTeam(threadId);
         });
         notify({ threadId }); notify({ threadId: result.id }); worker.kick();
-        return json(response, start ? 201 : 200, result);
+        return json(response, start ? 201 : 200, { ...result, ...projectTimeline(result) });
       }
       if (method === 'POST' && (path === '/api/chats' || (match = path.match(/^\/api\/chats\/([A-Za-z0-9_-]+)$/)))) {
         const threadId = match?.[1], body = await readJSON(request);
         const result = store.idempotent(`chats:${threadId || 'create'}`, body.clientId, body, () => threadId ? messenger.updateChat(threadId, body) : messenger.createChat(body));
-        notify({ threadId: result.id }); return json(response, threadId ? 200 : 201, result);
+        notify({ threadId: result.id }); return json(response, threadId ? 200 : 201, { ...result, ...projectTimeline(result) });
       }
       if ((method === 'GET' && path === '/api/assistants') || (method === 'POST' && path === '/api/assistants/refresh')) {
         if (method === 'POST') { const body = await readJSON(request); if (Object.keys(body).length) invalid('刷新目录不接受命令、地址或凭据'); }
@@ -1213,7 +1217,7 @@ export async function createPersonalServer(options = {}) {
         const detected = body.mode && body.mode !== 'codex' ? null : await localAgents();
         const thread = store.idempotent('threads:create', body.clientId, body, () => store.createThread(acceptedLocalInput(body, detected)));
         notify({ threadId: thread.id }); worker.kick();
-        return json(response, 201, thread);
+        return json(response, 201, { ...thread, ...projectTimeline(thread) });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)$/))) {
         const thread = store.require('thread', match[1]);
@@ -1221,7 +1225,7 @@ export async function createPersonalServer(options = {}) {
         const links = store.get(localTextSendReceipt, thread.id)?.byMessage;
         const localTextSendClientIds = links && thread.messages.flatMap(message => links[message.id] ? [links[message.id]] : []);
         return json(response, 200, { ...decisionThread(store, thread, decisions.clock), ...unread.projection(thread),
-          attentionKind: attention[0]?.kind ?? null, attentionTargets: attention, creation: creation.forThread(match[1]),
+          attentionKind: attention[0]?.kind ?? null, attentionTargets: attention, ...projectTimeline(thread),
           ...(localTextSendClientIds?.length && { localTextSendClientIds }) });
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/read$/))) {
@@ -1269,7 +1273,8 @@ export async function createPersonalServer(options = {}) {
           return recordChatSend(store.put('thread', thread), originalLength, body.clientId);
         });
         notify({ threadId }); worker.kick();
-        return json(response, 200, result.ownedMessageId ? store.require('thread', threadId) : result);
+        const thread = result.ownedMessageId ? store.require('thread', threadId) : result;
+        return json(response, 200, { ...thread, ...projectTimeline(thread) });
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/(retry|reconcile|cancel)$/))) {
         const threadId = match[1], action = match[2], body = await readJSON(request);
@@ -1351,7 +1356,7 @@ export async function createPersonalServer(options = {}) {
         const result = record.thread || record;
         if (action === 'cancel') worker.cancel(threadId, record.runId || result.runs.at(-1)?.id);
         if (action === 'cancel') scheduler.afterRun(threadId, record.runId || result.runs.at(-1)?.id);
-        notify({ threadId }); worker.kick(); return json(response, 200, result);
+        notify({ threadId }); worker.kick(); return json(response, 200, { ...result, ...projectTimeline(result) });
       }
       if (method === 'POST' && (match = path.match(/^\/api\/decisions\/([^/]+)$/))) {
         const decisionId = match[1], body = await readJSON(request);

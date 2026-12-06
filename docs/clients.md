@@ -107,7 +107,7 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 
 New workspaces open one persistent guide DM, identified by the product mascot. Configuration detection is distinct from successful execution. Existing profiles keep their normal entry; Settings → 测试与引导 deliberately reopens the guide without clearing data. The inline guide uses existing contact/discovery/connection/role flows and approvals.
 
-In a new Mac workspace, Scout can open the configured official Matrix welcome room. After the app confirms membership, `workspace-official-welcome` shows the welcome message and `workspace-official-welcome-open` opens the room. An unresolved join exposes `workspace-official-welcome-retry`. The person’s marked join appears as a contact card in the room, where another member can use the existing add-contact action. [Official welcome room](matrix-events.md#official-welcome-room)
+In a new Mac workspace, Scout can open the configured official Matrix welcome room. After the app confirms membership, Scout settings show the welcome message (`workspace-official-welcome`) and `workspace-official-welcome-open` opens the room. An unresolved join exposes `workspace-official-welcome-retry`. The person’s marked join appears as a contact card in the room, where another member can use the existing add-contact action. [Official welcome room](matrix-events.md#official-welcome-room)
 
 Existing unbound Scout and historical Roomie companions use the saved local default, then Codex, Claude Code and Pi when eligible. This works after onboarding is complete. The original Roomie conversation and identity survive the upgrade, and its settings show the selected local model through the normal Agent information card. A later authentication/configuration failure keeps the selected backend and exposes its current state.
 
@@ -701,9 +701,13 @@ Native service recovery keeps the existing `im-run-status` and `im-execution-rec
 
 Enable desktop notifications under Settings → 通知 (`personal-tab-notifications`, `personal-notification-enabled`). `personal-notification-test` submits a native test, `personal-notification-show-name` opts in to conversation names, and `personal-notification-system` opens macOS settings. The native notification contains only an event label and, when enabled, the conversation name. System delivery observes macOS notification and Focus preferences.
 
-The conversation context menu offers `im-notify-default`, `im-notify-attention`, and `im-notify-mute`. Modes apply to that personal conversation's OS delivery. The Dock badge counts distinct conversations with an actionable item, including muted conversations. `im-filter-attention` puts pending work first and new results and unread messages next. In a focused window, update the conversation and list locally without stealing focus. `im-new-results` jumps to the latest persisted reply when viewing history.
+The conversation context menu offers `im-notify-default`, `im-notify-attention`, and `im-notify-mute`. Modes apply to that personal conversation's OS delivery. The Dock badge counts distinct conversations with an actionable item, including muted conversations. `im-filter-attention` puts pending work first and new results and unread messages next. In a focused window, update the conversation and list locally without stealing focus. `im-new-results` returns to the latest published entries when viewing history. Streaming and progress changes alone keep the reading position.
 
 A background approval or input request opens the exact current item. A stale notification opens the original chat with `im-notification-notice`. A result opens its saved reply. Group results arriving within five seconds share a silent notification. Stream updates, automatic retries and routine schedule/heartbeat replies stay in the chat. Hiding the window keeps the owned runtime available; startup restores the current Dock count and quietly seeds existing entries. Packaged scenario: `node dev/personal-notification-acceptance.mjs` with a packaged build and a managed evidence directory.
+
+### Personal conversation timeline
+
+Messages and attachments, approvals, and published work appear in the same reading order. A delayed reply links back to its original request without moving its publication position. Stable active progress and pending sends retain their slots while updating. `im-load-more` preserves the visible anchor. Pick a card's `im-timeline-source` or a reply quote to open the original message in context. A delivery's `artifact-open` opens the fixed version. Work checks and tool receipts are available from the private execution details and conversation results. See [the timeline design](personal/conversation-timeline.md).
 
 ### Unread chat indicators
 
@@ -711,7 +715,7 @@ Long-press a chat row or pinned portrait on iPhone, or right-click a chat on Mac
 
 Incoming completed replies show red count badges on conversation portraits (`im-unread-<id>`) and the chats rail icon (`im-unread-total`). Zero hides the badge; counts above 99 show `99+` while accessible labels retain the exact count. Approval indicators retain their separate appearance. Earlier replies can be expanded with `im-load-more`. The filter `im-filter-unread` combines unread state with the current search and uses “没有未读消息” when empty.
 
-Opening a visible focused chat clears unread only after its latest incoming reply is displayed in the timeline viewport. A late reply inserted beside an earlier question remains unread until that reply is visible. A background/unfocused window, another screen, narrow list view, a covering modal or scrolling through history preserves unread. Reading does not reorder chats. Read state belongs to the SQLite workspace and survives restart; existing transcripts start read on the first upgrade.
+Opening a visible focused chat clears unread only after its latest incoming reply is displayed in the timeline viewport. A late reply appears at its publication position and remains unread until visible. A background/unfocused window, another screen, narrow list view, a covering modal or scrolling through history preserves unread. Reading does not reorder chats. Read state belongs to the SQLite workspace and survives restart; existing transcripts start read on the first upgrade.
 
 ### Agent role portraits (GET-517)
 

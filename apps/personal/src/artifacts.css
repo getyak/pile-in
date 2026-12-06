@@ -1,6 +1,10 @@
 .creation-cards { max-inline-size: 480px; margin-block: 0 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .creation-cards.in-group { margin-inline-start: calc(var(--im-small-avatar-size) + var(--im-message-column-gap)); }
 .creation-cards:empty { display: none; }
+.im-timeline-source { display: inline-flex; gap: 4px; align-items: center; margin-block: 2px 3px; }
+.creation-card.creation-result { padding: 12px 16px; }
+.creation-card.creation-result > header { margin-bottom: 0; }
+.creation-card.creation-result footer { margin-top: 8px; }
 .creation-card { border: 1px solid var(--im-line); border-radius: 16px; padding: 22px; background: var(--im-paper); box-shadow: 0 4px 20px rgb(30 50 60 / 3%); }
 .creation-card > header { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
 .creation-card header small { color: var(--im-muted); font-size: 12px; }

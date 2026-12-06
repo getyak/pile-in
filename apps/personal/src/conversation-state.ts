@@ -1,4 +1,5 @@
 import type { Attachment, Mode, Thread } from "./types";
+import type { PendingConversationMessage } from "./conversation-rows";
 import type { AccountDraftReceipt } from "./account-draft-state";
 
 export type WorkspaceReference = { path: string; revision: number };
@@ -14,7 +15,7 @@ export type ConversationDraft = {
   connectionId?: string;
   recoveryError?: string;
   revision: number;
-  pending?: { body: Record<string, unknown>; revision: number; create?: boolean; localTextPreview?: true; accountDraft?: AccountDraftReceipt; workingDirectoryRejected?: true };
+  pending?: { body: Record<string, unknown>; revision: number; create?: boolean; localTextPreview?: true; timeline?: Omit<PendingConversationMessage, "clientId">; accountDraft?: AccountDraftReceipt; workingDirectoryRejected?: true };
 };
 export const emptyDraft = (): ConversationDraft => ({ text: "", attachments: [], revision: 0 });
 

@@ -84,10 +84,14 @@ export class CreationService {
   recordRead(context, read) {
     this.store.updateThread(context.threadId, thread => { const run = thread.runs.find(item => item.id === context.runId); run.artifactReads = [...new Map([...(run.artifactReads || []), read].map(item => [JSON.stringify(item), item])).values()]; });
   }
-  contributorRun(proposal, contributor) { return contributor.runId || this.store.require('thread', proposal.threadId).runs.find(run => run.messageId === proposal.messageId && run.contactId === contributor.contactId && !run.collaboration)?.id; }
-  cardAllowed(threadId, runId, audienceIds) {
+  contributorRun(proposal, contributor, thread) {
+    return contributor.runId || (thread ?? this.store.require('thread', proposal.threadId)).runs.find(run =>
+      run.messageId === proposal.messageId && run.contactId === contributor.contactId && !run.collaboration)?.id;
+  }
+  cardAllowed(threadId, runId, audienceIds, snapshot) {
     if (!runId) return false;
-    const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId), source = thread.messages.find(item => item.id === run?.messageId);
+    const thread = snapshot ?? this.store.require('thread', threadId);
+    const run = thread.runs.find(item => item.id === runId), source = thread.messages.find(item => item.id === run?.messageId);
     if (!this.handoffCurrent(thread, run)) return false;
     const accepted = source?.recipientIds || run?.participantSnapshot?.map(peer => peer.id) || [];
     return Boolean(run && audienceIds.every(contactId => accepted.includes(contactId)) && this.readDependenciesAllowed(threadId, run.artifactReads, audienceIds)
@@ -104,8 +108,17 @@ export class CreationService {
       return revision?.state === 'candidate' && revision.artifactId === artifactId && revision.contributionIds.every(contributionId => this.store.require('artifact_contribution', contributionId).runId === context.runId);
     }
     const thread = this.store.require('thread', context.threadId);
-    const links = this.store.list('artifact_link').filter(link => link.threadId === context.threadId && link.artifactId === artifactId && link.state === 'active');
-    return context.audienceIds.every(contactId => contactId === 'self' || (thread.memberIds.includes(contactId) && links.some(link => link.audienceIds.includes(contactId) && link.audienceBindings?.[contactId] === JSON.stringify(this.store.require('contact', contactId).binding || null) && matches(link.paths, path) && this.linkAllows(link, artifactId, revisionId))));
+    const links = this.store.listForThread('artifact_link', thread.id, null).filter(link => link.artifactId === artifactId && link.state === 'active');
+    return this.#conversationLinkAllowed(thread, context.audienceIds, links, artifactId, revisionId, path);
+  }
+  #conversationLinkAllowed(thread, audience, links, artifactId, revisionId, path) {
+    return audience.every(contactId => {
+      if (contactId === 'self') return true;
+      if (!thread.memberIds.includes(contactId)) return false;
+      return links.some(link => link.audienceIds.includes(contactId)
+        && link.audienceBindings?.[contactId] === JSON.stringify(this.store.require('contact', contactId).binding || null)
+        && matches(link.paths, path) && this.linkAllows(link, artifactId, revisionId));
+    });
   }
   authorize(context, capability, artifactId, path, revisionId) {
     if (typeof path === 'string') path = path.normalize('NFC');
@@ -283,6 +296,7 @@ export class CreationService {
     }
     catch (error) { proposal.state = 'needs_input'; proposal.error = error.message; }
     proposal.planHash = digest(JSON.stringify({ title: proposal.title, kind: proposal.kind, goal: proposal.goal, artifactId: proposal.artifactId, baseRevisionId: proposal.baseRevisionId, audienceIds: proposal.audienceIds, audienceBindings: proposal.audienceBindings, inputs: proposal.inputs, readPaths: proposal.readPaths, publishPaths: proposal.publishPaths, contributors: proposal.contributors }));
+    proposal.publishedAt ||= now();
     proposal.version++; this.store.put('creation_proposal', proposal); this.notify({ threadId }); return proposal;
   }
   decide(proposalId, body) {
@@ -436,8 +450,9 @@ export class CreationService {
       this.revokeSource(threadId, artifactId); this.notify({ threadId }); return link;
     }
     if (this.artifacts.revision(artifactId, revisionId).state !== 'committed') fail(400, 'invalid_revision', '只能共享已整合的确定版本');
+    const version = (existing?.version || 0) + 1;
     const link = { id: existing?.id || `link_${digest(`${artifactId}:${threadId}`).slice(0, 32)}`, artifactId: artifact.id, threadId, revisionId, follow: follow === true,
-      paths: creationPaths(paths), audienceIds: [...thread.memberIds], audienceBindings: this.audienceBindings(thread.memberIds), version: (existing?.version || 0) + 1, state: 'active', createdAt: now() };
+      paths: creationPaths(paths), audienceIds: [...thread.memberIds], audienceBindings: this.audienceBindings(thread.memberIds), version, publicationVersion: version, state: 'active', createdAt: now() };
     if (expectedThreadVersion !== undefined && existing?.state === 'active' && existing.revisionId === revisionId && existing.follow === link.follow &&
         isDeepStrictEqual(new Set(existing.paths), new Set(link.paths)) &&
         isDeepStrictEqual(new Set(existing.audienceIds), new Set(link.audienceIds)) &&
@@ -485,7 +500,8 @@ export class CreationService {
             grant.audienceIds = participants; work.audienceIds = participants; work.audienceBindings = this.audienceBindings(participants); work.privateSources = true;
             this.store.put('capability_grant', grant); this.store.put('collaboration', work);
             const outputLink = this.store.list('artifact_link').find(link => link.threadId === work.threadId && link.artifactId === work.artifactId);
-            if (outputLink) this.store.put('artifact_link', { ...outputLink, audienceIds: outputLink.audienceIds.filter(id => participants.includes(id)), version: (outputLink.version || 1) + 1 });
+            if (outputLink) this.store.put('artifact_link', { ...outputLink, audienceIds: outputLink.audienceIds.filter(id => participants.includes(id)),
+              publicationVersion: outputLink.publicationVersion ?? outputLink.version ?? 1, version: (outputLink.version || 1) + 1 });
           } else {
             const link = this.share(request.artifactId, { threadId: request.threadId, revisionId: request.revisionId, paths: request.paths }); link.audienceIds = request.audienceIds; this.store.put('artifact_link', link);
           }
@@ -556,7 +572,8 @@ export class CreationService {
     const thread = this.store.require('thread', threadId);
     for (const link of this.store.list('artifact_link').filter(item => item.threadId === threadId && item.state === 'active')) {
       const audienceIds = link.audienceIds.filter(contactId => thread.memberIds.includes(contactId) && link.audienceBindings?.[contactId] === JSON.stringify(this.store.get('contact', contactId)?.binding || null));
-      if (audienceIds.length !== link.audienceIds.length) this.store.put('artifact_link', { ...link, audienceIds, version: (link.version || 1) + 1 });
+      if (audienceIds.length !== link.audienceIds.length) this.store.put('artifact_link', { ...link, audienceIds,
+        publicationVersion: link.publicationVersion ?? link.version ?? 1, version: (link.version || 1) + 1 });
     }
     for (const work of this.store.list('collaboration').filter(item => item.threadId === threadId && !['completed', 'cancelled'].includes(item.status))) {
       const grant = this.store.require('capability_grant', work.grantId);
@@ -577,8 +594,8 @@ export class CreationService {
   }
   #proposalCard(thread, proposal) {
     const threadId = thread.id;
-    const base = { id: proposal.id, messageId: proposal.messageId, version: proposal.version };
-    if (!proposal.contributors.every(item => this.cardAllowed(threadId, this.contributorRun(proposal, item), thread.memberIds))) return { ...base, title: '方案内容已收回', goal: '群成员或来源权限已改变，请重新共享并讨论。', state: 'restricted', kind: 'document', artifactId: null, baseRevisionId: null, audienceIds: [], sourceNames: [], readPaths: [], publishPaths: [], participants: [], contributors: [] };
+    const base = { id: proposal.id, messageId: proposal.messageId, version: proposal.version, createdAt: proposal.createdAt, publishedAt: proposal.publishedAt };
+    if (!proposal.contributors.every(item => this.cardAllowed(threadId, this.contributorRun(proposal, item, thread), thread.memberIds, thread))) return { ...base, title: '方案内容已收回', goal: '群成员或来源权限已改变，请重新共享并讨论。', state: 'restricted', kind: 'document', artifactId: null, baseRevisionId: null, audienceIds: [], sourceNames: [], readPaths: [], publishPaths: [], participants: [], contributors: [] };
     return { ...base, title: proposal.title, kind: proposal.kind, goal: proposal.goal, artifactId: proposal.artifactId, baseRevisionId: proposal.baseRevisionId, state: proposal.state, error: proposal.error, workId: proposal.workId, audienceIds: proposal.audienceIds, sourceNames: proposal.sourceNames, readPaths: proposal.readPaths, publishPaths: proposal.publishPaths,
       participants: proposal.participants.map(({ contactId, localAgentId, contactSnapshot, executionSnapshot }) => ({ contactId, localAgentId, contactSnapshot: { id: contactId, name: contactSnapshot.name }, executionSnapshot })), contributors: proposal.contributors.map(({ runId: _runId, ...contribution }) => contribution) };
   }
@@ -611,18 +628,32 @@ export class CreationService {
 
   forThread(threadId) {
     const thread = this.store.require('thread', threadId);
-    return { proposals: this.store.listForThread('creation_proposal', threadId).map(proposal => this.#proposalCard(thread, proposal)),
-      collaborations: this.store.listForThread('collaboration', threadId).map(work => {
-        const visible = work.status === 'completed' && this.canRead({ mode: 'conversation', threadId, audienceIds: thread.memberIds }, work.artifactId, work.finalRevisionId);
-        return { id: work.id, threadId, title: visible ? this.store.require('workspace_artifact', work.artifactId).title : '作品', artifactId: visible ? work.artifactId : null,
+    const links = this.store.listForThread('artifact_link', threadId, null).filter(link => link.state === 'active');
+    const linksByArtifact = new Map();
+    for (const link of links) {
+      const related = linksByArtifact.get(link.artifactId);
+      if (related) related.push(link);
+      else linksByArtifact.set(link.artifactId, [link]);
+    }
+    const canView = (artifactId, revisionId) =>
+      this.#conversationLinkAllowed(thread, thread.memberIds ?? ['self'], linksByArtifact.get(artifactId) || [], artifactId, revisionId);
+
+    const runSources = new Map((thread.runs ?? []).map(run => [run.id, run.messageId]));
+    return { proposals: this.store.listForThread('creation_proposal', threadId, null).map(proposal => this.#proposalCard(thread, proposal)),
+      collaborations: this.store.listForThread('collaboration', threadId, null).map(work => {
+        const visible = work.status === 'completed' && work.artifactId && work.finalRevisionId && canView(work.artifactId, work.finalRevisionId);
+        return { id: work.id, threadId, messageId: work.messageId, createdAt: work.createdAt,
+          finishedAt: work.finishedAt || (work.status === 'completed' && this.store.get('artifact_revision', work.finalRevisionId)?.deliveredAt) || undefined,
+          title: visible ? this.store.require('workspace_artifact', work.artifactId).title : '作品', artifactId: visible ? work.artifactId : null,
           status: work.status, error: work.status === 'blocked' ? collaborationHaltMessage(work.haltReason) : undefined,
           finalRevisionId: visible ? work.finalRevisionId : undefined,
           steps: work.steps.map(step => ({ id: step.id, contactId: step.contactId, status: step.status, submittedRevisionId: step.submittedRevisionId ? 'saved' : undefined, task: '执行步骤' })),
           finalChecks: work.finalChecks ? { passed: work.finalChecks.passed, errors: [], scope: work.finalChecks.scope } : undefined,
           previewChecks: work.previewChecks ? { passed: work.previewChecks.passed, errors: [] } : undefined };
       }),
-      links: this.store.listForThread('artifact_link', threadId).filter(item => item.state === 'active' && this.canRead({ mode: 'conversation', threadId, audienceIds: thread.memberIds }, item.artifactId, item.revisionId)),
-      permissionRequests: this.store.listForThread('capability_request', threadId).map(({ id, capability, state, version, requestedBy, contactId, workId }) => ({ id, capability, state, version, requestedBy, contactId, workId, reason: '', paths: [], audienceIds: [] })),
+      links: links.filter(item => canView(item.artifactId, item.revisionId)),
+      permissionRequests: this.store.listForThread('capability_request', threadId, null).map(({ id, capability, state, version, requestedBy, contactId, workId, runId, createdAt }) =>
+        ({ id, capability, state, version, requestedBy, contactId, workId, createdAt, messageId: runSources.get(runId), reason: '', paths: [], audienceIds: [] })),
       toolActivity: this.store.listForThread('artifact_tool_receipt', threadId, 100) };
   }
   async close() { await this.runtime.close(); }

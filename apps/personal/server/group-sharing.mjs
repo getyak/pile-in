@@ -130,6 +130,7 @@ export class GroupSharing extends Playrooms {
       remainingTurns: Math.max(0, room.maxTurns - room.turns),
       thread: { id: thread.id, kind: 'group', title: thread.title, groupAvatar: thread.groupAvatar, memberIds: roster.map(p => p.id), version: thread.version,
         status: thread.status, createdAt: thread.createdAt, updatedAt: thread.updatedAt, messages, runs, artifacts: [], decisions: [], events: [], memoryIds: [],
+        timelineOrder: this.store.conversationOrder.project({ id: thread.id, messages, runs }, null, { scoped: true }),
         pinnedMessageIds: (thread.pinnedMessageIds || []).filter(id => messages.some(message => message.id === id)) },
       messages, jobs: runs.map(r => ({ ...r, actorId: thread.runs.find(run => run.id === r.id).sharedGroup.actorId })), artifacts: this.artifacts?.list(thread.id, actorId) || [] };
   }
@@ -302,7 +303,7 @@ export class GroupSharing extends Playrooms {
       for (const p of room.participants.filter(p => !p.isOwner && !p.removedAt)) {
         this.store.put('contact', { id: p.id, name: p.name, kind: 'human', externalGuest: true, groupId: thread.id, version: 1 }); thread.memberIds.push(p.id); thread.members.push({ contactId: p.id, membershipId: id('membership'), visibleAfterMessageId: null });
       }
-      thread.messages = (room.messages || []).map(message => ({ ...message, contactId: message.actorId === 'agent' ? contactId : message.actorId, groupShareId: room.id, attachments: [] })); this.store.put('thread', thread);
+      thread.messages = (room.messages || []).map(message => ({ ...message, contactId: message.actorId === 'agent' ? contactId : message.actorId, groupShareId: room.id, attachments: [] })); this.store.put('thread', thread, { historical: true });
       this.store.put('play_room', { ...room, threadId: thread.id, state: 'published', scopeVersion: 1, agents: [{ contactId, persona: room.persona, backend: room.backend, executionSnapshot: room.executionSnapshot }], artifactGrants: [] });
       });
     }

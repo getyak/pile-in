@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { CredentialVault } from './vault.mjs';
 import { LibraryMaterialIndex } from './library-material-index.mjs';
+import { ConversationOrder, orderedConversationKinds } from './conversation-order.mjs';
 
 export const now = () => new Date().toISOString();
 export const id = (prefix) => `${prefix}_${randomUUID()}`;
@@ -63,6 +64,7 @@ export class PersonalStore {
       this.db.exec('CREATE INDEX IF NOT EXISTS documents_thread ON documents(kind,thread_id);');
       this.secureFiles();
       this.vault = new CredentialVault(dataDir);
+      this.conversationOrder = new ConversationOrder(this.db);
       this.materialIndex = new LibraryMaterialIndex(this);
     } catch (error) {
       this.db?.close(); this.db = null;
@@ -93,7 +95,10 @@ export class PersonalStore {
   }
 
   listForThread(kind, threadId, limit = 100) {
-    return this.db.prepare('SELECT body FROM documents WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT ?').all(kind, threadId, Math.min(Math.max(limit, 1), 200)).map(row => JSON.parse(row.body));
+    const select = 'SELECT body FROM documents WHERE kind=? AND thread_id=? ORDER BY rowid DESC';
+    const rows = limit === null ? this.db.prepare(select).all(kind, threadId)
+      : this.db.prepare(select + ' LIMIT ?').all(kind, threadId, Math.min(Math.max(limit, 1), 200));
+    return rows.map(row => JSON.parse(row.body));
   }
   assertExecutorReady(agentId) {
     const threads = this.list('thread');
@@ -115,14 +120,16 @@ export class PersonalStore {
     }
   }
 
-  put(kind, value) {
+  put(kind, value, { historical = false } = {}) {
     value = this.vault ? this.vault.redact(value) : value;
+    const ordered = !historical && orderedConversationKinds.has(kind);
     const write = () => {
+      if (ordered) this.conversationOrder.record(kind, value, this.get(kind, value.id));
       this.db.prepare('INSERT INTO documents(kind,id,body,thread_id) VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body,thread_id=excluded.thread_id')
         .run(kind, value.id, JSON.stringify(value), value.threadId || null);
       if (kind === 'thread') this.materialIndex.update(value);
     };
-    if (kind === 'thread' && !this.transactionDepth) this.transaction(write); else write();
+    if ((ordered || kind === 'thread') && !this.transactionDepth) this.transaction(write); else write();
     this.secureFiles();
     return value;
   }
@@ -130,7 +137,10 @@ export class PersonalStore {
   delete(kind, key) {
     const remove = () => {
       this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run(kind, key);
-      if (kind === 'thread') this.materialIndex.removeThread.run(key);
+      if (kind === 'thread') {
+        this.materialIndex.removeThread.run(key);
+        this.conversationOrder.remove.run(key);
+      }
     };
     if (kind === 'thread' && !this.transactionDepth) this.transaction(remove); else remove();
   }

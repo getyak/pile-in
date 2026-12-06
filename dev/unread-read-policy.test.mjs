@@ -71,13 +71,13 @@ function harness({ situation = 'visible', deferred = false } = {}) {
 }
 
 nodeTest('unread acknowledgments require visible replies and recheck newer snapshots without retry loops', async () => {
-// Real conversationRows behavior: an old run's late final answer is grouped next
-// to its originating question, outside ConversationTimeline's last 160 rows.
+// A late final answer stays in the latest window even when the original request is older.
 const messages = Array.from({ length: 200 }, (_, index) => ({ id: `u${index}`, role: 'user', createdAt: '2026-11-12T00:00:00Z' }));
 messages.push({ id: 'late', role: 'assistant', runId: 'old', text: 'Late invisible reply', createdAt: '2026-11-12T00:00:00Z' });
-const thread = { id: 'thr_review', messages, runs: [{ id: 'old', messageId: 'u0', status: 'completed' }] };
-const rendered = conversationRows(thread).slice(-160).flatMap(row => row.type === 'message' ? [row.message.id] : row.messages.map(message => message.id));
-assert.equal(rendered.includes('late'), false);
+const thread = { id: 'thr_review', messages, decisions: [], runs: [{ id: 'old', messageId: 'u0', status: 'completed' }] };
+const rendered = conversationRows(thread).slice(-160).map(row => row.id);
+assert.equal(rendered.at(-1), 'late');
+assert.equal(rendered.includes('u0'), false);
 const visibilityChecks = [];
 for (const situation of ['trimmed', 'above-viewport', 'visible', 'hidden', 'unfocused', 'dialog']) {
   const test = harness({ situation });
