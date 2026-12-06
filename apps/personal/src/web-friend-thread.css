@@ -1,6 +1,7 @@
+/* The Mac app renders the peer thread through .web-peer-chat without .web-peer-pane, so the thread's width
+   and gutter tokens are declared on both. Without them the header and the stream lose their padding. */
+:is(.web-peer-pane, .web-peer-chat) { --web-peer-width: 760px; --web-peer-gutter: clamp(14px, 3vw, 30px); }
 .web-peer-pane {
-  --web-peer-width: 760px;
-  --web-peer-gutter: clamp(14px, 3vw, 30px);
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -307,7 +308,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
 }
 .web-peer-roster:not([open]) .web-peer-roster-content { display: none; }
 @media (max-width: 440px) {
-  .web-peer-pane { --web-peer-gutter: 12px; }
+  :is(.web-peer-pane, .web-peer-chat) { --web-peer-gutter: 12px; }
   .web-peer-header { min-height: 57px; gap: 6px; }
   .web-peer-header > .web-icon-button { width: 38px; }
   .web-peer-message:not(.mine) { padding-inline-start: 31px; }

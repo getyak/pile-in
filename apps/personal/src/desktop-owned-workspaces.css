@@ -2,16 +2,37 @@
   width: min(680px, calc(100vw - 28px));
 }
 
+/* The Mac app renders the shared workspace CSS in two places — the cross-device Agent dialog and the
+   Friends peer thread — so the workspace tokens have to exist under .im-app. An undefined token makes a
+   declaration invalid at computed-value time: the owner's bubble lost its fill and its white ink
+   disappeared on the paper surface. */
+.im-app {
+  --web-bg: var(--im-bg);
+  --web-panel: var(--im-paper);
+  --web-sidebar: var(--im-sidebar);
+  --web-chrome: color-mix(in srgb, var(--im-sidebar) 86%, var(--im-line));
+  --web-line: var(--im-line);
+  --web-well: var(--im-well);
+  --web-incoming: var(--im-incoming);
+  --web-outgoing: var(--im-outgoing);
+  --web-filled: var(--im-outgoing);
+  --web-tint: var(--im-blue-soft);
+  --web-hover: var(--im-hover);
+  --web-selection: var(--im-selection);
+  --web-row-shadow: var(--im-row-shadow);
+  /* The Mac floating popover and modal shadows, so a popover rendered here matches the Mac ones. */
+  --web-pop-shadow: 0 5px 28px #132c4320;
+  --web-dialog-shadow: 0 20px 80px #15324930;
+  --web-ink: var(--im-ink);
+  --web-muted: var(--im-muted);
+  --web-accent: var(--im-blue);
+  --web-danger: var(--danger);
+}
+
+/* The dialog keeps its own canvas and paper: it sits on the sidebar material, not on the window canvas. */
 .im-app :is(.im-dialog.im-owned-workspaces.modal, .im-owned-workspace-pane) {
   --web-bg: var(--im-sidebar);
   --web-panel: var(--im-paper);
-  --web-tint: var(--im-blue-soft);
-  --web-hover: var(--im-hover);
-  --web-ink: var(--im-ink);
-  --web-muted: var(--im-muted);
-  --web-line: var(--im-line);
-  --web-accent: var(--im-blue);
-  --web-danger: var(--danger);
 }
 
 .im-owned-workspace-catalog { padding: 12px; }
