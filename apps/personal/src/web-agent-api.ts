@@ -1,3 +1,4 @@
+import type { AgentExecutionState } from "./conversation-status";
 import { api, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
@@ -28,7 +29,7 @@ export type OwnedWorkspaceThread = {
   readSequence?: number;
   readBaseline?: number;
   messages: { id: string; role: "user" | "assistant"; text: string; createdAt: string;
-    executionState?: "waiting-login" | "waiting-agent" | "running" | "failed" | "needs-check"; replyRetryRunId?: string; outgoingClientId?: string }[];
+    executionState?: AgentExecutionState; replyRetryRunId?: string; outgoingClientId?: string }[];
 };
 
 export type OwnedThreadIndexEntry = {

@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from "react";
 import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
 import { ChatWebLink } from "./ChatWebLink";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
+import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStatus";
+import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { Avatar } from "./ContactAvatar";
 import { runLabel, runRecovery } from "./ConversationDetails";
@@ -93,6 +95,21 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   const knownAgentIds = new Set(contacts.filter(contact => contact.kind === "agent").map(contact => contact.id));
   const groupHasAgents = thread.kind === "group" && thread.memberIds?.some(id => knownAgentIds.has(id));
   const dispatchedMessageIds = new Set(thread.runs.map(run => run.messageId));
+  const workspaceAgent = ownerControls && viewerId === "self" && thread.kind === "direct"
+    ? contacts.find(contact => contact.kind === "agent" && thread.memberIds?.includes(contact.id)) : undefined;
+  const workspaceMessages = new Set(thread.messages.filter(message => workspaceAgent && message.role === "user" &&
+    message.contactId === "self" && message.ownedWorkspaceExecution).map(message => message.id));
+  const workspaceRuns = new Map<string, string>();
+  for (const run of thread.runs) {
+    if (workspaceMessages.has(run.messageId)) workspaceRuns.set(run.messageId, run.id);
+  }
+  const workspaceLoginCommand = workspaceAgent?.binding?.type === "local" && workspaceAgent.binding.localAgentId === "claude"
+    ? "claude auth login" : undefined;
+  const workspaceWaiting = (message: Message): AgentExecutionState | undefined => {
+    if (!workspaceAgent || !workspaceMessages.has(message.id) || dispatchedMessageIds.has(message.id)) return;
+    if (message.ownedWorkspaceExecution === "failed") return "failed";
+    return workspaceAgent.availability === "login_required" ? "waiting-login" : "waiting-agent";
+  };
   const recovery = (run: Run) => run.mode === "connection" && !run.externalTaskId && contacts.some(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run.connectionId && contact.availability !== "ready")
     ? { action: "connection", label: "检查连接" } : runRecovery(run);
   const originalAvatar = (run: Run | undefined) => {
@@ -123,6 +140,22 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const action = !ownerControls ? null
       : canStop ? { action: "cancel", label: "停止" }
       : !active && (run.requiresReconciliation || (run.status !== "cancelled" && attentionStatuses.includes(run.status))) ? recovery(run) : null;
+    if (workspaceAgent && workspaceRuns.has(run.messageId) && !noteReview && !canDismissNote) {
+      if (workspaceRuns.get(run.messageId) !== run.id) return null;
+      const state = localWorkspaceRunActivity(run);
+      const safeAction = state === "needs-check" && action?.action === "retry"
+        ? { label: "查看执行记录", action: "details" } : action;
+      return state && <div className="im-workspace-run-activity" data-testid="im-run-status" data-run-id={run.id}>
+        <AgentActivity state={state} agentName={workspaceAgent.name} runDetail={run.error} testId="im-workspace-agent-activity"
+          action={safeAction ? {
+            label: safeAction.action === "retry" ? "重新运行" : safeAction.label,
+            accessibleLabel: safeAction.action === "cancel" ? `停止${workspaceAgent.name}的任务` : undefined,
+            testId: safeAction.action === "cancel" ? "im-acp-stop" : "im-run-recovery",
+            disabled: busy === run.id,
+            onClick: () => onRun(run, safeAction.action),
+          } : undefined} />
+      </div>;
+    }
     return <div className={`im-reply-state ${canDismissNote ? "im-note-action-state" : ""} ${running && !activeStatus ? "in-progress" : ""} ${run.status === "queued" ? "queued" : ""} ${attentionStatuses.includes(run.status) ? "attention" : ""}`} data-testid="im-run-status" data-run-id={run.id}>
       {thread.kind === "group" && !hasMessage && !run.progress?.text && <Avatar contact={contact ? { ...contact, avatar: contact.avatar ?? null, ...originalAvatar(run) } : undefined} size="small" />}
       <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
@@ -218,9 +251,17 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     {rows.map((row, i) => {
       const at = row.type === "message" ? row.message.createdAt : row.run.createdAt;
       const previous = rows[i - 1]; const previousAt = previous?.type === "message" ? previous.message.createdAt : previous?.run.createdAt;
+      const waiting = row.type === "message" ? workspaceWaiting(row.message) : undefined;
       return <div key={row.id} className="im-message-group" data-testid={row.type === "reply" ? `im-response-${row.id}` : undefined} data-notification-run-id={row.type === "reply" ? row.run.id : undefined}>
         {(!previousAt || date(at) !== date(previousAt)) && <div className="im-date"><span>{date(at)}</span></div>}
-        {row.type === "message" ? bubble(row.message) : <>
+        {row.type === "message" ? <>
+          {bubble(row.message)}
+          {workspaceMessages.has(row.message.id) && <div className="im-workspace-delivery">
+            <MessageDeliveryReceipt status={{ state: "delivered", storedAt: row.message.createdAt }} />
+          </div>}
+          {waiting && workspaceAgent && <AgentActivity state={waiting} agentName={workspaceAgent.name}
+            loginCommand={workspaceLoginCommand} testId="im-workspace-agent-activity" />}
+        </> : <>
           {row.messages.map(message => <div key={message.id}>{bubble(message, row.run)}</div>)}
           {thread.decisions.filter(decision => decision.runId === row.run.id).map(request)}
           {Boolean(row.run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">已拒绝助手的额外权限请求（{row.run.acpPermissionsDenied} 次）</p>}
