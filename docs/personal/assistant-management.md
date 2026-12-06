@@ -24,7 +24,7 @@ npm 安装器使用独立且稳定的 HOME、缓存和空用户配置，不继�
 
 ## 联系人与执行
 
-发现目录中的未安装项目不会自动加入通讯录。用户安装后重新检测，再明确“添加并聊天”；已有联系人沿用原 ID、名称、身份、头像、群关系和聊天。原生 Codex、Claude Code、Pi 保留现有执行适配与模型配置规则。Gemini、OpenCode 使用其原生 ACP 入口；其他已安装适配器以 `acp_<registry-id>` 标识。
+发现目录中的未安装项目不会自动加入通讯录。用户安装后重新检测，再明确“添加并聊天”；已有联系人沿用原 ID、名称、身份、头像、群关系和聊天。Gemini、OpenCode 使用其原生 ACP 入口，其他适配器通常以 `acp_<registry-id>` 标识。通过「发现更多」安装 Claude Code 私聊 ACP 后，原 Claude Code 联系人的普通私聊会使用已验收握手的适配器，并沿用原模型配置、聊天 ID 和历史。已加入的旧 Claude ACP 联系人仍可使用。群聊、共享、自动任务和已有 MCP 工具授权的私聊继续使用原有的 Claude CLI 路径，Codex 和 Pi 也沿用现有执行适配。
 
 已经采用的 ACP 助手在可执行文件被移除后显示未安装，保留联系人身份、角色配置与历史聊天；重新检测到有效安装后恢复可连接状态。
 
@@ -32,7 +32,7 @@ ACP v1 使用换行 JSON-RPC stdio。个人私聊内嵌 `acpx/runtime`，复用 
 
 个人私聊只展示目标与参数都可查看的权限请求。批准绑定当前运行、联系人和原选项 ID，仅可使用一次。会话成员或身份变化、取消、过期和进程退出都会关闭未完成的请求。客户端文件和终端能力关闭。助手自身的文件及进程权限仍由其运行环境控制。其他 ACP 群聊和共享路径继续沿用已有受限适配及授权边界。
 
-停止当前私聊运行时，后台请求取消并确认它持有的助手进程已经结束。无法证明退出或送达结果时保留待核查记录，重启后不会重复提交。登录仍由原助手完成。错误响应仅显示固定消息。
+停止当前私聊运行时，后台请求取消并确认它持有的助手进程已经结束。无法证明退出或送达结果时保留待核查记录，重启后不会重复提交。登录仍由原助手完成。Claude Code ACP 使用与所选适配器配套的 Claude Code，并沿用本机 Claude Code 的登录。ACP 私聊启动和恢复时都隔离项目 hooks、原工具允许规则和 MCP 配置，只暴露当前执行目录下需要逐次批准的文件操作。固定模型和思考深度须经当前 ACP 会话确认后才发送。安装和升级沿用串行作业，校验指定包和版本，配套 Claude Code 版本合格且 ACP 协议握手成功后才切换版本。缺回执的 Claude Code ACP 私聊先核查原回执，确认本机进程组已退出后可结束旧运行，在同一聊天发下一条。错误响应仅显示固定消息。
 
 ## API 与测试
 
@@ -46,3 +46,5 @@ ACP v1 使用换行 JSON-RPC stdio。个人私聊内嵌 `acpx/runtime`，复用 
 原生验收入口：`AGENTROOM_ASSISTANT_NATIVE_EVIDENCE_DIR=<guarded-dir> node dev/assistant-management-native-acceptance.mjs`；指定 `AGENTSTUDIO_PACKAGED_APP` 可验收已构建的实际包。通过共享锁和构建指纹检查，以后台测试窗口、隔离工作区与合成 Gemini ACP 程序验证 IPC、目录、联系人采用、文字回复和旧聊天/配置保留，不触碰日常工作区。
 
 参考 [CC Switch 的安装管理](https://github.com/farion1231/cc-switch/blob/main/docs/release-notes/v4.0.12-en.md)与 [Codeman 的 CLI 探测](https://github.com/Ark0N/Codeman/blob/master/src/utils/cli-installed-probes.ts)，实现没有移植它们的账号存储或会话数据库。
+
+Claude Code ACP 真实账号验收入口为 `dev-external-run pile-in-claude-acp-acceptance -- node dev/claude-acp-acceptance.mjs`。脚本通过助手管理安装当期目录版本，在隔离工作区用现有 Claude 登录，验证模型选择、重启后原会话续接、单次文件授权、取消以及模拟丢失回执后的恢复，并将已通过的检查写入外置任务产物。真实账号与网关须已能执行模型请求。

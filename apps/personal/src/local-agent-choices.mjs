@@ -6,7 +6,8 @@ export function localIntegrationGroup(agent) {
 
 /** Project inventory facts without probing providers or ranking model intelligence. */
 export function localAgentChoices(inventory, contacts, recentContactIds = []) {
-  return (inventory?.agents || []).filter(agent => agent.installed).map(agent => {
+  return (inventory?.agents || []).filter(agent => agent.installed &&
+    (!agent.existingOnly || contacts.some(contact => contact.id === `agent_${agent.id}` && contact.added !== false))).map(agent => {
     const contact = contacts.find(person => person.id === `agent_${agent.id}` && person.binding?.type === 'local' && person.binding.localAgentId === agent.id);
     const supported = agent.execution?.supported === true;
     const acp = agent.execution?.protocol === 'acp';

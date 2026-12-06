@@ -1,3 +1,4 @@
+import { canCloseConversationWithoutReply } from './conversation-sessions.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
 import { notificationItems, UnreadMessages } from './unread.mjs';
 import http from 'node:http';
@@ -292,6 +293,7 @@ export async function createPersonalServer(options = {}) {
     authorizeFederated: (jobId, phase) => federatedAgentHost?.authorizeMCP(jobId, phase) });
   if (federatedAgentHost) federatedAgentHost.options.mcpAccess = mcpAccess;
   worker.options.mcpAccess = mcpAccess; creation.runtime.options.mcpAccess = mcpAccess;
+  messenger.options.mcpAccess = mcpAccess;
   decisions.options.assertMCPRequest = (thread, run) => mcpAccess.assertRequest(thread, run, true);
   const chatTools = new ChatTools(store, messenger, { creation, notify, assertSharedAgentRun });
   Object.assign(roomie.options, { chatTools, kick: () => worker.kick(), canSchedule: () => !shuttingDown && !switchPrepared,
@@ -1336,10 +1338,9 @@ export async function createPersonalServer(options = {}) {
             if (['cancelled', 'closed_without_reply'].includes(conversation?.state)) throw new APIError(409,'conversation_cancelled','原本机会话已结束，请发送一条新消息。');
             if (body.continueWithoutReply === true) {
               const session = conversation && store.get('conversation_session', conversation.sessionId);
-              if (action !== 'reconcile' || !body.runId || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
-                  !['unknown', 'sending'].includes(conversation?.state) || session?.adapter.id !== 'codex' ||
-                  session.pendingRunId !== run.id || run.status !== 'unknown' || run.cancelPending) {
-                throw new APIError(409, 'codex_continue_unavailable', '仅能结束已停止、缺少回执的本机 Codex 私聊任务');
+              if (action !== 'reconcile' || !body.runId || !['unknown', 'sending'].includes(conversation?.state) ||
+                  !canCloseConversationWithoutReply(thread, run, session) || run.status !== 'unknown' || run.cancelPending) {
+                throw new APIError(409, 'conversation_continue_unavailable', '仅能结束已停止、缺少回执的受支持本机私聊任务');
               }
               run.continueWithoutReply = true;
             } else {

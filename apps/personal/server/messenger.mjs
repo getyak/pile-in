@@ -43,13 +43,14 @@ export class Messenger {
   sync(detected) {
     for (const agent of detected.agents) {
       const contactId = `agent_${agent.id}`, previous = this.store.get('contact', contactId);
+      if (agent.existingOnly && !previous?.added) continue;
       const handle = agent.id.length <= 32 ? agent.id : `acp-${digest(agent.id).slice(0, 24)}`;
       const naming = discoveredContactName(previous, agent.name, agent.name, handle);
       this.putDiscovered({ id: contactId, kind: 'agent', name: agent.name, handle,
         description: currentDevice + '上的助手', instructions: '', color: agent.id === 'codex' ? 'blue' : 'violet',
         createdAt: now(), ...previous, ...naming, version: (previous?.version || 1) + (previous && previous.name !== naming.name ? 1 : 0), added: previous ? previous.added !== false : false, discovered: true, binding: { type: 'local', localAgentId: agent.id },
         availability: !agent.installed ? 'not_installed' : !agent.execution.supported ? 'unsupported' : agent.auth.status === 'configured' || agent.execution.protocol === 'acp' && agent.auth.status === 'unknown' ? 'ready' : 'login_required',
-        profile: agent.profile || null, quota: agent.quota || null, profileCheckedAt: detected.checkedAt || now(), availabilityReason: agent.execution.reason || '', providerName: agent.name });
+        profile: agent.profile || null, privateChatRuntime: agent.privateChatRuntime || null, quota: agent.quota || null, profileCheckedAt: detected.checkedAt || now(), availabilityReason: agent.execution.reason || '', providerName: agent.name });
     }
     const observedIds = new Set(detected.agents.map(agent => agent.id));
     for (const contact of this.store.list('contact')) {
@@ -568,7 +569,14 @@ export class Messenger {
         // Owner chat receives the document as workspace context. Goal runs get only the persona.
         if (soul) contactSnapshot.instructions = goalSchedule ? soul : '';
       }
-      const prepared = { ...input, resourceLinksSnapshot: deviceRequest ? [] : (thread.resourceLinkIds || (thread.kind === 'direct' ? contact.resourceLinkIds : []) || []).slice(0,20).map(id => this.store.get('workspace_link', id)).filter(Boolean).map(({ id, label, url }) => ({ id, label, url })), ...(contact.execution ? { executionSnapshot: structuredClone(contact.execution) } : {}), contactId: contact.id, contactSnapshot,
+      const claudePrivateChat = binding.type === 'local' && binding.localAgentId === 'claude' && actorId === SELF &&
+        thread.kind === 'direct' && !thread.purpose && !thread.sharedAgent && !thread.federatedAgentScope &&
+        !thread.taskTeam && !contact.systemRole && !publication && !artifactHandoff && !workspaceTrigger && !goalSchedule;
+      const privateRuntime = claudePrivateChat && this.store.get('contact', 'agent_claude')?.privateChatRuntime;
+      const hasMCP = privateRuntime && this.store.list('mcp_access').some(policy =>
+        policy.enabled && this.options.mcpAccess?.allowed(policy.id, thread.id, contact.id)?.toolNames.length);
+      const execution = contact.execution && (privateRuntime && !hasMCP ? { ...contact.execution, runtime: privateRuntime } : contact.execution);
+      const prepared = { ...input, resourceLinksSnapshot: deviceRequest ? [] : (thread.resourceLinkIds || (thread.kind === 'direct' ? contact.resourceLinkIds : []) || []).slice(0,20).map(id => this.store.get('workspace_link', id)).filter(Boolean).map(({ id, label, url }) => ({ id, label, url })), ...(execution ? { executionSnapshot: structuredClone(execution) } : {}), contactId: contact.id, contactSnapshot,
         ...(workingProject ? { workingProject } : {}),
         ...((!workingProject && ['codex', 'pi'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
         imPolicy: { allowSilence: !artifactHandoff && !plan && (thread.responsePolicies[contact.id] !== 'always') && (thread.allowSilence ?? imSettings(this.store).allowSilence), allowReactions: !artifactHandoff && !plan },

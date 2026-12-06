@@ -12,7 +12,7 @@ import { EventEmitter, on } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { AssistantManager } from './assistant-manager.mjs';
+import { AssistantManager, CLAUDE_ACP_ID } from './assistant-manager.mjs';
 import { extractTarGzip, runChild, processGroupAlive } from './assistant-install.mjs';
 const ROOT = process.env.TMPDIR || tmpdir();
 const packages = {
@@ -147,7 +147,8 @@ async function fixture({
 function installer({
   fail = false,
   hold = false,
-  ignoreKill = false
+  ignoreKill = false,
+  script = () => '#!/usr/bin/env node\nconsole.log("fixture")\n'
 } = {}) {
   const stats = {
     calls: [],
@@ -189,7 +190,7 @@ function installer({
           [name]: 'bin.mjs'
         }
       }));
-      await writeFile(join(dir, 'bin.mjs'), '#!/usr/bin/env node\nconsole.log("fixture")\n', {
+      await writeFile(join(dir, 'bin.mjs'), script(version), {
         mode: 0o755
       });
       stats.running--;
@@ -1387,4 +1388,43 @@ test('explicit refresh cannot write through a rejected owned-root symlink', asyn
   } finally {
     await manager.close().catch(() => {});
   }
+});
+
+
+test('Claude ACP activates only a compatible bundled CLI and keeps an installed version if upgrade fails', async () => {
+  const adapter = {...npmAgent('claude-acp'), name:'Claude ACP',
+    distribution:{npx:{package:'@agentclientprotocol/claude-agent-acp@2.1.0'}}};
+  let upgradeCompatible = false;
+  const fake = installer({ script: version => '#!/bin/sh\nprintf "%s\\n" "' + (version === '2.1.0' || upgradeCompatible ? '2.1.400' : '2.1.270') + '"\n' });
+  const f = await fixture({agents:[adapter],spawn:fake.spawn});
+  try {
+    await f.executable('npm','1.0.0');
+    let handshakes = 0;
+    f.manager.options.inspectACP = async () => { handshakes++; };
+    const first = await f.manager.start({agentId:CLAUDE_ACP_ID,action:'install',clientId:'claude-adapter-first',expectedVersion:'2.1.0'});
+    assert.equal((await f.wait(first.id)).state,'succeeded');
+    assert.equal(handshakes,1);
+    const previous = await f.manager.launch(CLAUDE_ACP_ID);
+    assert.equal(previous.version,'2.1.0');
+    assert.equal(previous.privateChatValidated,true);
+
+    adapter.version='2.2.0';
+    adapter.distribution.npx.package='@agentclientprotocol/claude-agent-acp@2.2.0';
+    await f.manager.refresh();
+    const next = await f.manager.start({agentId:CLAUDE_ACP_ID,action:'update',clientId:'claude-adapter-second',expectedVersion:'2.2.0'});
+    const result = await f.wait(next.id);
+    assert.equal(result.state,'failed');
+    assert.match(result.error,/未包含受支持/);
+    assert.equal(handshakes,1);
+    assert.deepEqual(await f.manager.launch(CLAUDE_ACP_ID),previous);
+
+    upgradeCompatible = true;
+    const retry = await f.manager.start({agentId:CLAUDE_ACP_ID,action:'update',clientId:'claude-adapter-retry',expectedVersion:'2.2.0'});
+    assert.equal((await f.wait(retry.id)).state,'succeeded');
+    const active = await f.manager.launch(CLAUDE_ACP_ID);
+    assert.equal(active.version,'2.2.0');
+    assert.equal(active.privateChatValidated,true);
+    assert.notEqual(active.command,previous.command);
+    await access(previous.command);
+  } finally { await f.manager.close(); }
 });

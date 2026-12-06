@@ -17,9 +17,25 @@ let permission;
 let persistentFile, persistentSession;
 const persistent = mode.startsWith('acpx-persistent');
 let activePrompt;
+let model = 'sonnet';
+const modelOptions = () => [{ type:'select', id:'model', name:'Model', category:'model', currentValue:model,
+  options:['sonnet','haiku'].map(value => ({value,name:value})) }];
+const permissionMode = { type:'select', id:'mode', name:'Mode', category:'mode', currentValue:'default',
+  options:[{value:'default',name:'Default'}] };
 createInterface({ input: process.stdin }).on('line', async line => {
   const request = JSON.parse(line);
   if (request.method === 'initialize') return send({ id: request.id, result: { protocolVersion: mode === 'version' ? 2 : 1, agentInfo: { name: 'synthetic', version: '1' }, agentCapabilities: persistent ? { loadSession: true } : {}, authMethods: [] } });
+  const sessionSetup = ['session/new','session/load','session/resume'].includes(request.method);
+  const claudePolicy = request.params?._meta?.claudeCode?.options;
+  if (sessionSetup && mode.startsWith('claude-') && (!claudePolicy ||
+      claudePolicy.settingSources?.length !== 0 || !claudePolicy.strictMcpConfig ||
+      claudePolicy.allowDangerouslySkipPermissions !== false || !claudePolicy.settings?.disableAllHooks ||
+      claudePolicy.tools?.join(',') !== 'Read,Write,Edit')) {
+    return send({id:request.id,error:{code:-32602,message:'private Claude policy missing'}});
+  }
+  if (request.method === 'session/set_config_option' && request.params.configId === 'mode') {
+    return send({id:request.id,result:{configOptions:[permissionMode]}});
+  }
   if (persistent && ['session/new', 'session/load'].includes(request.method)) {
     persistentFile = join(request.params.cwd, 'fixture-session.json');
     if (request.method === 'session/new') {
@@ -33,9 +49,29 @@ createInterface({ input: process.stdin }).on('line', async line => {
   }
   if (request.method === 'session/new') {
     if (mode === 'auth') return send({ id: request.id, error: { code: -32000, message: 'Authentication required: SECRET_MUST_NOT_LEAK' } });
-    return send({ id: request.id, result: { sessionId: 'isolated-' + process.pid } });
+    return send({ id: request.id, result: { sessionId: 'isolated-' + process.pid,
+      ...(mode === 'acpx-model' ? { configOptions:modelOptions() } : claudePolicy ? {configOptions:[permissionMode]} : {}) } });
+  }
+  if (mode === 'acpx-model' && request.method === 'session/set_config_option') {
+    if (request.params.configId !== 'model' || !['sonnet','haiku'].includes(request.params.value)) {
+      return send({ id:request.id, error:{code:-32602,message:'fixture option unavailable'} });
+    }
+    model=request.params.value;
+    return send({ id:request.id, result:{configOptions:modelOptions()} });
   }
   if (request.method === 'session/prompt') {
+    if (mode === 'acpx-drop-after-dispatch') process.exit(0);
+    if (mode === 'claude-file-permissions') {
+      permission=request;
+      return send({id:999,method:'session/request_permission',params:{sessionId:request.params.sessionId,
+        toolCall:{toolCallId:'file',title:'Test writing a file',kind:'edit',rawInput:{file_path:process.env.SYNTHETIC_FILE_PATH || 'test.txt'}},
+        options:[{optionId:'yes',kind:'allow_once',name:'Allow'},{optionId:'no',kind:'reject_once',name:'Reject'}]}});
+    }
+    if (mode === 'acpx-model') {
+      send({method:'session/update',params:{sessionId:request.params.sessionId,update:{sessionUpdate:'agent_message_chunk',
+        content:{type:'text',text:model}}}});
+      return send({id:request.id,result:{stopReason:'end_turn'}});
+    }
     if (persistent) {
       if (request.params.prompt[0].text.includes('仅等待本机停止')) { activePrompt = request.id; return; }
       persistentSession.turns++;

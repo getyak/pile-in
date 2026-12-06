@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,4 +53,28 @@ test('ambiguous native option ids cannot turn a denial into an approval', async 
     requestPermission: () => assert.fail('ambiguous option IDs must not render an approval') });
   assert.equal(result.markdown, '权限已拒绝');
   assert.equal(result.verification.permissionsDenied, 1);
+});
+
+test('Claude ACP applies the selected model before dispatch and refuses an unavailable choice', async t => {
+  const scope = await workspace(t);
+  const input = { ...scope, launch: launch('acp_claude-acp', 'acpx-model'), prompt:'synthetic' };
+  const result = await executeManagedACP({ ...input, model:'haiku' });
+  assert.equal(result.markdown, 'haiku');
+  assert.equal(result.identity.model, 'haiku');
+  await assert.rejects(executeManagedACP({ ...input, sessionKey:'unavailable', model:'other',
+    beforeDispatch:() => assert.fail('cannot send with an unavailable model') }), {code:'model_unavailable'});
+});
+
+test('private Claude permits approval only for a file inside the execution directory', {skip:process.platform==='win32'}, async t => {
+  const scope = await workspace(t);
+  const fileInput = { ...scope, launch:launch('acp_claude-acp','claude-file-permissions'), claudePrivateChat:true, prompt:'synthetic' };
+  let approvals=0;
+  const requestPermission=async () => { approvals++; return 'yes'; };
+  const allowed=await executeManagedACP({...fileInput,requestPermission});
+  assert.equal(allowed.markdown,'BAD_PERMISSION');
+  assert.equal(approvals,1);
+  await symlink(join(scope.directory,'missing-outside-work'),join(scope.workspace,'escape.txt'));
+  const denied=await executeManagedACP({...fileInput,sessionKey:'outside',env:{SYNTHETIC_FILE_PATH:'escape.txt'},requestPermission});
+  assert.equal(denied.markdown,'权限已拒绝');
+  assert.equal(approvals,1);
 });

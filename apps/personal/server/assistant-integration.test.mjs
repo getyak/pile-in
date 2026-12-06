@@ -6,17 +6,24 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createPersonalServer } from './index.mjs';
-import { AssistantManagerError } from './assistant-manager.mjs';
+import { AssistantManagerError, CLAUDE_ACP_ID } from './assistant-manager.mjs';
 const fixture = fileURLToPath(new URL('../../../dev/fixtures/acp-agent.mjs', import.meta.url));
 const launch = (version, mode = 'chat') => ({ agentId: 'acp_synthetic', command: process.execPath, args: [fixture, mode], version, protocol: 'acp' });
 const entry = { id: 'acp_synthetic', localAgentId: 'acp_synthetic', name: '合成 ACP 助手', description: 'fixture', kind: 'acp', installed: true, installedVersion: '1.0.0', latestVersion: '2.0.0', updateAvailable: true, installSupported: true, source: 'managed', path: process.execPath, repository: null };
-async function host(run) {
+async function host(run, claude = false) {
  const dataDir = await mkdtemp(join(tmpdir(), 'agentroom-assistant-api-')), events = new EventEmitter(); let server;
- const manager = { version: '1.0.0', busy: false, calls: [], snapshot: async () => ({ checkedAt: new Date().toISOString(), source: { status: 'fresh', checkedAt: new Date().toISOString() }, entries: [{...entry,installed:manager.installed!==false}], operations: [] }), launch: async () => manager.installed===false?null:launch(manager.version, manager.mode), close: async () => {}, hasPendingOperations: () => manager.busy,
+ const catalogEntry = claude ? {...entry,id:CLAUDE_ACP_ID,localAgentId:'claude'} : entry;
+ const manager = { version: '1.0.0', busy: false, calls: [], snapshot: async () => ({ checkedAt: new Date().toISOString(), source: { status: 'fresh', checkedAt: new Date().toISOString() }, entries: [{...catalogEntry,installed:manager.installed!==false}], operations: [] }),
+  launch: async () => manager.installed===false?null:{...launch(manager.version, manager.mode),agentId:catalogEntry.id,privateChatValidated:claude},
+  close: async () => {}, hasPendingOperations: () => manager.busy,
   start: async body => { manager.calls.push(body); if(body.expectedVersion!=='2.0.0')throw new AssistantManagerError(409,'version_changed','版本已变化'); return { id: 'op_fixture', ...body, state: 'queued', version: body.expectedVersion }; } };
  try {
   server = await createPersonalServer({ dataDir, localExecutionProjects: true, autoGroupNetwork: false, sharingAddresses: () => ['127.0.0.1'], sharingPort: 0,
-   discoverLocalAgents: async () => ({ agents: [] }), assistantManager: manager, onChange: () => events.emit('change') });
+   ...(claude ? {localAgentDeps:{home:dataDir,env:{PATH:process.env.PATH,TMPDIR:process.env.TMPDIR}}} : {}),
+   discoverLocalAgents: async () => ({ agents: claude ? [{id:'claude',name:'Claude Code',installed:true,
+    auth:{status:'configured'},execution:{supported:true},
+    profile:{agentId:'claude',defaults:{model:null,provider:'anthropic',thinking:null},models:[],providers:['anthropic'],
+      thinkingLevels:[],modelThinkingLevels:{},version:'claude-fixture'}}] : [] }), assistantManager: manager, onChange: () => events.emit('change') });
   await server.listen();
   const api = async (path, body) => { const response = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: response.status, body: await response.json() }; };
   const until = condition => new Promise((done, reject) => { const timer = setTimeout(() => { events.off('change', check); reject(new Error('fixture did not complete: '+JSON.stringify(server.store.list('thread').map(thread=>({runs:thread.runs.map(run=>({status:run.status,error:run.error,denials:run.acpPermissionsDenied})),decisionStates:thread.decisions.map(item=>[item.kind,item.state])}))))); }, 20000); const check = () => { if(condition()){clearTimeout(timer);events.off('change',check);done();} }; events.on('change',check);check(); });
@@ -152,3 +159,49 @@ test('managed ACP starts in the selected directory and resumes only within the s
   assert.equal(switched.turns, 1);
   assert.notEqual(switched.id, begun.id);
 }));
+
+
+test('Claude ACP reuses the original contact and keeps the chat usable after a lost receipt', () => host(async ({ server, manager, api, until }) => {
+  manager.installed = false;
+  await api('/contacts');
+  assert.equal(server.store.require('contact','agent_claude').id,'agent_claude');
+  const chat = (await api('/chats', {kind:'direct',memberIds:['agent_claude'],clientId:'claude-direct'})).body;
+  const path = `/threads/${chat.id}`;
+  const history = {id:'msg_existing_claude',role:'assistant',contactId:'agent_claude',text:'Existing reply',
+    createdAt:new Date().toISOString(),attachments:[]};
+  server.store.updateThread(chat.id, thread => { thread.messages.push(history); });
+  manager.installed = true;
+  manager.mode = 'acpx-drop-after-dispatch';
+  const accepted = await api(`${path}/messages`, {text:'Attempt with missing receipt',clientId:'claude-drop'});
+  assert.equal(accepted.status, 200);
+  const runId = accepted.body.runs.at(-1).id;
+  const read = () => server.store.require('thread', chat.id);
+  const run = () => read().runs.find(item => item.id === runId);
+  await until(() => !['queued','running','verifying'].includes(run().status));
+  assert.equal(run().status, 'unknown', run().error);
+  assert.equal(run().executionSnapshot.runtime.agentId, CLAUDE_ACP_ID);
+  assert.equal(server.store.get('contact', `agent_${CLAUDE_ACP_ID}`), null);
+
+  const input = server.store.require('conversation_input', runId);
+  assert.ok(input.acpProcessIds.length > 0);
+  server.store.put('conversation_input', {...input, acpProcessIds:[process.pid]});
+  assert.equal((await api(`${path}/reconcile`, {runId,continueWithoutReply:true,clientId:'claude-still-running'})).status,200);
+  await until(() => run().status === 'unknown');
+  assert.match(run().error, /进程尚未结束/);
+
+  server.store.put('conversation_input', input);
+  assert.equal((await api(`${path}/reconcile`, {runId,continueWithoutReply:true,clientId:'claude-continue'})).status,200);
+  await until(() => ['blocked','unknown'].includes(run().status));
+  assert.equal(run().contextDispatch.receiptState,'closed_without_reply',run().error);
+  assert.equal(run().requiresReconciliation,false);
+  assert.equal((await api(`${path}/retry`, {runId,clientId:'claude-should-not-replay'})).status,409);
+
+  manager.mode = 'chat';
+  assert.equal((await api(`${path}/messages`, {text:'Next message',clientId:'claude-next'})).status,200);
+  await until(() => !['queued','running','verifying'].includes(read().runs.at(-1).status));
+  const recovered = read();
+  assert.equal(recovered.runs.at(-1).status,'completed',recovered.runs.at(-1).error);
+  assert.deepEqual(recovered.messages[0],history);
+  assert.equal(recovered.messages.at(-1).contactId,'agent_claude');
+  assert.equal(recovered.runs.length,2);
+}, true));

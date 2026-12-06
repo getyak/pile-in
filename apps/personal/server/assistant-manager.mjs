@@ -7,6 +7,14 @@ import { spawn as nativeSpawn } from 'node:child_process';
 import { AssistantManagerError, fail, boundedDownload, safeRelative, webURL, runChild, installBinary, npmExecutable, ownedExecutable, ownedDirectory, installerEnvironment, installedNpmOwner, processGroupAlive, uvExecutable } from './assistant-install.mjs';
 export { AssistantManagerError } from './assistant-install.mjs';
 export const ASSISTANT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
+export const CLAUDE_ACP_ID = 'acp_claude-acp';
+const CLAUDE_ACP_PACKAGE = '@agentclientprotocol/claude-agent-acp';
+
+export function claudeACPEnvironment(env) {
+  // The pinned adapter ships its own compatible Claude Code binary.
+  const { CLAUDE_CODE_EXECUTABLE: _externalClaude, ...inherited } = env;
+  return { ...inherited, CLAUDE_AGENT_ACP_PROTOCOL: 'v1' };
+}
 const MINION_PYPI_URL = 'https://pypi.org/pypi/minion-code/json';
 const DAY = 24 * 60 * 60 * 1000;
 const LEGACY_UV_REASON = '这个助手需要 Python/uv 安装，暂请从项目主页安装';
@@ -448,7 +456,8 @@ export class AssistantManager {
         args: [...active.args],
         version: active.version,
         protocol: active.protocol,
-        agentId: id
+        agentId: id,
+        ...(id === CLAUDE_ACP_ID && { privateChatValidated: active.privateChatValidated === true })
       };
     } catch {
       return null;
@@ -649,19 +658,21 @@ export class AssistantManager {
     const acp = await Promise.all(registryEntries.map(async item => {
       const managed = await this.managedLaunch(item.id),
         launch = managed || (await this.registrySystemLaunch(item.id)),
-        plan = this.validatePlan(item.plan);
+        plan = this.descriptor(item.id);
       const runtime = packageRuntime(plan);
       const missing = runtime && !runtimes[runtime] ? runtime : null;
+      const claude = item.id === CLAUDE_ACP_ID;
       return {
         id: item.id,
-        localAgentId: item.id,
-        name: item.name,
-        description: item.description,
+        localAgentId: claude ? 'claude' : item.id,
+        name: claude ? 'Claude Code 私聊 · ACP' : item.name,
+        description: claude ? '安装后在原 Claude Code 私聊中启用 ACP，沿用原联系人、模型设置和聊天记录。' : item.description,
         kind: 'acp',
         installed: Boolean(launch),
         installedVersion: launch?.version || null,
         latestVersion: item.latestVersion,
-        updateAvailable: Boolean(launch && newer(item.latestVersion, launch.version)),
+        updateAvailable: Boolean(launch && (newer(item.latestVersion, launch.version) ||
+          claude && plan && !launch.privateChatValidated)),
         installSupported: Boolean(this.storageAvailable && plan && !missing),
         source: managed ? 'managed' : launch ? 'system' : null,
         path: launch?.command || null,
@@ -698,7 +709,9 @@ export class AssistantManager {
         protocol: native.protocol
       } : null;
     }
-    return this.validatePlan(this.state.catalog.registry.find(item => item.id === id)?.plan);
+    const plan = this.validatePlan(this.state.catalog.registry.find(item => item.id === id)?.plan);
+    if (id === CLAUDE_ACP_ID && (plan?.type !== 'npm' || plan.package !== CLAUDE_ACP_PACKAGE)) return null;
+    return plan;
   }
   start(input = {}) {
     const request = this.acceptance.catch(() => {}).then(() => this.accept(input));
@@ -832,7 +845,8 @@ export class AssistantManager {
           if (result.code !== 0) fail(503, 'install_failed', '安装未完成，请检查网络和运行环境后重试');
         };
         if (runtime === 'npm') {
-          await runInstaller(['install', '--prefix', staging, '--no-audit', '--no-fund', '--save-exact', `${plan.package}@${plan.version}`]);
+          await runInstaller(['install', '--prefix', staging, '--no-audit', '--no-fund', '--save-exact',
+            ...(op.agentId === CLAUDE_ACP_ID ? ['--prefer-offline'] : []), `${plan.package}@${plan.version}`]);
           command = await npmExecutable(staging, plan);
         } else {
           command = await uvExecutable(staging, plan, runInstaller, env);
@@ -842,7 +856,38 @@ export class AssistantManager {
         signal: controller.signal
       });
       if (controller.signal.aborted || this.closed) fail(409, 'install_interrupted', '安装已停止');
-      const directory = join('versions', op.agentId, `${plan.version}-${hash(plan).slice(0, 12)}`),
+      if (op.agentId === CLAUDE_ACP_ID) {
+        op.progress = '正在检查 Claude Code ACP 握手…';
+        op.updatedAt = this.stamp();
+        await this.persist();
+        this.notify();
+        try {
+          const env = claudeACPEnvironment(this.env);
+          const track = child => this.trackInstallerChild(op, controller, child);
+          const cli = await runChild(command, [...plan.args, '--cli', '--version'], {
+            env, cwd: staging, signal: controller.signal, onChild: track, timeoutMs: 15_000, maxBytes: 32_768, capture: true,
+          });
+          const cliVersion = cli.code === 0 ? versionOf(cli.text) : null;
+          if (!cliVersion || newer('2.1.328', cliVersion)) {
+            fail(503, 'claude_acp_incompatible_cli', '适配器未包含受支持的 Claude Code，原版本仍可用。');
+          }
+          const inspect = this.options.inspectACP || (await import('./acp-client.mjs')).inspectACP;
+          await inspect({
+            launch: { command, args: plan.args },
+            workspace: staging,
+            env,
+            signal: controller.signal,
+            onProcess: track,
+            timeoutMs: 15_000,
+          });
+        } catch (cause) {
+          if (cause.code === 'stop_unconfirmed' || cause.code === 'claude_acp_incompatible_cli') throw cause;
+          fail(503, 'claude_acp_handshake_failed', 'Claude Code ACP 握手失败，原版本仍可用。请重新安装这个适配器后再试。');
+        }
+        if (controller.signal.aborted || this.closed) fail(409, 'install_interrupted', '安装已停止');
+      }
+      const candidate = op.agentId === CLAUDE_ACP_ID ? randomUUID().slice(0, 12) : hash(plan).slice(0, 12);
+      const directory = join('versions', op.agentId, `${plan.version}-${candidate}`),
         final = join(this.root, directory),
         relativeCommand = relative(staging, command);
       if (!safeRelative(relativeCommand)) fail(400, 'invalid_executable', '安装结果不可用');
@@ -867,12 +912,13 @@ export class AssistantManager {
         args: plan.args,
         version: plan.version,
         protocol: plan.protocol,
+        ...(op.agentId === CLAUDE_ACP_ID && { privateChatValidated: true }),
         ...(op._entry ? {
           entry: op._entry
         } : {})
       };
       op.state = 'succeeded';
-      op.progress = '已安装，可继续添加联系人';
+      op.progress = op.agentId === CLAUDE_ACP_ID ? '已通过握手，可打开原 Claude Code 私聊' : '已安装，可继续添加联系人';
       op.updatedAt = this.stamp();
       try {
         await this.persist();

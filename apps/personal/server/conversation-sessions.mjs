@@ -1,5 +1,13 @@
 import { join } from 'node:path';
 import { APIError, digest, id, now } from './store.mjs';
+import { CLAUDE_ACP_ID } from './assistant-manager.mjs';
+
+export function canCloseConversationWithoutReply(thread, run, session) {
+  if (thread.kind !== 'direct' || thread.purpose || thread.sharedAgent || thread.taskTeam || thread.federatedAgentScope ||
+      run?.mode !== 'codex' || session?.threadId !== thread.id || session.pendingRunId !== run.id) return false;
+  return session.adapter.id === 'codex' || (session.adapter.id === 'acp' && run.localAgentId === 'claude' &&
+    run.executionSnapshot?.runtime?.protocol === 'acp' && run.executionSnapshot.runtime.agentId === CLAUDE_ACP_ID);
+}
 
 export const canonical = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
@@ -126,15 +134,14 @@ export class ConversationSessions {
     this.publishSummary({...manifest,state:unknown?'unknown':'not_sent'});
   }
 
-  closeCodexWithoutReply(threadId, runId, error, { stopConfirmed = false } = {}) {
+  closeConversationWithoutReply(threadId, runId, error, { stopConfirmed = false } = {}) {
     const input = this.store.get('conversation_input', runId);
     if (input?.threadId !== threadId || !['sending', 'unknown'].includes(input.state)) return false;
     const session = this.store.require('conversation_session', input.sessionId);
     const thread = this.store.require('thread', threadId);
     const run = thread.runs.find(item => item.id === runId);
-    if (thread.kind !== 'direct' || thread.purpose || thread.sharedAgent || thread.taskTeam ||
-        session.adapter.id !== 'codex' || session.threadId !== threadId || session.pendingRunId !== runId ||
-        run?.status !== 'running' || run.cancelPending || (run.stopUnconfirmed && !stopConfirmed)) return false;
+    if (!canCloseConversationWithoutReply(thread, run, session) || run.status !== 'running' ||
+        run.cancelPending || (run.stopUnconfirmed && !stopConfirmed)) return false;
     this.store.transaction(() => {
       const finishedAt = now();
       const closed = { ...input, state: 'closed_without_reply', finishedAt };

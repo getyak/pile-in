@@ -52,6 +52,7 @@ const MESSAGES = Object.freeze({
   provider_unreachable: 'Codex 与模型服务的连接中断。请在运行 Codex 的设备上检查网络。',
   model_unavailable: '当前模型不可用，请重新读取本机配置或在联系人中选择模型；没有切换提供商。',
   model_mismatch: '助手返回的模型与这次指定的模型不一致，未将结果标记为完成。',
+  claude_provider_invalid: 'Claude Code 私聊无法确认原服务配置，请重新检查本机网关和登录后重试。',
   reply_missing: 'Codex 已结束本轮，但没有返回文字回复。',
   execution_failed: '助手没有返回可确认的回复。',
 });
@@ -643,17 +644,69 @@ async function restrictedCodexMcp(command, deps, disabled, signal, cwd, config =
   return `mcp_servers={${servers.map(server => `${JSON.stringify(server.name)}={enabled=false}`).join(',')}}`;
 }
 
+const claudeCredentialKeys = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'];
+const claudeProviderKeys = [
+  'ANTHROPIC_BASE_URL', ...claudeCredentialKeys,
+  'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
+];
+
+export async function claudePrivateProvider({ env = process.env, home = homedir() } = {}) {
+  const filename = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
+  let settings = {};
+  try {
+    const info = await stat(filename);
+    if (!info.isFile() || info.size > 524288) throw Error();
+    settings = JSON.parse(await readFile(filename, 'utf8'));
+  } catch (cause) {
+    if (cause.code !== 'ENOENT') throw new LocalAgentError('claude_provider_invalid');
+  }
+  const config = settings?.env ?? {};
+  const credentials = claudeCredentialKeys.some(key => env[key]) ? env : config;
+  const endpoint = env.ANTHROPIC_BASE_URL || config.ANTHROPIC_BASE_URL;
+  // Keep credentials bound to the endpoint from their own configuration.
+  if (claudeCredentialKeys.some(key => credentials[key]) && endpoint !== credentials.ANTHROPIC_BASE_URL) {
+    throw new LocalAgentError('claude_provider_invalid');
+  }
+  const values = Object.fromEntries(claudeProviderKeys.flatMap(key => {
+    const value = claudeCredentialKeys.includes(key) ? credentials[key] : env[key] || config[key];
+    if (value === undefined || value === '') return [];
+    if (typeof value !== 'string' || value.length > 8192 || /[\u0000-\u001f\u007f]/.test(value)) {
+      throw new LocalAgentError('claude_provider_invalid');
+    }
+    return [[key, value]];
+  }));
+  if (values.ANTHROPIC_BASE_URL) {
+    try {
+      const url = new URL(values.ANTHROPIC_BASE_URL);
+      if (url.username || url.password || url.hash || url.protocol !== 'https:' &&
+          !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw Error();
+    } catch { throw new LocalAgentError('claude_provider_invalid'); }
+  }
+  // The immutable execution snapshot holds the fingerprint, not the environment values.
+  return { env: { ...env, ...values }, fingerprint: digest(JSON.stringify(values)) };
+}
+
 export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace, signal, onEvent, onProcess, executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject = false, isolateUserContext = false, deps: injected = {} } = {}) {
   const deps = options(injected);
   const runtime = executionSnapshot?.runtime || await deps.assistantManager?.launch(id);
   if (runtime?.protocol === 'acp') {
     if (isolateUserContext || toolSession || deviceAccess === 'chat') throw new LocalAgentError('guest_configuration_unsupported');
+    const claudePrivateChat = id === 'claude' && runtime.agentId === 'acp_claude-acp';
+    if (claudePrivateChat) {
+      if (conversationSession?.session.adapter.id !== 'acp') throw new LocalAgentError('execution_unsupported');
+      const provider = await claudePrivateProvider(deps);
+      if (runtime.providerFingerprint !== provider.fingerprint) throw new LocalAgentError('claude_provider_invalid');
+      deps.env = provider.env;
+    }
     const assertWorkspace = workingProject ? beforeDispatch : undefined;
     if (conversationSession?.session.adapter.id === 'acp') {
       const { executeManagedACP } = await import('./acp-runtime.mjs');
       const { session, beforeDispatch, assertActive, requestPermission, redact, redactRecord } = conversationSession;
       return executeManagedACP({ launch: runtime, workspace, directory: session.directory, sessionKey: session.id,
         previous: session.receipt, prompt, mediaFiles, signal, onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, redact, redactRecord, env: deps.env,
+        claudePrivateChat,
+        ...(id === 'claude' && executionSnapshot.modelPolicy === 'fixed' ? { model: executionSnapshot.model } : {}),
+        ...(id === 'claude' && executionSnapshot.thinkingPolicy !== 'follow' ? { thinking: executionSnapshot.thinking } : {}),
         maxBytes: deps.maxOutputBytes, timeoutMs: deps.executionTimeoutMs,
       });
     }
