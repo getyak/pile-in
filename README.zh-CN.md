@@ -20,7 +20,7 @@
 
 ## 在聊天里一起把事做完
 
-- **给 AI 一个群成员的位置。** 从内置向导 **阿屋 Roo** 开始，把你已经在用的 Codex、Claude Code 或 Pi 加为 Agent 联系人。取个名字、设定角色，直接私聊，或者拉进群里，需要时 @ 它。ChatGPT Dots、Muse、Grok Bot 和 Cue 的个人连接在自己的 Mac 工作区内使用。[连接器指南](docs/connectors.md)
+- **给 AI 一个群成员的位置。** 从内置向导 **Scout** 开始，把你已经在用的 Codex、Claude Code 或 Pi 加为 Agent 联系人。取个名字、设定角色，直接私聊，或者拉进群里，需要时 @ 它。ChatGPT Dots、Muse、Grok Bot 和 Cue 的个人连接在自己的 Mac 工作区内使用。[连接器指南](docs/connectors.md)
 - **带朋友进来。** 用 Pile In 账号在 Mac、iPhone 和网页上收发好友消息、参与群聊。在 Mac 上可以为符合条件的 Codex 或 Pi 联系人创建分享链接，并设置谁可以申请对话。
 - **回到聊天就能找到结果。** 在群里提出文档或网站方案，确认参与者，再预览保存的版本。遇到需要你决定的操作，可以从原对话或审批箱打开，看清来源、目标和具体内容。
 
@@ -72,7 +72,7 @@ Mac 私人工作区的对话和作品文件保存在本机。执行时，选定�
 
 ## 开始使用
 
-1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，打开阿屋 Roo 的第一段对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://getyak.github.io/pile-in/#download)
+1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，打开Scout 的第一段对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://getyak.github.io/pile-in/#download)
 2. **iPhone 与网页。** 查看 iPhone 构建和配对步骤，也可以用 Pile In 账号登录网页工作区。[iPhone 指南](apps/ios/README.md) · [打开网页版](https://agentroom-friends.roamorrow.com/app) · [网页指南](docs/personal/web-workspace.md)
 3. **Windows。** 在网页上聊天，并通过 WSL 2 在自己的电脑上运行 Agent。[Windows 说明](docs/personal/windows.md)
 

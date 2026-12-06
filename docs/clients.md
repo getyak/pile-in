@@ -4,7 +4,7 @@
 
 Signed-in users can open and continue their own Mac Agent conversations from Agents and Chats. The source workspace shows whether it is online. Manual private pairing remains available in Settings → Workspaces for a configured direct source.
 
-On the Mac, Contacts → My Workspaces (我的工作区) opens `im-owned-workspace-catalog` from `im-owned-workspaces-open`. It lists other sources by workspace ID. The original remote chat opens in `im-owned-workspace-chat`, and recent Chat rows use `im-owned-chat-<sourceId>-<threadId>` with `im-owned-conversations-more` for pagination. The Web workspace continues to open the same original chat from its Agents workspace directory.
+On the Mac, Scout's conversation → My Workspaces (我的工作区) opens `im-owned-workspace-catalog` from `im-owned-workspaces-open`. It lists other sources by workspace ID. The original remote chat opens in `im-owned-workspace-chat`, and recent Chat rows use `im-owned-chat-<sourceId>-<threadId>` with `im-owned-conversations-more` for pagination. The Web workspace continues to open the same original chat from its Agents workspace directory.
 
 Native acceptance uses SwiftUI accessibility identifiers and the actual target simulator. The Friends service is the account authority. The paired Mac workspaces use the [companion API](api.md#iphone-companion).
 
@@ -103,13 +103,13 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 
 `dev/mcp-access-acceptance.mjs` uses a synthetic Nango server and isolated workspace to exercise real form submission, token isolation, scope persistence, conflict recovery, renewal, per-chat overrides and 390px layout. `dev/mcp-native-acceptance.mjs` runs the Nango create/read/scope/renew/delete journey through the real fixed Electron IPC with a hidden window and isolated profile. Provider account acceptance is separate.
 
-## First conversation: 阿屋 Roo (GET-518)
+## First conversation: Scout (GET-518)
 
 New workspaces open one persistent guide DM, identified by the product mascot. Configuration detection is distinct from successful execution. Existing profiles keep their normal entry; Settings → 测试与引导 deliberately reopens the guide without clearing data. The inline guide uses existing contact/discovery/connection/role flows and approvals.
 
-In a new Mac workspace, Roo can open the configured official Matrix welcome room. After the app confirms membership, `workspace-official-welcome` shows the welcome message and `workspace-official-welcome-open` opens the room. An unresolved join exposes `workspace-official-welcome-retry`. The person’s marked join appears as a contact card in the room, where another member can use the existing add-contact action. [Official welcome room](matrix-events.md#official-welcome-room)
+In a new Mac workspace, Scout can open the configured official Matrix welcome room. After the app confirms membership, `workspace-official-welcome` shows the welcome message and `workspace-official-welcome-open` opens the room. An unresolved join exposes `workspace-official-welcome-retry`. The person’s marked join appears as a contact card in the room, where another member can use the existing add-contact action. [Official welcome room](matrix-events.md#official-welcome-room)
 
-Existing unbound Roo and historical Roomie companions use the saved local default, then Codex, Claude Code and Pi when eligible. This works after onboarding is complete. The original Roomie conversation and identity survive the upgrade, and its settings show the selected local model through the normal Agent information card. A later authentication/configuration failure keeps the selected backend and exposes its current state.
+Existing unbound Scout and historical Roomie companions use the saved local default, then Codex, Claude Code and Pi when eligible. This works after onboarding is complete. The original Roomie conversation and identity survive the upgrade, and its settings show the selected local model through the normal Agent information card. A later authentication/configuration failure keeps the selected backend and exposes its current state.
 
 | Surface | `data-testid` |
 | --- | --- |
@@ -148,7 +148,7 @@ Custom roles and human contacts are secondary picker actions. The role editor pl
 
 | Surface | `data-testid` |
 | --- | --- |
-| Welcome / contacts entry | `workspace-welcome-local`, `im-local-add-entry` |
+| Welcome / Scout entry | `workspace-welcome-local`, `workspace-guide-local` |
 | Picker / fresh check / retry | `im-local-picker`, `im-local-refresh`, `im-local-retry` |
 | Candidate / single row action | `im-local-candidate-<agentId>`, `im-local-action-<agentId>` |
 | Unsupported disclosure / empty / connect | `im-local-other`, `im-local-empty`, `im-local-connect-empty`, `im-local-connect` |
@@ -608,7 +608,7 @@ Approval cards from connectors use the choice keys the connector sends:
 
 | Surface | `data-testid` |
 | --- | --- |
-| Contacts / new-chat entry | `im-onboarding-open`, `im-new-onboarding` |
+| Scout's role suggestions | `workspace-guide-roles` |
 | Preparation dialog | `im-onboarding`, `im-onboarding-agent`, `im-onboarding-goal` |
 | Source controls | `im-onboarding-context`, `im-onboarding-recent`, `im-onboarding-memories` |
 | Start/progress/cancel | `im-onboarding-start`, `im-onboarding-status`, `im-onboarding-cancel`, `im-onboarding-result`, `im-onboarding-evidence` |
@@ -645,7 +645,7 @@ The quiet `im-chat-info` header displays the peer/group and status (`im-header-s
 | Mutations / recovery | `im-agent-save`, `im-agent-run-now`, `im-agent-pause`, `im-agent-unsaved`, `im-agent-error`, `im-agent-reload`, `im-agent-notice` |
 | Run history / system trigger | `im-agent-history`, `im-agent-run-<runId>`, `im-agent-run-open-<runId>`, `im-schedule-event` |
 | MCP explicit planner | `im-contact-chat-backend`, `im-contact-chat-backend-hint` |
-| Discovery entry / body / contact | `im-discovery-entry`, `im-host-discovery`, `im-discovery-contact` (`data-contact-id`), `im-discovery-open-<contactId>` |
+| Discovery entry / body / contact | `workspace-guide-discover`, `im-host-discovery`, `im-discovery-contact` (`data-contact-id`), `im-discovery-open-<contactId>` |
 | Discovery actions / state | `im-discovery-refresh`, `im-discovery-retry`, `im-discovery-empty`, `im-discovery-more`, `im-discovery-prepare`, `im-discovery-connect`, `im-discovery-details` |
 
 Schedules start disabled. Run Now requires a saved active goal. Pause turns off later scheduling and invalidates queued ticks; it does not claim to stop an operation already sent. Save conflict/network errors preserve editing. App exit and Mac sleep suspend scheduling. Fixed remote schedules do not claim structured autonomy. Human contacts remain local-only until an actual messaging transport exists.
@@ -717,15 +717,15 @@ Global personal workspace operation errors use `im-error`.
 
 Connections → 本机助手（`personal-local-runtime-heading`，已知系统显示于 `personal-local-runtime-platform`） includes collapsed `personal-cc-switch` details. Client summaries use `personal-cc-switch-<codex|claude|pi|gemini|opencode>`. Read failure renders `personal-cc-switch-unavailable`, with retry through existing `personal-integrations-refresh`; an absent database renders nothing. MCP/Skills names expand progressively. Unknown schema values say 未识别. Configuration does not grant execution or import extensions into contacts.
 
-## 阿屋 Roo setup and shared groups (GET-547)
+## Scout setup and shared groups (GET-547)
 
-The first-launch card uses the Pile In table illustration and shows the backend that 阿屋 Roo will use. Decorative entrances honor reduced motion. The composer and ordinary timeline keep their existing selectors and behavior.
+The first-launch card uses the Pile In table illustration and shows the backend that Scout will use. Decorative entrances honor reduced motion. The composer and ordinary timeline keep their existing selectors and behavior.
 
-阿屋 Roo's inline card adds `workspace-guide-setup`; `roomie-open` opens that same direct conversation and expands `roo-settings`. Chat uses `im-message-input` / `im-send` and the ordinary timeline. Inline configuration retains `roomie-chat`, `roomie-resources`, `roomie-project-choose`, `roomie-link-add`, `roomie-role-card`, `roomie-add-role`, `roomie-group-card`, `roomie-create-group`, `roomie-apply-project`, `roomie-monitor`, `roomie-cancel` and `roomie-reconcile`; `roomie-prepare` explicitly starts suggestions, while `roomie-backend` / `roomie-save-backend` update the actual 阿屋 Roo chat backend/configuration. The former `roomie-input` / `roomie-send` composer is retired. Reload/reopen retains messages, jobs, drafts and explicit adoptions; old setup drafts transfer only into an empty ordinary draft.
+Scout uses the standard `im-contact-<contactId>` and `im-chat-<threadId>` rows. The primary contact appears first and the chat is pinned by default. `workspace-guide-setup` expands `roo-settings` inside the conversation. Chat uses `im-message-input` / `im-send` and the ordinary timeline. Inline configuration retains `roomie-chat`, `roomie-resources`, `roomie-project-choose`, `roomie-link-add`, `roomie-role-card`, `roomie-add-role`, `roomie-group-card`, `roomie-create-group`, `roomie-apply-project`, `roomie-monitor`, `roomie-cancel` and `roomie-reconcile`; `roomie-prepare` explicitly starts suggestions, while `roomie-backend` / `roomie-save-backend` update the actual Scout chat backend/configuration. The former `roomie-input` / `roomie-send` composer is retired. Reload/reopen retains messages, jobs, drafts and explicit adoptions; old setup drafts transfer only into an empty ordinary draft.
 
 `im-group-editor` with no selection shows `im-pair-hint`; one selection opens/reuses a DM and `im-group-selection-hint` describes the next action. With two or more selected contacts it exposes the group name and automatic member collage. Historical groups can be reduced below three without replacing their IDs. Human `im-avatar` images use bundled fictional portraits (`data-avatar-source="person"`), including the owner and guest identities; they ship at 288 px because no avatar paints larger than 96 CSS px. Embedded tiles retain GET-546's `im-group-member-avatar` contract and contain no presence/activity ornaments.
 
-`group-sharing-open` opens members, works and sharing; `group-tab-invite`, `group-brief`, `group-prepare`, `group-publish`, `group-copy-invite` cover explicit invitation review. `play-nickname`/`play-join` accept an invitation; `group-guest-chat`, `group-message`/`group-send` display the same scoped conversation; `group-guest-people` toggles its `group-roster`. Member portraits retain their square size beside names in owner and guest rosters. Guest controls cannot stop owner tasks or open private profiles. `dev/integrated-groups-acceptance.mjs` checks owner/guest shared messages, draft preservation, notes/games and removal. `dev/roomie-acceptance.mjs` checks 阿屋 Roo projects, verified suggestions, explicit group adoption and restart persistence.
+`group-sharing-open` opens members, works and sharing; `group-tab-invite`, `group-brief`, `group-prepare`, `group-publish`, `group-copy-invite` cover explicit invitation review. `play-nickname`/`play-join` accept an invitation; `group-guest-chat`, `group-message`/`group-send` display the same scoped conversation; `group-guest-people` toggles its `group-roster`. Member portraits retain their square size beside names in owner and guest rosters. Guest controls cannot stop owner tasks or open private profiles. `dev/integrated-groups-acceptance.mjs` checks owner/guest shared messages, draft preservation, notes/games and removal. `dev/roomie-acceptance.mjs` checks Scout projects, verified suggestions, explicit group adoption and restart persistence.
 
 ### Member selection (GET-549)
 

@@ -112,15 +112,16 @@ try {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
     await expect(page.getByTestId(`im-pin-${chat.id}`)).toBeFocused();
   }
+  const scoutChat = (await request('/bootstrap')).workspace.guideThreadId;
   const pinnedOrder = () => page.getByTestId('im-pinned').evaluate(node => [...node.querySelectorAll('.im-chat-row')].map(item => item.dataset.testid));
-  await expect.poll(pinnedOrder).toEqual([first, group, direct].map(chat => `im-chat-${chat.id}`));
+  await expect.poll(pinnedOrder).toEqual([scoutChat, first.id, group.id, direct.id].map(id => `im-chat-${id}`));
   await expect(page.getByTestId(`im-chat-${direct.id}`)).toHaveCount(1);
   await page.getByTestId(`im-chat-${direct.id}`).click();
   await expect(page.getByTestId(`im-chat-${direct.id}`)).toBeFocused();
   await page.getByTestId(`im-chat-${direct.id}`).press('Alt+ArrowUp');
-  await expect.poll(pinnedOrder).toEqual([first, direct, group].map(chat => `im-chat-${chat.id}`));
+  await expect.poll(pinnedOrder).toEqual([scoutChat, first.id, direct.id, group.id].map(id => `im-chat-${id}`));
   await page.reload();
-  await expect.poll(pinnedOrder).toEqual([first, direct, group].map(chat => `im-chat-${chat.id}`));
+  await expect.poll(pinnedOrder).toEqual([scoutChat, first.id, direct.id, group.id].map(id => `im-chat-${id}`));
   const directRow = page.getByTestId(`im-chat-${direct.id}`);
   const timeline = page.getByTestId('im-timeline');
   const menu = page.getByTestId('im-conversation-menu');

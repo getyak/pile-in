@@ -72,7 +72,12 @@ export function ListToolbar({ screen, search, filter, attention = 0, inputRef, o
 }
 
 const pinsKey = "agentstudio.messenger.pins";
-const readPins = () => { try { return normalizePins(JSON.parse(localStorage.getItem(pinsKey) || "null")); } catch { return []; } };
+const defaultPinsKey = "agentstudio.messenger.pin-defaults";
+function readPinnedIds(key: string) {
+  try { return normalizePins(JSON.parse(localStorage.getItem(key) || "null")); }
+  catch { return []; }
+}
+const readPins = () => ({ ids: readPinnedIds(pinsKey), defaults: readPinnedIds(defaultPinsKey) });
 
 export type ConversationEntry = {
   id: string; testId: string; title: string; searchTerms?: string;
@@ -98,7 +103,7 @@ const attentionLabel = (chat: ConversationEntry) => {
   return chat.attentionKind === undefined && (chat.pendingApprovals || chat.status === "needs_input") ? "等待你审批" : "";
 };
 
-export function ConversationList({ threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true }: {
+export function ConversationList({ threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
   threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   search: string; filter: string; selected: string | null; loading: boolean;
   onOpen: (id: string) => Promise<boolean> | void; onNew: () => void; notifications?: ConversationNotifications;
@@ -106,8 +111,11 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   reading?: ConversationReading;
   localReading?: LocalConversationUnread;
   detailOpen?: boolean;
+  defaultPinnedId?: string;
 }) {
-  const [pins, setPins] = useState(readPins);
+  const [storedPins, setPins] = useState(readPins);
+  const defaultPin = defaultPinnedId && !storedPins.defaults.includes(defaultPinnedId) ? defaultPinnedId : undefined;
+  const pins = defaultPin ? [defaultPin, ...storedPins.ids.filter(id => id !== defaultPin)] : storedPins.ids;
   const [saveError, setSaveError] = useState(false);
   const [notificationError, setNotificationError] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
@@ -181,9 +189,14 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
     const positions = new Map(visible.map((pin, index) => [pin, reordered[index]!]));
     save(pins.map(pin => positions.get(pin) ?? pin));
   };
-  const save = (next: string[]) => {
+  const save = (ids: string[], defaults = storedPins.defaults) => {
+    const next = { ids, defaults: defaultPinnedId && !defaults.includes(defaultPinnedId) ? [...defaults, defaultPinnedId] : defaults };
     setPins(next);
-    try { localStorage.setItem(pinsKey, JSON.stringify(next)); setSaveError(false); } catch { setSaveError(true); }
+    try {
+      localStorage.setItem(pinsKey, JSON.stringify(next.ids));
+      if (next.defaults !== defaults) localStorage.setItem(defaultPinsKey, JSON.stringify(next.defaults));
+      setSaveError(false);
+    } catch { setSaveError(true); }
   };
   const changePin = async (chat: ConversationEntry) => {
     if (awaitingRegistration(chat)) return;
@@ -193,7 +206,10 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       return;
     }
     if (await organization.update(key, "pinned", !pinnedIds.has(chat.id)) && pinnedOnDevice.has(chat.id)) {
-      save(readPins().filter(id => id !== chat.id));
+      const latest = readPins();
+      const ids = defaultPin && defaultPin !== chat.id && !latest.defaults.includes(defaultPin)
+        ? [defaultPin, ...latest.ids.filter(id => id !== defaultPin)] : latest.ids;
+      save(ids.filter(id => id !== chat.id), latest.defaults);
     }
   };
   const restoreFocus = (id: string, trigger: HTMLElement) => requestAnimationFrame(() => {
@@ -205,7 +221,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   });
   const closeMenu = (focus = false) => { if (focus && menu) restoreFocus(menu.id, menu.trigger); setMenu(null); };
   useEffect(() => {
-    const sync = (event: StorageEvent) => { if (event.key === pinsKey || event.key === null) setPins(readPins()); };
+    const sync = (event: StorageEvent) => { if (event.key === pinsKey || event.key === defaultPinsKey || event.key === null) setPins(readPins()); };
     window.addEventListener("storage", sync); return () => window.removeEventListener("storage", sync);
   }, []);
   useEffect(() => {

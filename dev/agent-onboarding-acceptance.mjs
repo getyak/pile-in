@@ -54,7 +54,9 @@ try {
  expect(completed.runs[0].participation.action).toBe('silence');expect(completed.messages).toHaveLength(1);expect(completed.artifacts).toHaveLength(0);check('ambient group message reaches the agent, which can complete silently');
  await request(`/threads/${group.id}/messages`,{text:'@codex 这是合成验收，请简短回应你当前配置的名称。不要调用工具。',clientId:crypto.randomUUID()});
  await expect.poll(async()=>{completed=await request(`/threads/${group.id}`);return completed.runs.at(-1)?.status;},{timeout:real?180000:15000}).toBe('completed');expect(completed.messages.filter(m=>m.role==='assistant')).toHaveLength(1);check('explicit attention produces attributed text without protocol JSON');
- await page.getByTestId('im-nav-contacts').click();await page.getByTestId('im-onboarding-open').click();await expect(page.getByTestId('im-onboarding')).toBeVisible();
+ await page.getByTestId('im-nav-chats').click();
+  await page.getByTestId(`im-chat-${(await request('/bootstrap')).workspace.guideThreadId}`).click();
+  await page.getByTestId('workspace-guide-roles').click();await expect(page.getByTestId('im-onboarding')).toBeVisible();
  if (verifiedModel) {
    await page.getByTestId('im-onboarding-agent').selectOption('agent_codex');
    await page.getByTestId('im-model-select').selectOption('fixed');
@@ -78,7 +80,9 @@ try {
  expect(prepared.probe.status).toBe('passed');
  if (verifiedModel) expect(prepared.executionSnapshot.model).toBe(verifiedModel);
  await page.screenshot({path:join(output,'suggestions.png')});
- await page.reload();await page.getByTestId('im-nav-contacts').click();await page.getByTestId('im-onboarding-open').click();await expect(page.getByTestId('im-role-suggestion').first()).toBeVisible();check('reload recovers the durable suggestion and its evidence');
+ await page.reload();await page.getByTestId('im-nav-chats').click();
+  await page.getByTestId(`im-chat-${(await request('/bootstrap')).workspace.guideThreadId}`).click();
+  await page.getByTestId('workspace-guide-roles').click();await expect(page.getByTestId('im-role-suggestion').first()).toBeVisible();check('reload recovers the durable suggestion and its evidence');
  if (real) {
    const evidence = page.getByTestId('im-onboarding-evidence').first();
    await evidence.click();

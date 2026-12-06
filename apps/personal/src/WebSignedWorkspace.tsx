@@ -1,3 +1,4 @@
+import { GUIDE_NAME } from "../server/guide-name.mjs";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -539,7 +540,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           <button type="button" className="web-button" onClick={back}>返回会话列表</button>
         </div> : emptyInbox ? <div className="web-empty web-welcome" data-testid="web-welcome">
           <img className="web-welcome-portrait" src={guidePortrait} width={56} height={56} alt="" />
-          <h2>我是阿屋 Roo</h2>
+          <h2>我是{GUIDE_NAME}</h2>
           <p>这里还没有会话。先连接一台电脑，你的 Agent 就能在浏览器里回复你。</p>
           <div className="web-welcome-actions">
             <a className="web-button web-primary" href={routeHref({ view: "agents", runnerSetup: true })} data-testid="web-welcome-connect"

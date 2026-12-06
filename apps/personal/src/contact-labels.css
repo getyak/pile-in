@@ -84,5 +84,3 @@
 .im-agent-directory-group > summary:hover { background: var(--im-hover); color: var(--im-ink); }
 .im-agent-directory-group > summary small { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .im-agent-directory-group[open] > summary > svg { transform: rotate(90deg); }
-.im-contact-tools { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 2px 8px; }
-.im-contact-tools .im-text-button { padding: 3px 1px; font-size: 11px; }
