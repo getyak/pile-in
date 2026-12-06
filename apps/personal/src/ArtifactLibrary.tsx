@@ -276,7 +276,6 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
         {(items.length > 0 || results.hasMore) && <>
           <div className="material-library-count" aria-live="polite">
             <span data-testid="library-result-count">{results.total} 项资料</span>
-            <span>最新在前</span>
           </div>
           {groups.map(group => <section key={group.label} className="material-library-group" aria-label={group.label}>
             <h2>{group.label}</h2>
@@ -379,11 +378,11 @@ function MaterialRow({ item, favorite, highlight, selected, saving, disabled, on
         <span className="material-row-meta">
           {source && <span title={source} className="material-row-source" data-testid={`library-material-source-${item.id}`}><MessageCircle size={12} aria-hidden /><span>{source}</span></span>}
           {separateAuthor && <span title={separateAuthor} className="material-row-author">{separateAuthor}</span>}
+          {isWork && <span className="material-row-work">作品</span>}
           {validDate && <time dateTime={item.createdAt} title={fullDate.format(date)} data-testid={`library-material-date-${item.id}`}>{shortDate.format(date)}</time>}
         </span>
         {item.snippet && <span className="material-row-snippet">{highlightText(item.snippet, highlight)}</span>}
         <span className="material-row-meta">
-          {isWork && <span className="material-row-work">作品</span>}
           {(!isWork || item.kind === "website") && <span>{type}</span>}
           {!isWork && item.promotedArtifactId && <span title="已存为作品">原文件</span>}
           {size && <span>{size}</span>}
