@@ -111,9 +111,18 @@ button.web-peer-identity:hover { background: var(--web-well); }
 }
 .web-peer-message.mine { justify-content: flex-end; }
 .web-peer-message[data-connected] { margin-block-start: 3px; }
-.web-peer-group .web-peer-message:not(.mine) { padding-inline-start: 36px; }
+.web-peer-message:not(.mine) { padding-inline-start: 36px; }
 .web-peer-message-avatar { position: absolute; inset: 2px auto auto 0; }
-.web-peer-message-avatar > .im-avatar { width: 28px; height: 28px; }
+.web-peer-message-contact {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.web-peer-message-contact:focus-visible { outline: 2px solid var(--web-accent); outline-offset: 2px; }
+:is(.web-peer-message-avatar, .web-peer-message-contact) > .im-avatar { width: 28px; height: 28px; }
 .web-peer-stack {
   position: relative;
   width: fit-content;
@@ -270,8 +279,8 @@ button.web-peer-identity:hover { background: var(--web-well); }
   .web-peer-pane { --web-peer-gutter: 12px; }
   .web-peer-header { min-height: 57px; gap: 6px; }
   .web-peer-header > .web-icon-button { width: 38px; }
-  .web-peer-group .web-peer-message:not(.mine) { padding-inline-start: 31px; }
-  .web-peer-message-avatar > .im-avatar { width: 24px; height: 24px; }
+  .web-peer-message:not(.mine) { padding-inline-start: 31px; }
+  :is(.web-peer-message-avatar, .web-peer-message-contact) > .im-avatar { width: 24px; height: 24px; }
 }
 
 @media (max-height: 460px) {

@@ -461,10 +461,9 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     (!history.hasMore || acceptedTime >= Date.parse(messages[0]?.createdAt ?? ""));
   const welcomeBefore = welcomeInView ? messages.findIndex(message => Date.parse(message.createdAt) >= acceptedTime) : -1;
   const welcome = welcomeInView && <div className="friends-friendship-notice" data-testid="friends-friendship-notice">
-    {webThread ? <WebFriendDate value={new Date(acceptedTime)} />
-      : <time dateTime={friendshipAt}>{new Date(acceptedTime).toLocaleString("zh-CN", {
-        year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
-      })}</time>}
+    <time dateTime={friendshipAt}>{new Date(acceptedTime).toLocaleString("zh-CN", {
+      year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+    })}</time>
     <span><Hand size={15} aria-hidden="true" />你们成为好友啦，打个招呼吧！</span>
   </div>;
   const openContact = (trigger: HTMLButtonElement) => { history.cancelOlder(); contact?.open(trigger); };
@@ -505,8 +504,12 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
           </div>
           {details}
         </div>;
+        const connected = Boolean(webThread) && index !== welcomeBefore && webMessagesInSequence(message, previous);
         const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage testId="friends-message" body={body} quote={quote}
-          sentAt={message.createdAt} messageId={message.id} mine={mine} connected={index !== welcomeBefore && webMessagesInSequence(message, previous)}
+          avatar={!mine && !connected && (contact ? <button type="button" className="web-peer-message-contact"
+            aria-label={`查看${friend.name}的好友名片`} data-testid="friends-message-contact"
+            onClick={event => openContact(event.currentTarget)}>{portrait}</button> : portrait)}
+          sentAt={message.createdAt} messageId={message.id} mine={mine} connected={connected}
           continues={index + 1 !== welcomeBefore && Boolean(next && webMessagesInSequence(next, message))}
           controls={reply || picker ? <>{reply}{picker}</> : undefined} details={details} />;
         const reactions = messageReactions && <FriendMessageReactions message={message} profile={profile} name={() => friend.name}

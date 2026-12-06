@@ -459,7 +459,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         </ChatComposer>
       </form>;
 
-  return <section className={webThread ? "web-peer-chat web-peer-group" : "friends-chat"} data-testid="friends-group-chat">
+  return <section className={webThread ? "web-peer-chat" : "friends-chat"} data-testid="friends-group-chat">
     {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : "群聊"} avatar={avatar}
       detail={showRoom ? `${view?.people.length} 位成员` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
       : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />好友群</button>
