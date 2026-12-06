@@ -55,7 +55,8 @@
   color: var(--web-ink);
   text-align: start;
 }
-button.web-peer-identity:hover { background: var(--web-well); }
+/* The chat's contact trigger hovers the way the Mac one does (.im-chat-contact-trigger:hover): the shared wash. */
+button.web-peer-identity:hover { background: var(--web-hover); }
 .web-peer-identity > .im-avatar { --im-small-avatar-size: 36px; }
 .web-peer-identity > span:last-child { min-width: 0; }
 .web-peer-identity strong, .web-peer-identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -217,7 +218,8 @@ button.web-peer-identity:hover { background: var(--web-well); }
   border-radius: 8px;
   color: var(--web-muted);
 }
-.web-peer-actions button:hover { color: var(--web-accent); background: var(--web-well); }
+/* These are the Mac message actions' .im-icon, so they hover with accent ink on the shared wash. */
+.web-peer-actions button:hover { color: var(--web-accent); background: var(--web-hover); }
 @media (hover: hover) and (pointer: fine) {
   .web-peer-message:not(:hover):not(:focus-within) .web-peer-actions { opacity: 0; }
 }
@@ -288,7 +290,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
   list-style: none;
 }
 .web-peer-roster > summary::-webkit-details-marker { display: none; }
-.web-peer-roster:is([open], :hover) > summary { background: var(--web-well); color: var(--web-accent); }
+.web-peer-roster:is([open], :hover) > summary { background: var(--web-hover); color: var(--web-accent); }
 .web-peer-roster-content {
   position: absolute;
   z-index: 3;
@@ -310,7 +312,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
 @media (max-width: 440px) {
   :is(.web-peer-pane, .web-peer-chat) { --web-peer-gutter: 12px; }
   .web-peer-header { min-height: 57px; gap: 6px; }
-  .web-peer-header > .web-icon-button { width: 38px; }
+  .web-peer-header > .web-icon-button { width: 38px; height: 38px; }
   .web-peer-message:not(.mine) { padding-inline-start: 31px; }
   :is(.web-peer-message-avatar, .web-peer-message-contact) > .im-avatar { width: 24px; height: 24px; }
 }
