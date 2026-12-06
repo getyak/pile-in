@@ -1,4 +1,12 @@
 "Chats" = "聊天";
+"Touch and hold to speak, or activate to start and stop." = "按住说话，也可轻点开始或停止听写。";
+"Hold to speak" = "按住说话";
+"Checking microphone access…" = "正在检查麦克风权限…";
+"Preparing draft…" = "正在整理草稿…";
+"Release to insert" = "松手填入草稿";
+"Slide up to cancel" = "上滑取消";
+"Release to cancel" = "松手取消";
+"Listening…" = "正在听写…";
 "Agents" = "Agent";
 "Inbox" = "待办";
 "Needs your attention" = "待处理";

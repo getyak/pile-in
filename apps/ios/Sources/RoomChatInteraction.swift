@@ -181,6 +181,20 @@ struct RoomChatTimestampRow<Content: View>: View {
 }
 
 extension View {
+    func roomComposerSurface(focused: Bool, reduceMotion: Bool) -> some View {
+        padding(5)
+            .glassEffect(.regular, in: .capsule)
+            .overlay {
+                Capsule()
+                    .strokeBorder(RoomTheme.accent.opacity(focused ? 0.46 : 0), lineWidth: 1)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: focused)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+    }
+
     func roomChatTimestampSwipe(reveal: Binding<CGFloat>) -> some View {
         modifier(RoomChatTimestampSwipe(reveal: reveal))
     }

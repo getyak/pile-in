@@ -475,10 +475,12 @@ private struct RoomMatrixChatView: View {
     @State private var replyForegroundGeneration = UUID()
     @State private var composerFocused = false
     @State private var isComposing = false
+    @State private var isDictating = false
     @State private var nearBottom = true
     @State private var timestampReveal: CGFloat = 0
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var quoteFocus: String?
     @State private var pendingQuoteFocus: RoomMatrixReplyJump?
     @State private var quoteHistoryRequest: QuoteHistoryRequest?
@@ -685,19 +687,19 @@ private struct RoomMatrixChatView: View {
                     .accessibilityIdentifier("room-matrix-send-unknown")
             }
             if composer.replyTarget != nil { replyDraft }
-            HStack(alignment: .bottom, spacing: 12) {
+            HStack(alignment: .bottom, spacing: 6) {
                 RoomChatInput(placeholder: String(localized: "Message"),
                               text: Binding(get: { composer.text }, set: { composer.replaceText($0) }),
                               focused: $composerFocused, isEditable: scenePhase == .active,
                               isComposing: $isComposing,
                               accessibilityID: "room-matrix-message-composer", onSend: send)
                     .frame(minHeight: 44)
-                if composer.text.isEmpty, !isComposing {
-                    RoomChatDictationButton(isEnabled: canDictate, onTranscript: appendDictation) { message in
-                        if canDictate { matrix.errorMessage = message }
-                    }
-                    .id(store.accountSessionID)
-                } else {
+                    .padding(.leading, 14)
+                RoomChatDictationButton(isEnabled: canDictate, isDictating: $isDictating, onTranscript: appendDictation) { message in
+                    if canDictate { matrix.errorMessage = message }
+                }
+                .id(store.accountSessionID)
+                if !composer.text.isEmpty || isComposing {
                     Button(action: send) {
                         Image(systemName: "arrow.up")
                             .font(.body.weight(.semibold))
@@ -707,13 +709,13 @@ private struct RoomMatrixChatView: View {
                     }
                     .buttonStyle(RoomSendButtonStyle())
                     .accessibilityLabel("Send")
-                    .disabled(scenePhase != .active || isComposing || !composer.canSend ||
+                    .disabled(scenePhase != .active || isComposing || isDictating || !composer.canSend ||
                               (composer.replyTarget != nil && replyOriginal == nil))
                     .accessibilityIdentifier("room-matrix-message-send")
                 }
             }
+            .roomComposerSurface(focused: composerFocused, reduceMotion: reduceMotion)
         }
-        .padding(.horizontal)
         .background(.bar)
     }
 
@@ -727,7 +729,6 @@ private struct RoomMatrixChatView: View {
         let draft = composer.text
         let separator = draft.isEmpty || draft.last?.isWhitespace == true ? "" : " "
         composer.replaceText(draft + separator + transcript)
-        composerFocused = true
     }
 
     private func timeline(scroll: ScrollViewProxy) -> some View {
@@ -1093,7 +1094,7 @@ private struct RoomMatrixChatView: View {
     }
 
     private func send() {
-        guard scenePhase == .active, !isComposing, let account = matrix.account,
+        guard scenePhase == .active, !isComposing, !isDictating, let account = matrix.account,
               let timelineID = matrix.openTimelineID(roomID: room.id, owner: owner),
               composer.replyTarget == nil || replyOriginal != nil,
               let submission = composer.begin() else { return }

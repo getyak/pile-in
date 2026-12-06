@@ -3,12 +3,15 @@ import SwiftUI
 struct RoomRowAction: Identifiable {
     enum Position { case leading, trailing, menu }
 
+    static let readTint = Color(red: 0.12, green: 0.42, blue: 0.39)
+
     let id: String
     let title: LocalizedStringKey
     let symbol: String
     var position: Position = .menu
     var tint: Color = RoomTheme.accent
     var role: ButtonRole? = nil
+    var performsOnFullSwipe = false
     let perform: () -> Void
 
     func button(inSwipe: Bool = false) -> some View {
@@ -22,12 +25,12 @@ struct RoomRowAction: Identifiable {
 
     static func pin(_ id: String, pinned: Bool, perform: @escaping () -> Void) -> Self {
         .init(id: id, title: pinned ? "Unpin" : "Pin", symbol: pinned ? "pin.slash" : "pin",
-              position: .leading, perform: perform)
+              position: .leading, performsOnFullSwipe: true, perform: perform)
     }
 
     static func archive(_ id: String, title: LocalizedStringKey, archived: Bool, perform: @escaping () -> Void) -> Self {
         .init(id: id, title: title, symbol: archived ? "tray.and.arrow.up" : "archivebox",
-              position: .trailing, tint: .secondary, perform: perform)
+              position: .trailing, tint: Color(red: 0.32, green: 0.39, blue: 0.54), perform: perform)
     }
 }
 
@@ -44,12 +47,14 @@ extension View {
     }
 
     func roomRowActions(_ actions: [RoomRowAction]) -> some View {
-        roomRowMenu(actions)
-            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                ForEach(actions.filter { $0.position == .leading }) { $0.button(inSwipe: true) }
+        let leading = actions.filter { $0.position == .leading }
+        let trailing = actions.filter { $0.position == .trailing }
+        return roomRowMenu(actions)
+            .swipeActions(edge: .leading, allowsFullSwipe: leading.first?.performsOnFullSwipe == true) {
+                ForEach(leading) { $0.button(inSwipe: true) }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                ForEach(actions.filter { $0.position == .trailing }) { $0.button(inSwipe: true) }
+                ForEach(trailing) { $0.button(inSwipe: true) }
             }
     }
 

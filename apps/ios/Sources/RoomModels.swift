@@ -1,6 +1,17 @@
 import CryptoKit
 import Foundation
 
+struct RoomDictationPress {
+    let startY: Double
+    private(set) var isCancelling = false
+
+    mutating func update(y: Double) -> Bool {
+        let upwardTravel = startY - y
+        isCancelling = upwardTravel >= (isCancelling ? 42 : 58)
+        return isCancelling
+    }
+}
+
 enum RoomChatKind: String, Codable, Sendable {
     case agent, friend, group
 }
