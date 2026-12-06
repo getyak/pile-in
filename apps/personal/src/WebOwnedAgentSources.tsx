@@ -21,7 +21,7 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
   desktop?: boolean;
   localSourceId?: string;
 }) {
-  const { state, getSnapshot } = useFriendsAccount();
+  const { state, getSnapshot, ownedWorkspaceHistory } = useFriendsAccount();
   const [sources, setSources] = useState<OwnedAgentSource[]>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -88,11 +88,17 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
     removal.current = controller;
     setRemoving(true);
     setRemoveError(false);
-    const current = () => !controller.signal.aborted && getSnapshot().state?.auth?.signedIn === true &&
-      getSnapshot().state?.profile?.code === actorCode;
+    const current = () => {
+      const snapshot = getSnapshot();
+      return !controller.signal.aborted && snapshot.state?.auth?.signedIn === true &&
+        snapshot.state.profile?.code === actorCode && snapshot.ownedWorkspaceHistory === ownedWorkspaceHistory;
+    };
     try {
       await removeOwnedAgentSource(actorCode, sourceId, controller.signal);
       if (!current()) return;
+      for (const [key, entry] of ownedWorkspaceHistory) {
+        if (entry.sourceId === sourceId) ownedWorkspaceHistory.delete(key);
+      }
       catalogRead.current?.abort();
       setSources(previous => previous?.filter(source => source.id !== sourceId));
       setSelected(undefined);

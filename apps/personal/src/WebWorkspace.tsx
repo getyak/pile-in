@@ -17,7 +17,8 @@ export function WebWorkspace() {
   }, [refreshAccount, setState]);
   const profile = state?.auth?.signedIn === true ? state.profile : null;
   if (profile && state) return <Suspense fallback={<main className="web-entry"><p role="status">正在打开工作区…</p></main>}>
-    <WebSignedWorkspace key={`${profile.code}/${browserAuthEpoch}`} state={state} profile={profile} onSessionChanged={sessionChanged} />
+    <WebSignedWorkspace key={JSON.stringify([state.origin, profile.code, browserAuthEpoch])}
+      state={state} profile={profile} onSessionChanged={sessionChanged} />
   </Suspense>;
 
   const disabled = state?.enabled === false;

@@ -84,12 +84,16 @@ try {
           const command = requests.get(body.requestId);
           const row = rows.find(row => row.id === command?.threadId && row.agentId === command?.agentId);
           if (row) {
+            if (row.id === 'thr_codex' && window.denyCodexHistory) {
+              return { status: 404, body: { error: { code: 'owned_workspace_unavailable', message: '这个来源会话已不可用。' } } };
+            }
             if (row.id === 'thr_codex' && !window.releaseCodexHistory) return ok({ state: 'waiting' });
             if (row.id === 'thr_claude' && window.fixtureMacBookOffline && !window.resumeMacBook) {
               return { status: 503, body: { error: { code: 'owned_workspace_offline', message: '来源 Mac 当前未连接' } } };
             }
             const createdAt = new Date().toISOString();
-            const messages = [{ id: row.id + '_history', role: 'assistant', text: row.title + ' 的历史消息', createdAt }];
+            const text = (row.id === 'thr_codex' && window.fixtureCodexHistoryText) || row.title + ' 的历史消息';
+            const messages = [{ id: row.id + '_history', role: 'assistant', text, createdAt }];
             if (sent.has(row.id)) {
               const outgoing = sent.get(row.id);
               const executionState = window.fixtureExecutionState ?? 'waiting-login';
@@ -138,6 +142,16 @@ try {
   await expect(row('thr_claude')).toHaveAttribute('aria-current', 'true');
   await expect(row('thr_codex')).not.toHaveAttribute('aria-current', 'true');
   await expect(composer).toBeInViewport();
+  await page.evaluate(() => { window.releaseCodexHistory = false; });
+  await row('thr_codex').click();
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Codex 的历史消息');
+  await page.evaluate(() => {
+    window.fixtureCodexHistoryText = 'Codex 背景同步的新消息';
+    window.releaseCodexHistory = true;
+  });
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Codex 背景同步的新消息');
+  await row('thr_claude').click();
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Claude Code 的历史消息');
   await page.evaluate(() => { window.fixtureMacBookOffline = true; });
   await composer.fill('只发到 Claude 的测试消息');
   await pane.getByTestId('web-owned-chat-send').click();
@@ -201,7 +215,20 @@ try {
   await expect(row('thr_codex')).toBeInViewport();
   await row('thr_codex').click();
   await expect(pane).toHaveAttribute('data-thread-id', 'thr_codex');
-  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Codex 的历史消息');
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Codex 背景同步的新消息');
+  await page.evaluate(() => {
+    window.denyCodexHistory = true;
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(pane.getByRole('alert')).toContainText('这个来源会话已不可用。');
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveCount(0);
+  await page.evaluate(() => { window.releaseCodexHistory = false; window.denyCodexHistory = false; });
+  await pane.getByTestId('web-owned-chat-back').click();
+  await row('thr_claude').click();
+  await pane.getByTestId('web-owned-chat-back').click();
+  await row('thr_codex').click();
+  await expect(pane.getByRole('status')).toHaveText('正在连接来源 Mac…');
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log('PASS synced Mac conversations recover a single reply after read timeouts and remain usable on narrow windows');
 } finally {

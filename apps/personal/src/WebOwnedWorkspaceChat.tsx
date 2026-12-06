@@ -31,6 +31,8 @@ type PendingSend = { receipt: OwnedSendReceipt; text?: string; state: "checking"
 
 const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: OwnedSendReceipt) =>
   JSON.stringify([actorCode, sourceId, agentId, threadId, clientId]);
+const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
+const workspaceHistoryLimit = 24;
 
 export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
@@ -67,7 +69,11 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
   const draftSync = useAccountConversationDraft(actorCode, threadId ? `workspace/${sourceId}/${threadId}` : undefined);
   const { text: draft, edit: setDraft, clearSent } = draftSync;
   const desktop = Boolean(desktopBridge());
-  const accountOrigin = useFriendsAccount().state?.origin;
+  const { state: account, ownedWorkspaceHistory, getSnapshot } = useFriendsAccount();
+  const accountOrigin = account?.origin;
+  const historyCache = account?.auth?.signedIn && account.profile?.code === actorCode ? ownedWorkspaceHistory : undefined;
+  const cachedThread = initialThreadId === undefined ? undefined : historyCache?.get(historyKey(sourceId, agentId, initialThreadId));
+  const visibleThread = thread ?? cachedThread;
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
   const outgoing = outbox.filter(row => row.sourceId === sourceId && row.agentId === agentId && row.threadId === threadId);
   const [pending, setPending] = useState<PendingSend | undefined>(() => {
@@ -122,6 +128,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
 
   const report = useCallback((error: unknown) => {
     if (webSessionChanged(error)) {
+      historyCache?.clear();
       clearPending();
       replace(undefined);
       onSessionChanged();
@@ -132,12 +139,14 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       setError("");
       return;
     }
-    if (error instanceof RequestError && error.status === 404) {
+    if (error instanceof RequestError && (error.status === 403 || error.status === 404 || error.code === "owned_workspace_changed")) {
+      const id = threadRef.current?.id ?? initialThreadId;
+      if (id !== undefined) historyCache?.delete(historyKey(sourceId, agentId, id));
       setExcerptDialog(current => current && "recovery" in current ? current : undefined);
       replace(undefined);
     }
     setError(error instanceof RequestError ? error.message : "工作区连接中断，请重试。");
-  }, [clearPending, onSessionChanged, replace]);
+  }, [agentId, clearPending, historyCache, initialThreadId, onSessionChanged, replace, sourceId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -150,7 +159,8 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       window.clearTimeout(timer);
       loading = true;
       const version = mutation.current;
-      const current = () => !controller.signal.aborted && version === mutation.current;
+      const current = () => !controller.signal.aborted && version === mutation.current &&
+        (!historyCache || getSnapshot().ownedWorkspaceHistory === historyCache);
       try {
         let confirmed: OwnedSendReceipt | undefined;
         const previous = pendingRef.current;
@@ -182,7 +192,15 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
           ? { operation: "read", threadId, clientId: crypto.randomUUID() }
           : { operation: "open", clientId: crypto.randomUUID() }, controller.signal);
         if (!current()) return;
-        if (confirmed && next.id !== confirmed.threadId) throw new RequestError("来源 Mac 返回了另一条会话。", "owned_workspace_changed", 409);
+        if (threadId !== undefined && next.id !== threadId) throw new RequestError("来源 Mac 返回了另一条会话。", "owned_workspace_changed", 409);
+        if (historyCache) {
+          const key = historyKey(sourceId, agentId, next.id);
+          const { id, title, messages, truncated } = next;
+          historyCache.delete(key);
+          historyCache.set(key, { sourceId, id, title, messages, truncated });
+          const oldest = historyCache.keys().next().value;
+          if (oldest !== undefined && historyCache.size > workspaceHistoryLimit) historyCache.delete(oldest);
+        }
         replace(next);
         setSourceOffline(false);
         onConversationReady?.(`workspace/${sourceId}/${next.id}`);
@@ -207,7 +225,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [actorCode, sourceId, agentId, initialThreadId, retry, clearPending, onConversationReady, report, replace, updatePending]);
+  }, [actorCode, sourceId, agentId, initialThreadId, retry, clearPending, getSnapshot, historyCache, onConversationReady, report, replace, updatePending]);
 
   useEffect(() => {
     for (const row of outgoing) {
@@ -218,7 +236,8 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
 
   useLayoutEffect(() => {
     if (timeline.current && stickToBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [pending?.receipt.clientId, pending?.state, outgoing.length, thread?.messages.length, thread?.messages.at(-1)?.executionState, thread?.id]);
+  }, [pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
+    visibleThread?.messages.at(-1)?.id, thread?.messages.at(-1)?.executionState, visibleThread?.id]);
 
   function send(event: FormEvent) {
     event.preventDefault();
@@ -248,7 +267,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       if (!signal.aborted && threadRef.current === original) replace(result);
     } catch (failure) {
       if (!signal.aborted) {
-        if (webSessionChanged(failure)) onSessionChanged();
+        if (webSessionChanged(failure)) report(failure);
         else setRetryError({ runId, text: failure instanceof RequestError ? failure.message : "暂时无法重新运行。" });
       }
     } finally {
@@ -285,7 +304,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     setExcerptAttempt(undefined);
   }
 
-  const title = thread?.title || initialTitle || "工作区 Agent";
+  const title = visibleThread?.title || initialTitle || "工作区 Agent";
   const draftBlocked = !threadId;
   return <section className="web-chat" aria-label="Mac 工作区会话" data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
     <header className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
@@ -308,9 +327,10 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     }}>
       <div className="web-chat-content web-owned-chat-timeline" role="log" aria-label="会话消息">
         {!thread && !error && !pending && <p role="status">{sourceOffline
-          ? `${sourceName || "来源 Mac"}离线，消息会在上线后送达。` : "正在连接来源 Mac…"}</p>}
-        {thread?.truncated && <p role="status">这里显示最近的部分消息。</p>}
-        {thread?.messages.map(message => message.role === "user"
+          ? `${sourceName || "来源 Mac"}离线，消息会在上线后送达。`
+          : cachedThread ? "正在同步最新消息…" : "正在连接来源 Mac…"}</p>}
+        {visibleThread?.truncated && <p role="status">这里显示最近的部分消息。</p>}
+        {visibleThread?.messages.map(message => message.role === "user"
           ? <div key={message.id} className="web-owned-message-turn">
             <div className="web-owned-outgoing">
               <div className="web-message web-user-message" data-testid="web-owned-chat-message" data-message-id={message.id} data-author="user">
@@ -319,7 +339,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
               {message.outgoingClientId && <MessageDeliveryReceipt
                 status={{ state: "delivered", storedAt: message.createdAt }} destination={sourceName} />}
             </div>
-            {message.executionState && <AgentActivity testId="web-owned-chat-execution"
+            {thread && message.executionState && <AgentActivity testId="web-owned-chat-execution"
               state={message.executionState} agentName={title} sourceName={sourceName}
               loginCommand={agentId === "agent_claude" ? "claude auth login" : undefined}
               feedback={retryError && retryError.runId === message.replyRetryRunId ? retryError.text : undefined}
@@ -330,7 +350,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
           : <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
             className="web-message web-agent-reply">
             <RichText text={message.text} />
-            {excerptTargets && !thread.truncated && thread.readRequestId && message.text.trim() &&
+            {excerptTargets && thread && !thread.truncated && thread.readRequestId && message.text.trim() &&
               <button type="button" className="web-button web-excerpt-trigger" data-testid="web-owned-excerpt-open"
                 hidden={Boolean(excerptAttempt)}
                 onClick={() => {
@@ -340,7 +360,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
                 <Forward size={15} aria-hidden="true" />发送摘录
               </button>}
           </div>)}
-        {outgoing.filter(row => !thread?.messages.some(message => ownedWorkspaceMessageConfirmsSend(row, message)))
+        {outgoing.filter(row => !visibleThread?.messages.some(message => ownedWorkspaceMessageConfirmsSend(row, message)))
           .map(row => <div key={row.clientId} className="web-owned-outgoing">
             <div className="web-message web-user-message" data-testid="web-owned-chat-outbox-message">
               <RichText text={row.text} />
