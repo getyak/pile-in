@@ -20,6 +20,160 @@ const channel = { roomId, peerMxid, state: 'verified', peerIdentityKey: 'peer-si
   deviceKeys: { 'VERIFIED-DEVICE': peerDevice, SECOND: peerDevice }, membershipGeneration: 'peer-join-1', channelGeneration: 'accepted-1' };
 const requestId = 'verified-request-ID-001';
 
+test('in-room asks reuse a shared grant and redact denied calls from the room', async t => {
+  const f = await fixture(t);
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+  const card = await f.publish();
+  const call = (roomEventId, changes = {}) => f.packet({
+    kind: 'dm-call', roomEventId, requestId: digest(JSON.stringify(['matrix-agent-room-call', roomId, roomEventId])),
+    publicationId: card.publicationId, purpose: 'Question in the original room', ...changes,
+  });
+  const settle = async () => { await f.application.worker.promise; await f.application.federatedAgentHost.flush(); };
+  const deny = async (eventId) => {
+    await call(eventId);
+    await settle();
+    const result = f.sent.find(row => row.event.requestId === digest(JSON.stringify(['matrix-agent-room-call', roomId, eventId])));
+    assert.equal(result?.event.state, 'denied');
+    assert.equal(result.roomReply, undefined);
+    assert.equal(result.event.result, undefined);
+  };
+  const allow = async kind => {
+    const request = await f.packet({ kind, requestId: 'request-authorizing-' + kind, publicationId: card.publicationId, purpose: 'Ordinary authorization' });
+    const decision = await f.command({ action: 'decide', requestKey: request.id, decision: {
+      action: 'allow', version: request.version, duration: 'week', maxUses: 10, maxConcurrent: 1, maxCostUnits: 10,
+    } });
+    await settle();
+    return decision;
+  };
+  await allow('call');
+  await deny('$no-shared-authorization');
+  assert.equal(f.executed.length, 1);
+  const decision = await allow('shared-call');
+  const started = await call('$acknowledged-ask');
+  assert.equal(started.grantId, decision.grantId);
+  await settle();
+  const reply = f.sent.find(row => row.roomReply?.eventId === '$acknowledged-ask');
+  assert.equal(reply?.event.result, 'Synthetic source output');
+  assert.equal(reply.roomReply.name, card.name);
+  assert.equal(reply.roomId, roomId);
+  assert(f.sent.some(row => row.event.requestId === started.requestId && row.event.state === 'succeeded' &&
+    row.roomReply === undefined && row.event.result === undefined));
+  const replay = await call('$acknowledged-ask', { transactionId: 'matrix-retry-transaction-001' });
+  await settle();
+  assert.equal(replay.id, started.id);
+  assert.equal(f.executed.length, 3);
+  assert(f.sent.filter(row => row.roomReply?.eventId === '$acknowledged-ask').every(row => row.transactionId === reply.transactionId));
+  await assert.rejects(call('$acknowledged-ask', { requestId }), { code: 'federated_authority_invalid' });
+  await assert.rejects(call('$acknowledged-ask', { purpose: 'Different content' }), { code: 'idempotency_conflict' });
+  const grant = f.application.federatedAgentHost.permissions.getGrant(decision.grantId);
+  await f.command({ action: 'revoke', grantId: grant.id, version: grant.version });
+  await deny('$after-revocation');
+  assert.equal(f.executed.length, 3);
+  assert.equal((await f.command({ action: 'approval-inbox' })).length, 2);
+});
+
+test('in-room asks that run out of grant uses while queued never become approvals', async t => {
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const f = await fixture(t, { waitBeforeOutput: context => {
+    if (JSON.stringify(context).includes('first running room question')) {
+      started.resolve();
+      return resume.promise;
+    }
+  } });
+  try {
+    await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+    const card = await f.publish();
+    const setup = await f.packet({ kind: 'shared-call', requestId, publicationId: card.publicationId, purpose: 'Grant setup' });
+    await f.command({ action: 'decide', requestKey: setup.id, decision: { action: 'allow', version: setup.version,
+      duration: 'day', maxUses: 3, maxConcurrent: 1, maxCostUnits: 3 } });
+    const settle = async () => { await f.application.worker.promise; await f.application.federatedAgentHost.flush(); };
+    await settle();
+    const ask = (roomEventId, purpose) => f.packet({
+      kind: 'dm-call', roomEventId, requestId: digest(JSON.stringify(['matrix-agent-room-call', roomId, roomEventId])),
+      publicationId: card.publicationId, purpose,
+    });
+    await ask('$first-running', 'first running room question');
+    await started.promise;
+    const queued = await Promise.all([ask('$second-queued', 'second room question'), ask('$third-queued', 'third room question')]);
+    assert(queued.every(item => item.state === 'allowed'));
+    resume.resolve();
+    await settle();
+    f.application.federatedAgentHost.authorityChanged();
+    await settle();
+    f.application.federatedAgentHost.authorityChanged();
+    await settle();
+    const states = queued.map(item => f.application.store.get('agent_call_request', item.id).state).sort();
+    assert.deepEqual(states, ['denied', 'succeeded']);
+    assert.equal(f.executed.length, 3);
+    assert.equal((await f.command({ action: 'approval-inbox' })).length, 1);
+  } finally { resume.resolve(); }
+});
+
+test('the caller binds room turns to an exact publishing device that supports replies in the DM', async t => {
+  const f = await fixture(t);
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+  const card = { agentId: 'agent_remote', publicationId: 'published-role', publicationVersion: 1, name: 'Remote role',
+    avatar: null, capability: 'conversation', availability: 'ready', skills: [] };
+  const directory = { kind: 'directory', ownerReadable: true, directory: { version: 1, revision: 1, cards: [card] } };
+  await f.packet(directory);
+  const view = () => f.command({ action: 'device-view', scope });
+  const targetKey = (await view()).cards[0].targetKey;
+  const roomEventId = '$room-question-ack', roomTransactionId = 'room-transaction-id-001';
+  const input = { roomEventId, roomTransactionId, targetKey, publicationId: card.publicationId, ownerReadable: true,
+    requestId: digest(JSON.stringify(['matrix-agent-room-call', roomId, roomEventId])), purpose: 'A scoped question' };
+  const prepare = changes => f.command({ action: 'prepare-device-call', scope, input: { ...input, ...changes } });
+  await assert.rejects(prepare(), { code: 'agent_call_access_changed' });
+  await f.packet({ ...directory, roomReplies: true });
+  await f.packet(directory);
+  assert.equal((await view()).cards[0].roomReplies, true);
+  const delivery = await prepare();
+  assert.equal(delivery.envelope.kind, 'dm-call');
+  assert.equal(delivery.envelope.roomEventId, roomEventId);
+  assert.deepEqual(delivery.peerDevice, peerDevice);
+  assert.deepEqual(await prepare(), delivery);
+  await assert.rejects(prepare({ roomTransactionId: 'room-transaction-id-002' }), { code: 'agent_call_access_changed' });
+  assert.equal((await view()).outgoing[0].roomTransactionId, roomTransactionId);
+  assert.deepEqual(await f.command({ action: 'device-conversations' }), []);
+});
+
+test('in-room execution sees only the exact previously published reply it quotes', async t => {
+  const f = await fixture(t, { output: ({ context }) => ({ markdown: 'Answer to ' + context.task }) });
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+  const card = await f.publish();
+  const standalone = (requestId, purpose) => f.packet({ kind: 'shared-call', requestId, publicationId: card.publicationId, purpose });
+  const inRoom = (roomEventId, purpose, roomQuotedReply) => f.packet({
+    kind: 'dm-call', roomEventId, requestId: digest(JSON.stringify(['matrix-agent-room-call', roomId, roomEventId])),
+    publicationId: card.publicationId, purpose,
+  }, peerDevice, channel, undefined, roomQuotedReply);
+  const settle = async () => { await f.application.worker.promise; await f.application.federatedAgentHost.flush(); };
+  const setup = await standalone(requestId, 'PRIVATE DEVICE SETUP QUESTION');
+  await f.command({ action: 'decide', requestKey: setup.id, decision: { action: 'allow', version: setup.version,
+    duration: 'day', maxUses: 12, maxConcurrent: 1, maxCostUnits: 12 } });
+  await settle();
+  await standalone('private-device-followup', 'PRIVATE DEVICE FOLLOWUP QUESTION');
+  await settle();
+  assert.equal(f.executed[1].messages.length, 2);
+
+  await inRoom('$fresh-room-ask', 'ROOM QUESTION');
+  await settle();
+  assert.deepEqual(f.executed[2].messages, []);
+  const inRoomReply = { eventId: '$answer-fresh-room-ask', text: 'Answer to ROOM QUESTION' };
+  await inRoom('$unrelated-quote-ask', 'REJECT FAKE QUOTE', { ...inRoomReply, eventId: '$mocked-private-answer' });
+  await inRoom('$modified-quote-ask', 'REJECT MODIFIED QUOTE', { ...inRoomReply, text: 'Tampered answer' });
+  await settle();
+  assert.equal(f.executed.length, 3);
+  await inRoom('$linked-room-ask', 'ROOM FOLLOWUP QUESTION', inRoomReply);
+  await settle();
+  assert.deepEqual(f.executed[3].messages, [{ role: 'assistant', text: inRoomReply.text }]);
+
+  await standalone('private-device-next-turn', 'PRIVATE DEVICE NEXT QUESTION');
+  await settle();
+  const privateHistory = JSON.stringify(f.executed[4].messages);
+  assert.match(privateHistory, /PRIVATE DEVICE SETUP QUESTION/);
+  assert.match(privateHistory, /PRIVATE DEVICE FOLLOWUP QUESTION/);
+  assert.doesNotMatch(privateHistory, /ROOM QUESTION|ROOM FOLLOWUP/);
+});
+
 test('the owner inbox retains explicit call decisions after execution and channel closure', async t => {
   const f = await fixture(t);
   await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
@@ -637,6 +791,8 @@ async function fixture(t, { waitBeforeOutput, output, deliver } = {}) {
       await deliver?.(receipt, signal);
       sent.push(receipt);
       if (receipt.event.state === 'succeeded') delivered.resolve(receipt);
+      return { transactionId: receipt.transactionId, eventId: receipt.roomReply
+        ? '$answer-' + receipt.roomReply.eventId.slice(1) : 'olm:' + receipt.transactionId };
     } });
   const application = await createPersonalServer({ dataDir: dir, port: 0, assistantManager: false, codexCommand: '/missing-codex',
     discoverLocalAgents: async () => ({ agents: [] }), federatedAgentCalls: { ...utility.hostOptions(),
@@ -648,8 +804,9 @@ async function fixture(t, { waitBeforeOutput, output, deliver } = {}) {
   t.after(async () => { await application.close(); await rm(dir, { recursive: true, force: true }); });
   return {
     utility, application, sent, executed, delivered,
-    packet(envelope, sender = peerDevice, edge = channel, friendshipOnly) {
-      return utility.command({ action: 'receive-device', packet: { owner, friendshipOnly, sender: { mxid: edge.peerMxid, identityKey: edge.peerIdentityKey, ...sender },
+    packet(envelope, sender = peerDevice, edge = channel, friendshipOnly, roomQuotedReply) {
+      return utility.command({ action: 'receive-device', packet: { owner, friendshipOnly, ...(envelope.kind === 'dm-call' && { roomEventTimestamp: time, roomQuotedReply }),
+        sender: { mxid: edge.peerMxid, identityKey: edge.peerIdentityKey, ...sender },
         envelope: { version: 1, transactionId: 'matrix-transport-ID-001', addressedTo: owner.ownerMxid, createdAt: time,
           roomId: edge.roomId, membershipGeneration: edge.membershipGeneration, channelGeneration: edge.channelGeneration, ...envelope } } });
     },

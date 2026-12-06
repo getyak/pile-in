@@ -12,6 +12,7 @@ import { APIError, digest, now } from './store.mjs';
 const jobs = 'federated_call_job';
 const receipts = 'federated_call_receipt';
 const requestOrigins = 'federated_call_origin';
+const publishedRoomReplies = 'federated_call_room_reply';
 const attempts = 'federated_call_attempt';
 const requests = 'agent_call_request';
 const workspaceReads = 'federated_call_workspace_read';
@@ -24,7 +25,11 @@ const deferred = new Set(['agent_call_access_changed', 'agent_call_concurrency_l
 const unconfirmed = new Set(['aborted', 'output_limit', 'timeout', 'stop_unconfirmed']);
 const receiptKey = (key, version) => digest(JSON.stringify([key, version]));
 const unresolvedCall = run => Boolean(run.federatedCallId && (run.stopUnconfirmed || run.status === 'unknown'));
-const threadScope = (record, run) => run.workspaceFiles?.length ? digest(JSON.stringify([record.scopeId, run.grantId])) : record.scopeId;
+const roomReplyKey = (roomId, eventId) => digest(JSON.stringify([roomId, eventId]));
+function threadScope(record, run) {
+  if (record.requiresReusableGrant) return digest(JSON.stringify(['matrix-dm-turn', record.scopeId, record.id]));
+  return run.workspaceFiles?.length ? digest(JSON.stringify([record.scopeId, run.grantId])) : record.scopeId;
+}
 
 // Match the text a recipient can decode from an encrypted Agent receipt.
 function federatedAgentResult(result) {
@@ -169,20 +174,30 @@ export class FederatedAgentHost {
     const key = retryId ? digest(JSON.stringify([original, retryId])) : original;
     if (!this.store.get(receipts, key)) this.store.put(receipts, { id: key, requestKey: record.id, state: record.state, version: record.version,
       ...(record.reason ? { reason: record.reason } : {}),
+      ...(retryId && this.store.get(receipts, original)?.roomPublished && { roomStatus: true }),
       createdAt, delivery: 'queued' });
   }
 
-  receive(identity, input, { eventRoomId, eventTimestamp, recipientDevice, transportId, verifiedChannelGeneration } = {}) {
-    if (this.suspended || this.stop.signal.aborted || !eventRoomId || input?.channelRoomId !== eventRoomId) throw accessChanged();
+  receive(identity, input, { eventRoomId, eventTimestamp, recipientDevice, transportId, verifiedChannelGeneration, roomEventId, roomQuotedReply } = {}) {
+    if (this.suspended || this.stop.signal.aborted || !eventRoomId || input?.channelRoomId !== eventRoomId ||
+        (roomEventId && (!recipientDevice || input.roomId !== eventRoomId || input.ownerReadable !== true)) ||
+        (roomQuotedReply && !roomEventId)) throw accessChanged();
+    const quoted = roomQuotedReply && { eventId: roomQuotedReply.eventId, textDigest: digest(roomQuotedReply.text) };
     const record = this.store.transaction(() => {
       const requestKey = digest(JSON.stringify([identity?.mxid, input?.requestId]));
       const origin = this.store.get(requestOrigins, requestKey);
-      if (origin && !isDeepStrictEqual(origin.recipientDevice, recipientDevice)) throw accessChanged();
+      if (origin && (!isDeepStrictEqual(origin.recipientDevice, recipientDevice) || origin.roomEventId !== roomEventId ||
+          !isDeepStrictEqual(origin.quoted, quoted))) throw accessChanged();
       const previous = origin && this.store.get(requests, requestKey);
       if (previous && verifiedChannelGeneration !== previous.scope.channelGeneration) throw accessChanged();
-      const received = this.permissions.receive(identity, input, { eventTimestamp, replayVerified: Boolean(previous && recipientDevice) });
+      if (roomEventId && !origin && this.store.get(requests, requestKey)) throw accessChanged();
+      const received = this.permissions.receive(identity, input, {
+        eventTimestamp, replayVerified: Boolean(previous && recipientDevice), requiresReusableGrant: Boolean(roomEventId),
+      });
+      if (quoted && !previous) this.#quotedRoomResult(received, quoted);
       if (recipientDevice && (!origin || origin.transportId !== transportId)) {
-        this.store.put(requestOrigins, { id: received.id, recipientDevice, transportId });
+        this.store.put(requestOrigins, { id: received.id, recipientDevice, transportId,
+          ...(roomEventId && { roomEventId }), ...(quoted && { quoted }) });
       }
       this.#receipt(received);
       if (origin && transportId && origin.transportId !== transportId) this.#receipt(received, transportId);
@@ -279,6 +294,14 @@ export class FederatedAgentHost {
     return sources;
   }
 
+  #quotedRoomResult(record, quoted) {
+    const link = this.store.get(publishedRoomReplies, roomReplyKey(record.scope.roomId, quoted.eventId));
+    const receipt = link && this.store.get(receipts, link.receiptId);
+    if (link?.scopeId !== record.scopeId || link.requestKey === record.id || receipt?.delivery !== 'sent' ||
+        !receipt.roomPublished || !receipt.sharedResult || digest(receipt.sharedResult) !== quoted.textDigest) throw accessChanged();
+    return receipt.sharedResult;
+  }
+
   #enqueue(record, claim) {
     const { scope, request } = record;
     const access = this.#access({ caller: record.caller, request, scope, phase: 'begin' });
@@ -286,6 +309,8 @@ export class FederatedAgentHost {
     const binding = this.#binding(record, access);
     const backend = binding.execution?.agentId || this.#contact(binding.contactId).binding.localAgentId;
     const sources = this.#sources(request, access);
+    const quoted = this.store.get(requestOrigins, record.id)?.quoted;
+    const roomHistory = record.requiresReusableGrant ? (quoted ? [{ role: 'assistant', text: this.#quotedRoomResult(record, quoted) }] : []) : undefined;
     const federatedMCP = this.options.mcpAccess?.federatedConnections(binding.contactId) ?? [];
     const scopeId = threadScope(record, claim);
     const threadId = `thr_federated_${scopeId}`;
@@ -298,6 +323,7 @@ export class FederatedAgentHost {
     run.federatedCallId = claim.id;
     this.store.put('thread', thread);
     this.store.put(jobs, { id: claim.id, requestKey: record.id, threadId, runId: run.id, binding, sources,
+      ...(roomHistory && { roomHistory }),
       ...(federatedMCP.length ? { federatedMCP } : {}),
       ...(claim.workspaceFiles?.length ? { workspaceFiles: claim.workspaceFiles, grantId: claim.grantId } : {}),
       ...(access.sharedIdentity?.length ? { sharedIdentity: access.sharedIdentity } : {}),
@@ -338,7 +364,7 @@ export class FederatedAgentHost {
     }
     signal.throwIfAborted();
     const context = { agentName: job.agentName, title: 'Pile In private conversation', task: request.request.purpose,
-      messages: this.#history(thread, run, job), sources: job.sources,
+      messages: job.roomHistory ?? this.#history(thread, run, job), sources: job.sources,
       ...(job.federatedMCP?.length ? { externalToolsAvailable: true } : {}),
       ...(job.workspaceFiles?.length ? { workspaceFiles: job.workspaceFiles.map(({ path, revision, size }) => ({ path, revision, size })) } : {}),
       ...(job.sharedIdentity?.length ? { identityFiles: job.sharedIdentity.map(({ path, revision, text }) => ({ path, revision, text })) } : {}) };
@@ -491,13 +517,16 @@ export class FederatedAgentHost {
       const { scope, request } = record;
       const event = { version: 1, requestId: request.requestId, publicationId: request.publicationId,
         requestVersion: row.version * 2 + (row.bodySuppressed ? 1 : 0), state: row.state, ...(row.reason ? { reason: row.reason } : {}) };
-      if (row.state === 'succeeded') {
+      const origin = this.store.get(requestOrigins, record.id);
+      let roomReply;
+      if (row.state === 'succeeded' && !row.roomStatus) {
         try {
           const job = this.#assertJob(record.runId, 'publish');
           const original = this.store.require('thread', job.threadId).messages
             .find(message => message.runId === job.runId && message.role === 'assistant')?.text;
           event.result = federatedAgentResult(original);
           if (!event.result) throw accessChanged();
+          if (origin?.roomEventId) roomReply = { eventId: origin.roomEventId, name: job.agentName };
         } catch (error) {
           if (error?.code === 'agent_call_authority_paused') { failed.add(row.requestKey); continue; }
           if (!(error instanceof APIError)) throw error;
@@ -520,14 +549,27 @@ export class FederatedAgentHost {
         const remaining = expiration - (this.options.clock ?? Date.now)();
         const guard = Number.isFinite(remaining) && remaining < 30_000 ? AbortSignal.timeout(Math.max(1, remaining)) : undefined;
         const signal = sending ? AbortSignal.any([this.stop.signal, sending.controller.signal, ...(guard ? [guard] : [])]) : this.stop.signal;
-        const recipientDevice = this.store.get(requestOrigins, record.id)?.recipientDevice;
-        await this.options.publish({ transactionId: row.id, channelRoomId: scope.channelRoomId, recipientMxid: scope.callerMxid,
+        const transactionId = roomReply ? digest(JSON.stringify(['matrix-agent-room-reply', record.id])) : row.id;
+        const ack = await this.options.publish({ transactionId, channelRoomId: scope.channelRoomId, recipientMxid: scope.callerMxid,
           recipientIdentityKey: scope.callerIdentityKey, ownerMxid: scope.ownerMxid, roomId: scope.roomId,
           channelGeneration: scope.channelGeneration, membershipGeneration: scope.membershipGeneration,
-          publicationVersion: scope.publicationVersion, createdAt, recipientDevice, event, signal });
+          publicationVersion: scope.publicationVersion, createdAt, recipientDevice: origin?.recipientDevice, event, signal,
+          ...(roomReply && { roomReply }) });
         signal.throwIfAborted();
+        if (roomReply && (ack?.transactionId !== transactionId || typeof ack.eventId !== 'string' || !/^\$[^\s]+$/u.test(ack.eventId))) {
+          throw accessChanged();
+        }
         const sharedResult = request.ownerReadable && event.result;
-        this.store.put(receipts, { ...row, delivery: 'sent', ...(sharedResult ? { sharedResult } : {}) });
+        this.store.transaction(() => {
+          this.store.put(receipts, { ...row, delivery: 'sent', ...(sharedResult ? { sharedResult } : {}), ...(roomReply && { roomPublished: true }) });
+          if (roomReply) {
+            this.store.put(publishedRoomReplies, { id: roomReplyKey(scope.roomId, ack.eventId), scopeId: record.scopeId,
+              requestKey: record.id, receiptId: row.id });
+            const statusId = digest(JSON.stringify([row.id, 'matrix-agent-room-status']));
+            this.store.put(receipts, { ...row, id: statusId, roomStatus: true });
+            this.outboxDirty = true;
+          }
+        });
         if (sharedResult) this.options.onChange?.({ kind: 'federated_agent_activity' });
       } catch { failed.add(row.requestKey); }
       finally { this.sendingResult = null; }

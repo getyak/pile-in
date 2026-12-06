@@ -270,5 +270,41 @@
   overflow-wrap: anywhere;
 }
 
+.matrix-mention-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  vertical-align: middle;
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.matrix-mention-pill > svg { flex: none; }
+.matrix-mention-pill > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.matrix-person-mention {
+  color: light-dark(#135c57, #a9eee0);
+  background: light-dark(#dff3ed, #164b49);
+}
+.matrix-agent-mention {
+  color: light-dark(#56368c, #dfcdff);
+  background: light-dark(#eee7fb, #453361);
+}
+.matrix-mention-pill:hover { border-color: currentColor; }
+.matrix-mention-pill:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.matrix-composer-mentions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 4px; }
+.matrix-mention-profile { width: min(360px, calc(100vw - 32px)); }
+.matrix-mention-profile .matrix-agent-card { display: block; margin: 10px 16px 16px; }
+.matrix-agent-card[data-profile-kind="agent"] .matrix-agent-card-name small {
+  color: light-dark(#56368c, #dfcdff);
+}
+.matrix-agent-card[data-profile-kind="person"] .matrix-agent-card-name small {
+  color: light-dark(#135c57, #a9eee0);
+}
+
 .matrix-pin-preview { padding: 8px; }
 .matrix-pin-preview p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

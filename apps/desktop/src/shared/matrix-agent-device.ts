@@ -1,5 +1,5 @@
 import type { FederatedSourceOwner } from "./matrix-agent-authority";
-import type { AgentCallReason, AgentCallState, AgentIdentityPath, AgentIdentityProposalInput, AgentIdentityState, FederatedAgentDirectorySnapshot, FederatedAgentRosterEntry, SharedAgentIdentityFile } from "../../../personal/src/federated-agent-contract";
+import { matrixFriendAgentQuestionLimit, type AgentCallReason, type AgentCallState, type AgentIdentityPath, type AgentIdentityProposalInput, type AgentIdentityState, type FederatedAgentDirectorySnapshot, type FederatedAgentRosterEntry, type SharedAgentIdentityFile } from "../../../personal/src/federated-agent-contract";
 import { friendAgentProfileLifetime, friendConversationCard, readFriendAgentRoster } from "../../../personal/server/friend-agent-roster.mjs";
 
 export const AGENT_DEVICE_EVENT = "com.agentstudio.agent.call.v1";
@@ -18,10 +18,11 @@ export type AgentDeviceEnvelope = AgentDeviceScope & {
 } & (
   ({ kind: "call" } & AgentCallInput)
   | ({ kind: "shared-call" } & AgentCallInput)
+  | ({ kind: "dm-call"; roomEventId: string } & AgentCallInput)
   | ({ kind: "group-call"; group: AgentCallGroup } & AgentCallInput)
   | { kind: "receipt"; event: AgentCallEvent }
   | { kind: "directory"; directory: FederatedAgentDirectorySnapshot;
-      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[]; ownerReadable?: true }
+      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[]; ownerReadable?: true; roomReplies?: true }
   | { kind: "friend-directory"; directory: FederatedAgentDirectorySnapshot }
   | { kind: "profile-card"; profileEpoch: string; profileRevision: number; names: string[] }
   | { kind: "profile-roster"; profileEpoch: string; profileRevision: number; agents: FederatedAgentRosterEntry[] }
@@ -32,6 +33,8 @@ export type AgentDeviceEnvelope = AgentDeviceScope & {
 export type AgentDeviceIncoming = {
   owner: FederatedSourceOwner; sender: { mxid: string; identityKey: string; deviceId: string; curveKey: string; edKey: string }; envelope: AgentDeviceEnvelope;
   friendshipOnly?: true;
+  roomEventTimestamp?: number;
+  roomQuotedReply?: { eventId: string; text: string };
 };
 
 export type AgentDeviceReceipt = {
@@ -39,6 +42,7 @@ export type AgentDeviceReceipt = {
   recipientDevice?: { deviceId: string; curveKey: string; edKey: string }; createdAt?: number;
   roomId: string; channelRoomId: string; channelGeneration: string; membershipGeneration: string; publicationVersion: number;
   event: AgentCallEvent | AgentIdentityEvent;
+  roomReply?: { eventId: string; name: string };
 };
 
 export type AgentDeviceAck = { transactionId: string; eventId: string };
@@ -68,7 +72,7 @@ export function wireAgentDirectory(directory: FederatedAgentDirectorySnapshot): 
 
 export function isFriendshipAgentEnvelope(envelope: AgentDeviceEnvelope): boolean {
   switch (envelope.kind) {
-    case "profile-card": case "profile-roster": case "call": case "shared-call": case "receipt": return true;
+    case "profile-card": case "profile-roster": case "call": case "shared-call": case "dm-call": case "receipt": return true;
     case "directory": case "friend-directory":
       return (envelope.kind === "friend-directory" || (envelope.identityFiles === undefined && envelope.templateImports === undefined)) &&
         Array.isArray(envelope.directory.cards) && envelope.directory.cards.every(card =>
@@ -115,8 +119,9 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
       const envelope = { ...base, kind: "friend-directory" as const, directory: frame.directory as FederatedAgentDirectorySnapshot };
       return Object.keys(frame).length === 9 && isFriendshipAgentEnvelope(envelope) ? envelope : undefined;
     }
-    const { identityFiles, templateImports, ownerReadable } = frame;
-    if (ownerReadable !== undefined && ownerReadable !== true) return;
+    const { identityFiles, templateImports, ownerReadable, roomReplies } = frame;
+    if ((ownerReadable !== undefined && ownerReadable !== true) ||
+        (roomReplies !== undefined && (roomReplies !== true || ownerReadable !== true))) return;
     if (identityFiles !== undefined && (!Array.isArray(identityFiles) || identityFiles.length > 30 ||
         identityFiles.some(files => files !== null && (!Array.isArray(files) || files.length > 3)))) return;
     if (templateImports !== undefined && (!Array.isArray(templateImports) || templateImports.length > 30 || templateImports.some(flag => typeof flag !== "boolean"))) return;
@@ -126,11 +131,18 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
     return { ...base, kind: "directory", directory: frame.directory as FederatedAgentDirectorySnapshot,
       ...(identityFiles === undefined ? {} : { identityFiles: identityFiles as (SharedAgentIdentityFile[] | null)[] }),
       ...(templateImports === undefined ? {} : { templateImports: templateImports as boolean[] }),
-      ...(ownerReadable ? { ownerReadable: true as const } : {}) };
+      ...(ownerReadable ? { ownerReadable: true as const } : {}), ...(roomReplies ? { roomReplies: true as const } : {}) };
+  }
+  if (frame.kind === "dm-call") {
+    const { requestId, publicationId, purpose, roomEventId } = frame;
+    if (Object.keys(frame).length === 12 && id(requestId) && token(publicationId) && text(purpose, matrixFriendAgentQuestionLimit) && matrixEventId(roomEventId)) {
+      return { ...base, kind: "dm-call", requestId, publicationId, purpose, roomEventId };
+    }
+    return;
   }
   if (frame.kind === "call" || frame.kind === "shared-call" || frame.kind === "group-call") {
     const { requestId, publicationId, purpose } = frame;
-    if (!id(requestId) || !token(publicationId) || !text(purpose, 2000)) return;
+    if (!id(requestId) || !token(publicationId) || !text(purpose, matrixFriendAgentQuestionLimit)) return;
     if (frame.kind !== "group-call") return frame.group === undefined ? { ...base, kind: frame.kind, requestId, publicationId, purpose } : undefined;
     if (!frame.group || typeof frame.group !== "object" || Array.isArray(frame.group) || Object.keys(frame.group).length !== 4) return;
     const { roomId: groupRoomId, ownerJoinEventId, requesterJoinEventId, enableEventId } = frame.group as Record<string, unknown>;

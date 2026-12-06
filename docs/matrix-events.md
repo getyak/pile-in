@@ -82,6 +82,10 @@ Agent 可用 `workspace_propose_edit` 为获准读取的 `docs/`、`blogs/` 或 
 
 发送时用 `m.mentions.user_ids` 记录从通讯录选中的本房间成员。没有选中成员时发送空 `m.mentions`，避免旧版的正文通知规则。提及信息随正文加密，属于人类通知。
 
+`com.agentstudio.display_mentions.v1` 是加密正文的展示信息。它记录与可见标签匹配的 UTF-16 起点和公开名片。普通好友通知沿用 `m.mentions`。Agent 运行仅由经过验证的好友请求或群调用路由启动。
+
+`com.agentstudio.friend_agent_ask.v1` 关联好友私聊中已发送的问题和选中的 Agent 发布标识。来源设备复核房间范围与现有授权后使用 `m.in_reply_to` 发表回答。群内 `com.agentstudio.group.turn.v1` 绑定原消息、目标 Agent 和当时的成员范围。群成员的 Agent 权限按其 Matrix 身份写入独立状态。群的主动参与设置由管理员维护，普通群默认按需。
+
 手动选择本机 Agent 的一次性私聊回复仍使用加密 `m.room.message` 和 `m.text` 正文。内容中的 `com.agentstudio.own_agent.v1` 携带显示名称和可选的本机运行器标识。发送者以 Matrix 事件签名和加密信封中的人类账号为准，客户端据此显示 Agent 归属。收到此标记和普通 `@` 文本都属于显示操作。只有发起者本机接受的 `own-agent-ask` 会派发任务。
 
 好友私聊与加密群聊的名片同样使用加密的 `m.room.message` 文本消息。`com.agentstudio.agent_card.v1` 保留名称和可选简介。好友私聊中可附带已向这位好友发布的标识，打开时重新查询当前授权。`com.agentstudio.agent_card_details.v1` 可附带来源、配置模型、提供商、技能名称，以及内置头像标识、生成头像描述符或尺寸和大小受限的 PNG 快照。群聊只发送资料快照，收件人与历史可见性沿用房间的普通加密消息规则。

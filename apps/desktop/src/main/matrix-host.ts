@@ -1,3 +1,4 @@
+import type { MatrixGroupRunScope } from "../../../personal/src/matrix-group-contract";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
 import { open, rename, rm, writeFile } from "node:fs/promises";
@@ -10,7 +11,7 @@ import type { FederatedAgentCommand, FederatedReply } from "./personal-host";
 import type { FederatedAuthoritySnapshot, FederatedRoomAuthority, FederatedSourceOwner, MatrixAgentAuthority } from "../shared/matrix-agent-authority";
 import { wireAgentDirectory, wireFriendAgentDirectory, type AgentDeviceIncoming, type AgentDeviceReceipt, type AgentDeviceSend } from "../shared/matrix-agent-device";
 import {
-  MATRIX_IPC, isManagedMatrixAccountKey, isMatrixAgentCommand, matrixKeyFileLimit, readMatrixCommand, readMatrixHome, readMxid, sameMatrixOwnAgentScope,
+  MATRIX_IPC, isManagedMatrixAccountKey, isMatrixAgentCommand, isMatrixMessageId, matrixKeyFileLimit, readMatrixCommand, readMatrixHome, readMxid, sameMatrixOwnAgentScope,
   type ManagedMatrixAccount, type ManagedMatrixSession, type MatrixCryptoSession, type MatrixRuntimeCommand, type MatrixRuntimeResult, type MatrixSessionRecord, type MatrixShareDraft,
 } from "../shared/federated-matrix";
 import type { OfficialWelcomeRoom } from "../shared/official-welcome";
@@ -108,6 +109,8 @@ export class MatrixHost {
   private proofTimer?: ReturnType<typeof setTimeout>;
   private proofInterval?: ReturnType<typeof setInterval>;
   private refreshingProof = false;
+  private readonly groupConsentWrites = new Set<string>();
+  private readonly groupReplyPublishes = new Map<string, AbortController>();
   private ownReplyTimer?: ReturnType<typeof setTimeout>;
   private ownReplyFlush?: AbortController;
   private ownReplyRefresh = false;
@@ -186,7 +189,7 @@ export class MatrixHost {
   private signal = (event: IpcMainEvent) => {
     if (!this.trusted(event)) return;
     this.onChanged();
-    if (this.ownPreparedAwaitingEcho) this.queueOwnAgentReplies(500);
+    this.queueOwnAgentReplies(this.ownPreparedAwaitingEcho ? 500 : 1000);
   };
 
   private authorityChanged = (event: IpcMainEvent, kind: unknown) => {
@@ -272,6 +275,8 @@ export class MatrixHost {
     if (proof.owner) this.ownerLeaseDeadline = Math.max(this.ownerLeaseDeadline, proof.validUntil);
     await this.replaceAgentAuthority?.({ ...proof, sequence });
     if (!proof.owner && this.authoritySequence === sequence) this.ownerLeaseDeadline = 0;
+    if (proof.owner && this.authoritySequence === sequence && proof.groups?.some(group => group.state === "verified" && group.publicParticipation))
+      this.queueOwnAgentReplies();
   }
 
   private async pauseAgentAuthority(logout = false) {
@@ -561,8 +566,25 @@ export class MatrixHost {
         receipt.owner.ownerMxid !== deadline.owner.ownerMxid || receipt.owner.sourceDeviceId !== deadline.owner.sourceDeviceId ||
         receipt.owner.sourceGeneration !== deadline.owner.sourceGeneration) throw new Error("Agent 回执来源已变化");
     const { deviceAck } = await this.send({ action: "agent-device-receipt", receipt }, signal);
-    if (deviceAck?.transactionId !== receipt.transactionId || deviceAck.eventId !== `olm:${receipt.transactionId}`) throw new Error("Agent 回执未确认");
+    if (deviceAck?.transactionId !== receipt.transactionId ||
+        (receipt.roomReply ? !isMatrixMessageId(deviceAck.eventId) : deviceAck.eventId !== `olm:${receipt.transactionId}`)) throw new Error("Agent 回执未确认");
     return deviceAck;
+  }
+
+  async checkGroupAgentDispatch(scope: MatrixGroupRunScope, signal: AbortSignal) {
+    const account = this.agentAccount, epoch = this.authorityEpoch;
+    const { roomId, sourceDeviceId, target: { ownerMxid, agentId } } = scope;
+    const consentKey = JSON.stringify([roomId, ownerMxid, sourceDeviceId, agentId]);
+    const current = () => {
+      const proof = this.agentAuthority;
+      return this.online && !this.signingOut && !signal.aborted && account === this.agentAccount &&
+        account?.userId === ownerMxid && account.deviceId === sourceDeviceId && epoch === this.authorityEpoch &&
+        proof?.owner?.ownerMxid === ownerMxid && proof.owner.sourceDeviceId === sourceDeviceId &&
+        proof.validUntil > Date.now() && !this.groupConsentWrites.has(consentKey);
+    };
+    if (!current()) return false;
+    const result = await this.send({ action: "matrix-group-before-dispatch", scope }, signal);
+    return current() && result.groupDispatchApproved === true;
   }
 
   private async publishDevicePacket(delivery: AgentDeviceSend, signal = AbortSignal.timeout(18_000)) {
@@ -577,9 +599,9 @@ export class MatrixHost {
     const current = await this.agentAction?.({ action: "directory", owner, scope: { ownerMxid: owner.ownerMxid, peerMxid: edge.peerMxid, roomId: edge.roomId } });
     if (!current || current.revision !== directory.revision) return;
     const base = wireFriendAgentDirectory(current);
-    const full = { kind: "directory" as const, ...wireAgentDirectory(current), ownerReadable: true as const };
+    const full = { kind: "directory" as const, ...wireAgentDirectory(current), ownerReadable: true as const, roomReplies: true as const };
     const needsBase = full.identityFiles || full.directory.cards.some(card => card.skills.length);
-    const variants = edge.friendshipOnly ? [base, { ...base, kind: "directory" as const, ownerReadable: true as const }] :
+    const variants = edge.friendshipOnly ? [base, { ...base, kind: "directory" as const, ownerReadable: true as const, roomReplies: true as const }] :
       needsBase ? [base, full] : [full];
     const interval = Math.floor(Date.now() / 120_000);
     for (const wire of variants) {
@@ -734,6 +756,30 @@ export class MatrixHost {
         }
         break;
       }
+      case "agent-ask-in-room": {
+        const { text, transactionId, publicationId, replyTo, message } = command;
+        const card = view.cards.find(item => item.publicationId === publicationId && item.targetKey === targetKey &&
+          item.availability === "ready" && item.ownerReadable && item.roomReplies);
+        if (!card || !view.ready) throw new Error("这位好友的 Agent 当前无法在私聊中接收问题");
+        const sent = await this.send({ action: "friend-agent-room-question", transactionId, text, publicationId,
+          name: card.name, ...(replyTo && { replyTo }), ...(message && { message }), scope: { owner, roomId: room.id, peerMxid: edge.peerMxid,
+            channelGeneration: edge.channelGeneration, membershipGeneration: edge.membershipGeneration } });
+        const roomEventId = sent.friendAgentRoomEventId;
+        if (!isMatrixMessageId(roomEventId) || epoch !== this.authorityEpoch || this.signingOut) {
+          throw new Error("尚未确认原加密私聊消息，请使用原消息重试");
+        }
+        const requestId = createHash("sha256").update(JSON.stringify(["matrix-agent-room-call", room.id, roomEventId])).digest("hex");
+        const delivery = await this.agentAction({ action: "prepare-device-call", owner, scope, input: {
+          requestId, publicationId, targetKey: card.targetKey, purpose: text, ownerReadable: true,
+          roomEventId, roomTransactionId: transactionId,
+        } });
+        if (delivery) {
+          if (epoch !== this.authorityEpoch || this.signingOut) throw new Error("好友或设备状态已变化，请重试");
+          await this.publishDevicePacket(delivery);
+          await this.agentAction({ action: "device-call-sent", owner, scope, requestId });
+        }
+        return this.withFriendAgentCalls(sent.snapshot, room.id);
+      }
       case "agent-project-save": {
         const call = view.outgoing.find(item => item.id === command.requestId);
         const sameContext = () => isTrustedParent?.() && epoch === this.authorityEpoch && this.callerProjectOwner(owner);
@@ -810,7 +856,10 @@ export class MatrixHost {
     const { humanText } = prepared;
     try {
       if (this.agentAccount !== account || this.signingOut) throw new Error("Matrix 账号已切换");
-      const sent = await this.send({ action: "own-agent-message", scope, text: humanText, transactionId: command.transactionId });
+      const mentionName = humanText.startsWith("@") && humanText.endsWith(" " + command.text)
+        ? humanText.slice(1, -(command.text.length + 1)) : undefined;
+      const sent = await this.send({ action: "own-agent-message", scope, text: humanText, transactionId: command.transactionId,
+        ...(mentionName && { mentionName }) });
       if (!sent.ownAgentScope || !sameMatrixOwnAgentScope(scope, sent.ownAgentScope) || this.agentAccount !== account || this.signingOut) {
         throw new Error("好友私聊已变化，Agent 未加入本轮");
       }
@@ -854,7 +903,8 @@ export class MatrixHost {
     try {
       const { pending, replies, prepared = [], failures = [] } = await utility({ action: "matrix-dm-replies", ownerMxid: account.userId, deviceId: account.deviceId });
       if (signal.aborted || this.agentAccount !== account || this.signingOut) return;
-      retry = pending;
+      const groupPending = await this.flushGroupAgentWork(account, utility, signal);
+      retry = pending || groupPending;
       this.ownPreparedAwaitingEcho = prepared.length > 0;
       const failed = new Map<string, NonNullable<MatrixSnapshot["ownAgentFailures"]>>();
       for (const { scope, requestId, name } of failures) {
@@ -902,6 +952,60 @@ export class MatrixHost {
       this.ownReplyRefresh = false;
       if ((retry && !signal.aborted && this.agentAccount === account) || refresh) this.queueOwnAgentReplies(refresh ? 1000 : 4000);
     }
+  }
+
+  private async flushGroupAgentWork(account: { userId: string; deviceId: string },
+    utility: NonNullable<MatrixHost["agentAction"]>, signal: AbortSignal) {
+    const current = () => !signal.aborted && this.agentAccount === account && !this.signingOut;
+    const proof = this.agentAuthority;
+    const own = proof?.owner;
+    if (!current() || !own || own.ownerMxid !== account.userId || own.sourceDeviceId !== account.deviceId ||
+        proof.validUntil <= Date.now()) return false;
+    const { groupTriggers = [], groupScanPending } = await this.send({ action: "matrix-group-scan" }, signal);
+    if (!current()) return false;
+    const confirmed = new Set<string>();
+    const waiting = new Set<string>();
+    for (const trigger of groupTriggers) {
+      const { scope } = trigger;
+      if (!current() || proof !== this.agentAuthority) return true;
+      if (scope.target.ownerMxid !== account.userId || scope.sourceDeviceId !== account.deviceId) continue;
+      try {
+        await utility({ action: "matrix-group-dispatch", trigger });
+        confirmed.add(scope.eventId);
+      } catch { waiting.add(scope.eventId); }
+    }
+    const eventIds = [...confirmed].filter(id => !waiting.has(id));
+    if (current() && eventIds.length) await this.send({ action: "matrix-group-ack", eventIds }, signal);
+    if (!current()) return false;
+    const { pending, replies } = await utility({ action: "matrix-group-replies", ownerMxid: account.userId, deviceId: account.deviceId });
+    for (const reply of replies) {
+      if (!current() || proof !== this.agentAuthority) return true;
+      const { scope } = reply;
+      if (scope.target.ownerMxid !== account.userId || scope.sourceDeviceId !== account.deviceId) continue;
+      const consentKey = JSON.stringify([scope.roomId, scope.target.ownerMxid, scope.sourceDeviceId, scope.target.agentId]);
+      if (this.groupConsentWrites.has(consentKey)) continue;
+      const allowed = await utility({ action: "matrix-group-consent-check", scope });
+      if (!current() || proof !== this.agentAuthority) return true;
+      if (this.groupConsentWrites.has(consentKey)) continue;
+      if (!allowed.current) {
+        await utility({ action: "matrix-group-finish", scope });
+        continue;
+      }
+      const transactionId = createHash("sha256").update(JSON.stringify(["matrix-group-reply", scope.roomId, scope.eventId,
+        scope.target.ownerMxid, scope.target.agentId])).digest("hex");
+      const publication = new AbortController();
+      this.groupReplyPublishes.set(consentKey, publication);
+      try {
+        const { groupReplyStatus } = await this.send({ action: "matrix-group-publish", reply, transactionId },
+          AbortSignal.any([signal, publication.signal]));
+        if (current() && (groupReplyStatus === "sent" || groupReplyStatus === "discarded")) {
+          await utility({ action: "matrix-group-finish", scope });
+        }
+      } finally {
+        this.groupReplyPublishes.delete(consentKey);
+      }
+    }
+    return pending || groupScanPending === true || waiting.size > 0;
   }
 
   private async requestGroupAgents(roomId: string): Promise<MatrixSnapshot> {
@@ -963,7 +1067,10 @@ export class MatrixHost {
     if ((command.action === "pin-open" || command.action === "pin-set") && (!expectedAccount || !expectedDeviceId)) {
       throw new Error("请重新打开 Matrix 会话");
     }
-    if (command.action === "send" && (command.agentCard || command.contactCard || command.mentionMxids) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 会话");
+    if ((command.action === "group-public-agents-setup" || command.action === "group-participation-set" || command.action === "group-public-agent-set" ||
+        command.action === "send" && command.groupAgentTargets) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 群聊");
+    if (command.action === "send" && (command.agentCard || command.contactCard || command.mentionMxids || command.displayMentions) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 会话");
+    if (command.action === "agent-ask-in-room" && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 私聊");
     if (command.action === "welcome-join" && (!this.welcomeRoom || !expectedAccount || !expectedDeviceId)) throw new Error("迎新群暂时不可用");
     if ((command.action === "owner-agent-activity" || command.action === "agent-share-one") &&
         (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Agent 共享");
@@ -1124,6 +1231,37 @@ export class MatrixHost {
       });
     }
     if (isMatrixAgentCommand(command)) return this.requestAgent(command, expectedAccount, parent, isTrustedParent);
+    if (command.action === "group-public-agent-set") {
+      const account = this.agentAccount, utility = this.agentAction;
+      if (!account || !utility || this.signingOut) throw new Error("请重新打开 Matrix 群聊");
+      const { userId: ownerMxid, deviceId } = account;
+      const { roomId, agentId } = command;
+      const consentKey = JSON.stringify([roomId, ownerMxid, deviceId, agentId]);
+      this.groupConsentWrites.add(consentKey);
+      this.groupReplyPublishes.get(consentKey)?.abort();
+      try {
+        let candidateName: string | undefined;
+        if (command.enabled) {
+          const proof = this.agentAuthority;
+          if (!proof?.owner || proof.validUntil <= Date.now()) {
+            this.recheckAgentAuthority();
+            throw new Error("等待核对当前 Matrix 设备");
+          }
+          const candidates = await utility({ action: "candidates", owner: proof.owner });
+          const candidate = candidates.find(agent => agent.agentId === agentId);
+          if (proof !== this.agentAuthority || !candidate) throw new Error("这个 Agent 当前不可分享");
+          candidateName = candidate.name;
+        }
+        if (account !== this.agentAccount || this.signingOut) throw new Error("Matrix 账号已切换");
+        const grant = command.enabled ? { id: randomUUID(), proactive: command.proactive === true } : undefined;
+        await utility({ action: "matrix-group-consent-set", roomId, ownerMxid, deviceId, agentId, ...(grant && { grant }) });
+        if (account !== this.agentAccount || this.signingOut) throw new Error("Matrix 账号已切换");
+        return (await this.send({ ...command, name: candidateName, grantId: grant?.id })).snapshot;
+      } finally {
+        this.groupConsentWrites.delete(consentKey);
+        this.queueOwnAgentReplies();
+      }
+    }
     if (command.action === "group-agent-view") return this.requestGroupAgents(command.roomId);
     if (command.action === "group-agent-set" && command.enabled) {
       const proof = this.agentAuthority;
@@ -1155,7 +1293,8 @@ export class MatrixHost {
       }
     }
     const { snapshot } = await this.send(command);
-    if (command.action === "timeline") return { ...snapshot, ownAgentFailures: this.ownReplyFailures.get(command.roomId) ?? [] };
+    if (command.action === "timeline") return this.withFriendAgentCalls({ ...snapshot,
+      ownAgentFailures: this.ownReplyFailures.get(command.roomId) ?? [] }, command.roomId);
     if (command.action !== "status") return snapshot;
     const proof = this.agentAuthority, epoch = this.authorityEpoch;
     const account = snapshot.account?.mxid;
@@ -1171,6 +1310,25 @@ export class MatrixHost {
     ]);
     const current = epoch === this.authorityEpoch && proof.validUntil > Date.now();
     return { ...snapshot, profileAgents, agentConversations: current ? agentConversations : [], agentApprovals: current ? agentApprovals : [] };
+  }
+
+  private async withFriendAgentCalls(snapshot: MatrixSnapshot, roomId: string): Promise<MatrixSnapshot> {
+    if (!snapshot.messages?.some(message => message.ownTransactionId && (message.replyTo || message.displayMentions?.some(mention => mention.kind === "agent")))) return snapshot;
+    const proof = this.agentAuthority, epoch = this.authorityEpoch;
+    const edge = proof?.channels.find(channel => channel.roomId === roomId);
+    const owner = proof?.owner;
+    if (!owner || edge?.state !== "verified" || owner.ownerMxid !== snapshot.account?.mxid ||
+        proof.validUntil <= Date.now() || !this.agentAction || this.signingOut) return snapshot;
+    const scope = { ownerMxid: owner.ownerMxid, roomId, peerMxid: edge.peerMxid };
+    const view = await this.agentAction({ action: "device-view", owner, scope }).catch(() => undefined);
+    if (!view?.ready || epoch !== this.authorityEpoch) return snapshot;
+    const replies = new Map(snapshot.messages?.flatMap(message => message.sender === edge.peerMxid && message.replyTo && message.agent?.publicationId ?
+      [[message.replyTo, message.agent.publicationId] as const] : []) ?? []);
+    const friendAgentCalls = view.outgoing.flatMap(call => call.roomTransactionId ? [{
+      requestId: call.id, transactionId: call.roomTransactionId, name: call.agentName,
+      state: call.roomEventId && replies.get(call.roomEventId) === call.publicationId ? "succeeded" as const : call.state,
+    }] : []);
+    return { ...snapshot, ...(friendAgentCalls.length && { friendAgentCalls }) };
   }
 
   async startSaved() {

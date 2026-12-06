@@ -1,3 +1,5 @@
+import type { MatrixGroupAuthorityProof } from "../../../personal/src/matrix-group-contract";
+
 export type FederatedSourceOwner = { ownerMxid: string; sourceDeviceId: string; sourceGeneration: string };
 
 type FederatedRoomPeer = { roomId: string; peerMxid: string };
@@ -22,7 +24,7 @@ export function readEnabledGroupAgent(event: { id?: string; sender?: string; sta
 }
 
 export type FederatedGroupAuthority = { roomId: string } & (
-  { state: "verified"; members: Record<string, string | null>; agents: FederatedGroupAgent[]; canManage?: boolean }
+  { state: "verified"; members: Record<string, string | null>; agents: FederatedGroupAgent[]; canManage?: boolean; publicParticipation?: MatrixGroupAuthorityProof }
   | { state: "closed" | "paused" }
 );
 

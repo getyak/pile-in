@@ -1,3 +1,4 @@
+import { readMatrixGroupRunScope, type MatrixGroupReply, type MatrixGroupRunScope, type MatrixGroupTrigger } from "../../../personal/src/matrix-group-contract";
 import { mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, readFileSync, unlinkSync } from "node:fs";
 import { basename, dirname, join, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -30,6 +31,11 @@ export type FederatedAgentCommand =
   | { action: "replace-authority"; snapshot: FederatedAuthoritySnapshot }
   | { action: "receive"; invocation: FederatedInvocation }
   | { action: "receive-device"; packet: AgentDeviceIncoming }
+  | { action: "matrix-group-consent-set"; roomId: string; ownerMxid: string; deviceId: string; agentId: string; grant?: { id: string; proactive: boolean } }
+  | { action: "matrix-group-consent-check"; scope: MatrixGroupRunScope }
+  | { action: "matrix-group-dispatch"; trigger: MatrixGroupTrigger }
+  | { action: "matrix-group-replies"; ownerMxid: string; deviceId: string }
+  | { action: "matrix-group-finish"; scope: MatrixGroupRunScope }
   | { action: "matrix-dm-prepare"; scope: MatrixOwnAgentScope; requestId: string; agentId: string; text: string; includeHistory?: boolean }
   | { action: "matrix-dm-dispatch"; scope: MatrixOwnAgentScope; requestId: string; receipt: MatrixOwnAgentReceipt }
   | { action: "matrix-dm-finish"; scope: MatrixOwnAgentScope; requestId: string }
@@ -48,7 +54,7 @@ export type FederatedAgentCommand =
     | { action: "device-view"; scope: FederatedFriendScope; targetKey?: string; groupRoomId?: string }
     | { action: "group-agent-view"; roomId: string }
     | { action: "import-agent-template"; scope: FederatedFriendScope; input: AgentTemplateImport }
-    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true } }
+    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true; roomEventId?: string; roomTransactionId?: string } }
     | { action: "register-caller-project"; directory: string }
     | { action: "device-project-save"; scope: FederatedFriendScope; requestId: string; targetKey: string; directory: string; expectedResultHash: string }
     | { action: "device-call-sent"; scope: FederatedFriendScope; requestId: string }
@@ -86,6 +92,11 @@ export type FederatedReply = {
   "device-conversations": FederatedAgentConversation[];
   "owner-activity": OwnerAgentActivity;
   "owner-activity-history": OwnerAgentActivityHistory;
+  "matrix-group-consent-set": { accepted: true };
+  "matrix-group-consent-check": { current: boolean };
+  "matrix-group-dispatch": { accepted: true };
+  "matrix-group-replies": { pending: boolean; replies: MatrixGroupReply[] };
+  "matrix-group-finish": { accepted: true };
   "matrix-dm-prepare": { humanText: string };
   "matrix-dm-dispatch": { accepted: true };
   "matrix-dm-replies": { pending: boolean; replies: MatrixOwnAgentReply[];
@@ -117,6 +128,7 @@ type HostOptions = {
   onMobilePairingPrompt?(prompt: MobilePairingPrompt | null): void;
   prepareContactPortrait?(png: Buffer): string | undefined;
   publishFederatedAgentReceipt?(receipt: FederatedReceipt, signal: AbortSignal): Promise<FederatedReceiptAck>;
+  checkMatrixGroupDispatch?(scope: MatrixGroupRunScope, signal: AbortSignal): Promise<boolean>;
   env?: NodeJS.ProcessEnv;
   buildRef?: string;
   codexCommand?: string;
@@ -243,7 +255,10 @@ export class PersonalHost {
           catch { /* The worker exited before receiving the reply. */ }
         } else if (data.type === "federated-agent-receipt" && this.state === "ready") {
           void this.publishFederatedReceipt(child, ownerId, data);
-        } else if (data.type === "federated-agent-receipt-cancel" && typeof data.requestId === "string") {
+        } else if (data.type === "matrix-group-dispatch-check" && this.state === "ready") {
+          void this.checkMatrixGroupDispatch(child, ownerId, data);
+        } else if ((data.type === "federated-agent-receipt-cancel" || data.type === "matrix-group-dispatch-check-cancel") &&
+            typeof data.requestId === "string") {
           this.federatedPublishes.get(data.requestId)?.abort();
         }
       });
@@ -448,6 +463,25 @@ export class PersonalHost {
     if (this.child !== child || this.ownerId !== ownerId || this.state !== "ready") return;
     try { child.postMessage({ type: "federated-agent-receipt-ack", ownerId, requestId, ack }); }
     catch { /* A closed utility retains its durable outbox. */ }
+  }
+
+  private async checkMatrixGroupDispatch(child: OwnedChild, ownerId: string, data: Record<string, unknown>) {
+    const { requestId } = data;
+    if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/.test(requestId) || this.federatedPublishes.has(requestId)) return;
+    const scope = readMatrixGroupRunScope(data.scope);
+    let approved = false;
+    if (scope && this.options.checkMatrixGroupDispatch && this.federatedPublishes.size < 32) {
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(7000)]);
+      this.federatedPublishes.set(requestId, controller);
+      try {
+        approved = await this.options.checkMatrixGroupDispatch(scope, signal) === true && !signal.aborted;
+      } catch { /* Any unconfirmed consent denies dispatch. */ }
+      finally { this.federatedPublishes.delete(requestId); }
+    }
+    if (this.child !== child || this.ownerId !== ownerId || this.state !== "ready") return;
+    try { child.postMessage({ type: "matrix-group-dispatch-check-reply", ownerId, requestId, approved }); }
+    catch { /* The utility exited before dispatch. */ }
   }
 
   private abortFederatedPublishes() {

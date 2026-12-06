@@ -1,6 +1,8 @@
 import type { AgentAvatar } from "../server/agent-avatar.mjs";
 import type { WorkspaceReference } from "./conversation-state";
 
+export const matrixFriendAgentQuestionLimit = 2000;
+
 export type FederatedAgentCapability = "conversation" | "read-only";
 export type FederatedAgentAvailability = "ready" | "unavailable" | "unknown";
 export type FederatedAgentPresence = "available" | "busy" | "waiting" | "offline" | "setup" | "unknown";
@@ -29,7 +31,7 @@ export type FederatedAgentCard = FederatedAgentSummary & {
   identityFiles?: SharedAgentIdentityFile[];
   allowTemplateImport?: true;
 };
-export type FederatedRemoteAgentCard = FederatedAgentCard & { targetKey: string; templateKey?: string; ownerReadable?: true };
+export type FederatedRemoteAgentCard = FederatedAgentCard & { targetKey: string; templateKey?: string; ownerReadable?: true; roomReplies?: true };
 
 export type FederatedAgentCandidate = FederatedAgentSummary & { visibilityVersion: number; skills: { id: string; name: string }[]; identityFiles?: SharedAgentIdentityVersion[] };
 export type FederatedAgentSelection = { agentId: string; skillIds: string[]; identityFiles?: SharedAgentIdentityVersion[]; allowTemplateImport?: boolean };
@@ -77,6 +79,8 @@ export type OwnerAgentActivityHistory = {
 };
 
 export type FederatedOutgoingCall = {
+  roomTransactionId?: string;
+  roomEventId?: string;
   id: string; publicationId: string; targetKey: string; agentName: string; purpose: string; createdAt: number;
   sentAt: number | null; state: AgentCallState | null; reason?: AgentCallReason; result?: string; groupRoomId?: string; canRetry?: boolean; ownerReadable?: true; projectSave?: CallerProjectSave;
 };

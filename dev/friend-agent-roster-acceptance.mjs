@@ -50,6 +50,13 @@ try {
       agentCard: { ...agentCard, publicationId: publication.publicationId } },
     { ...peerMessage, id: '$mention', sentAt: Date.now() + 2, text: '@Owner hello', mentionsMe: true },
   ];
+  const groupAgents = [
+    { ownerMxid: snapshot.account.mxid, agentId: 'local-codex-test', enableEventId: '$enabled-weekend', name: '周末顾问', proactive: false },
+    { ownerMxid: room.peerMxid, agentId: 'researcher', enableEventId: '$enabled-research', name: '研究助手', proactive: false },
+  ];
+  let groupProactive = false;
+  let roomRepliesEnabled = false;
+  const settingCommands = [];
   let profiles;
   let publicationAvailable = true;
   const accessReads = [];
@@ -57,7 +64,20 @@ try {
   let showAllFriendProfiles = true;
   await page.exposeFunction('fixtureMatrix', command => {
     if (command.action === 'agent-view' && command.expectedAccount) accessReads.push(command);
-    if (command.action === 'send' || command.action === 'own-agent-ask') composerCommands.push(command);
+    if (['send', 'own-agent-ask', 'agent-ask-in-room'].includes(command.action)) composerCommands.push(command);
+    if (command.action === 'agent-ask-in-room') messages.push({
+      ...peerMessage, id: '$agent-answer-' + composerCommands.length,
+      text: '研究助手的原会话回复 ' + composerCommands.length, agent: { name: publication.name, publicationId: publication.publicationId },
+    });
+    if (command.action === 'group-participation-set') {
+      settingCommands.push(command);
+      groupProactive = command.enabled;
+    }
+    if (command.action === 'group-public-agent-set') {
+      settingCommands.push(command);
+      const target = groupAgents.find(agent => agent.agentId === command.agentId);
+      if (target) target.proactive = Boolean(command.proactive);
+    }
     if (command.action.startsWith('verify-')) verificationCommands.push(command.action);
     if (command.action === 'agent-share') {
       shareCommands.push(command);
@@ -69,8 +89,10 @@ try {
         publicationId: publication.publicationId, state: 'pending', purpose: command.purpose, createdAt: Date.now(), sentAt: Date.now() }];
     }
     return { ...snapshot, messages: command.action === 'timeline' && command.roomId === room.id ? messages : [],
-      ...(command.roomId === group.id && { mentionableMxids: [room.peerMxid] }), ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
-      { agents: { ...roster, cards: profiles?.length && publicationAvailable ? roster.cards : [], friendAgentProfiles: profiles, outgoing, showAllFriendProfiles } }) };
+      ...(command.roomId === group.id && { mentionableMxids: [room.peerMxid],
+        groupParticipation: { proactive: groupProactive, canManage: true, canManageAgents: true, agents: groupAgents } }), ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
+      { agents: { ...roster, cards: profiles?.length && publicationAvailable
+        ? roster.cards.map(card => roomRepliesEnabled ? { ...card, roomReplies: true, ownerReadable: true } : card) : [], friendAgentProfiles: profiles, outgoing, showAllFriendProfiles } }) };
   });
   await page.addInitScript(() => {
     const listeners = new Set();
@@ -160,6 +182,9 @@ try {
   await expect(human).toContainText('提及好友');
   await human.click();
   await expect(composer).toHaveValue('@Neo ');
+  await page.getByTestId('matrix-person-mention').click();
+  await expect(page.getByTestId('matrix-shared-contact-card')).toContainText(room.peerMxid);
+  await closeCard.click();
   await composer.press('End');
   await composer.pressSequentially('你好');
   await page.getByTestId('matrix-send').click();
@@ -167,6 +192,7 @@ try {
   assert.deepEqual(composerCommands[0].mentionMxids, [room.peerMxid]);
   assert.equal(composerCommands[0].text, '@Neo 你好');
   assert.equal(composerCommands[0].contactCard, undefined);
+  assert.deepEqual(composerCommands[0].displayMentions, [{ kind: 'person', start: 0, card: { name: 'Neo', mxid: room.peerMxid } }]);
   delete room.alias;
   await page.evaluate(() => window.refreshRoster());
 
@@ -286,6 +312,73 @@ try {
   await expect.poll(() => composerCommands.length).toBe(6);
   assert.equal(composerCommands[5].roomId, group.id);
   assert.deepEqual(composerCommands[5].mentionMxids, [room.peerMxid]);
+
+  await page.getByTestId('matrix-group-agent-open').click();
+  const toggle = page.getByTestId('matrix-group-proactive');
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.getByTestId('matrix-group-agent-proactive').click();
+  await expect(page.getByTestId('matrix-group-agent-proactive')).toBeChecked();
+  assert.deepEqual(settingCommands.map(command => command.action), ['group-participation-set', 'group-public-agent-set']);
+  await page.getByTestId('personal-modal-close').click();
+
+  await composer.fill('@周末');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '群 Agent' }).click();
+  await composer.press('End');
+  await composer.pressSequentially('帮我们问 @研究');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '研究助手' }).click();
+  await composer.press('End');
+  await composer.pressSequentially('和 @Neo');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: 'Neo' }).click();
+  await composer.press('End');
+  await composer.pressSequentially('一起给一个建议');
+  await expect(page.getByTestId('matrix-room-agent-question')).toContainText('请 2 位 Agent 在群里回答');
+  await expect(page.getByTestId('matrix-person-mention')).toHaveCount(1);
+  if (evidence) await page.getByTestId('im-main').screenshot({ path: resolve(evidence, 'matrix-group-mention-chips.png') });
+  await expect(page.getByTestId('matrix-agent-mention')).toHaveCount(2);
+  await page.getByTestId('matrix-agent-mention').first().click();
+  await expect(page.getByTestId('matrix-agent-card-details')).toBeVisible();
+  await closeCard.click();
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(7);
+  assert.deepEqual(composerCommands[6].groupAgentTargets.map(target => target.agentId).sort(), ['local-codex-test', 'researcher']);
+  assert.deepEqual(composerCommands[6].displayMentions.map(mention => mention.kind), ['agent', 'agent', 'person']);
+  await composer.fill('@研究');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '研究助手' }).click();
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(8);
+  assert.equal(composerCommands[7].agentCard.name, '研究助手');
+  assert.equal(composerCommands[7].groupAgentTargets, undefined);
+
+  roomRepliesEnabled = true;
+  await page.getByTestId('matrix-room-row').filter({ hasText: room.title }).click();
+  const cancelQuote = page.getByTestId('matrix-cancel-reply');
+  if (await cancelQuote.isVisible()) await cancelQuote.click();
+  await composer.fill('@研究');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '好友 Agent' }).click();
+  await composer.press('End');
+  await composer.pressSequentially('请检索一个地方');
+  await expect(page.getByTestId('matrix-room-agent-question')).toContainText('请 研究助手 在此聊天回答');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(9);
+  assert.equal(composerCommands[8].action, 'agent-ask-in-room');
+  assert.equal(composerCommands[8].text, '请检索一个地方');
+  assert.equal(composerCommands[8].message.body, '@研究助手 请检索一个地方');
+  assert.equal(composerCommands[8].publicationId, publication.publicationId);
+  const roomReply = page.getByTestId('matrix-message').filter({ hasText: '研究助手的原会话回复 9' });
+  await roomReply.hover();
+  await roomReply.getByTestId('matrix-reply').click();
+  await expect(page.getByTestId('matrix-room-agent-question')).toContainText('继续问 研究助手');
+  await composer.fill('问'.repeat(2001));
+  await expect(page.getByTestId('matrix-send')).toBeDisabled();
+  assert.equal(composerCommands.length, 9, 'An oversized follow-up must stay editable');
+  await composer.fill('附近还有什么？');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(10);
+  assert.equal(composerCommands[9].action, 'agent-ask-in-room');
+  assert.equal(composerCommands[9].replyTo, '$agent-answer-9');
+  assert.equal(composerCommands[9].publicationId, publication.publicationId);
 
   assert.deepEqual(verificationCommands, [], 'Browsing the roster and requesting conversation should not initiate manual verification');
   assert.deepEqual(errors, []);
