@@ -287,12 +287,12 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
             <li><a href={routeHref(officialEntry)} data-testid={officialAgent ? "web-pile-in-ai-agent" : "web-scout-agent"}
               onClick={event => intercept(event, officialEntry, go)}>
               <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
-              <span><strong>{officialAgent?.name ?? guideName}</strong>{officialAgent && <small>云端助手</small>}</span><ArrowRight size={16} aria-hidden="true" />
+              <span><strong>{officialAgent?.name ?? guideName}</strong>{officialAgent && <small>云端助手</small>}</span><ChevronRight size={17} aria-hidden="true" />
             </a></li>
             {agents.filter(agent => agent.builtIn && agent.id !== officialAgent?.id).map(agent => <li key={agent.id}><a href={routeHref({ view: "chats", agent: agent.id })}
               data-testid="web-builtin-agent" data-agent-id={agent.id} onClick={event => intercept(event, { view: "chats", agent: agent.id }, go)}>
                 <span className="web-identity"><Bot size={20} aria-hidden="true" /></span>
-                <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span><ArrowRight size={16} aria-hidden="true" />
+                <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span><ChevronRight size={17} aria-hidden="true" />
             </a></li>)}
           </ul>
         </section>
@@ -316,7 +316,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
           {agents.some(agent => !agent.builtIn) && <ul>{agents.filter(agent => !agent.builtIn).map(agent => <li key={agent.id}><a href={routeHref({ view: "chats", agent: agent.id })}
             data-testid="web-agent-open" data-agent-id={agent.id} onClick={event => intercept(event, { view: "chats", agent: agent.id }, go)}>
             <span className="web-identity"><Bot size={20} aria-hidden="true" /></span>
-            <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span><ArrowRight size={17} aria-hidden="true" />
+            <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span><ChevronRight size={17} aria-hidden="true" />
           </a></li>)}</ul>}
         </section>
       </div>
