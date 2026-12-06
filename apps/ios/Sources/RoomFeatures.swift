@@ -32,6 +32,7 @@ struct RoomChatView: View {
     @State private var composerSheet: RoomChatComposerSheet?
     @State private var opensFilesAfterPanel = false
     @State private var dictationError: String?
+    @State private var isDictating = false
     @State private var visibleTailID: String?
     @State private var visibleAgentReplies: Set<String> = []
     @State private var timelineReadGeneration = 0
@@ -1269,7 +1270,7 @@ struct RoomChatView: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(sending || !editable || store.messages[chat.id] == nil)
+                .disabled(sending || isDictating || !editable || store.messages[chat.id] == nil)
                 .accessibilityLabel("Add to message")
                 .accessibilityIdentifier("room-chat-add")
             }
@@ -1277,6 +1278,17 @@ struct RoomChatView: View {
                           text: text, focused: $composerFocused, isEditable: editable, isComposing: $isComposing,
                           accessibilityID: "room-message-composer", onSend: send)
                 .padding(.leading, showsAttachmentOffers ? 0 : 14)
+            if editable && photoDraft == nil {
+                RoomChatDictationButton(isEnabled: isActiveChat && !sending && !isComposing && store.messages[chat.id] != nil,
+                                        isDictating: $isDictating, onTranscript: { transcript in
+                    guard isActiveChat, store.accountSessionID == sessionID,
+                          store.sharedReadOnlyNotice(chat) == nil, photoDraft == nil else { return }
+                    let separator = draft.isEmpty || draft.last?.isWhitespace == true ? "" : " "
+                    draft += separator + transcript
+                    dictationError = nil
+                }, onFailure: { dictationError = $0 })
+                .id(sessionID)
+            }
             if sending || photoDraft != nil || !textAttachmentDraft.files.isEmpty || !text.wrappedValue.isEmpty || !editable || isComposing {
                 Button(action: send) {
                     Group {
@@ -1296,28 +1308,9 @@ struct RoomChatView: View {
                 .disabled(!canSend || isComposing)
                 .accessibilityLabel(sendAccessibilityLabel)
                 .accessibilityIdentifier("room-message-send")
-            } else {
-                RoomChatDictationButton(isEnabled: isActiveChat && store.messages[chat.id] != nil, onTranscript: { transcript in
-                    guard isActiveChat, store.accountSessionID == sessionID,
-                          store.sharedReadOnlyNotice(chat) == nil, photoDraft == nil else { return }
-                    draft = draft.isEmpty ? transcript : draft + " " + transcript
-                    dictationError = nil
-                    composerFocused = true
-                }, onFailure: { dictationError = $0 })
-                .id(sessionID)
             }
         }
-        .padding(5)
-        .roomComposerSurface()
-        .overlay {
-            Capsule()
-                .strokeBorder(RoomTheme.accent.opacity(composerFocused ? 0.46 : 0), lineWidth: 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: composerFocused)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .roomComposerSurface(focused: composerFocused, reduceMotion: reduceMotion)
         .sensoryFeedback(.impact(weight: .light), trigger: sendFeedback)
         .onChange(of: composerFocused) { _, focused in
             if focused { dictationError = nil }
@@ -1400,7 +1393,7 @@ struct RoomChatView: View {
 
     private var canSend: Bool {
         let targetAvailable = groupTarget.map { store.canTargetGroupAgent($0, in: chat.id) } ?? true
-        guard !sending, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
+        guard !sending, !isDictating, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
               targetAvailable, store.messages[chat.id] != nil,
               replyTarget == nil || store.supportsFriendReplies else { return false }
         if let excerpt {
@@ -2091,17 +2084,6 @@ private struct RoomAgentMarkdownBlockView: View {
             .background(RoomTheme.secondarySurface, in: .rect(cornerRadius: 9))
         case .divider:
             Divider().accessibilityHidden(true)
-        }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func roomComposerSurface() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular, in: .capsule)
-        } else {
-            background(.regularMaterial, in: .capsule)
         }
     }
 }

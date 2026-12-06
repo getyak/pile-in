@@ -906,10 +906,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         defer { app.terminate() }
         try await signIn(fixture, at: endpoint, in: app)
 
+        func revealLeadingActions(_ row: XCUIElement) {
+            let start = row.coordinate(withNormalizedOffset: .init(dx: 0.20, dy: 0.5))
+            let end = row.coordinate(withNormalizedOffset: .init(dx: 0.58, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+
         let chat = identified("room-chat-" + contacts.other, in: app)
         wait(chat)
-        chat.swipeRight(velocity: .slow)
-        tap(identified("room-chat-pin", in: app))
+        chat.swipeRight(velocity: .fast)
         let pinnedChat = identified("room-chat-pinned-" + contacts.other, in: app)
         wait(pinnedChat)
         capturePinned("Chats with pinned conversation", pin: pinnedChat, in: app)
@@ -940,7 +945,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(friend.isHittable)
         XCTAssertLessThan(firstPinnedFriend.frame.maxY, friend.frame.minY)
         XCTAssertLessThan(friend.frame.minY, app.frame.midY)
-        friend.swipeRight(velocity: .slow)
+        revealLeadingActions(friend)
         tap(identified("room-contact-pin-action", in: app))
         let pinnedFriend = identified("room-contact-pinned-" + contacts.other, in: app)
         wait(pinnedFriend)
@@ -967,7 +972,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(identified("room-create-agent-share", in: app))
         tap(identified("room-agent-share-done", in: app))
 
-        agent.swipeRight(velocity: .slow)
+        revealLeadingActions(agent)
         tap(identified("room-agent-row-pin", in: app))
         let pinnedAgent = prefix("room-agent-pinned-", ending: "/agent_pi", in: app)
         wait(pinnedAgent)

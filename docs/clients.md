@@ -804,7 +804,7 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 - iPhone 的 Friends 私聊可通过 `room-chat-contact` 打开同一联系人详情。详情优先显示好友服务中的当前名称，并显示好友代码、当前服务的主机名及关系状态。私人备注名和笔记独立显示。收到定向 Agent 邀请的联系人可以查看和处理邀请。好友和互相关注的人还可打开私聊。通过详情打开会话后，返回键回到详情。
 - iPhone 聊天在键盘弹出时保留最新消息或当前的历史阅读位置。首条有时间的消息、跨日和间隔至少 15 分钟时显示居中时间。向左拖动消息区可查看逐条时间，松手后收起。系统返回手势仍从左侧边缘开始。
 - iPhone 长按消息可复制、引用或打开 `room-message-share`，在 `room-chat-forward-share` 中选会话会将正文加入目标草稿。支持回应的 Friends 会话用 `room-message-react` 打开表情；加密会话按当前解密与访问状态提供已有的引用和系统分享能力。
-- iPhone 空草稿可通过 `room-chat-dictation` 开始或停止设备端听写。识别结果进入草稿。键盘的发送键与输入栏按钮共用发送路径。通过 `room-chat-add` 按会话能力选择最近照片、照片图库、文件与云盘中的文本文件或联系人链接。
+- iPhone 可按住 `room-chat-dictation` 进行设备端听写。松手将文字追加到草稿，上滑后松手取消。轻点也可开始或停止。键盘的发送键与输入栏按钮共用发送路径。通过 `room-chat-add` 按会话能力选择最近照片、照片图库、文件与云盘中的文本文件或联系人链接。
 - iPhone 联系人页通过 `room-edit-contact` 调整分类。编辑控件使用 `room-contact-alias`、`room-contact-note`、`room-contact-new-tag`、`room-contact-add-tag`、`room-contact-favorite`、`room-contact-hide`、`room-contact-save` 和 `room-contact-cancel`。列表使用 `room-contact-tag-filter` 和 `room-show-hidden-contacts`。
 - 运行器配对 `runner-panel`、`runner-setup-open`、`runner-setup`、`runner-platform`、`runner-platform-<darwin|wsl2|linux>`、`runner-wsl-help`、`runner-harness`、`runner-download`、`runner-install-command`、`runner-pair-start`、`runner-pair-code`、`runner-pair-command`。对话 `runner-open-<id>`、`runner-chat`、`runner-messages`、`runner-message`、`runner-reply-<jobId>`、`runner-send`、`runner-load-older`、`runner-cancel-<jobId>` 、`runner-ask-revoke` 和 `runner-revoke`。
 

@@ -6,39 +6,25 @@ import UIKit
 
 struct RoomChatDictationButton: View {
     let isEnabled: Bool
+    @Binding var isDictating: Bool
     let onTranscript: @MainActor (String) -> Void
     let onFailure: @MainActor (String) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dictation = RoomChatDictation()
+    @State private var press: RoomDictationPress?
+
+    private var isCancelling: Bool { press?.isCancelling == true }
+    private var offersLanguages: Bool {
+        dictation.needsLanguageChoice || (press == nil && !dictation.isHeld && dictation.phase == .recording)
+    }
 
     var body: some View {
-        Button(action: toggle) {
-            Group {
-                switch dictation.phase {
-                case .idle:
-                    Image(systemName: "mic.fill")
-                case .authorizing, .finishing:
-                    ProgressView().tint(RoomTheme.onAccent)
-                case .recording:
-                    Image(systemName: "stop.fill")
-                }
-            }
-            .font(.body.weight(.semibold))
-            .frame(width: 44, height: 44)
-            .foregroundStyle(dictation.phase == .recording ? .white : RoomTheme.onAccent)
-            .background(dictation.phase == .recording ? Color.red : RoomTheme.actionFill, in: .circle)
-            .opacity(isEnabled ? 1 : 0.38)
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled || scenePhase != .active || dictation.phase == .finishing)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityIdentifier("room-chat-dictation")
-        .contextMenu {
-            if dictation.phase == .idle {
-                Button("Dictate in English") { start(locale: Locale(identifier: "en-US")) }
-                Button("Dictate in Mandarin") { start(locale: Locale(identifier: "zh-CN")) }
-            }
+        control
+        .onChange(of: dictation.phase) { _, phase in
+            isDictating = phase != .idle
+            if phase == .idle { press = nil }
         }
         .onChange(of: isEnabled) { _, enabled in
             if !enabled { dictation.cancel() }
@@ -61,7 +47,106 @@ struct RoomChatDictationButton: View {
         .onReceive(NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange).receive(on: RunLoop.main)) { notice in
             if let engine = notice.object as? AVAudioEngine { dictation.handleConfigurationChange(engine) }
         }
-        .onDisappear { dictation.cancel() }
+        .onDisappear {
+            dictation.cancel()
+            isDictating = false
+        }
+    }
+
+    private var control: some View {
+        Button(action: toggle) {
+            Group {
+                switch dictation.phase {
+                case .idle:
+                    Image(systemName: "mic.fill")
+                case .authorizing, .finishing:
+                    ProgressView().tint(RoomTheme.accent)
+                case .recording:
+                    Image(systemName: isCancelling ? "xmark" : press == nil ? "stop.fill" : "waveform")
+                }
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .font(.body.weight(.semibold))
+            .frame(width: 44, height: 44)
+            .foregroundStyle(isCancelling ? Color.white : dictation.phase == .recording ? RoomTheme.onAccent : RoomTheme.accent)
+            .background {
+                Circle().fill(dictation.phase == .recording
+                    ? (isCancelling ? Color.red : RoomTheme.actionFill) : RoomTheme.secondarySurface)
+                    .padding(dictation.phase == .recording ? 0 : 4)
+            }
+            .contentShape(.rect)
+            .opacity(isEnabled ? 1 : 0.38)
+        }
+        .buttonStyle(RoomSendButtonStyle())
+        .gesture(RoomDictationPressGesture(handlePress))
+        .disabled(!isEnabled || scenePhase != .active || dictation.phase == .finishing)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(dictation.phase == .idle ? Text("") : Text(statusTitle))
+        .accessibilityHint("Touch and hold to speak, or activate to start and stop.")
+        .accessibilityIdentifier("room-chat-dictation")
+        .accessibilityAction(named: Text("Dictate in English")) { start(locale: Locale(identifier: "en-US")) }
+        .accessibilityAction(named: Text("Dictate in Mandarin")) { start(locale: Locale(identifier: "zh-CN")) }
+        .overlay(alignment: .topTrailing) {
+            if dictation.phase != .idle || dictation.needsLanguageChoice {
+                status
+                    .alignmentGuide(.top) { $0[.bottom] + 10 }
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: dictation.phase)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: dictation.needsLanguageChoice)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isCancelling)
+        .sensoryFeedback(trigger: dictation.phase) { _, phase in phase == .recording ? .impact(weight: .light) : nil }
+        .sensoryFeedback(trigger: isCancelling) { _, cancelling in cancelling ? .selection : nil }
+    }
+
+    private var status: some View {
+        HStack(spacing: 10) {
+            Image(systemName: isCancelling ? "xmark.circle.fill" : "waveform")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(isCancelling ? .red : RoomTheme.accent)
+                .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && dictation.phase == .recording && !isCancelling)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(statusTitle).font(.subheadline.weight(.semibold))
+                if press != nil, !isCancelling, dictation.phase == .recording {
+                    Text("Slide up to cancel").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if offersLanguages {
+                Menu {
+                    Button("Dictate in English") { restart(locale: Locale(identifier: "en-US")) }
+                    Button("Dictate in Mandarin") { restart(locale: Locale(identifier: "zh-CN")) }
+                } label: {
+                    Image(systemName: "globe")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(RoomTheme.accent)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Dictation language")
+                .accessibilityIdentifier("room-dictation-language")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.regularMaterial, in: .rect(cornerRadius: 17))
+        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(RoomTheme.incomingOutline) }
+        .frame(maxWidth: 248)
+        .fixedSize()
+        .allowsHitTesting(offersLanguages)
+        .accessibilityHidden(!offersLanguages)
+        .accessibilityIdentifier("room-dictation-status")
+    }
+
+    private var statusTitle: LocalizedStringKey {
+        switch dictation.phase {
+        case .idle: "Dictation language"
+        case .authorizing: "Checking microphone access…"
+        case .finishing: "Preparing draft…"
+        case .recording:
+            if isCancelling { "Release to cancel" }
+            else if press != nil { "Release to insert" }
+            else { "Listening…" }
+        }
     }
 
     private var accessibilityLabel: LocalizedStringKey {
@@ -82,9 +167,36 @@ struct RoomChatDictationButton: View {
         }
     }
 
-    private func start(locale: Locale) {
+    private func start(locale: Locale, whilePressed: Bool = false) {
         guard isEnabled, scenePhase == .active else { return }
-        dictation.start(locale: locale, onTranscript: onTranscript, onFailure: onFailure)
+        dictation.start(locale: locale, mode: whilePressed ? .hold : .tap, onTranscript: onTranscript, onFailure: onFailure)
+        isDictating = dictation.phase != .idle
+    }
+
+    private func restart(locale: Locale) {
+        guard offersLanguages else { return }
+        dictation.cancel()
+        start(locale: locale)
+    }
+
+    private func handlePress(_ event: RoomDictationPressGesture.Event) {
+        switch event {
+        case .began(let y):
+            guard isEnabled, scenePhase == .active, dictation.phase == .idle else { return }
+            press = RoomDictationPress(startY: y)
+            start(locale: Self.preferredLocale, whilePressed: true)
+        case .changed(let y):
+            guard var current = press else { return }
+            if current.update(y: y) != press?.isCancelling { press = current }
+        case .ended(let y):
+            guard var current = press else { return }
+            press = nil
+            dictation.releaseHold(discard: current.update(y: y))
+        case .cancelled:
+            guard press != nil else { return }
+            press = nil
+            dictation.releaseHold(discard: true)
+        }
     }
 
     private static var preferredLocale: Locale {
@@ -98,6 +210,35 @@ struct RoomChatDictationButton: View {
             return Locale(identifier: keyboard)
         }
         return Locale.preferredLanguages.first.map { Locale(identifier: $0) } ?? .autoupdatingCurrent
+    }
+}
+
+private struct RoomDictationPressGesture: UIGestureRecognizerRepresentable {
+    enum Event {
+        case began(Double), changed(Double), ended(Double), cancelled
+    }
+
+    let action: @MainActor (Event) -> Void
+
+    init(_ action: @escaping @MainActor (Event) -> Void) {
+        self.action = action
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.22
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let y = Double(recognizer.location(in: nil).y)
+        switch recognizer.state {
+        case .began: action(.began(y))
+        case .changed: action(.changed(y))
+        case .ended: action(.ended(y))
+        case .cancelled, .failed: action(.cancelled)
+        default: break
+        }
     }
 }
 
@@ -117,14 +258,14 @@ private final class RoomChatDictation {
 
     private enum Failure {
         case microphonePermission, speechPermission, unsupported, unavailable
-        case noInput, interrupted, noSpeech, recognition
+        case languageUnavailable, noInput, interrupted, noSpeech, recognition
 
         var message: String {
             switch self {
             case .microphonePermission: String(localized: "Allow microphone access in Settings to dictate messages.")
             case .speechPermission: String(localized: "Allow speech recognition in Settings to dictate messages.")
             case .unsupported: String(localized: "On-device dictation is unavailable for this language.")
-            case .unavailable: String(localized: "On-device dictation is temporarily unavailable.")
+            case .unavailable, .languageUnavailable: String(localized: "On-device dictation is temporarily unavailable.")
             case .noInput: String(localized: "Couldn’t start the microphone.")
             case .interrupted: String(localized: "Dictation was interrupted.")
             case .noSpeech: String(localized: "No speech was recognized.")
@@ -142,10 +283,13 @@ private final class RoomChatDictation {
 
     private static weak var activeCapture: RoomChatDictation?
     private(set) var phase: Phase = .idle
+    private(set) var needsLanguageChoice = false
     @ObservationIgnored private var sessionID: UUID?
     @ObservationIgnored private var onTranscript: (@MainActor (String) -> Void)?
     @ObservationIgnored private var onFailure: (@MainActor (String) -> Void)?
     @ObservationIgnored private var latestTranscript = ""
+    @ObservationIgnored private(set) var isHeld = false
+    @ObservationIgnored private var completionWhileHeld: Failure?
     @ObservationIgnored private var authorization: Task<Void, Never>?
     @ObservationIgnored private var finishDeadline: Task<Void, Never>?
     @ObservationIgnored private var recognizer: SFSpeechRecognizer?
@@ -157,13 +301,20 @@ private final class RoomChatDictation {
 
     isolated deinit { releaseResources() }
 
-    func start(locale: Locale, onTranscript: @escaping @MainActor (String) -> Void, onFailure: @escaping @MainActor (String) -> Void) {
+    func start(locale: Locale, mode: RoomDictationStart, onTranscript: @escaping @MainActor (String) -> Void,
+               onFailure: @escaping @MainActor (String) -> Void) {
         guard phase == .idle else { return }
         let id = UUID()
         sessionID = id
+        needsLanguageChoice = false
+        isHeld = mode == .hold
         self.onTranscript = onTranscript
         self.onFailure = onFailure
         phase = .authorizing
+        if AVAudioApplication.shared.recordPermission == .granted, SFSpeechRecognizer.authorizationStatus() == .authorized {
+            beginCapture(id, locale: locale, mode: mode, afterPermissionPrompt: false)
+            return
+        }
         authorization = Task { [weak self] in
             let microphoneAllowed = await AVAudioApplication.requestRecordPermission()
             guard !Task.isCancelled, self?.sessionID == id else { return }
@@ -181,12 +332,25 @@ private final class RoomChatDictation {
                 self?.complete(id, failure: .speechPermission)
                 return
             }
-            self?.beginCapture(id, locale: locale)
+            self?.beginCapture(id, locale: locale, mode: mode, afterPermissionPrompt: true)
+        }
+    }
+
+    func releaseHold(discard: Bool) {
+        guard isHeld, phase == .recording else { return }
+        if discard {
+            cancel()
+        } else {
+            stop()
         }
     }
 
     func stop() {
         guard phase == .recording, let sessionID else { return }
+        if let completionWhileHeld {
+            complete(sessionID, failure: completionWhileHeld)
+            return
+        }
         phase = .finishing
         stopMicrophone()
         recognition?.finish()
@@ -198,7 +362,8 @@ private final class RoomChatDictation {
 
     func interrupt() {
         guard phase == .recording, let sessionID else { return }
-        complete(sessionID, failure: .interrupted)
+        if isHeld { cancel() }
+        else { complete(sessionID, failure: .interrupted) }
     }
 
     func handleConfigurationChange(_ engine: AVAudioEngine) {
@@ -209,6 +374,9 @@ private final class RoomChatDictation {
         sessionID = nil
         releaseResources()
         latestTranscript = ""
+        isHeld = false
+        needsLanguageChoice = false
+        completionWhileHeld = nil
         onTranscript = nil
         onFailure = nil
         phase = .idle
@@ -226,7 +394,16 @@ private final class RoomChatDictation {
         if Self.activeCapture === self { Self.activeCapture = nil }
     }
 
-    private func beginCapture(_ id: UUID, locale: Locale) {
+    private func beginCapture(_ id: UUID, locale: Locale, mode: RoomDictationStart, afterPermissionPrompt: Bool) {
+        // An authorization sheet can take over the original touch. A new hold is required once it closes.
+        guard mode.permitsCapture(afterPermissionPrompt: afterPermissionPrompt,
+                                  isForeground: UIApplication.shared.applicationState == .active) else {
+            cancel()
+            if mode == .hold, afterPermissionPrompt {
+                AccessibilityNotification.Announcement(String(localized: "Microphone ready. Hold again to speak.")).post()
+            }
+            return
+        }
         guard Self.activeCapture == nil else {
             complete(id, failure: .unavailable)
             return
@@ -244,7 +421,7 @@ private final class RoomChatDictation {
             .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
             .filter { $0.supportsOnDeviceRecognition && $0.locale.language.languageCode == language }
         guard let recognizer = candidates.first(where: \.isAvailable) else {
-            complete(id, failure: candidates.isEmpty ? .unsupported : .unavailable)
+            complete(id, failure: candidates.isEmpty ? .unsupported : .languageUnavailable)
             return
         }
 
@@ -321,7 +498,13 @@ private final class RoomChatDictation {
             latestTranscript = transcript
         }
         if isFinal || failed {
-            complete(id, failure: isFinal ? .noSpeech : .recognition)
+            let failure: Failure = isFinal ? .noSpeech : .recognition
+            if isHeld, phase == .recording {
+                completionWhileHeld = failure
+                stopMicrophone()
+            } else {
+                complete(id, failure: failure)
+            }
         }
     }
 
@@ -332,6 +515,7 @@ private final class RoomChatDictation {
         let onFailure = onFailure
         cancel()
         if transcript.isEmpty {
+            needsLanguageChoice = failure == .unsupported || failure == .languageUnavailable
             onFailure?(failure.message)
         } else {
             onTranscript?(transcript)

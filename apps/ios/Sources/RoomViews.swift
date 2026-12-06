@@ -698,11 +698,13 @@ private struct RoomChatList: View {
         if let action = store.conversationReadAction(for: chat, operation: operation) {
             actions.append(.init(id: chat.isUnread ? "room-chat-mark-read" : "room-chat-mark-unread",
                                  title: chat.isUnread ? "Mark as read" : "Mark as unread",
-                                 symbol: chat.isUnread ? "envelope.open" : "envelope.badge") {
+                                 symbol: chat.isUnread ? "envelope.open" : "envelope.badge",
+                                 position: .leading, tint: RoomRowAction.readTint) {
                 Task { await store.changeConversationRead(action) }
             })
         } else if chat.isUnread && store.canMarkRead(chat) {
-            actions.append(.init(id: "room-chat-mark-read", title: "Mark as read", symbol: "envelope.open") {
+            actions.append(.init(id: "room-chat-mark-read", title: "Mark as read", symbol: "envelope.open",
+                                 position: .leading, tint: RoomRowAction.readTint) {
                 Task { await store.markRead(chat, sessionID: sessionID) }
             })
         }
