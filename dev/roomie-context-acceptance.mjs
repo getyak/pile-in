@@ -38,8 +38,10 @@ try {
  assert.equal(state.observation.status,'completed',state.observation.error);
  const message=state.messages.find(m=>m.roomieObservation?.sources.some(s=>s.roomId===group.id&&s.messageId===sourceId));assert.ok(message,'Advice must reference the actual synthetic group message');
  assert.equal(state.messages.filter(m=>m.role==='user').length,ownerMessages);
+ await page.getByTestId('workspace-guide-pin-close').click();
  await expect(page.getByTestId('roomie-advice-sources')).toBeVisible();await page.getByTestId('roomie-advice-sources').locator('summary').click();await expect(page.getByTestId('roomie-advice-source')).toContainText('合成发布协调');
- await page.screenshot({path:join(output,'advice-with-source.png')});await page.getByTestId('roomie-proactive').uncheck();assert.equal((await api('/roomie')).settings.proactive,false);
+ await page.screenshot({path:join(output,'advice-with-source.png')});
+ await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('roomie-proactive').uncheck();assert.equal((await api('/roomie')).settings.proactive,false);
  assert.equal(errors.length,0);await writeFile(join(output,'receipt.json'),JSON.stringify({real,backend:initial.settings.agentId,executionSnapshot:server.store.require('roomie_job',state.observation.id).executionSnapshot,jobId:state.observation.id,status:state.observation.status,modelAdvice:message.text,sources:message.roomieObservation,calls,errors},null,2));
  console.log(JSON.stringify({output,real,status:state.observation.status,sources:message.roomieObservation.sources.length,errors}));
 } finally {await browser?.close();await server.close();}

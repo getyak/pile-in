@@ -76,6 +76,9 @@ struct RoomMatrixRepliesTest {
         let encoded = try JSONEncoder().encode(RoomMatrixMessagePins(pinned: pins.ids))
         let decoded = try JSONDecoder().decode(RoomMatrixMessagePins.self, from: encoded)
         precondition(decoded.ids == pins.ids)
+        precondition(RoomMatrixMessagePins.redactedEventID(contentJSON: #"{"redacts":"$one"}"#) == "$one")
+        precondition(RoomMatrixMessagePins.redactedEventID(contentJSON: #"{"reason":"$one"}"#) == nil)
+        precondition(RoomMatrixMessagePins.redactedEventID(contentJSON: #"{"redacts":"local-echo"}"#) == nil)
         print("Matrix reply, jump scope, attachment projection, and pin IDs passed.")
     }
 

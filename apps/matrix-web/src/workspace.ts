@@ -22,7 +22,7 @@ import type { MatrixImageContent } from './image-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
 import type { MatrixTextFileContent } from './text-file-send.ts';
 import { isJoinedWelcomeRoom, joinOfficialWelcome, welcomeContactRow } from './welcome.ts';
-import { changeMatrixPinnedIds, isMatrixMessageId, matrixPinnedStatePath, readMatrixPinnedIds } from '../../desktop/src/shared/matrix-pins.ts';
+import { changeMatrixPinnedIds, isMatrixMessageId, matrixPinRedactionTarget, matrixPinnedStatePath, readMatrixPinnedIds } from '../../desktop/src/shared/matrix-pins.ts';
 
 type DeviceTrust = 'unknown' | 'unverified' | 'verified';
 type WelcomeStatus = 'joining' | 'joined' | 'left' | 'retry';
@@ -410,10 +410,15 @@ export class MatrixWorkspace {
             event.getWireType() !== EventType.RoomMessageEncrypted || event.getUnsigned()['m.relations']?.['m.replace']) throw new Error('Pin unavailable');
         await withinSendScope(client.decryptEventIfNeeded(event), signal);
         guard();
-        const message = readEvent(event);
-        if (!message || this.pinPreview?.id !== id) throw new Error('Pin unavailable');
-        await matrixRoomProof(session, roomId, target.generation, signal, guard);
-        if (this.pinPreview?.id !== id) throw new Error('Pin unavailable');
+        const message = readEvent(event), ciphertext = event.getWireContent().ciphertext;
+        if (!message || typeof ciphertext !== 'string' || !ciphertext || this.pinPreview?.id !== id || this.pinPreview.failed) {
+          throw new Error('Pin unavailable');
+        }
+        await Promise.all([
+          matrixRoomProof(session, roomId, target.generation, signal, guard),
+          matrixEncryptedEventProof(session, { roomId, eventId: id, from: message.from, ciphertext }, signal, guard),
+        ]);
+        if (this.pinPreview?.id !== id || this.pinPreview.failed) throw new Error('Pin unavailable');
         this.pinPreview = { id, message };
       } else {
         const next = changeMatrixPinnedIds(ids, id, active);
@@ -884,6 +889,10 @@ export class MatrixWorkspace {
       client.on(RoomEvent.MyMembership, this.timelineChanged);
       client.on(RoomEvent.Timeline, (event, room, toStart, removed, info) => {
         if (this.client !== client || sync.signal.aborted) return;
+        if (!removed && room && room.roomId === this.roomId && this.pinPreview &&
+            matrixPinRedactionTarget(room.roomId, event) === this.pinPreview.id) {
+          this.pinPreview = { id: this.pinPreview.id, failed: true };
+        }
         if (!toStart && !removed && info.liveEvent && room && info.timeline === room.getLiveTimeline()) {
           const frontier = this.historyFrontiers.get(info.timeline);
           if (frontier) frontier.recent.first ??= event;
@@ -891,7 +900,13 @@ export class MatrixWorkspace {
         }
         this.timelineChanged();
       });
-      client.on(RoomEvent.TimelineReset, this.timelineChanged);
+      client.on(RoomEvent.TimelineReset, (room, timelines) => {
+        if (this.client !== client || sync.signal.aborted) return;
+        if (room && room.roomId === this.roomId && timelines === room.getUnfilteredTimelineSet()) {
+          this.pinPreview = undefined;
+        }
+        this.timelineChanged();
+      });
       client.on(RoomStateEvent.Events, this.timelineChanged);
       client.on(MatrixEventEvent.Decrypted, this.timelineChanged);
       client.on(MatrixEventEvent.Replaced, this.timelineChanged);
@@ -899,10 +914,7 @@ export class MatrixWorkspace {
         if (event.getRoomId() === this.roomId && this.pinPreview?.id === event.getId() && !event.messageVisibility().visible) this.pinPreview = undefined;
         this.timelineChanged();
       });
-      client.on(RoomEvent.Redaction, (event, room) => {
-        if (room.roomId === this.roomId && this.pinPreview?.id === (event.getAssociatedId() ?? event.getOriginalContent().redacts)) this.pinPreview = undefined;
-        this.timelineChanged();
-      });
+      client.on(RoomEvent.Redaction, this.timelineChanged);
       client.on(CryptoEvent.VerificationRequestReceived, request => {
         if (this.hasAuthority() && this.client === client && request.otherUserId === session.mxid && request.otherDeviceId && request.otherDeviceId !== session.device) {
           this.useRequest(request);

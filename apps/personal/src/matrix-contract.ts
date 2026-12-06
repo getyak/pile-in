@@ -255,7 +255,7 @@ export interface MatrixSnapshot {
   mentionableMxids?: string[];
   messages?: MatrixMessage[];
   ownAgentFailures?: { requestId: string; name: string }[];
-  pins?: { eventIds: string[]; canEdit: boolean; unavailableEventIds?: string[] };
+  pins?: { eventIds: string[]; canEdit: boolean; timelineRevision: number; unavailableEventIds?: string[] };
   pinnedMessage?: MatrixMessage;
   ownAgentSendRejection?: "unavailable";
   mentionSendRejection?: "member-unavailable";

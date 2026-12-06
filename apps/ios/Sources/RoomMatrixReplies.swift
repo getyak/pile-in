@@ -38,6 +38,13 @@ struct RoomMatrixMessagePins: Codable, Sendable {
             && value.unicodeScalars.allSatisfy { !$0.properties.isWhitespace && $0.properties.generalCategory != .control }
     }
 
+    static func redactedEventID(contentJSON: String) -> String? {
+        struct RedactionContent: Decodable { let redacts: String? }
+        let content = try? JSONDecoder().decode(RedactionContent.self, from: Data(contentJSON.utf8))
+        guard let id = content?.redacts, isEventID(id) else { return nil }
+        return id
+    }
+
     var ids: [String] {
         var seen = Set<String>()
         return (pinned ?? []).filter { Self.isEventID($0) && seen.insert($0).inserted }

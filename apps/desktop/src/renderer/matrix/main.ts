@@ -16,7 +16,7 @@ import {
   MATRIX_CONTACT_TYPE, matrixProfileName, organizeMatrixContactRooms, readContactAgentPreview, sameMatrixOwnAgentScope,
   type ContactMembership, type MatrixCryptoSession, type MatrixRuntimeCommand, type MatrixRuntimeResult, type MatrixSessionRecord, type MatrixShareDraft,
 } from "../../shared/federated-matrix";
-import { changeMatrixPinnedIds, matrixPinnedStatePath, readMatrixPinnedIds } from "../../shared/matrix-pins";
+import { changeMatrixPinnedIds, matrixPinRedactionTarget, matrixPinnedStatePath, readMatrixPinnedIds } from "../../shared/matrix-pins";
 import { MatrixVerification, MatrixVerificationError } from "./verification";
 import { MatrixFriendPresence, matrixPresenceRequest } from "./friend-presence";
 import { acknowledgedMatrixText, matrixDisplayName, MatrixMentionTargetError, matrixOwnAgentReceipt, readEncryptedMatrixMessages, sendMatrixText, sendScopedMatrixText, setMatrixReaction, withScopedMatrixRecipients } from "./messages";
@@ -80,6 +80,8 @@ const membershipLookups = new Map<string, {
   inFlight: Promise<ContactMembership | undefined>; retryAfter: number;
 }>();
 const acknowledgedLeaves = new WeakMap<Room, MatrixEvent>();
+const pinnedRedactions = new WeakMap<Room, Set<string>>();
+const pinTimelineRevisions = new WeakMap<Room, number>();
 const groupJoins = new WeakMap<MatrixEvent, { joinId?: string; retryAt: number }>();
 const confirming = new Map<string, Promise<void>>();
 let acceptancePrefix: string | undefined;
@@ -276,7 +278,11 @@ async function restore(session: MatrixSessionRecord, signal: AbortSignal, previo
         presence.observe(sender, event.getContent());
       }
     });
-    next.on(RoomEvent.Timeline, changed);
+    next.on(RoomEvent.Timeline, (event, room, _toStart, removed) => {
+      if (client !== next) return;
+      if (!removed && room) rememberPinnedRedaction(room, event);
+      changed();
+    });
     next.on(RoomEvent.LocalEchoUpdated, changed);
     next.on(MatrixEventEvent.Decrypted, changed);
     next.on(RoomEvent.MyMembership, changed);
@@ -327,7 +333,14 @@ async function restore(session: MatrixSessionRecord, signal: AbortSignal, previo
     // The SDK emits Events before updating RoomMember and Members after the update.
     next.on(RoomStateEvent.Members, (_event, roomState) => cancelStaleCompatibility(roomState.roomId));
     next.on(RoomEvent.MyMembership, changedRoom);
-    next.on(RoomEvent.TimelineReset, changedRoom);
+    next.on(RoomEvent.TimelineReset, (room, timelines) => {
+      if (client !== next || !room) return;
+      if (timelines === room.getUnfilteredTimelineSet()) {
+        pinTimelineRevisions.set(room, (pinTimelineRevisions.get(room) ?? 0) + 1);
+        changed();
+      }
+      changedRoom(room);
+    });
     next.on(RoomEvent.Redaction, (_event, room) => changedRoom(room));
     next.on(ClientEvent.ReceivedToDeviceMessage, ({ message, encryptionInfo }) => {
       if (client !== next || !agentInboxKey || message.type !== AGENT_DEVICE_EVENT || !encryptionInfo?.senderDevice ||
@@ -922,6 +935,19 @@ function roomSummary(room: Room): MatrixRoomSummary | undefined {
   };
 }
 
+function rememberPinnedRedaction(room: Room, event: MatrixEvent) {
+  const target = matrixPinRedactionTarget(room.roomId, event);
+  if (!target) return;
+  const state = room.currentState.getStateEvents(EventType.RoomPinnedEvents, "");
+  if (!state || state.isRedacted() || !readMatrixPinnedIds(state.getOriginalContent()).includes(target)) return;
+  let redactions = pinnedRedactions.get(room);
+  if (!redactions) {
+    redactions = new Set();
+    pinnedRedactions.set(room, redactions);
+  }
+  redactions.add(target);
+}
+
 function groupPins(room: Room): MatrixSnapshot["pins"] {
   const mxid = account?.mxid;
   const creation = room.currentState.getStateEvents(EventType.RoomCreate, "");
@@ -933,15 +959,20 @@ function groupPins(room: Room): MatrixSnapshot["pins"] {
   const eventIds = readMatrixPinnedIds(event?.isRedacted() ? undefined : event?.getOriginalContent());
   const ids = new Set(eventIds);
   const unavailable = new Set<string>();
+  const remembered = pinnedRedactions.get(room);
+  if (remembered) for (const id of remembered) {
+    if (ids.has(id)) unavailable.add(id);
+    else remembered.delete(id);
+  }
   if (ids.size) for (const candidate of room.getLiveTimeline().getEvents()) {
     const id = candidate.getId();
     if (id && ids.has(id) && (candidate.isRedacted() || !candidate.messageVisibility().visible)) unavailable.add(id);
-    const redacted = candidate.isRedaction() && (candidate.status === null || candidate.status === EventStatus.SENT)
-      ? candidate.getAssociatedId() ?? candidate.getOriginalContent().redacts : undefined;
-    if (typeof redacted === "string" && ids.has(redacted)) unavailable.add(redacted);
+    const redacted = matrixPinRedactionTarget(room.roomId, candidate);
+    if (redacted && ids.has(redacted)) unavailable.add(redacted);
   }
   return {
     eventIds,
+    timelineRevision: pinTimelineRevisions.get(room) ?? 0,
     ...(unavailable.size && { unavailableEventIds: [...unavailable] }),
     canEdit: state === "ready" && room.currentState.maySendStateEvent(EventType.RoomPinnedEvents, mxid),
   };
@@ -1848,6 +1879,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const active = client, room = requireRoom(command.roomId);
       const own = account.mxid, device = account.deviceId;
       const membership = room.currentState.getStateEvents(EventType.RoomMember, own)?.getId();
+      const live = room.getLiveTimeline();
       const guard = () => {
         signal.throwIfAborted();
         if (active !== client || account?.mxid !== own || account.deviceId !== device ||
@@ -1857,6 +1889,9 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         }
         const pins = groupPins(room);
         if (!pins) throw new MatrixActionError("请先加入加密群聊");
+        if (command.action === "pin-open" && (room.getLiveTimeline() !== live || pins.unavailableEventIds?.includes(command.eventId))) {
+          throw new MatrixActionError("这条置顶消息当前不可查看");
+        }
         if (command.action === "pin-set" && !pins.canEdit) throw new MatrixActionError("需要群聊的置顶管理权限");
       };
       guard();
@@ -1865,21 +1900,30 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const { eventId } = command;
       if (command.action === "pin-open") {
         if (!pins.includes(eventId)) throw new MatrixActionError("这条消息已取消置顶");
-        const raw = await active.http.authedRequest<ConstructorParameters<typeof MatrixEvent>[0]>(
-          Method.Get, `/rooms/${encodeURIComponent(room.roomId)}/event/${encodeURIComponent(eventId)}`, undefined, undefined,
-          { abortSignal: signal, localTimeoutMs: 8_000 });
-        guard();
-        const event = new MatrixEvent(raw);
-        if (event.getId() !== eventId || event.getRoomId() !== room.roomId || event.isRedacted() ||
-            event.getWireType() !== EventType.RoomMessageEncrypted || event.isState() ||
-            event.getUnsigned()["m.relations"]?.["m.replace"]) {
-          throw new MatrixActionError("这条置顶消息当前不可查看");
-        }
+        const fetchEvent = async () => {
+          const raw = await active.http.authedRequest<ConstructorParameters<typeof MatrixEvent>[0]>(
+            Method.Get, `/rooms/${encodeURIComponent(room.roomId)}/event/${encodeURIComponent(eventId)}`, undefined, undefined,
+            { abortSignal: signal, localTimeoutMs: 8_000 });
+          guard();
+          const event = new MatrixEvent(raw);
+          if (event.getId() !== eventId || event.getRoomId() !== room.roomId || event.isRedacted() ||
+              event.getWireType() !== EventType.RoomMessageEncrypted || event.isState() ||
+              event.getUnsigned()["m.relations"]?.["m.replace"]) {
+            throw new MatrixActionError("这条置顶消息当前不可查看");
+          }
+          return event;
+        };
+        const event = await fetchEvent();
         await active.decryptEventIfNeeded(event);
         guard();
-        if (groupPins(room)?.unavailableEventIds?.includes(eventId)) throw new MatrixActionError("这条置顶消息当前不可查看");
         const message = pinnedMessage(room, event, eventId);
         if (!message) throw new MatrixActionError("这条置顶消息当前不可查看");
+        const confirmed = await fetchEvent();
+        const ciphertext: unknown = event.getWireContent().ciphertext;
+        if (confirmed.getSender() !== message.sender || typeof ciphertext !== "string" ||
+            !ciphertext || confirmed.getWireContent().ciphertext !== ciphertext) {
+          throw new MatrixActionError("这条置顶消息当前不可查看");
+        }
         return { snapshot: { ...snapshot(room.roomId, true), pinnedMessage: message } };
       }
       const next = changeMatrixPinnedIds(pins, eventId, command.active);

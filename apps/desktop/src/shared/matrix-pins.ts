@@ -1,3 +1,5 @@
+import type { MatrixEvent } from "matrix-js-sdk";
+
 export const matrixPinnedEvents = "m.room.pinned_events";
 
 export function isMatrixMessageId(value: unknown): value is string {
@@ -17,4 +19,11 @@ export function changeMatrixPinnedIds(pins: readonly string[], eventId: string, 
 
 export function matrixPinnedStatePath(roomId: string) {
   return `/rooms/${encodeURIComponent(roomId)}/state/${matrixPinnedEvents}`;
+}
+
+export function matrixPinRedactionTarget(roomId: string, event: MatrixEvent): string | undefined {
+  if (event.getRoomId() !== roomId || event.getWireType() !== "m.room.redaction" || event.isState() ||
+      event.status !== null || !isMatrixMessageId(event.getId())) return;
+  const target: unknown = event.event.redacts ?? event.getWireContent().redacts;
+  return isMatrixMessageId(target) ? target : undefined;
 }

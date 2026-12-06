@@ -248,6 +248,9 @@ final class RoomMatrixTransport {
     @ObservationIgnored private var pinnedContextRequest: UUID?
     @ObservationIgnored private var pinnedContextTimeline: Timeline?
     @ObservationIgnored private var pinnedContextHandle: TaskHandle?
+    @ObservationIgnored private var pinnedContextRedactionHandle: TaskHandle?
+    @ObservationIgnored private var pinnedContextRedactions = Set<String>()
+    @ObservationIgnored private var pinnedContextMembership: RoomMatrixPreviewStateEvent.Generation?
     @ObservationIgnored private var contactScopes: [String: ContactHistoryScope] = [:]
     @ObservationIgnored private var syncedPreferences: [String: PreferenceFields] = [:]
     @ObservationIgnored private var pendingPreferences: [String: [MatrixContactPreferenceField: PendingPreference]] = [:]
@@ -642,6 +645,19 @@ final class RoomMatrixTransport {
         let request = UUID(), currentEpoch = epoch
         pinnedContextRequest = request
         defer { if pinnedContextRequest == request, pinnedContextHandle == nil { closePinnedContext() } }
+        let redactions = MatrixPinRedactionListener { [weak self] redactedID in
+            Task { @MainActor in
+                guard let self, self.pinnedContextRequest == request,
+                      self.openTimelineID(roomID: roomID, owner: owner) == timelineID else { return }
+                // Older room versions put redacts outside the SDK's content projection.
+                guard let redactedID, redactedID != eventID else { self.closePinnedContext(); return }
+                self.pinnedContextRedactions.insert(redactedID)
+                if let context = self.pinnedContext, context.messages.contains(where: { $0.id == redactedID }) {
+                    self.pinnedContext = .init(id: eventID, messages: context.messages.filter { $0.id != redactedID })
+                }
+            }
+        }
+        pinnedContextRedactionHandle = room.subscribeToMessageLikeEvents(eventType: .roomRedaction, listener: redactions)
         let timeline = try await room.timelineWithConfiguration(configuration: .init(
             focus: .event(eventId: eventID, numContextEvents: 10, threadMode: .automatic(hideThreadedEvents: false)),
             filter: .all, internalIdPrefix: nil, dateDividerMode: .daily, trackReadReceipts: .disabled, reportUtds: false))
@@ -660,6 +676,7 @@ final class RoomMatrixTransport {
                 && openTimelineID(roomID: roomID, owner: owner) == timelineID && messagePinIDs?.contains(eventID) == true
         }
         guard isCurrent() else { throw CancellationError() }
+        pinnedContextMembership = evidence.generation
         pinnedContext = .init(id: eventID, messages: [target])
         let listener = MatrixTimelineListener { [weak self] _, rows in
             Task { @MainActor in
@@ -670,7 +687,9 @@ final class RoomMatrixTransport {
                     self.closePinnedContext()
                     return
                 }
-                self.pinnedContext = .init(id: eventID, messages: rows.filter(\.isPinnable))
+                self.pinnedContext = .init(id: eventID, messages: rows.filter {
+                    $0.isPinnable && !self.pinnedContextRedactions.contains($0.id)
+                })
             }
         }
         let handle = await timeline.addListener(listener: listener)
@@ -683,6 +702,10 @@ final class RoomMatrixTransport {
         pinnedContextRequest = nil
         pinnedContextHandle?.cancel()
         pinnedContextHandle = nil
+        pinnedContextRedactionHandle?.cancel()
+        pinnedContextRedactionHandle = nil
+        pinnedContextRedactions.removeAll()
+        pinnedContextMembership = nil
         pinnedContextTimeline = nil
         pinnedContext = nil
     }
@@ -1327,6 +1350,7 @@ final class RoomMatrixTransport {
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
                     self?.invalidateContactInspection()
                     self?.closeTextFilePreview()
+                    self?.closePinnedContext()
                     await self?.recheckImagePreviewSession(after: error, session: saved, epoch: currentEpoch)
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
                     try? await Task.sleep(for: .seconds(backoffSeconds))
@@ -1432,6 +1456,12 @@ final class RoomMatrixTransport {
                 closeImagePreview()
             }
             if let selectedTimeline { await refreshMessagePins(in: selectedTimeline, epoch: currentEpoch) }
+            if let request = pinnedContextRequest, let generation = pinnedContextMembership,
+               let account, let room = selectedTimeline?.room,
+               (await Self.matchesMembership(generation, room: room, account: account)) == false,
+               epoch == currentEpoch, pinnedContextRequest == request {
+                closePinnedContext()
+            }
             if let preview = textFilePreview, let generation = preview.generation,
                let account, let room = selectedTimeline?.room,
                (await Self.matchesMembership(generation, room: room, account: account)) == false,
@@ -1600,6 +1630,16 @@ private final class MatrixOpenTimeline {
     var pinObservation: RoomStateEvent?
 
     init(roomId: String) { self.roomId = roomId }
+}
+
+private final class MatrixPinRedactionListener: RoomMessageLikeEventsListener {
+    private let update: @Sendable (String?) -> Void
+
+    init(update: @escaping @Sendable (String?) -> Void) { self.update = update }
+
+    func onEvent(event: RoomMessageLikeEvent) {
+        update(RoomMatrixMessagePins.redactedEventID(contentJSON: event.contentJson))
+    }
 }
 
 private final class MatrixTimelineListener: TimelineListener {

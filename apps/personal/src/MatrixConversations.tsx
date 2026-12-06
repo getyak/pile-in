@@ -742,7 +742,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   const pinScope = JSON.stringify([mxid, deviceId, roomId]);
   const pinRequest = useRef<symbol | undefined>(undefined);
   const [pinBusy, setPinBusy] = useState(false);
-  const [pinPreview, setPinPreview] = useState<{ scope: string; eventId: string; message?: MatrixMessage; error?: string }>();
+  const [pinPreview, setPinPreview] = useState<{ scope: string; eventId: string; timelineRevision: number; message?: MatrixMessage; error?: string }>();
   const timeline = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const previousMessages = useRef<readonly MatrixMessage[]>(emptyMatrixTimeline);
@@ -842,17 +842,18 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   };
   const openPin = (eventId: string) => {
     if (jumpTo(eventId)) return;
-    if (!mxid || !deviceId || pinRequest.current) return false;
+    if (!mxid || !deviceId || !pins || pinRequest.current) return false;
+    const { timelineRevision } = pins;
     const request = Symbol();
     pinRequest.current = request;
     setPinBusy(true);
-    setPinPreview({ scope: pinScope, eventId });
+    setPinPreview({ scope: pinScope, eventId, timelineRevision });
     void act({ action: "pin-open", roomId, eventId, expectedAccount: mxid, expectedDeviceId: deviceId }).then(result => {
       if (pinRequest.current !== request) return;
-      setPinPreview({ scope: pinScope, eventId, message: result.pinnedMessage,
+      setPinPreview({ scope: pinScope, eventId, timelineRevision: result.pins?.timelineRevision ?? timelineRevision, message: result.pinnedMessage,
         error: result.pinnedMessage ? undefined : "这条置顶消息当前不可查看" });
     }, () => {
-      if (pinRequest.current === request) setPinPreview({ scope: pinScope, eventId, error: "这条置顶消息当前不可查看" });
+      if (pinRequest.current === request) setPinPreview({ scope: pinScope, eventId, timelineRevision, error: "这条置顶消息当前不可查看" });
     }).finally(() => {
       if (pinRequest.current === request) {
         pinRequest.current = undefined;
@@ -862,8 +863,19 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     return false;
   };
   const unavailablePins = new Set(pins?.unavailableEventIds);
-  const preview = pinPreview?.scope === pinScope && pins?.eventIds.includes(pinPreview.eventId) ? pinPreview : undefined;
+  const preview = pinPreview?.scope === pinScope && pins?.timelineRevision === pinPreview.timelineRevision &&
+    pins.eventIds.includes(pinPreview.eventId) ? pinPreview : undefined;
   const previewMessage = preview && !unavailablePins.has(preview.eventId) ? preview.message : undefined;
+  useEffect(() => {
+    setPinPreview(current => {
+      if (!current || current.scope !== pinScope) return current;
+      if (pins?.timelineRevision !== current.timelineRevision || !pins.eventIds.includes(current.eventId)) return undefined;
+      if (current.message && pins.unavailableEventIds?.includes(current.eventId)) {
+        return { ...current, message: undefined, error: "这条置顶消息当前不可查看" };
+      }
+      return current;
+    });
+  }, [pins, pinScope]);
   const mediaScope = mxid && deviceId && (canSend || room?.contactHistoryAvailable)
     ? { roomId, expectedAccount: mxid, expectedDeviceId: deviceId } : undefined;
   const verificationRequest = room?.verification?.phase === "offer" ? "收到核验请求" :
