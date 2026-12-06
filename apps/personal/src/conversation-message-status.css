@@ -27,6 +27,7 @@
   cursor: pointer;
   justify-content: flex-end;
   width: fit-content;
+  min-inline-size: 24px;
   margin-inline-start: auto;
   padding-inline: 3px;
   border-radius: 4px;
