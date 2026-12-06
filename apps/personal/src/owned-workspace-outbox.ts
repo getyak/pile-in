@@ -1,0 +1,135 @@
+export type OwnedWorkspaceSend = {
+  actorCode: string;
+  accountOrigin?: string;
+  sourceId: string;
+  agentId: string;
+  threadId: string;
+  clientId: string;
+  text: string;
+  createdAt: string;
+};
+
+export type OwnedWorkspaceSendResult =
+  | { state: "queued" | "delivering"; sourceOnline: boolean }
+  | { state: "delivered"; messageId: string }
+  | { state: "canceled" | "unavailable" | "unknown" };
+
+export type OwnedWorkspaceOutboxRow = OwnedWorkspaceSend & (
+  OwnedWorkspaceSendResult | { state: "local" }
+) & { cancelRequested?: true };
+
+export type OwnedWorkspaceSendTransport = Record<"enqueue" | "status" | "cancel",
+  (send: OwnedWorkspaceSend, signal: AbortSignal) => Promise<OwnedWorkspaceSendResult>>;
+
+type OutboxStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
+
+const storagePrefix = "agentroom.owned-workspace-outbox.";
+export const ownedOutboxChanged = "agentroom:owned-workspace-outbox";
+const prefixFor = (actorCode: string, origin?: string) =>
+  storagePrefix + encodeURIComponent(JSON.stringify([origin ?? "", actorCode])) + ".";
+const keyFor = (row: Pick<OwnedWorkspaceSend, "actorCode" | "accountOrigin" | "clientId">) =>
+  prefixFor(row.actorCode, row.accountOrigin) + row.clientId;
+const localSendLifetime = 6 * 24 * 60 * 60 * 1000;
+
+function readRow(value: string | null, actorCode: string): OwnedWorkspaceOutboxRow | undefined {
+  const row = JSON.parse(value ?? "null");
+  if (!row || row.actorCode !== actorCode ||
+      ![row.sourceId, row.agentId, row.threadId, row.clientId, row.text].every(field => typeof field === "string" && field.length) ||
+      typeof row.createdAt !== "string" || !Number.isFinite(Date.parse(row.createdAt)) ||
+      !["local", "unknown", "queued", "delivering", "delivered", "canceled", "unavailable"].includes(row.state) ||
+      row.state === "delivered" && typeof row.messageId !== "string") return;
+  return row;
+}
+
+export function listOwnedWorkspaceSends(actorCode: string, storage?: OutboxStorage, origin?: string): OwnedWorkspaceOutboxRow[] {
+  try {
+    const stored = storage ?? localStorage;
+    const rows = [];
+    const prefix = prefixFor(actorCode, origin);
+    for (let index = 0; index < stored.length; index++) {
+      const key = stored.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      try {
+        const row = readRow(stored.getItem(key), actorCode);
+        if (row && keyFor(row) === key) rows.push(row);
+      } catch { /* A damaged record cannot block other messages. */ }
+    }
+    return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.clientId.localeCompare(b.clientId));
+  } catch { return []; }
+}
+
+function update(row: OwnedWorkspaceOutboxRow, storage: OutboxStorage | undefined, remove = false) {
+  try {
+    const stored = storage ?? localStorage;
+    if (remove) stored.removeItem(keyFor(row));
+    else stored.setItem(keyFor(row), JSON.stringify(row));
+    if (!storage) window.dispatchEvent(new Event(ownedOutboxChanged));
+    return true;
+  } catch { return false; }
+}
+
+function current(row: OwnedWorkspaceSend, storage?: OutboxStorage) {
+  try { return readRow((storage ?? localStorage).getItem(keyFor(row)), row.actorCode); }
+  catch { return undefined; }
+}
+
+export function queueOwnedWorkspaceSend(send: OwnedWorkspaceSend, storage?: OutboxStorage) {
+  return current(send, storage) === undefined && update({ ...send, state: "local" }, storage);
+}
+
+export function requestOwnedWorkspaceCancel(row: OwnedWorkspaceSend, storage?: OutboxStorage) {
+  const saved = current(row, storage);
+  return Boolean(saved && ["local", "queued"].includes(saved.state) &&
+    update({ ...saved, cancelRequested: true }, storage));
+}
+
+export function clearOwnedWorkspaceRow(row: OwnedWorkspaceOutboxRow, storage?: OutboxStorage) {
+  const saved = current(row, storage);
+  if (saved && (saved.state === "delivered" || saved.state === "unavailable")) return update(saved, storage, true);
+  return false;
+}
+
+export function ownedWorkspaceMessageConfirmsSend(row: OwnedWorkspaceOutboxRow,
+  message: { id: string; role: string; outgoingClientId?: string }) {
+  return message.role === "user" && (message.outgoingClientId === row.clientId ||
+    row.state === "delivered" && message.id === row.messageId);
+}
+
+export function reconcileOwnedWorkspaceRow(row: OwnedWorkspaceOutboxRow,
+  message: { id: string; role: string; outgoingClientId?: string }, storage?: OutboxStorage) {
+  const saved = current(row, storage);
+  return Boolean(saved && ownedWorkspaceMessageConfirmsSend(saved, message) && update(saved, storage, true));
+}
+
+export async function flushOwnedWorkspaceSends(actorCode: string, transport: OwnedWorkspaceSendTransport,
+  signal: AbortSignal, storage?: OutboxStorage, origin?: string) {
+  for (const row of listOwnedWorkspaceSends(actorCode, storage, origin)) {
+    if (signal.aborted) return;
+    const saved = current(row, storage);
+    if (!saved || saved.state === "delivered" || saved.state === "unavailable" || saved.state === "canceled") continue;
+    const canEnqueue = saved.state === "local" && Date.now() - Date.parse(saved.createdAt) < localSendLifetime;
+    const action = saved.cancelRequested ? "cancel" : canEnqueue ? "enqueue" : "status";
+    let next: OwnedWorkspaceSendResult;
+    try {
+      next = await transport[action](saved, signal);
+    } catch (error) {
+      if (signal.aborted) return;
+      const status = typeof error === "object" && error ? (error as { status?: number }).status : undefined;
+      if (action === "status" && status === 404) next = { state: "unknown" };
+      else if ([400, 403, 404, 409, 413].includes(status ?? 0) && action === "enqueue") next = { state: "unavailable" };
+      else continue;
+    }
+    if (signal.aborted) return;
+    const latest = current(saved, storage);
+    if (!latest || latest.state === "delivered" || latest.state === "unavailable" || latest.state === "canceled") continue;
+    // A different tab may have just learned that the source already claimed this message.
+    if (latest.state === "delivering" && next.state === "queued") continue;
+    const preserveCancel = action !== "cancel" && (next.state === "queued" || next.state === "unknown");
+    const updated = { ...latest, ...next, cancelRequested: preserveCancel ? latest.cancelRequested : undefined };
+    if (next.state === "canceled") update(updated, storage, true);
+    else if (latest.state !== next.state || latest.cancelRequested !== updated.cancelRequested ||
+      (next.state === "queued" || next.state === "delivering") && (!("sourceOnline" in latest) || latest.sourceOnline !== next.sourceOnline)) {
+      update(updated, storage);
+    }
+  }
+}

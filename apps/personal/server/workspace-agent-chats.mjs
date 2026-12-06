@@ -1,4 +1,10 @@
+import { APIError, connectionIdentity, digest } from './store.mjs';
 import { assistantReadPosition } from './unread.mjs';
+
+const deferredSendKind = 'owned_workspace_deferred_send';
+const durableReceiptKind = 'owned_workspace_send_receipt';
+const terminalRunFailures = new Set(['failed', 'blocked', 'cancelled']);
+const temporaryExecutionErrors = new Set(['agent_unavailable', 'unknown_execution', 'local_agent_stop_unconfirmed']);
 
 export function projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition = true } = {}) {
   const { id, title, summary, updatedAt, status } = thread;
@@ -8,7 +14,7 @@ export function projectWorkspaceAgentThread(store, thread, agentId, { includeRea
   return { ...result, readSequence, readBaseline };
 }
 
-export function createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, onThreadChanged, missing }) {
+export function createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, onThreadChanged, missing, durableSendScope }) {
   function availableAgent(id) {
     const contact = selectedAgents.has(id) && store.get('contact', id);
     return contact?.kind === 'agent' && contact.added !== false && !contact.systemRole && !contact.externalGuest && !contact.groupLegacy
@@ -33,14 +39,53 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     return thread;
   }
 
-  function threadDetail(thread, beforeMessageId) {
+  function executionKey(scope, binding) {
+    return digest(JSON.stringify([scope.ownerCode, scope.sourceId, binding]));
+  }
+
+  function needsExecutionCheck(run) {
+    return run.status === 'unknown' || run.stopUnconfirmed || run.cancelPending || run.requiresReconciliation ||
+      terminalRunFailures.has(run.status) && ['sending', 'unknown'].includes(run.deliveryState);
+  }
+
+  function retryableRun(thread, message, run, contact) {
+    if (!run || !contact || run.contactId !== contact.id || !['failed', 'blocked'].includes(run.status) || needsExecutionCheck(run) ||
+        run.externalTaskId || run.deliveryState !== 'not_sent' || thread.messages.some(message => message.role === 'assistant' && message.runId === run.id)) return false;
+    const conversation = store.get('conversation_input', run.id);
+    if (conversation && !['prepared', 'not_sent'].includes(conversation.state)) return false;
+    const scope = durableSendScope?.();
+    return Boolean(scope && message.ownedWorkspaceExecutionKey === executionKey(scope, bindingFingerprint(contact)));
+  }
+
+  function executionStatus(thread, message, contact) {
+    if (!message.ownedWorkspaceExecution) return {};
+    if (message.ownedWorkspaceExecution === 'failed') return { executionState: 'failed' };
+    const run = thread.runs.findLast(run => run.messageId === message.id);
+    if (!run) return { executionState: contact?.availability === 'login_required' ? 'waiting-login' : 'waiting-agent' };
+    if (needsExecutionCheck(run)) return { executionState: 'needs-check' };
+    if (terminalRunFailures.has(run.status)) return { executionState: 'failed',
+      ...(contact?.availability === 'ready' && retryableRun(thread, message, run, contact) && { replyRetryRunId: run.id }) };
+    if (['running', 'verifying'].includes(run.status)) return { executionState: 'running' };
+    return run.status === 'completed' ? {} : { executionState: 'waiting-agent' };
+  }
+
+  function threadDetail(thread, beforeMessageId, includeOutgoingReceipts = false) {
     const messages = (thread.messages || []).filter(message => ['user', 'assistant'].includes(message.role) && typeof message.text === 'string');
     const end = beforeMessageId === undefined ? messages.length : messages.findIndex(message => message.id === beforeMessageId);
     if (end < 0) throw missing();
     const start = Math.max(0, end - 100);
-    const page = messages.slice(start, end).map(({ id, role, text, createdAt }) => ({ id, role, text, createdAt }));
+    const agentId = threadAgent(thread);
+    const visible = messages.slice(start, end);
+    const contact = visible.some(message => message.ownedWorkspaceExecution) ? messenger.publicContact(requireAgent(agentId)) : undefined;
+    const scope = includeOutgoingReceipts && contact ? durableSendScope?.() : undefined;
+    const page = visible.map(message => {
+      const { id, role, text, createdAt } = message;
+      const receipt = scope && message.ownedWorkspaceExecution && store.get(durableReceiptKind, id);
+      const outgoingClientId = receipt?.ownerCode === scope?.ownerCode && receipt?.sourceId === scope?.sourceId ? receipt?.clientId : undefined;
+      return { id, role, text, createdAt, ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
+    });
     // Read metadata belongs to the newest page, where the current reply can be visible.
-    const summary = projectWorkspaceAgentThread(store, thread, threadAgent(thread), { includeReadPosition: beforeMessageId === undefined });
+    const summary = projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition: beforeMessageId === undefined });
     return { thread: { ...summary, ...(start > 0 && { truncated: true, historyCursor: page[0].id }), messages: page } };
   }
 
@@ -69,15 +114,114 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       ...(attached && { ownedMessageId }) };
   }
 
+  function bindingFingerprint(contact) {
+    const connection = contact.binding?.type === 'connection' && store.get('connection', contact.binding.connectionId);
+    return digest(JSON.stringify([contact.binding, contact.chatBackend, connection && connectionIdentity(connection)]));
+  }
+
+  function durableThreadAgent(thread) {
+    if (thread?.sharedAgent || thread?.federatedAgentScope || thread?.friendAgentGrant || thread?.taskTeam) return null;
+    return threadAgent(thread);
+  }
+
+  function receiveDurableSend({ agentId, threadId, clientId, text }) {
+    const scope = durableSendScope?.();
+    if (!scope) throw missing();
+    let inserted = false;
+    const receipt = store.idempotent(`owned-workspace:${scope.sourceId}:${threadId}:messages`, clientId,
+      { agentId, text, ...scope }, () => {
+        const thread = requireThread(threadId);
+        if (durableThreadAgent(thread) !== agentId) throw missing();
+        const binding = bindingFingerprint(requireAgent(agentId));
+        const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
+        const messageId = accepted.messages.at(-1).id;
+        store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope });
+        store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
+        inserted = true;
+        return { messageId };
+      });
+    if (inserted) onThreadChanged(threadId, false);
+    return receipt;
+  }
+
+  function deferredSends() {
+    const scope = durableSendScope?.();
+    return scope ? store.list(deferredSendKind).filter(send => send.ownerCode === scope.ownerCode && send.sourceId === scope.sourceId) : [];
+  }
+
+  function failDeferredSend(send) {
+    store.updateThread(send.threadId, thread => {
+      thread.messages.find(message => message.id === send.id).ownedWorkspaceExecution = 'failed';
+    });
+    store.delete(deferredSendKind, send.id);
+    return false;
+  }
+
+  function resumeDeferredSend(send) {
+    const thread = store.get('thread', send.threadId);
+    const message = thread?.messages.find(message => message.id === send.id && message.ownedWorkspaceExecution === 'pending');
+    if (!message || thread.runs.some(run => run.messageId === send.id)) {
+      store.delete(deferredSendKind, send.id);
+      return;
+    }
+    const contact = availableAgent(send.agentId);
+    if (!contact || durableThreadAgent(thread) !== send.agentId || bindingFingerprint(contact) !== send.binding) {
+      return failDeferredSend(send);
+    }
+    if (messenger.publicContact(contact).availability !== 'ready' || thread.runs.some(run => store.unresolved(run) || run.requiresReconciliation)) return;
+    try {
+      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id });
+    } catch (error) {
+      if (temporaryExecutionErrors.has(error?.code)) return;
+      if (![400, 403, 404, 409].includes(error?.status)) throw error;
+      return failDeferredSend(send);
+    }
+    store.delete(deferredSendKind, send.id);
+    return true;
+  }
+
+  function resumeDeferredSends() {
+    const visited = new Set();
+    for (const send of deferredSends().reverse()) {
+      if (visited.has(send.threadId)) continue;
+      visited.add(send.threadId);
+      const dispatched = store.transaction(() => resumeDeferredSend(send));
+      if (dispatched !== undefined) onThreadChanged(send.threadId, dispatched);
+    }
+  }
+
+  function retryDeliveredSend(thread, { agentId, messageId, runId, clientId }) {
+    const scope = durableSendScope?.();
+    const message = thread.messages.find(message => message.id === messageId && message.role === 'user' && message.contactId === 'self');
+    if (!scope || durableThreadAgent(thread) !== agentId || !message?.ownedWorkspaceExecutionKey) throw missing();
+    let dispatched = false;
+    store.idempotent(`owned-workspace:${scope.sourceId}:${thread.id}:reply-retry`, clientId, { agentId, messageId, runId, ...scope }, () => {
+      const contact = messenger.publicContact(requireAgent(agentId));
+      const run = thread.runs.findLast(run => run.messageId === messageId);
+      if (run?.id !== runId || contact.availability !== 'ready' || !retryableRun(thread, message, run, contact)) {
+        throw new APIError(409, 'owned_workspace_retry_unavailable', '原回复当前无法重新运行，请在原会话核对');
+      }
+      if (run.mode === 'codex') store.assertExecutorReady(run.localAgentId);
+      const retry = messenger.retryMessageRun(thread, run);
+      store.put('thread', thread);
+      dispatched = true;
+      return { runId: retry.id };
+    });
+    if (dispatched) onThreadChanged(thread.id, true);
+    return threadDetail(requireThread(thread.id), undefined, true);
+  }
+
   function run(request) {
     if (request.operation === 'open') return open(request.agentId, request.clientId);
     const thread = requireThread(request.threadId);
     if (threadAgent(thread) !== request.agentId) throw missing();
-    if (request.operation === 'read') return threadDetail(thread);
-    if (request.operation === 'history') return threadDetail(thread, request.beforeMessageId);
+    if (request.operation === 'read') return threadDetail(thread, undefined, true);
+    if (request.operation === 'history') return threadDetail(thread, request.beforeMessageId, true);
     if (request.operation === 'send') return send(thread.id, { text: request.text, clientId: request.clientId });
+    if (request.operation === 'retry-delivered') return retryDeliveredSend(thread, request);
     throw missing();
   }
 
-  return { availableAgent, requireAgent, threadAgent, requireThread, threadDetail, open, send, run };
+  return { availableAgent, requireAgent, threadAgent, requireThread, threadDetail, open, send, run,
+    receiveDurableSend, resumeDeferredSends, hasDeferredSends: () => deferredSends().length > 0 };
 }

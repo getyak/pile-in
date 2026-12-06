@@ -1,3 +1,4 @@
+import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
@@ -86,6 +87,7 @@ function intercept(event: MouseEvent<HTMLAnchorElement>, route: Route, go: (rout
 export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
   state: FriendsState; profile: Person; onSessionChanged: () => void;
 }) {
+  useOwnedWorkspaceSendWorker(profile.code, state.origin);
   const [route, setRoute] = useState(readRoute);
   const receivedResumePinned = useRef(false);
   if (state.receivedAgentResume === true) receivedResumePinned.current = true;

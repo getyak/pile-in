@@ -27,6 +27,45 @@ function boundedResult(value) {
 }
 
 const gateRequestMs = 1_250;
+const maximumDurableSendGrantMs = 4000;
+
+function liveDurableSendGrant(validForMs, startedAt, wallStart) {
+  if (!Number.isSafeInteger(validForMs) || validForMs < 1 || validForMs > maximumDurableSendGrantMs) return false;
+  const elapsed = performance.now() - startedAt;
+  const wallElapsed = Date.now() - wallStart;
+  // A sleeping Mac can resume with the response still buffered on a clock that did not advance during sleep.
+  return elapsed >= 0 && elapsed < validForMs && wallElapsed >= 0 && wallElapsed < validForMs;
+}
+
+async function serviceDurableSends({ pending, scope, current, isStopped, send, authorize, refreshAgents, beginMutation, chats }) {
+  if (!pending && !chats.hasDeferredSends()) return;
+  if (refreshAgents) await refreshAgents();
+  if (isStopped()) return;
+  authorize(current);
+  const done = beginMutation();
+  try { chats.resumeDeferredSends(); }
+  finally { done(); }
+  if (!pending) return;
+
+  const claimSignal = AbortSignal.timeout(gateRequestMs);
+  const startedAt = performance.now(), wallStart = Date.now();
+  const { request, validForMs } = await send({ action: 'owned-workspace-send-claim', ...scope }, claimSignal);
+  if (!request || isStopped()) return;
+  authorize(current);
+  const { clientId, agentId, threadId } = request;
+  let result;
+  const finishMutation = beginMutation();
+  try {
+    if (claimSignal.aborted || !liveDurableSendGrant(validForMs, startedAt, wallStart)) return;
+    result = chats.receiveDurableSend(request);
+  } catch (error) {
+    if (![400, 403, 404].includes(error?.status) && error?.code !== 'idempotency_conflict') throw error;
+    result = { unavailable: true };
+  } finally { finishMutation(); }
+  if (!isStopped() && current()) {
+    await send({ action: 'owned-workspace-send-finish', ...scope, clientId, agentId, threadId, result });
+  }
+}
 
 export function createOwnedWorkspaceWorker({ captureSession, send, source, nextEpoch, authorize, refreshAgents, beginMutation, chats,
   approvalPreview, roomApprovals }) {
@@ -45,6 +84,10 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
       }
       const { scope } = active;
       const current = session.current;
+      const serviceSends = (response, refreshed = false) => chats?.receiveDurableSend && serviceDurableSends({
+        pending: response.durableSendPending === true, scope, current, isStopped: () => stopped,
+        send, authorize, refreshAgents: refreshed ? undefined : refreshAgents, beginMutation, chats,
+      });
       const claim = async () => {
         const input = { action: 'owned-workspace-claim', ...scope };
         if (active.approvals) {
@@ -63,10 +106,13 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
         }
       };
       const initial = await claim();
-      if (!initial.request || stopped || !current()) return;
+      if (stopped || !current()) return;
+      if (!initial.request) return serviceSends(initial);
       await refreshAgents();
-      const { request } = await claim();
-      if (request?.id !== initial.request.id || stopped) return;
+      const claimed = await claim();
+      const { request } = claimed;
+      if (stopped) return;
+      if (request?.id !== initial.request.id) return serviceSends(claimed, true);
       authorize(current);
       const preview = request.operation === 'approval-preview';
       const detail = request.operation === 'approval-detail';
@@ -111,6 +157,7 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
         result = answering ? { approvalReceipt: { state: 'unavailable' } } : { unavailable: true };
       }
       if (!stopped && current()) await send({ action: 'owned-workspace-finish', ...scope, requestId: request.id, result });
+      if (!stopped && current()) await serviceSends(claimed, true);
     })().catch(() => {}).finally(() => { task = null; });
   };
 

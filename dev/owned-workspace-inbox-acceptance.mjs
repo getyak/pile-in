@@ -54,10 +54,20 @@ try {
             ...row, sourceId, sourceName: '测试 MacBook', online: true, updatedAt: Date.now() - index,
           })) },
         });
+        if (path === '/api/friends' && body?.action === 'owned-workspace-send-enqueue') {
+          window.ownedChatRequests.push(body);
+          requests.set(body.clientId, body);
+          return ok({ state: 'queued', sourceOnline: false });
+        }
+        if (path === '/api/friends' && body?.action === 'owned-workspace-send-status') {
+          const original = requests.get(body.clientId);
+          if (!window.resumeMacBook) return ok({ state: 'queued', sourceOnline: false });
+          sent.set(original.threadId, original.text);
+          return ok({ state: 'delivered', messageId: original.threadId + '_sent' });
+        }
         if (path === '/api/friends' && body?.action === 'owned-workspace-submit') {
           window.ownedChatRequests.push(body);
           requests.set(body.clientId, body);
-          if (body.operation === 'send') sent.set(body.threadId, body.text);
           return ok({ requestId: body.clientId });
         }
         if (path === '/api/friends' && body?.action === 'owned-workspace-result') {
@@ -65,9 +75,16 @@ try {
           const row = rows.find(row => row.id === command?.threadId && row.agentId === command?.agentId);
           if (row) {
             if (row.id === 'thr_codex' && !window.releaseCodexHistory) return ok({ state: 'waiting' });
+            if (row.id === 'thr_claude' && window.fixtureMacBookOffline && !window.resumeMacBook) {
+              return { status: 503, body: { error: { code: 'owned_workspace_offline', message: '来源 Mac 当前未连接' } } };
+            }
             const createdAt = new Date().toISOString();
             const messages = [{ id: row.id + '_history', role: 'assistant', text: row.title + ' 的历史消息', createdAt }];
-            if (sent.has(row.id)) messages.push({ id: row.id + '_sent', role: 'user', text: sent.get(row.id), createdAt });
+            if (sent.has(row.id)) {
+              messages.push({ id: row.id + '_sent', role: 'user', text: sent.get(row.id), createdAt,
+                ...(!window.fixtureClaudeSignedIn && { executionState: 'waiting-login' }) });
+              if (window.fixtureClaudeSignedIn) messages.push({ id: row.id + '_reply', role: 'assistant', text: '只回复一次', createdAt });
+            }
             return ok({ state: 'complete', thread: { id: row.id, title: row.title, messages } });
           }
         }
@@ -83,7 +100,7 @@ try {
   await row('thr_codex').click();
   const composer = pane.getByTestId('web-owned-chat-input');
   await expect(composer).toBeInViewport();
-  await expect(composer).not.toBeEditable();
+  await expect(composer).toBeEditable();
   await expect(page.getByTestId('im-owned-workspace-chat')).toHaveCount(1);
   await page.evaluate(() => { window.releaseCodexHistory = true; });
   await expect(pane).toHaveAttribute('data-thread-id', 'thr_codex');
@@ -97,12 +114,26 @@ try {
   await expect(row('thr_claude')).toHaveAttribute('aria-current', 'true');
   await expect(row('thr_codex')).not.toHaveAttribute('aria-current', 'true');
   await expect(composer).toBeInViewport();
+  await page.evaluate(() => { window.fixtureMacBookOffline = true; });
   await composer.fill('只发到 Claude 的测试消息');
   await pane.getByTestId('web-owned-chat-send').click();
-  await expect(pane.getByTestId('web-owned-chat-message').last()).toHaveText('只发到 Claude 的测试消息');
+  await expect(composer).toHaveValue('');
+  const queued = pane.getByTestId('web-owned-chat-outbox-message');
+  await expect(queued).toContainText('已排队 · 等待 测试 MacBook 上线');
+  await composer.fill('下一条还没发送的草稿');
+  await row('thr_codex').click();
+  await page.evaluate(() => { window.resumeMacBook = true; });
+  await row('thr_claude').click();
+  const delivered = pane.getByTestId('web-owned-chat-message').filter({ hasText: '只发到 Claude 的测试消息' });
+  await expect(delivered).toHaveCount(1);
+  await expect(delivered.getByTestId('web-owned-chat-execution')).toContainText('Claude Code 需要在 测试 MacBook 登录');
+  await expect(queued).toHaveCount(0);
+  await page.evaluate(() => { window.fixtureClaudeSignedIn = true; });
+  await expect(pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' })).toHaveCount(1);
+  await expect(delivered).toHaveCount(1);
   const commands = await page.evaluate(() => window.ownedChatRequests);
-  assert.deepEqual(commands.filter(command => command.operation !== 'read').map(({ operation, threadId, agentId }) =>
-    ({ operation, threadId, agentId })), [{ operation: 'send', threadId: 'thr_claude', agentId: 'agent_claude' }]);
+  assert.deepEqual(commands.filter(command => command.action === 'owned-workspace-send-enqueue').map(({ threadId, agentId }) =>
+    ({ threadId, agentId })), [{ threadId: 'thr_claude', agentId: 'agent_claude' }]);
 
   await page.setViewportSize({ width: 430, height: 780 });
   await expect(composer).toBeInViewport();

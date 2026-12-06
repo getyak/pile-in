@@ -732,6 +732,87 @@ test('an opted-in Mac reopens its original thread through the Web relay', async 
   assert.equal((await action('owned-workspace-submit', { ...stopped, clientId: randomUUID() }, settings)).status, 503);
 });
 
+test('one desktop send reaches a restarted Mac and waits for Claude login before replying once', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'agentroom-two-desktop-mailbox-'));
+  const email = 'desktop-mailbox-fixture@example.test';
+  let code, destination, sender, friends;
+  let clock = Date.now(), claudeAuth = 'required', sendRequests = 0, deliveryReceipts = 0, claudeInvocations = 0;
+  t.after(async () => {
+    try { await Promise.all([destination?.close(), sender?.close()]); }
+    finally {
+      await friends?.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  friends = await openFriendsService({ dataDir: join(directory, 'friends'), clock: () => clock,
+    sendCode: async (_email, value) => { code = value; } });
+  sender = await createPersonalServer({ dataDir: join(directory, 'sender'), port: 0, friendsOrigin: friends.origin,
+    discoverLocalAgents: async () => ({ agents: [] }),
+    friendsFetch(url, options) {
+      if (JSON.parse(options?.body ?? 'null')?.action === 'owned-workspace-send-enqueue') sendRequests++;
+      return fetch(url, options);
+    },
+  });
+  const senderBase = 'http://127.0.0.1:' + (await sender.listen()).port + '/api';
+  const signIn = async base => {
+    const { challengeId } = await ok(request(base + '/friends', { action: 'auth-start', email }));
+    return ok(request(base + '/friends', { action: 'auth-verify', challengeId, code }));
+  };
+  const { profile: { code: actorCode } } = await signIn(senderBase);
+  const options = { dataDir: join(directory, 'destination'), port: 0, friendsOrigin: friends.origin,
+    discoverLocalAgents: async () => ({ agents: [{ id: 'claude', name: 'Claude Code', installed: true,
+      auth: { status: claudeAuth }, execution: { supported: true } }] }),
+    mobileCompanion: { port: 0, publicOrigin: 'https://mailbox-mac.example.test', ownerCode: actorCode,
+      pairingCodeHash: digest(token()), sourceName: 'Fixture MacBook', agentIds: ['agent_claude'], allowWebChats: true },
+    executeLocalAgent: async ({ id }) => {
+      assert.equal(id, 'claude');
+      claudeInvocations++;
+      return { markdown: 'One isolated Claude reply' };
+    },
+    friendsFetch(url, options) {
+      if (JSON.parse(options?.body ?? 'null')?.action === 'owned-workspace-send-finish' && ++deliveryReceipts === 1) {
+        throw new Error('Fixture lost the first delivery receipt');
+      }
+      return fetch(url, options);
+    },
+  };
+  async function startDestination() {
+    destination = await createPersonalServer(options);
+    return 'http://127.0.0.1:' + (await destination.listen()).port + '/api';
+  }
+  let destinationBase = await startDestination();
+  clock += 61_000;
+  assert.equal((await signIn(destinationBase)).profile.code, actorCode);
+  await ok(request(destinationBase + '/contacts/local', { agentIds: ['claude'], clientId: randomUUID() }));
+  const agentId = 'agent_claude';
+  const { id: threadId } = await ok(request(destinationBase + '/chats', { kind: 'direct', memberIds: [agentId], clientId: randomUUID() }));
+  const act = (action, fields = {}) => request(senderBase + '/friends', { action, actorCode, expectedProfileCode: actorCode, ...fields });
+  const known = await eventually(() => act('owned-agent-sources'), result => result.body.sources?.some(source =>
+    source.agents.some(agent => agent.id === agentId) && source.webChat?.online));
+  const sourceId = known.body.sources.find(source => source.name === 'Fixture MacBook').id;
+  await destination.close();
+  destination = undefined;
+  clock += 31_000;
+  const scope = { sourceId, agentId, threadId, clientId: randomUUID() };
+  const text = 'One offline desktop message';
+  assert.deepEqual(await ok(act('owned-workspace-send-enqueue', { ...scope, text })), { state: 'queued', sourceOnline: false });
+  destinationBase = await startDestination();
+  const delivered = await eventually(() => act('owned-workspace-send-status', scope), result => result.body.state === 'delivered');
+  assert.equal(deliveryReceipts, 2);
+  assert.equal(claudeInvocations, 0);
+  const { requestId } = await ok(act('owned-workspace-submit', { ...scope, clientId: randomUUID(), operation: 'read' }));
+  const viewed = await eventually(() => act('owned-workspace-result', { sourceId, requestId }), result => result.body.state === 'complete');
+  assert.equal(viewed.body.thread.messages[0].executionState, 'waiting-login');
+  assert.equal(viewed.body.thread.messages[0].outgoingClientId, scope.clientId);
+  claudeAuth = 'configured';
+  const original = await eventually(() => request(destinationBase + '/threads/' + threadId), result =>
+    result.body.messages?.some(message => message.role === 'assistant'));
+  assert.deepEqual(original.body.messages.map(message => [message.role, message.text]), [['user', text], ['assistant', 'One isolated Claude reply']]);
+  assert.equal(original.body.messages[0].id, delivered.body.messageId);
+  assert.equal(sendRequests, 1);
+  assert.equal(claudeInvocations, 1);
+});
+
 async function eventually(read, matches) {
   const deadline = Date.now() + 12_000;
   do {

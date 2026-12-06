@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel } from '../apps/personal/src/owned-workspace-outbox.ts';
+
+function storageFixture() {
+  const data = new Map();
+  return {
+    get length() { return data.size; },
+    key: index => [...data.keys()][index] ?? null,
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, value); },
+    removeItem: key => { data.delete(key); },
+  };
+}
+const signal = () => new AbortController().signal;
+const send = { actorCode: 'owner', sourceId: 'macbook', agentId: 'claude', threadId: 'original',
+  clientId: 'f18f475a-9a06-4c9d-a416-781cbccb09ef', text: 'one message', createdAt: new Date().toISOString() };
+
+test('owned workspace outbox survives reload and checks delivery with the same ID after the relay has accepted it', async () => {
+  const storage = storageFixture();
+  const enqueues = [];
+  const lookups = [];
+  const transport = {
+    async enqueue(entry) {
+      enqueues.push(entry.clientId);
+      if (enqueues.length === 1) throw new TypeError('Connection dropped after relay commit');
+      return { state: 'queued', sourceOnline: false };
+    },
+    async status(entry) {
+      lookups.push(entry.clientId);
+      return { state: 'delivered', messageId: 'source-message' };
+    },
+  };
+
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('another-account', transport, signal(), storage);
+  assert.deepEqual(enqueues, []);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].state, 'local');
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].state, 'queued');
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].sourceOnline, false);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.deepEqual(enqueues, [send.clientId, send.clientId]);
+  assert.deepEqual(lookups, [send.clientId]);
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].state, 'delivered');
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].messageId, 'source-message');
+});
+
+test('owned workspace outbox retains a cancellation intent during an in-flight enqueue', async () => {
+  const storage = storageFixture();
+  const cancels = [];
+  const transport = {
+    async enqueue(entry) {
+      requestOwnedWorkspaceCancel(entry, storage);
+      return { state: 'queued', sourceOnline: false };
+    },
+    async cancel(entry) {
+      cancels.push(entry.clientId);
+      return { state: 'canceled' };
+    },
+  };
+
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].cancelRequested, true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.deepEqual(cancels, [send.clientId]);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage), []);
+});
+
+test('only a same-ID authoritative user message reconciles before relay acknowledgement', async () => {
+  const storage = storageFixture();
+  const scoped = { ...send, accountOrigin: 'https://my-friends.example' };
+  assert.equal(queueOwnedWorkspaceSend(scoped, storage), true);
+  assert.deepEqual(listOwnedWorkspaceSends(send.actorCode, storage, 'https://another.example'), []);
+  const [saved] = listOwnedWorkspaceSends(send.actorCode, storage, scoped.accountOrigin);
+  assert.equal(ownedWorkspaceMessageConfirmsSend(saved, { id: 'source-message', role: 'assistant', outgoingClientId: send.clientId }), false);
+  assert.equal(ownedWorkspaceMessageConfirmsSend(saved, { id: 'unrelated-message', role: 'user', text: saved.text }), false);
+  const approved = { id: 'source-message', role: 'user', outgoingClientId: send.clientId };
+  assert.equal(ownedWorkspaceMessageConfirmsSend(saved, approved), true);
+  assert.equal(reconcileOwnedWorkspaceRow(saved, approved, storage), true);
+  assert.deepEqual(listOwnedWorkspaceSends(send.actorCode, storage, scoped.accountOrigin), []);
+});
+
+test('an unknown outcome after handoff never becomes a second enqueue', async () => {
+  const storage = storageFixture();
+  let submits = 0;
+  const transport = {
+    async enqueue() {
+      submits++;
+      return { state: 'delivering', sourceOnline: true };
+    },
+    async status() {
+      return { state: 'unknown' };
+    },
+  };
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].state, 'delivering');
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  const [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'unknown');
+  assert.equal(requestOwnedWorkspaceCancel(row, storage), false);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.equal(submits, 1);
+});

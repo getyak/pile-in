@@ -167,7 +167,7 @@ export async function createPersonalServer(options = {}) {
   for (const file of ['contact-labels.mjs', 'contact-label-name.mjs']) {
     build.serverFiles[file] = digest(await readFile(new URL('./' + file, import.meta.url), 'utf8'));
   }
-  for (const file of ['friends-client.mjs', 'friends-service.mjs', 'friends-live-activities.mjs', 'friends-managed-matrix.mjs', 'friends-groups.mjs', 'friends-dining.mjs', 'friends-agent-host.mjs', 'friends-account.mjs', 'friends-provider.mjs', 'agent-card-host.mjs', 'agent-card-sharing.mjs', 'paired-runner-service.mjs', 'mobile-companion.mjs', 'mobile-run-live-activity.mjs', 'workspace-agent-chats.mjs', 'friends-mobile-sources.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs', 'owned-workspace-worker.mjs', 'friends-mobile-push.mjs']) {
+  for (const file of ['friends-client.mjs', 'friends-service.mjs', 'friends-live-activities.mjs', 'friends-managed-matrix.mjs', 'friends-groups.mjs', 'friends-dining.mjs', 'friends-agent-host.mjs', 'friends-account.mjs', 'friends-provider.mjs', 'agent-card-host.mjs', 'agent-card-sharing.mjs', 'paired-runner-service.mjs', 'mobile-companion.mjs', 'mobile-run-live-activity.mjs', 'workspace-agent-chats.mjs', 'friends-mobile-sources.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs', 'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'friends-mobile-push.mjs']) {
     build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
   }
   for (const file of ['agent-call-permissions.mjs', 'friend-agent-roster.mjs', 'federated-agent-directory.mjs', 'federated-agent-host.mjs', 'federated-agent-utility.mjs', 'caller-project-result.mjs', 'pi-isolation.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'matrix-own-agent.mjs']) build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
@@ -640,7 +640,10 @@ export async function createPersonalServer(options = {}) {
     mobileCompanion = mobileConfig ? makeMobileCompanion(mobileConfig) : null;
   } catch { mobileStatus = 'invalid_configuration'; }
   const configuredMobileCompanion = mobileCompanion;
-  const ownedWorkspaceActions = new Set(['owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result']);
+  const ownedWorkspaceActions = new Set([
+    'owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result',
+    'owned-workspace-send-enqueue', 'owned-workspace-send-status', 'owned-workspace-send-cancel',
+  ]);
   const server = http.createServer(async (request, response) => {
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.url !== '/api/friends/watch';
     if (mutating) activeMutations++;
@@ -1330,13 +1333,8 @@ export async function createPersonalServer(options = {}) {
             } else {
               if (action === 'reconcile') throw new APIError(409, 'no_remote_task', '没有远端 taskId，无法自动核查；请检查远端记录');
               if (run.status === 'unknown' || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', '上次执行结果未知，不能重复提交；请先人工核查');
-              const message = thread.messages.find((item) => item.id === run.messageId);
               if (run.artifactHandoff) creation.assertArtifactHandoffRun(thread, run);
-              const retry = store.appendRun(thread, { ...message, mode: run.mode, localAgentId: run.localAgentId || 'codex', connectionId: run.connectionId, action: run.action, memoryIds: run.memoryIds, reuseMessageId: message.id,
-                executionSnapshot: run.executionSnapshot, workingProject: run.workingProject, contactId: run.contactId, contactSnapshot: run.contactSnapshot, participantSnapshot: run.participantSnapshot, conversationSnapshot: run.conversationSnapshot,
-                visibleAfterMessageId: run.visibleAfterMessageId, responsePolicy: run.responsePolicy, imPolicy: run.imPolicy, participantMemberships: run.participantMemberships, connectionIdentityId: run.id });
-              if (run.artifactHandoff) retry.artifactHandoff = run.artifactHandoff;
-              messenger.workspaces.copySnapshot(thread, run, retry);
+              messenger.retryMessageRun(thread, run);
             }
           }
           store.refreshThread(thread);

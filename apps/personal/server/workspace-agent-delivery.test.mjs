@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once, EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { Messenger } from './messenger.mjs';
+import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
+import { PersonalWorker } from './runtime.mjs';
+import { APIError, PersonalStore } from './store.mjs';
+import { createWorkspaceAgentChats } from './workspace-agent-chats.mjs';
+
+const scope = { ownerCode: 'owner-fixture', sourceId: 'mac-fixture' };
+const agentId = 'agent_claude';
+const inventory = status => ({ agents: [{ id: 'claude', name: 'Claude Code', installed: true,
+  execution: { supported: true }, auth: { status } }] });
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'agentroom-durable-send-'));
+  let store;
+  t.after(async () => {
+    store?.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const changes = [];
+  function open(status) {
+    store = new PersonalStore(directory);
+    const messenger = new Messenger(store);
+    messenger.sync(inventory(status));
+    messenger.addLocalAgents({ agentIds: ['claude'] }, inventory(status));
+    const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents: new Set([agentId]),
+      appendMessage: (thread, body, options) => messenger.appendMessage(thread, body, input => ({ ...input, attachments: [] }), 'self', options),
+      onThreadChanged: (threadId, dispatched) => changes.push({ threadId, dispatched }),
+      missing: () => new APIError(404, 'missing', 'Conversation unavailable'), durableSendScope: () => scope });
+    return { chats, messenger };
+  }
+  return { open, changes, get store() { return store; }, close() { store.close(); store = null; } };
+}
+
+test('a durable source send survives missing login, lost receipts and a workspace restart', async t => {
+  const f = await fixture(t);
+  let current = f.open('required');
+  const { id: threadId } = current.messenger.createChat({ kind: 'direct', memberIds: [agentId] });
+  const command = { agentId, threadId, clientId: randomUUID(), text: 'Reply once, please.' };
+  const receipt = current.chats.receiveDurableSend(command);
+  assert.deepEqual(current.chats.receiveDurableSend(command), receipt);
+  assert.deepEqual(f.store.require('thread', threadId).messages.map(message => message.id), [receipt.messageId]);
+  assert.equal(f.store.require('thread', threadId).runs.length, 0);
+  const waiting = current.chats.run({ operation: 'read', agentId, threadId }).thread.messages[0];
+  assert.equal(waiting.executionState, 'waiting-login');
+  assert.equal(waiting.outgoingClientId, command.clientId);
+  assert.equal(current.chats.threadDetail(f.store.require('thread', threadId)).thread.messages[0].outgoingClientId, undefined);
+  f.close();
+
+  current = f.open('required');
+  assert.equal(current.chats.hasDeferredSends(), true);
+  current.chats.resumeDeferredSends();
+  assert.equal(f.store.require('thread', threadId).runs.length, 0);
+  current.messenger.sync(inventory('configured'));
+  current.chats.resumeDeferredSends();
+  current.chats.resumeDeferredSends();
+  assert.deepEqual(current.chats.receiveDurableSend(command), receipt);
+  const thread = f.store.require('thread', threadId);
+  assert.deepEqual(thread.messages.map(message => message.id), [receipt.messageId]);
+  assert.deepEqual(thread.runs.map(run => run.messageId), [receipt.messageId]);
+  assert.equal(f.changes.filter(change => change.dispatched).length, 1);
+  assert.equal(current.chats.hasDeferredSends(), false);
+
+  let invocations = 0;
+  const events = new EventEmitter();
+  const worker = new PersonalWorker(f.store, { executeLocalAgent: async ({ id }) => {
+    assert.equal(id, 'claude');
+    invocations++;
+    return { markdown: 'Isolated reply' };
+  } }, () => {
+    if (f.store.require('thread', threadId).runs.at(-1).status === 'completed') events.emit('complete');
+  });
+  const timeout = setTimeout(() => events.emit('error', new Error('Fixture reply did not complete')), 10_000);
+  try {
+    const complete = once(events, 'complete');
+    worker.start();
+    await complete;
+    assert.equal(invocations, 1);
+    assert.deepEqual(current.chats.run({ operation: 'read', agentId, threadId }).thread.messages.map(message => [message.role, message.text]),
+      [['user', command.text], ['assistant', 'Isolated reply']]);
+  } finally {
+    clearTimeout(timeout);
+    await worker.close();
+  }
+});
+
+test('an explicit retry targets one definitely failed run and reuses the delivered message', async t => {
+  const f = await fixture(t);
+  const { chats, messenger } = f.open('configured');
+  const { id: threadId } = messenger.createChat({ kind: 'direct', memberIds: [agentId] });
+  const command = { agentId, threadId, clientId: randomUUID(), text: 'Reply once, please.' };
+  const { messageId } = chats.receiveDurableSend(command);
+  chats.resumeDeferredSends();
+  const [first] = f.store.require('thread', threadId).runs;
+  f.store.updateThread(threadId, thread => { thread.runs[0].status = 'blocked'; });
+  const read = () => chats.run({ operation: 'read', agentId, threadId }).thread.messages[0];
+  assert.equal(read().replyRetryRunId, first.id);
+  const retry = { operation: 'retry-delivered', agentId, threadId, messageId, runId: first.id, clientId: randomUUID() };
+  chats.run(retry);
+  chats.run(retry);
+  f.store.updateThread(threadId, thread => { thread.runs[1].status = 'blocked'; });
+  assert.throws(() => chats.run({ ...retry, clientId: randomUUID() }));
+  f.store.updateThread(threadId, thread => { thread.runs[1].deliveryState = 'unknown'; });
+  assert.equal(read().replyRetryRunId, undefined);
+  const thread = f.store.require('thread', threadId);
+  assert.deepEqual(thread.messages.map(message => message.id), [messageId]);
+  assert.deepEqual(thread.runs.map(run => run.messageId), [messageId, messageId]);
+});
+
+test('the source claims a signaled durable send and acknowledges only a committed message', async t => {
+  const events = new EventEmitter();
+  const command = { agentId, threadId: 'fixture-thread', clientId: randomUUID(), text: 'Reply once, please.' };
+  const calls = [];
+  let accepted = false;
+  const worker = createOwnedWorkspaceWorker({
+    captureSession: () => ({ id: 'fixture-session', current: () => true }),
+    source: () => scope,
+    nextEpoch: () => 1,
+    authorize: current => assert.equal(current(), true),
+    refreshAgents: async () => calls.push('refresh'),
+    beginMutation: () => () => {},
+    chats: {
+      receiveDurableSend: request => {
+        assert.deepEqual(request, command);
+        accepted = true;
+        return { messageId: 'fixture-message' };
+      },
+      hasDeferredSends: () => false,
+      resumeDeferredSends: () => {},
+    },
+    async send(input) {
+      calls.push(input.action);
+      if (input.action === 'owned-workspace-claim') return { request: null, durableSendPending: true };
+      if (input.action === 'owned-workspace-send-claim') return { request: command, validForMs: 4000 };
+      if (input.action === 'owned-workspace-send-finish') {
+        assert.equal(accepted, true);
+        events.emit('finish', input);
+      }
+      return { ok: true };
+    },
+  });
+  t.after(() => worker.stop());
+  const finished = once(events, 'finish', { signal: AbortSignal.timeout(1000) });
+  worker.start();
+  const [receipt] = await finished;
+  assert.equal(receipt.clientId, command.clientId);
+  assert.equal(receipt.agentId, command.agentId);
+  assert.equal(receipt.threadId, command.threadId);
+  assert.deepEqual(receipt.result, { messageId: 'fixture-message' });
+  assert.deepEqual(calls, ['owned-workspace-claim', 'refresh', 'owned-workspace-send-claim', 'owned-workspace-send-finish']);
+});
+
+test('a claim delivered after the Mac clock advances is ignored and a fresh claim can recover', async t => {
+  const f = await fixture(t);
+  const { chats, messenger } = f.open('required');
+  const { id: threadId } = messenger.createChat({ kind: 'direct', memberIds: [agentId] });
+  const command = { agentId, threadId, clientId: randomUUID(), text: 'A claim delayed by sleep' };
+  const events = new EventEmitter();
+  let wall = Date.now(), issued = 0;
+  const acceptedOn = [];
+  t.mock.method(Date, 'now', () => wall);
+  const worker = createOwnedWorkspaceWorker({
+    captureSession: () => ({ id: 'fixture-session', current: () => true }),
+    source: () => scope,
+    nextEpoch: () => 1,
+    authorize: current => assert.equal(current(), true),
+    refreshAgents: async () => {},
+    beginMutation: () => () => {},
+    chats: {
+      ...chats,
+      receiveDurableSend(request) {
+        acceptedOn.push(issued);
+        return chats.receiveDurableSend(request);
+      },
+    },
+    async send(input) {
+      if (input.action === 'owned-workspace-claim') return { request: null, durableSendPending: true };
+      if (input.action === 'owned-workspace-send-claim') {
+        if (++issued === 1) wall += 4010;
+        return { request: command, validForMs: 4000 };
+      }
+      if (input.action === 'owned-workspace-send-finish') events.emit('finish');
+      return { ok: true };
+    },
+  });
+  const timeout = setTimeout(() => events.emit('error', new Error('Fresh claim did not recover')), 5000);
+  try {
+    const finished = once(events, 'finish');
+    worker.start();
+    await finished;
+    assert.deepEqual(acceptedOn, [2]);
+    const thread = f.store.require('thread', threadId);
+    assert.deepEqual(thread.messages.map(message => message.text), [command.text]);
+    assert.equal(thread.runs.length, 0);
+  } finally {
+    clearTimeout(timeout);
+    await worker.stop();
+  }
+});

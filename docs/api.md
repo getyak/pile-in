@@ -756,12 +756,26 @@ Mac 在提交手机发起的消息、审批或分享前重新验证来源权限�
 
 | Action | Fields and response |
 | --- | --- |
-| `owned-workspace-submit` | Browser only. `{actorCode,sourceId,agentId,operation,clientId,threadId?,text?}` returns `{requestId}`. Operations are `open`, `read`, and `send`. Request retries use the same `clientId` and content. |
-| `owned-workspace-result` | Same browser login that submitted the command. `{actorCode,sourceId,requestId}` returns `{state,thread?}`. Results include a bounded window of recent text messages. |
-| `owned-workspace-result` send receipt | The original browser login can query `{actorCode,sourceId,agentId,threadId,clientId}` within the existing two-minute relay window. It returns only `{state:"waiting"}` or `{state:"complete"}` for an exact prior send and retains the existing publisher and source epoch checks. A `404` means the outcome cannot be recovered from this receipt. This selector performs a read and leaves the queue unchanged. |
-| `owned-workspace-claim` | Published native source only. `{actorCode,sourceId,epoch,claim}` returns `{request}` and refreshes the source heartbeat. |
+| `owned-workspace-submit` | Signed-in native client or browser. `{actorCode,sourceId,agentId,operation,clientId,threadId?,text?}` returns `{requestId}`. Live chat operations include `open`, `read`, `history`, and the legacy `send`. `retry-delivered` takes `messageId` and `runId` in the exact original thread and retries a confirmed failed execution. Request retries use the same `clientId` and content. |
+| `owned-workspace-result` | Same login that submitted the command. `{actorCode,sourceId,requestId}` returns `{state,thread?}`. Results include a bounded window of recent text messages. Owned user messages can carry `outgoingClientId` for reconciliation and `executionState` for deferred or failed execution. A retryable failed execution also carries `replyRetryRunId`. |
+| `owned-workspace-result` legacy send receipt | The original login can query `{actorCode,sourceId,agentId,threadId,clientId}` within the existing two-minute relay window. It returns only `{state:"waiting"}` or `{state:"complete"}` for an exact prior send and retains the publisher and source epoch checks. A `404` means the outcome cannot be recovered from this receipt. |
+| `owned-workspace-claim` | Published native source only. `{actorCode,sourceId,epoch,claim}` returns `{request,durableSendPending?}` and refreshes the source heartbeat. `durableSendPending: true` signals that a durable send can be claimed. |
 | `owned-workspace-finish` | Native source with the current claim. `{actorCode,sourceId,epoch,claim,requestId,result}` acknowledges the projected result. |
-| `owned-workspace-withdraw` | Native source only. `{actorCode,sourceId,epoch}` closes the current Web relay and drops that source's queued commands. A restarted source publishes a new relay epoch. |
+| `owned-workspace-withdraw` | Native source only. `{actorCode,sourceId,epoch,offline?}` closes the current live relay and drops its short-lived commands. Normal app shutdown sends `offline: true`, keeping durable sends available for the source's next epoch. Explicit withdrawal also revokes the pending durable sends. |
+
+### Durable workspace sends
+
+An authenticated client can queue text for an enrolled source and published Agent while the source is offline. The scope is `{actorCode,sourceId,agentId,threadId,clientId}`. An accepted send is owned by that account and scoped to its original conversation and publisher.
+
+| Action | Fields and response |
+| --- | --- |
+| `owned-workspace-send-enqueue` | Scope plus `text`. Retries share the original scope, identifier, and text. |
+| `owned-workspace-send-status` | Scope only. An unknown send returns `404`. |
+| `owned-workspace-send-cancel` | Scope only. Before the first claim, cancellation reserves that identifier and prevents delayed enqueue retries from delivering it. |
+| `owned-workspace-send-claim` | Current native publisher only. `{actorCode,sourceId,epoch,claim}` returns `{request:null}` or `{request:{agentId,threadId,clientId,text},validForMs}`. The source may commit the message within that relative window, up to four seconds including transit time. |
+| `owned-workspace-send-finish` | Current native publisher only. Scope plus `epoch`, `claim`, and `result:{messageId}` or `result:{unavailable:true}`. The source acknowledges delivery after saving the original message. A repeated matching acknowledgement returns `{ok:true}`. |
+
+Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`, `{state:"delivered",messageId}`, or `{state:"canceled"|"unavailable"|"unknown"}`. A claim followed by expiry or revoked access can leave delivery unknown if the source saved the message before the acknowledgement was lost. Delivery to the Mac is independent of whether the Agent can run immediately. The source deduplicates by the original send identifier before it executes the Agent. Messages wait on the relay for up to seven days while the originating login and workspace access remain valid. The relay clears the queued body on resolution and holds receipt metadata for up to 30 days. Service backups that include `friends.sqlite` also preserve its mode-0600 `owned-workspace-send.key` if it has been created.
 
 ### 临时组队
 

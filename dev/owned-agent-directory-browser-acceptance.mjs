@@ -66,8 +66,7 @@ try {
         heldThreadIndex.started = true;
         await heldThreadIndex.resume.promise;
       }
-      if (heldWebFinish && !heldWebFinish.started && input?.action === 'owned-workspace-finish' &&
-          input.result?.thread?.messages.some(message => message.text === question(webMarker))) {
+      if (heldWebFinish && !heldWebFinish.started && input?.action === 'owned-workspace-send-finish' && input.result?.messageId) {
         heldWebFinish.started = true;
         await heldWebFinish.resume.promise;
       }
@@ -156,22 +155,21 @@ try {
   if (model) await expect(replies.first()).toContainText(macMarker, { timeout: 120_000 });
   await expect(chat.getByTestId('web-owned-chat-message').filter({ hasText: question(macMarker) })).toHaveCount(1);
   const webSends = [];
-  const compactLookups = [];
+  const lookups = [];
   const observeReceipt = request => {
     if (request.url() !== endpoint || request.method() !== 'POST') return;
     const input = request.postDataJSON();
-    if (input.action === 'owned-workspace-result' && input.clientId) compactLookups.push(input);
+    if (input.action === 'owned-workspace-send-status') lookups.push(input);
   };
   let submitStatus;
   const interceptSend = async route => {
     const input = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
-    if (input?.action !== 'owned-workspace-submit' || input.operation !== 'send') return route.fallback();
+    if (input?.action !== 'owned-workspace-send-enqueue') return route.fallback();
     webSends.push(input.clientId);
     if (webSends.length !== 1) return route.fallback();
     const response = await route.fetch({ timeout: 10_000 });
-    const status = response.status();
     await route.abort('failed');
-    submitStatus = status;
+    submitStatus = response.status();
   };
   page.on('request', observeReceipt);
   await page.route(endpoint, interceptSend);
@@ -179,29 +177,17 @@ try {
   heldWebFinish = finish;
   try {
     await page.evaluate(() => history.replaceState({ ...history.state, fixtureNeighbor: 'preserved' }, ''));
-    const recordedAt = Date.now();
     await chat.getByTestId('web-owned-chat-input').fill(question(webMarker));
     await chat.getByTestId('web-owned-chat-send').click();
     await expect(chat.getByTestId('web-owned-chat-input')).toHaveValue('');
-    await expect(chat.getByTestId('web-owned-chat-pending-message')).toContainText(question(webMarker));
-    await expect.poll(() => submitStatus, { message: 'The relay accepted the send before the browser lost its response', timeout: 12_000 }).toBe(200);
+    await expect(chat.getByTestId('web-owned-chat-outbox-message')).toContainText(question(webMarker));
+    await expect.poll(() => submitStatus, { timeout: 12_000 }).toBe(200);
     const [clientId] = webSends;
     const scope = { actorCode: owner.profile.code, sourceId: source.id, agentId, threadId: original.id, clientId };
-    const saved = await page.evaluate(() => history.state);
-    assert.equal(saved.fixtureNeighbor, 'preserved');
-    const { recordedAt: savedAt, draft: draftMarker, ...savedScope } = saved.agentroomOwnedSendReceipt;
-    assert.ok(savedAt >= recordedAt && savedAt <= Date.now());
-    assert.deepEqual(savedScope, scope, 'history keeps the exact send identifiers');
-    assert.equal(draftMarker?.actorCode, scope.actorCode);
-    assert.equal(draftMarker?.key, `workspace/${scope.sourceId}/${scope.threadId}`);
-    assert.equal(JSON.stringify(saved).includes(question(webMarker)), false);
-    // The browser must make its own first recovery request after the reload.
-    compactLookups.length = 0;
+    assert.deepEqual(await page.evaluate(() => history.state), { fixtureNeighbor: 'preserved' });
     await page.reload();
-    await expect(chat.getByTestId('web-owned-chat-send-recovery')).toContainText('正在核对');
     await expect(chat.getByTestId('web-owned-chat-input')).toHaveValue('');
-    await expect(chat.getByTestId('web-owned-chat-send')).toBeDisabled();
-    await expect.poll(() => compactLookups.at(-1)).toEqual({ action: 'owned-workspace-result', ...scope });
+    await expect.poll(() => lookups.at(-1), { timeout: 20_000 }).toEqual({ action: 'owned-workspace-send-status', ...scope });
     await expect.poll(() => finish.started, { timeout: 20_000 }).toBe(true);
   } finally {
     heldWebFinish = undefined;
@@ -210,68 +196,14 @@ try {
   await expect(chat).toHaveAttribute('data-thread-id', original.id, { timeout: 25_000 });
   await expect(replies).toHaveCount(2, { timeout: 120_000 });
   if (model) await expect(replies.last()).toContainText(webMarker);
-  await expect(chat.getByTestId('web-owned-chat-send-recovery')).toHaveCount(0);
-  assert.deepEqual(await page.evaluate(() => history.state), { fixtureNeighbor: 'preserved' });
+  await expect(chat.getByTestId('web-owned-chat-outbox-message')).toHaveCount(0);
   const snapshot = await (await fetch(desktopUrl('/threads/' + original.id))).json();
   assert.equal(snapshot.messages.filter(item => item.role === 'user' && item.text === question(webMarker)).length, 1);
-  assert.equal(webSends.length, 1, 'reload must not submit a second send');
+  assert.equal(new Set(webSends).size, 1, 'recovery must keep the same durable send ID');
   if (!model) assert.equal(localInvocations, 2, 'one Agent invocation each for the original Mac send and the Web send');
   await page.unroute(endpoint, interceptSend);
   page.off('request', observeReceipt);
-  console.log('PASS lost successful relay response, opaque browser history, same-thread recovery, and one Web send');
-
-  const expiryScope = { actorCode: owner.profile.code, sourceId: source.id, agentId, threadId: original.id, clientId: webSends[0] };
-  const originalRoute = page.url();
-  const exactRoute = new URL(originalRoute);
-  exactRoute.searchParams.set('thread', original.id);
-  await page.evaluate(({ scope, href }) => {
-    history.replaceState({ ...history.state, agentroomOwnedSendReceipt: { ...scope, recordedAt: Date.now() } }, '', href);
-  }, { scope: expiryScope, href: exactRoute.href });
-  const releaseExpiredReceipt = Promise.withResolvers();
-  const readBeforeChoice = [];
-  let choseNewDraft = false;
-  let sampledReceipt = false;
-  let heldResult;
-  const holdReceipt = async route => {
-    const input = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
-    if (sampledReceipt && !choseNewDraft && input?.action === 'owned-workspace-submit') readBeforeChoice.push(input.operation);
-    if (sampledReceipt || input?.action !== 'owned-workspace-result' || input.clientId !== expiryScope.clientId) return route.fallback();
-    sampledReceipt = true;
-    const response = await route.fetch({ timeout: 10_000 });
-    heldResult = { status: response.status(), body: await response.json() };
-    await releaseExpiredReceipt.promise;
-    await route.fulfill({ response });
-  };
-  await page.route(endpoint, holdReceipt);
-  try {
-    await page.reload();
-    await expect(chat.getByTestId('web-owned-chat-send-recovery')).toContainText('正在核对');
-    await expect.poll(() => heldResult, { timeout: 12_000 }).toEqual({ status: 200, body: { state: 'complete' } });
-    await page.evaluate(() => {
-      const realNow = Date.now;
-      Date.now = () => realNow() + 120_000;
-      window.restoreOwnedSendClock = () => { Date.now = realNow; delete window.restoreOwnedSendClock; };
-    });
-    releaseExpiredReceipt.resolve();
-    const newDraft = chat.getByTestId('web-owned-chat-new-draft');
-    await expect(newDraft).toBeVisible();
-    await expect(chat.getByTestId('web-owned-chat-send')).toBeDisabled();
-    await expect(chat.getByTestId('web-owned-chat-message')).toHaveCount(0);
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    assert.deepEqual(readBeforeChoice, []);
-    await page.evaluate(() => window.restoreOwnedSendClock());
-    choseNewDraft = true;
-    await newDraft.click();
-    await expect(chat).toHaveAttribute('data-thread-id', original.id, { timeout: 25_000 });
-    assert.deepEqual(readBeforeChoice, []);
-    assert.equal((await page.evaluate(() => history.state)).agentroomOwnedSendReceipt, undefined);
-    await page.evaluate(href => history.replaceState(history.state, '', href), originalRoute);
-  } finally {
-    releaseExpiredReceipt.resolve();
-    await page.evaluate(() => window.restoreOwnedSendClock?.()).catch(() => {});
-    await page.unroute(endpoint, holdReceipt);
-  }
-  console.log('PASS a compact result crossing its local receipt deadline requires a new draft before the exact thread is read');
+  console.log('PASS lost successful relay response, same-thread recovery, and one execution for the Web send');
 
   await page.reload();
   await expect(chat).toHaveAttribute('data-thread-id', original.id, { timeout: 25_000 });
