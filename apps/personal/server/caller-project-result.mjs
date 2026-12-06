@@ -72,12 +72,16 @@ function pinnedFileOperation() {
       }
     }
     if (!matchingFile()) process.exit(2);
-    const dir = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
-    try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+    // Directory fsync is a POSIX durability step. Windows rejects fsync on a directory handle
+    // (EPERM), which would fail every caller project result save.
+    if (process.platform !== 'win32') {
+      const dir = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+      try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+    }
   } catch { process.exit(2); }
 }
 
-function materialize(project, receipt, text) {
+export function materialize(project, receipt, text) {
   assertRoot(project);
   const result = spawnSync(process.execPath, ['-e', `(${pinnedFileOperation.toString()})()`, '--',
     project.device, project.inode, receipt.filename, `.agentroom-${randomUUID()}.tmp`, receipt.sha256,
