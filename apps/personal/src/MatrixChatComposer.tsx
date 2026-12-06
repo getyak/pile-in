@@ -6,7 +6,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { MatrixMediaComposer, type MatrixMediaDrafts } from "./MatrixMedia";
 import { MatrixPersonMention } from "./MatrixMentionText";
-import { matrixQuestionFromDisplayMentions } from "./matrix-mentions";
+import { matrixAgentMentionLimit, matrixPersonMentionLimit, matrixQuestionFromDisplayMentions } from "./matrix-mentions";
 import { matrixFriendAgentQuestionLimit, type FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { matrixGroupTargetKey, type MatrixRoomAgent } from "./matrix-group-contract";
 import { MatrixAgentCard, MatrixSharedContactCard } from "./MatrixAgentCard";
@@ -149,7 +149,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     const leading = !matrixWithoutMentionLabels(before, beforeMentions);
     const inlineAgent = mode === "share" && (friendAgent || groupAgent || contact && (groupRoom || !leading));
     if (inlineAgent) {
-      if ((draft.agentMentions?.length ?? 0) >= 6) { setError("一条消息最多选择 6 位 Agent。"); return; }
+      if ((draft.agentMentions?.length ?? 0) >= matrixAgentMentionLimit) { setError("一条消息最多选择 6 位 Agent。"); return; }
       const card = friendAgent ? { name: friendAgent.name, details: { origin: "friend" as const, skills: friendAgent.skills } } :
         groupAgent ? { name: groupAgent.name } : contact && matrixCardForAgent(contact);
       if (!card) return;
@@ -173,7 +173,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
         setQueuedCard({ cardSelectionId: undefined, text: next, replyTo });
       }
     } else if (mode === "share" && mentionable(person)) {
-      if ((draft.mentions?.length ?? 0) >= 10) { setError("一条消息最多提及 10 位好友。"); return; }
+      if ((draft.mentions?.length ?? 0) >= matrixPersonMentionLimit) { setError("一条消息最多提及 10 位好友。"); return; }
       const prefix = !mention && before && !/\s$/u.test(before) ? before + " " : before;
       const label = "@" + person.name;
       const separator = /^\s/u.test(after) ? "" : " ";

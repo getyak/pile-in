@@ -11,6 +11,7 @@ let application, federated, ownerId, starting = false, closing = false;
 let friendsAccountGeneration = 0;
 const send = (message) => process.parentPort?.postMessage({ ...message, ownerId });
 const pendingReceipts = new Map();
+const pendingGroupChecks = new Map();
 const pendingPortraits = new Map();
 const requestIdentifier = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value);
 
@@ -56,10 +57,35 @@ function publishFederatedReceipt(payload, signal) {
   });
 }
 
+function checkGroupDispatch(scope, signal) {
+  if (closing || signal?.aborted) return Promise.resolve(false);
+  const requestId = randomUUID();
+  return new Promise(resolveCheck => {
+    const finish = approved => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      pendingGroupChecks.delete(requestId);
+      resolveCheck(approved === true);
+    };
+    const cancel = () => {
+      try { send({ type: 'matrix-group-dispatch-check-cancel', requestId }); }
+      catch { /* Parent may already be closed. */ }
+      finally { finish(false); }
+    };
+    const timer = setTimeout(cancel, 8000);
+    timer.unref();
+    signal?.addEventListener('abort', cancel, { once: true });
+    pendingGroupChecks.set(requestId, { finish, cancel });
+    try { send({ type: 'matrix-group-dispatch-check', requestId, scope }); }
+    catch { cancel(); }
+  });
+}
+
 async function close() {
   if (closing) return;
   closing = true;
   for (const pending of pendingReceipts.values()) pending.stop();
+  for (const pending of pendingGroupChecks.values()) pending.cancel();
   for (const finish of pendingPortraits.values()) finish();
   if (starting && !application) return;
   await application?.close(); send({ type: 'stopped' }); process.exit(0);
@@ -68,6 +94,10 @@ async function close() {
 process.parentPort.on('message', async ({ data }) => {
   if (data?.type === 'contact-portrait-reply' && data.ownerId === ownerId) {
     pendingPortraits.get(data.requestId)?.(data.portraitPng);
+    return;
+  }
+  if (data?.type === 'matrix-group-dispatch-check-reply' && data.ownerId === ownerId && requestIdentifier(data.requestId)) {
+    pendingGroupChecks.get(data.requestId)?.finish(data.approved);
     return;
   }
   if (data?.type === 'federated-agent-receipt-ack' && data.ownerId === ownerId && requestIdentifier(data.requestId)) {
@@ -155,7 +185,7 @@ process.parentPort.on('message', async ({ data }) => {
   try {
     const probe = new DatabaseSync(':memory:');
     const sqlite = probe.prepare('SELECT sqlite_version() AS version').get().version; probe.close();
-    federated = new FederatedAgentUtility({ publish: publishFederatedReceipt });
+    federated = new FederatedAgentUtility({ publish: publishFederatedReceipt, checkGroupDispatch });
     application = await createPersonalServer({ dataDir: data.dataDir, port: 0, host: '127.0.0.1', staticDir: data.staticDir,
       ...(data.staticDir ? { staticAssetsDir: resolve(data.staticDir, '..', 'assets') } : {}),
       buildRef: data.buildRef, codexCommand: data.codexCommand, workspaceDiscovery: true, localExecutionProjects: true,

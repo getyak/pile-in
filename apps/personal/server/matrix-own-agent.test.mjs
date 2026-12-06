@@ -20,11 +20,11 @@ const replies = { action: 'matrix-dm-replies', ownerMxid: scope.ownerMxid, devic
 const finish = { action: 'matrix-dm-finish', scope, requestId };
 const empty = { pending: false, replies: [], prepared: [], failures: [] };
 
-async function fixture(t, execute) {
+async function fixture(t, execute, { checkGroupDispatch = async () => true } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'agentroom-matrix-own-agent-'));
   let application, utility;
   async function open() {
-    utility = new FederatedAgentUtility({});
+    utility = new FederatedAgentUtility({ checkGroupDispatch });
     application = await createPersonalServer({ dataDir, port: 0, assistantManager: false, codexCommand: '/missing-codex',
       discoverLocalAgents: async () => ({ agents: [] }), federatedAgentCalls: utility.hostOptions(), executeLocalAgent: execute,
       localAgentDeps: { home: dataDir, env: { PATH: process.env.PATH } } });
@@ -352,4 +352,36 @@ test('a stale owner roster cannot restore revoked group consent, even across res
   const replies = (await f.command(publicReplyList)).replies;
   assert.equal(executions, 2);
   assert.deepEqual(replies.map(reply => reply.scope.eventId), ['$allowed-third']);
+});
+
+test('a cross-device revocation after queue admission prevents submitting the prompt', async t => {
+  const prepared = Promise.withResolvers(), sendPrompt = Promise.withResolvers();
+  let remoteConsent = true;
+  let checks = 0;
+  let submitted = 0;
+  const f = await fixture(t, async ({ beforeDispatch }) => {
+    prepared.resolve();
+    await sendPrompt.promise;
+    await beforeDispatch();
+    submitted++;
+    return { markdown: 'Agent output' };
+  }, { checkGroupDispatch: async scope => {
+    checks++;
+    assert.equal(scope.grantId, publicGrant);
+    return remoteConsent;
+  } });
+  await groupAuthority(f, [publicTarget]);
+  await publicConsent(f, publicTarget);
+  const trigger = groupTrigger(publicTarget, groupTurn([publicTarget]), '$cross-device-race');
+  await f.command({ action: 'matrix-group-dispatch', trigger });
+  await prepared.promise;
+  try {
+    // A disjoint owner device updates the account-data consent. A's local row and room state remain valid.
+    remoteConsent = false;
+    assert.deepEqual(await f.command({ action: 'matrix-group-consent-check', scope: trigger.scope }), { current: true });
+  } finally { sendPrompt.resolve(); }
+  await f.application.worker.promise;
+  assert.equal(checks, 1);
+  assert.equal(submitted, 0);
+  assert.deepEqual(await f.command(publicReplyList), { pending: false, replies: [] });
 });

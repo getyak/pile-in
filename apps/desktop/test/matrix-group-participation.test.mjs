@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseMatrixGroupProactiveAgent, readMatrixGroupTargets, readMatrixGroupTurn, sameMatrixGroupAudience } from "../../personal/src/matrix-group-contract.ts";
+import { chooseMatrixGroupProactiveAgent, readMatrixGroupRunScope, readMatrixGroupTargets, readMatrixGroupTurn, sameMatrixGroupAudience } from "../../personal/src/matrix-group-contract.ts";
 
 const alice = "@alice:example.org";
 const bob = "@bob:example.org";
@@ -43,4 +43,15 @@ test("a new private room can route a turn with thirty invitees and its creator",
   const maximum = { ...audience, ...Object.fromEntries(Array.from({ length: 29 }, (_, i) => [`@member${i}:example.org`, `$join${i}`])) };
   assert.ok(readMatrixGroupTurn({ targets: [target], audience: maximum }));
   assert.equal(readMatrixGroupTurn({ targets: [target], audience: { ...maximum, "@overflow:example.org": "$overflow" } }), undefined);
+});
+
+test("private group consent checks carry only the exact addressed room and granted source", () => {
+  const scope = {
+    roomId: "!group:example.org", eventId: "$message", senderMxid: alice, sourceDeviceId: "BOB_DEVICE",
+    grantId: "ac2e57b5-3d25-4001-ab30-3a0afd6e4de6", target, turn: { targets: [target], audience },
+  };
+  assert.deepEqual(readMatrixGroupRunScope(scope), scope);
+  assert.equal(readMatrixGroupRunScope({ ...scope, text: "No prompt data in consent checks" }), undefined);
+  assert.equal(readMatrixGroupRunScope({ ...scope, senderMxid: "@outside:example.org" }), undefined);
+  assert.equal(readMatrixGroupRunScope({ ...scope, target: { ...target, enableEventId: "$stale" } }), undefined);
 });

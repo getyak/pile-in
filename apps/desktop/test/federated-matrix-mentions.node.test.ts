@@ -13,6 +13,20 @@ test("display mentions use public labels and exact, non-overlapping spans", () =
   assert.equal(readMatrixDisplayMentions([{ ...person, start: -1 }], "Hi @Bob"), undefined);
 });
 
+test("six Agent and ten human mention spans can appear in the same message", () => {
+  const people = Array.from({ length: 10 }, (_, i) => ({
+    kind: "person", card: { name: `Person${i}`, mxid: `@person${i}:example.test` },
+  }));
+  const agents = Array.from({ length: 6 }, (_, i) => ({ kind: "agent", card: { name: `Agent${i}` } }));
+  let body = "";
+  const mentions = [...people, ...agents].map(mention => {
+    const start = body.length;
+    body += `@${mention.card.name} `;
+    return { ...mention, start };
+  });
+  assert.equal(readMatrixDisplayMentions(mentions, body)?.length, 16);
+});
+
 test("Agent mention profiles strip executable publication references and accept data-only fields", () => {
   const card = { name: "Scout", description: "Weekend plans", publicationId: "not-a-mention-grant" };
   assert.deepEqual(readMatrixDisplayMentions([{ ...agent, card }], "Hi @Bob @Scout"),

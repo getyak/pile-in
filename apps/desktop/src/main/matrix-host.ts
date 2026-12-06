@@ -1,3 +1,4 @@
+import type { MatrixGroupRunScope } from "../../../personal/src/matrix-group-contract";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
 import { open, rename, rm, writeFile } from "node:fs/promises";
@@ -568,6 +569,22 @@ export class MatrixHost {
     if (deviceAck?.transactionId !== receipt.transactionId ||
         (receipt.roomReply ? !isMatrixMessageId(deviceAck.eventId) : deviceAck.eventId !== `olm:${receipt.transactionId}`)) throw new Error("Agent 回执未确认");
     return deviceAck;
+  }
+
+  async checkGroupAgentDispatch(scope: MatrixGroupRunScope, signal: AbortSignal) {
+    const account = this.agentAccount, epoch = this.authorityEpoch;
+    const { roomId, sourceDeviceId, target: { ownerMxid, agentId } } = scope;
+    const consentKey = JSON.stringify([roomId, ownerMxid, sourceDeviceId, agentId]);
+    const current = () => {
+      const proof = this.agentAuthority;
+      return this.online && !this.signingOut && !signal.aborted && account === this.agentAccount &&
+        account?.userId === ownerMxid && account.deviceId === sourceDeviceId && epoch === this.authorityEpoch &&
+        proof?.owner?.ownerMxid === ownerMxid && proof.owner.sourceDeviceId === sourceDeviceId &&
+        proof.validUntil > Date.now() && !this.groupConsentWrites.has(consentKey);
+    };
+    if (!current()) return false;
+    const result = await this.send({ action: "matrix-group-before-dispatch", scope }, signal);
+    return current() && result.groupDispatchApproved === true;
   }
 
   private async publishDevicePacket(delivery: AgentDeviceSend, signal = AbortSignal.timeout(18_000)) {

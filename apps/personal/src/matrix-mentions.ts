@@ -1,6 +1,8 @@
 import { readMatrixAgentCard, readMatrixContactCard, type MatrixAgentCard, type MatrixContactCard } from "./matrix-contract";
 
 export const MATRIX_DISPLAY_MENTIONS = "com.agentstudio.display_mentions.v1";
+export const matrixPersonMentionLimit = 10;
+export const matrixAgentMentionLimit = 6;
 
 export type MatrixDisplayMention =
   | { kind: "person"; start: number; card: MatrixContactCard }
@@ -28,7 +30,7 @@ function readMention(value: unknown): MatrixDisplayMention | undefined {
 }
 
 export function readMatrixDisplayMentions(value: unknown, text: string): MatrixDisplayMention[] | undefined {
-  if (!Array.isArray(value) || value.length > 13) return;
+  if (!Array.isArray(value) || value.length > matrixPersonMentionLimit + matrixAgentMentionLimit) return;
   const mentions: MatrixDisplayMention[] = [];
   for (const raw of value) {
     const mention = readMention(raw);

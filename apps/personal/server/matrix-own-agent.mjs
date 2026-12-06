@@ -377,6 +377,11 @@ export class MatrixOwnAgentRuns {
         this.authorizeGroup(job.groupRun);
       }
     };
+    const beforeDispatch = job.groupRun ? async () => {
+      assertDispatchable();
+      if (await this.checkGroupDispatch?.(job.groupRun, signal) !== true) throw scopeChanged();
+      assertDispatchable();
+    } : assertDispatchable;
     assertDispatchable();
     const root = join(this.store.dataDir, 'workspaces');
     await mkdir(root, { recursive: true, mode: 0o700 });
@@ -394,7 +399,7 @@ export class MatrixOwnAgentRuns {
       const input = matrixConversation(thread, run, job, receipt);
       const prompt = this.store.vault.redactString(job.groupRun ? matrixGroupPrompt(job) : conversationPrompt(this.store, input.thread, input.run));
       const result = await this.executeLocal({ id: job.runtime, prompt, workspace, signal, executionSnapshot: run.executionSnapshot,
-        deviceAccess: 'chat', isolateUserContext: isolateCodex, beforeDispatch: assertDispatchable,
+        deviceAccess: 'chat', isolateUserContext: isolateCodex, beforeDispatch,
         onProcess: ({ pid }) => {
           // The CLI adapter calls this synchronously, before it writes the prompt to stdin.
           if (!Number.isSafeInteger(pid) || pid < 2) throw unavailable();

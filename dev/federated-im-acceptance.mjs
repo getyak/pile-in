@@ -1412,10 +1412,11 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   const peerAgent = peer.getByTestId('matrix-group-public-agent').filter({ hasText: secondName });
   const roomProactive = source.getByTestId('matrix-group-proactive');
   assert.equal(await roomProactive.isChecked(), false, 'Group participation must default to manual');
-  await ownAgent.getByTestId('matrix-group-agent-room-answer').check(wait);
-  await peerAgent.getByTestId('matrix-group-agent-room-answer').check(wait);
+  await ownAgent.getByTestId('matrix-group-agent-room-answer').click(wait);
   const ownProactive = ownAgent.getByTestId('matrix-group-agent-proactive');
   await ownProactive.waitFor(wait);
+  await peerAgent.getByTestId('matrix-group-agent-room-answer').click(wait);
+  await peerAgent.getByTestId('matrix-group-agent-proactive').waitFor(wait);
   assert.equal(await ownProactive.isChecked(), false, 'Agent participation must default to manual');
   await source.keyboard.press('Escape');
   await peer.keyboard.press('Escape');
@@ -1442,8 +1443,10 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
     assert.equal(responses[0].replyTo, asked?.id);
   }
   await source.getByTestId('matrix-group-agent-open').click();
-  await roomProactive.check(wait);
-  await ownProactive.check(wait);
+  await roomProactive.click(wait);
+  await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-proactive"]:checked'), undefined, wait);
+  await ownProactive.click(wait);
+  await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-agent-proactive"]:checked'), undefined, wait);
   await source.keyboard.press('Escape');
   await peer.waitForFunction(async ({ roomId, mxid }) => {
     const settings = (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation;
@@ -1561,7 +1564,7 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
     assert.equal(answers[0].agent?.name, friendAgentName);
     return { question: questions[0], answer: answers[0] };
   }
-  const completed = await desktop('room-agent-owner', async source => {
+  await desktop('room-agent-owner', async source => {
     const roomId = await openRoom(source, owner, caller);
     return desktop('room-agent-caller', async peer => {
       assert.equal(await openRoom(peer, caller, owner), roomId);
@@ -1580,7 +1583,7 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
       const baseline = (await agentView(source, roomId)).grants;
       assert.equal(baseline.length, 1, 'One reusable shared grant should exist after setup');
       await source.getByTestId('personal-modal-close').click();
-      await peer.getByTestId('matrix-agent-chat-back').click();
+      await peer.getByTestId('im-list-scroll').getByTestId('matrix-room-row').filter({ hasText: owner.username }).click(wait);
 
       const composer = peer.getByTestId('matrix-composer');
       await composer.fill('请 @Arrival');
@@ -1620,12 +1623,14 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
       assert.equal(finalView.grants[0].usesRemaining, baseline[0].usesRemaining - 2, 'Both in-room calls must consume the same existing grant');
       assert.equal(finalView.requests.filter(request => request.state === 'pending').length, 0);
       await peer.getByTestId('matrix-timeline').screenshot({ path: join(artifact, 'friend-agent-native-room-thread.png') });
+      await verifyFriendAgentRoomWire(owner, caller, roomId, [first.question.id, first.answer.id, second.question.id, second.answer.id]);
       if (withGroupAgents) await verifyGroupAgentsInRoom(source, peer, owner, caller, wait);
-      return { roomId, events: [first.question.id, first.answer.id, second.question.id, second.answer.id] };
     // The source desktop already owns the shared host-wide lock for this pair.
     }, evaluationId, env, join(artifact, 'friend-agent-room-pair-' + evaluationId + '.lock'));
   }, evaluationId, env);
-  assert(completed, 'Native room fixture did not return the verified turns');
+}
+
+async function verifyFriendAgentRoomWire(owner, caller, roomId, events) {
   const login = await fetch(caller.endpoint + '/_matrix/client/v3/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'm.login.password', identifier: { type: 'm.id.user', user: caller.mxid }, password: caller.password }),
@@ -1635,8 +1640,8 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
   assert(token);
   const headers = { Authorization: 'Bearer ' + token };
   try {
-    for (const [index, eventId] of completed.events.entries()) {
-      const response = await fetch(caller.endpoint + '/_matrix/client/v3/rooms/' + encodeURIComponent(completed.roomId) +
+    for (const [index, eventId] of events.entries()) {
+      const response = await fetch(caller.endpoint + '/_matrix/client/v3/rooms/' + encodeURIComponent(roomId) +
         '/event/' + encodeURIComponent(eventId), { headers });
       assert.equal(response.status, 200, 'The acknowledged event must belong to this exact DM');
       const event = await response.json();

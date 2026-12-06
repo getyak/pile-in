@@ -150,8 +150,9 @@ const outgoingView = (call, time) => ({ id: call.requestId, publicationId: call.
 
 /** Trusted utility command endpoint. Room proof and publisher come only from the app's main process. */
 export class FederatedAgentUtility {
-  constructor({ publish, clock = Date.now, bindingIdentity = agentBindingIdentity, piBindings = piGuestBindings }) {
+  constructor({ publish, checkGroupDispatch, clock = Date.now, bindingIdentity = agentBindingIdentity, piBindings = piGuestBindings }) {
     this.publish = publish;
+    this.checkGroupDispatch = checkGroupDispatch;
     this.clock = clock;
     this.bindingIdentity = bindingIdentity;
     this.piBindings = piBindings;
@@ -164,7 +165,10 @@ export class FederatedAgentUtility {
     this.application = application;
     this.host = application.federatedAgentHost;
     this.store = application.store;
-    if (application.matrixOwnAgent) application.matrixOwnAgent.authorizeGroup = scope => this.#authorizePublicGroup(scope);
+    if (application.matrixOwnAgent) {
+      application.matrixOwnAgent.authorizeGroup = scope => this.#authorizePublicGroup(scope);
+      application.matrixOwnAgent.checkGroupDispatch = this.checkGroupDispatch;
+    }
     this.directory = new FederatedAgentDirectory(this.store, {
       resolveFriend: scope => this.#friend(scope),
       listAgents: () => this.store.list('contact').map(contact => this.#agent(contact.id)),

@@ -1,4 +1,4 @@
-import { readMatrixGroupTargets, type MatrixGroupReply, type MatrixGroupTrigger } from "../../../personal/src/matrix-group-contract";
+import { readMatrixGroupTargets, type MatrixGroupReply, type MatrixGroupRunScope, type MatrixGroupTrigger } from "../../../personal/src/matrix-group-contract";
 import { matrixQuestionFromDisplayMentions, readMatrixDisplayMentions } from "../../../personal/src/matrix-mentions";
 import { isMatrixMessageId } from "./matrix-pins";
 import type { MatrixOwnAgentScope } from "../main/personal-host";
@@ -65,6 +65,7 @@ export type MatrixRuntimeCommand =
   | { action: "keys-import"; passphrase: string; encryptedKeys: string }
   | (Extract<MatrixCommand, { action: "group-public-agent-set" }> & { name?: string; grantId?: string })
   | { action: "matrix-group-scan" }
+  | { action: "matrix-group-before-dispatch"; scope: MatrixGroupRunScope }
   | { action: "matrix-group-ack"; eventIds: string[] }
   | { action: "matrix-group-publish"; reply: MatrixGroupReply; transactionId: string }
   | { action: "own-agent-context"; roomId: string }
@@ -83,6 +84,7 @@ export type MatrixShareDraft = { roomId: string; peerMxid: string; invitationId?
 export type MatrixRuntimeResult = { snapshot: MatrixSnapshot; session?: MatrixSessionRecord; mediaData?: MatrixMediaData; agentAuthority?: MatrixAgentAuthority; encryptedKeys?: string;
   groupTriggers?: MatrixGroupTrigger[];
   groupScanPending?: boolean;
+  groupDispatchApproved?: boolean;
   groupReplyStatus?: "sent" | "discarded" | "wait";
   ownAgentScope?: MatrixOwnAgentScope | null;
   ownAgentReceipt?: MatrixOwnAgentReceipt;

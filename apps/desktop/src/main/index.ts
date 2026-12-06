@@ -1049,6 +1049,12 @@ if (!gotLock) {
           if (!matrixHost || switchingWorkspace) throw new Error("Matrix Agent 回执来源不可用");
           return matrixHost.publishAgentReceipt(receipt, signal);
         },
+        checkMatrixGroupDispatch: async (scope, signal) => {
+          const source = matrixHost;
+          if (!source || switchingWorkspace || quitting) return false;
+          const approved = await source.checkGroupAgentDispatch(scope, signal);
+          return approved && source === matrixHost && !switchingWorkspace && !quitting;
+        },
         onChanged: (event) => {
           if (event.friendsAccountChanged) {
             closeReceivedAgentCardWindow();

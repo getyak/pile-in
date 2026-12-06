@@ -182,7 +182,9 @@ function serverFetch(origin: string, sharePresence?: () => boolean): typeof fetc
     }
     const syncRequest = matrixPresenceRequest(url, sharePresence?.() === true);
     const outbound = syncRequest === url ? input : input instanceof Request ? new Request(syncRequest, input) : syncRequest;
-    return fetch(outbound, { ...init, signal, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" });
+    const groupConsent = /\/account_data\/com\.agentstudio\.group\.agent_consent\.v1\.[a-f0-9]{64}$/u.test(url.pathname);
+    return fetch(outbound, { ...init, signal, ...(groupConsent && { cache: "no-store" }),
+      redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" });
   };
 }
 
@@ -1855,6 +1857,14 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       if (command.action === "group-participation-set") await groupParticipation.setPolicy(active, room, command.enabled, signal);
       else await groupParticipation.setAgent(active, room, command, signal);
       return { snapshot: { ...snapshot(room.roomId, true), groupParticipation: await groupParticipation.view(active, room) } };
+    }
+    case "matrix-group-before-dispatch": {
+      const active = client, { scope } = command;
+      const room = active.getRoom(scope.roomId);
+      const approved = Boolean(room && groupParticipation.canReply(active, room, scope) &&
+        await groupParticipation.currentSourceConsent(active, scope, signal) === "current" &&
+        !signal.aborted && groupParticipation.canReply(active, room, scope));
+      return { snapshot: { state, account, rooms: [] }, groupDispatchApproved: approved };
     }
     case "matrix-group-scan": {
       const active = client;

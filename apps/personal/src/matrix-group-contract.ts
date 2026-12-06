@@ -81,6 +81,18 @@ export function readMatrixGroupTurn(value: unknown): MatrixGroupTurn | undefined
   return { targets, audience: canonicalAudience, ...(proactive === true && typeof policyEventId === "string" && { proactive, policyEventId }) };
 }
 
+export function readMatrixGroupRunScope(value: unknown): MatrixGroupRunScope | undefined {
+  if (!record(value) || Object.keys(value).length !== 7) return;
+  const { roomId, eventId, senderMxid, sourceDeviceId, grantId } = value;
+  const target = readMatrixGroupTargets([value.target])?.[0];
+  const turn = readMatrixGroupTurn(value.turn);
+  if (typeof roomId !== "string" || roomId.length > 255 || !/^![^\s\u0000-\u001f\u007f]+$/u.test(roomId) ||
+      !isGroupEventId(eventId) || !isGroupMxid(senderMxid) || !isGroupDeviceId(sourceDeviceId) || !isMatrixGroupGrantId(grantId) ||
+      !target || !turn || !Object.hasOwn(turn.audience, senderMxid) || !turn.targets.some(entry =>
+        entry.ownerMxid === target.ownerMxid && entry.agentId === target.agentId && entry.enableEventId === target.enableEventId)) return;
+  return { roomId, eventId, senderMxid, sourceDeviceId, grantId, target, turn };
+}
+
 export function chooseMatrixGroupProactiveAgent<T extends MatrixRoomAgentTarget & { proactive: boolean }>(transactionId: string, agents: readonly T[]): T | undefined {
   const candidates = agents.filter(agent => agent.proactive)
     .sort((left, right) => matrixGroupTargetKey(left).localeCompare(matrixGroupTargetKey(right), "en"));
