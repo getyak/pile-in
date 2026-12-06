@@ -1,5 +1,5 @@
 import { EventType, KnownMembership, MatrixEvent, Method, type MatrixClient, type Room } from "matrix-js-sdk";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   MATRIX_GROUP_PARTICIPATION, MATRIX_GROUP_PUBLIC_AGENT,
 } from "../../personal/src/matrix-group-contract";
@@ -20,7 +20,10 @@ const publicRole = (eventId: string, proactive: boolean) => state(MATRIX_GROUP_P
   ],
 });
 
-test("send rechecks a recently visible proactive Agent when the live SDK roster briefly regresses", async () => {
+afterEach(() => vi.useRealTimers());
+
+test("send recovers proactive Agents from current state without a previously opened roster", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   const enabled = publicRole("$owner-active", true);
   const disabled = publicRole("$owner-on-demand", false);
   const joined = [
@@ -33,7 +36,7 @@ test("send rechecks a recently visible proactive Agent when the live SDK roster 
     state(EventType.RoomJoinRules, "", "$invite", alice, { join_rule: "invite" }),
     state(EventType.RoomHistoryVisibility, "", "$joined-history", alice, { history_visibility: "joined" }),
   ];
-  let localPublication = enabled;
+  let localPublication = disabled;
   let serverPublication = enabled;
   let serverMembership = base;
   const room = {
@@ -53,8 +56,6 @@ test("send rechecks a recently visible proactive Agent when the live SDK roster 
   const runtime = new MatrixGroupParticipationRuntime(() => true, () => true);
   const signal = new AbortController().signal;
 
-  expect((await runtime.view(matrix, room))?.agents[0]?.proactive).toBe(true);
-  localPublication = disabled;
   const pin = () => runtime.pinTurn(matrix, room, "test-transaction-one", "Please propose a group plan", undefined, true, signal);
   const turn = await pin();
   expect(turn).toMatchObject({ proactive: true, policyEventId: "$room-active", targets: [{ enableEventId: "$owner-active" }] });
@@ -67,10 +68,11 @@ test("send rechecks a recently visible proactive Agent when the live SDK roster 
   expect(await pin()).toEqual(turn); // Retrying an existing transaction never repins it.
   expect(request).toHaveBeenCalledTimes(2);
 
-  localPublication = enabled;
-  await runtime.view(matrix, room);
-  localPublication = disabled;
   serverPublication = enabled;
+  expect(await runtime.pinTurn(matrix, room, "test-during-negative-ttl", "A second group topic", undefined, true, signal)).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(2);
+
+  vi.setSystemTime(Date.now() + 1000);
   serverMembership = base.map(event => event.event_id === aliceJoined.event_id ? { ...event, event_id: "$owner-rejoined" } : event);
   expect(await runtime.pinTurn(matrix, room, "test-transaction-three", "Please propose a group plan", undefined, true, signal)).toBeUndefined();
   expect(request).toHaveBeenCalledTimes(3);

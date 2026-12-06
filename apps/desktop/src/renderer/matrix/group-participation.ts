@@ -20,6 +20,7 @@ declare module "matrix-js-sdk/lib/@types/event" {
 
 const ownAgentKey = "com.agentstudio.own_agent.v1";
 const maxTriggers = 96;
+const emptyProactiveRosterLifetime = 750;
 const humanPrompt = (text: string) => /[\p{L}\p{N}]/u.test(text) && new TextEncoder().encode(text).length <= 8_000;
 const usableName = (value: unknown): value is string =>
   typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(value);
@@ -137,7 +138,7 @@ export class MatrixGroupParticipationRuntime {
   private readonly observed = new Map<string, { room: Room; event: MatrixEvent; expiresAt: number; explicitOnly: boolean }>();
   private readonly recovery = new Map<string, { turn?: MatrixGroupTurn; at: number }>();
   private readonly roster = new Map<string, { event: MatrixEvent; room: Room }>();
-  private readonly proactiveViews = new Map<string, { at: number; policyEventId: string; audience: Record<string, string> }>();
+  private readonly emptyProactiveRosters = new Map<string, { at: number; policyEventId: string; audience: Record<string, string> }>();
 
   constructor(private readonly groupAllowed: (room: Room) => boolean,
     private readonly synced: (client: MatrixClient) => boolean) {}
@@ -146,7 +147,7 @@ export class MatrixGroupParticipationRuntime {
     this.observed.clear();
     this.recovery.clear();
     this.roster.clear();
-    this.proactiveViews.clear();
+    this.emptyProactiveRosters.clear();
   }
 
   invalidateRoster(room: Room) {
@@ -197,11 +198,6 @@ export class MatrixGroupParticipationRuntime {
     }));
     if (!this.groupAllowed(room) || client.getRoom(room.roomId) !== room) return;
     const current = publications(room);
-    const policyEventId = policy(room), audience = joinedAudience(room);
-    if (policyEventId && audience && current.some(agent => agent.proactive)) {
-      if (this.proactiveViews.size >= 120) this.proactiveViews.clear();
-      this.proactiveViews.set(room.roomId, { at: Date.now(), policyEventId, audience });
-    }
     const memberAgentsEnabled = room.currentState.getStateEvents(EventType.RoomPowerLevels, "")?.getContent().events?.[MATRIX_GROUP_PUBLIC_AGENT] === 0;
     return { proactive: Boolean(policy(room)), canManage: room.currentState.maySendStateEvent(MATRIX_GROUP_PARTICIPATION, own),
       canManageAgents: room.getJoinedMembers().length <= matrixGroupMemberLimit &&
@@ -281,12 +277,11 @@ export class MatrixGroupParticipationRuntime {
 
   private async freshProactivePublications(client: MatrixClient, room: Room, policyEventId: string,
     audience: Record<string, string>, signal: AbortSignal) {
-    const seen = this.proactiveViews.get(room.roomId);
-    if (!seen || Date.now() - seen.at > matrixGroupWindowMs || seen.policyEventId !== policyEventId ||
-        !sameMatrixGroupAudience(seen.audience, audience)) return [];
+    const empty = this.emptyProactiveRosters.get(room.roomId);
+    if (empty && Date.now() - empty.at < emptyProactiveRosterLifetime && empty.policyEventId === policyEventId &&
+        sameMatrixGroupAudience(empty.audience, audience)) return [];
     try {
-      // The SDK can briefly project older room state after a fresh timeline view.
-      // Re-read the room from its homeserver when that view and the send-time roster disagree.
+      // The SDK can briefly project older state. Consult the homeserver without depending on an open roster view.
       const raw = await client.http.authedRequest<Awaited<ReturnType<MatrixClient["roomState"]>>>(Method.Get,
         `/rooms/${encodeURIComponent(room.roomId)}/state`, undefined, undefined,
         { abortSignal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) });
@@ -307,7 +302,11 @@ export class MatrixGroupParticipationRuntime {
       const local = joinedAudience(room);
       if (!local || !sameMatrixGroupAudience(local, audience) || policy(room) !== policyEventId) return [];
       const fresh = roomPublications(events.filter(event => event.getType() === MATRIX_GROUP_PUBLIC_AGENT), audience);
-      if (!fresh.some(agent => agent.proactive)) this.proactiveViews.delete(room.roomId);
+      if (fresh.some(agent => agent.proactive)) this.emptyProactiveRosters.delete(room.roomId);
+      else {
+        if (this.emptyProactiveRosters.size >= 120) this.emptyProactiveRosters.clear();
+        this.emptyProactiveRosters.set(room.roomId, { at: Date.now(), policyEventId, audience });
+      }
       return fresh;
     } catch { return []; }
   }
