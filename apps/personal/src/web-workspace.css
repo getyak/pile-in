@@ -303,11 +303,18 @@
 .web-inbox-items li strong, .web-agent-catalog li strong, .web-guide-row strong { font-size: 14px; font-weight: 600; }
 .web-inbox-items li small, .web-agent-catalog li small, .web-guide-row small { color: var(--web-muted); font-size: 12px; }
 .web-guide-row img { border-radius: 10px; }
+/* The guide portrait takes the same 40px slot and corner as every other row avatar. */
+.web-inbox-items li .web-official-scout, .web-agent-catalog li .web-official-scout { width: 40px; height: 40px; border-radius: 12px; }
 .web-inbox-title { display: flex; align-items: center; gap: 7px; }
 .web-unread-badge { flex: none; padding: 0 5px; border-radius: 12px; background: var(--web-filled); color: white; font-size: 11px; font-weight: 650; }
 .web-friends-unread-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--web-accent); }
 .web-identity { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--web-accent); background: var(--web-tint); }
 .web-person-mark { border-radius: 50%; }
+/* A slot that carries a real avatar lets it fill the tile, so the tile's tint never reads as a halo around it. */
+.web-identity:has(> :is(.im-avatar, .web-official-scout)) { background: transparent; }
+.web-identity > :is(.im-avatar, .web-official-scout) { --im-small-avatar-size: 100%; width: 100%; height: 100%; }
+/* Only a person is a circle; every other avatar in a slot keeps the tile's corner, so a row of avatars and icon tiles lines up. */
+.web-identity > :is(.im-avatar:not(.im-avatar-human), .web-official-scout) { border-radius: 12px; }
 .web-conversation-detail { overflow: hidden; }
 .web-empty { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 100%; padding: 28px; text-align: center; }
 .web-empty p, .web-empty h2 { margin: 0; }
