@@ -183,5 +183,5 @@
 | 本机可判定的范围 | 计划 01、02、07 与 08 的本机部分：类型检查、Web 构建、116 个服务端测试文件（1159 通过 / 0 失败 / 78 跳过）、28 项浏览器验收、缩放 30 个组合与控制台 9 个视图全部通过 |
 | 本机不能判定的范围 | 计划 03（Matrix homeserver 与 HTTPS 双源站）、04（WSL 2 真机）、05（Mac App 与签名环境）、06（原生 Windows 运行器），以及优先场景 ② 与 ④ 的产品路径 |
 | 合并前仍需 | 在 Linux 与 macOS 的 CI 上重跑服务端套件与浏览器验收；`owned-agent-directory-browser` 曾在 CI 之外出现过一次与时序有关的失败，需要在 CI 复核；桌面端 51 个 Windows vitest 失败属于 macOS 专属应用，本轮没有修 |
-| 未推送 | 76 个提交只在本地分支 `codex/web-night-optimization`，基线 `4bac7cc`，没有推送远端；用 `git rev-list --count 4bac7cc..HEAD` 核对，最后两个提交只改这份记录 |
+| 未推送 | 全部提交只在本地分支 `codex/web-night-optimization`（基线 `4bac7cc`），没有推送远端；数量用 `git rev-list --count 4bac7cc..HEAD` 核对，最后几个提交只改文档 |
 
