@@ -594,10 +594,10 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-owned-chat-timeline .web-agent-reply { align-self: flex-start; }
 .web-excerpt-trigger { margin-block-start: 6px; }
 .web-excerpt-trigger[hidden] { display: none; }
-/* The same 15px corner as the Mac modal (.im-app .modal in messenger.css). */
+/* The same 18px corner as the Mac modal: messenger.css declares 15px first and overrides it with 18px later. */
 .web-excerpt-dialog {
   width: min(520px, calc(100vw - 28px)); max-height: calc(100dvh - 40px); padding: 0; overflow: hidden;
-  color: var(--web-ink); background: var(--web-panel); border: 1px solid var(--web-line); border-radius: 15px;
+  color: var(--web-ink); background: var(--web-panel); border: 1px solid var(--web-line); border-radius: 18px;
   box-shadow: var(--web-dialog-shadow);
 }
 .web-excerpt-dialog::backdrop { background: #17162866; }
