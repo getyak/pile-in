@@ -1,5 +1,5 @@
 import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDelivery } from "./account-conversation-draft";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Bot, Forward } from "lucide-react";
 import { RequestError } from "./api";
 import { readChatSend, saveChatSend } from "./chat-outbox";
@@ -25,12 +25,14 @@ type PendingSend = { receipt: OwnedSendReceipt; text?: string; state: "checking"
 const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: OwnedSendReceipt) =>
   JSON.stringify([actorCode, sourceId, agentId, threadId, clientId]);
 
-export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
   agentId: string;
   initialThreadId?: string;
+  initialTitle?: string;
+  desktopToolbar?: ReactNode;
   returnToInbox?: boolean;
   excerptTargets?: ReturnType<typeof useReceivedConversations>;
   onClose: () => void;
@@ -253,13 +255,18 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     setExcerptAttempt(undefined);
   }
 
+  const title = thread?.title || initialTitle || "工作区 Agent";
+  const draftBlocked = Boolean((desktopToolbar && !thread) || (pending && !pending.text));
   return <section className="web-chat" aria-label="Mac 工作区会话" data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
-    <header className="web-chat-header">
-      <button className="web-icon-button web-chat-back" type="button" onClick={onClose}
+    <header className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
+      <button className={desktopToolbar ? "im-icon" : "web-icon-button web-chat-back"} type="button" onClick={onClose}
         aria-label={initialThreadId === undefined ? "返回 Agent 列表" : returnToInbox ? "返回会话列表" : "返回请求"}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
+      {desktopToolbar}
       <span className="web-identity"><Bot size={21} aria-hidden="true" /></span>
-      <div className="web-chat-heading"><h2>{thread?.title || "工作区 Agent"}</h2><span>{sourceName || "Mac 工作区"}</span></div>
+      {desktopToolbar
+        ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || "Mac 工作区"}</small></div>
+        : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || "Mac 工作区"}</span></div>}
       {thread && <WebConversationOptions organization={organization} title={thread.title} inHeader
         conversation={`workspace/${sourceId}/${thread.id}`} />}
     </header>
@@ -304,10 +311,10 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
           <button className="web-button" type="button" onClick={startNewDraft} data-testid="web-owned-chat-new-draft">开始新草稿</button>
         </div>)}
       <AccountDraftConflict draft={draftSync} />
-      <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={Boolean(pending && !pending.text)} />}
+      <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />}
         send={<ChatSendButton testId="web-owned-chat-send" label="发送" sending={sending} disabled={sending || Boolean(pending) || !thread || !draft.trim()} />}>
         <textarea ref={composerInput} aria-label="给工作区 Agent 发消息" rows={1} maxLength={10000} value={pending && !pending.text ? "" : draft}
-          onChange={event => setDraft(event.target.value)} onKeyDown={submitComposerOnEnter} readOnly={Boolean(pending && !pending.text)}
+          onChange={event => setDraft(event.target.value)} onKeyDown={submitComposerOnEnter} readOnly={draftBlocked}
           data-testid="web-owned-chat-input" placeholder="发送消息…" />
       </ChatComposer>
     </form>
