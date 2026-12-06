@@ -1992,8 +1992,9 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       const code = profile.code;
       const reacting = input.action === 'react' || input.action === 'group-react';
       const replying = (input.action === 'send' || input.action === 'group-send') && input.replyTo !== undefined;
+      const groupPins = input.action === 'group-pin-set' || input.action === 'group-pin-context';
       if (reacting && !session) throw mustLogin();
-      if ((input.actorCode !== undefined || reacting || replying || ['follow', 'profile-view', 'profile-update'].includes(input.action)) &&
+      if ((input.actorCode !== undefined || reacting || replying || groupPins || ['follow', 'profile-view', 'profile-update'].includes(input.action)) &&
           input.actorCode !== code) throw conflict();
       if (reacting) {
         if (typeof input.messageId !== 'string' || !messagePattern.test(input.messageId) || (input.emoji !== null && !reactionEmoji.has(input.emoji))) throw invalid();
@@ -2090,6 +2091,8 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           mobilePush.kick();
           break;
         case 'group-react': result = directory.groups.react(code, input); break;
+        case 'group-pin-set': result = directory.groups.setMessagePin(code, input); break;
+        case 'group-pin-context': result = directory.groups.pinnedMessageContext(code, input, Boolean(session)); break;
         case 'dining-start': result = directory.groups.dining.start(code, input); break;
         case 'dining-submit': result = directory.groups.dining.submit(code, input); break;
         case 'dining-withdraw': result = directory.groups.dining.withdraw(code, input); break;

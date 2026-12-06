@@ -129,7 +129,8 @@ export class GroupSharing extends Playrooms {
       roster, contacts: roster, participants: roster.filter(p => p.kind === 'human').map(p => ({ ...p, isOwner: p.id === 'self' })), me: roster.find(p => p.id === actorId),
       remainingTurns: Math.max(0, room.maxTurns - room.turns),
       thread: { id: thread.id, kind: 'group', title: thread.title, groupAvatar: thread.groupAvatar, memberIds: roster.map(p => p.id), version: thread.version,
-        status: thread.status, createdAt: thread.createdAt, updatedAt: thread.updatedAt, messages, runs, artifacts: [], decisions: [], events: [], memoryIds: [] },
+        status: thread.status, createdAt: thread.createdAt, updatedAt: thread.updatedAt, messages, runs, artifacts: [], decisions: [], events: [], memoryIds: [],
+        pinnedMessageIds: (thread.pinnedMessageIds || []).filter(id => messages.some(message => message.id === id)) },
       messages, jobs: runs.map(r => ({ ...r, actorId: thread.runs.find(run => run.id === r.id).sharedGroup.actorId })), artifacts: this.artifacts?.list(thread.id, actorId) || [] };
   }
   authenticate(roomId, cookie) {

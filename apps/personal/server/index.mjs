@@ -826,6 +826,12 @@ export async function createPersonalServer(options = {}) {
         const result = store.idempotent(`reaction:${match[1]}`, body.clientId, body, () => messenger.react(match[1], body));
         notify({ threadId: match[1] }); return json(response, 200, result);
       }
+      if (method === 'POST' && (match = path.match(/^\/api\/threads\/([A-Za-z0-9_-]+)\/pins$/))) {
+        const body = await readJSON(request);
+        if (Object.keys(body).some(key => !['messageId', 'pinned', 'clientId'].includes(key))) invalid('置顶操作包含不支持的内容');
+        const result = store.idempotent(`message-pin:${match[1]}`, body.clientId, body, () => messenger.pinMessage(match[1], body));
+        notify({ threadId: match[1] }); return json(response, 200, result);
+      }
       if (method === 'GET' && path === '/api/sharing') { messenger.sync(await localAgents()); return json(response, 200, sharing.status()); }
       if (method === 'POST' && path === '/api/sharing') return json(response, 200, await sharing.save(await readJSON(request)));
       if (method === 'POST' && path === '/api/sharing/invite') {

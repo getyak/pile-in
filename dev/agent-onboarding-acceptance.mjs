@@ -56,7 +56,7 @@ try {
  await expect.poll(async()=>{completed=await request(`/threads/${group.id}`);return completed.runs.at(-1)?.status;},{timeout:real?180000:15000}).toBe('completed');expect(completed.messages.filter(m=>m.role==='assistant')).toHaveLength(1);check('explicit attention produces attributed text without protocol JSON');
  await page.getByTestId('im-nav-chats').click();
   await page.getByTestId(`im-chat-${(await request('/bootstrap')).workspace.guideThreadId}`).click();
-  await page.getByTestId('workspace-guide-roles').click();await expect(page.getByTestId('im-onboarding')).toBeVisible();
+  await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-roles').click();await expect(page.getByTestId('im-onboarding')).toBeVisible();
  if (verifiedModel) {
    await page.getByTestId('im-onboarding-agent').selectOption('agent_codex');
    await page.getByTestId('im-model-select').selectOption('fixed');
@@ -82,7 +82,7 @@ try {
  await page.screenshot({path:join(output,'suggestions.png')});
  await page.reload();await page.getByTestId('im-nav-chats').click();
   await page.getByTestId(`im-chat-${(await request('/bootstrap')).workspace.guideThreadId}`).click();
-  await page.getByTestId('workspace-guide-roles').click();await expect(page.getByTestId('im-role-suggestion').first()).toBeVisible();check('reload recovers the durable suggestion and its evidence');
+  await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-roles').click();await expect(page.getByTestId('im-role-suggestion').first()).toBeVisible();check('reload recovers the durable suggestion and its evidence');
  if (real) {
    const evidence = page.getByTestId('im-onboarding-evidence').first();
    await evidence.click();

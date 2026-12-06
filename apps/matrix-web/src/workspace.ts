@@ -1,4 +1,4 @@
-import { ClientEvent, createClient, EventStatus, EventType, HttpApiEvent, MatrixEventEvent, MatrixScheduler, RoomEvent, RoomStateEvent,
+import { ClientEvent, createClient, EventStatus, EventType, HttpApiEvent, MatrixError, MatrixEvent, MatrixEventEvent, MatrixScheduler, Method, RoomEvent, RoomStateEvent,
   type EventTimeline, type MatrixClient, type Room } from 'matrix-js-sdk';
 import type { Logger } from 'matrix-js-sdk/lib/logger.js';
 import { CryptoEvent, VerificationPhase, VerificationRequestEvent, VerifierEvent,
@@ -22,6 +22,7 @@ import type { MatrixImageContent } from './image-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
 import type { MatrixTextFileContent } from './text-file-send.ts';
 import { isJoinedWelcomeRoom, joinOfficialWelcome, welcomeContactRow } from './welcome.ts';
+import { changeMatrixPinnedIds, isMatrixMessageId, matrixPinRedactionTarget, matrixPinnedStatePath, readMatrixPinnedIds } from '../../desktop/src/shared/matrix-pins.ts';
 
 type DeviceTrust = 'unknown' | 'unverified' | 'verified';
 type WelcomeStatus = 'joining' | 'joined' | 'left' | 'retry';
@@ -31,6 +32,7 @@ type VerificationView = { device?: string; phase: 'incoming' | 'waiting' | 'read
 export type WorkspaceView = {
   state: ViewState; note?: string; welcomeStatus?: WelcomeStatus; rooms?: RoomRow[]; messages?: MessageRow[]; roomId?: string;
   device?: { mxid: string; id: string; home: string; trust: DeviceTrust }; verification?: VerificationView;
+  pins?: { ids: string[]; canEdit: boolean; busy: boolean; preview?: PinPreview };
   image?: BlobPreviewView; textFile?: PreviewView<TextFileContent>; audio?: BlobPreviewView; history?: HistoryView;
 };
 
@@ -41,6 +43,7 @@ const retryDelay = 6000;
 const sasMethod = 'm.sas.v1';
 const replyProofMs = 4_000;
 const attachmentFinalProofMs = 4_000;
+type PinPreview = { id: string; message?: MessageRow; failed?: true };
 type TimelineFrontier = { recent: RecentFrontier; generation: RoomGeneration };
 type RoomHistory = { room: Room; generation: RoomGeneration; window: MatrixHistoryWindow; allowOlder: boolean };
 export type AttachmentKind = 'image' | 'text-file';
@@ -84,6 +87,9 @@ export class MatrixWorkspace {
   private current: ViewState = 'checking';
   private roomId?: string;
   private history?: RoomHistory;
+  private pinOperation?: AbortController;
+  private pinPreview?: PinPreview;
+  private readonly writtenPins = new WeakMap<Room, { previous?: string; ids: string[] }>();
   private pageFetch?: { path: string; signal: AbortSignal; authorize: () => Promise<void> };
   private outbound?: OutboundPermit & { controller: AbortController; draftId: string };
   private mediaUpload?: { controller: AbortController; draftId: string };
@@ -299,6 +305,7 @@ export class MatrixWorkspace {
       this.clearOutbound();
       this.clearMediaUpload();
       this.clearHistory();
+      this.clearPins();
       this.closeAttachments();
     }
     this.roomId = id;
@@ -350,6 +357,88 @@ export class MatrixWorkspace {
       if (!signal.aborted && current() && error instanceof AuthorityFailure) this.authorizationError(error);
     } finally {
       if (this.history === history && history.window.finish(page.request, authorized && current())) this.publish();
+    }
+  }
+
+  private clearPins() {
+    this.pinOperation?.abort();
+    this.pinOperation = undefined;
+    this.pinPreview = undefined;
+  }
+
+  async changePin(roomId: string, id: string, active?: boolean) {
+    const target = this.roomWriteScope(roomId);
+    if (!target || this.pinOperation || !isMatrixMessageId(id)) return;
+    const { room, client, session, wave, current } = target;
+    const power = powerLevels(room);
+    const canEdit = () => powerLevels(room) === power && room.currentState.maySendStateEvent(EventType.RoomPinnedEvents, session.mxid);
+    if (active !== undefined && !canEdit()) return;
+    const operation = new AbortController();
+    const signal = AbortSignal.any([operation.signal, wave, AbortSignal.timeout(20_000)]);
+    const guard = () => {
+      signal.throwIfAborted();
+      if (this.pinOperation !== operation || !current() || active !== undefined && !canEdit()) throw expiredPermit();
+    };
+    const pinState = () => room.currentState.getStateEvents(EventType.RoomPinnedEvents, '');
+    const path = matrixPinnedStatePath(roomId);
+    const options = { abortSignal: signal, localTimeoutMs: 7000 };
+    const readEvent = (event: MatrixEvent | undefined) => {
+      if (!event || event.getRoomId() !== roomId || event.getId() !== id || event.status !== null ||
+          !event.getClearContent() || event.isDecryptionFailure()) return;
+      return messageRow(event) ?? undefined;
+    };
+    this.pinOperation = operation;
+    if (active === undefined) this.pinPreview = { id };
+    this.publish();
+    let notice: string | undefined;
+    try {
+      const proof = active === undefined ? target : { ...target, generation: { ...target.generation, powerLevels: power } };
+      await this.authorizeRoomWrite(roomId, proof, signal, guard, undefined, true);
+      const published = pinState()?.getId();
+      const saved = await client.http.authedRequest<unknown>(Method.Get, path, undefined, undefined, options).catch(error => {
+        if (error instanceof MatrixError && error.httpStatus === 404 && error.errcode === 'M_NOT_FOUND') return {};
+        throw error;
+      });
+      guard();
+      const ids = readMatrixPinnedIds(saved);
+      if (active === undefined) {
+        if (!ids.includes(id)) throw new Error('Pin unavailable');
+        const event = new MatrixEvent(await client.http.authedRequest<ConstructorParameters<typeof MatrixEvent>[0]>(
+          Method.Get, '/rooms/' + encodeURIComponent(roomId) + '/event/' + encodeURIComponent(id), undefined, undefined, options));
+        guard();
+        if (event.getId() !== id || event.getRoomId() !== roomId || event.isRedacted() || event.isState() ||
+            event.getWireType() !== EventType.RoomMessageEncrypted || event.getUnsigned()['m.relations']?.['m.replace']) throw new Error('Pin unavailable');
+        await withinSendScope(client.decryptEventIfNeeded(event), signal);
+        guard();
+        const message = readEvent(event), ciphertext = event.getWireContent().ciphertext;
+        if (!message || typeof ciphertext !== 'string' || !ciphertext || this.pinPreview?.id !== id || this.pinPreview.failed) {
+          throw new Error('Pin unavailable');
+        }
+        await Promise.all([
+          matrixRoomProof(session, roomId, target.generation, signal, guard),
+          matrixEncryptedEventProof(session, { roomId, eventId: id, from: message.from, ciphertext }, signal, guard),
+        ]);
+        if (this.pinPreview?.id !== id || this.pinPreview.failed) throw new Error('Pin unavailable');
+        this.pinPreview = { id, message };
+      } else {
+        const next = changeMatrixPinnedIds(ids, id, active);
+        if (!next) return;
+        if (active && !readEvent(this.history?.window.visible().find(event => event.getId() === id))) throw new Error('Pin unavailable');
+        guard();
+        await client.http.authedRequest(Method.Put, path, undefined, { pinned: next }, options);
+        guard();
+        if (pinState()?.getId() === published) this.writtenPins.set(room, { previous: published, ids: next });
+      }
+    } catch (error) {
+      if (this.pinOperation !== operation || !current()) return;
+      if (error instanceof AuthorityFailure) this.authorizationError(error);
+      if (active === undefined) this.pinPreview = { id, failed: true };
+      else notice = '暂时无法更新置顶，请重试。';
+    } finally {
+      if (this.pinOperation === operation) {
+        this.pinOperation = undefined;
+        this.publish(notice);
+      }
     }
   }
 
@@ -800,6 +889,10 @@ export class MatrixWorkspace {
       client.on(RoomEvent.MyMembership, this.timelineChanged);
       client.on(RoomEvent.Timeline, (event, room, toStart, removed, info) => {
         if (this.client !== client || sync.signal.aborted) return;
+        if (!removed && room && room.roomId === this.roomId && this.pinPreview &&
+            matrixPinRedactionTarget(room.roomId, event) === this.pinPreview.id) {
+          this.pinPreview = { id: this.pinPreview.id, failed: true };
+        }
         if (!toStart && !removed && info.liveEvent && room && info.timeline === room.getLiveTimeline()) {
           const frontier = this.historyFrontiers.get(info.timeline);
           if (frontier) frontier.recent.first ??= event;
@@ -807,11 +900,20 @@ export class MatrixWorkspace {
         }
         this.timelineChanged();
       });
-      client.on(RoomEvent.TimelineReset, this.timelineChanged);
+      client.on(RoomEvent.TimelineReset, (room, timelines) => {
+        if (this.client !== client || sync.signal.aborted) return;
+        if (room && room.roomId === this.roomId && timelines === room.getUnfilteredTimelineSet()) {
+          this.pinPreview = undefined;
+        }
+        this.timelineChanged();
+      });
       client.on(RoomStateEvent.Events, this.timelineChanged);
       client.on(MatrixEventEvent.Decrypted, this.timelineChanged);
       client.on(MatrixEventEvent.Replaced, this.timelineChanged);
-      client.on(MatrixEventEvent.VisibilityChange, this.timelineChanged);
+      client.on(MatrixEventEvent.VisibilityChange, event => {
+        if (event.getRoomId() === this.roomId && this.pinPreview?.id === event.getId() && !event.messageVisibility().visible) this.pinPreview = undefined;
+        this.timelineChanged();
+      });
       client.on(RoomEvent.Redaction, this.timelineChanged);
       client.on(CryptoEvent.VerificationRequestReceived, request => {
         if (this.hasAuthority() && this.client === client && request.otherUserId === session.mxid && request.otherDeviceId && request.otherDeviceId !== session.device) {
@@ -885,6 +987,7 @@ export class MatrixWorkspace {
     this.clearOutbound();
     this.clearMediaUpload();
     this.clearHistory();
+    this.clearPins();
     this.visibleAuthority = false;
     this.closeAttachments();
     this.synchronized = false;
@@ -1009,7 +1112,10 @@ export class MatrixWorkspace {
       } else if (this.welcomeStatus === 'joining') this.requestWelcome();
     }
     const room = rooms.find(item => item.roomId === this.roomId);
-    if (!room) this.roomId = undefined;
+    if (!room) {
+      this.roomId = undefined;
+      this.clearPins();
+    }
     const history = this.historyFor(room, this.session);
     const visible = room && history?.visible().flatMap(event => {
       const row = event.getRoomId() === room.roomId ? messageRow(event) ??
@@ -1020,6 +1126,14 @@ export class MatrixWorkspace {
       const participant = typeof name === 'string' && name !== row.from ? name.trim().slice(0, 80).toWellFormed() : undefined;
       return [{ ...row, participant, ...(typeof txn === 'string' && { ownTransactionId: txn }) }];
     });
+    const pinState = room?.currentState.getStateEvents(EventType.RoomPinnedEvents, '');
+    const writtenPins = room && this.writtenPins.get(room);
+    if (room && writtenPins && pinState?.getId() !== writtenPins.previous) this.writtenPins.delete(room);
+    const pinIds = writtenPins && pinState?.getId() === writtenPins.previous ? writtenPins.ids :
+      readMatrixPinnedIds(pinState?.isRedacted() ? undefined : pinState?.getOriginalContent());
+    if (this.pinPreview && !pinIds.includes(this.pinPreview.id)) this.pinPreview = undefined;
+    const pins = history && room ? { ids: pinIds, canEdit: room.currentState.maySendStateEvent(EventType.RoomPinnedEvents, this.session.mxid),
+      busy: Boolean(this.pinOperation), preview: this.pinPreview } : undefined;
     const messages = visible && withReplyQuotes(visible);
     const request = this.request;
     const verification: VerificationView | undefined = request && {
@@ -1029,7 +1143,7 @@ export class MatrixWorkspace {
       emoji: this.sas?.sas.emoji, decimal: this.sas?.sas.decimal,
     };
     this.current = 'live';
-    this.render({ state: 'live', note, welcomeStatus: welcomeRoom ? this.welcomeStatus : undefined, rooms: rooms.map(roomRow), roomId: room?.roomId, messages,
+    this.render({ state: 'live', note, welcomeStatus: welcomeRoom ? this.welcomeStatus : undefined, rooms: rooms.map(roomRow), roomId: room?.roomId, messages, pins,
       device: { mxid: this.session.mxid, home: this.session.home, id: this.session.device, trust: this.trust }, verification,
       image: this.imagePreview.view, textFile: this.textFilePreview.view, audio: this.audioPreview.view,
       history: this.history?.allowOlder ? history?.view() : undefined });

@@ -621,6 +621,20 @@ export class Messenger {
     if (typeof body.allowSilence !== 'boolean') fail('允许静默必须是开关');
     return this.store.put('setting', { id: 'im', version: previous.version + 1, allowSilence: body.allowSilence, updatedAt: now() });
   }
+  pinMessage(threadId, body) {
+    const thread = this.store.require('thread', threadId);
+    if (thread.kind !== 'group' || !thread.memberIds?.includes(SELF)) fail('只能置顶所在群聊的消息', 403, 'membership_required');
+    if (typeof body.pinned !== 'boolean') fail('请选择置顶或取消置顶');
+    const message = thread.messages.find(item => item.id === body.messageId && item.role !== 'system');
+    if (!message) fail('找不到这条聊天消息', 404, 'not_found');
+    const previous = thread.pinnedMessageIds || [];
+    if (previous.includes(message.id) === body.pinned) return { pinnedMessageIds: previous };
+    if (body.pinned && previous.length >= 50) fail('最多置顶 50 条消息，请先取消一条置顶', 409, 'pin_limit');
+    thread.pinnedMessageIds = body.pinned ? [message.id, ...previous] : previous.filter(id => id !== message.id);
+    this.store.put('thread', thread);
+    return { pinnedMessageIds: thread.pinnedMessageIds };
+  }
+
   react(threadId, body) {
     const thread = this.store.require('thread', threadId);
     if (!thread.kind || !REACTIONS.includes(body.emoji) || typeof body.active !== 'boolean') fail('请选择有效的消息表情和操作');

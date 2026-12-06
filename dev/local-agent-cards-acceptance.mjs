@@ -42,8 +42,8 @@ page.on('response', response => { if (response.status() >= 500) console.log('HTT
 const checks = [];
 try {
   if (!native) await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await expect(page.getByTestId('workspace-guide')).toBeVisible();
-  await page.getByTestId('workspace-guide-local').click();
+  await expect(page.getByTestId('workspace-guide-pin')).toBeVisible();
+  await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-local').click();
   await expect(page.getByTestId('im-local-picker')).toBeVisible();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('添加并聊天');
   await expect(page.getByTestId('im-contact-editor')).toHaveCount(0);
@@ -133,7 +133,7 @@ try {
   await page.getByTestId('im-contact-agent_codex').click();
   await expect(page.getByTestId('im-agent-card')).toContainText(native ? '额度由模型提供商管理' : '服务尚未提供额度数据');
   await page.getByTestId('im-contact-agentroom_guide').dblclick();
-  await page.getByTestId('workspace-guide-local').click();
+  await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-local').click();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('打开聊天');
   await page.getByTestId('im-local-refresh').click();
   await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();

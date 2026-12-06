@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
 
 const evidence = process.env.AGENTROOM_EVIDENCE_DIR;
@@ -153,8 +154,46 @@ try {
   await expect(page.getByTestId('friends-group-members')).toContainText('林舟');
   await page.screenshot({ path: join(evidence, 'group-members-390.png') });
 
+  const groupRoute = `${service.origin}/app?group=${room.id}`;
+  const groupOwnerPage = await peer.context.newPage();
+  groupOwnerPage.on('pageerror', error => errors.push(error.message));
+  await groupOwnerPage.goto(groupRoute);
+  const ownerRow = groupOwnerPage.getByTestId('friends-group-message').and(groupOwnerPage.locator(`[data-friend-message-id="${grouped.id}"]`));
+  await ownerRow.getByTestId('im-message-pin').press('Enter');
+  await expect(groupOwnerPage.getByTestId('friends-group-pins')).toContainText('置顶消息 · 1');
+
+  await page.goto(groupRoute);
+  const pins = page.getByTestId('friends-group-pins');
+  const pinPanel = page.getByTestId('friends-group-pins-panel');
+  const pinItem = page.getByTestId('friends-group-pins-item');
+  const pinnedRow = row(grouped, 'friends-group-message');
+  await expect(pinnedRow.getByTestId('im-message-pin')).toHaveCount(0);
+  await pins.press('Enter');
+  await expect(pinPanel).toBeVisible();
+  await expect(pinItem).toContainText(grouped.text);
+  await pinItem.press('Enter');
+  await expect(pinnedRow).toBeFocused();
+  await expect(pinPanel).toBeHidden();
+
+  const db = new DatabaseSync(join(dataDir, 'friends.sqlite'));
+  try {
+    const insert = db.prepare('INSERT INTO friend_group_messages(id,group_id,sender,text,created_at) VALUES (?,?,?,?,?)');
+    for (let index = 0; index < 101; index++) insert.run(randomUUID(), room.id, peer.code, '之后的群聊消息', ++clock);
+  } finally { db.close(); }
+  await page.reload();
+  await expect(pins).toBeVisible();
+  await expect(pinnedRow).toHaveCount(0);
+  await pins.press('Enter');
+  await pinItem.press('Enter');
+  await expect(pinnedRow).toBeFocused();
+  await page.getByTestId('web-peer-latest').press('Enter');
+  await expect(pinnedRow).toHaveCount(0);
+  await groupOwnerPage.getByTestId('friends-group-pins').press('Enter');
+  await groupOwnerPage.getByTestId('friends-group-pins-panel').getByTestId('im-message-pin').press('Enter');
+  await expect(groupOwnerPage.getByTestId('friends-group-pins')).toHaveCount(0);
+
   assert.deepEqual(errors, [], 'no uncaught errors in the populated conversations');
-  console.log('PASS populated direct and group chats: hierarchy, bubble geometry, responsive composer, reply jump, and history return');
+  console.log('PASS populated direct and group chats: responsive composer, reply jump, history return, and shared group pins');
 } finally {
   await browser?.close();
   await service?.close();

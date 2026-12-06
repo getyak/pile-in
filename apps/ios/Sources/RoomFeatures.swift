@@ -62,6 +62,10 @@ struct RoomChatView: View {
     @State private var textAttachmentError: String?
     @State private var confirmsDiscardingAttachmentRetry = false
     @State private var reactionAttempt: ReactionAttempt?
+    @State private var groupPinRequest: GroupPinRequest?
+    @State private var groupPinJump: GroupPinJump?
+    @State private var groupPinContext: GroupPinHistory?
+    @State private var groupPinError: String?
     @State private var excerptReview: RoomAgentExcerptReview?
     @State private var excerptAttempt: ExcerptAttempt?
     @State private var composerFocused = false
@@ -123,6 +127,27 @@ struct RoomChatView: View {
         let choice: RoomFriendReactionChoice
     }
 
+    private struct GroupPinRequest: Equatable {
+        let access: RoomFriendGroupPinAccess
+        let messageID: String
+        let pinned: Bool
+    }
+
+    private struct GroupPinJump: Equatable {
+        let access: RoomFriendGroupPinAccess
+        let messageID: String
+    }
+
+    private struct GroupPinHistory: Identifiable {
+        let id: String
+        let messages: [RoomMessage]
+    }
+
+    private var groupPinAccess: RoomFriendGroupPinAccess? {
+        guard isActiveChat, allowReadObservation, scenePhase == .active else { return nil }
+        return store.friendGroupPinAccess(in: chat)
+    }
+
     private struct ExcerptAttempt: Equatable {
         let id = UUID()
         let submission: RoomAgentExcerptSubmission
@@ -160,6 +185,7 @@ struct RoomChatView: View {
     private var canObserveTimeline: Bool {
         allowReadObservation && scenePhase == .active && !showsGroupRoster && viewingPhoto == nil && composerSheet == nil
             && excerptReview == nil && !showsTextFileImporter && !confirmsDiscardingAttachmentRetry && uncertainTextRemoval == nil
+            && groupPinContext == nil
     }
 
     private var visibleRead: VisibleRead? {
@@ -214,6 +240,10 @@ struct RoomChatView: View {
         let reaction = reactionAttempt?.context == reactionAccess ? reactionAttempt : nil
         ScrollViewReader { scroll in
             VStack(spacing: 0) {
+                if let access = groupPinAccess, let detail = groupDetail, let pins = detail.messagePins {
+                    groupPinsBar(pins, access: access, canManage: detail.canManageMessagePins == true, scroll: scroll)
+                        .id(access)
+                }
                 ScrollView {
                     timeline(scroll: scroll, tailID: tailID, loadingOlder: olderRequest != nil, rows: rows)
                         .padding(.horizontal, 14)
@@ -488,6 +518,54 @@ struct RoomChatView: View {
                                              in: chat, context: reaction.context)
             if !Task.isCancelled, reactionAttempt == reaction { reactionAttempt = nil }
         }
+        .task(id: groupPinRequest) {
+            guard let request = groupPinRequest, groupPinAccess == request.access else { return }
+            defer { if groupPinRequest == request { groupPinRequest = nil } }
+            do {
+                try await store.setFriendGroupPin(request.messageID, pinned: request.pinned, in: chat, access: request.access)
+            } catch {
+                if !Task.isCancelled, groupPinAccess == request.access, !(error is CancellationError) {
+                    groupPinError = String(localized: "Couldn’t update the pinned message. Try again.")
+                }
+            }
+        }
+        .task(id: groupPinJump) {
+            guard let jump = groupPinJump, groupPinAccess == jump.access else { return }
+            defer { if groupPinJump == jump { groupPinJump = nil } }
+            do {
+                let rows = try await store.friendGroupPinContext(jump.messageID, in: chat, access: jump.access)
+                guard !Task.isCancelled, groupPinJump == jump, groupPinAccess == jump.access else { return }
+                groupPinContext = GroupPinHistory(id: jump.messageID, messages: rows)
+            } catch {
+                if !Task.isCancelled, groupPinAccess == jump.access, !(error is CancellationError) {
+                    groupPinError = String(localized: "The pinned message is unavailable.")
+                }
+            }
+        }
+        .onChange(of: groupPinAccess) {
+            groupPinRequest = nil
+            groupPinJump = nil
+            groupPinContext = nil
+            groupPinError = nil
+        }
+        .onChange(of: groupDetail?.messagePins) {
+            if let context = groupPinContext, groupDetail?.messagePins?.contains(where: { $0.id == context.id }) != true {
+                groupPinContext = nil
+            }
+        }
+        .sheet(item: $groupPinContext) { context in
+            if groupPinAccess != nil {
+                groupPinHistory(context)
+            }
+        }
+        .alert("Pinned messages", isPresented: Binding(
+            get: { groupPinError != nil },
+            set: { if !$0 { groupPinError = nil } }
+        )) {
+            Button("OK", role: .cancel) { groupPinError = nil }
+        } message: {
+            Text(verbatim: groupPinError ?? "")
+        }
         .task(id: read) {
             guard let read else { return }
             await store.observeFriendsRead(chat, messageId: read.messageId, sessionID: read.sessionID)
@@ -533,6 +611,39 @@ struct RoomChatView: View {
         guard !Task.isCancelled else { return }
         attemptedLoad = true
         if loaded { timelineReadGeneration += 1 }
+    }
+
+    private func groupPinsBar(_ pins: [RoomFriendGroupPin], access: RoomFriendGroupPinAccess,
+                              canManage: Bool, scroll: ScrollViewProxy) -> some View {
+        RoomPinnedMessagesBar(entries: pins.map { .init(id: $0.id, title: $0.name, text: $0.text) },
+                              opening: groupPinJump?.messageID, onOpen: { id in
+            guard groupPinAccess == access, groupPinJump == nil else { return }
+            if let message = messages.first(where: { $0.id == id }) {
+                withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo(message.timelineID, anchor: .center) }
+            } else {
+                groupPinJump = GroupPinJump(access: access, messageID: id)
+            }
+        }, onUnpin: canManage && groupPinRequest == nil ? { id in
+            changeGroupPin(id, pinned: false, access: access)
+        } : nil)
+    }
+
+    private func groupPinHistory(_ context: GroupPinHistory) -> some View {
+        RoomPinnedMessageHistory(targetID: context.id, entries: context.messages.map {
+            .init(id: $0.id, title: $0.sender, text: $0.chatPreview)
+        }, dismiss: { groupPinContext = nil })
+    }
+
+    private func changeGroupPin(_ messageID: String, pinned: Bool, access: RoomFriendGroupPinAccess) {
+        guard groupPinAccess == access, groupPinRequest == nil else { return }
+        groupPinRequest = GroupPinRequest(access: access, messageID: messageID, pinned: pinned)
+    }
+
+    private func groupPinAction(for message: RoomMessage) -> (pinned: Bool, update: () -> Void)? {
+        guard let access = groupPinAccess, groupDetail?.canManageMessagePins == true,
+              let pins = groupDetail?.messagePins, groupPinRequest == nil else { return nil }
+        let pinned = pins.contains { $0.id == message.id }
+        return (pinned, { changeGroupPin(message.id, pinned: !pinned, access: access) })
     }
 
     private func titleDisclosure(purpose: LocalizedStringKey, action: @escaping () -> Void) -> some View {
@@ -916,7 +1027,7 @@ struct RoomChatView: View {
                     .init(isLoading: activeHistoryRequest?.replyID == message.id, isBusy: activeHistoryRequest != nil,
                           canRetry: olderHistoryError?.context == context && olderHistoryError?.replyID == message.id,
                           load: { requestOlderHistory(context, replyID: message.id) })
-                })
+                }, pinAction: groupPinAction(for: message))
                 .accessibilityIdentifier("room-message-\(message.id)")
         }
         if let reactions, reactions.summary.total > 0 || reactions.unconfirmed {
@@ -1710,6 +1821,7 @@ private struct RoomMessageBubble: View {
     let onOpenPhoto: (() -> Void)?
     var onOpenMedia: ((RoomFriendMediaFile) -> Void)? = nil
     var quoteHistory: QuoteHistory? = nil
+    var pinAction: (pinned: Bool, update: () -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var oppositeInset = 35
 
@@ -1771,6 +1883,11 @@ private struct RoomMessageBubble: View {
                             Button("Forward or share", systemImage: "square.and.arrow.up", action: onShare)
                                 .accessibilityIdentifier("room-message-share")
                         }
+                        if let pinAction {
+                            Button(pinAction.pinned ? "Unpin message" : "Pin message",
+                                   systemImage: pinAction.pinned ? "pin.slash" : "pin", action: pinAction.update)
+                                .accessibilityIdentifier("room-message-pin")
+                        }
                     }
                 if let job = message.agentJobState {
                     groupJobLabel(job)
@@ -1787,6 +1904,7 @@ private struct RoomMessageBubble: View {
                 if let onReply { Button("Reply", action: onReply) }
                 if let onCopy { Button("Copy", action: onCopy) }
                 if let onShare { Button("Forward or share", action: onShare) }
+                if let pinAction { Button(pinAction.pinned ? "Unpin message" : "Pin message", action: pinAction.update) }
             }
             if message.isMine {
                 if let avatar {

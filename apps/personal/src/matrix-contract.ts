@@ -166,6 +166,8 @@ export type MatrixCommand = (MatrixAgentCommand
   | { action: "send"; roomId: string; text: string; transactionId: string; replyTo?: string; agentCard?: MatrixAgentCard; contactCard?: MatrixContactCard; mentionMxids?: string[] }
   | { action: "media-send"; roomId: string; media: MatrixMediaInput; transactionId: string }
   | { action: "media-preview" | "media-save"; roomId: string; eventId: string }
+  | { action: "pin-open"; roomId: string; eventId: string }
+  | { action: "pin-set"; roomId: string; eventId: string; active: boolean }
   | { action: "react"; roomId: string; eventId: string; emoji: MatrixReactionEmoji | null }
   | { action: "own-agent-ask"; roomId: string; agentId: string; text: string; transactionId: string; includeHistory?: boolean }) & { expectedAccount?: string; expectedDeviceId?: string };
 
@@ -253,6 +255,8 @@ export interface MatrixSnapshot {
   mentionableMxids?: string[];
   messages?: MatrixMessage[];
   ownAgentFailures?: { requestId: string; name: string }[];
+  pins?: { eventIds: string[]; canEdit: boolean; timelineRevision: number; unavailableEventIds?: string[] };
+  pinnedMessage?: MatrixMessage;
   ownAgentSendRejection?: "unavailable";
   mentionSendRejection?: "member-unavailable";
   agents?: FederatedRoomAgents;

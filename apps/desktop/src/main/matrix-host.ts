@@ -960,6 +960,9 @@ export class MatrixHost {
       input = command;
     }
     const command = readMatrixCommand(input);
+    if ((command.action === "pin-open" || command.action === "pin-set") && (!expectedAccount || !expectedDeviceId)) {
+      throw new Error("请重新打开 Matrix 会话");
+    }
     if (command.action === "send" && (command.agentCard || command.contactCard || command.mentionMxids) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 会话");
     if (command.action === "welcome-join" && (!this.welcomeRoom || !expectedAccount || !expectedDeviceId)) throw new Error("迎新群暂时不可用");
     if ((command.action === "owner-agent-activity" || command.action === "agent-share-one") &&

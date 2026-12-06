@@ -19,8 +19,8 @@ export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAc
   </header>;
 }
 
-export function WebFriendTimeline({ label, list, follow, children }: {
-  label: string; list: RefObject<HTMLDivElement | null>; follow: RefObject<boolean>; children: ReactNode;
+export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
+  label: string; list: RefObject<HTMLDivElement | null>; follow: RefObject<boolean>; children: ReactNode; onLatest?: () => void;
 }) {
   const [away, setAway] = useState(false);
   const stream = useRef<HTMLDivElement>(null);
@@ -43,7 +43,7 @@ export function WebFriendTimeline({ label, list, follow, children }: {
       }}>
       <div className="web-peer-stream" ref={stream}>{children}</div>
     </div>
-    {away && <button type="button" className="web-peer-latest" aria-label="返回最新消息" title="返回最新消息"
+    {(away || onLatest) && <button type="button" className="web-peer-latest" aria-label="返回最新消息" title="返回最新消息"
       data-testid="web-peer-latest" onClick={() => {
         const node = list.current;
         if (!node) return;
@@ -51,6 +51,7 @@ export function WebFriendTimeline({ label, list, follow, children }: {
         node.scrollTop = node.scrollHeight;
         node.focus({ preventScroll: true });
         setAway(false);
+        onLatest?.();
       }}><ArrowDown size={18} aria-hidden="true" /></button>}
   </div>;
 }

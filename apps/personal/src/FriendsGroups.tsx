@@ -9,6 +9,7 @@ import { abandonFriendMedia, friendMediaNeedsReselection } from "./friend-media"
 import { FriendMediaCards, FriendMediaDraftList, FriendMediaPicker, friendMediaParts, useFriendMediaDraft } from "./FriendMedia";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
+import { ChatPinButton, ChatPins } from "./ChatPins";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { FriendReplyButton, FriendReplyPreview, FriendReplyQuote, jumpToFriendMessage, type FriendReplyTarget } from "./FriendReply";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
@@ -32,7 +33,8 @@ type RoomAgent = { id: string; name: string; owner: string; access?: "source"; c
 export type FriendReaction = { from: string; emoji: string };
 type RoomMessage = FriendMessageBody & { name: string; createdAt: string; agentId?: string; jobState?: "queued" | "running" | "finished" | "failed"; reactions?: FriendReaction[]; replyTo?: string };
 type RoomDetail = { room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
-  dining?: DiningPlan | null; diningAreas?: DiningArea[] };
+  dining?: DiningPlan | null; diningAreas?: DiningArea[];
+  messagePins?: Pick<RoomMessage, "id" | "name" | "text" | "createdAt">[]; canManageMessagePins?: boolean };
 export type SourceAgent = { id: string; name: string };
 
 export function FriendMessageReactions({ message, profile, name, submit, layout }: {
@@ -153,7 +155,14 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
   const timeline = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
+  const [pinnedContext, setPinnedContext] = useState<{ id: string; messages: RoomMessage[] } | null>(null);
+  const pinnedRequest = useRef<AbortController | null>(null);
+  const [pinnedFocus, setPinnedFocus] = useState<string | null>(null);
+  useEffect(() => () => pinnedRequest.current?.abort(), []);
   const clearAccess = useCallback(() => {
+    pinnedRequest.current?.abort();
+    setPinnedFocus(null);
+    setPinnedContext(null);
     setView(null);
     setReplyTarget(null);
   }, []);
@@ -181,7 +190,11 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
     }
     wasListed.current = listed;
   }, [cancelOlder, clear, clearAccess, listed, refreshCount, revision]);
-  const byMessageId = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
+  const pins = view?.messagePins;
+  const pinIds = useMemo(() => new Set(pins?.map(pin => pin.id)), [pins]);
+  const activeContext = pinnedContext && pinIds.has(pinnedContext.id) ? pinnedContext : null;
+  const visibleMessages = activeContext?.messages ?? messages;
+  const byMessageId = useMemo(() => new Map(visibleMessages.map(message => [message.id, message])), [visibleMessages]);
   const available = sourceAgents.filter(contact => !bindings.some(binding => binding.contactId === contact.id));
   const selectedAgent = available.find(contact => contact.id === local);
   const recipients = view?.shareRecipients;
@@ -193,7 +206,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
   const replyUnavailable = Boolean(replyTarget && !messageReplies);
   const linkedAgent = requestedAgent && view?.agents.find(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall);
   const showRoom = view && (!requestedAgent || linkedAgent);
-  useFriendReadPosition(readPositions && showRoom ? profile.code : undefined, { groupId }, messages.at(-1)?.id, timeline, refreshCount);
+  useFriendReadPosition(readPositions && showRoom && !activeContext ? profile.code : undefined, { groupId }, messages.at(-1)?.id, timeline, refreshCount);
   const refresh = useCallback(async () => {
     const turn = ++epoch.current;
     try {
@@ -201,6 +214,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         ...(readPositions && { includeOutgoingReceipts: true }) });
       if (turn === epoch.current) {
         setView(room); latest(room);
+        setPinnedContext(current => current && room.messagePins?.some(pin => pin.id === current.id) ? current : null);
         if (!requestedAgent || room.agents?.some(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall)) {
           onConversationReady?.(`group/${groupId}`);
         }
@@ -220,7 +234,17 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
   }, [browser, groupId]);
   useEffect(() => { void refresh(); return () => { epoch.current++; }; }, [listed, refresh, revision, refreshCount]);
   useEffect(() => { void refreshBindings().catch(error => setError(friendError(error))); }, [refreshBindings, revision]);
-  useEffect(() => { if (timeline.current && follow.current) timeline.current.scrollTop = timeline.current.scrollHeight; }, [messages.at(-1)?.id, outgoing.at(-1)?.clientId]);
+  useLayoutEffect(() => {
+    if (!pinnedFocus || !byMessageId.has(pinnedFocus)) return;
+    setPinnedFocus(null);
+    follow.current = false;
+    jumpToFriendMessage(timeline.current, pinnedFocus);
+  }, [byMessageId, pinnedFocus]);
+  useEffect(() => {
+    if (timeline.current && follow.current && !activeContext) {
+      timeline.current.scrollTop = timeline.current.scrollHeight;
+    }
+  }, [activeContext, messages.at(-1)?.id, outgoing.at(-1)?.clientId]);
 
   const run = async (operation: () => Promise<void>) => {
     if (busy) return;
@@ -228,6 +252,44 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
     try { await operation(); }
     catch (error) { setError(friendError(error)); }
     finally { setBusy(false); }
+  };
+  const changePin = (messageId: string, pinned: boolean) => void run(async () => {
+    await friendAction("group-pin-set", { groupId, actorCode: profile.code, messageId, pinned });
+    await refresh();
+  });
+  const closeContext = () => {
+    pinnedRequest.current?.abort();
+    setPinnedFocus(null);
+    follow.current = true;
+    setPinnedContext(null);
+  };
+  const openPin = async (messageId: string) => {
+    pinnedRequest.current?.abort();
+    if (byMessageId.has(messageId)) {
+      setPinnedFocus(messageId);
+      return;
+    }
+    if (messages.some(message => message.id === messageId)) {
+      setPinnedFocus(messageId);
+      setPinnedContext(null);
+      return;
+    }
+    const request = new AbortController();
+    pinnedRequest.current = request;
+    setError("");
+    try {
+      const context = await api<{ messages: RoomMessage[] }>("/friends", {
+        action: "group-pin-context", groupId, actorCode: profile.code, messageId,
+      }, "POST", request.signal);
+      if (request.signal.aborted) return;
+      if (!context.messages.some(message => message.id === messageId)) throw new Error("这条置顶消息暂时无法打开");
+      setPinnedFocus(messageId);
+      setPinnedContext({ id: messageId, messages: context.messages });
+    } catch (error) {
+      if (!request.signal.aborted) { setError(friendError(error)); void refresh(); }
+    } finally {
+      if (pinnedRequest.current === request) pinnedRequest.current = null;
+    }
   };
   const transmit = async (submission: ChatSend) => {
     if (submission.mediaExpired || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
@@ -282,7 +344,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
       setError("无法在此设备保存待发消息，草稿已保留。");
       return;
     }
-    follow.current = true;
+    closeContext();
     draftSync.clearSent(delivery);
     setReplyTarget(null);
     fileDraft.clear();
@@ -365,10 +427,10 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
       </details>;
   const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /> : undefined;
   const timelineContent = view && showRoom && <>
-        <FriendHistoryControl {...history} />
-        {messages.length ? messages.map((message, index) => {
+        {!activeContext && <FriendHistoryControl {...history} />}
+        {visibleMessages.length ? visibleMessages.map((message, index) => {
           const mine = message.from === profile.code && !message.agentId;
-          const previous = messages[index - 1], next = messages[index + 1];
+          const previous = visibleMessages[index - 1], next = visibleMessages[index + 1];
           const connected = webThread === true && webMessagesInSequence(message, previous);
           const sender = message.agentId
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
@@ -383,15 +445,17 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
               actorCode={profile.code} messageId={message.id} target={fileTarget} />}
             {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: "等待来源设备", running: "Agent 正在回复", failed: "本次调用未完成" })[message.jobState]}</small>}
           </>;
-          const reply = messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
+          const reply = !activeContext && messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
             setReplyTarget(message);
             composerInput.current?.focus();
           }} />;
+          const pin = !activeContext && view.canManageMessagePins && <ChatPinButton pinned={pinIds.has(message.id)} disabled={busy}
+            onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
             sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
             avatar={!mine && !connected ? sender : undefined} testId="friends-group-message" messageId={message.id} agentId={message.agentId}
-            controls={reply || picker ? <>{reply}{picker}</> : undefined} details={details} />;
-          const reactions = messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || "群成员"}
+            controls={reply || picker || pin ? <>{reply}{picker}{pin}</> : undefined} details={details} />;
+          const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || "群成员"}
             layout={webThread ? webLayout : undefined} submit={async (emoji, clientId) => {
               await friendAction("group-react", { groupId, actorCode: profile.code, messageId: message.id, emoji, clientId });
               history.react(message.id, emoji);
@@ -400,7 +464,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
           if (!webThread) return <div className={`friends-message ${mine ? "mine" : ""}`} key={message.id}
             data-testid="friends-group-message" data-agent-id={message.agentId} data-friend-message-id={message.id} tabIndex={-1}>
             <small className="friends-portrait-label">{sender}{author}</small>{quote}{body}
-            <div className="friends-message-tools">{reply}{reactions}</div>
+            <div className="friends-message-tools">{reply}{reactions}{pin}</div>
           </div>;
           const day = new Date(message.createdAt);
           return <Fragment key={message.id}>
@@ -408,7 +472,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
             {reactions || webLayout()}
           </Fragment>;
         }) : !outgoing.length && <p className="friends-muted">还没有消息。</p>}
-        {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
+        {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
           recoverMedia={item.mediaExpired ? () => {
@@ -464,6 +528,10 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
       detail={showRoom ? `${view?.people.length} 位成员` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
       : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />好友群</button>
         {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}</strong></span>}</header>}
+    {showRoom && pins && <ChatPins scope={outboxScope} testId="friends-group-pins"
+      entries={pins.map(pin => ({ id: pin.id, label: pin.text || "消息", detail: pin.name }))}
+      onOpen={id => { void openPin(id); }}
+      onRemove={view?.canManageMessagePins ? id => changePin(id, false) : undefined} />}
     {linkedAgent && <SharedAgentIdentity name={linkedAgent.name} owner={agentOwners.get(linkedAgent.owner)} portrait={<SyncedAgentAvatar name={linkedAgent.name} appearance={linkedAgent.appearance} actorCode={profile.code} groupId={groupId} agentId={linkedAgent.id} size="large" />} />}
     {error && <p className="friends-error" role="alert" data-testid="friends-group-error">{error}</p>}
     {requestedAgent && !showRoom && <div data-testid="friends-shared-agent-status">
@@ -473,7 +541,9 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
     {view && showRoom && <>
       {!webThread && <>{dining}{members}</>}
 
-      {webThread ? <WebFriendTimeline label="好友群消息" list={timeline} follow={follow}>{timelineContent}</WebFriendTimeline>
+      {!webThread && activeContext && <button className="friends-text" type="button" data-testid="friends-group-pins-latest"
+        onClick={closeContext}>返回最新消息</button>}
+      {webThread ? <WebFriendTimeline label="好友群消息" list={timeline} follow={follow} onLatest={activeContext ? closeContext : undefined}>{timelineContent}</WebFriendTimeline>
         : <div role="log" aria-label="好友群消息" className={`friends-messages${linkedAgent && !messages.length ? " friends-share-empty-chat" : ""}`}
             ref={timeline} onScroll={event => {
               const list = event.currentTarget;

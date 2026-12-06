@@ -1,4 +1,136 @@
 import SwiftUI
+
+struct RoomPinnedMessageEntry: Identifiable {
+    let id: String
+    let title: String
+    let text: String?
+}
+
+struct RoomPinnedMessagesBar: View {
+    let entries: [RoomPinnedMessageEntry]
+    var opening: String?
+    let onOpen: (String) -> Void
+    var onUnpin: ((String) -> Void)?
+    @State private var isExpanded = false
+
+    var body: some View {
+        if !entries.isEmpty {
+            VStack(spacing: 0) {
+                Button {
+                    isExpanded.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Label("Pinned messages", systemImage: "pin")
+                        Text(entries.count.formatted()).monospacedDigit().foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("room-message-pins")
+                .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
+
+                if isExpanded {
+                    ViewThatFits(in: .vertical) {
+                        list
+                        ScrollView { list }
+                    }
+                    .frame(maxHeight: 220)
+                    .accessibilityIdentifier("room-message-pins-list")
+                }
+                Divider()
+            }
+            .background(.bar)
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(entries) { entry in
+                HStack(spacing: 4) {
+                    Button {
+                        onOpen(entry.id)
+                    } label: {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: entry.title).font(.caption.weight(.semibold)).lineLimit(1)
+                                if let text = entry.text {
+                                    Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if opening == entry.id {
+                                ProgressView().accessibilityLabel("Opening message")
+                            } else {
+                                Image(systemName: "arrow.right").font(.caption).accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(opening != nil)
+                    .accessibilityIdentifier("room-message-pin-open-\(entry.id)")
+                    if let onUnpin {
+                        Button {
+                            onUnpin(entry.id)
+                        } label: {
+                            Label("Unpin message", systemImage: "pin.slash")
+                                .labelStyle(.iconOnly)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("room-message-pin-remove-\(entry.id)")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+}
+
+struct RoomPinnedMessageHistory: View {
+    let targetID: String
+    let entries: [RoomPinnedMessageEntry]
+    let dismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(entries) { entry in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: entry.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                if let text = entry.text { Text(verbatim: text) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(entry.id == targetID ? RoomTheme.accent.opacity(0.12) : RoomTheme.surface,
+                                        in: .rect(cornerRadius: 12))
+                            .id(entry.id)
+                        }
+                    }
+                    .padding()
+                }
+                .task(id: targetID) { scroll.scrollTo(targetID, anchor: .center) }
+            }
+            .navigationTitle("Pinned message")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: dismiss) }
+            }
+            .accessibilityIdentifier("room-message-pin-context")
+        }
+    }
+}
 import UIKit
 
 struct RoomChatTimeDivider: View {

@@ -25,8 +25,30 @@ struct RoomMatrixMessage: Identifiable, Equatable, Sendable {
     var supportsTextReply = false
     var avatarURL: String? = nil
     var sdkTimelineID: String? = nil
+    var isPinnable = false
 
     var displayID: String { sdkTimelineID ?? id }
+}
+
+struct RoomMatrixMessagePins: Codable, Sendable {
+    let pinned: [String]?
+
+    static func isEventID(_ value: String) -> Bool {
+        value.hasPrefix("$") && value.utf8.count > 1 && value.utf8.count <= 1024
+            && value.unicodeScalars.allSatisfy { !$0.properties.isWhitespace && $0.properties.generalCategory != .control }
+    }
+
+    static func redactedEventID(contentJSON: String) -> String? {
+        struct RedactionContent: Decodable { let redacts: String? }
+        let content = try? JSONDecoder().decode(RedactionContent.self, from: Data(contentJSON.utf8))
+        guard let id = content?.redacts, isEventID(id) else { return nil }
+        return id
+    }
+
+    var ids: [String] {
+        var seen = Set<String>()
+        return (pinned ?? []).filter { Self.isEventID($0) && seen.insert($0).inserted }
+    }
 }
 
 struct RoomMatrixReplyTarget: Equatable, Sendable {

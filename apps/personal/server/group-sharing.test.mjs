@@ -151,3 +151,25 @@ test('a publication ticket binds one invitation and a successful replay cannot r
   f.sharing.action(a.id, 'self', { type: 'close', clientId: crypto.randomUUID() }); const b = f.prepare({ brief: '另一份需要重新审核的内容' });
   assert.throws(() => f.sharing.publish(f.thread.id, ticket), e => e.status === 409); assert.equal(f.store.require('play_room', b.id).state, 'draft');
 });
+
+test('group message pins preserve chronology and never expand a guest invitation’s history', async t => {
+  const f = await fixture(t);
+  f.prepare({ agents: [] });
+  f.publish();
+  const guest = await f.enter();
+  const url = `/g-api/${guest.body.id}`;
+  const sent = await f.request(`${url}/actions`, { type: 'message', text: '欢迎加入', clientId: crypto.randomUUID() }, guest.cookie);
+  const visible = sent.body.thread.messages[0].id;
+  f.messenger.pinMessage(f.thread.id, { messageId: 'private_before', pinned: true });
+  f.messenger.pinMessage(f.thread.id, { messageId: visible, pinned: true });
+  f.messenger.pinMessage(f.thread.id, { messageId: visible, pinned: true });
+  const thread = f.store.require('thread', f.thread.id);
+  assert.deepEqual(thread.pinnedMessageIds, [visible, 'private_before']);
+  assert.deepEqual(thread.messages.map(message => message.id), ['private_before', visible]);
+  const read = await f.request(url, undefined, guest.cookie);
+  assert.deepEqual(read.body.thread.pinnedMessageIds, [visible]);
+  assert.ok(!JSON.stringify(read.body).includes('private_before'));
+  assert.equal((await f.request(`${url}/actions`, { type: 'pin', messageId: visible, pinned: false, clientId: crypto.randomUUID() }, guest.cookie)).status, 400);
+  f.messenger.pinMessage(f.thread.id, { messageId: visible, pinned: false });
+  assert.deepEqual((await f.request(url, undefined, guest.cookie)).body.thread.pinnedMessageIds, []);
+});
