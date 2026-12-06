@@ -129,6 +129,11 @@ for await (const line of createInterface({input:process.stdin})) {
     mkdirSync(dirname(path),{recursive:true,mode:0o700});
     appendFileSync(path,'synthetic transcript line\\n',{mode:0o600});
     if (request === '[DROP]') process.exit(0);
+    if (request === '[MODEL_REJECTED]') {
+      const detail = JSON.stringify({status:400,error:{code:'model_not_found',message:'Synthetic provider rejection'}});
+      output({method:'turn/completed',params:{threadId,turn:{id:turnId,status:'failed',items:[],error:{message:detail,codexErrorInfo:'other'}}}});
+      continue;
+    }
     if (request === '[HOLD]') {
       output({method:'item/agentMessage/delta',params:{threadId,turnId,delta:'partial synthetic text'}});
       continue;
@@ -212,6 +217,73 @@ workerTest('Codex interruption after dispatch retains uncertainty and never subm
   await fixture.wait(thread=>thread.runs[0].status==='unknown');
   assert.equal((await fixture.calls()).length,1);
   assert.equal((await fixture.api(`/threads/${fixture.chat.id}/messages`,{text:'Later request'})).status,409);
+});
+
+workerTest('a terminal model rejection explains the failure and releases the Codex conversation', async t => {
+  const fixture = await workerFixture(t);
+  const refused = await fixture.send('[MODEL_REJECTED]');
+  assert.equal(refused.runs[0].status, 'blocked', refused.runs[0].error);
+  assert.match(refused.runs[0].error, /当前模型不可用/);
+  assert.equal(refused.runs[0].requiresReconciliation, false);
+  assert.equal(refused.messages.length, 1);
+  const subsequent = await fixture.send('New request after choosing a model');
+  assert.equal(subsequent.runs[1].status, 'completed', subsequent.runs[1].error);
+  assert.deepEqual((await fixture.calls()).map(call => call.threadMethod), ['thread/start', 'thread/start']);
+});
+
+workerTest('the owner can leave a stopped Codex turn without a receipt and continue in the original chat', async t => {
+  const fixture = await workerFixture(t);
+  const path = `/threads/${fixture.chat.id}`;
+  const original = await fixture.send('[DROP]');
+  const { id:runId } = original.runs[0];
+  assert.equal(original.runs[0].status, 'unknown');
+  fixture.app.store.updateThread(fixture.chat.id, thread => { thread.runs[0].stopUnconfirmed = true; });
+  assert.equal((await fixture.api(`${path}/reconcile`, {runId})).status, 409);
+  assert.equal((await fixture.api(`${path}/reconcile`, {runId, continueWithoutReply:true})).status, 200);
+  const recovered = await fixture.wait(thread => thread.runs[0].finishedAt && ['blocked','unknown'].includes(thread.runs[0].status));
+  assert.equal(recovered.runs[0].status, 'blocked', recovered.runs[0].error);
+  assert.equal(recovered.runs[0].requiresReconciliation, false);
+  assert.equal(recovered.runs[0].executionUnverified, true);
+  assert.equal(recovered.runs[0].stopUnconfirmed, undefined);
+  assert.equal(recovered.summary, recovered.runs[0].error);
+  assert.equal((await fixture.calls()).length, 1);
+  assert.equal((await fixture.api(`${path}/retry`, {runId})).status, 409);
+  await fixture.restart();
+  const subsequent = await fixture.send('New message in the same chat');
+  assert.equal(subsequent.runs[1].status, 'completed', subsequent.runs[1].error);
+  assert.deepEqual(subsequent.messages.slice(0, original.messages.length), original.messages);
+  assert.deepEqual((await fixture.calls()).map(call => call.threadMethod), ['thread/start', 'thread/start']);
+});
+
+workerTest('continue chat recovers a verifiable original reply before retiring a session', async t => {
+  const fixture = await workerFixture(t);
+  const original = await fixture.send('[DROP]');
+  const { id:runId } = original.runs[0];
+  const input = fixture.app.store.require('conversation_input', runId);
+  const session = fixture.app.store.require('conversation_session', input.sessionId);
+  const receipt = await codexFileReceipt(session, {threadId, turnId, file, markdown:'Recovered reply'}, input);
+  fixture.app.store.put('conversation_input', {...input, receipt});
+  assert.equal((await fixture.api(`/threads/${fixture.chat.id}/reconcile`, {runId, continueWithoutReply:true})).status, 200);
+  const recovered = await fixture.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(recovered.messages.at(-1).text, 'Recovered reply');
+  assert.equal(recovered.runs[0].requiresReconciliation, false);
+  assert.equal(recovered.runs[0].continueWithoutReply, undefined);
+  assert.equal((await fixture.calls()).length, 1);
+});
+
+workerTest('continuing without a receipt cannot release a live Codex process', async t => {
+  const fixture = await workerFixture(t);
+  const path = `/threads/${fixture.chat.id}`;
+  const original = await fixture.send('[DROP]');
+  const { id:runId } = original.runs[0];
+  const input = fixture.app.store.require('conversation_input', runId);
+  fixture.app.store.put('conversation_input', {...input, processId:process.pid});
+  fixture.app.store.updateThread(fixture.chat.id, thread => { thread.runs[0].stopUnconfirmed = true; });
+  assert.equal((await fixture.api(`${path}/reconcile`, {runId, continueWithoutReply:true})).status, 200);
+  const result = await fixture.wait(thread => thread.runs[0].finishedAt && thread.runs[0].status === 'unknown');
+  assert.match(result.runs[0].error, /进程仍在运行/);
+  assert.equal((await fixture.api(`${path}/messages`, {text:'Still fenced'})).status, 409);
+  assert.equal((await fixture.calls()).length, 1);
 });
 
 workerTest('a confirmed owner stop retires the native Codex generation and allows a new message', async t => {

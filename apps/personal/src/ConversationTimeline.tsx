@@ -7,7 +7,7 @@ import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStat
 import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { Avatar } from "./ContactAvatar";
-import { runLabel, runRecovery } from "./ConversationDetails";
+import { canContinueCodexChat, runLabel, runRecovery } from "./ConversationDetails";
 import { conversationRows, type ConversationRow, type PendingConversationMessage } from "./conversation-rows";
 import { CreationTimelineCard } from "./CreationCard";
 import { OwnerPermissionReview, OwnerWorkReview } from "./ArtifactOwnerReview";
@@ -184,10 +184,11 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview;
     const canDismissNote = ownerControls && viewerId === "self" && thread.kind === "direct" &&
       run.tormieNoteAction && run.externalTaskId && run.requiresReconciliation && !active;
+    const canContinue = ownerControls && viewerId === "self" && canContinueCodexChat(thread, run);
     const action = !ownerControls ? null
       : canStop ? { action: "cancel", label: "停止" }
       : !active && (run.requiresReconciliation || (run.status !== "cancelled" && attentionStatuses.includes(run.status))) ? recovery(run) : null;
-    if (workspaceAgent && workspaceRuns.has(run.messageId) && !noteReview && !canDismissNote) {
+    if (workspaceAgent && workspaceRuns.has(run.messageId) && !noteReview && !canDismissNote && !canContinue) {
       if (workspaceRuns.get(run.messageId) !== run.id) return null;
       const state = localWorkspaceRunActivity(run);
       const safeAction = state === "needs-check" && action?.action === "retry"
@@ -203,12 +204,14 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
           } : undefined} />
       </div>;
     }
-    return <div className={`im-reply-state ${canDismissNote ? "im-note-action-state" : ""} ${running && !activeStatus ? "in-progress" : ""} ${run.status === "queued" ? "queued" : ""} ${attentionStatuses.includes(run.status) ? "attention" : ""}`} data-testid="im-run-status" data-run-id={run.id}>
+    return <div className={`im-reply-state ${canDismissNote || canContinue ? "im-reply-state-with-actions" : ""} ${running && !activeStatus ? "in-progress" : ""} ${run.status === "queued" ? "queued" : ""} ${attentionStatuses.includes(run.status) ? "attention" : ""}`} data-testid="im-run-status" data-run-id={run.id}>
       {thread.kind === "group" && !hasMessage && !run.progress?.text && <Avatar contact={contact ? { ...contact, avatar: contact.avatar ?? null, ...originalAvatar(run) } : undefined} size="small" />}
       <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
       {noteReview && <a className="im-text-button im-note-action-link" href={noteReview.url} target="_blank"
         rel="noopener noreferrer" data-testid="im-tormie-note-review">在 Tormie 审阅</a>}
       {action && <button className="im-text-button" disabled={busy === run.id} aria-label={action.action === "cancel" ? `停止${contact?.name || "助手"}的任务` : undefined} data-testid={run.groupTask ? `im-group-task-${action.action}` : managedACP && action.action === "cancel" ? "im-acp-stop" : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
+      {canContinue && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
+        title="若核查仍无回复，结束这次运行并保留聊天记录" onClick={() => onRun(run, "continue-chat")}>继续聊天</button>}
       {canDismissNote && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-tormie-note-dismiss"
         title="结束本机等待，Tormie 原任务的结果仍待确认" onClick={() => onRun(run, "cancel")}>结束等待</button>}
     </div>;
