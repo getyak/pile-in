@@ -57,6 +57,26 @@ test('retains the account after a transport failure and accepts a confirmed sign
   assert.equal(account.getSnapshot().error, '');
 });
 
+test('keeps workspace history only for the current signed-in account and service', () => {
+  const account = createFriendsAccountState(async () => signedOut);
+  const alice = signedIn('Alice');
+  account.setState(alice);
+  const history = account.getSnapshot().ownedWorkspaceHistory;
+  history.set('fixture', { id: 'fixture', title: 'Saved chat', messages: [] });
+  account.setState({ ...alice, revision: 2 });
+  assert.equal(account.getSnapshot().ownedWorkspaceHistory, history);
+  account.setState({ ...alice, origin: 'https://other.example' });
+  assert.equal(account.getSnapshot().ownedWorkspaceHistory.size, 0);
+  assert.equal(history.size, 0);
+  account.setState(alice);
+  const signedInHistory = account.getSnapshot().ownedWorkspaceHistory;
+  assert.notEqual(signedInHistory, history);
+  signedInHistory.set('fixture', { id: 'fixture', title: 'Saved chat', messages: [] });
+  account.setBrowserAuthPending(true);
+  assert.equal(signedInHistory.size, 0);
+  assert.equal(account.getSnapshot().ownedWorkspaceHistory.size, 0);
+});
+
 test('a late anonymous bootstrap read cannot undo a verified account', async () => {
   const oldRead = deferred();
   const account = createFriendsAccountState(() => oldRead.promise);

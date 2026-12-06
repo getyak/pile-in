@@ -1,5 +1,6 @@
 import type { FriendsState } from "./Friends";
 import type { RequestError } from "./friends-diagnostics";
+import type { OwnedWorkspaceThread } from "./web-agent-api";
 
 export type FriendContactPreference = {
   code: string;
@@ -39,11 +40,13 @@ type Snapshot = {
   refreshCount: number;
   browserAuthEpoch: number;
   browserAuthPending: boolean;
+  ownedWorkspaceHistory: Map<string, Pick<OwnedWorkspaceThread, "id" | "title" | "messages" | "truncated">>;
 };
 type StateUpdate = FriendsState | null | ((state: FriendsState | null) => FriendsState | null);
 
 export function createFriendsAccountState(load: (active: () => boolean) => Promise<FriendsState>) {
-  let snapshot: Snapshot = { state: null, error: "", refreshCount: 0, browserAuthEpoch: 0, browserAuthPending: false };
+  let snapshot: Snapshot = { state: null, error: "", refreshCount: 0, browserAuthEpoch: 0, browserAuthPending: false,
+    ownedWorkspaceHistory: new Map() };
   let version = 0;
   let pending: Promise<FriendsState | null> | undefined;
   let browserAuthPending = false;
@@ -62,8 +65,14 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
   const publish = (state: FriendsState | null, error = "", refreshCount = snapshot.refreshCount, failure?: unknown) => {
     if (state?.sessionExpired === true) sessionExpired = true;
     const next = withSession(state);
-    if (next?.profile?.code !== snapshot.state?.profile?.code || next?.origin !== snapshot.state?.origin) unconfirmedRequests.clear();
-    snapshot = { state: next, error, failure, refreshCount, browserAuthEpoch, browserAuthPending };
+    const accountChanged = next?.profile?.code !== snapshot.state?.profile?.code || next?.origin !== snapshot.state?.origin;
+    if (accountChanged) unconfirmedRequests.clear();
+    let { ownedWorkspaceHistory } = snapshot;
+    if (accountChanged || next?.auth?.signedIn !== true) {
+      ownedWorkspaceHistory.clear();
+      ownedWorkspaceHistory = new Map();
+    }
+    snapshot = { state: next, error, failure, refreshCount, browserAuthEpoch, browserAuthPending, ownedWorkspaceHistory };
     for (const listener of listeners) listener();
     return next;
   };
