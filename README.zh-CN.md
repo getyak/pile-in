@@ -5,6 +5,7 @@
   <a href="https://github.com/getyak/pile-in/releases">下载 Mac 版</a> ·
   <a href="https://getyak.github.io/pile-in/#demo">打开互动演示</a> ·
   <a href="https://getyak.github.io/pile-in/">官网</a> ·
+  <a href="docs/getting-started.zh-CN.md">上手与部署</a> ·
   <a href="README.md">English</a>
 </p>
 

@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - apps/marketing/**
+      - docs/getting-started*.md
       - pnpm-lock.yaml
       - .github/workflows/pile-in-site.yml
   push:
     branches: [main]
     paths:
       - apps/marketing/**
+      - docs/getting-started*.md
       - pnpm-lock.yaml
       - .github/workflows/pile-in-site.yml
   workflow_dispatch:

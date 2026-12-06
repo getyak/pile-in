@@ -1,6 +1,8 @@
 # Pile In 文档
 
-主仓库为 [getyak/agentroom](https://github.com/getyak/pile-in)。当前说明、接口契约和历史研究分别阅读。
+[上手、部署、Agent 注册与收发验收](getting-started.zh-CN.md) · [English setup guide](getting-started.md)
+
+主仓库为 [getyak/pile-in](https://github.com/getyak/pile-in)。当前说明、接口契约和历史研究分别阅读。
 
 原生 iPhone 客户端的编译、账号服务、工作区配对和推送配置见 [iPhone 说明](../apps/ios/README.md)。
 
