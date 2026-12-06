@@ -244,6 +244,8 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   box-shadow: var(--web-pop-shadow);
   color: var(--web-accent);
 }
+/* A floating jump control fills on hover, like the Mac .im-new-button — the one Mac control that does.
+   Everything else in the workspace hovers on the shared wash. */
 .web-peer-latest:hover { background: var(--web-tint); }
 
 .web-peer-footer {

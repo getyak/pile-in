@@ -261,7 +261,11 @@
   border: 0;
   border-radius: 7px;
 }
-.web-inbox-tool:hover, .web-inbox-tool[aria-pressed="true"] { color: var(--web-accent); background: var(--web-panel); }
+/* A filter tool hovers on the shared wash with its ink untouched; only the pressed one takes the panel and
+   the accent ink, so a hovered tool no longer reads as a switched-on filter. The Mac filter marks its active
+   state with a dot (.im-filter-active); these tools have no such marker, so the surface has to carry it. */
+.web-inbox-tool:hover { background: var(--web-hover); }
+.web-inbox-tool[aria-pressed="true"] { color: var(--web-accent); background: var(--web-panel); }
 .web-search:focus-within {
   border-color: var(--web-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--web-accent) 16%, transparent);
@@ -590,9 +594,10 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-owned-chat-timeline .web-agent-reply { align-self: flex-start; }
 .web-excerpt-trigger { margin-block-start: 6px; }
 .web-excerpt-trigger[hidden] { display: none; }
+/* The same 15px corner as the Mac modal (.im-app .modal in messenger.css). */
 .web-excerpt-dialog {
   width: min(520px, calc(100vw - 28px)); max-height: calc(100dvh - 40px); padding: 0; overflow: hidden;
-  color: var(--web-ink); background: var(--web-panel); border: 1px solid var(--web-line); border-radius: 18px;
+  color: var(--web-ink); background: var(--web-panel); border: 1px solid var(--web-line); border-radius: 15px;
   box-shadow: var(--web-dialog-shadow);
 }
 .web-excerpt-dialog::backdrop { background: #17162866; }
