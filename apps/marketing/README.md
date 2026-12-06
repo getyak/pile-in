@@ -12,4 +12,8 @@ browser. Sending, polls and sharing a link illustrate the product with
 sample data. The platform links and setup routes describe the official Web
 workspace, native apps, paired runners, and custom Friends or Matrix servers.
 
+The English and Simplified Chinese guides are rendered from the Markdown in
+`docs/getting-started*.md` during the Vite build. The site publishes them at
+`/guide/` and `/guide/zh-cn/`. Edits to either guide trigger the Pages workflow.
+
 The short product film lives beside the site. Use `film/` to change its source.
