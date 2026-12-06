@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { openFriendsService } from './friends-service.mjs';
@@ -1287,4 +1287,202 @@ test('relay returns scoped workspace history cursors and projected send acknowle
     ...presence, requestId: send.requestId, result: { thread: { ...page, sentMessageId: user.id } },
   })).status, 200);
   assert.equal((await call('owned-workspace-result', phone.token, { ...actor, requestId: send.requestId })).thread.sentMessageId, user.id);
+});
+
+test('a workspace send survives the Mac being offline and an ambiguous delivery acknowledgement', async t => {
+  const { call, login, restart, addTime, databasePath } = await fixture(t);
+  const mac = await login('owner'), outsider = await login('outsider');
+  addTime(61_000);
+  const sender = await login('owner');
+  const ownerScope = { actorCode: mac.code, sourceId };
+  const target = { agentId: 'claude', threadId: 'private-thread', clientId: randomUUID() };
+  const queuedText = 'unique private queued message';
+  const send = (operation, fields = {}, device = sender) => call('owned-workspace-send-' + operation, device.token, {
+    ...ownerScope, ...target, ...fields, actorCode: device.code,
+  });
+  const scope = { ...ownerScope, epoch: 1, claim: randomToken() };
+  const source = (action, fields = {}, publisher = mac) => call(action, publisher.token, { ...scope, ...fields, actorCode: publisher.code });
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Owner Mac',
+    agents: [{ id: 'claude', name: 'Claude Code', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await source('owned-workspace-claim')).status, 200);
+  assert.equal((await source('owned-workspace-withdraw', { claim: undefined, offline: true })).status, 200);
+  addTime(60_000);
+
+  const queue = { status: 200, state: 'queued', sourceOnline: false };
+  assert.deepEqual(await send('enqueue', { text: queuedText }), queue);
+  assert.deepEqual(await send('enqueue', { text: queuedText }), queue);
+  assert.equal((await send('enqueue', { text: 'different message' })).status, 409);
+  assert.equal((await send('status', {}, outsider)).status, 404);
+  assert.equal((await source('owned-workspace-send-claim', {}, sender)).status, 404);
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT count(*) n FROM owned_workspace_sends').get().n, 1);
+    assert.equal(db.prepare('SELECT instr(payload, ?) n FROM owned_workspace_sends').get(queuedText).n, 0);
+  } finally { db.close(); }
+
+  await restart();
+  addTime(8 * 60 * 60_000);
+  const newScope = { epoch: 2, claim: randomToken() };
+  assert.equal((await source('owned-workspace-claim', newScope)).status, 200);
+  assert.deepEqual(await source('owned-workspace-send-claim', newScope), {
+    status: 200, request: { ...target, text: queuedText }, validForMs: 4000,
+  });
+  assert.deepEqual(await send('cancel'), { status: 200, state: 'delivering', sourceOnline: true });
+  assert.deepEqual(await source('owned-workspace-send-claim', newScope), {
+    status: 200, request: { ...target, text: queuedText }, validForMs: 4000,
+  });
+  const resumed = { epoch: 3, claim: randomToken() };
+  assert.equal((await source('owned-workspace-claim', resumed)).durableSendPending, true);
+  assert.equal((await source('owned-workspace-send-finish', {
+    ...newScope, ...target, result: { messageId: 'saved-message' },
+  })).status, 404);
+  assert.deepEqual(await source('owned-workspace-send-claim', resumed), {
+    status: 200, request: { ...target, text: queuedText }, validForMs: 4000,
+  });
+  const finish = { ...resumed, ...target, result: { messageId: 'saved-message' } };
+  assert.deepEqual(await source('owned-workspace-send-finish', finish), { status: 200, ok: true });
+  assert.deepEqual(await source('owned-workspace-send-finish', finish), { status: 200, ok: true });
+  assert.equal((await source('owned-workspace-send-finish', { ...finish, result: { messageId: 'wrong-message' } })).status, 409);
+  assert.deepEqual(await source('owned-workspace-send-claim', resumed), { status: 200, request: null });
+  assert.deepEqual(await send('status'), { status: 200, state: 'delivered', messageId: 'saved-message' });
+  assert.deepEqual(await send('enqueue', { text: queuedText }), { status: 200, state: 'delivered', messageId: 'saved-message' });
+  const receipts = new DatabaseSync(databasePath, { readOnly: true });
+  try { assert.equal(receipts.prepare('SELECT payload FROM owned_workspace_sends').get().payload, null); }
+  finally { receipts.close(); }
+});
+
+test('a durable workspace cancellation survives a later enqueue and publication revocation drops queued text', async t => {
+  const { call, login, addTime } = await fixture(t);
+  const mac = await login('owner');
+  addTime(61_000);
+  const sender = await login('owner');
+  const ownerScope = { actorCode: mac.code, sourceId };
+  const target = { agentId: 'claude', threadId: 'private-thread', clientId: randomUUID() };
+  const agent = { id: 'claude', name: 'Claude Code', description: '', status: 'ready' };
+  const publish = () => call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Owner Mac', agents: [agent] });
+  const send = (operation, fields = {}) => call('owned-workspace-send-' + operation, sender.token, { ...ownerScope, ...target, ...fields });
+  const scope = { ...ownerScope, epoch: 1, claim: randomToken() };
+  assert.equal((await publish()).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, scope)).status, 200);
+
+  assert.equal((await send('status')).status, 404);
+  assert.deepEqual(await send('cancel'), { status: 200, state: 'canceled' });
+  assert.deepEqual(await send('enqueue', { text: 'Late enqueue' }), { status: 200, state: 'canceled' });
+  assert.equal((await send('enqueue', { text: 'Wrong thread', threadId: 'other-thread' })).status, 409);
+  assert.deepEqual(await call('owned-workspace-send-claim', mac.token, scope), { status: 200, request: null });
+
+  const second = { clientId: randomUUID() };
+  assert.equal((await send('enqueue', { ...second, text: 'Before withdrawal' })).state, 'queued');
+  assert.equal((await call('owned-workspace-withdraw', mac.token, { ...scope, claim: undefined })).status, 200);
+  assert.equal((await send('status', second)).state, 'unavailable');
+  assert.equal((await send('enqueue', { clientId: randomUUID(), text: 'After withdrawal' })).status, 404);
+  assert.equal((await call('owned-workspace-claim', mac.token, { ...scope, epoch: 2 })).status, 200);
+  assert.deepEqual(await call('owned-workspace-send-claim', mac.token, { ...scope, epoch: 2 }), { status: 200, request: null });
+
+  const third = { clientId: randomUUID() };
+  assert.equal((await send('enqueue', { ...third, text: 'Before agent removal' })).state, 'queued');
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Owner Mac', agents: [] })).status, 200);
+  assert.equal((await send('status', third)).state, 'unavailable');
+  assert.equal((await publish()).status, 200);
+  assert.deepEqual(await call('owned-workspace-send-claim', mac.token, { ...scope, epoch: 2 }), { status: 200, request: null });
+
+  const fourth = { clientId: randomUUID() };
+  assert.equal((await send('enqueue', { ...fourth, text: 'Bounded pending lifetime' })).state, 'queued');
+  addTime(8 * 24 * 60 * 60_000);
+  assert.equal((await send('status', fourth)).state, 'unavailable');
+});
+
+test('a workspace rerun command is scoped to a delivered message, without accepting new text', async t => {
+  const { call, login } = await fixture(t);
+  const mac = await login('owner');
+  const actor = { actorCode: mac.code, sourceId };
+  const ready = { ...actor, epoch: 1, claim: randomToken() };
+  const command = { operation: 'retry-delivered', agentId: 'claude', threadId: 'private-thread',
+    clientId: randomUUID(), messageId: 'original-message', runId: 'previous-failed-run' };
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Owner Mac',
+    agents: [{ id: 'claude', name: 'Claude Code', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, ready)).status, 200);
+  const submit = fields => call('owned-workspace-submit', mac.token, { ...actor, ...command, ...fields });
+  assert.equal((await submit({ text: 'unexpected new text' })).status, 400);
+  assert.equal((await submit({ beforeMessageId: 'cursor' })).status, 400);
+  assert.equal((await submit({ messageId: undefined })).status, 400);
+  assert.equal((await submit({ runId: undefined })).status, 400);
+  assert.equal((await submit({ operation: 'read' })).status, 400);
+  const { status, requestId } = await submit({});
+  assert.equal(status, 200);
+  assert.deepEqual((await call('owned-workspace-claim', mac.token, ready)).request, { id: requestId, ...command });
+  const message = { id: command.messageId, role: 'user', text: 'original message',
+    createdAt: '2026-12-06T01:00:00.000Z', executionState: 'failed', replyRetryRunId: 'new-failed-run',
+    outgoingClientId: randomUUID() };
+  const thread = { id: command.threadId, title: 'Original chat', agentId: command.agentId, messages: [message] };
+  assert.equal((await call('owned-workspace-finish', mac.token, { ...ready, requestId, result: { thread } })).status, 200);
+  const result = await call('owned-workspace-result', mac.token, { ...actor, requestId });
+  assert.equal(result.state, 'complete');
+  assert.deepEqual(result.thread, thread);
+});
+
+test('a short launch grant ends with the underlying authority and a claimed expiry remains unknown', async t => {
+  const { call, login, addTime, now, databasePath } = await fixture(t);
+  const mac = await login('owner');
+  addTime(61_000);
+  const sender = await login('owner');
+  const ownerScope = { sourceId, actorCode: mac.code };
+  const agent = { id: 'claude', name: 'Claude Code', description: '', status: 'ready' };
+  const ready = { ...ownerScope, epoch: 1, claim: randomToken() };
+  const message = { ...ownerScope, agentId: agent.id, threadId: 'private-thread', clientId: randomUUID() };
+  const op = (name, fields = {}) => call('owned-workspace-send-' + name, sender.token, { ...message, ...fields });
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Owner Mac', agents: [agent] })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, ready)).status, 200);
+  assert.equal((await op('enqueue', { text: 'Expiry with an uncertain acknowledgement' })).state, 'queued');
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.prepare('UPDATE friend_login_sessions SET expires_at=? WHERE token_hash=?').run(now() + 900, digest(sender.token));
+    db.prepare('UPDATE owned_workspace_sends SET expires_at=? WHERE client_id=?').run(now() + 600, message.clientId);
+  } finally { db.close(); }
+  const { validForMs, request } = await call('owned-workspace-send-claim', mac.token, ready);
+  assert.equal(validForMs, 600);
+  assert.equal(request.clientId, message.clientId);
+  addTime(601);
+  assert.deepEqual(await op('status'), { status: 200, state: 'unknown' });
+  assert.deepEqual(await op('cancel'), { status: 200, state: 'unknown' });
+  assert.deepEqual(await call('owned-workspace-send-claim', mac.token, ready), { status: 200, request: null });
+  const receipt = new DatabaseSync(databasePath, { readOnly: true });
+  try { assert.equal(receipt.prepare('SELECT payload FROM owned_workspace_sends').get().payload, null); }
+  finally { receipt.close(); }
+  const finish = { ...message, ...ready, result: { messageId: 'committed-before-expiry' } };
+  assert.deepEqual(await call('owned-workspace-send-finish', mac.token, finish), { status: 200, ok: true });
+  assert.deepEqual(await op('status'), { status: 200, state: 'delivered', messageId: 'committed-before-expiry' });
+});
+
+test('a claimed send remains unknown when access is lost, and a missing queue key fails closed', async t => {
+  const { call, login, addTime, databasePath, restart } = await fixture(t);
+  const mac = await login('owner');
+  addTime(61_000);
+  const sender = await login('owner');
+  const scope = { sourceId, actorCode: mac.code };
+  const agent = { id: 'claude', name: 'Claude Code', description: '', status: 'ready' };
+  const message = { ...scope, agentId: agent.id, threadId: 'private-thread', clientId: randomUUID() };
+  const op = (name, fields = {}) => call('owned-workspace-send-' + name, sender.token, { ...message, ...fields });
+  const publish = agents => call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Owner Mac', agents });
+  const ready = { ...scope, epoch: 1, claim: randomToken() };
+  assert.equal((await publish([agent])).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, ready)).status, 200);
+  assert.equal((await op('enqueue', { text: 'Already claimed' })).state, 'queued');
+  assert.equal((await call('owned-workspace-send-claim', mac.token, ready)).request.clientId, message.clientId);
+  assert.equal((await publish([])).status, 200);
+  assert.deepEqual(await op('status'), { status: 200, state: 'unknown' });
+  assert.equal((await publish([agent])).status, 200);
+
+  const key = join(dirname(databasePath), 'owned-workspace-send.key');
+  await rename(key, key + '.temporarily-missing');
+  await restart();
+  assert.equal((await op('enqueue', { clientId: randomUUID(), text: 'Must not create a replacement key' })).status, 500);
+  await assert.rejects(access(key), { code: 'ENOENT' });
+  await rename(key + '.temporarily-missing', key);
+  const next = { ...message, clientId: randomUUID() };
+  assert.equal((await op('enqueue', { ...next, text: 'Existing key recovered' })).state, 'queued');
+  assert.equal((await call('owned-workspace-send-claim', mac.token, ready)).request.clientId, next.clientId);
+  assert.equal((await call('auth-logout', sender.token, { actorCode: sender.code })).status, 200);
+  assert.deepEqual(await call('owned-workspace-send-status', mac.token, next), { status: 200, state: 'unknown' });
+  assert.deepEqual(await call('owned-workspace-send-claim', mac.token, ready), { status: 200, request: null });
 });

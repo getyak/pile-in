@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
 import { approvalChoices, approvalLabel, minimumRoomMembers, maximumRoomMembers, reviewFingerprint } from './owned-workspace-approval.mjs';
+import { OwnedWorkspaceSendQueue } from './owned-workspace-send-queue.mjs';
 
 const identifier = /^[A-Za-z0-9_-]{1,128}$/;
 const receipt = /^[A-Za-z0-9_-]{22,80}$/;
@@ -19,6 +20,7 @@ const maximumQueuedChatCommands = 24;
 const maximumQueuedApprovalDecisions = 4;
 export const maximumOwnedApprovalPreviews = 24;
 const approvalCategories = new Set(['tool', 'agent', 'provider', 'permission', 'action']);
+const executionStates = new Set(['waiting-login', 'waiting-agent', 'running', 'needs-check', 'failed']);
 export const maximumWorkspaceResultBytes = 60_000;
 const invalid = () => new APIError(400, 'owned_workspace_invalid', '请检查工作区操作');
 const unavailable = () => new APIError(404, 'owned_workspace_unavailable', '这个工作区或 Agent 当前不可用');
@@ -27,17 +29,32 @@ const offline = () => new APIError(503, 'owned_workspace_offline', '来源 Mac �
 
 export const ownedWorkspaceRelayActions = {
   'owned-workspace-submit': ['actorCode', 'sourceId', 'agentId', 'threadId', 'operation', 'clientId', 'text',
-    'decisionId', 'reviewRequestId', 'version', 'choice', 'beforeMessageId'],
+    'decisionId', 'reviewRequestId', 'version', 'choice', 'beforeMessageId', 'messageId', 'runId'],
   'owned-workspace-result': ['actorCode', 'sourceId', 'requestId', 'clientId', 'agentId', 'threadId'],
   'owned-workspace-claim': ['actorCode', 'sourceId', 'epoch', 'claim', 'approvalPreview', 'approvalDecisions'],
   'owned-workspace-authorize-answer': ['actorCode', 'sourceId', 'epoch', 'requestId', 'claim'],
   'owned-workspace-finish': ['actorCode', 'sourceId', 'epoch', 'requestId', 'claim', 'result'],
   'owned-workspace-withdraw': ['actorCode', 'sourceId', 'epoch', 'offline'],
+  'owned-workspace-send-enqueue': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId', 'text'],
+  'owned-workspace-send-status': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId'],
+  'owned-workspace-send-cancel': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId'],
+  'owned-workspace-send-claim': ['actorCode', 'sourceId', 'epoch', 'claim'],
+  'owned-workspace-send-finish': ['actorCode', 'sourceId', 'epoch', 'claim', 'clientId', 'agentId', 'threadId', 'result'],
 };
+
+const publisherActions = new Set(['owned-workspace-claim', 'owned-workspace-authorize-answer', 'owned-workspace-finish',
+  'owned-workspace-withdraw', 'owned-workspace-send-claim', 'owned-workspace-send-finish']);
 
 function validate(value, pattern) {
   if (typeof value !== 'string' || !pattern.test(value)) throw invalid();
   return value;
+}
+
+function sendTarget(input) {
+  return {
+    clientId: validate(input.clientId, receipt), agentId: validate(input.agentId, identifier),
+    threadId: validate(input.threadId, identifier),
+  };
 }
 
 function looksUpSend(input) {
@@ -46,6 +63,14 @@ function looksUpSend(input) {
 
 function command(input) {
   const clientId = validate(input.clientId, receipt);
+  if (input.operation === 'retry-delivered') {
+    if ([input.text, input.beforeMessageId, input.decisionId, input.reviewRequestId, input.version, input.choice]
+      .some(value => value !== undefined)) throw invalid();
+    return { operation: input.operation, clientId, agentId: validate(input.agentId, identifier),
+      threadId: validate(input.threadId, identifier), messageId: validate(input.messageId, identifier),
+      runId: validate(input.runId, identifier) };
+  }
+  if (input.messageId !== undefined || input.runId !== undefined) throw invalid();
   if (input.operation === 'history') {
     if ([input.text, input.decisionId, input.reviewRequestId, input.version, input.choice].some(value => value !== undefined)) throw invalid();
     return { operation: 'history', clientId, agentId: validate(input.agentId, identifier), threadId: validate(input.threadId, identifier),
@@ -136,7 +161,14 @@ function projectedResult(value, request) {
   const messages = thread.messages.map(message => {
     if (!message || !identifier.test(message.id ?? '') || !['user', 'assistant'].includes(message.role) ||
         typeof message.text !== 'string' || typeof message.createdAt !== 'string' || message.createdAt.length > 64) throw invalid();
-    return { id: message.id, role: message.role, text: message.text, createdAt: message.createdAt };
+    const executionState = message.role === 'user' && executionStates.has(message.executionState) ? message.executionState : undefined;
+    const replyRetryRunId = executionState === 'failed' && typeof message.replyRetryRunId === 'string' &&
+      identifier.test(message.replyRetryRunId) ? message.replyRetryRunId : undefined;
+    const outgoingClientId = message.role === 'user' && typeof message.outgoingClientId === 'string' &&
+      receipt.test(message.outgoingClientId) ? message.outgoingClientId : undefined;
+    return { id: message.id, role: message.role, text: message.text, createdAt: message.createdAt,
+      ...(executionState && { executionState }), ...(replyRetryRunId && { replyRetryRunId }),
+      ...(outgoingClientId && { outgoingClientId }) };
   });
   const { historyCursor, readSequence, readBaseline } = thread;
   if (historyCursor !== undefined && (historyCursor !== messages[0]?.id || !identifier.test(historyCursor))) throw invalid();
@@ -152,7 +184,7 @@ function projectedResult(value, request) {
 }
 
 export class OwnedWorkspaceRelay {
-  constructor(directory) {
+  constructor(directory, dataDir) {
     this.directory = directory;
     this.db = directory.db;
     this.clock = directory.clock;
@@ -215,6 +247,11 @@ export class OwnedWorkspaceRelay {
         DELETE FROM owned_workspace_requests WHERE owner=NEW.owner AND source_id=NEW.source_id
           AND operation IN ('approval-detail','approval-answer');
       END;`);
+    this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir);
+  }
+
+  expireSends() {
+    this.directory.transaction(() => this.sendQueue.expire(this.clock()));
   }
 
   usesPreviewBudget(input, session, browser, token) {
@@ -232,7 +269,7 @@ export class OwnedWorkspaceRelay {
   }
 
   act(input, session, browser, token) {
-    const isPublisher = ['owned-workspace-claim', 'owned-workspace-authorize-answer', 'owned-workspace-finish', 'owned-workspace-withdraw'].includes(input.action);
+    const isPublisher = publisherActions.has(input.action);
     if (!session || isPublisher && browser) throw new APIError(401, 'friend_login_required', '请先登录 Pile In 账号');
     if (input.actorCode !== session.code) throw new APIError(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
     const sourceId = validate(input.sourceId, identifier);
@@ -252,17 +289,61 @@ export class OwnedWorkspaceRelay {
         case 'owned-workspace-authorize-answer': return this.authorizeAnswer(source, agents, input, sessionHash, now);
         case 'owned-workspace-finish': return this.finish(source, agents, input, sessionHash, now);
         case 'owned-workspace-withdraw': return this.withdraw(source, input, now);
+        case 'owned-workspace-send-enqueue':
+        case 'owned-workspace-send-status':
+        case 'owned-workspace-send-cancel':
+          return this.sendOperation(source, agents, input, sessionHash, now);
+        case 'owned-workspace-send-claim':
+        case 'owned-workspace-send-finish':
+          return this.publisherSendOperation(source, agents, input, sessionHash, now);
         default: throw invalid();
       }
     });
   }
 
   presence(source, now) {
-    return this.db.prepare(`SELECT p.epoch,p.seen_at,p.enabled,p.approval_preview_seen_at,p.approval_decisions_seen_at,p.source_session,s.token_hash IS NOT NULL AS signed_in
+    return this.db.prepare(`SELECT p.epoch,p.seen_at,p.enabled,p.approval_preview_seen_at,p.approval_decisions_seen_at,
+      p.source_session,s.expires_at AS session_expires_at,s.token_hash IS NOT NULL AS signed_in
       FROM owned_workspace_presence p
       LEFT JOIN friend_login_sessions s ON s.token_hash=p.source_session AND s.expires_at>? AND s.browser=0
         AND s.code=p.owner AND s.device_key=?
       WHERE p.owner=? AND p.source_id=?`).get(now, source.publisher_device, source.owner, source.source_id);
+  }
+
+  sendOperation(source, agents, input, sessionHash, now) {
+    const target = sendTarget(input);
+    this.sendQueue.expire(now);
+    const row = this.sendQueue.find(source, target);
+    const presence = this.presence(source, now);
+    const sourceOnline = Boolean(presence?.enabled && presence.signed_in && now - presence.seen_at < heartbeatLifetime);
+    if (input.action === 'owned-workspace-send-status') {
+      if (!row) throw unavailable();
+      return this.sendQueue.project(row, sourceOnline);
+    }
+    if (input.action === 'owned-workspace-send-cancel') {
+      return this.sendQueue.cancel(source, target, row, sourceOnline, now);
+    }
+    if (!row && (!presence?.enabled || !agents.has(target.agentId))) throw unavailable();
+    if (typeof input.text !== 'string' || input.text.length > 30_000 || !input.text.trim()) throw invalid();
+    return this.sendQueue.enqueue(source, target, input.text.trim(), row, sessionHash, sourceOnline, now);
+  }
+
+  publisherSendOperation(source, agents, input, sessionHash, now) {
+    const epoch = this.assertEpoch(input);
+    const proof = digest(validate(input.claim, claimToken));
+    const presence = this.presence(source, now);
+    if (!presence?.enabled || !presence.signed_in || presence.epoch !== epoch || presence.source_session !== sessionHash ||
+        now - presence.seen_at >= heartbeatLifetime) throw unavailable();
+    if (input.action === 'owned-workspace-send-claim') {
+      const publisherDeadline = Math.min(presence.session_expires_at, presence.seen_at + heartbeatLifetime);
+      return this.sendQueue.claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline);
+    }
+    const target = sendTarget(input);
+    const { result } = input;
+    if (!result || typeof result !== 'object' || Array.isArray(result) || Object.keys(result).length !== 1) throw invalid();
+    const denied = result.unavailable === true;
+    const messageId = denied ? null : validate(result.messageId, identifier);
+    return this.sendQueue.finish(source, target, proof, epoch, denied ? 'unavailable' : 'delivered', messageId, now);
   }
 
   browserSources(owner, sources) {
@@ -458,13 +539,14 @@ export class OwnedWorkspaceRelay {
     const row = this.activeRequest(source, now, `r.epoch=? AND r.command IS NOT NULL AND r.result IS NULL AND
       (r.claim_hash=? OR r.authorized_until IS NULL AND (r.claim_expires_at IS NULL OR r.claim_expires_at<=?))
       ORDER BY (r.claim_hash IS NOT ?) ASC,(r.agent_id=?) ASC,r.rowid LIMIT 1`, [epoch, proof, now, proof, previewAgent]);
-    if (!row) return { request: null };
+    const durableSend = this.sendQueue.claimable(source, epoch, proof, now) ? { durableSendPending: true } : {};
+    if (!row) return { request: null, ...durableSend };
     if ((row.agent_id === previewAgent ? !preview : !agents.has(row.agent_id)) || isWritingApproval(row.operation) && !approvals) {
       this.db.prepare('DELETE FROM owned_workspace_requests WHERE id=?').run(row.id);
-      return { request: null };
+      return { request: null, ...durableSend };
     }
     this.db.prepare('UPDATE owned_workspace_requests SET claim_hash=?,claim_expires_at=? WHERE id=?').run(proof, now + claimLifetime, row.id);
-    return { request: { id: row.id, ...JSON.parse(row.command) } };
+    return { request: { id: row.id, ...JSON.parse(row.command) }, ...durableSend };
   }
 
   authorizeAnswer(source, agents, input, sessionHash, now) {
@@ -529,6 +611,7 @@ export class OwnedWorkspaceRelay {
     if (existing && epoch < existing.epoch) throw conflicted();
     const remainsAvailable = input.offline === true && existing?.enabled === 1;
     this.db.prepare('DELETE FROM owned_workspace_requests WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
+    if (!remainsAvailable) this.sendQueue.withdraw(source, now);
     this.db.prepare(`INSERT INTO owned_workspace_presence (owner,source_id,epoch,seen_at,enabled,source_session)
       VALUES (?,?,?,0,?,NULL) ON CONFLICT(owner,source_id) DO UPDATE SET epoch=excluded.epoch,seen_at=0,
         enabled=excluded.enabled,source_session=NULL,approval_preview_seen_at=0,approval_decisions_seen_at=0`)

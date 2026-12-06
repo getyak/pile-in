@@ -17,6 +17,8 @@ const verifiedActorActions = new Set([
   'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw', 'card-owned-shares',
   'conversation-preferences-set', 'conversation-read', 'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt',
   'owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result',
+  'owned-workspace-send-enqueue', 'owned-workspace-send-status', 'owned-workspace-send-cancel',
+  'owned-workspace-send-claim', 'owned-workspace-send-finish',
   'owned-workspace-claim', 'owned-workspace-authorize-answer', 'owned-workspace-finish', 'owned-workspace-withdraw',
 ]);
 

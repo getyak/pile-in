@@ -2,6 +2,7 @@ import { api, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import type { OwnedSendReceipt } from "./owned-workspace-send-history";
+import type { OwnedWorkspaceSend, OwnedWorkspaceSendResult, OwnedWorkspaceSendTransport } from "./owned-workspace-outbox";
 
 export type WebAgent = { builtIn?: true; id: string; name: string; description?: string; unreadCount?: number; readSequence?: number };
 export type OwnedAgentSource = {
@@ -17,7 +18,7 @@ export type OwnedAgentSource = {
 type WorkspaceCommand =
   | { operation: "open"; clientId: string }
   | { operation: "read"; clientId: string; threadId: string }
-  | { operation: "send"; clientId: string; threadId: string; text: string };
+  | { operation: "retry-delivered"; clientId: string; threadId: string; messageId: string; runId: string };
 
 export type OwnedWorkspaceThread = {
   id: string;
@@ -26,7 +27,8 @@ export type OwnedWorkspaceThread = {
   truncated?: boolean;
   readSequence?: number;
   readBaseline?: number;
-  messages: { id: string; role: "user" | "assistant"; text: string; createdAt: string }[];
+  messages: { id: string; role: "user" | "assistant"; text: string; createdAt: string;
+    executionState?: "waiting-login" | "waiting-agent" | "running" | "failed" | "needs-check"; replyRetryRunId?: string; outgoingClientId?: string }[];
 };
 
 export type OwnedThreadIndexEntry = {
@@ -92,6 +94,25 @@ export async function openOwnedWorkspaceThread(
   if (!result.thread) throw ownedWorkspaceRejected();
   return command.operation === "read" ? { ...result.thread, readRequestId: result.requestId } : result.thread;
 }
+
+async function ownedWorkspaceSendAction(operation: keyof OwnedWorkspaceSendTransport,
+  send: OwnedWorkspaceSend, signal: AbortSignal): Promise<OwnedWorkspaceSendResult> {
+  const { actorCode, sourceId, agentId, threadId, clientId, text } = send;
+  const result = await ownedFriendsAction<OwnedWorkspaceSendResult>(actorCode, {
+    action: `owned-workspace-send-${operation}`, sourceId, agentId, threadId, clientId,
+    ...(operation === "enqueue" && { text }),
+  }, signal);
+  if ((result?.state === "queued" || result?.state === "delivering") && typeof result.sourceOnline === "boolean" ||
+      result?.state === "delivered" && typeof result.messageId === "string" && result.messageId.length > 0 ||
+      result?.state === "canceled" || result?.state === "unavailable" || result?.state === "unknown") return result;
+  throw new RequestError("未收到有效的发送回执。", "owned_workspace_receipt_invalid", 502);
+}
+
+export const ownedWorkspaceSendTransport: OwnedWorkspaceSendTransport = {
+  enqueue: (send, signal) => ownedWorkspaceSendAction("enqueue", send, signal),
+  status: (send, signal) => ownedWorkspaceSendAction("status", send, signal),
+  cancel: (send, signal) => ownedWorkspaceSendAction("cancel", send, signal),
+};
 
 export async function readOwnedWorkspaceSendReceipt(
   { actorCode, sourceId, agentId, threadId, clientId }: Pick<OwnedSendReceipt,

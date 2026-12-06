@@ -450,6 +450,19 @@ export class Messenger {
     return this.store.transaction(() => this.appendAcceptedMessage(thread, body, validateInput, actorId, acceptedOptions));
   }
 
+  retryMessageRun(thread, run) {
+    const message = thread.messages.find(item => item.id === run.messageId);
+    if (!message) fail('找不到原消息', 404, 'not_found');
+    const retry = this.store.appendRun(thread, { ...message, mode: run.mode, localAgentId: run.localAgentId || 'codex',
+      connectionId: run.connectionId, action: run.action, memoryIds: run.memoryIds, reuseMessageId: message.id, executionSnapshot: run.executionSnapshot,
+      workingProject: run.workingProject, contactId: run.contactId, contactSnapshot: run.contactSnapshot, participantSnapshot: run.participantSnapshot,
+      conversationSnapshot: run.conversationSnapshot, visibleAfterMessageId: run.visibleAfterMessageId, responsePolicy: run.responsePolicy,
+      imPolicy: run.imPolicy, participantMemberships: run.participantMemberships, connectionIdentityId: run.id });
+    if (run.artifactHandoff) retry.artifactHandoff = run.artifactHandoff;
+    this.workspaces.copySnapshot(thread, run, retry);
+    return retry;
+  }
+
   appendWorkspaceRun(agentId, trigger, validateInput) {
     const contact = this.publicContact(this.workspaces.ownerAgent(agentId));
     if (!['codex', 'claude', 'pi'].includes(contact.binding.localAgentId) || contact.execution?.runtime?.protocol === 'acp') {
@@ -461,10 +474,15 @@ export class Messenger {
     return { threadId: accepted.id, runId: accepted.runs.at(-1).id };
   }
 
-  appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, taskPlan, workingProject, ownerArtifactHandoff }) {
+  appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, taskPlan, workingProject, ownerArtifactHandoff,
+    deferredExecutionKey, resumeMessageId }) {
     if (thread.taskTeam?.finishedAt) fail('这次任务已经结束', 409, 'task_team_finished');
     if (thread.purpose === 'roomie') fail('请从向导对话打开配置', 409, 'roomie_route');
     if (!thread.memberIds.includes(actorId)) fail('你已不在这个群聊中', 403, 'membership_required');
+    if (resumeMessageId && !thread.messages.some(message => message.id === resumeMessageId &&
+        message.role === 'user' && message.contactId === actorId && message.ownedWorkspaceExecution === 'pending')) {
+      fail('找不到待处理的消息', 404, 'not_found');
+    }
     let artifactHandoff;
     if (Object.hasOwn(body, 'artifactHandoff')) {
       if (!ownerArtifactHandoff || actorId !== SELF || workspaceTrigger || goalSchedule || taskPlan || workingProject) {
@@ -511,7 +529,7 @@ export class Messenger {
     const assignments = plan ? plan.stages.flatMap(({ contactIds, instruction, sharePrevious, shareAttachments }, stage) =>
       contactIds.map(contactId => ({ contact: agents.find(agent => agent.id === contactId), instruction, stage, sharePrevious, shareAttachments }))) : targets.map(contact => ({ contact }));
     const skippedContacts = [];
-    const inputs = assignments.flatMap(({ contact, instruction, stage, sharePrevious, shareAttachments }, index) => {
+    const inputs = (deferredExecutionKey ? [] : assignments).flatMap(({ contact, instruction, stage, sharePrevious, shareAttachments }, index) => {
       if (plan && ((!taskPlan && contact.binding.type !== 'local') || thread.responsePolicies[contact.id] === 'manual')) {
         fail(`${contact.name} 需要是当前群内允许回应的本机伙伴，才能接收协作步骤`, 409, 'group_task_unavailable');
       }
@@ -569,8 +587,9 @@ export class Messenger {
         responsePolicy: thread.kind === 'direct' ? 'direct' : thread.responsePolicies[contact.id] || 'auto' };
       return [this.options.groupSharing?.prepareRun(thread, prepared, body, actorId) || prepared];
     });
+    if (resumeMessageId && !inputs.length) fail('这条消息当前无法继续处理', 409, 'agent_unavailable');
     this.options.groupSharing?.validateDispatch(thread, inputs);
-    let messageId;
+    let messageId = resumeMessageId;
     const stageRuns = new Map();
     for (const { groupStage, ...input } of inputs) {
       if (input.groupTask) input.groupTask.prerequisiteRunIds = Array.from({ length: groupStage }, (_, stage) => stageRuns.get(stage)).flat();
@@ -583,7 +602,8 @@ export class Messenger {
     }
     if (!inputs.length) {
       messageId = id('msg');
-      thread.messages.push({ id: messageId, role: 'user', text: basic.text, attachments: basic.attachments.map(a => ({ ...a, id: id('att'), size: a.media?.size ?? Buffer.byteLength(a.text) })), createdAt: now() });
+      thread.messages.push({ id: messageId, role: 'user', text: basic.text, attachments: basic.attachments.map(a => ({ ...a, id: id('att'), size: a.media?.size ?? Buffer.byteLength(a.text) })), createdAt: now(),
+        ...(deferredExecutionKey && { ownedWorkspaceExecution: 'pending', ownedWorkspaceExecutionKey: deferredExecutionKey }) });
     }
     const message = thread.messages.find(m => m.id === messageId);
     Object.assign(message, { contactId: actorId, recipientIds: [...thread.memberIds], replyTo: reply?.id || null, ...(publication ? { groupShareId: publication.id } : {}), ...(skippedContacts.length ? { skippedContacts } : {}), deliveryState: publication ? 'saved' : thread.memberIds.some(x => x !== SELF && this.store.require('contact', x).kind === 'human') ? 'local_only' : 'saved' });

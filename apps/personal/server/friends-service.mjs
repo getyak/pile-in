@@ -1333,7 +1333,8 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   const providerLogin = providerConfigs.size ? new FriendsProviderLogin(accounts, providerConfigs) : null;
   const mobileSources = new FriendsMobileSources(directory.db, clock, owner => directory.bump(owner));
   directory.mobileSources = mobileSources;
-  const ownedWorkspaceRelay = new OwnedWorkspaceRelay(directory);
+  const ownedWorkspaceRelay = new OwnedWorkspaceRelay(directory, dataDir);
+  ownedWorkspaceRelay.expireSends();
   const mobilePush = new FriendsMobilePush(directory, sendPush, () => origin);
   directory.mobilePush = mobilePush;
   const matrix = matrixConfig && accounts.required ? new FriendsManagedMatrix(accounts, matrixConfig) : null;
@@ -1676,6 +1677,8 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         if (ownedWorkspaceRelay.usesPreviewBudget(input, session, accountIdentity.browser, accountIdentity.token)) {
           checkRate(buckets, `owned-workspace-preview:${session.device}`, 120);
           checkRate(buckets, `owned-workspace-preview-ip:${ip}`, 480);
+        } else if (input.action.startsWith('owned-workspace-send-')) {
+          checkRate(buckets, `owned-workspace-send:${session.device}`, 240);
         } else {
           checkRate(buckets, `owned-workspace:${session.device}`, 180);
         }
@@ -2137,16 +2140,17 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     });
   } catch (error) { liveActivities.close(); mobilePush.close(); await webAgentService.close(); directory.db.close(); throw error; }
   origin ||= `http://127.0.0.1:${server.address().port}`;
-  const diningExpiry = setInterval(() => {
+  const privateDataExpiry = setInterval(() => {
     try { directory.groups.dining.expire(); } catch { /* The expiry is enforced on read and delivery. */ }
+    try { ownedWorkspaceRelay.expireSends(); } catch { /* The expiry is enforced on read and delivery. */ }
   }, 60_000);
-  diningExpiry.unref();
+  privateDataExpiry.unref();
   mobilePush.kick();
   liveActivities.kick();
   return {
     origin, port: server.address().port,
     async close() {
-      clearInterval(diningExpiry);
+      clearInterval(privateDataExpiry);
       shutdown.abort();
       mobilePush.close();
       liveActivities.close();
