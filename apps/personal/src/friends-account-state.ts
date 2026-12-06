@@ -40,7 +40,7 @@ type Snapshot = {
   refreshCount: number;
   browserAuthEpoch: number;
   browserAuthPending: boolean;
-  ownedWorkspaceHistory: Map<string, Pick<OwnedWorkspaceThread, "id" | "title" | "messages" | "truncated">>;
+  ownedWorkspaceHistory: Map<string, Pick<OwnedWorkspaceThread, "id" | "title" | "messages" | "truncated"> & { sourceId: string }>;
 };
 type StateUpdate = FriendsState | null | ((state: FriendsState | null) => FriendsState | null);
 

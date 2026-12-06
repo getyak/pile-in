@@ -513,6 +513,10 @@ try {
     catalog.getByTestId('web-owned-agent-sources-refresh').click(),
   ]);
   await expect(sourceRow).toHaveAttribute('data-source-id', source.id);
+  await page.goto(exactConversationUrl);
+  await expect(chat).toHaveAttribute('data-thread-id', original.id, { timeout: 25_000 });
+  await page.getByTestId('web-nav-agents').click();
+  await expect(sourceRow).toHaveAttribute('data-source-id', source.id);
   const openTab = await context.newPage();
   await openTab.goto(exactConversationUrl);
   const openChat = openTab.getByTestId('web-owned-workspace-chat');
@@ -527,6 +531,23 @@ try {
   await sourceRow.getByTestId('web-owned-source-remove-confirm').click();
   await expect(catalog).toContainText('这个账号还没有可用的工作区', { timeout: 15_000 });
   await expect(sourceRow).toHaveCount(0);
+  const releaseRetiredRead = Promise.withResolvers();
+  const holdRetiredRead = async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON()?.action === 'owned-workspace-submit') {
+      await releaseRetiredRead.promise;
+    }
+    await route.fallback();
+  };
+  await page.route(endpoint, holdRetiredRead);
+  try {
+    await page.goBack();
+    await expect(chat.getByRole('status')).toHaveText('正在连接来源 Mac…');
+    await expect(chat.getByTestId('web-owned-chat-message')).toHaveCount(0);
+  } finally {
+    releaseRetiredRead.resolve();
+    await page.unroute(endpoint, holdRetiredRead);
+  }
   await openTab.bringToFront();
   await expect(openChat).toContainText('这个工作区或 Agent 当前不可用');
   await expect(openChat.getByTestId('web-owned-chat-message')).toHaveCount(0);

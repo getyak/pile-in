@@ -62,7 +62,7 @@ test('keeps workspace history only for the current signed-in account and service
   const alice = signedIn('Alice');
   account.setState(alice);
   const history = account.getSnapshot().ownedWorkspaceHistory;
-  history.set('fixture', { id: 'fixture', title: 'Saved chat', messages: [] });
+  history.set('fixture', { sourceId: 'fixture-source', id: 'fixture', title: 'Saved chat', messages: [] });
   account.setState({ ...alice, revision: 2 });
   assert.equal(account.getSnapshot().ownedWorkspaceHistory, history);
   account.setState({ ...alice, origin: 'https://other.example' });
@@ -71,7 +71,7 @@ test('keeps workspace history only for the current signed-in account and service
   account.setState(alice);
   const signedInHistory = account.getSnapshot().ownedWorkspaceHistory;
   assert.notEqual(signedInHistory, history);
-  signedInHistory.set('fixture', { id: 'fixture', title: 'Saved chat', messages: [] });
+  signedInHistory.set('fixture', { sourceId: 'fixture-source', id: 'fixture', title: 'Saved chat', messages: [] });
   account.setBrowserAuthPending(true);
   assert.equal(signedInHistory.size, 0);
   assert.equal(account.getSnapshot().ownedWorkspaceHistory.size, 0);

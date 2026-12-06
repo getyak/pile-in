@@ -197,7 +197,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
           const key = historyKey(sourceId, agentId, next.id);
           const { id, title, messages, truncated } = next;
           historyCache.delete(key);
-          historyCache.set(key, { id, title, messages, truncated });
+          historyCache.set(key, { sourceId, id, title, messages, truncated });
           const oldest = historyCache.keys().next().value;
           if (oldest !== undefined && historyCache.size > workspaceHistoryLimit) historyCache.delete(oldest);
         }
