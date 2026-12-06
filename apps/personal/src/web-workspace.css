@@ -47,6 +47,10 @@
   background: var(--web-bg);
   color: var(--web-ink);
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  /* The Mac renderer gets its text rendering from styles.css, which the Web workspace does not load. */
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: dark) {
   .web-workspace-page {
@@ -72,6 +76,12 @@
 .web-workspace-page button:not(:disabled) { cursor: pointer; }
 .web-workspace-page button:disabled { opacity: .5; }
 .web-workspace-page a { color: inherit; }
+/* Text selection, the caret and the touch highlight also come from styles.css on the Mac side. A selection takes
+   the accent tint and keeps an ink that reads on it, so selected text in an outgoing bubble does not end up
+   white on a pale tint. */
+.web-workspace-page ::selection { background: var(--web-tint); color: var(--web-ink); }
+.web-workspace-page :is(input, textarea) { caret-color: var(--web-accent); }
+.web-workspace-page :is(button, a) { -webkit-tap-highlight-color: transparent; }
 
 /* Overlay scrollbars keep the panes quiet until a reader scrolls them. */
 .web-workspace-page * {
