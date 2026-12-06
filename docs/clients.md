@@ -325,7 +325,7 @@ Confirming a named recipient for an Agent draft saves their exact Friends code f
 | Share landing | `friends-share-entry`, `friends-share-continue`, `friends-share-desktop`, `friends-share-download`, `friends-share-url`, `friends-share-invalid`, `friends-share-switch-account` |
 | Friend conversation | `friends-open-<code>`, `friends-chat`, `friends-message-input`, `friends-send`, `friends-message` |
 | Agent draft handoff | `im-draft-to-friend`, `friends-draft-preview`, `friends-draft-recipients`, `friends-draft-select-<code>`, `friends-draft-confirmed-recipient` |
-| Friends direct chat | `friends-social-chat-<code>`, `friends-chat`, `friends-friendship-notice`, `friends-chat-contact`, `friends-message-contact`, `friends-message-date` (the latter two in the desktop workspace) |
+| Friends direct chat | `friends-social-chat-<code>`, `friends-chat`, `friends-friendship-notice`, `friends-chat-contact`, `friends-message-contact`, `friends-message-date` (the latter two in the desktop and signed-in Web workspaces, with the message avatar at the start of each incoming run on Web) |
 | Replies in Friends direct messages and groups | `friends-reply-message`, `friends-reply-preview`, `friends-cancel-reply`, `friends-reply-quote` (message rows expose `data-friend-message-id`) |
 | Social profile and following | `friends-social-profile`, `friends-following-count`, `friends-follower-count`, `friends-follow`, `friends-social-<code>`, `friends-social-message`, `friends-social-chat-<code>` |
 | Profile editing and Agent showcase | `friends-profile-edit`, `friends-profile-editor`, `friends-profile-save`, `friends-featured-add`, `friends-profile-featured-agent`, `friends-profile-agent-link`, `friends-profile-presence` |
@@ -808,6 +808,8 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 刷新时，Web 用当前浏览器会话查询当前浏览记录中的发送标识，确认后读取原 Mac 会话。浏览记录保存操作、账号、来源、Agent 和会话标识、发送时间及对应的草稿版本标记。 `web-owned-chat-send-recovery` 显示核对结果。回执无法恢复时，`web-owned-chat-new-draft` 可以明确开始新草稿。
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
+
+Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。短间隔的同一发送方消息通过 `data-connected` 分组。每个 `web-peer-bubble` 保留时间，翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
 
 深链指向的会话已不在账号内（好友、Agent、群聊、运行器或工作区）时，阅读区显示 `web-conversation-unavailable`（「这个会话当前不可用。」）与「返回会话列表」，不再显示各面板自己的输入错误。运行器目录仍在读取或读取失败时保持面板原有状态。
 

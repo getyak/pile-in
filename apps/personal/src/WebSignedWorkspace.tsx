@@ -584,9 +584,9 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           excerptTargets={receivedAgentExcerpt ? shared : undefined}
           onConversationReady={conversationReady}
           onSessionChanged={onSessionChanged} /> :
-        person ? <div className="web-conversation-pane web-friend-chat"><Friends key={person.code} browser initialChat={{ actorCode: profile.code, person }}
+        person ? <div className="web-peer-pane web-friend-chat"><Friends key={person.code} browser initialChat={{ actorCode: profile.code, person }}
           onConversationReady={conversationReady} webWorkspace={{ onCloseChat: back }} /></div> :
-        route.group && groupOpen ? <section className="web-conversation-pane web-group-chat" aria-label="好友群会话" data-testid="web-group-chat"><Friends key={route.group} browser
+        route.group && groupOpen ? <section className="web-peer-pane web-group-chat" aria-label="好友群会话" data-testid="web-group-chat"><Friends key={route.group} browser
           onConversationReady={conversationReady} webWorkspace={{ groupId: route.group, onOpenGroup: openGroup, onCloseChat: back }} /></section> :
         route.runner && runnerOpen ? <section className="web-conversation-pane web-runner-chat" aria-label="本机 Agent 会话" data-testid="web-runner-chat">
           <button type="button" className="web-button" aria-label="返回会话列表" data-testid="web-chat-back" onClick={back}><ArrowLeft size={16} aria-hidden="true" />会话</button>

@@ -1,5 +1,5 @@
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, AtSign, Link2, Plus, Users } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
@@ -22,6 +22,9 @@ import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
 import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
+
+import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
+import { startsPeerMessageDay } from "./peer-message-time";
 
 export type FriendPerson = { code: string; name: string };
 export type FriendRoomSummary = { id: string; title: string; owner: string; membership: "joined" | "invited"; avatarMembers?: string[] };
@@ -121,8 +124,8 @@ export function FriendRooms({ rooms, friends, open, refresh, legacy = false, inv
   </section>;
 }
 
-export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, listed, profile, browser, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
-  groupId: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: () => Promise<unknown>;
+export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, listed, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
+  groupId: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; webThread?: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: () => Promise<unknown>;
   requestActors?: boolean; listed?: boolean;
   onConversationReady?: (key: string) => void;
 }) {
@@ -309,21 +312,20 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
   });
   const agentOwners = new Map(view?.people.map(person => [person.code, person.name]));
   const linkPreview = origin && view?.agents.find(agent => agent.id === shareLinkAgent && agent.owner === profile.code && agent.access === "source" && agent.canCall);
-  return <section className="friends-chat" data-testid="friends-group-chat">
-    <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />好友群</button>
-      {showRoom && <span className="friends-portrait-label"><Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /><strong>{view.room.title}</strong></span>}</header>
-    {linkedAgent && <SharedAgentIdentity name={linkedAgent.name} owner={agentOwners.get(linkedAgent.owner)} portrait={<SyncedAgentAvatar name={linkedAgent.name} appearance={linkedAgent.appearance} actorCode={profile.code} groupId={groupId} agentId={linkedAgent.id} size="large" />} />}
-    {error && <p className="friends-error" role="alert" data-testid="friends-group-error">{error}</p>}
-    {requestedAgent && !showRoom && <div data-testid="friends-shared-agent-status">
-      {!error && <p className="friends-muted" role="status">{view ? "此 Agent 分享已暂停、撤销，或当前账号未获授权。" : "正在打开共享 Agent…"}</p>}
-      {(view || error) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>换一个账号打开</button>}
-    </div>}
-    {view && showRoom && <>
-      {view.dining !== undefined && view.people.length >= 2 && <FriendDining key={profile.code + ":" + (view.dining?.id ?? groupId)}
+  const dining = view && showRoom && view.dining !== undefined && view.people.length >= 2 && <FriendDining key={profile.code + ":" + (view.dining?.id ?? groupId)}
         groupId={groupId} actorCode={profile.code} owner={view.room.owner === profile.code} plan={view.dining}
-        areas={view.diningAreas ?? []} agents={targets.filter(agent => agent.owner === profile.code)} reload={refresh} />}
-      <details className="friends-card" data-testid="friends-group-members" open={shareAgentId ? true : undefined}>
-        <summary data-testid="friends-group-roster-toggle"><Users size={15} /> {view.people.length} 位好友 · {view.agents.length} 位 Agent</summary>
+        areas={view.diningAreas ?? []} agents={targets.filter(agent => agent.owner === profile.code)} reload={refresh} />;
+  const members = view && showRoom &&
+      <details className={webThread ? "web-peer-roster" : "friends-card"} data-testid="friends-group-members" open={shareAgentId ? true : undefined}
+        onKeyDown={webThread ? event => {
+          if (event.key !== "Escape" || !event.currentTarget.open) return;
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        } : undefined}>
+        <summary data-testid="friends-group-roster-toggle"><Users size={15} aria-hidden="true" /> {webThread ? "群详情" : `${view.people.length} 位好友 · ${view.agents.length} 位 Agent`}</summary>
+        <div className={webThread ? "web-peer-roster-content" : "friends-group-roster-content"}>
+        {webThread && dining}
         <p className="friends-muted">{view.people.map(person => person.name).join("、")}</p>
         {roster.map(agent => <div className="friends-row" key={agent.id} data-testid={`friends-group-agent-${agent.id}`}>
           <span className="friends-portrait-label"><SyncedAgentAvatar name={agent.name} appearance={agent.appearance} actorCode={profile.code} groupId={groupId} agentId={agent.id} size="small" /><span>{agent.name}<small>{agentOwners.get(agent.owner)} 的 Agent
@@ -359,39 +361,53 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         <div className="friends-actions">{leaving ? <><button className="friends-text" type="button" onClick={() => setLeaving(false)}>取消</button>
           <button type="button" className="friends-button" disabled={busy} onClick={leave} data-testid="friends-group-leave-confirm">确认退出</button></> :
           <button type="button" className="friends-text" onClick={() => setLeaving(true)} data-testid="friends-group-leave">退出该群</button>}</div>
-      </details>
-      <div role="log" aria-label="好友群消息" className={`friends-messages${linkedAgent && !messages.length ? " friends-share-empty-chat" : ""}`} ref={timeline} onScroll={e => {
-        const list = e.currentTarget; follow.current = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-      }}>
+        </div>
+      </details>;
+  const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /> : undefined;
+  const timelineContent = view && showRoom && <>
         <FriendHistoryControl {...history} />
-        {messages.length ? messages.map(message => <div className={`friends-message ${message.from === profile.code && !message.agentId ? "mine" : ""}`}
-          key={message.id} data-testid="friends-group-message" data-agent-id={message.agentId}
-          data-friend-message-id={message.id} tabIndex={-1}>
-          <small className="friends-portrait-label">
-            {message.agentId ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
-              actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
-              : <Avatar contact={friendPersonPortrait(message.from, message.name)} size="tiny" />}
-            {message.name}{message.agentId && " · Agent"}
-          </small>
-          {message.replyTo && <FriendReplyQuote target={byMessageId.get(message.replyTo)}
-            onJump={id => jumpToFriendMessage(timeline.current, id)} />}
-          <span data-friend-message-body={message.text ? true : undefined}><ChatWebLink text={friendMessageDisplay(message)}>{friendMessageDisplay(message)}</ChatWebLink></span>
-          {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
-            actorCode={profile.code} messageId={message.id} target={fileTarget} />}
-          {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: "等待来源设备", running: "Agent 正在回复", failed: "本次调用未完成" })[message.jobState]}</small>}
-          <div className="friends-message-tools">
-            {messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
-              setReplyTarget(message);
-              composerInput.current?.focus();
-            }} />}
-            {messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || "群成员"}
-              submit={async (emoji, clientId) => {
-                await friendAction("group-react", { groupId, actorCode: profile.code, messageId: message.id, emoji, clientId });
-                history.react(message.id, emoji);
-                await refresh();
-              }} />}
-          </div>
-        </div>) : !outgoing.length && <p className="friends-muted">还没有消息。</p>}
+        {messages.length ? messages.map((message, index) => {
+          const mine = message.from === profile.code && !message.agentId;
+          const previous = messages[index - 1], next = messages[index + 1];
+          const connected = webThread === true && webMessagesInSequence(message, previous);
+          const sender = message.agentId
+            ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
+                actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
+            : <Avatar contact={friendPersonPortrait(message.from, message.name)} size="tiny" />;
+          const author = message.name + (message.agentId ? " · Agent" : "");
+          const quote = message.replyTo && <FriendReplyQuote target={byMessageId.get(message.replyTo)}
+            onJump={id => jumpToFriendMessage(timeline.current, id)} />;
+          const body = <>
+            <span dir="auto" data-friend-message-body={message.text ? true : undefined}><ChatWebLink text={friendMessageDisplay(message)}>{friendMessageDisplay(message)}</ChatWebLink></span>
+            {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
+              actorCode={profile.code} messageId={message.id} target={fileTarget} />}
+            {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: "等待来源设备", running: "Agent 正在回复", failed: "本次调用未完成" })[message.jobState]}</small>}
+          </>;
+          const reply = messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
+            setReplyTarget(message);
+            composerInput.current?.focus();
+          }} />;
+          const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
+            sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
+            avatar={!mine && !connected ? sender : undefined} testId="friends-group-message" messageId={message.id} agentId={message.agentId}
+            controls={reply || picker ? <>{reply}{picker}</> : undefined} details={details} />;
+          const reactions = messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || "群成员"}
+            layout={webThread ? webLayout : undefined} submit={async (emoji, clientId) => {
+              await friendAction("group-react", { groupId, actorCode: profile.code, messageId: message.id, emoji, clientId });
+              history.react(message.id, emoji);
+              await refresh();
+            }} />;
+          if (!webThread) return <div className={`friends-message ${mine ? "mine" : ""}`} key={message.id}
+            data-testid="friends-group-message" data-agent-id={message.agentId} data-friend-message-id={message.id} tabIndex={-1}>
+            <small className="friends-portrait-label">{sender}{author}</small>{quote}{body}
+            <div className="friends-message-tools">{reply}{reactions}</div>
+          </div>;
+          const day = new Date(message.createdAt);
+          return <Fragment key={message.id}>
+            {startsPeerMessageDay(day, new Date(previous?.createdAt ?? NaN)) && <WebFriendDate value={day} />}
+            {reactions || webLayout()}
+          </Fragment>;
+        }) : !outgoing.length && <p className="friends-muted">还没有消息。</p>}
         {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
@@ -413,16 +429,19 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
             abandonFriendMedia(profile.code, item.media);
             setError("");
           }} />)}
-      </div>
-      <AccountDraftConflict draft={draftSync} />
-      <form className="friends-field" onSubmit={send}>
+  </>;
+  const draftConflict = <AccountDraftConflict draft={draftSync} />;
+  const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
+  const feedback = view && showRoom && <>
         {linkedAgent && <small>消息和 Agent 回复将显示在「{view.room.title}」群聊。</small>}
         {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
           setReplyTarget(null);
           composerInput.current?.focus();
         }} />}
         {replyUnavailable && <small role="status">当前服务无法发送引用。可等服务恢复，或取消引用后发送。</small>}
-        <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />
+  </>;
+  const form = view && showRoom && <form className="friends-field" onSubmit={send}>
+        {!webThread && <>{feedback}{attachments}</>}
         <ChatComposer tools={<>
           {friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">
@@ -438,7 +457,30 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
           <textarea ref={composerInput} aria-label="发送好友群消息" onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
             placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} />
         </ChatComposer>
-      </form>
+      </form>;
+
+  return <section className={webThread ? "web-peer-chat" : "friends-chat"} data-testid="friends-group-chat">
+    {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : "群聊"} avatar={avatar}
+      detail={showRoom ? `${view?.people.length} 位成员` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
+      : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />好友群</button>
+        {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}</strong></span>}</header>}
+    {linkedAgent && <SharedAgentIdentity name={linkedAgent.name} owner={agentOwners.get(linkedAgent.owner)} portrait={<SyncedAgentAvatar name={linkedAgent.name} appearance={linkedAgent.appearance} actorCode={profile.code} groupId={groupId} agentId={linkedAgent.id} size="large" />} />}
+    {error && <p className="friends-error" role="alert" data-testid="friends-group-error">{error}</p>}
+    {requestedAgent && !showRoom && <div data-testid="friends-shared-agent-status">
+      {!error && <p className="friends-muted" role="status">{view ? "此 Agent 分享已暂停、撤销，或当前账号未获授权。" : "正在打开共享 Agent…"}</p>}
+      {(view || error) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>换一个账号打开</button>}
+    </div>}
+    {view && showRoom && <>
+      {!webThread && <>{dining}{members}</>}
+
+      {webThread ? <WebFriendTimeline label="好友群消息" list={timeline} follow={follow}>{timelineContent}</WebFriendTimeline>
+        : <div role="log" aria-label="好友群消息" className={`friends-messages${linkedAgent && !messages.length ? " friends-share-empty-chat" : ""}`}
+            ref={timeline} onScroll={event => {
+              const list = event.currentTarget;
+              follow.current = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+            }}>{timelineContent}</div>}
+      {webThread ? <WebFriendFooter feedback={<>{draftConflict}{feedback}{attachments}</>}>{form}</WebFriendFooter>
+        : <>{draftConflict}{form}</>}
     </>}
   </section>;
 }

@@ -17,6 +17,7 @@
 .friends-panel h3 { font-size: .965rem; }
 .friends-card, .friends-list, .friends-result, .friends-invite-preview { border: 1px solid var(--friends-border); border-radius: 13px; padding: 12px; }
 .friends-card, .friends-list, .friends-field, .friends-chat { display: grid; gap: 9px; }
+.friends-group-roster-content { display: contents; }
 .friends-chat[hidden] { display: none; }
 .friends-chat-avatar {
   display: inline-grid;
