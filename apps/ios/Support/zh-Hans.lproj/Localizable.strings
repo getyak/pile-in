@@ -472,6 +472,17 @@
 "Pin" = "置顶";
 "Unpin" = "取消置顶";
 "Pinned" = "已置顶";
+"Pinned messages" = "置顶消息";
+"Pinned message" = "置顶消息";
+"Pin message" = "置顶消息";
+"Unpin message" = "取消置顶";
+"Expanded" = "已展开";
+"Collapsed" = "已收起";
+"Opening message" = "正在打开消息";
+"Attachment" = "附件";
+"Couldn’t update the pinned message. Try again." = "未能更新置顶消息，请重试。";
+"The pinned message is unavailable." = "这条置顶消息暂时无法查看。";
+"The pin change was not confirmed." = "未确认置顶状态已更新。";
 "Mute chat" = "静音";
 "Unmute chat" = "取消静音";
 "Muted" = "已静音";

@@ -4,6 +4,7 @@ import { ChatComposer } from './ChatComposer';
 import { ChatBubble, ChatSendButton } from './ChatMessage';
 import { ComposerEmojiButton, submitComposerOnEnter } from './ComposerEmojiButton';
 import { Avatar, groupAvatarMembers } from './ContactAvatar';
+import { ChatPins, threadPinEntries } from './ChatPins';
 import { ConversationTimeline } from './ConversationTimeline';
 import { GroupArtifacts } from './GroupArtifacts';
 import { GroupRoster } from './GroupRoster';
@@ -16,6 +17,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
   const [restored] = useState(() => { try { return restoreGroupDraft(localStorage.getItem(storageKey), room.me.id); } catch { return restoreGroupDraft(null); } });
   const [tab, setTab] = useState('chat'), [draft, setDraft] = useState(restored.text), [reply, setReply] = useState<Message | null>(() => room.thread.messages.find(m => m.id === restored.replyTo) || null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [limit, setLimit] = useState(80), [pendingState, setPendingState] = useState(restored.pending);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const current = useRef(draft); current.current = draft;
   const currentReply = useRef(reply); currentReply.current = reply; const timeline = useRef<HTMLDivElement>(null), sending = useRef(false), pending = useRef<GroupEnvelope | null>(restored.pending);
   const persist = (text: string, envelope: GroupEnvelope | null, replyTo = currentReply.current?.id) => localStorage.setItem(storageKey, JSON.stringify({ version: 1, actorId: room.me.id, text, pending: envelope, ...(replyTo ? { replyTo } : {}) }));
@@ -66,8 +68,10 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
   };
   const artifactAction = async (body: GroupArtifactAction): Promise<GroupArtifact> => { const { action, ...input } = body; const result = await onAction({ type: action === 'create' ? 'artifact_create' : action === 'edit' ? 'artifact_edit' : 'artifact_act', ...input }); const artifact = body.artifactId ? result.artifacts.find(a => a.id === body.artifactId) : result.artifacts.find(a => !room.artifacts.some(old => old.id === a.id)); if (!artifact) throw new Error('作品已更新，正在同步'); return artifact; };
   return <section className="im-app group-guest-app" data-testid="group-guest-chat"><header className="im-header"><Avatar group size="small" members={groupAvatarMembers(room.thread.memberIds, room.contacts)} /><div className="im-header-copy"><strong>{room.title}</strong><small>{room.roster.filter(p => p.kind === 'human').length} 位朋友，{room.roster.filter(p => p.kind === 'agent').length} 位 AI 伙伴</small></div><details className="group-guest-people"><summary data-testid="group-guest-people" aria-label="查看群成员"><Users size={20} /></summary><GroupRoster roster={room.roster} /></details></header>
+    {tab === 'chat' && <ChatPins scope={storageKey} entries={threadPinEntries(room.thread, room.contacts)}
+      onOpen={id => { if (timeline.current) setPinJump({ id, threadId: room.thread.id, timeline: timeline.current }); }} />}
     <nav className="group-tabs"><button data-testid="group-guest-chat-tab" aria-current={tab === 'chat' ? 'page' : undefined} onClick={() => setTab('chat')}><MessageCircle size={16} />聊天</button><button data-testid="group-guest-artifacts" aria-current={tab === 'artifacts' ? 'page' : undefined} onClick={() => setTab('artifacts')}><Shapes size={16} />作品 {room.artifacts.length || ''}</button></nav>
-    <div className={`group-guest-conversation ${tab !== 'chat' ? 'group-hidden' : ''}`}><div className="im-timeline" ref={timeline} data-testid="im-timeline"><details className="group-brief-summary"><summary>这次一起做什么</summary><p>{room.brief}</p></details><ConversationTimeline thread={room.thread} contacts={room.contacts} serviceAvatars={{}} viewerId={room.me.id} ownerControls={false} limit={limit} onMore={minimum => setLimit(n => Math.max(n + 80, minimum ?? 0))} onReply={setReply} onContact={() => {}} onSource={() => {}} onRun={() => {}} onReaction={(message, emoji, active) => { if (!offline) void onAction({ type: 'reaction', messageId: message.id, emoji, active, clientId: crypto.randomUUID() }).catch(e => setError(e instanceof Error ? e.message : '回应没有保存')); }} onError={setError} busy={busy ? 'sending' : ''} />
+    <div className={`group-guest-conversation ${tab !== 'chat' ? 'group-hidden' : ''}`}><div className="im-timeline" ref={timeline} data-testid="im-timeline"><details className="group-brief-summary"><summary>这次一起做什么</summary><p>{room.brief}</p></details><ConversationTimeline jumpRequest={pinJump} thread={room.thread} contacts={room.contacts} serviceAvatars={{}} viewerId={room.me.id} ownerControls={false} limit={limit} onMore={minimum => setLimit(n => Math.max(n + 80, minimum ?? 0))} onReply={setReply} onContact={() => {}} onSource={() => {}} onRun={() => {}} onReaction={(message, emoji, active) => { if (!offline) void onAction({ type: 'reaction', messageId: message.id, emoji, active, clientId: crypto.randomUUID() }).catch(e => setError(e instanceof Error ? e.message : '回应没有保存')); }} onError={setError} busy={busy ? 'sending' : ''} />
       {pendingState && <ChatBubble incoming={false} label="待发消息" testId="group-pending-message">
         <p className="im-pending-chat-text">{pendingState.text}</p>
         <p className="im-message-notice" role="status">{busy ? '发送中…' : '发送尚未确认'}</p>

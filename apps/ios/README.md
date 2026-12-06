@@ -10,6 +10,8 @@ GitHub Actions compiles the unsigned Simulator target when a pull request change
 
 Chats, Agents, and Friends put pinned items in a horizontal strip above the first conversation or contact. The strip scrolls with the list. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Searching and filtering shows matching rows, including pinned items. On list rows, swipe right to pin and swipe left for archive and the other available quick actions. Long-press opens the complete menu. Archived items can be restored from the filters.
 
+Joined Friends and encrypted Matrix groups with pins show **Pinned messages** below the conversation title. Tap it to view the list, then tap an item to jump to it in the timeline or open its earlier message context. Long-press a message to pin it if your group permissions allow it. These pins are shared in the group.
+
 Long-press a conversation row or pinned avatar in Chats to mark it read or unread. The Unread filter includes both new messages and personal reminders. The reminder syncs to Mac and Web for the same account. An already-open conversation can read incoming messages while preserving a reminder set on another device.
 
 Chats and ordinary Friends contacts use account-synced preferences where the server supports them. Encrypted contact pins and archives, plus Agent pins, archives, and removals, are stored on the iPhone for the signed-in account. **Remove from Agents** moves that entry to **Removed Agents** after confirmation. The source workspace, Agent and conversation remain available through their existing paths. Restore the directory entry from the filter.

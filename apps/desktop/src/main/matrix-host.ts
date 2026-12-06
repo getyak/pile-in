@@ -1029,6 +1029,9 @@ export class MatrixHost {
       input = command;
     }
     const command = readMatrixCommand(input);
+    if ((command.action === "pin-open" || command.action === "pin-set") && (!expectedAccount || !expectedDeviceId)) {
+      throw new Error("请重新打开 Matrix 会话");
+    }
     if ((command.action === "group-public-agents-setup" || command.action === "group-participation-set" || command.action === "group-public-agent-set" ||
         command.action === "send" && command.groupAgentTargets) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 群聊");
     if (command.action === "send" && (command.agentCard || command.contactCard || command.mentionMxids || command.displayMentions) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 会话");

@@ -1,5 +1,6 @@
 import { readMatrixGroupTargets, type MatrixGroupReply, type MatrixGroupTrigger } from "../../../personal/src/matrix-group-contract";
 import { matrixQuestionFromDisplayMentions, readMatrixDisplayMentions } from "../../../personal/src/matrix-mentions";
+import { isMatrixMessageId } from "./matrix-pins";
 import type { MatrixOwnAgentScope } from "../main/personal-host";
 import { matrixAgentCardBody, matrixContactCardBody, matrixMediaLimit, matrixReactionEmoji, matrixVoiceMaxMs, readMatrixAgentCard, readMatrixContactCard, type MatrixAgentCommand, type MatrixCommand, type MatrixFriendAgentMessage, type MatrixMediaData, type MatrixOwnAgentPresentation, type MatrixRoomSummary, type MatrixSnapshot } from "../../../personal/src/matrix-contract";
 import type { FederatedSourceOwner, MatrixAgentAuthority } from "./matrix-agent-authority";
@@ -7,6 +8,8 @@ import { readMatrixContactPreferenceChange } from "../../../personal/src/matrix-
 import { identityPath, readAgentIdentityProposal, type AgentDeviceAck, type AgentDeviceIncoming, type AgentDeviceReceipt, type AgentDeviceScope, type AgentDeviceSend } from "./matrix-agent-device";
 import type { AgentTemplateImport, FederatedAgentSelection, FederatedInvitationSelection } from "../../../personal/src/federated-agent-contract";
 import type { OfficialWelcomeRoom } from "./official-welcome";
+
+export { isMatrixMessageId } from "./matrix-pins";
 
 export function sameMatrixOwnAgentScope(a: MatrixOwnAgentScope, b: MatrixOwnAgentScope) {
   return a.roomId === b.roomId && a.ownerMxid === b.ownerMxid && a.peerMxid === b.peerMxid &&
@@ -474,6 +477,15 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       if (!isMatrixMessageId(raw.eventId)) throw new Error("无效的 Matrix 消息标识");
       return { action, roomId: readRoomId(raw.roomId), eventId: raw.eventId };
     }
+    case "pin-open":
+    case "pin-set": {
+      checkKeys("roomId", "eventId", ...(action === "pin-set" ? ["active"] : []));
+      if (!isMatrixMessageId(raw.eventId)) throw new Error("无效的 Matrix 消息标识");
+      const roomId = readRoomId(raw.roomId), eventId = raw.eventId;
+      if (action === "pin-open") return { action, roomId, eventId };
+      if (typeof raw.active !== "boolean") throw new Error("请选择置顶或取消置顶");
+      return { action, roomId, eventId, active: raw.active };
+    }
     case "react": {
       checkKeys("roomId", "eventId", "emoji");
       const eventId = field(raw.eventId, "消息标识", 255, false);
@@ -547,10 +559,4 @@ export function organizeMatrixContactRooms(rooms: MatrixRoomSummary[]): MatrixRo
     const main = room.kind === "contact" && room.peerMxid ? primary.get(room.peerMxid) : undefined;
     return main && main !== room.id ? { ...room, primaryContactRoomId: main } : room;
   });
-}
-
-
-export function isMatrixMessageId(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 255 &&
-    (/^\$[^\s/?#\p{C}]+$/u.test(value) || /^\$[A-Za-z0-9+/]{43}$/.test(value));
 }

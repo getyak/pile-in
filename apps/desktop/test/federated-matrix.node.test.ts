@@ -15,6 +15,17 @@ const bob = "@bob:b.example";
 const carol = "@carol:b.example";
 const roomId = "!contact";
 
+test("Matrix pin IPC accepts only scoped message IDs and an explicit desired state", () => {
+  const eventId = "$message";
+  assert.deepEqual(readMatrixCommand({ action: "pin-set", roomId, eventId, active: true }),
+    { action: "pin-set", roomId, eventId, active: true });
+  assert.deepEqual(readMatrixCommand({ action: "pin-open", roomId, eventId }),
+    { action: "pin-open", roomId, eventId });
+  assert.throws(() => readMatrixCommand({ action: "pin-set", roomId, eventId, active: "true" }), /置顶/);
+  assert.throws(() => readMatrixCommand({ action: "pin-open", roomId, eventId: "../messages" }), /消息标识/);
+  assert.throws(() => readMatrixCommand({ action: "pin-set", roomId, eventId, active: false, text: "private" }), /字段/);
+});
+
 test("the chat opens only standalone web links without credentials or control characters", () => {
   assert.equal(chatWebLink(" https://example.org:8443/report?q=2026#chart ")?.href,
     "https://example.org:8443/report?q=2026#chart");

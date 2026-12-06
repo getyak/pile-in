@@ -478,11 +478,23 @@ private struct RoomMatrixChatView: View {
     @AccessibilityFocusState private var quoteFocus: String?
     @State private var pendingQuoteFocus: RoomMatrixReplyJump?
     @State private var quoteHistoryRequest: QuoteHistoryRequest?
+    @State private var messagePinRequest: MessagePinRequest?
+    @State private var pinnedMessageJump: PinnedMessageJump?
 
     private struct QuoteHistoryRequest: Equatable {
         let timelineID: UUID
         let replyID: String
         let targetID: String
+    }
+
+    private struct PinnedMessageJump: Equatable {
+        let timelineID: UUID
+        let eventID: String
+    }
+
+    private struct MessagePinRequest: Equatable {
+        let target: PinnedMessageJump
+        let pinned: Bool
     }
 
     init(matrix: RoomMatrixTransport, owner: RoomMatrixOwner, room: RoomMatrixRoom, store: RoomStore) {
@@ -501,6 +513,11 @@ private struct RoomMatrixChatView: View {
         matrix.owner == owner ? (matrix.messages[room.id] ?? []) : []
     }
 
+    private var pinTimelineID: UUID? {
+        guard scenePhase == .active, hasCurrentReplyOwner, matrix.messagePinIDs != nil else { return nil }
+        return matrix.openTimelineID(roomID: room.id, owner: owner)
+    }
+
     private var replyOriginal: RoomMatrixMessage? {
         guard hasCurrentReplyOwner, !composer.replyIsUnavailable else { return nil }
         return composer.replyTarget?.original(in: messages, timelineID: matrix.openTimelineID(roomID: room.id, owner: owner))
@@ -509,7 +526,12 @@ private struct RoomMatrixChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { scroll in
-                timeline(scroll: scroll)
+                VStack(spacing: 0) {
+                    if let pinTimelineID, let pins = matrix.messagePinIDs {
+                        pinnedMessagesBar(pins, timelineID: pinTimelineID, scroll: scroll).id(pinTimelineID)
+                    }
+                    timeline(scroll: scroll)
+                }
             }
             if matrix.owner == owner, matrix.account != nil {
                 composerBar
@@ -523,6 +545,34 @@ private struct RoomMatrixChatView: View {
         .task(id: quoteHistoryRequest) { [quoteHistoryRequest] in
             guard let request = quoteHistoryRequest else { return }
             await loadQuoteHistory(request)
+        }
+        .task(id: messagePinRequest) {
+            guard let request = messagePinRequest, pinTimelineID == request.target.timelineID else { return }
+            defer { if messagePinRequest == request { messagePinRequest = nil } }
+            do {
+                try await matrix.setMessagePin(request.target.eventID, pinned: request.pinned, roomID: room.id,
+                                               owner: owner, timelineID: request.target.timelineID)
+            } catch {
+                if !Task.isCancelled, pinTimelineID == request.target.timelineID, !(error is CancellationError) {
+                    matrix.errorMessage = String(localized: "Couldn’t update the pinned message. Try again.")
+                }
+            }
+        }
+        .task(id: pinnedMessageJump) {
+            guard let jump = pinnedMessageJump, pinTimelineID == jump.timelineID else { return }
+            defer { if pinnedMessageJump == jump { pinnedMessageJump = nil } }
+            do {
+                try await matrix.openPinnedContext(jump.eventID, roomID: room.id, owner: owner, timelineID: jump.timelineID)
+            } catch {
+                if !Task.isCancelled, pinTimelineID == jump.timelineID, !(error is CancellationError) {
+                    matrix.errorMessage = String(localized: "The pinned message is unavailable.")
+                }
+            }
+        }
+        .onChange(of: pinTimelineID) {
+            messagePinRequest = nil
+            pinnedMessageJump = nil
+            matrix.closePinnedContext()
         }
         .refreshable { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
         .toolbar {
@@ -575,7 +625,52 @@ private struct RoomMatrixChatView: View {
         )) {
             RoomMatrixTextFilePreviewView(matrix: matrix, owner: owner, roomID: room.id)
         }
+        .sheet(isPresented: Binding(
+            get: { pinTimelineID != nil && matrix.pinnedContext != nil },
+            set: { if !$0 { matrix.closePinnedContext() } }
+        )) {
+            if pinTimelineID != nil, let context = matrix.pinnedContext {
+                RoomPinnedMessageHistory(targetID: context.id,
+                    entries: context.messages.map { .init(id: $0.id, title: $0.sender, text: Self.pinText($0)) },
+                    dismiss: matrix.closePinnedContext)
+            }
+        }
         .modifier(RoomMatrixErrorAlert(matrix: matrix))
+    }
+
+    private func pinnedMessagesBar(_ ids: [String], timelineID: UUID, scroll: ScrollViewProxy) -> some View {
+        let visible = Dictionary(messages.filter(\.isPinnable).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let entries = ids.reversed().map { id in
+            RoomPinnedMessageEntry(id: id, title: visible[id]?.sender ?? String(localized: "Pinned message"),
+                                   text: visible[id].map { String(Self.pinText($0).prefix(180)) })
+        }
+        return RoomPinnedMessagesBar(entries: entries, opening: pinnedMessageJump?.eventID, onOpen: { id in
+            guard pinTimelineID == timelineID, pinnedMessageJump == nil else { return }
+            if let target = messages.first(where: { $0.id == id && $0.isPinnable }) {
+                scroll.scrollTo(target.displayID, anchor: .center)
+                quoteFocus = target.id
+            } else {
+                pinnedMessageJump = PinnedMessageJump(timelineID: timelineID, eventID: id)
+            }
+        }, onUnpin: matrix.canManageMessagePins && matrix.messagePinWrite == nil && messagePinRequest == nil ? { id in
+            updateMessagePin(id, pinned: false, timelineID: timelineID)
+        } : nil)
+    }
+
+    private static func pinText(_ message: RoomMatrixMessage) -> String {
+        switch message.body {
+        case .text(let text): text
+        case .image(let name, let caption): caption ?? name ?? String(localized: "Image attachment")
+        case .textFile(let name): name
+        case .unsupportedAttachment: String(localized: "Attachment")
+        case nil: String(localized: "The pinned message is unavailable.")
+        }
+    }
+
+    private func updateMessagePin(_ eventID: String, pinned: Bool, timelineID: UUID) {
+        guard pinTimelineID == timelineID, matrix.canManageMessagePins,
+              matrix.messagePinWrite == nil, messagePinRequest == nil else { return }
+        messagePinRequest = .init(target: .init(timelineID: timelineID, eventID: eventID), pinned: pinned)
     }
 
     private var composerBar: some View {
@@ -785,6 +880,14 @@ private struct RoomMatrixChatView: View {
                 Label("Forward or share", systemImage: "square.and.arrow.up")
             }
             .accessibilityIdentifier("room-matrix-message-share")
+        }
+        if let timelineID, pinTimelineID == timelineID, matrix.canManageMessagePins, message.isPinnable {
+            let pinned = matrix.messagePinIDs?.contains(message.id) == true
+            Button(pinned ? "Unpin message" : "Pin message", systemImage: pinned ? "pin.slash" : "pin") {
+                updateMessagePin(message.id, pinned: !pinned, timelineID: timelineID)
+            }
+            .disabled(messagePinRequest != nil || matrix.messagePinWrite != nil)
+            .accessibilityIdentifier("room-matrix-message-pin")
         }
     }
 

@@ -6,6 +6,7 @@ import { isMatrixInvitation, isMatrixOutgoingRequest, matrixAgentCardBody, matri
 import type { PersonalDesktopBridge } from "./desktop-contract";
 import { MatrixAgents, MatrixFriendAgentProfile, MatrixGroupAgentPanel, type MatrixAgentTarget } from "./MatrixAgents";
 import { Avatar } from "./ContactAvatar";
+import { ChatPinButton, ChatPins } from "./ChatPins";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
 import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
 import { Modal } from "./ConversationPanels";
@@ -46,7 +47,7 @@ export function useMatrix(bridge?: PersonalDesktopBridge) {
     const epoch = identityEpoch.current;
     const result = await bridge.matrix(command);
     if (epoch !== identityEpoch.current) throw new Error("Pile In 账号已变化，请重试");
-    if (command.action === "media-preview" || command.action === "media-save" || command.action === "friend-preview" || result.ownAgentSendRejection) return result;
+    if (command.action === "media-preview" || command.action === "media-save" || command.action === "friend-preview" || command.action === "pin-open" || result.ownAgentSendRejection) return result;
     publish(result);
     if (!result.account) setAgentApprovals(undefined);
     else if (result.agentApprovals) setAgentApprovals({ mxid: result.account.mxid, rows: result.agentApprovals });
@@ -626,13 +627,19 @@ function continuesMatrixMessage(message: MatrixMessage, previous: MatrixMessage 
   return elapsed >= 0 && elapsed <= 2 * 60_000;
 }
 
-function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgent, reacting, original, mediaScope, act, onReact, onReply, onCopyStatus, onJump, onOpenContact, agentCardActions, sharedContact, agentCallNotice }: {
+function matrixPinnedLabel(message: MatrixMessage) {
+  return message.media?.kind === "image" ? "图片" : message.media?.kind === "audio" ? "语音" :
+    message.media ? `文件 · ${message.media.name}` : message.unsupportedAttachment ? "加密附件" : message.text || "置顶消息";
+}
+
+function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgent, reacting, original, mediaScope, act, onReact, onReply, onCopyStatus, onJump, onOpenContact, agentCardActions, sharedContact, pin, agentCallNotice }: {
   message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; continued: boolean; failedAgent?: string; reacting: boolean;
   original?: MatrixMessage; mediaScope?: Parameters<typeof MatrixMediaMessage>[0]["scope"]; act: MatrixAction; onReact?(emoji: MatrixReactionEmoji | null): void; onReply?(): void;
   onCopyStatus(message: string): void; onJump?(id: string): void; onOpenContact?(trigger: HTMLButtonElement): void;
   agentCardActions?: Pick<MatrixAgentCardContext, "onAsk" | "onManage" | "readAccess" | "onOpen">;
   sharedContact?: ReactNode;
   agentCallNotice?: string;
+  pin?: { active: boolean; busy: boolean; toggle(): void };
 }) {
   const mine = message.sender === mxid;
   const isGroup = room?.kind === "group";
@@ -652,6 +659,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
       aria-label="回复这条消息" onClick={onReply}><Reply size={15} aria-hidden="true" /></button>}
     {onReact && <MessageReactionPicker scope="matrix" messageId={message.id} disabled={reacting}
       selected={emoji => ownReactions.has(emoji)} onSelect={chooseReaction} />}
+    {pin && <ChatPinButton pinned={pin.active} disabled={pin.busy} onClick={pin.toggle} />}
     <CopyMessageButton text={message.text} onError={onCopyStatus} onCopied={() => onCopyStatus("已复制消息")} />
     {!isGroup && sentAt && <time className="im-peer-message-time" dateTime={sentAt.toISOString()}>{peerMessageTime.format(sentAt)}</time>}
   </div>;
@@ -729,7 +737,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   friendsCardAction?(code: string): { label: string; run: () => void } | undefined;
   onImported(contactId: string): void; onOpenContact?(peer: string, trigger: HTMLButtonElement): void; contactMxids: ReadonlySet<string>; bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
-  const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids" | "friendAgentCalls" | "groupParticipation">>({});
+  const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids" | "friendAgentCalls" | "groupParticipation" | "pins">>({});
   const messages = chatTimeline.messages ?? emptyMatrixTimeline;
   const messagesById = new Map(messages.map(message => [message.id, message]));
   const draftKey = mxid ? matrixDraftKey(mxid, roomId) : undefined;
@@ -759,6 +767,10 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   const [reacting, setReacting] = useState(new Set<string>());
   const [reactionError, setReactionError] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
+  const pinScope = JSON.stringify([mxid, deviceId, roomId]);
+  const pinRequest = useRef<symbol | undefined>(undefined);
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinPreview, setPinPreview] = useState<{ scope: string; eventId: string; timelineRevision: number; message?: MatrixMessage; error?: string }>();
   const timeline = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const previousMessages = useRef<readonly MatrixMessage[]>(emptyMatrixTimeline);
@@ -767,16 +779,21 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   const loadTimeline = useCallback(async () => {
     const request = ++timelineRequest.current;
     try {
-      const result = await act({ action: "timeline", roomId });
+      const result = await act({ action: "timeline", roomId, expectedAccount: mxid, expectedDeviceId: mxid ? deviceId : undefined });
       if (request === timelineRequest.current) setChatTimeline({ messages: result.messages, ownAgentFailures: result.ownAgentFailures, mentionableMxids: result.mentionableMxids,
-        friendAgentCalls: result.friendAgentCalls, groupParticipation: result.groupParticipation });
+        friendAgentCalls: result.friendAgentCalls, groupParticipation: result.groupParticipation, pins: result.pins });
     } catch { /* Wait for the next Matrix change after reconnecting. */ }
-  }, [act, roomId]);
+  }, [act, roomId, mxid, deviceId]);
   useEffect(() => {
     void loadTimeline();
     const unsubscribe = bridge?.onMatrixChanged?.(loadTimeline);
     return () => { timelineRequest.current++; unsubscribe?.(); };
   }, [bridge, loadTimeline]);
+  useEffect(() => {
+    setPinBusy(false);
+    setPinPreview(undefined);
+    return () => { pinRequest.current = undefined; };
+  }, [pinScope]);
   useLayoutEffect(() => {
     const previous = previousMessages.current;
     previousMessages.current = messages;
@@ -806,12 +823,13 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   const jumpTo = (id: string) => {
     const area = timeline.current;
     const row = area?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
-    if (!area || !row) return;
+    if (!area || !row) return false;
     row.dataset.replyFocus = "";
     row.addEventListener("blur", () => delete row.dataset.replyFocus, { once: true });
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: "center" });
     updateScrollPosition(area);
+    return true;
   };
   const canSend = room?.membership === "join" && room.encrypted && (room.kind !== "contact" || room.accepted);
   const react = async (eventId: string, emoji: MatrixReactionEmoji | null) => {
@@ -828,6 +846,65 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     }
   };
   const isGroup = room?.kind === "group";
+  const pins = isGroup && canSend && mxid && deviceId ? chatTimeline.pins : undefined;
+  const canEditPins = pins?.canEdit === true;
+  const setPin = async (eventId: string, active: boolean) => {
+    if (!mxid || !deviceId || !canEditPins || pinRequest.current) return;
+    const request = Symbol();
+    pinRequest.current = request;
+    setPinBusy(true);
+    setCopyStatus("");
+    try {
+      const result = await act({ action: "pin-set", roomId, eventId, active, expectedAccount: mxid, expectedDeviceId: deviceId });
+      if (pinRequest.current === request) {
+        timelineRequest.current++;
+        setChatTimeline(current => ({ ...current, messages: result.messages ?? current.messages, pins: result.pins }));
+      }
+    } catch (error) {
+      if (pinRequest.current === request) setCopyStatus(error instanceof Error ? error.message : "无法更新置顶，请重试");
+    } finally {
+      if (pinRequest.current === request) {
+        pinRequest.current = undefined;
+        setPinBusy(false);
+      }
+    }
+  };
+  const openPin = (eventId: string) => {
+    if (jumpTo(eventId)) return;
+    if (!mxid || !deviceId || !pins || pinRequest.current) return false;
+    const { timelineRevision } = pins;
+    const request = Symbol();
+    pinRequest.current = request;
+    setPinBusy(true);
+    setPinPreview({ scope: pinScope, eventId, timelineRevision });
+    void act({ action: "pin-open", roomId, eventId, expectedAccount: mxid, expectedDeviceId: deviceId }).then(result => {
+      if (pinRequest.current !== request) return;
+      setPinPreview({ scope: pinScope, eventId, timelineRevision: result.pins?.timelineRevision ?? timelineRevision, message: result.pinnedMessage,
+        error: result.pinnedMessage ? undefined : "这条置顶消息当前不可查看" });
+    }, () => {
+      if (pinRequest.current === request) setPinPreview({ scope: pinScope, eventId, timelineRevision, error: "这条置顶消息当前不可查看" });
+    }).finally(() => {
+      if (pinRequest.current === request) {
+        pinRequest.current = undefined;
+        setPinBusy(false);
+      }
+    });
+    return false;
+  };
+  const unavailablePins = new Set(pins?.unavailableEventIds);
+  const preview = pinPreview?.scope === pinScope && pins?.timelineRevision === pinPreview.timelineRevision &&
+    pins.eventIds.includes(pinPreview.eventId) ? pinPreview : undefined;
+  const previewMessage = preview && !unavailablePins.has(preview.eventId) ? preview.message : undefined;
+  useEffect(() => {
+    setPinPreview(current => {
+      if (!current || current.scope !== pinScope) return current;
+      if (pins?.timelineRevision !== current.timelineRevision || !pins.eventIds.includes(current.eventId)) return undefined;
+      if (current.message && pins.unavailableEventIds?.includes(current.eventId)) {
+        return { ...current, message: undefined, error: "这条置顶消息当前不可查看" };
+      }
+      return current;
+    });
+  }, [pins, pinScope]);
   const mediaScope = mxid && deviceId && (canSend || room?.contactHistoryAvailable)
     ? { roomId, expectedAccount: mxid, expectedDeviceId: deviceId } : undefined;
   const verificationRequest = room?.verification?.phase === "offer" ? "收到核验请求" :
@@ -876,6 +953,20 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
           onClick={() => setGroupAgentsOpen(true)}><Sparkles size={15} aria-hidden="true" />群 Agent</button>
       </div>}
     </header>
+    {pins && <ChatPins scope={pinScope} entries={pins.eventIds.map(id => {
+      if (unavailablePins.has(id)) return { id, label: "消息当前不可查看" };
+      const message = messagesById.get(id);
+      return {
+        id,
+        label: message?.media ? matrixPinnedLabel(message) : message?.text?.trim().slice(0, 110) || (message?.unsupportedAttachment ? "加密附件" : "置顶消息"),
+        detail: message?.text != null ? message.senderName : undefined,
+      };
+    })} onOpen={openPin} onRemove={canEditPins && !pinBusy ? id => void setPin(id, false) : undefined}>
+      {preview && (previewMessage ? <article data-testid="matrix-pin-preview" className="matrix-pin-preview">
+        <strong>{previewMessage.senderName}</strong>
+        <p dir="auto">{matrixPinnedLabel(previewMessage)}</p>
+      </article> : <p role="status" data-testid="matrix-pin-preview-status">{unavailablePins.has(preview.eventId) ? "这条置顶消息当前不可查看" : preview.error || "正在读取置顶消息…"}</p>)}
+    </ChatPins>}
     {contact && <MatrixPreviewNames names={contact.agentPreview ?? []} open={() => setContactDetailsOpen("agents")} />}
     {contact && contactDetailsOpen && <MatrixContactDetails room={contact} account={mxid} act={act} bridge={bridge} onClose={() => setContactDetailsOpen(null)}
       onOpenAgent={onOpenAgent} onImported={onImported} localAgents={ownAgents} identityReady={identityReady} />}
@@ -931,6 +1022,8 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
                 composerRef.current?.focus({ preventScroll: true });
               } : undefined}
               agentCallNotice={agentCallNotice}
+              pin={pins?.canEdit && canReact ? { active: pins.eventIds.includes(message.id), busy: pinBusy,
+                toggle: () => void setPin(message.id, !pins.eventIds.includes(message.id)) } : undefined}
               reacting={reacting.has(message.id)} onReact={canReact ? emoji => void react(message.id, emoji) : undefined}
               failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />
           </Fragment>;

@@ -88,7 +88,7 @@ try {
   }
   page.on('pageerror', e => errors.push(e.message));
   await expect(page.getByTestId('im-app')).toBeVisible();
-  await expect(page.getByTestId('workspace-guide')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId('workspace-guide-pin')).toBeVisible({ timeout: 20000 });
   expect((await request('/bootstrap')).workspace.guide.agentId).toBe('codex');
   const guideContact = (await request('/contacts')).contacts.find(contact => contact.systemRole === 'guide');
   expect((await request(`/contacts/${guideContact.id}/workspace/soul`)).file).toBeNull();
@@ -347,7 +347,7 @@ try {
 
   await page.getByTestId('im-nav-chats').click();
   await page.getByTestId(`im-chat-${(await request('/bootstrap')).workspace.guideThreadId}`).click();
-  await page.getByTestId('workspace-guide-discover').click();
+  await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-discover').click();
   await expect(page.getByTestId('im-host-discovery')).toBeVisible();
   await page.getByTestId(`im-discovery-open-${researcher.id}`).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('thread')).toBe(directId);

@@ -1,0 +1,15 @@
+.chat-pins { position: relative; z-index: 3; flex: 0 0 auto; min-width: 0; background: var(--im-paper); border-bottom: 1px solid var(--im-line); }
+.chat-pins-trigger { display: flex; align-items: center; gap: 7px; padding: 0 clamp(12px, 3vw, 26px); width: 100%; min-height: 32px; border: 0; background: none; color: var(--im-muted); text-align: start; cursor: pointer; font: inherit; font-size: 12px; }
+.chat-pins-trigger:hover, .chat-pins-trigger[aria-expanded="true"] { color: var(--im-blue); }
+.chat-pins-trigger:focus-visible, .chat-pin-item:focus-visible { outline: 2px solid var(--im-blue); outline-offset: -2px; }
+.chat-pins-trigger > svg:last-child { margin-inline-start: auto; }
+.chat-pins-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.chat-pins-panel { position: absolute; inset: 100% clamp(8px, 3vw, 26px) auto; max-height: 66dvh; overflow: auto; overscroll-behavior: contain; padding: 10px; background: var(--im-paper); color: var(--im-ink); border: 1px solid var(--im-line); border-radius: 12px; box-shadow: 0 8px 22px #14142620; }
+.chat-pins-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 8px; }
+.chat-pins-panel > ul { padding: 0; margin: 4px 0 0; list-style: none; }
+.chat-pins-panel > ul > li { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--im-line); }
+.chat-pin-item { flex: 1; display: grid; gap: 3px; min-width: 0; padding: 9px 8px; border: 0; background: none; color: inherit; text-align: start; font: inherit; }
+button.chat-pin-item { cursor: pointer; border-radius: 6px; }
+button.chat-pin-item:hover { background: var(--im-hover); }
+.chat-pin-item :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pin-item small { color: var(--im-muted); }

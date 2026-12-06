@@ -12,6 +12,8 @@ export const friendGroupActions = {
   'group-send': ['groupId', 'text', 'content', 'clientId', 'targetAgentId', 'actorCode', 'replyTo', 'receiptVersion'],
   'group-share-excerpt': ['groupId', 'text', 'clientId', 'actorCode', 'audienceVersion'],
   'group-react': ['groupId', 'actorCode', 'messageId', 'emoji', 'clientId'],
+  'group-pin-set': ['groupId', 'actorCode', 'messageId', 'pinned'],
+  'group-pin-context': ['groupId', 'actorCode', 'messageId'],
   'group-agent-add': ['groupId', 'agentId', 'name', 'access', 'recipients', 'audienceVersion', 'mobileSource', 'supersededLegacy'],
   'group-agent-appearance': ['groupId', 'agentId', 'appearance', 'portraitPng'],
   'group-agent-portrait': ['groupId', 'agentId', 'actorCode'],
@@ -28,6 +30,7 @@ const claimKey = /^[A-Za-z0-9_-]{43}$/;
 const friendCode = /^AR-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/;
 const MAX_WAIT = 300_000;
 const LEASE = 135_000;
+const MAX_MESSAGE_PINS = 50;
 export const SOURCE_WORK_LIFETIME = 24 * 60 * 60 * 1000;
 const invalid = () => new APIError(400, 'invalid_group_input', '请检查群聊内容');
 const forbidden = () => new APIError(403, 'group_access_denied', '你无法进行这项群聊操作');
@@ -76,6 +79,11 @@ export class FriendGroups {
         message_id TEXT NOT NULL REFERENCES friend_group_messages(id) ON DELETE CASCADE,
         actor TEXT NOT NULL REFERENCES people(code), emoji TEXT NOT NULL, PRIMARY KEY(message_id,actor)
       );
+      CREATE TABLE IF NOT EXISTS friend_group_message_pins (
+        message_id TEXT PRIMARY KEY REFERENCES friend_group_messages(id) ON DELETE CASCADE,
+        group_id TEXT NOT NULL REFERENCES friend_groups(id), pinned_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS friend_group_message_pins_by_group ON friend_group_message_pins(group_id,pinned_at);
       CREATE TABLE IF NOT EXISTS friend_group_jobs (
         id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES friend_groups(id), agent_id TEXT NOT NULL REFERENCES friend_group_agents(id),
         trigger_id TEXT NOT NULL UNIQUE REFERENCES friend_group_messages(id), owner TEXT NOT NULL REFERENCES people(code),
@@ -433,6 +441,7 @@ export class FriendGroups {
         ...(verified && { historyScope: this.historyScope(group, code) }) }, people, agents,
         shareRecipients: verified ? this.shareRecipients(group.id, code) : null,
         ...this.messagePage(group, verified, undefined, receiptsFor),
+        messagePins: this.messagePins(group), canManageMessagePins: group.owner === code,
         ...(verified && { shareAudience: shareAudience(group.id, members), dining: this.dining.group(group, code),
           ...(group.owner === code && { diningAreas: this.dining.areas() }) }) };
     }, false);
@@ -445,17 +454,67 @@ export class FriendGroups {
     `).get(messageId, group.id, group.joined_after, group.joined_after);
   }
 
+  messagePins(group) {
+    const rows = this.db.prepare(`
+      SELECT m.id, COALESCE(a.name,p.name) AS name, substr(m.text,1,180) AS text, m.created_at
+      FROM friend_group_message_pins pin JOIN friend_group_messages m ON m.id=pin.message_id AND m.group_id=pin.group_id
+      JOIN people p ON p.code=m.sender LEFT JOIN friend_group_agents a ON a.id=m.agent_id
+      WHERE pin.group_id=? AND m.seq>? AND (m.source_seq IS NULL OR m.source_seq>?)
+      ORDER BY pin.pinned_at DESC, pin.rowid DESC
+    `).all(group.id, group.joined_after, group.joined_after);
+    return rows.map(row => ({ id: row.id, name: row.name, text: row.text, createdAt: format(row.created_at) }));
+  }
+
+  setMessagePin(code, { groupId, messageId, pinned }) {
+    id(messageId);
+    if (typeof pinned !== 'boolean') throw invalid();
+    return this.directory.transaction(() => {
+      const group = this.joined(code, groupId);
+      const message = this.visibleMessage(group, messageId);
+      if (group.owner !== code || !message) throw forbidden();
+      const existing = this.db.prepare('SELECT 1 FROM friend_group_message_pins WHERE group_id=? AND message_id=?').get(group.id, messageId);
+      if (Boolean(existing) === pinned) return { ok: true };
+      if (pinned) {
+        const { count } = this.db.prepare('SELECT count(*) AS count FROM friend_group_message_pins WHERE group_id=?').get(group.id);
+        if (count >= MAX_MESSAGE_PINS) throw new APIError(409, 'group_pin_limit', '此群已有 50 条置顶消息，请先取消一条');
+        this.db.prepare('INSERT INTO friend_group_message_pins VALUES (?,?,?)').run(messageId, group.id, this.directory.clock());
+      } else {
+        this.db.prepare('DELETE FROM friend_group_message_pins WHERE group_id=? AND message_id=?').run(group.id, messageId);
+      }
+      this.bumpVisibleMessage(group.id, message);
+      return { ok: true };
+    });
+  }
+
+  pinnedMessageContext(code, { groupId, messageId }, verified) {
+    id(messageId);
+    return this.directory.transaction(() => {
+      const group = this.joined(code, groupId);
+      const message = this.visibleMessage(group, messageId);
+      const pin = this.db.prepare('SELECT 1 FROM friend_group_message_pins WHERE group_id=? AND message_id=?').get(group.id, messageId);
+      if (!message || !pin) throw forbidden();
+      const outgoingFor = verified ? code : undefined;
+      const earlier = this.history(group.id, group.joined_after, 11, message.seq, outgoingFor, undefined, verified);
+      const later = this.history(group.id, group.joined_after, 10, undefined, outgoingFor, message.seq, verified);
+      const messages = [...earlier, ...later];
+      if (verified) this.directory.attachReactions('group', messages);
+      return { messages };
+    }, false);
+  }
+
+  bumpVisibleMessage(groupId, message) {
+    const audience = this.db.prepare(`
+      SELECT code FROM friend_group_members WHERE group_id=? AND state='joined' AND joined_after<?
+    `).all(groupId, Math.min(message.seq, message.source_seq ?? message.seq));
+    this.directory.bump(...audience.map(member => member.code));
+  }
+
   react(code, input) {
     return this.directory.transaction(() => {
       const group = this.joined(code, input.groupId);
       const message = this.visibleMessage(group, input.messageId);
       if (!message) throw forbidden();
-      if (this.directory.setReaction('group', code, input)) {
-        const audience = this.db.prepare(`
-          SELECT code FROM friend_group_members WHERE group_id=? AND state='joined' AND joined_after<?
-        `).all(group.id, Math.min(message.seq, message.source_seq ?? message.seq));
-        this.directory.bump(...audience.map(member => member.code));
-      }
+      if (this.directory.setReaction('group', code, input)) this.bumpVisibleMessage(group.id, message);
       return { ok: true };
     });
   }

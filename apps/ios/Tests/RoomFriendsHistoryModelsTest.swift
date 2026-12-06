@@ -16,6 +16,14 @@ struct RoomFriendsHistoryModelsTest {
             {"room":{"id":"g","title":"Group","owner":"owner","membership":"joined"},"people":[],"agents":[],"messages":[]}
             """#.utf8))
         precondition(groupDetail.historyCursor == nil)
+        precondition(groupDetail.messagePins == nil && groupDetail.canManageMessagePins == nil)
+        let pinned = try decoder.decode(FriendGroupDetail.self, from: Data(#"""
+            {"room":{"id":"g","title":"Group","owner":"owner","membership":"joined"},"people":[],"agents":[],"messages":[],
+             "messagePins":[{"id":"old","name":"Friend","text":"Agenda","createdAt":"2026-12-06T00:00:00Z"}],
+             "canManageMessagePins":false}
+            """#.utf8))
+        precondition(pinned.messagePins == [.init(id: "old", name: "Friend", text: "Agenda")])
+        precondition(pinned.canManageMessagePins == false)
         let group = try decoder.decode(FriendMessageHistoryPage<FriendGroupMessage>.self, from: Data(#"""
             {"messages":[{"id":"older","from":"friend","name":"Friend","text":"Reply","replyTo":"quote"}]}
             """#.utf8))

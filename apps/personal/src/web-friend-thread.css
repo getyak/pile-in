@@ -129,6 +129,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
   max-width: min(81%, calc(100% - 62px));
   min-width: 0;
 }
+.web-peer-stack:has(> .web-peer-actions > .chat-pin-button) { max-width: min(81%, calc(100% - 90px)); }
 .web-peer-bubble {
   padding: 6px 10px;
   border-radius: 12px 12px 12px 4px;
@@ -177,7 +178,7 @@ button.web-peer-identity:hover { background: var(--web-well); }
   color: var(--web-muted);
 }
 .web-peer-message.mine .web-peer-actions { inset-inline: auto calc(100% + 3px); }
-.web-peer-actions :is(.friends-reply-action, .im-reaction-trigger) {
+.web-peer-actions :is(.friends-reply-action, .im-reaction-trigger, .chat-pin-button) {
   display: grid;
   place-items: center;
   width: 27px;
@@ -192,7 +193,8 @@ button.web-peer-identity:hover { background: var(--web-well); }
 }
 @media (pointer: coarse) {
   .web-peer-stack { max-width: min(81%, calc(100% - 76px)); }
-  .web-peer-actions :is(.friends-reply-action, .im-reaction-trigger) { width: 34px; height: 38px; }
+  .web-peer-stack:has(> .web-peer-actions > .chat-pin-button) { max-width: min(81%, calc(100% - 112px)); }
+  .web-peer-actions :is(.friends-reply-action, .im-reaction-trigger, .chat-pin-button) { width: 34px; height: 38px; }
 }
 .web-peer-stream > .friends-message.mine { border: 0; border-radius: 12px 12px 4px; padding: 6px 10px; margin-block-start: 8px; }
 .web-peer-latest {

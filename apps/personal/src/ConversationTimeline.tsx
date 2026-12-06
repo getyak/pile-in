@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
 import { ChatWebLink } from "./ChatWebLink";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
+import { ChatPinButton } from "./ChatPins";
 import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStatus";
 import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
@@ -53,12 +54,15 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft }: {
+export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onPin, pinBusy, jumpRequest }: {
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
   onOpenAttachment?: (source: Attachment, messageId: string, index: number) => void;
   onRun: (run: Run, action: string) => void; onReaction: (message: Message, emoji: string, active: boolean) => void; onError: (error: string) => void; busy: string;
+  onPin?: (messageId: string, pinned: boolean) => void;
+  pinBusy?: boolean;
+  jumpRequest?: { id: string; threadId: string; timeline: HTMLElement };
   onDecide?: (decision: Decision, choice: string) => void;
   onOpenChat?: (threadId: string) => void;
   onEditTaskTeam?: (decision: Decision) => void;
@@ -91,6 +95,10 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     pendingJump.current = { id, threadId: thread.id, timeline };
     onMore(Math.ceil((allRows.length - index) / 2));
   }
+
+  useLayoutEffect(() => {
+    if (jumpRequest?.threadId === thread.id) jumpTo(jumpRequest.timeline, jumpRequest.id);
+  }, [jumpRequest, thread.id]);
 
   const knownAgentIds = new Set(contacts.filter(contact => contact.kind === "agent").map(contact => contact.id));
   const groupHasAgents = thread.kind === "group" && thread.memberIds?.some(id => knownAgentIds.has(id));
@@ -206,6 +214,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
         <button type="button" className="im-icon" aria-label="回复这条消息" data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button>
         <CopyMessageButton text={message.text} onError={onError} />
+        {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
+          disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
         {onDraftToFriend && ownerControls && viewerId === "self" && canDraftToFriend(thread, message, run) &&
           <button type="button" className="im-icon" aria-label="作为草稿发给好友" title="作为草稿发给好友"
             data-testid="im-draft-to-friend" onClick={() => onDraftToFriend(message.text)}><Send size={15} /></button>}
