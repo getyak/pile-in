@@ -350,7 +350,7 @@ try {
   await page.getByTestId('workspace-guide-discover').click();
   await expect(page.getByTestId('im-host-discovery')).toBeVisible();
   await page.getByTestId(`im-discovery-open-${researcher.id}`).click();
-  expect(new URL(page.url()).searchParams.get('thread')).toBe(directId);
+  await expect.poll(() => new URL(page.url()).searchParams.get('thread')).toBe(directId);
   check('read-only host discovery opens the existing conversation without creating a duplicate identity');
   await page.getByTestId('im-promote-group').click();
   await page.getByTestId('im-member-agent_codex').check();

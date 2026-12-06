@@ -171,6 +171,7 @@ try {
     await expect(page.getByTestId('personal-modal')).toContainText('连接');
     expect(server.store.get('contact', 'agent_pi').added).toBe(false);
     await page.getByTestId('personal-modal-close').click();
+    await page.getByTestId('im-nav-contacts').click();
     await page.getByTestId('im-new').click();
     await expect(page.getByTestId('im-local-picker')).toBeVisible();
     checks.push('signed-out assistant directs to setup without adoption or model execution');
