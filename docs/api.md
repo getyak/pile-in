@@ -26,7 +26,7 @@ A completed reply in a verified direct Matrix Agent conversation can be saved fr
 
 | Route | Owner input / result |
 | --- | --- |
-| `GET /api/mcp/access` | `{connections:[{id,name,quickAddress,quickBinding,access}],contacts:[{id,name,localAgentId}],threads:[{id,title,kind,memberIds,quickAttach}]}`. Quick attach displays the same service path without a query string. The opaque binding represents the current connection identity. No conversation bodies or credentials are included. |
+| `GET /api/mcp/access` | `{connections:[{id,name,quickAddress,quickBinding,access}],contacts:[{id,name,localAgentId}],threads:[{id,title,kind,memberIds,quickAttach}],presets:[{id,name,description,account,connectionId}]}`. Presets share the Connections catalog; `connectionId` identifies a matching public connection or is null. Quick attach displays the same service path without a query string. The opaque binding represents the current connection identity. No conversation bodies or credentials are included. |
 | `POST /api/mcp/access/:connectionId` | `{version,enabled,contactIds,threadIds,threadContactIds?,toolNames,clientId?}` → versioned access setting; new connections start disabled |
 | `POST /api/mcp/access/:connectionId/agent/:contactId` | `{version,action,clientId?}` → versioned access setting. `default-allow` and `default-deny` change the selected Agent's default assignment. `revoke` also removes its conversation-specific assignments. |
 | `POST /api/mcp/access/:connectionId/thread/:threadId` | `{version,contactIds,quickBinding,clientId?}` → versioned access setting. The binding must still match the reviewed connection. Adds an explicit scope for the selected local Agents in the private conversation and preserves approvals in other chats. If enabling the connection would also restore access in other chats or Matrix, returns 409. Each tool call still requires its own approval. |
@@ -58,18 +58,33 @@ See [test-mode boundaries](personal/testing.md).
 
 ## Coauthored artifact capabilities
 
+### Personal materials library
+
+The owner workspace exposes fixed POST routes under `/api/library/materials`. Committed personal chat files and explicit reports keep their original storage and source message. Workspace artifacts use a single row with their current committed version. Legacy committed files are backfilled. Ordinary Agent reply copies and unsent drafts stay outside the index.
+
+| Route | Request and result |
+| --- | --- |
+| `/search` | `{query?,scope?,threadId?,kind?,after?,before?,limit?,offset?}` returns `{items,threads,total,hasMore}`. The start is inclusive and the end is exclusive. Search matches metadata and a bounded UTF-8 prefix. |
+| `/open` | `{id}` returns the `item` together with its attachment, report, or artifact and revision identifiers after verifying access to the source. |
+| `/favorite` | `{id,favorite}` returns the persisted personal star. |
+| `/promote` | `{id}` imports a supported UTF-8 source as a private document and returns `{artifactId,revisionId}`. Repeated requests for the same source return its existing work. |
+
+An owner can include `expectedThreadVersion` when sharing a fixed revision for Agent handoff. The target must be an ordinary owner chat, and its version must still match the audience shown in the form. An already shared equivalent link is reused.
+
+For an Agent handoff, include `handoffAgent:{id,version}` with that share to approve the selected local Agent and contact version. The resulting chat draft submits `artifactHandoff:{artifactId,revisionId,agentId}` on the normal message route. The owner host checks the fixed share and Agent again before accepting the message and dispatches the selected Agent. An obsolete share or Agent returns a conflict and leaves the draft available to revise.
+
 These personal owner routes are allowlisted in native IPC. Agents use scoped native tools instead of these owner routes.
 
 | Method | Path | Body / result |
 | --- | --- | --- |
 | GET | `/api/library/artifacts` | Workspace artifact metadata; stable `aw_…` IDs |
-| GET | `/api/library/artifacts/:id` | Artifact, chronological committed revisions, contributions, group links, private work/permissions and owner operations |
+| GET | `/api/library/artifacts/:id` | Artifact, chronological committed revisions, contributions, group links, private work/permissions and owner operations. Document revisions include `documentPresentation: {entryPath, paths}` |
 | POST | `/api/library/artifacts/:id/files` | `{revisionId, path?}`; verified UTF-8 files and hashes, never arbitrary filesystem paths |
 | POST | `/api/library/artifacts/:id/preview` | `{revisionId}`; opaque, expiring, checked revision capability |
 | GET | `/api/library/previews/:opaqueId` | Exact file mapping; only available in the owning utility lifetime |
 | GET | `/api/library/previews/:opaqueId/files/:fileId` | Verified single file and host MIME type |
 | POST | `/api/library/artifacts/:id/share` | `{threadId, revisionId, paths, follow:false, clientId}`; snapshot current audience; `{threadId,revoke:true,expectedVersion,clientId}` withdraws a link |
-| POST | `/api/library/artifacts/:id/change` | `{action,expectedVersion,clientId,…}`; `edit` adds `path,text,expectedHash`, `restore/accept` add `revisionId`, plus `import-local/archive/unarchive`; `reconcile-owner` requires `operationId,confirmedReviewed:true` to abandon an unconfirmed receipt after review |
+| POST | `/api/library/artifacts/:id/change` | `{action,expectedVersion,clientId,…}`; `edit` adds `path,text,expectedHash`, `set-entry` adds the document `path`, `restore/accept` add `revisionId`, plus `import-local/archive/unarchive`; `reconcile-owner` requires `operationId,confirmedReviewed:true` to abandon an unconfirmed receipt after review |
 | POST | `/api/library/artifacts/:id/resolve-local` | `{action:"preserve-and-update",clientId}`; retain local backup before adopting head |
 | GET | `/api/threads/:id/creation` | Audience-safe proposals, fixed work/request status, authorized links and up to 100 indexed tool receipts; no private work free text |
 | POST | `/api/creation-proposals/:id/decision` | `{version,choice:"approve|reject",clientId}`; approve requires `ready`; reject accepts `ready` or `needs_input` without starting work |
@@ -224,7 +239,7 @@ Node manifests and direct A2A cards may include optional `agentInfo` using the s
 | `POST /api/integrations/local/:id` | `{}`, `id` only `codex`, `claude` or `pi` → `{selectedLocalAgentId}`; requires installed, supported and auth `configured`, otherwise 409 |
 | `POST /api/integrations/local/pi/identity` | `{}` → explicit bounded preview `{instructions,sources,truncated}` from only Pi global `SYSTEM.md` / `APPEND_SYSTEM.md`; no arbitrary paths or automatic import |
 | `POST /api/integrations/preview` | `{url,token?}` → `{type,name,url,description?,skills:[{name,description?}],routing?:{protocolBinding,protocolVersion,tenant?},requiresAuth,paymentDeclared,connectionId?,previewKey}` (200) |
-| `POST /api/integrations/connect` | `{url,token?,previewKey,clientId?}`, `{presetId,clientId?}`, or legacy `{url,token?,clientId?,expectedType?,name?}` → public connection (201) |
+| `POST /api/integrations/connect` | `{url,token?,previewKey,clientId?}`, `{presetId,clientId?}`, or legacy `{url,token?,clientId?,expectedType?,name?}` → public connection (201). Confirmed MCP previews and presets also return `quickBinding` for chat-scoped authorization. |
 
 Each discovery agent contains `{id,name,installed,version,auth:{status,method?},execution:{supported,reason?},setupUrl,loginCommandId,profile,quota}`. Profile projects only model/provider/thinking metadata, catalog-supported effort levels and a public version; never API headers or credentials. Auth status is `configured|required|unknown|unsupported`; it does not prove account ownership, quota or network validity. Raw probe output, executable paths and credentials are not returned. Presets contain `{id,name,description,account,connectionId|null}` and use the fixed DeepWiki `https://mcp.deepwiki.com/mcp` and Exa `https://mcp.exa.ai/mcp` endpoints. Adding them initializes MCP and lists tools, without calling a tool. The preset request does not accept a nonempty URL or token override.
 

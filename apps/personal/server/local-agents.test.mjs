@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { discoverLocalAgents, readLocalCodexUsage, executeLocalAgent, LocalAgentError, LOCAL_AGENT_IDS } from './local-agents.mjs';
+import { discoverLocalAgents, readLocalCodexUsage, executeLocalAgent, LocalAgentError, LOCAL_AGENT_IDS, windowsShellScript, windowsShellArgument, quoteWindowsArgument, windowsShellCommandLine, windowsShellSpawn } from './local-agents.mjs';
 import { guestCodexSession } from './codex-isolation.mjs';
 import { resolveExecution } from './agent-profiles.mjs';
 
@@ -595,32 +595,123 @@ test('Claude project execution retains user settings and excludes repository set
   assert.ok(call.args.includes('{"disableAllHooks":true}'));
 });
 
-// Windows resolves a bare command name through PATHEXT, and its PATH entries may be quoted.
-// The platform is injected so both branches run on every host.
-async function shimFixture(t, platform) {
+// Windows resolves a bare command name through PATHEXT and its PATH entries may be quoted, but
+// Node cannot start a .cmd/.bat without a shell and Windows never prefers an extensionless file.
+// The platform is injected so every branch runs on every host.
+const SHIM_SCRIPT = '#!' + process.execPath + '\n' + FAKE;
+async function shimFixture(t, platform, files, { quoted = false, override, folder = 'tools' } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'agentstudio-local-agent-shim-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const bin = join(directory, 'bin');
+  const bin = join(directory, folder);
   await mkdir(bin);
-  await writeFile(join(bin, 'codex.cmd'), `#!${process.execPath}\n${FAKE}`, { mode: 0o700 });
-  const env = { PATH: platform === 'win32' ? `"${bin}"` : bin, PATHEXT: '.com;.exe;.bat;.cmd',
+  for (const name of files) await writeFile(join(bin, name), SHIM_SCRIPT, { mode: 0o700 });
+  const env = { PATH: quoted ? '"' + bin + '"' : bin, PATHEXT: '.COM;.EXE;.BAT;.CMD',
     LOCAL_AGENT_FIXTURE: JSON.stringify({ version: '0.163.0' }) };
-  const deps = { home: directory, platform, env,
+  const calls = [];
+  const deps = { home: directory, platform, env, ...(override ? { commands: { codex: join(bin, override) } } : {}),
     spawn(command, args, options) {
+      calls.push({ command, args });
       return spawn(process.execPath, [command, ...args], { ...options, env: { ...options.env, LOCAL_AGENT_FIXTURE: env.LOCAL_AGENT_FIXTURE } });
     } };
-  return { deps, detected: () => discoverLocalAgents({ force: true, deps }) };
+  // What a probe actually references: on Windows a .cmd/.bat is started through cmd.exe, so the
+  // selected path appears in the wrapper's arguments instead of in the spawn command itself.
+  const referenced = () => calls.map(({ command, args }) => [command, ...(args || [])].join(' '));
+  return { bin, calls, referenced, deps, detected: () => discoverLocalAgents({ force: true, deps }) };
 }
+const codexOf = (detected) => detected.agents.find(agent => agent.id === 'codex');
 
-test('Windows discovery resolves a PATHEXT shim through a quoted PATH entry', async t => {
-  const f = await shimFixture(t, 'win32');
-  const codex = (await f.detected()).agents.find(agent => agent.id === 'codex');
+test('Windows discovery selects the PATHEXT executable over an extensionless shim', async t => {
+  const f = await shimFixture(t, 'win32', ['codex', 'codex.exe', 'codex.ps1'], { quoted: true });
+  const codex = codexOf(await f.detected());
   assert.equal(codex.installed, true);
   assert.equal(codex.version, '0.163.0');
+  const referenced = f.referenced();
+  assert.ok(referenced.length > 0);
+  assert.ok(referenced.every(text => text.includes(join(f.bin, 'codex.exe'))), referenced.join(' | '));
+  assert.ok(referenced.every(text => !text.split(/["\s]/).includes(join(f.bin, 'codex'))), referenced.join(' | '));
+});
+
+test('Windows discovery selects a .cmd shim and never the extensionless sibling', async t => {
+  const f = await shimFixture(t, 'win32', ['codex', 'codex.cmd', 'codex.ps1']);
+  assert.equal(codexOf(await f.detected()).installed, true);
+  const referenced = f.referenced();
+  assert.ok(referenced.length > 0);
+  assert.ok(referenced.every(text => text.includes(join(f.bin, 'codex.cmd'))), referenced.join(' | '));
+  assert.ok(referenced.every(text => !text.split(/["\s]/).includes(join(f.bin, 'codex'))), referenced.join(' | '));
 });
 
 test('POSIX discovery keeps exact command names and ignores PATHEXT shims', async t => {
-  const f = await shimFixture(t, 'linux');
-  const codex = (await f.detected()).agents.find(agent => agent.id === 'codex');
-  assert.equal(codex.installed, false);
+  const f = await shimFixture(t, 'linux', ['codex.cmd']);
+  assert.equal(codexOf(await f.detected()).installed, false);
+});
+
+test('POSIX discovery still rejects a quoted PATH entry', async t => {
+  const f = await shimFixture(t, 'linux', ['codex'], { quoted: true });
+  assert.equal(codexOf(await f.detected()).installed, false);
+  assert.equal(f.calls.length, 0);
+});
+
+test('An explicit command override stays exact and is not expanded', async t => {
+  const f = await shimFixture(t, 'win32', ['codex', 'codex.exe'], { override: 'codex' });
+  assert.equal(codexOf(await f.detected()).installed, true);
+  const referenced = f.referenced();
+  assert.ok(referenced.length > 0);
+  assert.ok(referenced.every(text => text.includes(join(f.bin, 'codex'))), referenced.join(' | '));
+  assert.ok(referenced.every(text => !text.includes(join(f.bin, 'codex.exe'))), referenced.join(' | '));
+});
+
+test('Windows discovery skips a PATH .cmd whose path cmd.exe could rewrite', async t => {
+  const f = await shimFixture(t, 'win32', ['codex.cmd'], { folder: 'tools%dir' });
+  assert.equal(codexOf(await f.detected()).installed, false);
+  assert.equal(f.calls.length, 0);
+});
+
+test('An explicit unsafe .cmd override is kept and fails with the refusal', async t => {
+  const f = await shimFixture(t, 'win32', ['bad%name.cmd'], { override: 'bad%name.cmd' });
+  const codex = codexOf(await f.detected());
+  assert.equal(codex.installed, true);
+  assert.equal(codex.version, null);
+  assert.equal(f.calls.length, 0);
+});
+
+test('Windows shell-script helpers refuse what cmd.exe would rewrite', () => {
+  assert.equal(windowsShellScript('C:\\tools\\codex.cmd', 'win32'), true);
+  assert.equal(windowsShellScript('C:\\tools\\codex.BAT', 'win32'), true);
+  assert.equal(windowsShellScript('C:\\tools\\codex.exe', 'win32'), false);
+  assert.equal(windowsShellScript('/usr/bin/codex.cmd', 'linux'), false);
+  for (const value of ['%PATH%', 'a%b%c', 'a"b', 'x" & echo PWNED & "y', 'a\nb', 'a\rb', 'a\tb', 'a\u0000b']) {
+    assert.equal(windowsShellArgument(value), false, value);
+    assert.throws(() => windowsShellSpawn('C:\\a b\\shim.cmd', [value], {}), { code: 'windows_shell_argument_unsupported' }, value);
+  }
+  assert.throws(() => windowsShellSpawn('C:\\a b\\shim.cmd', ['--version'], {}).args && windowsShellSpawn('bad%path.cmd', ['--version'], {}),
+    { code: 'windows_shell_argument_unsupported' });
+  assert.throws(() => windowsShellSpawn('C:\\a b\\shim.cmd', ['x'.repeat(9000)], {}), { code: 'windows_shell_argument_unsupported' });
+  for (const value of ['plain', 'a b', 'a&b', 'a|b', 'a>b', 'a^b', 'a\\b', 'ünïcode', '--version']) assert.equal(windowsShellArgument(value), true, value);
+  assert.equal(quoteWindowsArgument('plain'), '"plain"');
+  assert.equal(quoteWindowsArgument('trailing\\'), '"trailing\\\\"');
+  assert.equal(quoteWindowsArgument('back\\slash'), '"back\\slash"');
+  assert.equal(windowsShellCommandLine('C:\\a b\\shim.cmd', ['--version']), '""C:\\a b\\shim.cmd" "--version""');
+  const triple = windowsShellSpawn('C:\\a b\\shim.cmd', ['--version'], { ComSpec: 'C:\\Windows\\system32\\cmd.exe' });
+  assert.equal(triple.command, 'C:\\Windows\\system32\\cmd.exe');
+  assert.deepEqual(triple.args, ['/d', '/v:off', '/s', '/c', '""C:\\a b\\shim.cmd" "--version""']);
+  assert.equal(triple.options.windowsVerbatimArguments, true);
+  assert.equal(windowsShellSpawn('x.cmd', [], {}).command, 'cmd.exe');
+});
+
+test('a .cmd shim receives its arguments unchanged through cmd.exe', { skip: process.platform !== 'win32' }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'agentstudio-local-agent-cmdshim-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const shim = join(directory, 'shim.cmd');
+  await writeFile(shim, '@ECHO off\r\nnode "%~dp0\\echo.js" %*\r\n');
+  await writeFile(join(directory, 'echo.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+  const args = ['a b', 'a&b', 'a|b', 'a>b', 'a^b', 'back\\slash', 'ünïcode', '--version'];
+  const shell = windowsShellSpawn(shim, args, process.env);
+  const output = await new Promise((resolve, reject) => {
+    const child = spawn(shell.command, shell.args, { ...shell.options, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let out = '';
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.once('error', reject);
+    child.once('close', () => resolve(out));
+  });
+  assert.deepEqual(JSON.parse(output), args);
 });
