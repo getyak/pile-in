@@ -542,8 +542,9 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-icon-button { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; color: var(--web-muted); background: transparent; border: 1px solid transparent; border-radius: 8px; }
 /* A toolbar control hovers the way every Mac control does: accent ink on the shared hover wash. On a white
    surface the old hairline ring read as a border appearing from nowhere. The Mac owned-workspaces dialog renders
-   this class on its back control, so the rule stays inside the Web workspace. */
-.web-workspace-page .web-icon-button:hover { color: var(--web-accent); background: var(--web-hover); }
+   this class on its back control and its scope remaps --web-accent and --web-hover to the Mac tokens, so the one
+   rule serves both renderers; scoping it to the Web workspace would leave that Mac control with no hover at all. */
+.web-icon-button:hover { color: var(--web-accent); background: var(--web-hover); }
 .web-chat-back { display: none; }
 .web-chat-back[data-exact-thread] { display: inline-flex; }
 .web-message-search { margin: 9px clamp(12px, 3vw, 30px) 0; }
@@ -597,9 +598,9 @@ a.web-roo-action:hover { background: var(--web-hover); }
   display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--web-muted);
   background: transparent; border: 1px solid transparent; border-radius: 8px;
 }
-/* The dialog's close control hovers like the Mac modal's icon button, and stays inside the Web workspace so a
-   dialog rendered from the Mac owned-workspaces chat keeps the Mac modal's own rule. */
-.web-workspace-page .web-excerpt-dialog .modal-header .icon-button:hover { color: var(--web-accent); background: var(--web-hover); }
+/* The dialog's close control hovers like the Mac modal's icon button. It stays unscoped for the same reason as
+   the toolbar control above: the Mac scope remaps these tokens, so a dialog rendered there keeps its hover. */
+.web-excerpt-dialog .modal-header .icon-button:hover { color: var(--web-accent); background: var(--web-hover); }
 .web-excerpt { display: grid; gap: 12px; }
 .web-excerpt-dialog .modal-inner > .web-excerpt { min-height: 0; overflow: auto; padding: 4px clamp(14px, 5vw, 26px) 22px; }
 .web-excerpt p, .web-excerpt blockquote { margin: 0; overflow-wrap: anywhere; }
@@ -708,13 +709,13 @@ a.web-roo-action:hover { background: var(--web-hover); }
 }
 
 .web-workspace .web-file-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: .35rem 0; padding: 0; list-style: none; }
-/* A file chip is a quiet control: a hairline and a soft well, not a border drawn in the ink colour. */
+/* A file chip is a quiet control: a hairline and a soft well, not a border drawn in the ink colour. It keeps the
+   ink it inherits, so a chip inside the owner's indigo bubble stays as readable as the bubble's own text. */
 .web-workspace .web-file-list li {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 3px 8px;
-  color: var(--web-ink);
   background: var(--web-well);
   border: 1px solid var(--web-line);
   border-radius: 8px;
@@ -722,6 +723,14 @@ a.web-roo-action:hover { background: var(--web-hover); }
   overflow-wrap: anywhere;
 }
 .web-workspace .web-file-list li > svg { flex: none; color: var(--web-muted); }
+/* Inside the owner's bubble the chip takes that bubble's white ink and a white-tinted surface, the way the quoted
+   reply inside it does; the workspace ink would be navy on indigo. An abandoned message has no fill of its own, so
+   it keeps the page's ink. */
+.web-workspace .web-user-message:not(.web-abandoned-message) .web-file-list li {
+  background: color-mix(in srgb, #fff 18%, transparent);
+  border-color: rgb(255 255 255 / 32%);
+}
+.web-workspace .web-user-message:not(.web-abandoned-message) .web-file-list li > svg { color: rgb(255 255 255 / 78%); }
 .web-workspace .web-file-list .web-icon-button { min-width: 1.35rem; min-height: 1.35rem; width: 1.35rem; height: 1.35rem; }
 
 
