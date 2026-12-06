@@ -90,7 +90,13 @@
   .web-workspace-page *::-webkit-scrollbar-thumb:hover { background: var(--web-muted); }
   .web-workspace-page *::-webkit-scrollbar-button { display: none; }
 }
-@media (prefers-contrast: more) { .web-workspace-page * { --web-scrollbar: var(--web-ink); } }
+/* Increased contrast strengthens secondary text and hairlines and outlines the selection, the way the Mac app
+   does (messenger.css:549). The filled colour follows the outgoing one, as it does at rest. */
+@media (prefers-contrast: more) {
+  .web-workspace-page { --web-muted: var(--web-ink); --web-line: var(--web-muted); --web-outgoing: #163b54; --web-filled: #163b54; }
+  .web-workspace-page * { --web-scrollbar: var(--web-ink); }
+  .web-inbox-row:has(a[aria-current]), .web-guide-row[aria-current], .web-nav a[aria-current] { outline: 1px solid var(--web-accent); outline-offset: -1px; }
+}
 @media (forced-colors: active) { .web-workspace-page * { --web-scrollbar: CanvasText; } }
 
 /* Controls answer a press the way the Mac app does, without idle motion. */
