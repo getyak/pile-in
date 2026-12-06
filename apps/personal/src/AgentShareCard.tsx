@@ -410,6 +410,8 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
         </ChatBubble>}
         {outgoing?.abandoned && <p className="im-message-notice" role="status" data-testid="agent-share-abandoned-note">
           已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
+        {outgoing?.abandoned && draft.trim() && draft.trim() !== outgoing.text && <p className="im-message-notice" role="status" data-testid="agent-share-abandoned-changed">
+          内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
         {outgoing && !outgoing.abandoned && <ChatBubble incoming={false} label="待发消息" testId="agent-share-pending-message">
           <p className="im-pending-chat-text">{outgoing.text}</p>
           <p className="im-message-notice" role="status">{busy ? "发送中…" : "发送尚未确认"}</p>

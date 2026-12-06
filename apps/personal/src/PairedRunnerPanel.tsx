@@ -434,6 +434,8 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
         </div>
         {pendingSend?.abandoned && <p className="runner-status-note" role="status" data-testid="runner-abandoned-note">
           已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
+        {pendingSend?.abandoned && !committed && draft.trim() && draft.trim() !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
+          内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
         {!chat.runner.revoked && <form className="friends-chat" onSubmit={event => { event.preventDefault(); send(); }}>
           <label className="friends-field">发给 {chat.runner.name}
             <textarea rows={2} maxLength={4000} data-testid="runner-message" value={draft}

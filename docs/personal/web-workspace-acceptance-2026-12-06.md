@@ -127,6 +127,7 @@
 | 发现 | 处理 | 证据 |
 | --- | --- | --- |
 | 低中危：放弃带附件的发送后，读者改附件再发会换用新的请求标识，变成一条新消息并可能重复执行，而说明只承诺「相同的文字和附件」不会重复 | 文字或附件与被放弃的消息不同时显示 `web-agent-abandoned-changed`（新 testid 已写入 `docs/clients.md`）：「内容与上次不同，这次会作为新消息发送，可能重复执行。」 | 探针 `.local/web-audit/agent-pending.mjs` 新增场景 H：放弃后不输入时不提示；补回同名同内容附件且文字相同时不提示；移除该附件后提示出现，随后的发送使用新的请求标识且不带附件。去掉该提示即失败（0 个元素） |
+| 同类：运行器面板与访客名片只按文字判断能否复用请求标识，改动文字后重发同样会变成新消息，而两处都没有提示 | 两处各加 `runner-abandoned-changed` 与 `agent-share-abandoned-changed`（新 testid 已写入 `docs/clients.md`），条件与远程 Agent 对话一致：已放弃、且输入框里的文字与被放弃的消息不同 | `dev/paired-runner-browser-acceptance.mjs` 与 `dev/agent-card-browser-acceptance.mjs` 各加两条断言：放弃后填入不同文字时提示可见，改回原文字后提示消失；去掉这两个块时两处验收各自 `code:1`，恢复后各自 `code:0` |
 | 低危：运行器面板的 `runner-abandoned-message` 渲染在 `.friends-messages` 之外，既不在滚动区也不在 `aria-live` 区域内，与访客名片的做法不一致 | 移到 `runner-messages` 内、紧跟待发消息之后 | `dev/paired-runner-browser-acceptance.mjs` 新增一条断言：放弃后该元素位于 `runner-messages` 内；把它移回外面即 `code:1`，移回后 `code:0`（70 s） |
 | 提示：解锁计数把「加载更早的消息」也算作一次成功读取 | 未改 | 结论不受影响：仍在第一页的记录一定会在轮询读取中出现，两次点击分页最多让确认状态早一点解除，不会造成重复执行 |
 | 提示：解锁后计数停在 2，读者立即重试时只要一次读取就再次解锁，与「连续两次成功读取」的语义不符 | 解锁时把计数清零，下一次重试重新需要两次成功读取 | 探针新增场景 I：解锁后立即重试，再次解锁时比解锁点多读至少两次；去掉清零即失败（只多读一次） |

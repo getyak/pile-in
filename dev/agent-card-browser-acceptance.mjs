@@ -222,6 +222,10 @@ try {
     await expect(editing.getByTestId('agent-share-pending-message')).toHaveCount(0);
     await expect(editing.getByTestId('agent-share-abandoned-note')).toBeVisible();
     await expect(editing.getByTestId('agent-share-abandoned-message')).toContainText(abandonedText);
+    await editor.fill('放弃后改动的内容');
+    await expect(editing.getByTestId('agent-share-abandoned-changed')).toBeVisible();
+    await editor.fill(abandonedText);
+    await expect(editing.getByTestId('agent-share-abandoned-changed')).toHaveCount(0);
     await editor.fill(abandonedText);
     await sendDraft.click();
     await expect.poll(() => abandoned.length).toBe(2);

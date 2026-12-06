@@ -248,6 +248,10 @@ try {
   await expect(chat.getByTestId('runner-abandoned-note')).toBeVisible();
   await expect(chat.getByTestId('runner-abandoned-message')).toContainText(seventh);
   await expect(chat.getByTestId('runner-messages').getByTestId('runner-abandoned-message')).toHaveCount(1);
+  await chat.getByTestId('runner-message').fill('第七轮：放弃后改动的内容。');
+  await expect(chat.getByTestId('runner-abandoned-changed')).toBeVisible();
+  await chat.getByTestId('runner-message').fill(seventh);
+  await expect(chat.getByTestId('runner-abandoned-changed')).toHaveCount(0);
   const seventhReceipt = page.waitForResponse(response => response.url() === endpoint &&
     response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
   await chat.getByTestId('runner-message').fill(seventh);
