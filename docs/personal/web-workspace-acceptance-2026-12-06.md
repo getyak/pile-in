@@ -144,6 +144,8 @@
 | 低危：解锁计数把「加载更早的消息」也算作一次成功读取 | 未改 | 与第九轮同一项：分页读取也是成功读取，重试复用原请求标识、服务端去重，不会重复执行 |
 | 低危（措辞）：`friend_login_changed` 时重新读取账号可能直接返回新登录的账号，页面显示的是新账号而不是登录表单 | 修正措辞 | `docs/clients.md` 与本节改为「回到登录入口，或直接切到新登录的账号」；两种情况都仍有回到登录的路径 |
 
+今晚的八个探针在最终构建上全部复跑通过：`agent-pending`（18 项断言）、`friends-runner-session`（回到登录与轮询链各一项）、`access-read-error`、`group-answer`、`sessions-refresh`、`shares-latch`、`runner-poll`（12 秒内 3 次读取）、`pair-expiry`。
+
 访客名片的放弃态没有「消息已送达」的清理路径：被放弃的发送如果其实已经成功，下一次读取后消息会出现在列表里，而 `agent-share-abandoned-message` 与说明会保留到读者重发或切换对话为止（重发按原请求标识去重，不会重复执行）。运行器面板在 `committed` 成立时会清掉待发状态，远程 Agent 对话按 `outgoingClientId` 匹配后清掉；名片的消息列表没有暴露请求标识，本轮没有改。
 
 ## 五个优先场景
