@@ -4,11 +4,11 @@ import { ArrowLeft, Bot, Forward } from "lucide-react";
 import { RequestError } from "./api";
 import { readChatSend, saveChatSend } from "./chat-outbox";
 import { clearOwnedWorkspaceRow, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
-  requestOwnedWorkspaceCancel,
-  type OwnedWorkspaceOutboxRow } from "./owned-workspace-outbox";
+  requestOwnedWorkspaceCancel } from "./owned-workspace-outbox";
 import { useOwnedWorkspaceOutbox } from "./use-owned-workspace-outbox";
 import { useFriendsAccount } from "./FriendsAccount";
 import { ChatComposer } from "./ChatComposer";
+import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStatus";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
@@ -63,6 +63,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
   const [sourceOffline, setSourceOffline] = useState(false);
   const [error, setError] = useState("");
   const [retryingRun, setRetryingRun] = useState<string>();
+  const [retryError, setRetryError] = useState<{ runId: string; text: string }>();
   const retrying = useRef<string>(undefined);
   const [retry, setRetry] = useState(0);
   const [excerptDialog, setExcerptDialog] = useState<{ source: WebExcerptSource } | { recovery: OwnedExcerptReceipt }>();
@@ -202,7 +203,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
 
   useLayoutEffect(() => {
     if (timeline.current && stickToBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [pending?.receipt.clientId, outgoing.length, thread?.messages.length, thread?.id]);
+  }, [pending?.receipt.clientId, pending?.state, outgoing.length, thread?.messages.length, thread?.messages.at(-1)?.executionState, thread?.id]);
 
   function send(event: FormEvent) {
     event.preventDefault();
@@ -226,14 +227,14 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     const original = threadRef.current;
     retrying.current = runId;
     setRetryingRun(runId);
-    setError("");
+    setRetryError(undefined);
     try {
       const result = await openOwnedWorkspaceThread(actorCode, sourceId, agentId, command, signal);
       if (!signal.aborted && threadRef.current === original) replace(result);
     } catch (failure) {
       if (!signal.aborted) {
         if (webSessionChanged(failure)) onSessionChanged();
-        else setError(failure instanceof RequestError ? failure.message : "暂时无法重新运行。");
+        else setRetryError({ runId, text: failure instanceof RequestError ? failure.message : "暂时无法重新运行。" });
       }
     } finally {
       retrying.current = undefined;
@@ -292,41 +293,55 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
         {!thread && !error && !pending && <p role="status">{sourceOffline
           ? `${sourceName || "来源 Mac"}离线，消息会在上线后送达。` : "正在连接来源 Mac…"}</p>}
         {thread?.truncated && <p role="status">这里显示最近的部分消息。</p>}
-        {thread?.messages.map(message => <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
-          className={`web-message ${message.role === "user" ? "web-user-message" : "web-agent-reply"}`}>
-          <RichText text={message.text} />
-          {message.executionState && <small className="web-owned-message-state" role="status" data-testid="web-owned-chat-execution">
-            {message.executionState === "waiting-login" ? `已送达 · ${title} 需要在 ${sourceName || "来源 Mac"} 登录`
-              : message.executionState === "waiting-agent" ? "已送达 · 等待 Agent 处理"
-              : message.executionState === "running" ? `${title} 正在回复…`
-              : message.executionState === "needs-check" ? "请在来源 Mac 的原会话核对运行结果" : `${title} 处理失败`}
-          </small>}
-          {message.executionState === "failed" && message.replyRetryRunId &&
-            <button className="web-button" data-testid="web-owned-chat-retry-execution" type="button" disabled={Boolean(retryingRun)}
-              onClick={() => void retryReply(message.id, message.replyRetryRunId!)}>重新运行</button>}
-          {excerptTargets && message.role === "assistant" && !thread.truncated && thread.readRequestId && message.text.trim() &&
-            <button type="button" className="web-button web-excerpt-trigger" data-testid="web-owned-excerpt-open"
-              hidden={Boolean(excerptAttempt)}
-              onClick={() => {
-                const reviewedReadId = thread.readRequestId;
-                if (reviewedReadId) setExcerptDialog({ source: { threadId: thread.id, messageId: message.id, reviewedReadId, text: message.text } });
-              }}>
-              <Forward size={15} aria-hidden="true" />发送摘录
-            </button>}
-        </div>)}
-        {outgoing.filter(row => !thread?.messages.some(message => ownedWorkspaceMessageConfirmsSend(row, message)))
-          .map(row => <div key={row.clientId} className="web-message web-user-message" data-testid="web-owned-chat-outbox-message">
-            <RichText text={row.text} />
-            <small className="web-owned-message-state" role="status">{outboxStatus(row, sourceName || "来源 Mac")}</small>
-            {!row.cancelRequested && ["local", "queued"].includes(row.state) &&
-              <button className="web-button" type="button" data-testid="web-owned-chat-cancel-send"
-                onClick={() => requestOwnedWorkspaceCancel(row)}>撤销待发</button>}
-            {row.state === "unavailable" && <button className="web-button" type="button" disabled={Boolean(draft)}
-              onClick={() => { setDraft(row.text); clearOwnedWorkspaceRow(row); composerInput.current?.focus(); }}>取回草稿</button>}
+        {thread?.messages.map(message => message.role === "user"
+          ? <div key={message.id} className="web-owned-message-turn">
+            <div className="web-owned-outgoing">
+              <div className="web-message web-user-message" data-testid="web-owned-chat-message" data-message-id={message.id} data-author="user">
+                <RichText text={message.text} />
+              </div>
+              {message.outgoingClientId && <MessageDeliveryReceipt
+                status={{ state: "delivered", storedAt: message.createdAt }} destination={sourceName} />}
+            </div>
+            {message.executionState && <AgentActivity testId="web-owned-chat-execution"
+              state={message.executionState} agentName={title} sourceName={sourceName}
+              loginCommand={agentId === "agent_claude" ? "claude auth login" : undefined}
+              feedback={retryError && retryError.runId === message.replyRetryRunId ? retryError.text : undefined}
+              action={message.executionState === "failed" && message.replyRetryRunId
+                ? { label: "重新运行", testId: "web-owned-chat-retry-execution", disabled: Boolean(retryingRun),
+                    onClick: () => void retryReply(message.id, message.replyRetryRunId!) } : undefined} />}
+          </div>
+          : <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
+            className="web-message web-agent-reply">
+            <RichText text={message.text} />
+            {excerptTargets && !thread.truncated && thread.readRequestId && message.text.trim() &&
+              <button type="button" className="web-button web-excerpt-trigger" data-testid="web-owned-excerpt-open"
+                hidden={Boolean(excerptAttempt)}
+                onClick={() => {
+                  const reviewedReadId = thread.readRequestId;
+                  if (reviewedReadId) setExcerptDialog({ source: { threadId: thread.id, messageId: message.id, reviewedReadId, text: message.text } });
+                }}>
+                <Forward size={15} aria-hidden="true" />发送摘录
+              </button>}
           </div>)}
-        {pending?.text && <div className="web-message web-user-message" data-testid="web-owned-chat-pending-message">
-          <RichText text={pending.text} />
-          <small role="status">发送尚未确认</small>
+        {outgoing.filter(row => !thread?.messages.some(message => ownedWorkspaceMessageConfirmsSend(row, message)))
+          .map(row => <div key={row.clientId} className="web-owned-outgoing">
+            <div className="web-message web-user-message" data-testid="web-owned-chat-outbox-message">
+              <RichText text={row.text} />
+            </div>
+            <MessageDeliveryReceipt status={row.cancelRequested ? { state: "canceling" } : row} destination={sourceName}
+              action={!row.cancelRequested && (row.state === "local" || row.state === "queued")
+                ? { label: "撤销待发", testId: "web-owned-chat-cancel-send", onClick: () => requestOwnedWorkspaceCancel(row) }
+                : row.state === "unavailable"
+                  ? { label: "取回草稿", disabled: Boolean(draft), onClick: () => {
+                      setDraft(row.text);
+                      clearOwnedWorkspaceRow(row);
+                      composerInput.current?.focus();
+                    } } : undefined} />
+          </div>)}
+        {pending && <div className="web-owned-outgoing" data-testid="web-owned-chat-send-recovery">
+          {pending.text && <div className="web-message web-user-message" data-testid="web-owned-chat-pending-message"><RichText text={pending.text} /></div>}
+          <MessageDeliveryReceipt status={{ state: pending.state }} destination={sourceName}
+            action={pending.state === "unknown" ? { label: "开始新草稿", testId: "web-owned-chat-new-draft", onClick: startNewDraft } : undefined} />
         </div>}
       </div>
     </div>
@@ -338,12 +353,6 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       {organization.error && <p role="alert">{organization.error}</p>}
       {error && <div className="web-inline-status" role="alert"><p>{error}</p>
         {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>重试</button>}</div>}
-      {pending && (pending.state === "checking"
-        ? <p role="status" data-testid="web-owned-chat-send-recovery">正在核对上一条消息的发送结果…</p>
-        : <div className="web-inline-status" role="status" data-testid="web-owned-chat-send-recovery">
-          <p>无法确认上一条消息是否已发送。可在原会话中核对。</p>
-          <button className="web-button" type="button" onClick={startNewDraft} data-testid="web-owned-chat-new-draft">开始新草稿</button>
-        </div>)}
       <AccountDraftConflict draft={draftSync} />
       <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />}
         send={<ChatSendButton testId="web-owned-chat-send" label="发送" sending={false} disabled={draftBlocked || !draft.trim()} />}>
@@ -365,15 +374,4 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
         });
       }} onSessionChanged={onSessionChanged} />}
   </section>;
-}
-
-
-function outboxStatus(row: OwnedWorkspaceOutboxRow, sourceName: string) {
-  if (row.cancelRequested) return "正在撤销待发消息…";
-  if (row.state === "local") return "已保存在此设备 · 联网后自动发送";
-  if (row.state === "queued") return row.sourceOnline ? "已排队 · 等待送达" : `已排队 · 等待 ${sourceName} 上线`;
-  if (row.state === "delivering") return `正在送达 ${sourceName}…`;
-  if (row.state === "delivered") return `已送达 ${sourceName}`;
-  if (row.state === "unknown") return "暂时无法确认送达状态";
-  return "无法送达 · 原会话或 Agent 当前不可用";
 }

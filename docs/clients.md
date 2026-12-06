@@ -805,7 +805,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 浏览器支持转交摘录时，已完整读取的自有 Agent 回复提供 `web-owned-excerpt-open`。用户在 `web-owned-excerpt-source` 选取原文，在 `web-owned-excerpt-target` 选择已获准的好友 Agent 原会话，使用 `web-owned-excerpt-review` 预览，并使用 `web-owned-excerpt-send` 确认。`web-owned-excerpt-result` 表示是否已加入原会话。提交结果未知时可以使用 `web-owned-excerpt-receipt` 查询，或从 `web-owned-excerpt-open-target` 打开原会话。关闭弹窗、导航回原会话或刷新后，从 `web-owned-excerpt-pending` 找回该请求的核对入口。同一标签页只保留核对所需的原请求和会话标识。
 
-桌面与 Web 即时显示 `web-owned-chat-outbox-message`。该原会话的 Mac 离线时，账号的待发消息最多自动投递七天。来源设备领取前可用 `web-owned-chat-cancel-send` 撤销。消息送达后，`web-owned-chat-execution` 显示等待登录、处理中或失败等运行状态。升级前保存的旧发送回执仍可通过 `web-owned-chat-send-recovery` 核对。
+桌面与 Web 即时显示 `web-owned-chat-outbox-message`。待发、已排队、送达和送达待核对使用发送方气泡旁的 `message-delivery-receipt`。送达详情显示保存的设备与时间。原会话的 Mac 离线时，账号的待发消息最多自动投递七天。来源设备领取前可用 `web-owned-chat-cancel-send` 撤销。等待登录、正在回复、失败与结果待核对显示在 Agent 一侧的 `web-owned-chat-execution`。来源 Mac 的原会话在同一侧用 `im-workspace-agent-activity` 显示同一条原消息对应的执行状态。升级前保存的旧发送回执仍可通过 `web-owned-chat-send-recovery` 核对。
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 

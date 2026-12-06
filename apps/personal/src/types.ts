@@ -74,6 +74,7 @@ export type TormieNoteSaved = {
   type: "tormie.note-saved"; version: 1; action: "create" | "update"; requestId: string; recordId: string; recordVersion: number; url: string;
 };
 export type Message = {
+  ownedWorkspaceExecution?: "pending" | "failed";
   taskTeamReceipt?: { threadId: string; title: string; messageId: string | null; artifactId?: string };
   noteStatistics?: NoteStatistics;
   tormieNoteSaved?: TormieNoteSaved;

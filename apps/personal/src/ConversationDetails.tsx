@@ -1,6 +1,7 @@
 import { FileText, History } from "lucide-react";
 import { DecisionView, Modal } from "./ConversationPanels";
 import { MCPAccess } from "./MCPAccess";
+import { agentActivityPresentation, localWorkspaceRunActivity } from "./conversation-status";
 import type { Artifact, Connection, Decision, Run, Thread } from "./types";
 
 export const runText: Record<string, string> = { queued: "等待回复", running: "正在回复", verifying: "正在保存回复", needs_input: "等待审批", blocked: "需要处理", unknown: "结果待核查", failed: "未完成", cancelled: "已停止", completed: "已回复" };
@@ -37,6 +38,8 @@ export function ConversationDetails({ thread, connections, busy, onClose, onRead
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
+  const workspaceMessages = new Set(thread.messages.filter(message => message.role === "user" && message.contactId === "self" &&
+    message.ownedWorkspaceExecution).map(message => message.id));
   return <Modal title="聊天记录与成果" className="im-details-dialog" onClose={onClose}>
     <div className="im-conversation-details" data-testid="im-conversation-details">
       <MCPAccess threadId={thread.id} refreshToken={thread.memberIds?.join(",")} />
@@ -45,9 +48,12 @@ export function ConversationDetails({ thread, connections, busy, onClose, onRead
       </section>
       <section><h3><History size={17} />执行记录<span>{thread.runs.length}</span></h3>
         {thread.runs.map(run => {
-          const recovery = ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
+          const state = workspaceMessages.has(run.messageId) ? localWorkspaceRunActivity(run) : undefined;
+          const action = ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
+          const recovery = state === "needs-check" && action?.action === "retry" ? null : action;
+          const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || "助手").label : runLabel(run);
           return <div key={run.id} className="im-execution-record" data-testid="im-execution-record">
-          <div className="im-execution-heading"><strong>{run.contactSnapshot?.name || (run.mode === "local" ? "本地整理" : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || "原连接" : "本机助手")}</strong><span>{runLabel(run)}</span></div>
+          <div className="im-execution-heading"><strong>{run.contactSnapshot?.name || (run.mode === "local" ? "本地整理" : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || "原连接" : "本机助手")}</strong><span>{label}</span></div>
           <time>{new Date(run.createdAt).toLocaleString("zh-CN")}</time>
           {run.error && <p className="im-error">{run.error}</p>}
           {recovery && recovery.action !== "details" && <button className="im-text-button" disabled={busy === run.id} onClick={() => onRun(run, recovery.action)}>{recovery.label}</button>}

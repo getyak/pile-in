@@ -427,6 +427,9 @@
 .im-bubble .prose th { background: var(--im-hover); font-weight: 550; }
 .im-bubble .prose th, .im-bubble .prose td { padding: 7px 10px; font-size: 13px; }
 .im-message.im-streaming:has(+ .im-reply-state) { margin-bottom: 5px; }
+.im-workspace-delivery { margin-block: -7px 8px; }
+.im-message-group > .conversation-agent-activity,
+.im-workspace-run-activity { margin-block: 4px 12px; }
 .im-reply-state { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-block: 0 12px; color: var(--im-muted); font-size: 12px; }
 .im-reply-state > div { flex: 1; min-width: 0; }
 .im-reply-state > .im-avatar.small { width: 25px; height: 25px; border-radius: 8px; }
