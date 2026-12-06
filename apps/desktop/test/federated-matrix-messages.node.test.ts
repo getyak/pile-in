@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { EventStatus, EventTimeline, EventType, MatrixError, MatrixEvent, MsgType, RelationType, Room, createClient } from "matrix-js-sdk";
-import { acknowledgedMatrixText, matrixDisplayName, matrixOwnAgentReceipt, readEncryptedMatrixMessages, sendMatrixText, sendScopedMatrixText, setMatrixReaction } from "../src/renderer/matrix/messages";
+import { acknowledgedMatrixText, MATRIX_FRIEND_AGENT_ASK, matrixDisplayName, matrixOwnAgentReceipt, readEncryptedMatrixMessages, readFriendAgentRoomQuestion, readFriendAgentRoomReply, sendMatrixText, sendScopedMatrixText, setMatrixReaction } from "../src/renderer/matrix/messages";
 
 import { downloadMatrixMedia, matrixMediaEvent, sendMatrixMedia } from "../src/renderer/matrix/media";
 
@@ -39,6 +39,50 @@ test("an Agent card is encrypted message content with an immutable send receipt"
   assert.equal(acknowledgedMatrixText(room, own, transactionId), undefined);
   await sendMatrixText(client, room, "", transactionId, undefined, undefined, card);
   await assert.rejects(sendMatrixText(client, room, "", transactionId, undefined, undefined, { name: "Different" }), /发送标识/);
+  assert.equal(send.mock.calls.length, 1);
+});
+
+test("a friend Agent question must belong to the live encrypted room, requester and publishing choice", () => {
+  const publication = "publication-one";
+  const body = "@Travel Agent What should I bring?";
+  const clear = { [MATRIX_FRIEND_AGENT_ASK]: publication, body };
+  const encrypted = encryptedEvent("$question", peer, clear);
+  const read = (event = encrypted, author = peer, room = roomId, key = "sender-key", target = publication) =>
+    readFriendAgentRoomQuestion(event, room, author, key, target);
+  assert.deepEqual(read(), { body, timestamp: 42 });
+  assert.equal(read(encrypted, own), null);
+  assert.equal(read(encrypted, peer, "!unrelated"), null);
+  assert.equal(read(encrypted, peer, roomId, "unverified-sender-key"), null);
+  assert.equal(read(encrypted, peer, roomId, "sender-key", "publication-two"), null);
+  assert.equal(read(encryptedEvent("$card", peer)), null);
+  assert.equal(read(encryptedEvent("$republish", peer, { ...clear, "m.relates_to": { rel_type: RelationType.Replace, event_id: "$question" } })), null);
+  const plaintext = new MatrixEvent({ event_id: "$not-encrypted", sender: peer, room_id: roomId,
+    type: EventType.RoomMessage, content: { msgtype: MsgType.Text, ...clear } });
+  assert.equal(read(plaintext), null);
+  encrypted.setStatus(EventStatus.SENDING);
+  assert.equal(read(), null);
+});
+
+test("a scoped Agent answer returns the Matrix event and links to the original encrypted question", async () => {
+  const { client, room } = fixture();
+  const original = encryptedEvent("$original-question", peer, { [MATRIX_FRIEND_AGENT_ASK]: "room-agent" });
+  vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([original]);
+  vi.spyOn(room, "getEncryptionTargetMembers").mockResolvedValue([{ userId: own }, { userId: peer }] as Awaited<ReturnType<Room["getEncryptionTargetMembers"]>>);
+  const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$answer" });
+  const actor = { name: "Travel Agent", publicationId: "room-agent" };
+  const allowed = async (recipients: readonly { userId: string }[]) => recipients.map(member => member.userId).join(",") === [own, peer].join(",");
+  const receipt = await sendScopedMatrixText(client, room, "Pack a hat", transactionId, allowed, actor, "$original-question");
+  assert.equal(receipt, "$answer");
+  const content: unknown = send.mock.calls[0]?.[1];
+  assert(content && typeof content === "object");
+  const fields = content as Record<string, unknown>;
+  assert.deepEqual(fields["m.relates_to"], { "m.in_reply_to": { event_id: "$original-question" } });
+  const response = encryptedEvent("$answer", own, fields);
+  assert.deepEqual(readEncryptedMatrixMessages([response])[0]?.agent, actor);
+  assert.deepEqual(readFriendAgentRoomReply(response, roomId, own, actor.publicationId), { eventId: "$answer", text: "Pack a hat" });
+  assert.equal(readFriendAgentRoomReply(response, roomId, peer, actor.publicationId), null);
+  assert.equal(readFriendAgentRoomReply(response, roomId, own, "different-agent"), null);
+  await assert.rejects(sendScopedMatrixText(client, room, "Another answer", "unapproved-room", async () => false, actor, "$original-question"), /收件人/);
   assert.equal(send.mock.calls.length, 1);
 });
 

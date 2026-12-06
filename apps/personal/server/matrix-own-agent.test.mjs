@@ -228,3 +228,84 @@ test('a stale ready contact with incompatible Codex authentication cannot prepar
   await assert.rejects(f.command({ ...prepare, agentId: 'agent_codex' }), { code: 'matrix_dm_agent_unavailable' });
   assert.deepEqual(await f.command(replies), empty);
 });
+
+const publicGroup = { roomId: '!group:matrix.example', ownerMxid: scope.ownerMxid, senderMxid: scope.peerMxid, sourceDeviceId: scope.deviceId };
+const publicAudience = { [publicGroup.ownerMxid]: '$owner-joined', [publicGroup.senderMxid]: '$sender-joined' };
+const publicTarget = { ownerMxid: publicGroup.ownerMxid, agentId: 'role_local', enableEventId: '$public-enable' };
+const publicReplyList = { action: 'matrix-group-replies', ownerMxid: publicGroup.ownerMxid, deviceId: publicGroup.sourceDeviceId };
+function groupTurn(targets, proactive = false) {
+  return { targets, audience: publicAudience, ...(proactive && { proactive: true, policyEventId: '$group-policy' }) };
+}
+function groupTrigger(target, turn, eventId = '$human-turn') {
+  const { ownerMxid: _ownerMxid, ...group } = publicGroup;
+  return { scope: { ...group, target, turn, eventId }, text: 'Review this public message <example>.', senderName: 'Group Member' };
+}
+async function groupAuthority(f, targets, { sequence = 1, audience = publicAudience, roomOpt = true, agentOpt = true, deviceId = scope.deviceId } = {}) {
+  const observedAt = Date.now();
+  return f.command({ action: 'replace-authority', snapshot: { sequence, observedAt, validUntil: observedAt + 25_000,
+    owner: { ownerMxid: publicGroup.ownerMxid, sourceDeviceId: deviceId, sourceGeneration: 'verified-source' }, channels: [],
+    groups: [{ roomId: publicGroup.roomId, state: 'verified', agents: [],
+      members: Object.fromEntries(Object.keys(audience).map(mxid => [mxid, null])),
+      publicParticipation: { audience, ...(roomOpt && { policyEventId: '$group-policy' }),
+        agents: targets.map(target => ({ ...target, sourceDeviceId: scope.deviceId, proactive: agentOpt })) } }] } });
+}
+
+test('one acknowledged group event can run two selected Agents exactly once, with only the current group text', async t => {
+  const inputs = [];
+  const f = await fixture(t, async input => { inputs.push(input); return { markdown: 'Group reply.' }; });
+  const { store } = f.application;
+  store.put('contact', { ...store.get('contact', 'role_local'), id: 'role_second', name: 'Reviewer', instructions: 'PRIVATE SECOND AGENT' });
+  store.put('memory', { id: 'memory-private', text: 'PRIVATE MEMORY' });
+  const second = { ...publicTarget, agentId: 'role_second' };
+  const targets = [publicTarget, second], turn = groupTurn(targets);
+  const triggers = targets.map(target => groupTrigger(target, turn));
+  await groupAuthority(f, targets);
+  for (const trigger of [...triggers, ...triggers]) await f.command({ action: 'matrix-group-dispatch', trigger });
+  await f.application.worker.promise;
+  assert.equal(inputs.length, 2);
+  for (const input of inputs) {
+    assert.equal(input.deviceAccess, 'chat');
+    assert.equal(input.toolSession, undefined);
+    assert.equal(input.conversationSession, undefined);
+    assert.match(input.prompt, /Review this public message/);
+    assert.doesNotMatch(input.prompt, /<example>|PRIVATE|Keep it light|@owner|@peer|!group/);
+  }
+  assert.deepEqual(await f.command(replies), empty);
+  const completed = await f.command(publicReplyList);
+  assert.equal(completed.pending, true);
+  assert.deepEqual(completed.replies.map(reply => reply.scope.target.agentId).sort(), ['role_local', 'role_second']);
+  assert.ok(completed.replies.every(reply => reply.scope.eventId === '$human-turn'));
+  assert.deepEqual(await f.command({ ...publicReplyList, deviceId: 'OTHER_DEVICE' }), { pending: false, replies: [] });
+  for (const reply of completed.replies) await f.command({ action: 'matrix-group-finish', scope: reply.scope });
+  assert.deepEqual(await f.command(publicReplyList), { pending: false, replies: [] });
+});
+
+test('public worker requires current joined audience and its designated device before dispatch', async t => {
+  const f = await fixture(t, async () => { assert.fail('changed authority cannot reach model'); });
+  const trigger = groupTrigger(publicTarget, groupTurn([publicTarget]));
+  await groupAuthority(f, [publicTarget], { audience: { ...publicAudience, [publicGroup.senderMxid]: '$sender-rejoined' } });
+  await assert.rejects(f.command({ action: 'matrix-group-dispatch', trigger }), { code: 'agent_call_access_changed' });
+  await groupAuthority(f, [publicTarget], { sequence: 2, deviceId: 'OTHER_DEVICE' });
+  await assert.rejects(f.command({ action: 'matrix-group-dispatch', trigger }), { code: 'agent_call_access_changed' });
+  assert.deepEqual(await f.command(publicReplyList), { pending: false, replies: [] });
+});
+
+test('ambient group runs require both opt-ins and can stay silent with a cooldown', async t => {
+  let calls = 0;
+  const f = await fixture(t, async input => {
+    calls++;
+    assert.match(input.prompt, /Otherwise return exactly PILE_IN_GROUP_NO_REPLY/);
+    return { markdown: 'PILE_IN_GROUP_NO_REPLY' };
+  });
+  const trigger = groupTrigger(publicTarget, groupTurn([publicTarget], true));
+  await groupAuthority(f, [publicTarget], { roomOpt: false });
+  await assert.rejects(f.command({ action: 'matrix-group-dispatch', trigger }), { code: 'agent_call_access_changed' });
+  await groupAuthority(f, [publicTarget], { sequence: 2, agentOpt: false });
+  await assert.rejects(f.command({ action: 'matrix-group-dispatch', trigger }), { code: 'agent_call_access_changed' });
+  await groupAuthority(f, [publicTarget], { sequence: 3 });
+  await f.command({ action: 'matrix-group-dispatch', trigger });
+  await f.application.worker.promise;
+  assert.deepEqual(await f.command(publicReplyList), { pending: false, replies: [] });
+  await f.command({ action: 'matrix-group-dispatch', trigger: { ...trigger, scope: { ...trigger.scope, eventId: '$another-human-turn' } } });
+  assert.equal(calls, 1);
+});

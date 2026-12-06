@@ -5,24 +5,30 @@ import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { MatrixMediaComposer, type MatrixMediaDrafts } from "./MatrixMedia";
+import { MatrixPersonMention } from "./MatrixMentionText";
+import { matrixQuestionFromDisplayMentions } from "./matrix-mentions";
+import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
+import { matrixGroupTargetKey, type MatrixRoomAgent } from "./matrix-group-contract";
 import { MatrixAgentCard, MatrixSharedContactCard } from "./MatrixAgentCard";
 import type { AvatarContact } from "./ContactAvatar";
 import { compactMatrixCardImage, matrixCardForAgent } from "./matrix-card-profile";
 import { Modal } from "./ConversationPanels";
 import type { MatrixAction } from "./MatrixConversations";
 import { matrixAgentCardBody, matrixContactCardBody, matrixContactCardId, type MatrixContactCard, type MatrixMessage, type MatrixSnapshot } from "./matrix-contract";
-import { beginMatrixSend, discardMatrixAttempt, finishMatrixSend, matrixAgentMentionAt, matrixSelectedQuestionAgent, rejectMatrixSend, updateMatrixDraft, updateMatrixMentionRanges, type MatrixDraft } from "./matrix-draft";
+import { beginMatrixSend, discardMatrixAttempt, finishMatrixSend, matrixAgentMentionAt, matrixDraftDisplayMentions, matrixDraftRoomIntent, matrixSelectedQuestionAgent,
+  matrixWithoutMentionLabels, rejectMatrixSend, type MatrixDraftAgentMention, updateMatrixDraft, updateMatrixMentionRanges, type MatrixDraft } from "./matrix-draft";
 import type { Contact } from "./types";
 
 type MentionMode = "share" | "ask";
 type QueuedCard = Pick<MatrixDraft, "cardSelectionId" | "text" | "replyTo">;
 export type MatrixMentionPerson = MatrixContactCard & { alias?: string };
-type MentionOption = AvatarContact & { id: string; handle: string; agent?: Contact; person?: MatrixMentionPerson };
+type MentionOption = AvatarContact & { id: string; handle: string; agent?: Contact; person?: MatrixMentionPerson; friendAgent?: FederatedRemoteAgentCard; groupAgent?: MatrixRoomAgent };
 
-export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, agents, shareAgents, shareContacts, mentionableMxids, contactRoom, act, draftKey, draft, mediaDrafts, original, onSent }: {
+export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, agents, shareAgents, shareContacts, mentionableMxids, contactRoom, groupRoom, friendAgents, groupAgents, groupProactive, act, draftKey, draft, mediaDrafts, original, onSent }: {
   inputRef: RefObject<HTMLTextAreaElement | null>; roomId: string; mxid: string; deviceId: string;
   agents?: readonly Contact[]; shareAgents?: readonly Contact[]; shareContacts?: readonly MatrixMentionPerson[];
-  mentionableMxids?: readonly string[]; contactRoom: boolean; act: MatrixAction;
+  mentionableMxids?: readonly string[]; contactRoom: boolean; groupRoom: boolean;
+  friendAgents?: readonly FederatedRemoteAgentCard[]; groupAgents?: readonly MatrixRoomAgent[]; groupProactive?: boolean; act: MatrixAction;
   draftKey: string; draft: MatrixDraft; mediaDrafts: MatrixMediaDrafts; original?: MatrixMessage; onSent(snapshot: MatrixSnapshot): void;
 }) {
   const [sending, setSending] = useState(false);
@@ -51,19 +57,31 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   useEffect(() => () => { cardLookup.current++; }, []);
   const { text, agentCard, contactCard, cardSelectionId, replyTo, attempt } = draft;
   const smartAgentId = matrixSelectedQuestionAgent(draft);
+  const roomIntent = matrixDraftRoomIntent(draft);
+  const friendAgentName = (roomIntent.friend ?? draft.replyAgent) &&
+    (friendAgents?.find(card => card.publicationId === (roomIntent.friend ?? draft.replyAgent)?.publicationId)?.name || original?.agent?.name);
+  const groupTargetCount = roomIntent.group?.length ?? 0;
+  const displayMentions = matrixDraftDisplayMentions(draft);
+  const profileContext = { senderName: "你", mine: true, group: groupRoom };
   const agentId = draft.agentId ?? smartAgentId;
   const agent = agents?.find(contact => contact.id === agentId);
   const includeHistory = Boolean(agent && !smartAgentId && draft.includeHistory);
   const candidateMention = matrixAgentMentionAt(text, caret);
-  const mention = candidateMention && !draft.mentions?.some(({ start }) => start === candidateMention.start) ? candidateMention : undefined;
+  const mention = candidateMention && ![...(draft.mentions ?? []), ...(draft.agentMentions ?? [])]
+    .some(({ start }) => start === candidateMention.start) ? candidateMention : undefined;
   const query = mention?.query.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
-  const sharing = Boolean(shareAgents || shareContacts);
+  const sharing = Boolean(shareAgents || shareContacts || groupAgents?.length || friendAgents?.length);
   const hasCard = Boolean(agentCard || contactCard);
   const mode = !agentId && !hasCard ? manualMode ?? (mention && !dismissed ? sharing ? "share" : "ask" : undefined) : undefined;
   const pickerOpen = mode === "share" ? sharing : mode === "ask" && agents !== undefined;
+  const rosterMatches = (name: string) => name.toLowerCase().includes(query);
   const candidates: MentionOption[] = pickerOpen ? [
+    ...(mode === "share" ? (friendAgents ?? []).filter(card => rosterMatches(card.name))
+      .map(card => ({ id: card.targetKey, name: card.name, handle: card.name, kind: "agent" as const, color: "teal", avatar: card.avatar, friendAgent: card })) : []),
+    ...(mode === "share" ? (groupAgents ?? []).filter(card => rosterMatches(card.name))
+      .map(card => ({ id: matrixGroupTargetKey(card), name: card.name, handle: card.name, kind: "agent" as const, color: "teal", groupAgent: card })) : []),
     ...(mode === "share" ? shareAgents ?? [] : agents ?? [])
-      .filter(contact => [contact.name, contact.handle, contact.providerName].some(value => value?.toLowerCase().includes(query)))
+      .filter(contact => (mode !== "share" || !groupAgents?.some(card => card.ownerMxid === mxid && card.agentId === contact.id)) && [contact.name, contact.handle, contact.providerName].some(value => value?.toLowerCase().includes(query)))
       .map(contact => ({ ...contact, agent: contact })),
     ...(mode === "share" ? shareContacts ?? [] : [])
       .filter(person => [person.name, person.alias, matrixContactCardId(person)].some(value => value?.toLowerCase().includes(query)))
@@ -72,7 +90,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   const active = Math.min(activeIndex, candidates.length - 1);
   const activeContact = candidates[active];
   const question = text.trim();
-  const bytes = new TextEncoder().encode(agentId ? question : agentCard ? matrixAgentCardBody(agentCard, text) :
+  const bytes = new TextEncoder().encode(roomIntent.friend ? roomIntent.question : agentId ? question : agentCard ? matrixAgentCardBody(agentCard, text) :
     contactCard ? matrixContactCardBody(contactCard, text) : text).length;
   function mentionable(person: MatrixMentionPerson | undefined): person is MatrixMentionPerson & { mxid: string } {
     return Boolean(person?.mxid && mentionableMxids?.includes(person.mxid));
@@ -81,7 +99,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     return mentions?.some(({ mxid }) => mentionableMxids && !mentionableMxids.includes(mxid)) ? "被提及的好友已不在会话中。" : "";
   }
   function unavailableCard(fields: Pick<MatrixDraft, "agentCard" | "contactCard" | "cardContactId">) {
-    if (fields.agentCard && !shareAgents?.some(contact => contact.id === fields.cardContactId)) return "所选 Agent 暂时不可分享。";
+    if (fields.agentCard && fields.cardContactId && !shareAgents?.some(contact => contact.id === fields.cardContactId)) return "所选 Agent 暂时不可分享。";
     if (fields.contactCard) {
       const selectedId = matrixContactCardId(fields.contactCard);
       if (!shareContacts?.some(person => matrixContactCardId(person) === selectedId)) return "所选联系人暂时不可分享。";
@@ -94,7 +112,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     replyTo && typeof original?.text !== "string" ? "当前无法读取原消息，请取消引用后发送。" :
     agentId && !agent ? "所选 Agent 暂时不可用。" :
     unavailableMention(draft.mentions) || (cardError && !agentId ? `${cardError}请移除名片后重试。` :
-    agent && bytes > 8000 ? "请缩短问题，Agent 单次最多接收 8 KB 文本。" :
+    (agent || roomIntent.friend || groupTargetCount) && bytes > 8000 ? "请缩短问题，Agent 单次最多接收 8 KB 文本。" :
     !agentId && bytes > 32768 ? "消息太长，请分开发送。" : "");
   const retryOnThisDevice = attempt?.deviceId === deviceId;
   const retryCardError = attempt && retryOnThisDevice && !matrixSelectedQuestionAgent(attempt) ? unavailableCard(attempt) : "";
@@ -116,7 +134,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     setDismissed(true);
   }
 
-  function choose({ agent: contact, person }: MentionOption, sendStandalone = false) {
+  function choose({ agent: contact, person, friendAgent, groupAgent }: MentionOption, sendStandalone = false) {
     setError("");
     const end = mention?.end ?? caret ?? text.length;
     const start = mention?.start ?? end;
@@ -125,7 +143,34 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     let next = mention ? before + after.replace(/^ /, "") : text;
     let nextCaret = start;
     const replaceEnd = mention && after.startsWith(" ") ? end + 1 : end;
-    if (mode === "share" && mentionable(person)) {
+    const beforeMentions = [...(draft.mentions ?? []), ...(draft.agentMentions ?? [])];
+    const leading = !matrixWithoutMentionLabels(before, beforeMentions);
+    const inlineAgent = mode === "share" && (friendAgent || groupAgent || contact && (groupRoom || !leading));
+    if (inlineAgent) {
+      if ((draft.agentMentions?.length ?? 0) >= 6) { setError("一条消息最多选择 6 位 Agent。"); return; }
+      const card = friendAgent ? { name: friendAgent.name, details: { origin: "friend" as const, skills: friendAgent.skills } } :
+        groupAgent ? { name: groupAgent.name } : contact && matrixCardForAgent(contact);
+      if (!card) return;
+      const prefix = !mention && before && !/\s$/u.test(before) ? before + " " : before;
+      const label = "@" + card.name;
+      next = prefix + label + (/^\s/u.test(after) ? "" : " ") + after;
+      nextCaret = prefix.length + label.length + 1;
+      const edit = { start, end };
+      const selected: MatrixDraftAgentMention = { start: prefix.length, label, card };
+      if (!replyTo && friendAgent?.ownerReadable && friendAgent.roomReplies && friendAgent.availability === "ready" &&
+          !draft.agentMentions?.some(entry => entry.friend)) {
+        selected.friend = { publicationId: friendAgent.publicationId, targetKey: friendAgent.targetKey };
+      }
+      if (groupAgent && !draft.agentMentions?.some(entry => entry.group && matrixGroupTargetKey(entry.group) === matrixGroupTargetKey(groupAgent))) {
+        const { ownerMxid, agentId, enableEventId } = groupAgent;
+        selected.group = { ownerMxid, agentId, enableEventId };
+      }
+      save({ text: next, mentions: updateMatrixMentionRanges(text, next, draft.mentions, edit),
+        agentMentions: [...updateMatrixMentionRanges(text, next, draft.agentMentions, edit), selected] });
+      if (sendStandalone && !before.trim() && !after.trim() && !attempt && !draft.recoveryError && !sending) {
+        setQueuedCard({ cardSelectionId: undefined, text: next, replyTo });
+      }
+    } else if (mode === "share" && mentionable(person)) {
       if ((draft.mentions?.length ?? 0) >= 10) { setError("一条消息最多提及 10 位好友。"); return; }
       const prefix = !mention && before && !/\s$/u.test(before) ? before + " " : before;
       const label = "@" + person.name;
@@ -133,17 +178,18 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
       next = prefix + label + separator + after;
       nextCaret = prefix.length + label.length + 1;
       const mentions = updateMatrixMentionRanges(text, next, draft.mentions, { start, end });
-      save({ text: next, mentions: [...mentions, { start: prefix.length, label, mxid: person.mxid }] });
+      save({ text: next, mentions: [...mentions, { start: prefix.length, label, mxid: person.mxid }],
+        agentMentions: updateMatrixMentionRanges(text, next, draft.agentMentions, { start, end }) });
     } else if (mode === "share" && person) {
       const { alias: _alias, ...card } = person;
-      save({ text: next, mentions: updateMatrixMentionRanges(text, next, draft.mentions, { start, end: replaceEnd }), contactCard: card, cardContactId: matrixContactCardId(card), cardSelectionId: crypto.randomUUID() });
+      save({ text: next, mentions: updateMatrixMentionRanges(text, next, draft.mentions, { start, end: replaceEnd }), agentMentions: updateMatrixMentionRanges(text, next, draft.agentMentions, { start, end: replaceEnd }), contactCard: card, cardContactId: matrixContactCardId(card), cardSelectionId: crypto.randomUUID() });
     } else if (mode === "share" && contact) {
       const card = matrixCardForAgent(contact);
       if (!card) return;
       const selectionId = crypto.randomUUID();
       const askWithText = Boolean(!before.trim() && !replyTo && !draft.mentions?.length &&
         agents?.some(agent => agent.id === contact.id));
-      save({ text: next, mentions: updateMatrixMentionRanges(text, next, draft.mentions, { start, end: replaceEnd }), agentCard: card, cardContactId: contact.id, cardSelectionId: selectionId,
+      save({ text: next, mentions: updateMatrixMentionRanges(text, next, draft.mentions, { start, end: replaceEnd }), agentMentions: updateMatrixMentionRanges(text, next, draft.agentMentions, { start, end: replaceEnd }), agentCard: card, cardContactId: contact.id, cardSelectionId: selectionId,
         askWithText: askWithText ? true : undefined });
       if (sendStandalone && !next.trim() && !attempt && !draft.recoveryError && !sending) setQueuedCard({ cardSelectionId: selectionId, text: next, replyTo });
       const lookup = ++cardLookup.current;
@@ -194,10 +240,23 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
       const { text, transactionId, agentCard, contactCard } = request;
       const agentId = request.agentId ?? matrixSelectedQuestionAgent(request);
       const mentionMxids = [...new Set(request.mentions?.map(mention => mention.mxid))];
-      const result = await act(agentId ? { action: "own-agent-ask", roomId, agentId, text, transactionId, expectedAccount: mxid, expectedDeviceId: deviceId, ...(request.includeHistory && { includeHistory: true }) } :
-        { action: "send", roomId, text, transactionId, expectedAccount: mxid, expectedDeviceId: deviceId,
-          ...(request.replyTo ? { replyTo: request.replyTo } : {}), ...(agentCard ? { agentCard } : {}),
-          ...(contactCard ? { contactCard } : {}), ...(mentionMxids.length ? { mentionMxids } : {}) });
+      const intent = matrixDraftRoomIntent(request);
+      const display = intent.bareCard ? [] : matrixDraftDisplayMentions(request);
+      const auth = { roomId, transactionId, expectedAccount: mxid, expectedDeviceId: deviceId };
+      const quote = request.replyTo ? { replyTo: request.replyTo } : {};
+      const result = await act(agentId ? {
+        action: "own-agent-ask", ...auth, agentId, text, ...(request.includeHistory && { includeHistory: true }),
+      } : intent.friend ? {
+        action: "agent-ask-in-room", ...auth, ...quote, ...intent.friend,
+        text: matrixQuestionFromDisplayMentions(text, display) ?? intent.question,
+        message: { body: text, ...(display.length ? { displayMentions: display } : {}),
+          ...(mentionMxids.length ? { mentionMxids } : {}) },
+      } : {
+        action: "send", ...auth, ...quote, text: intent.bareCard ? intent.question : text,
+        ...((intent.bareCard || agentCard) && { agentCard: intent.bareCard || agentCard }),
+        ...(contactCard && { contactCard }), ...(mentionMxids.length && { mentionMxids }),
+        ...(display.length && { displayMentions: display }), ...(intent.group?.length && { groupAgentTargets: intent.group }),
+      });
       if (result.mentionSendRejection === "member-unavailable") {
         setStorageWarning(!rejectMatrixSend(draftKey, request, result.mentionableMxids ?? []));
         setError("被提及的好友已不在会话中。原消息未发送，正文已保留。");
@@ -252,7 +311,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
       <Reply size={17} aria-hidden="true" />
       <span><strong>回复 {original?.agent?.name || (original?.sender === mxid ? "自己" : original?.senderName) || "原消息"}</strong><small>{original?.text?.slice(0, 120) || "原消息当前不可见"}</small></span>
       <button type="button" className="im-icon" data-testid="matrix-cancel-reply" aria-label="取消回复" onClick={() => {
-        setQueuedCard(undefined); save({ replyTo: undefined }); input.current?.focus();
+        setQueuedCard(undefined); save({ replyTo: undefined, replyAgent: undefined }); input.current?.focus();
       }}><X size={16} aria-hidden="true" /></button>
     </div>}
     {!sending && (attempt || draft.recoveryError) && <div className="im-composer-reply matrix-send-recovery" data-testid="matrix-send-recovery">
@@ -290,7 +349,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
       candidates={candidates} activeIndex={active} onHighlight={setActiveIndex} onChoose={choose} optionTestId={() => "matrix-mention-option"}
       optionDetail={mode === "share" ? option => option.person
         ? (mentionable(option.person) ? "提及好友" : "分享联系人名片") + " · " + matrixContactCardId(option.person)
-        : "Agent · @" + option.handle : undefined}
+        : option.groupAgent ? "群 Agent · " + option.groupAgent.ownerMxid : option.friendAgent ? "好友 Agent" : "Agent · @" + option.handle : undefined}
       empty={mode === "share" ? query ? "没有匹配的 Agent 或联系人" : "没有可分享的名片" : query ? "没有匹配的 Agent" : "本机没有可用的 Agent"}
       hint={mode === "share" ? "回车发送独立 Agent 名片 · Tab 先选中" : undefined} />}
     {agentCard && !smartAgentId && <MatrixAgentCard card={agentCard} onRemove={removeCard} />}
@@ -317,12 +376,35 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
               const field = input.current;
               const edit = field && { start: field.selectionStart, end: field.selectionEnd };
               setQueuedCard(undefined);
-              save({ text: value, mentions: updateMatrixMentionRanges(text, value, draft.mentions, edit || undefined) });
+              save({ text: value, mentions: updateMatrixMentionRanges(text, value, draft.mentions, edit || undefined),
+                agentMentions: updateMatrixMentionRanges(text, value, draft.agentMentions, edit || undefined) });
               closePicker();
             }} />
-          </>} send={<ChatSendButton testId="matrix-send" label={agentId ? "请 " + (agent?.name || "Agent") + " 回答" : hasCard ? "发送名片" : "发送消息"} disabled={!canSend || Boolean(queuedCard)} sending={sending || Boolean(queuedCard)} />}>
+          </>} send={<ChatSendButton testId="matrix-send" label={agentId || roomIntent.friend ? "请 " + (agent?.name || friendAgentName || "Agent") + " 回答" : groupTargetCount ? "请 " + groupTargetCount + " 位 Agent 回答" : hasCard || roomIntent.bareCard ? "发送名片" : "发送消息"} disabled={!canSend || Boolean(queuedCard)} sending={sending || Boolean(queuedCard)} />}>
+            {displayMentions.length > 0 && <div className="matrix-composer-mentions" aria-label="已选中的提及">
+              {displayMentions.map(mention => mention.kind === "person"
+                ? <MatrixPersonMention key={mention.start} card={mention.card} />
+                : <MatrixAgentCard key={mention.start} card={mention.card} context={profileContext} mention />)}
+            </div>}
+            {(roomIntent.friend || draft.replyAgent || groupTargetCount > 0) && <div className="matrix-chat-context-option" data-testid="matrix-room-agent-question">
+              <span>{draft.replyAgent ? "继续问 " + (friendAgentName || "Agent") :
+                roomIntent.friend ? "请 " + (friendAgentName || "Agent") + " 在此聊天回答" :
+                "请 " + groupTargetCount + " 位 Agent 在群里回答"}</span>
+              {draft.replyAgent && <button type="button" className="im-text-button" onClick={() => save({ replyAgent: undefined })}>仅引用</button>}
+              {!draft.replyAgent && <button type="button" className="im-text-button" data-testid="matrix-mention-only-message"
+                onClick={() => save({ agentMentions: draft.agentMentions?.map(({ start, label, card }) => ({ start, label, card })) })}>只发消息</button>}
+              {!draft.replyAgent && draft.agentMentions?.length === 1 && <button type="button" className="im-text-button"
+                data-testid="matrix-mention-send-as-card" onClick={() => {
+                  const card = draft.agentMentions?.[0]?.card;
+                  if (!card) return;
+                  save({ text: roomIntent.question, agentCard: card, agentMentions: undefined, cardSelectionId: crypto.randomUUID() });
+                  input.current?.focus();
+                }}>改发名片</button>}
+            </div>}
+            {groupProactive && !groupTargetCount && !hasCard && !displayMentions.some(mention => mention.kind === "agent") &&
+              <small className="matrix-chat-context-option">此群允许 Agent 主动接话。</small>}
             {agentId && <div className="matrix-chat-mention-selected" data-testid="matrix-mention-selected">
-              <span>@{agent?.name || "暂不可用的 Agent"}</span>
+              {agentCard ? <MatrixAgentCard card={agentCard} context={profileContext} mention /> : <span>@{agent?.name || "暂不可用的 Agent"}</span>}
               <button className="im-icon" type="button" aria-label={`移除 ${agent?.name || "Agent"}`} data-testid="matrix-mention-remove"
                 onClick={() => { if (smartAgentId) removeCard(); else { save({ agentId: undefined, includeHistory: undefined }); input.current?.focus(); } }}><X size={13} /></button>
             </div>}
@@ -349,7 +431,8 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
                 setQueuedCard(undefined);
                 const edit = editRange.current;
                 editRange.current = undefined;
-                save({ text: value, mentions: updateMatrixMentionRanges(text, value, draft.mentions, edit) });
+                save({ text: value, mentions: updateMatrixMentionRanges(text, value, draft.mentions, edit),
+                  agentMentions: updateMatrixMentionRanges(text, value, draft.agentMentions, edit) });
                 if (!matrixAgentMentionAt(value, selectionStart === selectionEnd ? selectionStart : undefined)) setManualMode(undefined);
                 setDismissed(false); setActiveIndex(0);
                 locateCaret(event.currentTarget);

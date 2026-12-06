@@ -118,7 +118,7 @@ export class AgentCallPermissions {
   // Only the verified transport and the source workspace call this ledger. The
   // synchronous resolver checks the current publication, device trust, channel,
   // membership, capability and input visibility from local authoritative state.
-  receive(identity, input, { eventTimestamp, replayVerified = false } = {}) {
+  receive(identity, input, { eventTimestamp, replayVerified = false, requiresReusableGrant = false } = {}) {
     if (!mxid(identity?.mxid) || !text(identity.identityKey, 512)) throw accessChanged();
     if (!positiveInteger(eventTimestamp)) throw badRequest();
     const caller = { mxid: identity.mxid, identityKey: identity.identityKey };
@@ -140,9 +140,11 @@ export class AgentCallPermissions {
       const deadline = Math.min(time, eventTimestamp) + day;
       const reusable = deadline > time ? this.#reusableGrant(scopeId) : null;
       const grantId = reusable && canConsume(reusable, access, time) ? reusable.id : null;
+      if (requiresReusableGrant && !grantId) throw accessChanged();
       return this.store.put(requests, {
         id: key, version: 1, state: deadline <= time ? 'expired' : grantId ? 'allowed' : 'pending',
         caller, request, scope, scopeId, fingerprint, grantId, decision: null, runId: null,
+        ...(requiresReusableGrant && { requiresReusableGrant: true }),
         receivedAt: iso(time), expiresAt: iso(deadline), updatedAt: iso(time),
       });
     });
@@ -268,7 +270,7 @@ export class AgentCallPermissions {
       if (grant.scopeId !== record.scopeId || (grant.duration === 'once'
         && (grant.requestKey !== record.id || grant.fingerprint !== record.fingerprint))) throw accessChanged();
       if (!canConsume(grant, access, time)) {
-        const request = this.#updateRequest(record, time, { state: 'pending', grantId: null, decision: null });
+        const request = this.#updateRequest(record, time, { state: record.requiresReusableGrant ? 'denied' : 'pending', grantId: null, decision: null });
         return { claimed: false, request, run: null };
       }
       if (grant.activeRunIds.length >= grant.maxConcurrent) throw concurrencyLimit();

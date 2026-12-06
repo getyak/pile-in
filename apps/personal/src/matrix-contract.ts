@@ -1,5 +1,7 @@
+import type { MatrixGroupParticipation, MatrixRoomAgentTarget } from "./matrix-group-contract";
+import type { MatrixDisplayMention } from "./matrix-mentions";
 import { avatarChoices, normalizeAgentAvatar, type AgentAvatar } from "../server/agent-avatar.mjs";
-import type { AgentCallDuration, AgentIdentityProposalInput, AgentTemplateImport, FederatedAgentConversation, FederatedApproval, FederatedAgentSelection, FederatedGroupAgents, FederatedInvitationSelection, FederatedRoomAgents, FederatedWorkspaceEdit, ImportedAgent, OwnerAgentActivity, OwnerAgentActivityHistory } from "./federated-agent-contract";
+import type { AgentCallDuration, AgentCallState, AgentIdentityProposalInput, AgentTemplateImport, FederatedAgentConversation, FederatedApproval, FederatedAgentSelection, FederatedGroupAgents, FederatedInvitationSelection, FederatedRoomAgents, FederatedWorkspaceEdit, ImportedAgent, OwnerAgentActivity, OwnerAgentActivityHistory } from "./federated-agent-contract";
 import type { WorkspaceReference } from "./conversation-state";
 import type { MatrixContactPreferenceChange, MatrixContactPreferences } from "./matrix-contact-preference";
 
@@ -10,12 +12,15 @@ export function matrixReactionEmoji(value: unknown): MatrixReactionEmoji | undef
   return MATRIX_REACTION_EMOJI.find(emoji => emoji === (value === "❤" ? "❤️" : value));
 }
 
+export type MatrixFriendAgentMessage = { body: string; displayMentions?: MatrixDisplayMention[]; mentionMxids?: string[] };
+
 export type MatrixAgentCommand =
   | { action: "agent-view"; roomId: string; targetKey?: string; groupRoomId?: string }
   | { action: "agent-share"; roomId: string; expectedVersion: number; selections?: FederatedAgentSelection[]; showAllFriendProfiles?: boolean }
   | { action: "agent-share-one"; roomId: string; expectedVersion: number; agentId: string; enabled: boolean }
   | { action: "agent-template-import"; roomId: string; input: AgentTemplateImport }
   | { action: "agent-call"; roomId: string; requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true }
+  | { action: "agent-ask-in-room"; roomId: string; publicationId: string; targetKey: string; text: string; transactionId: string; replyTo?: string; message?: MatrixFriendAgentMessage }
   | { action: "agent-project-save"; roomId: string; requestId: string; targetKey: string }
   | { action: "agent-identity-propose"; roomId: string; targetKey: string; proposal: AgentIdentityProposalInput }
   | { action: "agent-identity-review"; roomId: string; proposalId: string; version: number; choice: "approve" | "reject" }
@@ -156,6 +161,9 @@ export type MatrixCommand = (MatrixAgentCommand
   | { action: "group-create"; title: string; members: string[] }
   | { action: "group-invite"; roomId: string; mxid: string }
   | { action: "group-agent-view"; roomId: string }
+  | { action: "group-public-agents-setup"; roomId: string }
+  | { action: "group-participation-set"; roomId: string; enabled: boolean }
+  | { action: "group-public-agent-set"; roomId: string; agentId: string; enabled: boolean; proactive?: boolean }
   | { action: "group-agent-set"; roomId: string; agentId: string; enabled: boolean }
   | { action: "accept"; roomId: string; agentSelections?: FederatedInvitationSelection[]; agentSelectionsEdited?: boolean }
   | { action: "reject" | "leave"; roomId: string; approvalMembership?: "invite" | "join" }
@@ -163,7 +171,7 @@ export type MatrixCommand = (MatrixAgentCommand
   | { action: "verify-start" | "verify-setup"; roomId: string }
   | { action: "verify-accept" | "verify-cancel"; roomId: string; flowId: string }
   | { action: "verify-reply"; roomId: string; flowId: string; comparisonId: string; matches: boolean }
-  | { action: "send"; roomId: string; text: string; transactionId: string; replyTo?: string; agentCard?: MatrixAgentCard; contactCard?: MatrixContactCard; mentionMxids?: string[] }
+  | { action: "send"; roomId: string; groupAgentTargets?: MatrixRoomAgentTarget[]; text: string; transactionId: string; replyTo?: string; agentCard?: MatrixAgentCard; contactCard?: MatrixContactCard; mentionMxids?: string[]; displayMentions?: MatrixDisplayMention[] }
   | { action: "media-send"; roomId: string; media: MatrixMediaInput; transactionId: string }
   | { action: "media-preview" | "media-save"; roomId: string; eventId: string }
   | { action: "react"; roomId: string; eventId: string; emoji: MatrixReactionEmoji | null }
@@ -206,6 +214,7 @@ export interface MatrixRoomSummary {
 export interface MatrixOwnAgentPresentation {
   name: string;
   runtime?: "codex" | "claude" | "pi";
+  publicationId?: string;
 }
 
 export const isMatrixInvitation = (room: MatrixRoomSummary) => !room.primaryContactRoomId && !room.contactRemovalPending &&
@@ -224,6 +233,7 @@ export interface MatrixMessage {
   senderName?: string;
   ownTransactionId?: string;
   mentionsMe?: true;
+  displayMentions?: MatrixDisplayMention[];
   replyTo?: string;
   agent?: MatrixOwnAgentPresentation;
   agentCard?: MatrixAgentCard;
@@ -252,11 +262,13 @@ export interface MatrixSnapshot {
   activeRoomId?: string;
   mentionableMxids?: string[];
   messages?: MatrixMessage[];
+  friendAgentCalls?: { requestId: string; transactionId: string; name: string; state: AgentCallState | null }[];
   ownAgentFailures?: { requestId: string; name: string }[];
   ownAgentSendRejection?: "unavailable";
   mentionSendRejection?: "member-unavailable";
   agents?: FederatedRoomAgents;
   groupAgents?: FederatedGroupAgents;
+  groupParticipation?: MatrixGroupParticipation;
   workspaceEdit?: FederatedWorkspaceEdit;
   importedAgent?: ImportedAgent;
   agentConversations?: FederatedAgentConversation[];

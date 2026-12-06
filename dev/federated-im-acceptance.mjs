@@ -135,7 +135,7 @@ async function desktop(label, callback, evaluationId = '', extraEnv = {}, lockPa
     }
     assert(page, 'The personal desktop window was not available');
     await page.getByTestId('im-app').waitFor({ timeout: 20_000 });
-    try { await callback(page); }
+    try { return await callback(page); }
     catch (error) {
       const status = await page.evaluate(() => window.agentStudioPersonal?.matrix({ action: 'status' })).catch(() => null);
       console.error('Matrix desktop fixture', label, JSON.stringify({
@@ -998,16 +998,19 @@ async function exercise(stage, { a, b, evaluationId }) {
       const choice = page.getByTestId('matrix-mention-option').filter({ hasText: mentionedCardName });
       await choice.waitFor();
       await composer.press('Enter');
-      await page.getByTestId('matrix-agent-card-draft').filter({ hasText: mentionedCardName }).waitFor();
-      assert.equal((await composer.inputValue()).trim(), mentionedCardCaption);
+      assert.equal((await composer.inputValue()).trim(), mentionedCardCaption + ' @' + mentionedCardName);
       await page.getByTestId('matrix-send').click();
-      const sentCards = page.getByTestId('matrix-agent-card').filter({ hasText: mentionedCardName });
-      await sentCards.waitFor();
-      await assertMessage(page, mentionedCardCaption);
+      const timeline = page.getByTestId('matrix-timeline');
+      const inline = timeline.getByTestId('matrix-message-text').filter({ hasText: mentionedCardCaption })
+        .getByTestId('matrix-agent-mention').filter({ hasText: mentionedCardName });
+      await inline.waitFor();
+      const sentCards = timeline.getByTestId('matrix-agent-card').filter({ hasText: mentionedCardName });
+      assert.equal(await sentCards.count(), 0);
       await composer.fill('@Travel Research');
       await choice.waitFor();
       await composer.press('Enter');
-      await sentCards.nth(1).waitFor();
+      await sentCards.waitFor();
+      assert.equal(await sentCards.count(), 1);
       assert.equal(await composer.inputValue(), '', 'Returning from a standalone Agent result sends the card without a caption');
     }
     if (testOwnAgent) {
@@ -1040,16 +1043,20 @@ async function exercise(stage, { a, b, evaluationId }) {
     await page.getByTestId('personal-modal').getByTestId('matrix-room-row').filter({ hasText: 'alice' }).click({ timeout: 30_000 });
     await assertMessage(page, 'Federated encrypted reply after Alice restart');
     if (testAgentCardMention) {
-      const shared = page.getByTestId('matrix-agent-card').filter({ hasText: mentionedCardName });
-      await shared.nth(1).waitFor();
-      assert.equal(await shared.count(), 2);
-      await shared.last().click();
-      const details = page.getByTestId('matrix-agent-card-details');
-      await details.waitFor();
-      assert.equal(await details.getByTestId('matrix-agent-card-open').count(), 0);
-      await page.getByTestId('personal-modal-close').click();
-      await assertMessage(page, mentionedCardCaption);
-      console.log('Both standalone and captioned Agent cards are discoverable without grant changes');
+      const timeline = page.getByTestId('matrix-timeline');
+      const shared = timeline.getByTestId('matrix-agent-card').filter({ hasText: mentionedCardName });
+      const inline = timeline.getByTestId('matrix-message-text').filter({ hasText: mentionedCardCaption })
+        .getByTestId('matrix-agent-mention').filter({ hasText: mentionedCardName });
+      await shared.waitFor();
+      assert.equal(await shared.count(), 1);
+      for (const target of [shared, inline]) {
+        await target.click();
+        const details = page.getByTestId('matrix-agent-card-details');
+        await details.waitFor();
+        assert.equal(await details.getByTestId('matrix-agent-card-open').count(), 0);
+        await page.getByTestId('personal-modal-close').click();
+      }
+      console.log('Standalone cards and clickable inline Agent mentions are discoverable without grant changes');
     }
     await page.getByTestId('im-nav-contacts').click();
     await page.getByTestId('matrix-contact-row').filter({ hasText: 'alice' }).click();
@@ -1367,6 +1374,187 @@ async function verifyAgentRequest(a, b) {
   console.log(`Accepted friend directory without SAS, default Agent discovery, ${testAgentComposer ? 'one-time owner approval' : 'owner denial'} and profile opt-out passed`);
 }
 
+async function verifyFriendAgentInRoom(owner, caller) {
+  assert(!remoteClient, 'The friend Agent room fixture uses two local synthetic profiles');
+  const evaluationId = randomBytes(12).toString('hex');
+  const codexHome = join(artifact, 'room-agent-codex-' + evaluationId);
+  mkdirSync(codexHome, { mode: 0o700 });
+  const setupPrompt = '请为好友 Agent 的合成验收建立初始调用。';
+  const firstSuffix = '核对合成验收路线。';
+  const followup = '按刚才的回答继续核对合成装备。';
+  const privateAnswer = '仅在独立 Agent 对话中的合成回复。';
+  const firstAnswer = '原加密好友私聊中的第一条合成回复。';
+  const followupAnswer = '基于原加密好友私聊回复的合成追问结果。';
+  writeFileSync(join(codexHome, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'synthetic-room-fixture' }), { mode: 0o600 });
+  writeFileSync(join(codexHome, 'config.toml'), 'model="synthetic-model"\nmodel_provider="openai"\nmodel_reasoning_effort="medium"\n', { mode: 0o600 });
+  const cli = join(codexHome, 'codex.mjs');
+  const script = [
+    '#!' + process.execPath,
+    'const a = process.argv.slice(2);',
+    'if (a.includes("--version")) { console.log("codex 0.163.0-synthetic"); process.exit(0); }',
+    'if (a.includes("--help")) { console.log("--ignore-user-config --ignore-rules"); process.exit(0); }',
+    'if (a[0] === "login") { console.log("Logged in"); process.exit(0); }',
+    'if (a[0] === "features") { console.log("apps browser_use browser_use_external computer_use view_image shell_tool unified_exec multi_agent plugins remote_plugin in_app_browser memories hooks skill_search skip_host_skill_discovery"); process.exit(0); }',
+    'if (a[0] === "mcp") { console.log("[]"); process.exit(0); }',
+    'if (a[0] !== "exec") process.exit(2);',
+    'let prompt = ""; for await (const chunk of process.stdin) prompt += chunk;',
+    'const block = prompt.split("<room_context>\\n")[1]?.split("\\n</room_context>")[0];',
+    'if (!block) process.exit(3);',
+    'const { task, messages } = JSON.parse(block);',
+    'let result;',
+    'if (task === ' + JSON.stringify(setupPrompt) + ' && messages.length === 0) result = ' + JSON.stringify(privateAnswer) + ';',
+    'if (task.endsWith(' + JSON.stringify(firstSuffix) + ') && messages.length === 0) result = ' + JSON.stringify(firstAnswer) + ';',
+    'if (task === ' + JSON.stringify(followup) + ' && messages.length === 1 && messages[0].role === "assistant" && messages[0].text === ' + JSON.stringify(firstAnswer) + ') result = ' + JSON.stringify(followupAnswer) + ';',
+    'if (!result) process.exit(4);',
+    'console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: result } }));',
+    'console.log(JSON.stringify({ type: "turn.completed" }));',
+  ].join('\n');
+  writeFileSync(cli, script, { mode: 0o700 });
+  const absent = join(codexHome, 'absent');
+  const env = { CODEX_HOME: codexHome, AGENTSTUDIO_CODEX_BIN: cli, AGENTSTUDIO_WORKSPACE: 'personal',
+    AGENTSTUDIO_PI_BIN: absent, AGENTSTUDIO_CLAUDE_BIN: absent, AGENTSTUDIO_GEMINI_BIN: absent, AGENTSTUDIO_OPENCODE_BIN: absent,
+    OPENAI_API_KEY: '', OPENAI_BASE_URL: '', OPENAI_ORG_ID: '', OPENAI_PROJECT_ID: '', CODEX_API_KEY: '', CODEX_ACCESS_TOKEN: '' };
+  const register = (label, account, bootstrap) => desktop(label, async page => {
+    await matrixAccount(page, account.mxid, account);
+    await page.waitForFunction(async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.identityReady === true,
+      undefined, { timeout: 40_000 });
+    await bootstrap(page);
+  }, evaluationId, env);
+  await register('room-agent-owner', owner, async page => {
+    const created = await page.evaluate(async name => {
+      const bridge = window.agentStudioPersonal;
+      await bridge.request({ method: 'GET', path: '/api/contacts' });
+      const response = await bridge.request({ method: 'POST', path: '/api/contacts', body: {
+        clientId: crypto.randomUUID(), kind: 'agent', name, handle: 'native-room-agent-fixture',
+        binding: { type: 'local', localAgentId: 'codex' },
+      } });
+      return response.status;
+    }, friendAgentName);
+    assert.equal(created, 201);
+    await requestMatrixFriend(page, caller.mxid, caller.mxid);
+  });
+  await register('room-agent-caller', caller, async page => {
+    await page.getByTestId('matrix-invitation').filter({ hasText: owner.mxid }).getByTestId('matrix-accept').click({ timeout: 40_000 });
+    await page.getByTestId('matrix-composer').fill('合成加密私聊已建立。', { timeout: 40_000 });
+    await page.getByTestId('matrix-send').click();
+    await assertMessage(page, '合成加密私聊已建立。');
+  });
+  const wait = { timeout: 70_000 };
+  async function openRoom(page, account, peer) {
+    await matrixAccount(page, account.mxid);
+    await page.getByTestId('personal-modal').getByTestId('matrix-room-row').filter({ hasText: peer.username }).click(wait);
+    await page.getByTestId('matrix-timeline').waitFor(wait);
+    const status = await page.evaluate(() => window.agentStudioPersonal.matrix({ action: 'status' }));
+    const rooms = status.rooms.filter(room => room.kind === 'contact' && room.peerMxid === peer.mxid && room.accepted && room.encrypted && room.membership === 'join');
+    assert.equal(rooms.length, 1, 'The fixture must have one accepted encrypted room');
+    return rooms[0].id;
+  }
+  async function agentView(page, roomId) {
+    return page.evaluate(async roomId => (await window.agentStudioPersonal.matrix({ action: 'agent-view', roomId })).agents, roomId);
+  }
+  async function readTurn(page, roomId, body, expectedAnswer) {
+    const timeline = await page.evaluate(roomId => window.agentStudioPersonal.matrix({ action: 'timeline', roomId }), roomId);
+    assert.equal(timeline.activeRoomId, roomId);
+    const questions = timeline.messages.filter(message => message.text === body && message.sender === caller.mxid);
+    const answers = timeline.messages.filter(message => message.text === expectedAnswer && message.sender === owner.mxid);
+    assert.equal(questions.length, 1, 'The original authored message must appear once in the friend DM');
+    assert.equal(answers.length, 1, 'The source Agent reply must appear once in the friend DM');
+    assert(questions[0].id.startsWith('$') && answers[0].id.startsWith('$'));
+    assert.equal(answers[0].replyTo, questions[0].id, 'The source Agent reply must quote the exact originating question');
+    assert.equal(answers[0].agent?.name, friendAgentName);
+    return { question: questions[0], answer: answers[0] };
+  }
+  const completed = await desktop('room-agent-owner', async source => {
+    const roomId = await openRoom(source, owner, caller);
+    return desktop('room-agent-caller', async peer => {
+      assert.equal(await openRoom(peer, caller, owner), roomId);
+      await source.getByTestId('matrix-contact-agents-open').click();
+      await peer.getByTestId('matrix-contact-agents-open').click();
+      await peer.getByTestId('personal-modal').getByTestId('federated-agent-card').filter({ hasText: friendAgentName })
+        .getByTestId('federated-agent-call-open').click(wait);
+      await peer.getByTestId('matrix-agent-call-purpose').fill(setupPrompt);
+      await peer.getByTestId('matrix-agent-owner-consent').check(wait);
+      await peer.getByTestId('matrix-agent-call-submit').click();
+      const approval = source.getByTestId('matrix-agent-approval').filter({ hasText: setupPrompt });
+      await approval.waitFor(wait);
+      await approval.getByTestId('matrix-agent-duration').selectOption('day');
+      await approval.getByTestId('matrix-agent-allow').click();
+      await peer.getByTestId('matrix-agent-result-text').filter({ hasText: privateAnswer }).waitFor(wait);
+      const baseline = (await agentView(source, roomId)).grants;
+      assert.equal(baseline.length, 1, 'One reusable shared grant should exist after setup');
+      await source.getByTestId('personal-modal-close').click();
+      await peer.getByTestId('matrix-agent-chat-back').click();
+
+      const composer = peer.getByTestId('matrix-composer');
+      await composer.fill('请 @Arrival');
+      await peer.getByTestId('matrix-mention-option').filter({ hasText: friendAgentName }).click(wait);
+      await composer.press('End');
+      await composer.pressSequentially(firstSuffix);
+      await peer.getByTestId('matrix-room-agent-question').waitFor(wait);
+      const firstBody = await composer.inputValue();
+      assert(firstBody.startsWith('请 @' + friendAgentName) && firstBody.endsWith(firstSuffix));
+      await peer.getByTestId('matrix-send').click();
+      const answer = peer.getByTestId('matrix-agent-message').filter({ hasText: firstAnswer });
+      await answer.waitFor(wait);
+      assert((await answer.innerText()).includes(friendAgentName), 'The answer must show the source Agent byline');
+      await source.getByTestId('matrix-agent-message').filter({ hasText: firstAnswer }).waitFor(wait);
+      const first = await readTurn(peer, roomId, firstBody, firstAnswer);
+      const mirroredFirst = await readTurn(source, roomId, firstBody, firstAnswer);
+      assert.equal(mirroredFirst.question.id, first.question.id);
+      assert.equal(mirroredFirst.answer.id, first.answer.id);
+
+      const answerRow = peer.getByTestId('matrix-message').filter({ has: answer });
+      await answerRow.hover();
+      await answerRow.getByTestId('matrix-reply').click();
+      await peer.getByTestId('matrix-room-agent-question').filter({ hasText: friendAgentName }).waitFor(wait);
+      await composer.fill(followup);
+      await peer.getByTestId('matrix-send').click();
+      await peer.getByTestId('matrix-agent-message').filter({ hasText: followupAnswer }).waitFor(wait);
+      await source.getByTestId('matrix-agent-message').filter({ hasText: followupAnswer }).waitFor(wait);
+      const second = await readTurn(peer, roomId, followup, followupAnswer);
+      const mirrored = await readTurn(source, roomId, followup, followupAnswer);
+      assert.equal(second.question.replyTo, first.answer.id);
+      assert.equal(second.answer.agent.publicationId, first.answer.agent.publicationId);
+      assert.equal(mirrored.question.id, second.question.id);
+      assert.equal(mirrored.answer.id, second.answer.id);
+      const finalView = await agentView(source, roomId);
+      assert.equal(finalView.grants.length, 1);
+      assert.equal(finalView.grants[0].id, baseline[0].id);
+      assert.equal(finalView.grants[0].usesRemaining, baseline[0].usesRemaining - 2, 'Both in-room calls must consume the same existing grant');
+      assert.equal(finalView.requests.filter(request => request.state === 'pending').length, 0);
+      await peer.getByTestId('matrix-timeline').screenshot({ path: join(artifact, 'friend-agent-native-room-thread.png') });
+      return { roomId, events: [first.question.id, first.answer.id, second.question.id, second.answer.id] };
+    // The source desktop already owns the shared host-wide lock for this pair.
+    }, evaluationId, env, join(artifact, 'friend-agent-room-pair-' + evaluationId + '.lock'));
+  }, evaluationId, env);
+  assert(completed, 'Native room fixture did not return the verified turns');
+  const login = await fetch(caller.endpoint + '/_matrix/client/v3/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'm.login.password', identifier: { type: 'm.id.user', user: caller.mxid }, password: caller.password }),
+  });
+  assert.equal(login.status, 200, 'The isolated caller must be able to read the room wire events');
+  const { access_token: token } = await login.json();
+  assert(token);
+  const headers = { Authorization: 'Bearer ' + token };
+  try {
+    for (const [index, eventId] of completed.events.entries()) {
+      const response = await fetch(caller.endpoint + '/_matrix/client/v3/rooms/' + encodeURIComponent(completed.roomId) +
+        '/event/' + encodeURIComponent(eventId), { headers });
+      assert.equal(response.status, 200, 'The acknowledged event must belong to this exact DM');
+      const event = await response.json();
+      assert.equal(event.event_id, eventId);
+      assert.equal(event.sender, index % 2 === 0 ? caller.mxid : owner.mxid);
+      assert.equal(event.type, 'm.room.encrypted');
+      assert.equal(event.content.algorithm, 'm.megolm.v1.aes-sha2');
+      assert.equal(typeof event.content.ciphertext, 'string');
+      assert(!Object.hasOwn(event.content, 'body'), 'The homeserver must see ciphertext without a plaintext body');
+    }
+  } finally {
+    await fetch(caller.endpoint + '/_matrix/client/v3/logout', { method: 'POST', headers });
+  }
+  console.log('PASS native encrypted friend Agent room reply, exact quoted follow-up and reuse of one shared grant');
+}
+
 async function remoteExercise(host, runner, stage, { a, b, evaluationId }) {
   assert(/^[a-zA-Z0-9][a-zA-Z0-9.-]+$/.test(host) && /^\/[a-zA-Z0-9/_.-]+$/.test(runner), 'Use an SSH host alias and an absolute remote runner path');
   const endpoint = new URL(a.endpoint);
@@ -1529,11 +1717,15 @@ if (remoteClient) {
       await managedFriends();
     } else {
       const parity = process.argv.includes('--friendship-parity');
-      const sameServer = parity && process.argv.includes('--same-homeserver');
+      const friendAgentInRoom = process.argv.includes('--friend-agent-in-room');
+      const sameServer = (parity || friendAgentInRoom) && process.argv.includes('--same-homeserver');
       const aHome = await homeserver('server-a'), bHome = sameServer ? aHome : await homeserver('server-b');
       const a = aHome.account('alice'), b = bHome.account('bob');
       assert.equal(aHome.serverName === bHome.serverName, sameServer);
-      if (parity) {
+      if (friendAgentInRoom) {
+        assert(!remote && !parity, 'The friend Agent room fixture is a standalone local case');
+        await verifyFriendAgentInRoom(a, b);
+      } else if (parity) {
         assert(!remote, 'Friendship parity uses isolated local homeservers');
         await verifyFriendshipParity(a, b);
       } else {

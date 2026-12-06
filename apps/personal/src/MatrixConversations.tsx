@@ -1,3 +1,4 @@
+import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDown, ArrowLeft, ChevronRight, Copy, Ellipsis, LockKeyhole, MessageCircle, Reply, Sparkles, Users } from "lucide-react";
@@ -11,6 +12,8 @@ import { Modal } from "./ConversationPanels";
 import { ChatWebLink } from "./ChatWebLink";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { MatrixMediaMessage, type MatrixMediaDrafts } from "./MatrixMedia";
+import { MatrixMentionText } from "./MatrixMentionText";
+import { readMatrixDisplayMentions } from "./matrix-mentions";
 import { MatrixChatComposer, type MatrixMentionPerson } from "./MatrixChatComposer";
 import { MatrixAgentCard, MatrixSharedContactCard, type MatrixAgentCardContext } from "./MatrixAgentCard";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
@@ -623,12 +626,13 @@ function continuesMatrixMessage(message: MatrixMessage, previous: MatrixMessage 
   return elapsed >= 0 && elapsed <= 2 * 60_000;
 }
 
-function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgent, reacting, original, mediaScope, act, onReact, onReply, onCopyStatus, onJump, onOpenContact, agentCardActions, sharedContact }: {
+function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgent, reacting, original, mediaScope, act, onReact, onReply, onCopyStatus, onJump, onOpenContact, agentCardActions, sharedContact, agentCallNotice }: {
   message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; continued: boolean; failedAgent?: string; reacting: boolean;
   original?: MatrixMessage; mediaScope?: Parameters<typeof MatrixMediaMessage>[0]["scope"]; act: MatrixAction; onReact?(emoji: MatrixReactionEmoji | null): void; onReply?(): void;
   onCopyStatus(message: string): void; onJump?(id: string): void; onOpenContact?(trigger: HTMLButtonElement): void;
   agentCardActions?: Pick<MatrixAgentCardContext, "onAsk" | "onManage" | "readAccess" | "onOpen">;
   sharedContact?: ReactNode;
+  agentCallNotice?: string;
 }) {
   const mine = message.sender === mxid;
   const isGroup = room?.kind === "group";
@@ -664,14 +668,21 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
   const cardLabel = agentCard ? matrixAgentCardBody(agentCard) : contactCard ? matrixContactCardBody(contactCard) : undefined;
   const caption = message.text === cardLabel ? undefined :
     cardLabel && message.text?.startsWith(`${cardLabel}\n\n`) ? message.text.slice(cardLabel.length + 2) : message.text;
+  const mentionContext = { senderName, mine, group: isGroup };
+  const captionMentions = message.text && caption && message.displayMentions
+    ? readMatrixDisplayMentions(message.displayMentions.map(mention => ({ ...mention, start: mention.start - (message.text?.length ?? 0) + caption.length })), caption)
+    : undefined;
   const bubble = message.unsupportedAttachment
     ? <p className="im-peer-bubble" data-testid="matrix-unsupported-attachment">加密附件 · 无法预览</p>
     : message.media ? <MatrixMediaMessage key={mediaScope?.expectedDeviceId ?? "unavailable"}
     media={message.media} eventId={message.id} scope={mediaScope} act={act} /> :
     (agentCard || sharedContact) ? <div className="matrix-agent-card-message">
-      {caption && <p className="im-peer-bubble" dir="auto" data-testid="matrix-message-text">{caption}</p>}
+      {caption && <div className="im-peer-bubble" dir="auto" data-testid="matrix-message-text">{captionMentions?.length
+        ? <MatrixMentionText text={caption} mentions={captionMentions} context={mentionContext} /> : caption}</div>}
       {agentCard ? <MatrixAgentCard card={agentCard} context={{ ...agentCardActions, senderName, mine, group: isGroup }} /> : sharedContact}
     </div> :
+    message.text && message.displayMentions?.length
+      ? <div className="im-peer-bubble" dir="auto" data-testid="matrix-message-text"><MatrixMentionText text={message.text} mentions={message.displayMentions} context={mentionContext} /></div> :
     <ChatWebLink text={message.text} testId="matrix-web-link-card">
       <p className="im-peer-bubble" dir="auto" data-testid="matrix-message-text">{message.text === null ? "正在等待解密密钥" : isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
     </ChatWebLink>;
@@ -702,6 +713,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
       </>}
       {message.mentionsMe && <small className="matrix-chat-mentioned" data-testid="matrix-mentioned-me">提及了你</small>}
       {chips}
+      {mine && agentCallNotice && <small className="matrix-chat-mentioned" data-testid="matrix-friend-agent-call-status">{agentCallNotice}</small>}
       {mine && !agent && failedAgent && <small className="matrix-chat-agent-failure" data-testid="matrix-own-agent-failure">{failedAgent} 未回复</small>}
     </div>
   </article>;
@@ -717,7 +729,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   friendsCardAction?(code: string): { label: string; run: () => void } | undefined;
   onImported(contactId: string): void; onOpenContact?(peer: string, trigger: HTMLButtonElement): void; contactMxids: ReadonlySet<string>; bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
-  const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids">>({});
+  const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids" | "friendAgentCalls" | "groupParticipation">>({});
   const messages = chatTimeline.messages ?? emptyMatrixTimeline;
   const messagesById = new Map(messages.map(message => [message.id, message]));
   const draftKey = mxid ? matrixDraftKey(mxid, roomId) : undefined;
@@ -727,6 +739,22 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     ? sendAttempt : undefined;
   const failures = new Map(chatTimeline.ownAgentFailures?.map(({ requestId, name }) => [requestId, name]));
   const [groupAgentsOpen, setGroupAgentsOpen] = useState(false);
+  const [friendAgents, setFriendAgents] = useState<FederatedRemoteAgentCard[]>([]);
+  const friendChatReady = room?.kind === "contact" && room.accepted && room.peerMembership === "join";
+  useEffect(() => {
+    setFriendAgents([]);
+    if (!friendChatReady || !mxid || !deviceId) return;
+    let disposed = false;
+    const load = async () => {
+      try {
+        const result = await act({ action: "agent-view", roomId, expectedAccount: mxid, expectedDeviceId: deviceId });
+        if (!disposed) setFriendAgents(result.agents?.ready ? result.agents.cards : []);
+      } catch { if (!disposed) setFriendAgents([]); }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 15_000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, [act, roomId, mxid, deviceId, friendChatReady]);
   const reactionRequests = useRef(new Set<string>());
   const [reacting, setReacting] = useState(new Set<string>());
   const [reactionError, setReactionError] = useState("");
@@ -740,7 +768,8 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     const request = ++timelineRequest.current;
     try {
       const result = await act({ action: "timeline", roomId });
-      if (request === timelineRequest.current) setChatTimeline({ messages: result.messages, ownAgentFailures: result.ownAgentFailures, mentionableMxids: result.mentionableMxids });
+      if (request === timelineRequest.current) setChatTimeline({ messages: result.messages, ownAgentFailures: result.ownAgentFailures, mentionableMxids: result.mentionableMxids,
+        friendAgentCalls: result.friendAgentCalls, groupParticipation: result.groupParticipation });
     } catch { /* Wait for the next Matrix change after reconnecting. */ }
   }, [act, roomId]);
   useEffect(() => {
@@ -818,7 +847,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   function askAboutSharedAgent(message: MatrixMessage, name: string) {
     if (!draftKey) return;
     if (!draft.text && !draft.replyTo && !draft.agentId && !draft.agentCard && !draft.contactCard && !draft.attempt && !draft.recoveryError) {
-      updateMatrixDraft(draftKey, { replyTo: message.id, text: `可以分享一下怎么和「${name}」对话吗？` });
+      updateMatrixDraft(draftKey, { replyTo: message.id, replyAgent: undefined, text: `可以分享一下怎么和「${name}」对话吗？` });
     }
     requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
   }
@@ -851,7 +880,9 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     {contact && contactDetailsOpen && <MatrixContactDetails room={contact} account={mxid} act={act} bridge={bridge} onClose={() => setContactDetailsOpen(null)}
       onOpenAgent={onOpenAgent} onImported={onImported} localAgents={ownAgents} identityReady={identityReady} />}
     {canSend && room?.kind === "group" && groupAgentsOpen && <MatrixGroupAgentPanel roomId={roomId} act={act} bridge={bridge}
-      onClose={() => setGroupAgentsOpen(false)} onOpenAgent={onOpenAgent} onOpenRoom={onOpenRoom} />}
+      onClose={() => setGroupAgentsOpen(false)} onOpenAgent={onOpenAgent} onOpenRoom={onOpenRoom}
+      participation={chatTimeline.groupParticipation} ownAgents={ownAgents} ownMxid={mxid} deviceId={deviceId}
+      onParticipationChanged={loadTimeline} />}
     <div className="matrix-chat-history">
       <div className="im-timeline matrix-chat-timeline" ref={timeline} data-testid="matrix-timeline" aria-live="polite" role="region" aria-label="聊天记录" tabIndex={0}
         onScroll={event => updateScrollPosition(event.currentTarget)}>
@@ -861,6 +892,13 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
           const startsDay = !isGroup && startsPeerMessageDay(day, new Date(previous?.sentAt ?? NaN));
           const canReact = canSend && mxid && !message.welcomeContact && message.text !== null && message.id.startsWith("$");
           const agentCard = message.agentCard;
+          const replyPublication = message.sender === peer ? message.agent?.publicationId : undefined;
+          const replyAgent = replyPublication ? friendAgents.find(card => card.publicationId === replyPublication && card.ownerReadable && card.roomReplies) : undefined;
+          const agentCall = message.ownTransactionId ? chatTimeline.friendAgentCalls?.find(call => call.transactionId === message.ownTransactionId) : undefined;
+          const agentCallNotice = agentCall && agentCall.state !== "succeeded" ? agentCall.name + " · " + ({
+            pending: "等待 Agent 设备", allowed: "等待回答", running: "正在回答", failed: "回答失败",
+            unknown: "等待确认回答", denied: "需先获得聊天内调用授权", expired: "调用授权已过期", revoked: "调用授权已撤销",
+          }[agentCall.state ?? "pending"]) : undefined;
           const canCheckAgent = Boolean(contactCardRoom && mxid && deviceId && peer === message.sender && agentCard?.publicationId);
           const card = message.contactCard;
           const contactMxid = card?.mxid;
@@ -887,7 +925,12 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
               onOpenContact={onOpenContact && contactMxids.has(message.sender) ? trigger => onOpenContact(message.sender, trigger) : undefined}
               original={message.replyTo ? messagesById.get(message.replyTo) : undefined} onJump={jumpTo}
                onCopyStatus={setCopyStatus}
-              onReply={canReact && draftKey ? () => { updateMatrixDraft(draftKey, { replyTo: message.id }); composerRef.current?.focus({ preventScroll: true }); } : undefined}
+              onReply={canReact && draftKey ? () => {
+                updateMatrixDraft(draftKey, { replyTo: message.id,
+                  replyAgent: replyAgent && { publicationId: replyAgent.publicationId, targetKey: replyAgent.targetKey } });
+                composerRef.current?.focus({ preventScroll: true });
+              } : undefined}
+              agentCallNotice={agentCallNotice}
               reacting={reacting.has(message.id)} onReact={canReact ? emoji => void react(message.id, emoji) : undefined}
               failedAgent={message.ownTransactionId ? failures.get(message.ownTransactionId) : undefined} />
           </Fragment>;
@@ -906,7 +949,9 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     {reactionError && <p className="im-composer-hint friends-error" role="alert" data-testid="matrix-reaction-error">{reactionError}</p>}
     {copyStatus && <p className="im-composer-hint" role="status" data-testid="matrix-copy-status">{copyStatus}</p>}
     {canSend && mxid && deviceId && draftKey ? <MatrixChatComposer key={deviceId} inputRef={composerRef} roomId={roomId} mxid={mxid} deviceId={deviceId}
-      agents={contact ? ownAgents : undefined} shareAgents={cardSharing ? shareAgents : undefined}
+      agents={contact ? ownAgents : undefined} groupRoom={isGroup} friendAgents={friendAgents} groupAgents={chatTimeline.groupParticipation?.agents}
+      groupProactive={chatTimeline.groupParticipation?.proactive && chatTimeline.groupParticipation.agents.some(agent => agent.proactive)}
+      shareAgents={cardSharing ? shareAgents : undefined}
       shareContacts={cardSharing ? shareContacts : undefined}
       mentionableMxids={chatTimeline.mentionableMxids ?? (room?.peerMxid && room.peerMembership === "join" ? [room.peerMxid] : [])} contactRoom={Boolean(contactCardRoom)}
       act={act} draft={draft} draftKey={draftKey} mediaDrafts={mediaDrafts}

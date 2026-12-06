@@ -447,7 +447,7 @@ it("dispatches the selected local Agent after the encrypted human event is ackno
   await vi.advanceTimersByTimeAsync(0);
   expect(utility).toHaveBeenCalledTimes(1);
   const send = win.commands.find(command => command.action === "own-agent-message")!;
-  expect(send.command).toEqual({ action: "own-agent-message", scope: privateScope, text: "@Codex One question", transactionId: ownAgentAsk.transactionId });
+  expect(send.command).toEqual({ action: "own-agent-message", scope: privateScope, text: "@Codex One question", transactionId: ownAgentAsk.transactionId, mentionName: "Codex" });
   win.result(send.id, { snapshot: signedIn, ownAgentScope: privateScope });
   await vi.advanceTimersByTimeAsync(0);
   expect(utility).toHaveBeenCalledTimes(1);

@@ -1,3 +1,5 @@
+import type { Contact } from "./types";
+import type { MatrixGroupParticipation } from "./matrix-group-contract";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Bot, LockKeyhole } from "lucide-react";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
@@ -306,8 +308,11 @@ export function MatrixWorkspaceEditCard({ draft, pending, preview, review }: {
   </article>;
 }
 
-export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgent, onOpenRoom }: AgentRoom & {
+export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgent, onOpenRoom,
+  participation, ownAgents, ownMxid, deviceId, onParticipationChanged }: AgentRoom & {
   onClose(): void; onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void;
+  participation?: MatrixGroupParticipation; ownAgents?: readonly Contact[]; ownMxid?: string; deviceId?: string;
+  onParticipationChanged?(): Promise<void>;
 }) {
   const [view, setView] = useState<FederatedGroupAgents>();
   const [pending, setPending] = useState(false);
@@ -330,6 +335,7 @@ export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgen
     setPending(true); setError("");
     try {
       const result = await act(command);
+      if (command.action === "group-participation-set" || command.action === "group-public-agent-set" || command.action === "group-public-agents-setup") await onParticipationChanged?.();
       if (command.action === "friend-request" && result.activeRoomId) { onOpenRoom(result.activeRoomId); return; }
       await refresh();
     } catch (failure) {
@@ -339,6 +345,32 @@ export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgen
 
   return <Modal title="群 Agent" className="im-dialog im-friends-center matrix-group-agent-dialog" onClose={onClose}>
     <div className="friends-panel matrix-group-agents" data-testid="matrix-group-agent-panel">
+      {participation && <section className="matrix-group-agent-section" aria-label="群聊回答">
+        <h3>群聊回答</h3>
+        <label className="friends-row"><span><strong>允许主动接话</strong><small>开启后，群消息可能交给一位已开启主动参与的 Agent。</small></span>
+          <input type="checkbox" data-testid="matrix-group-proactive" checked={participation.proactive}
+            disabled={pending || !participation.canManage || !ownMxid || !deviceId}
+            onChange={event => void perform({ action: "group-participation-set", roomId, enabled: event.target.checked,
+              expectedAccount: ownMxid, expectedDeviceId: deviceId })} />
+        </label>
+        {participation.canSetupMemberAgents && ownMxid && deviceId && <button className="im-secondary" type="button"
+          data-testid="matrix-group-public-agents-setup" disabled={pending}
+          onClick={() => void perform({ action: "group-public-agents-setup", roomId, expectedAccount: ownMxid, expectedDeviceId: deviceId })}>
+          允许成员设置自己的 Agent
+        </button>}
+        {participation.canManageAgents && ownMxid && deviceId && ownAgents?.map(agent => {
+          const assigned = participation.agents.find(entry => entry.ownerMxid === ownMxid && entry.agentId === agent.id);
+          return <div className="friends-row" key={agent.id} data-testid="matrix-group-public-agent">
+            <span><strong>{agent.name}</strong><small>允许回答后，群友可以点名请它回复。</small></span>
+            <label><input type="checkbox" data-testid="matrix-group-agent-room-answer" checked={Boolean(assigned)} disabled={pending}
+              onChange={event => void perform({ action: "group-public-agent-set", roomId, agentId: agent.id,
+                enabled: event.target.checked, expectedAccount: ownMxid, expectedDeviceId: deviceId })} />在群里回答</label>
+            {assigned && <label><input type="checkbox" data-testid="matrix-group-agent-proactive" checked={assigned.proactive} disabled={pending}
+              onChange={event => void perform({ action: "group-public-agent-set", roomId, agentId: agent.id,
+                enabled: true, proactive: event.target.checked, expectedAccount: ownMxid, expectedDeviceId: deviceId })} />主动接话</label>}
+          </div>;
+        })}
+      </section>}
       {!view?.ready ? <p className="matrix-group-agent-hint" role="status">正在核对群成员和设备…</p> : <>
         {view.offers.length > 0 && <ul className="matrix-group-agent-offers">
           {view.offers.map(({ ownerMxid, agentId, channelRoomId, card }) => <li className="matrix-group-agent-offer" key={JSON.stringify([ownerMxid, agentId])} data-testid="matrix-group-agent-offer">

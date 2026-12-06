@@ -1,3 +1,4 @@
+import type { MatrixGroupReply, MatrixGroupRunScope, MatrixGroupTrigger } from "../../../personal/src/matrix-group-contract";
 import { mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, readFileSync, unlinkSync } from "node:fs";
 import { basename, dirname, join, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -30,6 +31,9 @@ export type FederatedAgentCommand =
   | { action: "replace-authority"; snapshot: FederatedAuthoritySnapshot }
   | { action: "receive"; invocation: FederatedInvocation }
   | { action: "receive-device"; packet: AgentDeviceIncoming }
+  | { action: "matrix-group-dispatch"; trigger: MatrixGroupTrigger }
+  | { action: "matrix-group-replies"; ownerMxid: string; deviceId: string }
+  | { action: "matrix-group-finish"; scope: MatrixGroupRunScope }
   | { action: "matrix-dm-prepare"; scope: MatrixOwnAgentScope; requestId: string; agentId: string; text: string; includeHistory?: boolean }
   | { action: "matrix-dm-dispatch"; scope: MatrixOwnAgentScope; requestId: string; receipt: MatrixOwnAgentReceipt }
   | { action: "matrix-dm-finish"; scope: MatrixOwnAgentScope; requestId: string }
@@ -48,7 +52,7 @@ export type FederatedAgentCommand =
     | { action: "device-view"; scope: FederatedFriendScope; targetKey?: string; groupRoomId?: string }
     | { action: "group-agent-view"; roomId: string }
     | { action: "import-agent-template"; scope: FederatedFriendScope; input: AgentTemplateImport }
-    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true } }
+    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true; roomEventId?: string; roomTransactionId?: string } }
     | { action: "register-caller-project"; directory: string }
     | { action: "device-project-save"; scope: FederatedFriendScope; requestId: string; targetKey: string; directory: string; expectedResultHash: string }
     | { action: "device-call-sent"; scope: FederatedFriendScope; requestId: string }
@@ -86,6 +90,9 @@ export type FederatedReply = {
   "device-conversations": FederatedAgentConversation[];
   "owner-activity": OwnerAgentActivity;
   "owner-activity-history": OwnerAgentActivityHistory;
+  "matrix-group-dispatch": { accepted: true };
+  "matrix-group-replies": { pending: boolean; replies: MatrixGroupReply[] };
+  "matrix-group-finish": { accepted: true };
   "matrix-dm-prepare": { humanText: string };
   "matrix-dm-dispatch": { accepted: true };
   "matrix-dm-replies": { pending: boolean; replies: MatrixOwnAgentReply[];

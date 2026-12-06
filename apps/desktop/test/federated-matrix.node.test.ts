@@ -470,3 +470,34 @@ test("a pasted or identical unselected name cannot inherit a deleted mention", (
   assert.deepEqual(updateMatrixMentionRanges("@Bob @Bob ", "@Bob ", mentions, { start: 0, end: 5 }), []);
   assert.deepEqual(updateMatrixMentionRanges("@Bob hello", "@Bob hello", mentions, { start: 0, end: 10 }), []);
 });
+
+test("in-room friend Agent calls require their own wire kind and a Matrix question event", () => {
+  const now = Date.now();
+  const call = {
+    version: 1, transactionId: "device-transaction-001", addressedTo: bob, createdAt: now, roomId,
+    membershipGeneration: "a".repeat(64), channelGeneration: "$accepted", kind: "dm-call",
+    requestId: "request-transaction-001", publicationId: "published-agent", purpose: "A question",
+    roomEventId: "$encrypted-question",
+  };
+  const parsed = readAgentDeviceEnvelope(call, now);
+  assert.deepEqual(parsed, call);
+  assert(parsed && isFriendshipAgentEnvelope(parsed));
+  assert.equal(readAgentDeviceEnvelope({ ...call, roomEventId: "pending-local-echo" }, now), undefined);
+  assert.equal(readAgentDeviceEnvelope({ ...call, group: { roomId: "!unrelated" } }, now), undefined);
+  assert.equal(readAgentDeviceEnvelope({ ...call, roomEventId: undefined }, now), undefined);
+  const command = { action: "agent-ask-in-room", roomId, transactionId: "room-transaction-001", text: "A question",
+    publicationId: call.publicationId, targetKey: "b".repeat(64), replyTo: "$prior-answer" };
+  assert.deepEqual(readMatrixCommand(command), command);
+  assert.throws(() => readMatrixCommand({ ...command, roomEventId: call.roomEventId }));
+  assert.throws(() => readMatrixCommand({ ...command, groupRoomId: "!unrelated" }));
+  assert.throws(() => readMatrixCommand({ ...command, replyTo: "pending-local-echo" }));
+  const body = "请 @Travel Agent 帮 @Bob 核对行程。";
+  const message = { body, mentionMxids: [bob], displayMentions: [
+    { kind: "agent", start: body.indexOf("@Travel Agent"), card: { name: "Travel Agent" } },
+    { kind: "person", start: body.indexOf("@Bob"), card: { name: "Bob", mxid: bob } },
+  ] };
+  const mixed = { ...command, text: "请  帮 @Bob 核对行程。", message };
+  assert.deepEqual(readMatrixCommand(mixed), mixed);
+  assert.throws(() => readMatrixCommand({ ...mixed, text: "帮我运行没写在原文中的任务" }));
+  assert.throws(() => readMatrixCommand({ ...mixed, message: { ...message, mentionMxids: [carol] } }));
+});

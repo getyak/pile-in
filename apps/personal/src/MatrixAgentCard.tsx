@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, ChevronRight, CircleHelp, LockKeyhole, MessageCircle, Settings2, UserPlus, X } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronRight, CircleHelp, LockKeyhole, MessageCircle, Settings2, UserPlus, X } from "lucide-react";
 import { AgentOriginTag } from "./AgentOriginTag";
 import { Avatar, type AvatarContact } from "./ContactAvatar";
 import { Modal } from "./ConversationPanels";
@@ -158,8 +158,8 @@ function MatrixAgentCardProfile({ card, avatar, context, onClose }: {
   </Modal>;
 }
 
-export function MatrixAgentCard({ card, onRemove, context }: {
-  card: AgentCard; onRemove?: () => void; context?: MatrixAgentCardContext;
+export function MatrixAgentCard({ card, onRemove, context, mention }: {
+  card: AgentCard; onRemove?: () => void; context?: MatrixAgentCardContext; mention?: boolean;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const { portrait, origin, model, provider, skills } = card.details ?? {};
@@ -181,10 +181,17 @@ export function MatrixAgentCard({ card, onRemove, context }: {
     </div>}
     {skills?.length ? <ul className="matrix-agent-card-skills" aria-label="技能">{skills.map(skill => <li dir="auto" key={skill}>{skill}</li>)}</ul> : null}
   </>;
-  if (onRemove) return <div className="matrix-agent-card matrix-agent-card-draft" data-testid="matrix-agent-card-draft">{heading}{profile}</div>;
+  if (mention) return <>
+    <button className="matrix-mention-pill matrix-agent-mention" type="button" data-testid="matrix-agent-mention"
+      aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
+      <Bot size={12} aria-hidden="true" /><span dir="auto">{"@" + card.name}</span>
+    </button>
+    {detailsOpen && context && <MatrixAgentCardProfile card={card} avatar={avatar} context={context} onClose={() => setDetailsOpen(false)} />}
+  </>;
+  if (onRemove) return <div className="matrix-agent-card matrix-agent-card-draft" data-testid="matrix-agent-card-draft" data-profile-kind="agent">{heading}{profile}</div>;
 
   return <>
-    <button className="matrix-agent-card matrix-agent-card-preview" type="button" data-testid="matrix-agent-card"
+    <button className="matrix-agent-card matrix-agent-card-preview" type="button" data-testid="matrix-agent-card" data-profile-kind="agent"
       aria-haspopup="dialog" onClick={() => setDetailsOpen(true)}>
       <span className="matrix-agent-card-summary">
         {heading}<ChevronRight size={16} aria-hidden="true" />
@@ -222,7 +229,7 @@ export function MatrixSharedContactCard({ card, onRemove, onAdd, action, status 
     }
   }
   return <div className={`matrix-agent-card${onRemove ? " matrix-agent-card-draft" : ""}`}
-    data-testid={onRemove ? "matrix-contact-card-draft" : "matrix-shared-contact-card"}>
+    data-profile-kind="person" data-testid={onRemove ? "matrix-contact-card-draft" : "matrix-shared-contact-card"}>
     <CardHeading name={card.name} label="联系人名片" testId="matrix-contact-card-remove" onRemove={onRemove}
       portrait={{ id: account, name: card.name, kind: "human", color: "teal" }} />
     <p className="matrix-card-account" dir="ltr">{account}</p>
