@@ -803,6 +803,12 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     } : current);
   }, [setState]);
 
+  // The runner panel restarts its polling chain whenever this identity changes, so it has to stay stable between renders.
+  const runnerSessionChanged = useCallback(() => {
+    lockAccount(activeAccountKey);
+    void refresh({ fresh: true });
+  }, [activeAccountKey, lockAccount, refresh]);
+
   const observed = useRef<number | undefined>(undefined);
   observed.current = state?.revision;
   const supportsWatch = state?.revision !== undefined;
@@ -1481,7 +1487,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         </div>) : <p className="friends-muted">{matrix ? "还没有旧版好友。" : "还没有好友。"}</p>}
       </section>
       {browser && !webWorkspace && !shareTarget && state.auth?.signedIn && <PairedRunnerPanel key={state.profile.code} accountScope={state.profile.code}
-        onSessionChanged={() => { lockAccount(activeAccountKey); void refresh({ fresh: true }); }} />}
+        onSessionChanged={runnerSessionChanged} />}
       </>}
     </>)}
     {browser && sharedContactCode && <a className="friends-text" href="/friends">返回 Pile In 好友</a>}
