@@ -298,7 +298,9 @@
   text-decoration: none;
   border-radius: 10px;
 }
-.web-agent-catalog li a:hover { background: var(--web-tint); }
+/* A row that carries an avatar hovers quietly: the tint is the avatar slot's own fill, so a tinted row would
+   swallow the slot's edge. The Mac lists hover the same way. */
+.web-agent-catalog li a:hover { background: var(--web-hover); }
 .web-inbox-items li :is(strong, small), .web-agent-catalog li :is(strong, small), .web-guide-row :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .web-inbox-items li strong, .web-agent-catalog li strong, .web-guide-row strong { font-size: 14px; font-weight: 600; }
 .web-inbox-items li small, .web-agent-catalog li small, .web-guide-row small { color: var(--web-muted); font-size: 12px; }
@@ -369,7 +371,8 @@
   text-decoration: none;
 }
 .web-roo-action + .web-roo-action { border-top: 1px solid var(--web-line); border-start-start-radius: 0; border-start-end-radius: 0; }
-a.web-roo-action:hover { background: var(--web-tint); }
+/* The welcome card's actions hover like the catalogue rows. */
+a.web-roo-action:hover { background: var(--web-hover); }
 .web-roo-action :is(strong, small) { display: block; overflow-wrap: anywhere; }
 .web-roo-action strong { font-weight: 650; font-size: 14px; }
 .web-roo-action small { color: var(--web-muted); font-size: 12px; }
@@ -384,10 +387,11 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-agent-page > .web-agent-catalog { margin-bottom: 0; }
 .web-agent-page > .friends-list > .friends-row:first-child { border-top: 0; padding-top: 0; }
 .web-agent-page > .friends-list > .friends-row:first-child > h2 { margin: 0; font-size: 16px; }
+/* The same 13px corner as every other card on the page. */
 .web-runner-area {
   padding: 16px;
   border: 1px solid var(--web-line);
-  border-radius: 14px;
+  border-radius: 13px;
 }
 .web-runner-area .runner-management-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; }
 .web-devices-heading { display: flex; align-items: center; gap: 11px; }
@@ -480,7 +484,8 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-agent-catalog .web-action-error, .web-session-list .web-action-error { color: var(--web-danger); }
 .web-agent-catalog ul { margin-top: 6px; }
 .web-agent-catalog li a { grid-template-columns: auto minmax(0, 1fr) auto; }
-.web-agent-catalog li a > svg { color: var(--web-accent); }
+/* A catalogue row discloses like the welcome card and the Mac lists: a quiet chevron, not a link arrow. */
+.web-agent-catalog li a > svg { color: var(--web-muted); }
 .web-owned-source-list > li { border-top: 1px solid var(--web-line); padding: 10px 5px; }
 .web-owned-source-heading, .web-owned-agent-list > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; overflow-wrap: anywhere; }
 .web-owned-source-heading h3 { margin: 0; font-size: 15px; }

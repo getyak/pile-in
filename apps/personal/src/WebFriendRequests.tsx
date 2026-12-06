@@ -98,7 +98,10 @@ export function WebFriendRequests({ actorCode, onSessionChanged }: {
         {(decisionError || accountError) && <p role="alert" className="friends-error">{decisionError || accountError}</p>}
         {(notice || busy) && <p role="status" className="friends-notice">{busy ? "正在处理请求…" : notice}</p>}
         {!requests.length && !invitations.length && !accountError &&
-          <p className="friends-card friends-muted" data-testid="web-requests-empty">没有待处理的好友申请或群聊邀请。</p>}
+          <section className="friends-list" aria-labelledby="web-friend-requests-empty-title" data-testid="web-requests-empty">
+            <h2 id="web-friend-requests-empty-title">好友申请与群聊邀请</h2>
+            <p className="friends-muted">没有待处理的好友申请或群聊邀请。</p>
+          </section>}
         {requests.length > 0 && <section className="friends-list" aria-labelledby="web-friend-requests-title">
           <h2 id="web-friend-requests-title">好友申请</h2>
           {requests.map(item => <div className="friends-row" key={item.person.code}
