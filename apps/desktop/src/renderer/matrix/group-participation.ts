@@ -45,23 +45,34 @@ function ownerPublications(content: { version?: number; ownerMembershipEventId?:
   return agents;
 }
 
-function policy(room: Room) {
-  const event = room.currentState.getStateEvents(MATRIX_GROUP_PARTICIPATION, "");
+function enabledPolicy(event: MatrixEvent | null | undefined) {
   const eventId = event?.getId();
   const content = event?.getContent();
   return event && !event.isRedacted() && isGroupEventId(eventId) &&
     content?.version === 1 && content.enabled === true && Object.keys(content).length === 2 ? eventId : undefined;
 }
 
-function publications(room: Room): Publication[] {
-  if (room.getJoinedMembers().length > matrixGroupMemberLimit) return [];
-  return room.currentState.getStateEvents(MATRIX_GROUP_PUBLIC_AGENT).flatMap(event => {
+function policy(room: Room) {
+  return enabledPolicy(room.currentState.getStateEvents(MATRIX_GROUP_PARTICIPATION, ""));
+}
+
+function roomPublications(events: readonly MatrixEvent[], joined: Record<string, string>) {
+  return events.flatMap(event => {
     const ownerMxid = event.getSender(), enableEventId = event.getId();
     if (event.isRedacted() || !isGroupMxid(ownerMxid) || !isGroupEventId(enableEventId) ||
-        event.getStateKey() !== ownerMxid || room.getMember(ownerMxid)?.membership !== KnownMembership.Join) return [];
-    const joined = room.getMember(ownerMxid)?.events.member;
-    return ownerPublications(event.getContent(), joined?.getId()).map(entry => ({ ...entry, ownerMxid, enableEventId }));
+        event.getStateKey() !== ownerMxid || !Object.hasOwn(joined, ownerMxid)) return [];
+    return ownerPublications(event.getContent(), joined[ownerMxid]).map(entry => ({ ...entry, ownerMxid, enableEventId }));
   }).sort((left, right) => matrixGroupTargetKey(left).localeCompare(matrixGroupTargetKey(right), "en")).slice(0, 100);
+}
+
+function publications(room: Room): Publication[] {
+  const members = room.getJoinedMembers();
+  if (members.length > matrixGroupMemberLimit) return [];
+  const joined = Object.fromEntries(members.flatMap(member => {
+    const id = member.events.member?.getId();
+    return id ? [[member.userId, id]] : [];
+  }));
+  return roomPublications(room.currentState.getStateEvents(MATRIX_GROUP_PUBLIC_AGENT), joined);
 }
 
 function joinedAudience(room: Room, minimum = 2) {
@@ -126,6 +137,7 @@ export class MatrixGroupParticipationRuntime {
   private readonly observed = new Map<string, { room: Room; event: MatrixEvent; expiresAt: number; explicitOnly: boolean }>();
   private readonly recovery = new Map<string, { turn?: MatrixGroupTurn; at: number }>();
   private readonly roster = new Map<string, { event: MatrixEvent; room: Room }>();
+  private readonly proactiveViews = new Map<string, { at: number; policyEventId: string; audience: Record<string, string> }>();
 
   constructor(private readonly groupAllowed: (room: Room) => boolean,
     private readonly synced: (client: MatrixClient) => boolean) {}
@@ -134,6 +146,7 @@ export class MatrixGroupParticipationRuntime {
     this.observed.clear();
     this.recovery.clear();
     this.roster.clear();
+    this.proactiveViews.clear();
   }
 
   invalidateRoster(room: Room) {
@@ -184,6 +197,11 @@ export class MatrixGroupParticipationRuntime {
     }));
     if (!this.groupAllowed(room) || client.getRoom(room.roomId) !== room) return;
     const current = publications(room);
+    const policyEventId = policy(room), audience = joinedAudience(room);
+    if (policyEventId && audience && current.some(agent => agent.proactive)) {
+      if (this.proactiveViews.size >= 120) this.proactiveViews.clear();
+      this.proactiveViews.set(room.roomId, { at: Date.now(), policyEventId, audience });
+    }
     const memberAgentsEnabled = room.currentState.getStateEvents(EventType.RoomPowerLevels, "")?.getContent().events?.[MATRIX_GROUP_PUBLIC_AGENT] === 0;
     return { proactive: Boolean(policy(room)), canManage: room.currentState.maySendStateEvent(MATRIX_GROUP_PARTICIPATION, own),
       canManageAgents: room.getJoinedMembers().length <= matrixGroupMemberLimit &&
@@ -261,7 +279,41 @@ export class MatrixGroupParticipationRuntime {
     await client.sendStateEvent(room.roomId, MATRIX_GROUP_PUBLIC_AGENT, { version: 1, ownerMembershipEventId, agents }, own);
   }
 
-  pinTurn(client: MatrixClient, room: Room, transactionId: string, text: string, targets: MatrixRoomAgentTarget[] | undefined, allowProactive: boolean) {
+  private async freshProactivePublications(client: MatrixClient, room: Room, policyEventId: string,
+    audience: Record<string, string>, signal: AbortSignal) {
+    const seen = this.proactiveViews.get(room.roomId);
+    if (!seen || Date.now() - seen.at > matrixGroupWindowMs || seen.policyEventId !== policyEventId ||
+        !sameMatrixGroupAudience(seen.audience, audience)) return [];
+    try {
+      // The SDK can briefly project older room state after a fresh timeline view.
+      // Re-read the room from its homeserver when that view and the send-time roster disagree.
+      const raw = await client.http.authedRequest<Awaited<ReturnType<MatrixClient["roomState"]>>>(Method.Get,
+        `/rooms/${encodeURIComponent(room.roomId)}/state`, undefined, undefined,
+        { abortSignal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) });
+      if (!Array.isArray(raw) || raw.length > 1000 || signal.aborted || !this.synced(client) || !this.groupAllowed(room) ||
+          client.getRoom(room.roomId) !== room) return [];
+      const events = raw.map(event => new MatrixEvent(event));
+      const currentRules = (type: string) => events.find(event => event.getType() === type && event.getStateKey() === "");
+      if (currentRules(EventType.RoomEncryption)?.getContent().algorithm !== "m.megolm.v1.aes-sha2" ||
+          currentRules(EventType.RoomJoinRules)?.getContent().join_rule !== "invite" ||
+          currentRules(EventType.RoomHistoryVisibility)?.getContent().history_visibility !== "joined" ||
+          enabledPolicy(currentRules(MATRIX_GROUP_PARTICIPATION)) !== policyEventId) return [];
+      const currentJoined = events.filter(event => event.getType() === EventType.RoomMember && event.getContent().membership === KnownMembership.Join);
+      if (currentJoined.length !== Object.keys(audience).length ||
+          new Set(currentJoined.map(event => event.getStateKey())).size !== currentJoined.length || currentJoined.some(event => {
+        const sender = event.getSender();
+        return !sender || sender !== event.getStateKey() || event.isRedacted() || audience[sender] !== event.getId();
+      })) return [];
+      const local = joinedAudience(room);
+      if (!local || !sameMatrixGroupAudience(local, audience) || policy(room) !== policyEventId) return [];
+      const fresh = roomPublications(events.filter(event => event.getType() === MATRIX_GROUP_PUBLIC_AGENT), audience);
+      if (!fresh.some(agent => agent.proactive)) this.proactiveViews.delete(room.roomId);
+      return fresh;
+    } catch { return []; }
+  }
+
+  async pinTurn(client: MatrixClient, room: Room, transactionId: string, text: string,
+    targets: MatrixRoomAgentTarget[] | undefined, allowProactive: boolean, signal: AbortSignal) {
     const key = JSON.stringify([room.roomId, transactionId]);
     const cached = this.recovery.get(key);
     const previous = eventForTransaction(room, client.getUserId(), transactionId);
@@ -287,7 +339,8 @@ export class MatrixGroupParticipationRuntime {
       if (!turn) throw new Error("群成员或所提及的 Agent 已变化，请重新选择");
     } else {
       const policyEventId = allowProactive && policy(room);
-      const candidate = policyEventId && audience && chooseMatrixGroupProactiveAgent(transactionId, roster);
+      const candidate = policyEventId && audience && (chooseMatrixGroupProactiveAgent(transactionId, roster) ??
+        chooseMatrixGroupProactiveAgent(transactionId, await this.freshProactivePublications(client, room, policyEventId, audience, signal)));
       if (candidate) {
         const { ownerMxid, agentId, enableEventId } = candidate;
         turn = readMatrixGroupTurn({ targets: [{ ownerMxid, agentId, enableEventId }], audience, proactive: true, policyEventId });

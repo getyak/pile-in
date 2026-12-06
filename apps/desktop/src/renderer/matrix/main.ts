@@ -182,8 +182,8 @@ function serverFetch(origin: string, sharePresence?: () => boolean): typeof fetc
     }
     const syncRequest = matrixPresenceRequest(url, sharePresence?.() === true);
     const outbound = syncRequest === url ? input : input instanceof Request ? new Request(syncRequest, input) : syncRequest;
-    const groupConsent = /\/account_data\/com\.agentstudio\.group\.agent_consent\.v1\.[a-f0-9]{64}$/u.test(url.pathname);
-    return fetch(outbound, { ...init, signal, ...(groupConsent && { cache: "no-store" }),
+    const currentGroupState = /\/account_data\/com\.agentstudio\.group\.agent_consent\.v1\.[a-f0-9]{64}$|\/rooms\/[^/]+\/state$/u.test(url.pathname);
+    return fetch(outbound, { ...init, signal, ...(currentGroupState && { cache: "no-store" }),
       redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" });
   };
 }
@@ -2032,8 +2032,9 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       if (!summary || !canSendMatrixText(summary)) throw new MatrixActionError("等待加入加密会话并确认好友关系");
       const active = client;
       if (command.groupAgentTargets && summary.kind !== "group") throw new MatrixActionError("此会话不支持群 Agent 提及");
-      const groupTurn = summary.kind === "group" ? groupParticipation.pinTurn(active, room, command.transactionId, command.text,
-        command.groupAgentTargets, !command.replyTo && !command.mentionMxids?.length && !command.displayMentions?.length && !command.agentCard && !command.contactCard) : undefined;
+      const groupTurn = summary.kind === "group" ? await groupParticipation.pinTurn(active, room, command.transactionId, command.text,
+        command.groupAgentTargets, !command.replyTo && !command.mentionMxids?.length && !command.displayMentions?.length && !command.agentCard && !command.contactCard, signal) : undefined;
+      signal.throwIfAborted();
       const send = async () => {
         try {
           await sendMatrixText(active, room, command.text, command.transactionId, undefined, command.replyTo, command.agentCard, command.contactCard,

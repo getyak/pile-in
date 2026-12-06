@@ -1436,6 +1436,8 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   }, { roomId, mxid: owner.mxid }, wait);
   await composer.fill(proactive);
   await peer.getByTestId('matrix-send').click();
+  await assertMessage(peer, proactive);
+  await assertMessage(source, proactive);
   await peer.getByTestId('matrix-agent-message').filter({ hasText: proactiveAnswer }).waitFor(wait);
   const { messages: proactiveMessages } = await peer.evaluate(roomId => window.agentStudioPersonal.matrix({ action: 'timeline', roomId }), roomId);
   const trigger = proactiveMessages.find(message => message.text === proactive);
@@ -1569,6 +1571,19 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
     const roomId = await openRoom(source, owner, caller);
     return desktop('room-agent-caller', async peer => {
       assert.equal(await openRoom(peer, caller, owner), roomId);
+      // This fixture needs an explicitly published Agent after both devices are online.
+      // Friendship parity exercises automatic directory publication independently.
+      await source.waitForFunction(async ({ roomId, name }) => {
+        const { agents } = await window.agentStudioPersonal.matrix({ action: 'agent-view', roomId });
+        return agents?.ready && agents.candidates.some(candidate => candidate.name === name && candidate.availability === 'ready');
+      }, { roomId, name: friendAgentName }, wait);
+      await source.evaluate(async ({ roomId, name }) => {
+        const bridge = window.agentStudioPersonal;
+        const { agents } = await bridge.matrix({ action: 'agent-view', roomId });
+        const agent = agents.candidates.find(candidate => candidate.name === name);
+        await bridge.matrix({ action: 'agent-share', roomId, expectedVersion: agents.shared?.revision ?? 0,
+          selections: [{ agentId: agent.agentId, skillIds: [] }], showAllFriendProfiles: true });
+      }, { roomId, name: friendAgentName });
       await source.getByTestId('matrix-contact-agents-open').click();
       await peer.getByTestId('matrix-contact-agents-open').click();
       await peer.getByTestId('personal-modal').getByTestId('federated-agent-card').filter({ hasText: friendAgentName })
