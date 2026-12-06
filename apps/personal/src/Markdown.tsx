@@ -137,6 +137,11 @@ const markdownComponents = {
   pre: CodeBlock,
   img: ImageLink,
 };
+const unlinkMarkdownComponents = {
+  ...markdownComponents,
+  a: ({ children }: ComponentProps<"a">) => <>{children}</>,
+  img: ({ alt }: ComponentProps<"img">) => <>{alt || "图片"}</>,
+};
 
 const remarkPlugins = [remarkGfm, remarkCjkFriendly, remarkCjkStrike];
 
@@ -177,10 +182,12 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text }: { text: s
 export function RichText({
   text,
   reading = false,
+  disableLinks = false,
   onSource,
 }: {
   text: string;
   reading?: boolean;
+  disableLinks?: boolean;
   onSource?: (id: string) => void;
 }) {
   return (
@@ -188,7 +195,7 @@ export function RichText({
       <div className={`prose${reading ? " prose-reading" : ""}`}>
         <Markdown
           remarkPlugins={remarkPlugins}
-          components={markdownComponents}
+          components={disableLinks ? unlinkMarkdownComponents : markdownComponents}
         >
           {text}
         </Markdown>

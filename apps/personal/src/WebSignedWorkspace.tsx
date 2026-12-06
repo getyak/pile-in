@@ -1,5 +1,4 @@
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
-import { GUIDE_NAME } from "../server/guide-name.mjs";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
@@ -21,7 +20,8 @@ import { rememberSharedConversationOpen } from "./shared-conversation-read";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { readFriendShareUrl } from "./friend-share-links";
 import { pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
-import { webAgentAction, webSessionChanged, type WebAgent } from "./web-agent-api";
+import { key } from "./api";
+import { PILE_IN_AI_ID, readOwnedAgentSources, webAgentAction, webSessionChanged, type WebAgent } from "./web-agent-api";
 
 const Friends = lazy(() => import("./Friends").then(module => ({ default: module.Friends })));
 const PairedRunnerPanel = lazy(() => import("./PairedRunnerPanel").then(module => ({ default: module.PairedRunnerPanel })));
@@ -49,7 +49,9 @@ type Route = { view: View; thread?: string; fromInbox?: boolean; runnerSetup?: b
 type Catalog = { agents: WebAgent[] };
 const newChats: Route = { view: "chats" };
 const welcomeRoute: Route = { view: "chats", community: "official" };
-const scoutRoute: Route = { view: "chats", guide: "scout" };
+const guideRoute: Route = { view: "chats", guide: "usage" };
+const officialAgentRoute: Route = { view: "chats", agent: PILE_IN_AI_ID };
+const guideName = "使用指南";
 const builtinAgents: Route = { view: "agents" };
 type WelcomeStatus = "joining" | "joined" | "left" | "retry";
 const connectRunner: Route = { view: "agents", runnerSetup: true };
@@ -61,7 +63,7 @@ function readRoute(): Route {
   if (view === "requests" || view === "contacts" || view === "settings") return { view };
   for (const kind of destinationKinds) {
     const id = params.get(kind);
-    if (id && (kind !== "community" || id === "official") && (kind !== "guide" || id === "scout")) return { view: "chats", [kind]: id,
+    if (id && (kind !== "community" || id === "official") && (kind !== "guide" || id === "scout" || id === "usage")) return { view: "chats", [kind]: id,
       ...(kind === "workspace" && params.has("thread") && { thread: params.get("thread") ?? "", fromInbox: params.get("from") === "inbox" }) };
   }
   return newChats;
@@ -94,20 +96,23 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 }) {
   useOwnedWorkspaceSendWorker(profile.code, state.origin);
   const [route, setRoute] = useState(readRoute);
+  const initialDestination = useRef(route === newChats);
+  const canOpenWelcome = useCallback(() => initialDestination.current, []);
   const receivedResumePinned = useRef(false);
   if (state.receivedAgentResume === true) receivedResumePinned.current = true;
   const receivedAgentResume = receivedResumePinned.current ? true : state.receivedAgentResume;
   useEffect(() => {
-    const move = () => setRoute(readRoute());
+    const move = () => { initialDestination.current = false; setRoute(readRoute()); };
     window.addEventListener("popstate", move);
     return () => window.removeEventListener("popstate", move);
   }, []);
 
-  const go = (next: Route) => {
+  const go = useCallback((next: Route) => {
+    initialDestination.current = false;
     const href = routeHref(next);
     if (`${location.pathname}${location.search}` !== href) history.pushState(null, "", href);
     setRoute(next);
-  };
+  }, []);
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const focusedView = useRef(route.view);
@@ -129,7 +134,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       return !workspace.querySelector(".web-conversations[data-loading]");
     };
     if (focusHeading()) return;
-    // Suspense can mount the heading later. On mobile an empty inbox also replaces its heading with Scout's.
+    // Suspense can mount the heading later. On mobile an empty inbox also replaces its heading with the guide's.
     const observer = new MutationObserver(() => {
       if (focusHeading()) observer.disconnect();
     });
@@ -215,6 +220,8 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
   }, [code, inboxOpen, onSessionChanged, revision]);
 
   const agents = catalog?.agents ?? [];
+  const officialAgent = agents.find(agent => agent.id === PILE_IN_AI_ID && agent.hosted);
+  const officialEntry = officialAgent ? officialAgentRoute : guideRoute;
   const people = [...new Map([
     ...(state.socialContacts ?? []).filter(contact => contact.canMessage).map(contact => [contact.person.code, contact.person] as const),
     ...state.relationships.filter(relationship => relationship.state === "accepted").map(relationship => [relationship.person.code, relationship.person] as const),
@@ -253,12 +260,12 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     </header>
     {(inboxOpen || welcomeOrigin) && <ErrorBoundary className="web-view-error" testId="web-view-error"
       message="会话列表没有加载成功。可以切换到其他页面，或重新加载。">
-      <ConversationWorkspace route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin}
+      <ConversationWorkspace route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
         agents={agents} people={people} rooms={state.rooms ?? []} friendInbox={state.friendInbox}
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
         receivedAgentExcerpt={state.receivedAgentExcerpt} ownedAgentThreads={state.ownedAgentThreads}
         runners={runners ?? []} loadingAgents={!catalog && !error} loadingRunners={!runners && !runnerError}
-        error={error} runnerError={runnerError} go={go} onReload={reload} onRead={onRead} onSessionChanged={onSessionChanged} />
+        error={error} runnerError={runnerError} go={go} canOpenWelcome={canOpenWelcome} onReload={reload} onRead={onRead} onSessionChanged={onSessionChanged} />
     </ErrorBoundary>}
     {!inboxOpen && <ErrorBoundary key={route.view + (route.runnerSetup ? "-setup" : "")} className="web-view-error" testId="web-view-error"
       message="这部分页面没有加载成功。可以切换到其他页面，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开页面…</p>}>
@@ -277,11 +284,12 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         <section className="web-agent-catalog" aria-label="内置 Agent">
           <header><h2>内置 Agent</h2></header>
           <ul>
-            <li><a href={routeHref(scoutRoute)} data-testid="web-scout-agent" onClick={event => intercept(event, scoutRoute, go)}>
+            <li><a href={routeHref(officialEntry)} data-testid={officialAgent ? "web-pile-in-ai-agent" : "web-scout-agent"}
+              onClick={event => intercept(event, officialEntry, go)}>
               <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
-              <span><strong>{GUIDE_NAME}</strong><small>向导</small></span><ArrowRight size={16} aria-hidden="true" />
+              <span><strong>{officialAgent?.name ?? guideName}</strong>{officialAgent && <small>云端助手</small>}</span><ArrowRight size={16} aria-hidden="true" />
             </a></li>
-            {agents.filter(agent => agent.builtIn).map(agent => <li key={agent.id}><a href={routeHref({ view: "chats", agent: agent.id })}
+            {agents.filter(agent => agent.builtIn && agent.id !== officialAgent?.id).map(agent => <li key={agent.id}><a href={routeHref({ view: "chats", agent: agent.id })}
               data-testid="web-builtin-agent" data-agent-id={agent.id} onClick={event => intercept(event, { view: "chats", agent: agent.id }, go)}>
                 <span className="web-identity"><Bot size={20} aria-hidden="true" /></span>
                 <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span><ArrowRight size={16} aria-hidden="true" />
@@ -335,11 +343,13 @@ type InboxKind = Destination | "shared";
 const officialWelcomeName = "来都来了";
 
 
-function WebWelcome({ owner, go }: { owner: string; go: (route: Route) => void }) {
+function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) => void; onClose?: () => void }) {
   return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
     <header className="web-welcome-header">
+      {onClose && <button type="button" className="web-icon-button web-chat-back" aria-label="返回会话列表"
+        data-testid="web-guide-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>}
       <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
-      <h2 id="web-welcome-title" tabIndex={-1}>{GUIDE_NAME}</h2>
+      <h2 id="web-welcome-title" tabIndex={-1}>{guideName}</h2>
     </header>
     <div className="web-welcome-scroll">
       <div className="web-welcome-thread">
@@ -374,15 +384,16 @@ function WebWelcome({ owner, go }: { owner: string; go: (route: Route) => void }
   </section>;
 }
 
-function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents, people, rooms, friendInbox, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, friendInbox, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
   friendInbox?: FriendsState["friendInbox"];
   receivedConversations?: FriendsState["receivedConversations"];
   receivedAgentResume?: true;
   receivedAgentExcerpt?: true;
   ownedAgentThreads?: FriendsState["ownedAgentThreads"];
+  officialAgent?: WebAgent;
   loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; go: (route: Route) => void;
-  onReload: () => void; onRead: () => void; onSessionChanged: () => void;
+  canOpenWelcome: () => boolean; onReload: () => void; onRead: () => void; onSessionChanged: () => void;
 }) {
   const [welcomeStatus, setWelcomeStatus] = useState<WelcomeStatus>("joining");
   const welcomeFrame = useRef<HTMLIFrameElement>(null);
@@ -405,15 +416,23 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
   const organization = useConversationPreferences(profile.code);
   const reading = useConversationReading(profile.code);
   const pendingReadOpen = useRef<{ key: string; ready: () => Promise<boolean> }>(undefined);
+  const pendingWelcome = useRef<string>(undefined);
   const inboxRef = useRef<HTMLElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const openedRow = useRef<HTMLAnchorElement | null>(null);
   const conversationReady = useCallback((key: string) => {
+    const claim = pendingWelcome.current;
+    if (claim && key === `agent/${PILE_IN_AI_ID}`) {
+      pendingWelcome.current = undefined;
+      void webAgentAction(profile.code, "welcome-seen", { agentId: PILE_IN_AI_ID, clientId: claim }).catch(error => {
+        if (webSessionChanged(error)) onSessionChanged();
+      });
+    }
     const pending = pendingReadOpen.current;
     if (pending?.key !== key) return;
     pendingReadOpen.current = undefined;
     void pending.ready();
-  }, []);
+  }, [profile.code, onSessionChanged]);
   const shared = useReceivedConversations(profile.code, receivedConversations);
   const owned = useOwnedWorkspaceThreads(profile.code, ownedAgentThreads);
   const preferenceFor = (row: InboxRow) => row.preferenceKey ? organization.preferences?.get(row.preferenceKey) : undefined;
@@ -424,7 +443,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
   const manualUnread = (kind: InboxKind, row: InboxRow) => reading.read(readKey(kind, row))?.manualUnread === true;
   const hasUnread = (kind: InboxKind, row: InboxRow) => Boolean(row.unread || row.unreadCount || manualUnread(kind, row));
   const term = query.trim().toLocaleLowerCase();
-  const agent = agents.find(agent => agent.id === route.agent);
+  const listedAgent = agents.find(agent => agent.id === route.agent);
+  const officialSelection = route.guide === "scout" || route.agent === PILE_IN_AI_ID && (!listedAgent || Boolean(listedAgent.hosted));
+  const agent = route.guide === "scout" ? officialAgent : listedAgent;
   const person = people.find(person => person.code === route.person);
   const [, workspaceSource, workspaceAgent] = route.workspace?.match(/^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{1,128})$/) ?? [];
   const workspaceEntry = owned.threads.find(item => item.sourceId === workspaceSource && item.agentId === workspaceAgent &&
@@ -475,7 +496,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
   const unreadPeople = new Set(friendInbox?.direct.filter(item => item.unread).map(item => item.code));
   const unreadGroups = new Set(friendInbox?.groupUnread);
   const sections: { kind: InboxKind; title: string; rows: InboxRow[] }[] = [
-    { kind: "agent", title: "远程 Agent", rows: agents.filter(agent => !agent.builtIn || agent.readSequence).map(agent => ({ ...agent, symbol: <Bot size={19} aria-hidden="true" /> })) },
+    { kind: "agent", title: "远程 Agent", rows: agents.filter(agent => agent.id !== officialAgent?.id && (!agent.builtIn || agent.readSequence))
+      .map(agent => ({ ...agent, symbol: <Bot size={19} aria-hidden="true" /> })) },
     { kind: "runner", title: "本机 Agent", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "我的工作区", rows: owned.threads.map(item => ({
@@ -507,14 +529,46 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
   ];
   const hasConversations = sections.some(section => section.rows.length > 0);
   const showGuideByDefault = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
-  const emptyInbox = showGuideByDefault && welcomeStatus !== "joined";
-  const showOfficialWelcome = !emptyInbox && !archived && !unreadOnly && officialWelcomeName.includes(term);
-  const showScout = !archived && !unreadOnly && GUIDE_NAME.toLocaleLowerCase().includes(term);
+  const emptyInbox = !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
+  const showOfficialWelcome = (!emptyInbox || Boolean(officialAgent)) && !archived && !unreadOnly && officialWelcomeName.includes(term);
+  const showGuide = !officialAgent && !archived && !unreadOnly && `${guideName} Scout`.toLocaleLowerCase().includes(term);
+  const officialRow: InboxRow | undefined = officialAgent && {
+    ...officialAgent, description: "云端助手",
+    symbol: <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />,
+  };
+  const showOfficialAgent = officialRow && !archived && (!unreadOnly || hasUnread("agent", officialRow)) &&
+    `${officialRow.name} Scout`.toLocaleLowerCase().includes(term);
+  const hostedWelcomeEligible = Boolean(officialAgent?.hosted?.firstVisit && officialAgent.hosted.state === "ready");
+  const hasPairedRuntime = runners.some(runner => !runner.revoked && runner.status !== "revoked");
+  const hasStartedConversation = Boolean(officialAgent?.readSequence || friendInbox?.direct.length || rooms.length ||
+    owned.threads.length || shared.chats.length || agents.some(agent => agent.readSequence));
+  useEffect(() => {
+    const canOpen = () => canOpenWelcome() && !inboxRef.current?.contains(document.activeElement);
+    if (!hostedWelcomeEligible || !visible || hasSelection || hasStartedConversation || hasPairedRuntime ||
+        loadingAgents || loadingRunners || runnerError || !canOpen()) return;
+    const controller = new AbortController();
+    const clientId = key();
+    const open = async () => {
+      const sources = await readOwnedAgentSources(profile.code, controller.signal);
+      if (sources.length || controller.signal.aborted || !canOpen()) return;
+      const { claimed } = await webAgentAction<{ claimed: boolean }>(profile.code, "welcome-claim", {
+        agentId: PILE_IN_AI_ID, clientId,
+      }, controller.signal);
+      if (!claimed || controller.signal.aborted || !canOpen()) return;
+      pendingWelcome.current = clientId;
+      go(officialAgentRoute);
+    };
+    void open().catch(error => {
+      if (!controller.signal.aborted && webSessionChanged(error)) onSessionChanged();
+    });
+    return () => controller.abort();
+  }, [hostedWelcomeEligible, visible, hasSelection, hasStartedConversation, hasPairedRuntime, loadingAgents, loadingRunners,
+    runnerError, canOpenWelcome, profile.code, go, onSessionChanged]);
   useEffect(() => {
     if (!visible || !welcomeOrigin || welcomeStatus !== "joined" || initialWelcome.current || loadingAgents || loadingRunners) return;
     initialWelcome.current = true;
-    if (!hasSelection && showGuideByDefault) go(welcomeRoute);
-  }, [visible, welcomeOrigin, welcomeStatus, loadingAgents, loadingRunners, hasSelection, showGuideByDefault, go]);
+    if (!officialAgent && !hasSelection && showGuideByDefault && canOpenWelcome() && !inboxRef.current?.contains(document.activeElement)) go(welcomeRoute);
+  }, [visible, welcomeOrigin, welcomeStatus, loadingAgents, loadingRunners, officialAgent, hasSelection, showGuideByDefault, canOpenWelcome, go]);
   const hasArchive = sections.some(section => section.rows.some(row => preferenceFor(row)?.archived)) ||
     [...organization.preferences?.values() ?? []].some(preference => preference.archived &&
       (preference.key.startsWith("shared/") || owned.hasMore && preference.key.startsWith("workspace/")));
@@ -528,7 +582,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
 
   const renderRow = (kind: InboxKind, row: InboxRow) => {
     const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
-    const active = kind === "workspace" ? route.workspace === next?.workspace && route.thread === row.id
+    const official = kind === "agent" && row.id === officialAgent?.id;
+    const active = official ? officialSelection
+      : kind === "workspace" ? route.workspace === next?.workspace && route.thread === row.id
       : kind !== "shared" && route[kind] === row.id;
     const preference = preferenceFor(row);
     const key = readKey(kind, row);
@@ -544,7 +600,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
       onContextMenu={event => { if (openOptions(event.currentTarget)) event.preventDefault(); }}
       onKeyDown={event => {
         if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && openOptions(event.currentTarget)) event.preventDefault();
-      }}><a href={next ? routeHref(next) : row.href} data-testid={`web-${kind === "person" ? "friend" : kind}-conversation`}
+      }}><a href={next ? routeHref(next) : row.href} data-testid={official ? "web-pile-in-ai-conversation" : `web-${kind === "person" ? "friend" : kind}-conversation`}
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
       data-thread-id={kind === "workspace" ? row.id : undefined}
@@ -608,11 +664,14 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
         {reading.error && <p role="alert">{reading.error}</p>}
         {shared.error && <p role="alert" data-testid="web-shared-conversations-error">{shared.error}</p>}
         {owned.error && <p role="alert">{owned.error}</p>}
-        {showScout && <section aria-label="内置 Agent"><h2>内置 Agent</h2>
-          <ul><li className="web-inbox-row"><a href={routeHref(scoutRoute)} aria-current={route.guide ? "page" : undefined}
-            data-testid="web-scout-conversation" onClick={event => intercept(event, scoutRoute, go)}>
+        {showOfficialAgent && officialRow && <section aria-label="内置 Agent"><h2>内置 Agent</h2>
+          <ul>{renderRow("agent", officialRow)}</ul>
+        </section>}
+        {showGuide && <section aria-label="向导">
+          <ul><li className="web-inbox-row"><a href={routeHref(guideRoute)} aria-current={route.guide ? "page" : undefined}
+            data-testid="web-scout-conversation" onClick={event => intercept(event, guideRoute, go)}>
             <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
-            <span><strong>{GUIDE_NAME}</strong><small>向导</small></span>
+            <span><strong>{guideName}</strong></span>
           </a></li></ul>
         </section>}
         {showOfficialWelcome && <section aria-label="官方群"><h2>官方群</h2>
@@ -624,7 +683,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
               welcomeStatus === "retry" ? "暂时未能加入" : "正在加入"}</small></span>
           </a></li></ul>
         </section>}
-        {!showScout && !showOfficialWelcome && !loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
+        {!showGuide && !showOfficialAgent && !showOfficialWelcome && !loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
           (term || unreadOnly || archived || !emptyInbox) &&
           <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。" : "没有未归档的会话。"}</p>}
         {pinned.length > 0 && <section aria-label="置顶会话" data-testid="web-chat-pinned-section"><h2>置顶</h2>
@@ -658,7 +717,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
       {!route.community &&
       <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
         message="这个会话没有加载成功。可以选择其他会话，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开会话…</p>}>
-      {agent ? <WebAgentChat key={agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
+      {agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
+        onOpenGuide={() => go(guideRoute)}
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread} returnToInbox={route.fromInbox}
@@ -676,7 +736,12 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, agents,
           <button type="button" className="web-button" aria-label="返回会话列表" data-testid="web-chat-back" onClick={back}><ArrowLeft size={16} aria-hidden="true" />会话</button>
           <div className="friends-panel"><PairedRunnerPanel key={route.runner} accountScope={profile.code} conversationId={route.runner} onSessionChanged={onSessionChanged} /></div>
         </section> :
-        route.guide ? <WebWelcome owner={profile.name} go={go} /> :
+        officialSelection && (loadingAgents || Boolean(error)) ? <div className="web-empty" data-testid="web-conversation-unavailable">
+          <p role="status">{loadingAgents ? "正在读取 Pile In AI…" : error}</p>
+          {error && <button type="button" className="web-button" onClick={onReload}>重试</button>}
+          <button type="button" className="web-button" onClick={back}>返回会话列表</button>
+        </div> :
+        route.guide || officialSelection ? <WebWelcome owner={profile.name} go={go} onClose={back} /> :
         hasSelection ? <div className="web-empty" data-testid="web-conversation-unavailable">
           <p role="status">{route.agent && loadingAgents ? "正在读取 Agent…" : route.agent && error ? error : "这个会话当前不可用。"}</p>
           {route.agent && error && <button type="button" className="web-button" onClick={onReload}>重试</button>}

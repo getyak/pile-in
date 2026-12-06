@@ -401,6 +401,10 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-chat-content { width: min(100%, 746px); margin-inline: auto; padding: 21px clamp(12px, 3vw, 28px); }
 .web-older { margin: 0 auto 16px; display: flex; }
 .web-empty-line { margin: 14px auto; text-align: center; color: var(--web-muted); }
+.web-hosted-intro { padding-block: 7px 14px; }
+.web-hosted-intro p { margin: 0 0 12px; }
+.web-hosted-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
+.web-hosted-suggestions .web-button { min-height: 38px; max-width: 100%; text-align: start; }
 .web-turn { display: flex; flex-direction: column; gap: 12px; margin-block-end: 24px; }
 .web-turn:last-child { margin-block-end: 0; }
 .web-message { min-width: 0; overflow-wrap: anywhere; }
@@ -479,6 +483,10 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-composer { width: min(100%, 746px); margin-inline: auto; padding: 8px clamp(12px, 3vw, 28px) max(14px, env(safe-area-inset-bottom)); }
 .web-composer :is(.web-action-error, .web-attempt-hint) { margin: 0 0 4px; font-size: 13px; }
 .web-attempt-hint { color: var(--web-muted); }
+.web-hosted-details { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 6px; font-size: 12px; color: var(--web-muted); }
+.web-hosted-details > p { margin: 0; overflow-wrap: anywhere; }
+.web-hosted-details a { color: var(--web-accent); }
+.web-hosted-details > .web-button { min-height: 32px; margin-inline-start: auto; padding-block: 4px; font-size: inherit; }
 
 @media (max-width: 760px) {
   .web-entry-grid { grid-template-columns: 1fr; }

@@ -6,7 +6,17 @@ import type { SyncedAgentAppearance } from "./ContactAvatar";
 import type { OwnedSendReceipt } from "./owned-workspace-send-history";
 import type { OwnedWorkspaceSend, OwnedWorkspaceSendResult, OwnedWorkspaceSendTransport } from "./owned-workspace-outbox";
 
-export type WebAgent = { builtIn?: true; id: string; name: string; description?: string; unreadCount?: number; readSequence?: number };
+export const PILE_IN_AI_ID = "pile-in-ai";
+export type HostedWebAgent = {
+  state: "ready" | "paused" | "quota" | "busy";
+  providerLabel: string;
+  version: string;
+  remaining: number;
+  resetAt: number;
+  firstVisit?: true;
+};
+export type WebAgent = { builtIn?: true; id: string; name: string; description?: string; unreadCount?: number; readSequence?: number;
+  hosted?: HostedWebAgent };
 export type OwnedAgentSource = {
   id: string;
   name: string;
