@@ -95,6 +95,15 @@ export type ConversationEntry = {
 
 type ConversationNotifications = { modes: Record<string, ConversationNotificationMode>; setMode(id: string, mode: ConversationNotificationMode): Promise<void> };
 const chatHasUnread = (chat: ConversationEntry) => Boolean(chat.unread || chat.unreadCount || chat.manualUnread);
+// Bootstrap already clips local summaries to 160 units. Loaded threads and
+// external conversations can supply more text than the single-line row needs.
+const conversationPreviewLength = 160;
+function conversationPreviewSource(text: string) {
+  if (text.length < conversationPreviewLength) return text;
+  const prefix = text.slice(0, conversationPreviewLength).replace(/[\uD800-\uDBFF]$/, "");
+  // If the limit cuts through a URL, show the link label or image alt text.
+  return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
+}
 const attentionLabel = (chat: ConversationEntry) => {
   if (chat.attentionKind === "approval") return "等待你审批";
   if (chat.attentionKind === "input" || chat.attentionKind === "message-input") return "等待你补充信息";
@@ -291,7 +300,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
           </span>
           <span className="im-row-preview">{attention ? <span className="im-attention">{attention}</span>
             : chat.status === "running" ? <span className="im-blue">正在处理…</span>
-            : chat.preview ? <MarkdownPreview text={chat.preview} /> : chat.fallback}
+            : chat.preview ? <MarkdownPreview text={conversationPreviewSource(chat.preview)} /> : chat.fallback}
             {Boolean(chat.pendingApprovals) && <b className="im-count">{chat.pendingApprovals}</b>}
           </span>
         </span>
