@@ -3,6 +3,7 @@
 <p align="center"><strong>A group chat for you, your friends, and the AI you already use.</strong></p>
 <p align="center">
   <a href="https://github.com/getyak/pile-in/releases">Download for Mac</a> ·
+  <a href="https://pilein.im/#ios-testflight">iPhone beta</a> ·
   <a href="https://getyak.github.io/pile-in/#demo">Try the interactive demo</a> ·
   <a href="https://getyak.github.io/pile-in/">Website</a> ·
   <a href="README.zh-CN.md">简体中文</a>
@@ -73,7 +74,7 @@ Your private Mac workspace stores its conversations and artifact files locally. 
 ## Get started
 
 1. **Mac · Alpha.** Download the Apple Silicon archive, move Pile In to Applications, and open Scout's first conversation. Open Releases to find the signed, notarized builds, checksums, and release notes. [Mac releases](https://github.com/getyak/pile-in/releases) · [Installation guide](https://getyak.github.io/pile-in/#download)
-2. **iPhone and Web.** See the iPhone build and pairing guide or sign in to the Web workspace with your Pile In account. [iPhone guide](apps/ios/README.md) · [Open Web](https://app.pilein.im/app) · [Web guide](docs/personal/web-workspace.md)
+2. **iPhone and Web.** On iOS 26 or later, install TestFlight and open the public invitation on your iPhone. When testing is open, tap **Accept**, then **Install**. Sign in with your Pile In account on iPhone or Web. [TestFlight invitation and instructions](https://pilein.im/#ios-testflight) · [iPhone guide](apps/ios/README.md) · [Open Web](https://app.pilein.im/app)
 3. **Windows.** Chat on Web, and run an Agent on your own machine through WSL 2. [Windows guide](docs/personal/windows.md)
 
 <details>
