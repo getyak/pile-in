@@ -108,6 +108,8 @@ export class MatrixHost {
   private proofTimer?: ReturnType<typeof setTimeout>;
   private proofInterval?: ReturnType<typeof setInterval>;
   private refreshingProof = false;
+  private readonly groupConsentWrites = new Set<string>();
+  private readonly groupReplyPublishes = new Map<string, AbortController>();
   private ownReplyTimer?: ReturnType<typeof setTimeout>;
   private ownReplyFlush?: AbortController;
   private ownReplyRefresh = false;
@@ -963,11 +965,27 @@ export class MatrixHost {
       if (!current() || proof !== this.agentAuthority) return true;
       const { scope } = reply;
       if (scope.target.ownerMxid !== account.userId || scope.sourceDeviceId !== account.deviceId) continue;
+      const consentKey = JSON.stringify([scope.roomId, scope.target.ownerMxid, scope.sourceDeviceId, scope.target.agentId]);
+      if (this.groupConsentWrites.has(consentKey)) continue;
+      const allowed = await utility({ action: "matrix-group-consent-check", scope });
+      if (!current() || proof !== this.agentAuthority) return true;
+      if (this.groupConsentWrites.has(consentKey)) continue;
+      if (!allowed.current) {
+        await utility({ action: "matrix-group-finish", scope });
+        continue;
+      }
       const transactionId = createHash("sha256").update(JSON.stringify(["matrix-group-reply", scope.roomId, scope.eventId,
         scope.target.ownerMxid, scope.target.agentId])).digest("hex");
-      const { groupReplyStatus } = await this.send({ action: "matrix-group-publish", reply, transactionId }, signal);
-      if (current() && (groupReplyStatus === "sent" || groupReplyStatus === "discarded")) {
-        await utility({ action: "matrix-group-finish", scope });
+      const publication = new AbortController();
+      this.groupReplyPublishes.set(consentKey, publication);
+      try {
+        const { groupReplyStatus } = await this.send({ action: "matrix-group-publish", reply, transactionId },
+          AbortSignal.any([signal, publication.signal]));
+        if (current() && (groupReplyStatus === "sent" || groupReplyStatus === "discarded")) {
+          await utility({ action: "matrix-group-finish", scope });
+        }
+      } finally {
+        this.groupReplyPublishes.delete(consentKey);
       }
     }
     return pending || groupScanPending === true || waiting.size > 0;
@@ -1197,16 +1215,35 @@ export class MatrixHost {
     }
     if (isMatrixAgentCommand(command)) return this.requestAgent(command, expectedAccount, parent, isTrustedParent);
     if (command.action === "group-public-agent-set") {
-      if (!command.enabled) return (await this.send(command)).snapshot;
-      const proof = this.agentAuthority;
-      if (!proof?.owner || !this.agentAction || proof.validUntil <= Date.now()) {
-        this.recheckAgentAuthority();
-        throw new Error("等待核对当前 Matrix 设备");
+      const account = this.agentAccount, utility = this.agentAction;
+      if (!account || !utility || this.signingOut) throw new Error("请重新打开 Matrix 群聊");
+      const { userId: ownerMxid, deviceId } = account;
+      const { roomId, agentId } = command;
+      const consentKey = JSON.stringify([roomId, ownerMxid, deviceId, agentId]);
+      this.groupConsentWrites.add(consentKey);
+      this.groupReplyPublishes.get(consentKey)?.abort();
+      try {
+        let candidateName: string | undefined;
+        if (command.enabled) {
+          const proof = this.agentAuthority;
+          if (!proof?.owner || proof.validUntil <= Date.now()) {
+            this.recheckAgentAuthority();
+            throw new Error("等待核对当前 Matrix 设备");
+          }
+          const candidates = await utility({ action: "candidates", owner: proof.owner });
+          const candidate = candidates.find(agent => agent.agentId === agentId);
+          if (proof !== this.agentAuthority || !candidate) throw new Error("这个 Agent 当前不可分享");
+          candidateName = candidate.name;
+        }
+        if (account !== this.agentAccount || this.signingOut) throw new Error("Matrix 账号已切换");
+        const grant = command.enabled ? { id: randomUUID(), proactive: command.proactive === true } : undefined;
+        await utility({ action: "matrix-group-consent-set", roomId, ownerMxid, deviceId, agentId, ...(grant && { grant }) });
+        if (account !== this.agentAccount || this.signingOut) throw new Error("Matrix 账号已切换");
+        return (await this.send({ ...command, name: candidateName, grantId: grant?.id })).snapshot;
+      } finally {
+        this.groupConsentWrites.delete(consentKey);
+        this.queueOwnAgentReplies();
       }
-      const candidates = await this.agentAction({ action: "candidates", owner: proof.owner });
-      const candidate = candidates.find(agent => agent.agentId === command.agentId);
-      if (proof !== this.agentAuthority || !candidate) throw new Error("这个 Agent 当前不可分享");
-      return (await this.send({ ...command, name: candidate.name })).snapshot;
     }
     if (command.action === "group-agent-view") return this.requestGroupAgents(command.roomId);
     if (command.action === "group-agent-set" && command.enabled) {

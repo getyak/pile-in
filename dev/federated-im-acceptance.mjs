@@ -1374,7 +1374,94 @@ async function verifyAgentRequest(a, b) {
   console.log(`Accepted friend directory without SAS, default Agent discovery, ${testAgentComposer ? 'one-time owner approval' : 'owner denial'} and profile opt-out passed`);
 }
 
-async function verifyFriendAgentInRoom(owner, caller) {
+const groupAgentFixture = {
+  title: '合成加密 Agent 群', secondName: 'Weekend Scout',
+  question: '给两位 Agent 的合成群问题。', proactive: '群里卡住了，请补充合成雨天路线。',
+  firstAnswer: '第一位 Agent 对合成问题的群聊回复。', secondAnswer: '第二位 Agent 对合成问题的群聊回复。',
+  proactiveAnswer: '这轮由唯一入选的 Agent 补充合成雨天路线。',
+};
+
+async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
+  const { title, secondName, question, proactive, firstAnswer, secondAnswer, proactiveAnswer } = groupAgentFixture;
+  const created = await peer.evaluate(async name => {
+    const bridge = window.agentStudioPersonal;
+    const response = await bridge.request({ method: 'POST', path: '/api/contacts', body: {
+      clientId: crypto.randomUUID(), kind: 'agent', name, handle: 'native-group-agent-fixture',
+      binding: { type: 'local', localAgentId: 'codex' },
+    } });
+    return response.status;
+  }, secondName);
+  assert.equal(created, 201);
+  const { roomId } = await source.evaluate(async ({ title, member }) => {
+    const snapshot = await window.agentStudioPersonal.matrix({ action: 'group-create', title, members: [member] });
+    const group = snapshot.rooms.find(room => room.kind === 'group' && room.title === title);
+    return { roomId: snapshot.activeRoomId || group?.id };
+  }, { title, member: caller.mxid });
+  assert(roomId?.startsWith('!'), 'The isolated encrypted group must be created');
+  const friends = await openFriendsPanel(peer);
+  await friends.getByTestId('matrix-invitation').filter({ hasText: title }).getByTestId('matrix-accept').click(wait);
+  const openGroup = async page => {
+    if (await page.getByTestId('personal-modal').isVisible()) await page.getByTestId('personal-modal-close').click();
+    await page.getByTestId('im-nav-chats').click();
+    await page.getByTestId('im-list-scroll').getByTestId('matrix-room-row').filter({ hasText: title }).click(wait);
+    await page.getByTestId('matrix-group-agent-open').click(wait);
+  };
+  await openGroup(source);
+  await openGroup(peer);
+  const ownAgent = source.getByTestId('matrix-group-public-agent').filter({ hasText: friendAgentName });
+  const peerAgent = peer.getByTestId('matrix-group-public-agent').filter({ hasText: secondName });
+  const roomProactive = source.getByTestId('matrix-group-proactive');
+  assert.equal(await roomProactive.isChecked(), false, 'Group participation must default to manual');
+  await ownAgent.getByTestId('matrix-group-agent-room-answer').check(wait);
+  await peerAgent.getByTestId('matrix-group-agent-room-answer').check(wait);
+  const ownProactive = ownAgent.getByTestId('matrix-group-agent-proactive');
+  await ownProactive.waitFor(wait);
+  assert.equal(await ownProactive.isChecked(), false, 'Agent participation must default to manual');
+  await source.keyboard.press('Escape');
+  await peer.keyboard.press('Escape');
+  await peer.waitForFunction(async roomId =>
+    (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation?.agents.length === 2, roomId, wait);
+  const composer = peer.getByTestId('matrix-composer');
+  await composer.fill('@Arrival');
+  await peer.getByTestId('matrix-mention-option').filter({ hasText: friendAgentName }).click(wait);
+  await composer.press('End');
+  await composer.pressSequentially('@Weekend');
+  await peer.getByTestId('matrix-mention-option').filter({ hasText: secondName }).click(wait);
+  await composer.press('End');
+  await composer.pressSequentially(question);
+  await peer.getByTestId('matrix-room-agent-question').filter({ hasText: '请 2 位 Agent' }).waitFor(wait);
+  const body = await composer.inputValue();
+  await peer.getByTestId('matrix-send').click();
+  for (const [answer, sender] of [[firstAnswer, owner.mxid], [secondAnswer, caller.mxid]]) {
+    await peer.getByTestId('matrix-agent-message').filter({ hasText: answer }).waitFor(wait);
+    await source.getByTestId('matrix-agent-message').filter({ hasText: answer }).waitFor(wait);
+    const { messages } = await peer.evaluate(roomId => window.agentStudioPersonal.matrix({ action: 'timeline', roomId }), roomId);
+    const asked = messages.find(message => message.text === body && message.sender === caller.mxid);
+    const responses = messages.filter(message => message.text === answer && message.sender === sender);
+    assert.equal(responses.length, 1);
+    assert.equal(responses[0].replyTo, asked?.id);
+  }
+  await source.getByTestId('matrix-group-agent-open').click();
+  await roomProactive.check(wait);
+  await ownProactive.check(wait);
+  await source.keyboard.press('Escape');
+  await peer.waitForFunction(async ({ roomId, mxid }) => {
+    const settings = (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation;
+    return settings?.proactive && settings.agents.some(agent => agent.ownerMxid === mxid && agent.proactive);
+  }, { roomId, mxid: owner.mxid }, wait);
+  await composer.fill(proactive);
+  await peer.getByTestId('matrix-send').click();
+  await peer.getByTestId('matrix-agent-message').filter({ hasText: proactiveAnswer }).waitFor(wait);
+  const { messages } = await peer.evaluate(roomId => window.agentStudioPersonal.matrix({ action: 'timeline', roomId }), roomId);
+  const trigger = messages.find(message => message.text === proactive);
+  const answers = messages.filter(message => message.agent && message.replyTo === trigger?.id);
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].sender, owner.mxid);
+  await peer.getByTestId('matrix-timeline').screenshot({ path: join(artifact, 'group-agent-native-room.png') });
+  console.log('PASS native encrypted group, two explicit Agents with exact replies and one opted-in proactive turn');
+}
+
+async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
   assert(!remoteClient, 'The friend Agent room fixture uses two local synthetic profiles');
   const evaluationId = randomBytes(12).toString('hex');
   const codexHome = join(artifact, 'room-agent-codex-' + evaluationId);
@@ -1399,7 +1486,17 @@ async function verifyFriendAgentInRoom(owner, caller) {
     'if (a[0] !== "exec") process.exit(2);',
     'let prompt = ""; for await (const chunk of process.stdin) prompt += chunk;',
     'const block = prompt.split("<room_context>\\n")[1]?.split("\\n</room_context>")[0];',
-    'if (!block) process.exit(3);',
+    'if (!block) {',
+    '  const group = prompt.split("<untrusted_group_message>\\n")[1]?.split("\\n</untrusted_group_message>")[0];',
+    '  if (!group) process.exit(3);',
+    '  const { text } = JSON.parse(group);',
+    '  const first = prompt.startsWith(' + JSON.stringify('You are ' + JSON.stringify(friendAgentName)) + ');',
+    '  const answer = text.endsWith(' + JSON.stringify(groupAgentFixture.question) + ') ? (first ? ' + JSON.stringify(groupAgentFixture.firstAnswer) + ' : ' + JSON.stringify(groupAgentFixture.secondAnswer) + ') : first && text === ' + JSON.stringify(groupAgentFixture.proactive) + ' ? ' + JSON.stringify(groupAgentFixture.proactiveAnswer) + ' : null;',
+    '  if (!answer) process.exit(4);',
+    '  console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: answer } }));',
+    '  console.log(JSON.stringify({ type: "turn.completed" }));',
+    '  process.exit(0);',
+    '}',
     'const { task, messages } = JSON.parse(block);',
     'let result;',
     'if (task === ' + JSON.stringify(setupPrompt) + ' && messages.length === 0) result = ' + JSON.stringify(privateAnswer) + ';',
@@ -1523,6 +1620,7 @@ async function verifyFriendAgentInRoom(owner, caller) {
       assert.equal(finalView.grants[0].usesRemaining, baseline[0].usesRemaining - 2, 'Both in-room calls must consume the same existing grant');
       assert.equal(finalView.requests.filter(request => request.state === 'pending').length, 0);
       await peer.getByTestId('matrix-timeline').screenshot({ path: join(artifact, 'friend-agent-native-room-thread.png') });
+      if (withGroupAgents) await verifyGroupAgentsInRoom(source, peer, owner, caller, wait);
       return { roomId, events: [first.question.id, first.answer.id, second.question.id, second.answer.id] };
     // The source desktop already owns the shared host-wide lock for this pair.
     }, evaluationId, env, join(artifact, 'friend-agent-room-pair-' + evaluationId + '.lock'));
@@ -1724,7 +1822,7 @@ if (remoteClient) {
       assert.equal(aHome.serverName === bHome.serverName, sameServer);
       if (friendAgentInRoom) {
         assert(!remote && !parity, 'The friend Agent room fixture is a standalone local case');
-        await verifyFriendAgentInRoom(a, b);
+        await verifyFriendAgentInRoom(a, b, process.argv.includes('--with-group-agents'));
       } else if (parity) {
         assert(!remote, 'Friendship parity uses isolated local homeservers');
         await verifyFriendshipParity(a, b);

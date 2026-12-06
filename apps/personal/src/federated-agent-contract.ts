@@ -1,6 +1,8 @@
 import type { AgentAvatar } from "../server/agent-avatar.mjs";
 import type { WorkspaceReference } from "./conversation-state";
 
+export const matrixFriendAgentQuestionLimit = 2000;
+
 export type FederatedAgentCapability = "conversation" | "read-only";
 export type FederatedAgentAvailability = "ready" | "unavailable" | "unknown";
 export type FederatedAgentPresence = "available" | "busy" | "waiting" | "offline" | "setup" | "unknown";

@@ -232,22 +232,29 @@ test('a stale ready contact with incompatible Codex authentication cannot prepar
 const publicGroup = { roomId: '!group:matrix.example', ownerMxid: scope.ownerMxid, senderMxid: scope.peerMxid, sourceDeviceId: scope.deviceId };
 const publicAudience = { [publicGroup.ownerMxid]: '$owner-joined', [publicGroup.senderMxid]: '$sender-joined' };
 const publicTarget = { ownerMxid: publicGroup.ownerMxid, agentId: 'role_local', enableEventId: '$public-enable' };
+const publicGrant = 'ac2e57b5-3d25-4001-ab30-3a0afd6e4de6';
+const secondPublicGrant = 'ac2e57b5-3d25-4002-ab30-3a0afd6e4de6';
+const publicGrantFor = ({ agentId }) => agentId === 'role_second' ? secondPublicGrant : publicGrant;
+function publicConsent(f, target, grant = { id: publicGrantFor(target), proactive: true }) {
+  return f.command({ action: 'matrix-group-consent-set', roomId: publicGroup.roomId, ownerMxid: target.ownerMxid,
+    deviceId: publicGroup.sourceDeviceId, agentId: target.agentId, ...(grant && { grant }) });
+}
 const publicReplyList = { action: 'matrix-group-replies', ownerMxid: publicGroup.ownerMxid, deviceId: publicGroup.sourceDeviceId };
 function groupTurn(targets, proactive = false) {
   return { targets, audience: publicAudience, ...(proactive && { proactive: true, policyEventId: '$group-policy' }) };
 }
-function groupTrigger(target, turn, eventId = '$human-turn') {
+function groupTrigger(target, turn, eventId = '$human-turn', grantId = publicGrantFor(target)) {
   const { ownerMxid: _ownerMxid, ...group } = publicGroup;
-  return { scope: { ...group, target, turn, eventId }, text: 'Review this public message <example>.', senderName: 'Group Member' };
+  return { scope: { ...group, grantId, target, turn, eventId }, text: 'Review this public message <example>.', senderName: 'Group Member' };
 }
-async function groupAuthority(f, targets, { sequence = 1, audience = publicAudience, roomOpt = true, agentOpt = true, deviceId = scope.deviceId } = {}) {
+async function groupAuthority(f, targets, { sequence = 1, audience = publicAudience, roomOpt = true, agentOpt = true, deviceId = scope.deviceId, grantFor = publicGrantFor } = {}) {
   const observedAt = Date.now();
   return f.command({ action: 'replace-authority', snapshot: { sequence, observedAt, validUntil: observedAt + 25_000,
     owner: { ownerMxid: publicGroup.ownerMxid, sourceDeviceId: deviceId, sourceGeneration: 'verified-source' }, channels: [],
     groups: [{ roomId: publicGroup.roomId, state: 'verified', agents: [],
       members: Object.fromEntries(Object.keys(audience).map(mxid => [mxid, null])),
       publicParticipation: { audience, ...(roomOpt && { policyEventId: '$group-policy' }),
-        agents: targets.map(target => ({ ...target, sourceDeviceId: scope.deviceId, proactive: agentOpt })) } }] } });
+        agents: targets.map(target => ({ ...target, sourceDeviceId: scope.deviceId, grantId: grantFor(target), proactive: agentOpt })) } }] } });
 }
 
 test('one acknowledged group event can run two selected Agents exactly once, with only the current group text', async t => {
@@ -260,6 +267,7 @@ test('one acknowledged group event can run two selected Agents exactly once, wit
   const targets = [publicTarget, second], turn = groupTurn(targets);
   const triggers = targets.map(target => groupTrigger(target, turn));
   await groupAuthority(f, targets);
+  for (const target of targets) await publicConsent(f, target);
   for (const trigger of [...triggers, ...triggers]) await f.command({ action: 'matrix-group-dispatch', trigger });
   await f.application.worker.promise;
   assert.equal(inputs.length, 2);
@@ -283,6 +291,7 @@ test('one acknowledged group event can run two selected Agents exactly once, wit
 test('public worker requires current joined audience and its designated device before dispatch', async t => {
   const f = await fixture(t, async () => { assert.fail('changed authority cannot reach model'); });
   const trigger = groupTrigger(publicTarget, groupTurn([publicTarget]));
+  await publicConsent(f, publicTarget);
   await groupAuthority(f, [publicTarget], { audience: { ...publicAudience, [publicGroup.senderMxid]: '$sender-rejoined' } });
   await assert.rejects(f.command({ action: 'matrix-group-dispatch', trigger }), { code: 'agent_call_access_changed' });
   await groupAuthority(f, [publicTarget], { sequence: 2, deviceId: 'OTHER_DEVICE' });
@@ -298,6 +307,7 @@ test('ambient group runs require both opt-ins and can stay silent with a cooldow
     return { markdown: 'PILE_IN_GROUP_NO_REPLY' };
   });
   const trigger = groupTrigger(publicTarget, groupTurn([publicTarget], true));
+  await publicConsent(f, publicTarget);
   await groupAuthority(f, [publicTarget], { roomOpt: false });
   await assert.rejects(f.command({ action: 'matrix-group-dispatch', trigger }), { code: 'agent_call_access_changed' });
   await groupAuthority(f, [publicTarget], { sequence: 2, agentOpt: false });
@@ -308,4 +318,38 @@ test('ambient group runs require both opt-ins and can stay silent with a cooldow
   assert.deepEqual(await f.command(publicReplyList), { pending: false, replies: [] });
   await f.command({ action: 'matrix-group-dispatch', trigger: { ...trigger, scope: { ...trigger.scope, eventId: '$another-human-turn' } } });
   assert.equal(calls, 1);
+});
+
+test('a stale owner roster cannot restore revoked group consent, even across restart or a new room-state event', async t => {
+  let executions = 0;
+  const f = await fixture(t, async () => { executions++; return { markdown: 'Scoped answer' }; });
+  await groupAuthority(f, [publicTarget]);
+  await publicConsent(f, publicTarget);
+  const first = groupTrigger(publicTarget, groupTurn([publicTarget]), '$allowed-first');
+  await f.command({ action: 'matrix-group-dispatch', trigger: first });
+  await f.application.worker.promise;
+  assert.equal((await f.command(publicReplyList)).replies.length, 1);
+  assert.deepEqual(await f.command({ action: 'matrix-group-consent-check', scope: first.scope }), { current: true });
+
+  await publicConsent(f, publicTarget, null);
+  await f.restart();
+  const replayed = { ...publicTarget, enableEventId: '$concurrent-stale-roster-write' };
+  await groupAuthority(f, [replayed]);
+  assert.deepEqual(await f.command({ action: 'matrix-group-consent-check', scope: first.scope }), { current: false });
+  assert.deepEqual(await f.command(publicReplyList), { pending: false, replies: [] });
+  const stale = groupTrigger(replayed, groupTurn([replayed]), '$blocked-second');
+  await f.command({ action: 'matrix-group-dispatch', trigger: stale });
+  await f.application.worker.promise;
+  assert.equal(executions, 1);
+
+  const grantId = 'ac2e57b5-3d25-4003-ab30-3a0afd6e4de6';
+  const replaced = { ...publicTarget, enableEventId: '$fresh-owner-opt-in' };
+  await publicConsent(f, replaced, { id: grantId, proactive: false });
+  await groupAuthority(f, [replaced], { sequence: 2, grantFor: () => grantId });
+  const next = groupTrigger(replaced, groupTurn([replaced]), '$allowed-third', grantId);
+  await f.command({ action: 'matrix-group-dispatch', trigger: next });
+  await f.application.worker.promise;
+  const replies = (await f.command(publicReplyList)).replies;
+  assert.equal(executions, 2);
+  assert.deepEqual(replies.map(reply => reply.scope.eventId), ['$allowed-third']);
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
-import { EventStatus, EventTimeline, EventType, MatrixError, MatrixEvent, MsgType, RelationType, Room, createClient } from "matrix-js-sdk";
-import { acknowledgedMatrixText, MATRIX_FRIEND_AGENT_ASK, matrixDisplayName, matrixOwnAgentReceipt, readEncryptedMatrixMessages, readFriendAgentRoomQuestion, readFriendAgentRoomReply, sendMatrixText, sendScopedMatrixText, setMatrixReaction } from "../src/renderer/matrix/messages";
+import { EventStatus, EventTimeline, EventType, MatrixError, MatrixEvent, Method, MsgType, RelationType, Room, createClient } from "matrix-js-sdk";
+import { acknowledgedMatrixText, fetchFriendRoomEvent, MATRIX_FRIEND_AGENT_ASK, matrixDisplayName, matrixOwnAgentReceipt, readEncryptedMatrixMessages, readFriendAgentRoomQuestion, readFriendAgentRoomReply, sendMatrixText, sendScopedMatrixText, setMatrixReaction } from "../src/renderer/matrix/messages";
 
 import { downloadMatrixMedia, matrixMediaEvent, sendMatrixMedia } from "../src/renderer/matrix/media";
 
@@ -82,7 +82,55 @@ test("a scoped Agent answer returns the Matrix event and links to the original e
   assert.deepEqual(readFriendAgentRoomReply(response, roomId, own, actor.publicationId), { eventId: "$answer", text: "Pack a hat" });
   assert.equal(readFriendAgentRoomReply(response, roomId, peer, actor.publicationId), null);
   assert.equal(readFriendAgentRoomReply(response, roomId, own, "different-agent"), null);
+  response.getWireContent()["m.relates_to"] = { "m.in_reply_to": { event_id: "$different-question" } };
+  assert.equal(readFriendAgentRoomReply(response, roomId, own, actor.publicationId), null);
   await assert.rejects(sendScopedMatrixText(client, room, "Another answer", "unapproved-room", async () => false, actor, "$original-question"), /收件人/);
+  assert.equal(send.mock.calls.length, 1);
+});
+
+test("an exact encrypted event can be recovered from older room history", async () => {
+  const { client, room } = fixture();
+  const wire = {
+    event_id: "$archived-question", room_id: roomId, sender: peer, type: EventType.RoomMessageEncrypted,
+    content: { ciphertext: "fixture", algorithm: "m.megolm.v1.aes-sha2" },
+  };
+  const get = vi.spyOn(client.http, "authedRequest").mockResolvedValue(wire);
+  const decrypt = vi.spyOn(client, "decryptEventIfNeeded").mockImplementation(async event => {
+    Object.assign(event, { clearEvent: { type: EventType.RoomMessage,
+      content: { msgtype: MsgType.Text, body: text, [MATRIX_FRIEND_AGENT_ASK]: "published" } }, senderCurve25519Key: "sender-key" });
+  });
+  const signal = new AbortController().signal;
+  assert.equal(room.findEventById(wire.event_id), undefined);
+  const recovered = await fetchFriendRoomEvent(client, roomId, wire.event_id, peer, signal);
+  assert(recovered);
+  assert.deepEqual(readFriendAgentRoomQuestion(recovered, roomId, peer, "sender-key", "published")?.body, text);
+  assert.deepEqual(get.mock.calls[0], [Method.Get, "/rooms/" + encodeURIComponent(roomId) + "/event/" + encodeURIComponent(wire.event_id),
+    undefined, undefined, { abortSignal: signal, localTimeoutMs: 5_000, priority: "low" }]);
+  get.mockResolvedValueOnce({ ...wire, room_id: "!other:beta.example" });
+  get.mockResolvedValueOnce({ ...wire, event_id: "$unrelated" });
+  get.mockResolvedValueOnce({ ...wire, sender: own });
+  get.mockResolvedValueOnce({ ...wire, type: EventType.RoomMessage });
+  get.mockResolvedValueOnce({ ...wire, unsigned: { "m.relations": { "m.replace": {} } } });
+  for (const _ of [1, 2, 3, 4, 5]) assert.equal(await fetchFriendRoomEvent(client, roomId, wire.event_id, peer, signal), null);
+  assert.equal(decrypt.mock.calls.length, 1);
+  const canceled = new AbortController();
+  canceled.abort();
+  await assert.rejects(fetchFriendRoomEvent(client, roomId, wire.event_id, peer, canceled.signal), { name: "AbortError" });
+  assert.equal(get.mock.calls.length, 6);
+});
+
+test("only a guarded friend Agent turn can use a verified historical reply target", async () => {
+  const { client, room } = fixture();
+  const original = encryptedEvent("$older", peer, { [MATRIX_FRIEND_AGENT_ASK]: "room-agent" });
+  assert.equal(room.getLiveTimeline().getEvents().length, 0);
+  vi.spyOn(room, "getEncryptionTargetMembers").mockResolvedValue([{ userId: own }, { userId: peer }] as Awaited<ReturnType<Room["getEncryptionTargetMembers"]>>);
+  const allowed = async () => true;
+  const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$historical-reply" });
+  await assert.rejects(sendScopedMatrixText(client, room, "Generic", "generic-txn", allowed, undefined, "$older", undefined, original), /无法引用/);
+  const agent = { name: "Travel Agent", publicationId: "room-agent" };
+  await assert.rejects(sendScopedMatrixText(client, room, "Wrong event", "wrong-txn", allowed, agent, "$elsewhere", undefined, original), /无法引用/);
+  const result = await sendScopedMatrixText(client, room, "Specific answer", "room-txn", allowed, agent, "$older", undefined, original);
+  assert.equal(result, "$historical-reply");
   assert.equal(send.mock.calls.length, 1);
 });
 

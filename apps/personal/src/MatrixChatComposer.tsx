@@ -7,7 +7,7 @@ import { ChatSendButton } from "./ChatMessage";
 import { MatrixMediaComposer, type MatrixMediaDrafts } from "./MatrixMedia";
 import { MatrixPersonMention } from "./MatrixMentionText";
 import { matrixQuestionFromDisplayMentions } from "./matrix-mentions";
-import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
+import { matrixFriendAgentQuestionLimit, type FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { matrixGroupTargetKey, type MatrixRoomAgent } from "./matrix-group-contract";
 import { MatrixAgentCard, MatrixSharedContactCard } from "./MatrixAgentCard";
 import type { AvatarContact } from "./ContactAvatar";
@@ -62,6 +62,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     (friendAgents?.find(card => card.publicationId === (roomIntent.friend ?? draft.replyAgent)?.publicationId)?.name || original?.agent?.name);
   const groupTargetCount = roomIntent.group?.length ?? 0;
   const displayMentions = matrixDraftDisplayMentions(draft);
+  const friendQuestion = roomIntent.friend ? matrixQuestionFromDisplayMentions(text, displayMentions) ?? roomIntent.question : "";
   const profileContext = { senderName: "你", mine: true, group: groupRoom };
   const agentId = draft.agentId ?? smartAgentId;
   const agent = agents?.find(contact => contact.id === agentId);
@@ -90,7 +91,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   const active = Math.min(activeIndex, candidates.length - 1);
   const activeContact = candidates[active];
   const question = text.trim();
-  const bytes = new TextEncoder().encode(roomIntent.friend ? roomIntent.question : agentId ? question : agentCard ? matrixAgentCardBody(agentCard, text) :
+  const bytes = new TextEncoder().encode(roomIntent.friend ? friendQuestion : agentId ? question : agentCard ? matrixAgentCardBody(agentCard, text) :
     contactCard ? matrixContactCardBody(contactCard, text) : text).length;
   function mentionable(person: MatrixMentionPerson | undefined): person is MatrixMentionPerson & { mxid: string } {
     return Boolean(person?.mxid && mentionableMxids?.includes(person.mxid));
@@ -112,7 +113,8 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     replyTo && typeof original?.text !== "string" ? "当前无法读取原消息，请取消引用后发送。" :
     agentId && !agent ? "所选 Agent 暂时不可用。" :
     unavailableMention(draft.mentions) || (cardError && !agentId ? `${cardError}请移除名片后重试。` :
-    (agent || roomIntent.friend || groupTargetCount) && bytes > 8000 ? "请缩短问题，Agent 单次最多接收 8 KB 文本。" :
+    friendQuestion.length > matrixFriendAgentQuestionLimit ? "请将好友 Agent 的问题缩短到 2,000 字符以内。" :
+    (agent || groupTargetCount) && bytes > 8000 ? "请缩短问题，Agent 单次最多接收 8 KB 文本。" :
     !agentId && bytes > 32768 ? "消息太长，请分开发送。" : "");
   const retryOnThisDevice = attempt?.deviceId === deviceId;
   const retryCardError = attempt && retryOnThisDevice && !matrixSelectedQuestionAgent(attempt) ? unavailableCard(attempt) : "";

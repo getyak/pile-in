@@ -1,7 +1,7 @@
-import { EventStatus, EventType, KnownMembership, MatrixError, MatrixEvent, MsgType, RelationType, type MatrixClient, type Room } from "matrix-js-sdk";
+import { EventStatus, EventType, KnownMembership, MatrixError, MatrixEvent, Method, MsgType, RelationType, type MatrixClient, type Room } from "matrix-js-sdk";
 import {
   MATRIX_GROUP_AGENT_PROFILE, MATRIX_GROUP_PARTICIPATION, MATRIX_GROUP_PUBLIC_AGENT, MATRIX_GROUP_TURN,
-  chooseMatrixGroupProactiveAgent, isGroupAgentId, isGroupDeviceId, isGroupEventId, isGroupMxid, matrixGroupTargetKey, matrixGroupWindowMs, matrixGroupProactiveQuietMs,
+  chooseMatrixGroupProactiveAgent, isGroupAgentId, isGroupDeviceId, isGroupEventId, isGroupMxid, matrixGroupTargetKey, matrixGroupWindowMs, matrixGroupProactiveQuietMs, matrixGroupMemberLimit, isMatrixGroupGrantId,
   readMatrixGroupTurn, sameMatrixGroupAudience, type MatrixGroupAuthorityProof, type MatrixGroupParticipation, type MatrixGroupRunScope,
   type MatrixGroupTrigger, type MatrixGroupTurn, type MatrixRoomAgentTarget,
 } from "../../../../personal/src/matrix-group-contract";
@@ -24,7 +24,7 @@ const humanPrompt = (text: string) => /[\p{L}\p{N}]/u.test(text) && new TextEnco
 const usableName = (value: unknown): value is string =>
   typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(value);
 
-type GroupPublicationEntry = { agentId: string; sourceDeviceId: string; proactive: boolean; profileEventId: string };
+type GroupPublicationEntry = { agentId: string; sourceDeviceId: string; grantId: string; proactive: boolean; profileEventId: string };
 type Publication = MatrixRoomAgentTarget & GroupPublicationEntry;
 const maxPublicAgentsPerOwner = 12;
 
@@ -35,12 +35,12 @@ function ownerPublications(content: { version?: number; ownerMembershipEventId?:
   const seen = new Set<string>();
   const agents: GroupPublicationEntry[] = [];
   for (const entry of content.agents) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).length !== 4) return [];
-    const { agentId, sourceDeviceId, proactive, profileEventId } = entry;
-    if (!isGroupAgentId(agentId) || !isGroupDeviceId(sourceDeviceId) || typeof proactive !== "boolean" ||
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).length !== 5) return [];
+    const { agentId, sourceDeviceId, grantId, proactive, profileEventId } = entry;
+    if (!isGroupAgentId(agentId) || !isGroupDeviceId(sourceDeviceId) || !isMatrixGroupGrantId(grantId) || typeof proactive !== "boolean" ||
         !isGroupEventId(profileEventId) || seen.has(agentId)) return [];
     seen.add(agentId);
-    agents.push({ agentId, sourceDeviceId, proactive, profileEventId });
+    agents.push({ agentId, sourceDeviceId, grantId, proactive, profileEventId });
   }
   return agents;
 }
@@ -54,6 +54,7 @@ function policy(room: Room) {
 }
 
 function publications(room: Room): Publication[] {
+  if (room.getJoinedMembers().length > matrixGroupMemberLimit) return [];
   return room.currentState.getStateEvents(MATRIX_GROUP_PUBLIC_AGENT).flatMap(event => {
     const ownerMxid = event.getSender(), enableEventId = event.getId();
     if (event.isRedacted() || !isGroupMxid(ownerMxid) || !isGroupEventId(enableEventId) ||
@@ -65,7 +66,7 @@ function publications(room: Room): Publication[] {
 
 function joinedAudience(room: Room, minimum = 2) {
   const members = room.getJoinedMembers();
-  if (members.length < minimum || members.length > 30) return;
+  if (members.length < minimum || members.length > matrixGroupMemberLimit) return;
   const entries = [];
   for (const member of members) {
     const event = member.events.member;
@@ -111,6 +112,14 @@ function humanContinued(room: Room, eventId: string) {
     return event.getType() === EventType.RoomMessage && content.msgtype === MsgType.Text &&
       !Object.hasOwn(content, ownAgentKey) && content["m.relates_to"]?.rel_type !== RelationType.Replace;
   });
+}
+
+async function groupConsentPath(ownerMxid: string, roomId: string, agentId: string) {
+  const bytes = new TextEncoder().encode(JSON.stringify([roomId, agentId]));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  // This independent key is writable only by the Matrix account, without widening room power.
+  return `/user/${encodeURIComponent(ownerMxid)}/account_data/com.agentstudio.group.agent_consent.v1.${key}`;
 }
 
 export class MatrixGroupParticipationRuntime {
@@ -159,8 +168,8 @@ export class MatrixGroupParticipationRuntime {
 
   authority(room: Room): MatrixGroupAuthorityProof | undefined {
     const audience = joinedAudience(room);
-    const agents = publications(room).map(({ ownerMxid, agentId, enableEventId, sourceDeviceId, proactive }) =>
-      ({ ownerMxid, agentId, enableEventId, sourceDeviceId, proactive }));
+    const agents = publications(room).map(({ ownerMxid, agentId, enableEventId, sourceDeviceId, grantId, proactive }) =>
+      ({ ownerMxid, agentId, enableEventId, sourceDeviceId, grantId, proactive }));
     return audience && agents.length ? { audience, agents, policyEventId: policy(room) } : undefined;
   }
 
@@ -177,7 +186,8 @@ export class MatrixGroupParticipationRuntime {
     const current = publications(room);
     const memberAgentsEnabled = room.currentState.getStateEvents(EventType.RoomPowerLevels, "")?.getContent().events?.[MATRIX_GROUP_PUBLIC_AGENT] === 0;
     return { proactive: Boolean(policy(room)), canManage: room.currentState.maySendStateEvent(MATRIX_GROUP_PARTICIPATION, own),
-      canManageAgents: room.currentState.maySendStateEvent(MATRIX_GROUP_PUBLIC_AGENT, own), memberAgentsEnabled,
+      canManageAgents: room.getJoinedMembers().length <= matrixGroupMemberLimit &&
+        room.currentState.maySendStateEvent(MATRIX_GROUP_PUBLIC_AGENT, own), memberAgentsEnabled,
       canSetupMemberAgents: !memberAgentsEnabled && room.currentState.maySendStateEvent(EventType.RoomPowerLevels, own),
       agents: agents.filter(item => acceptedTargets(current, [item])) };
   }
@@ -202,9 +212,9 @@ export class MatrixGroupParticipationRuntime {
     await client.sendStateEvent(room.roomId, MATRIX_GROUP_PARTICIPATION, { version: 1, enabled }, "");
   }
 
-  async setAgent(client: MatrixClient, room: Room, input: { agentId: string; enabled: boolean; proactive?: boolean; name?: string }, signal: AbortSignal) {
+  async setAgent(client: MatrixClient, room: Room, input: { agentId: string; enabled: boolean; proactive?: boolean; name?: string; grantId?: string }, signal: AbortSignal) {
     const own = client.getUserId(), device = client.getDeviceId();
-    const { agentId, enabled, name } = input;
+    const { agentId, enabled, name, grantId } = input;
     const membership = own ? room.getMember(own)?.events.member : undefined;
     const ownerMembershipEventId = membership?.getId();
     const assertCurrent = () => {
@@ -214,7 +224,8 @@ export class MatrixGroupParticipationRuntime {
           !room.currentState.maySendStateEvent(MATRIX_GROUP_PUBLIC_AGENT, own)) throw new Error("需要群权限才能调整 Agent 的公开参与");
     };
     assertCurrent();
-    if (!own || !device || !isGroupEventId(ownerMembershipEventId) || (enabled && !usableName(name))) throw new Error("此 Agent 暂时不可用");
+    if (!own || !device || !isGroupEventId(ownerMembershipEventId) || (enabled && (!usableName(name) || !isMatrixGroupGrantId(grantId))))
+      throw new Error("此 Agent 暂时不可用");
     const lookup = async () => {
       try { return ownerPublications(await client.getStateEvent(room.roomId, MATRIX_GROUP_PUBLIC_AGENT, own), ownerMembershipEventId); }
       catch (error) {
@@ -224,7 +235,6 @@ export class MatrixGroupParticipationRuntime {
     };
     const previous = await lookup();
     const existing = previous.find(agent => agent.agentId === agentId);
-    if (!enabled && !existing) return;
     if (enabled && !existing && previous.length >= maxPublicAgentsPerOwner) throw new Error("本群已达到你的 Agent 上限");
     assertCurrent();
     const audience = enabled && joinedAudience(room, 1);
@@ -236,11 +246,16 @@ export class MatrixGroupParticipationRuntime {
         return Boolean(current && sameMatrixGroupAudience(current, audience)) &&
           members.length === Object.keys(audience).length && members.every(({ userId }) => Object.hasOwn(audience, userId));
       }, () => client.sendEvent(room.roomId, MATRIX_GROUP_AGENT_PROFILE, { version: 1, agentId, name })) : undefined;
-    const agents = (profile ? await lookup() : previous).filter(agent => agent.agentId !== agentId);
+    const consentPath = await groupConsentPath(own, room.roomId, agentId);
     assertCurrent();
-    if (profile) {
+    // One account-owned slot per Agent is independent of stale read/modify/write room rosters.
+    await client.http.authedRequest(Method.Put, consentPath, undefined,
+      enabled && grantId ? { grantId, proactive: input.proactive === true } : { revoked: true }, { abortSignal: signal });
+    const agents = (await lookup()).filter(agent => agent.agentId !== agentId);
+    assertCurrent();
+    if (profile && grantId) {
       if (agents.length >= maxPublicAgentsPerOwner) throw new Error("本群已达到你的 Agent 上限");
-      agents.push({ agentId, sourceDeviceId: device, proactive: input.proactive === true, profileEventId: profile.event_id });
+      agents.push({ agentId, sourceDeviceId: device, grantId, proactive: input.proactive === true, profileEventId: profile.event_id });
     }
     // Matrix v11/v12 state authorization binds an @-prefixed state key to its exact sender.
     await client.sendStateEvent(room.roomId, MATRIX_GROUP_PUBLIC_AGENT, { version: 1, ownerMembershipEventId, agents }, own);
@@ -313,12 +328,25 @@ export class MatrixGroupParticipationRuntime {
     if (!this.observed.has(id)) this.observed.set(id, { event, room, explicitOnly, expiresAt: Math.min(time, eventTime) + matrixGroupWindowMs });
   }
 
+  async currentSourceConsent(client: MatrixClient, scope: MatrixGroupRunScope, signal: AbortSignal): Promise<"current" | "revoked" | "wait"> {
+    if (!this.synced(client) || client.getUserId() !== scope.target.ownerMxid || client.getDeviceId() !== scope.sourceDeviceId) return "wait";
+    try {
+      const path = await groupConsentPath(scope.target.ownerMxid, scope.roomId, scope.target.agentId);
+      const content = await client.http.authedRequest<{ grantId?: string; proactive?: boolean }>(Method.Get, path, undefined, undefined,
+        { abortSignal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
+      if (!this.synced(client) || signal.aborted) return "wait";
+      return content?.grantId === scope.grantId && (!scope.turn.proactive || content.proactive === true) ? "current" : "revoked";
+    } catch (error) {
+      return error instanceof MatrixError && error.errcode === "M_NOT_FOUND" ? "revoked" : "wait";
+    }
+  }
+
   private scopeCurrent(room: Room, scope: MatrixGroupRunScope) {
     const { target, senderMxid, sourceDeviceId, turn } = scope;
     const audience = joinedAudience(room);
     if (!this.groupAllowed(room) || !audience?.[senderMxid] || !sameMatrixGroupAudience(audience, turn.audience) ||
         !publications(room).some(item => item.ownerMxid === target.ownerMxid && item.agentId === target.agentId &&
-          item.enableEventId === target.enableEventId && item.sourceDeviceId === sourceDeviceId &&
+          item.enableEventId === target.enableEventId && item.sourceDeviceId === sourceDeviceId && item.grantId === scope.grantId &&
           (!turn.proactive || item.proactive && policy(room) === turn.policyEventId))) return false;
     return true;
   }
@@ -341,7 +369,9 @@ export class MatrixGroupParticipationRuntime {
       }
       for (const target of original.turn.targets) {
         if (target.ownerMxid !== ownerMxid) continue;
-        const scope = { eventId, roomId: room.roomId, senderMxid, sourceDeviceId, target, turn: original.turn };
+        const publication = publications(room).find(item => item.ownerMxid === ownerMxid && item.agentId === target.agentId);
+        if (!publication) continue;
+        const scope = { eventId, roomId: room.roomId, senderMxid, sourceDeviceId, grantId: publication.grantId, target, turn: original.turn };
         if (!this.scopeCurrent(room, scope)) continue;
         if (original.turn.proactive && now - event.getTs() < matrixGroupProactiveQuietMs) {
           pending = true;

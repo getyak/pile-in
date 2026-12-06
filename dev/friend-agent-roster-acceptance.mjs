@@ -329,8 +329,13 @@ try {
   await composer.pressSequentially('帮我们问 @研究');
   await page.getByTestId('matrix-mention-option').filter({ hasText: '研究助手' }).click();
   await composer.press('End');
-  await composer.pressSequentially('给一个建议');
+  await composer.pressSequentially('和 @Neo');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: 'Neo' }).click();
+  await composer.press('End');
+  await composer.pressSequentially('一起给一个建议');
   await expect(page.getByTestId('matrix-room-agent-question')).toContainText('请 2 位 Agent 在群里回答');
+  await expect(page.getByTestId('matrix-person-mention')).toHaveCount(1);
+  if (evidence) await page.getByTestId('im-main').screenshot({ path: resolve(evidence, 'matrix-group-mention-chips.png') });
   await expect(page.getByTestId('matrix-agent-mention')).toHaveCount(2);
   await page.getByTestId('matrix-agent-mention').first().click();
   await expect(page.getByTestId('matrix-agent-card-details')).toBeVisible();
@@ -338,7 +343,7 @@ try {
   await page.getByTestId('matrix-send').click();
   await expect.poll(() => composerCommands.length).toBe(7);
   assert.deepEqual(composerCommands[6].groupAgentTargets.map(target => target.agentId).sort(), ['local-codex-test', 'researcher']);
-  assert.deepEqual(composerCommands[6].displayMentions.map(mention => mention.kind), ['agent', 'agent']);
+  assert.deepEqual(composerCommands[6].displayMentions.map(mention => mention.kind), ['agent', 'agent', 'person']);
   await composer.fill('@研究');
   await page.getByTestId('matrix-mention-option').filter({ hasText: '研究助手' }).click();
   await page.getByTestId('matrix-send').click();
@@ -365,6 +370,9 @@ try {
   await roomReply.hover();
   await roomReply.getByTestId('matrix-reply').click();
   await expect(page.getByTestId('matrix-room-agent-question')).toContainText('继续问 研究助手');
+  await composer.fill('问'.repeat(2001));
+  await expect(page.getByTestId('matrix-send')).toBeDisabled();
+  assert.equal(composerCommands.length, 9, 'An oversized follow-up must stay editable');
   await composer.fill('附近还有什么？');
   await page.getByTestId('matrix-send').click();
   await expect.poll(() => composerCommands.length).toBe(10);

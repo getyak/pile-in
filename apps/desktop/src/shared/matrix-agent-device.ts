@@ -1,5 +1,5 @@
 import type { FederatedSourceOwner } from "./matrix-agent-authority";
-import type { AgentCallReason, AgentCallState, AgentIdentityPath, AgentIdentityProposalInput, AgentIdentityState, FederatedAgentDirectorySnapshot, FederatedAgentRosterEntry, SharedAgentIdentityFile } from "../../../personal/src/federated-agent-contract";
+import { matrixFriendAgentQuestionLimit, type AgentCallReason, type AgentCallState, type AgentIdentityPath, type AgentIdentityProposalInput, type AgentIdentityState, type FederatedAgentDirectorySnapshot, type FederatedAgentRosterEntry, type SharedAgentIdentityFile } from "../../../personal/src/federated-agent-contract";
 import { friendAgentProfileLifetime, friendConversationCard, readFriendAgentRoster } from "../../../personal/server/friend-agent-roster.mjs";
 
 export const AGENT_DEVICE_EVENT = "com.agentstudio.agent.call.v1";
@@ -135,14 +135,14 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
   }
   if (frame.kind === "dm-call") {
     const { requestId, publicationId, purpose, roomEventId } = frame;
-    if (Object.keys(frame).length === 12 && id(requestId) && token(publicationId) && text(purpose, 2000) && matrixEventId(roomEventId)) {
+    if (Object.keys(frame).length === 12 && id(requestId) && token(publicationId) && text(purpose, matrixFriendAgentQuestionLimit) && matrixEventId(roomEventId)) {
       return { ...base, kind: "dm-call", requestId, publicationId, purpose, roomEventId };
     }
     return;
   }
   if (frame.kind === "call" || frame.kind === "shared-call" || frame.kind === "group-call") {
     const { requestId, publicationId, purpose } = frame;
-    if (!id(requestId) || !token(publicationId) || !text(purpose, 2000)) return;
+    if (!id(requestId) || !token(publicationId) || !text(purpose, matrixFriendAgentQuestionLimit)) return;
     if (frame.kind !== "group-call") return frame.group === undefined ? { ...base, kind: frame.kind, requestId, publicationId, purpose } : undefined;
     if (!frame.group || typeof frame.group !== "object" || Array.isArray(frame.group) || Object.keys(frame.group).length !== 4) return;
     const { roomId: groupRoomId, ownerJoinEventId, requesterJoinEventId, enableEventId } = frame.group as Record<string, unknown>;

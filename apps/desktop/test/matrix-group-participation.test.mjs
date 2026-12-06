@@ -38,3 +38,9 @@ test("a transaction deterministically elects one eligible Agent without always c
   assert.deepEqual(transactions.map(id => chooseMatrixGroupProactiveAgent(id, [...active].reverse())?.agentId), winners);
   assert.equal(chooseMatrixGroupProactiveAgent(transactions[0], [active[2]]), undefined);
 });
+
+test("a new private room can route a turn with thirty invitees and its creator", () => {
+  const maximum = { ...audience, ...Object.fromEntries(Array.from({ length: 29 }, (_, i) => [`@member${i}:example.org`, `$join${i}`])) };
+  assert.ok(readMatrixGroupTurn({ targets: [target], audience: maximum }));
+  assert.equal(readMatrixGroupTurn({ targets: [target], audience: { ...maximum, "@overflow:example.org": "$overflow" } }), undefined);
+});

@@ -22,7 +22,7 @@ import { MatrixGroupParticipationRuntime } from "./group-participation";
 import { changeMatrixPinnedIds, matrixPinRedactionTarget, matrixPinnedStatePath, readMatrixPinnedIds } from "../../shared/matrix-pins";
 import { MatrixVerification, MatrixVerificationError } from "./verification";
 import { MatrixFriendPresence, matrixPresenceRequest } from "./friend-presence";
-import { acknowledgedMatrixText, matrixDisplayName, MatrixMentionTargetError, matrixOwnAgentReceipt, readEncryptedMatrixMessages, readFriendAgentRoomQuestion, readFriendAgentRoomReply, sendMatrixText, sendScopedMatrixText, setMatrixReaction, withScopedMatrixRecipients } from "./messages";
+import { acknowledgedMatrixText, fetchFriendRoomEvent, matrixDisplayName, MatrixMentionTargetError, matrixOwnAgentReceipt, readEncryptedMatrixMessages, readFriendAgentRoomQuestion, readFriendAgentRoomReply, sendMatrixText, sendScopedMatrixText, setMatrixReaction, withScopedMatrixRecipients } from "./messages";
 import { readMatrixMedia } from "./media-crypto";
 import { downloadMatrixMedia, matrixMediaEvent, MatrixMediaError, sendMatrixMedia } from "./media";
 import { decryptMatrixKeyFile, encryptMatrixKeyFile } from "../../shared/matrix-key-file";
@@ -786,9 +786,49 @@ async function agentAuthority(): Promise<RuntimeAgentAuthority | undefined> {
     validUntil: Math.min(observedAt + 30_000, liveSyncAt + 60_000), channels, groups };
 }
 
+type FriendHistoryRead = { deadline: number; loading: boolean; event?: MatrixEvent | null };
+const friendHistory = new WeakMap<MatrixClient, Map<string, FriendHistoryRead>>();
+
+function decryptedFriendEvent(room: Room, eventId: string) {
+  const event = room.findEventById(eventId);
+  if (event && (event.isRedacted() || (!event.isDecryptionFailure() && event.getType() !== EventType.RoomMessageEncrypted))) return event;
+}
+
+function friendInboxEvent(active: MatrixClient, room: Room, eventId: string, sender: string, proof: RuntimeAgentAuthority) {
+  const live = decryptedFriendEvent(room, eventId);
+  if (live) return live;
+  const epoch = authorityEpoch;
+  let history = friendHistory.get(active);
+  if (!history) friendHistory.set(active, history = new Map());
+  const key = JSON.stringify([epoch, room.roomId, eventId, sender]);
+  const now = Date.now();
+  for (const [id, read] of history) {
+    if (!read.loading && read.deadline <= now) history.delete(id);
+  }
+  const cached = history.get(key);
+  if (cached) return cached.event;
+  // A limited sync may omit the event. Recover by exact ID without blocking other device packets.
+  const lease = Math.min(5_000, proof.validUntil - now);
+  if (lease <= 0 || history.size >= 32 || [...history.values()].filter(read => read.loading).length >= 2 ||
+      active !== client || verifiedContactPeer(active, room.roomId) === undefined) return;
+  const read: FriendHistoryRead = { loading: true, deadline: now + 7_500 };
+  history.set(key, read);
+  void fetchFriendRoomEvent(active, room.roomId, eventId, sender, AbortSignal.timeout(lease)).then(event => {
+    if (active !== client || epoch !== authorityEpoch || proof.validUntil <= Date.now()) return;
+    read.event = event;
+    if (event === null || (!event.isDecryptionFailure() && event.getType() !== EventType.RoomMessageEncrypted)) {
+      // Keep the first confirmed event through a second lookup for a quoted reply.
+      read.deadline = Date.now() + 20_000;
+      port.deviceInboxChanged();
+    }
+  }).catch(() => { /* The next authority refresh can retry after the per-event cooldown. */ }).finally(() => {
+    read.loading = false;
+  });
+}
+
 function incomingAgentPackets(proof: RuntimeAgentAuthority) {
-  const owner = proof.owner;
-  if (!owner || proof.validUntil <= Date.now()) return [];
+  const owner = proof.owner, active = client;
+  if (!owner || !active || proof.validUntil <= Date.now()) return [];
   const accepted: Array<{ inboxId: string; packet: AgentDeviceIncoming }> = [];
   const obsolete: string[] = [];
   for (const { inboxId, sender, deviceId, curveKey, envelope, friendshipOnly } of readDeviceInbox()) {
@@ -803,16 +843,19 @@ function incomingAgentPackets(proof: RuntimeAgentAuthority) {
     let roomEventTimestamp: number | undefined;
     let roomQuotedReply: AgentDeviceIncoming["roomQuotedReply"];
     if (envelope.kind === "dm-call") {
-      const room = client?.getRoom(envelope.roomId);
-      const question = room && readFriendAgentRoomQuestion(room.findEventById(envelope.roomEventId), room.roomId, sender, curveKey, envelope.publicationId);
+      const room = active.getRoom(envelope.roomId);
+      if (!room) continue;
+      const questionEvent = friendInboxEvent(active, room, envelope.roomEventId, sender, proof);
+      const question = questionEvent === null ? null : readFriendAgentRoomQuestion(questionEvent, room.roomId, sender, curveKey, envelope.publicationId);
       if (question === undefined) continue;
       if (!question || matrixQuestionFromDisplayMentions(question.body, question.displayMentions) !== envelope.purpose ||
           Date.now() - question.timestamp > 86_400_000 || question.timestamp > Date.now() + 120_000) {
         obsolete.push(inboxId);
         continue;
       }
-      if (question.replyTo && room) {
-        const quoted = readFriendAgentRoomReply(room.findEventById(question.replyTo), room.roomId, owner.ownerMxid, envelope.publicationId);
+      if (question.replyTo) {
+        const quoteEvent = friendInboxEvent(active, room, question.replyTo, owner.ownerMxid, proof);
+        const quoted = quoteEvent === null ? null : readFriendAgentRoomReply(quoteEvent, room.roomId, owner.ownerMxid, envelope.publicationId);
         if (quoted === undefined) continue;
         if (quoted === null) { obsolete.push(inboxId); continue; }
         roomQuotedReply = quoted;
@@ -863,6 +906,18 @@ async function sendInFriendAgentRoom<T>(active: MatrixClient, scope: MatrixFrien
   }
 }
 
+async function recoverFriendReplyTarget(active: MatrixClient, scope: MatrixFriendAgentRoomScope, eventId: string, sender: string, signal: AbortSignal) {
+  const room = active.getRoom(scope.roomId), epoch = authorityEpoch;
+  const current = () => !signal.aborted && active === client && authorityEpoch === epoch &&
+    active.getUserId() === scope.owner.ownerMxid && active.getDeviceId() === scope.owner.sourceDeviceId &&
+    verifiedContactPeer(active, scope.roomId) === scope.peerMxid && receipts.get(scope.roomId)?.getId() === scope.channelGeneration;
+  if (!room || !current()) throw new MatrixActionError("好友私聊正在核对，请重试原消息");
+  const event = decryptedFriendEvent(room, eventId) ??
+    await fetchFriendRoomEvent(active, room.roomId, eventId, sender, AbortSignal.any([signal, AbortSignal.timeout(5_000)]));
+  if (!current()) throw new MatrixActionError("好友私聊在同步原消息时发生变化");
+  return decryptedFriendEvent(room, eventId) ?? event;
+}
+
 async function sendAgentReceipt(receipt: AgentDeviceReceipt, signal: AbortSignal) {
   const { owner, recipientMxid, recipientIdentityKey, roomId, channelRoomId, membershipGeneration, channelGeneration, transactionId } = receipt;
   if ((roomId !== channelRoomId && "kind" in receipt.event) || receipt.ownerMxid !== owner.ownerMxid || !receipt.recipientDevice || !receipt.createdAt) {
@@ -875,11 +930,15 @@ async function sendAgentReceipt(receipt: AgentDeviceReceipt, signal: AbortSignal
         !isMatrixMessageId(originalEventId)) throw new MatrixActionError("Agent 回复与原加密私聊不匹配");
     const text = event.result;
     const scope = { owner, peerMxid: recipientMxid, roomId, channelGeneration, membershipGeneration };
+    const original = await recoverFriendReplyTarget(active, scope, originalEventId, recipientMxid, signal);
+    if (!original) throw new MatrixActionError("暂时无法核对原加密私聊问题");
     const eventId = await sendInFriendAgentRoom(active, scope, transactionId, signal, (room, stillAllowed) =>
-      sendScopedMatrixText(active, room, text, transactionId, stillAllowed, { name, publicationId: event.publicationId }, originalEventId),
+      sendScopedMatrixText(active, room, text, transactionId, stillAllowed, { name, publicationId: event.publicationId }, originalEventId,
+        undefined, original),
     (room, edge) => edge.peerIdentityKey === recipientIdentityKey && edge.deviceKeys?.[device.deviceId]?.curveKey === device.curveKey &&
       edge.deviceKeys?.[device.deviceId]?.edKey === device.edKey &&
-      Boolean(readFriendAgentRoomQuestion(room.findEventById(originalEventId), room.roomId, recipientMxid, device.curveKey, event.publicationId)));
+      Boolean(readFriendAgentRoomQuestion(decryptedFriendEvent(room, originalEventId) ?? original, room.roomId, recipientMxid,
+        device.curveKey, event.publicationId)));
     if (!isMatrixMessageId(eventId)) throw new MatrixActionError("未确认加密私聊里的 Agent 回复");
     return { transactionId, eventId };
   }
@@ -1555,9 +1614,16 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     const defaultMentions: MatrixDisplayMention[] = [{ kind: "agent", start: 0, card: { name } }];
     const { body, displayMentions, mentionMxids } = message ?? { body: "@" + name + " " + text, displayMentions: defaultMentions };
     if (matrixQuestionFromDisplayMentions(body, displayMentions) !== text) throw new MatrixActionError("Agent 问题与私聊正文不匹配");
+    const quoted = replyTo ? await recoverFriendReplyTarget(active, scope, replyTo, scope.peerMxid, signal) : undefined;
+    if (replyTo && (!quoted || !readFriendAgentRoomReply(quoted, scope.roomId, scope.peerMxid, publicationId))) {
+      throw new MatrixActionError("暂时无法核对曾在这里回复的这位 Agent");
+    }
     const friendAgentRoomEventId = await sendInFriendAgentRoom(active, scope, transactionId, signal, (room, stillAllowed) =>
       withScopedMatrixRecipients(room, stillAllowed, () => sendMatrixText(active, room, body, transactionId,
-        undefined, replyTo, undefined, undefined, mentionMxids, displayMentions, { friendAgentPublicationId: publicationId })));
+        undefined, replyTo, undefined, undefined, mentionMxids, displayMentions,
+        { friendAgentPublicationId: publicationId, ...(quoted && { verifiedReplyTarget: quoted }) })),
+      quoted && replyTo ? room => Boolean(readFriendAgentRoomReply(decryptedFriendEvent(room, replyTo) ?? quoted, room.roomId,
+        scope.peerMxid, publicationId)) : undefined);
     if (!isMatrixMessageId(friendAgentRoomEventId)) throw new MatrixActionError("原加密私聊消息尚未确认");
     return { snapshot: snapshot(scope.roomId, true), friendAgentRoomEventId };
   }
@@ -1791,8 +1857,16 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       return { snapshot: { ...snapshot(room.roomId, true), groupParticipation: await groupParticipation.view(active, room) } };
     }
     case "matrix-group-scan": {
-      const { triggers, pending } = groupParticipation.scan(client);
-      return { snapshot: { state, account, rooms: [] }, groupTriggers: triggers, groupScanPending: pending };
+      const active = client;
+      const { triggers, pending } = groupParticipation.scan(active);
+      const checks = new Map<string, ReturnType<typeof groupParticipation.currentSourceConsent>>();
+      const statuses = await Promise.all(triggers.map(({ scope }) => {
+        const check = checks.get(scope.grantId) ?? groupParticipation.currentSourceConsent(active, scope, signal);
+        checks.set(scope.grantId, check);
+        return check;
+      }));
+      return { snapshot: { state, account, rooms: [] }, groupTriggers: triggers.filter((_trigger, index) => statuses[index] === "current"),
+        groupScanPending: pending || statuses.includes("wait") };
     }
     case "matrix-group-ack":
       groupParticipation.acknowledge(command.eventIds);
@@ -1804,8 +1878,11 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         ({ snapshot: { state, account, rooms: [] }, groupReplyStatus });
       if (!liveGroupClient(active)) return result("wait");
       if (!room || !groupParticipation.canReply(active, room, scope)) return result("discarded");
-      const allowed = (members: readonly { userId: string }[]) =>
-        !signal.aborted && groupParticipation.canReply(active, room, scope, members);
+      const consent = await groupParticipation.currentSourceConsent(active, scope, signal);
+      if (consent !== "current") return result(consent === "wait" ? "wait" : "discarded");
+      const allowed = async (members: readonly { userId: string }[]) =>
+        !signal.aborted && groupParticipation.canReply(active, room, scope, members) &&
+        await groupParticipation.currentSourceConsent(active, scope, signal) === "current";
       await withScopedMatrixRecipients(room, allowed,
         () => sendMatrixText(active, room, text, transactionId, { name, runtime }, scope.eventId));
       return result("sent");

@@ -2,6 +2,7 @@ export const MATRIX_GROUP_TURN = "com.agentstudio.group.turn.v1";
 export const MATRIX_GROUP_PARTICIPATION = "com.agentstudio.group.participation.v1";
 export const MATRIX_GROUP_PUBLIC_AGENT = "com.agentstudio.group.public_agent.v1";
 export const MATRIX_GROUP_AGENT_PROFILE = "com.agentstudio.group.agent_profile.v1";
+export const matrixGroupMemberLimit = 31;
 export const matrixGroupWindowMs = 120_000;
 export const matrixGroupProactiveQuietMs = 5_000;
 
@@ -26,13 +27,14 @@ export type MatrixGroupRunScope = {
   eventId: string;
   senderMxid: string;
   sourceDeviceId: string;
+  grantId: string;
   target: MatrixRoomAgentTarget;
   turn: MatrixGroupTurn;
 };
 export type MatrixGroupAuthorityProof = {
   audience: Record<string, string>;
   policyEventId?: string;
-  agents: Array<MatrixRoomAgentTarget & { sourceDeviceId: string; proactive: boolean }>;
+  agents: Array<MatrixRoomAgentTarget & { sourceDeviceId: string; grantId: string; proactive: boolean }>;
 };
 export type MatrixGroupTrigger = { scope: MatrixGroupRunScope; text: string; senderName: string };
 export type MatrixGroupReply = { scope: MatrixGroupRunScope; name: string; runtime: "codex" | "claude" | "pi"; text: string };
@@ -47,6 +49,8 @@ export const isGroupAgentId = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/u.test(value);
 export const isGroupDeviceId = (value: unknown): value is string =>
   typeof value === "string" && /^[^\s\u0000-\u001f\u007f]{1,255}$/u.test(value);
+export const isMatrixGroupGrantId = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
 export const matrixGroupTargetKey = ({ ownerMxid, agentId }: MatrixRoomAgentTarget) => JSON.stringify([ownerMxid, agentId]);
 
 export function readMatrixGroupTargets(value: unknown): MatrixRoomAgentTarget[] | undefined {
@@ -71,7 +75,7 @@ export function readMatrixGroupTurn(value: unknown): MatrixGroupTurn | undefined
         ? Object.keys(value).length !== 4 || targets.length !== 1 || !isGroupEventId(policyEventId)
         : Object.keys(value).length !== 2 || proactive !== undefined || policyEventId !== undefined)) return;
   const members = Object.entries(audience);
-  if (!members.length || members.length > 30 || members.some(([mxid, id]) => !isGroupMxid(mxid) || !isGroupEventId(id)) ||
+  if (!members.length || members.length > matrixGroupMemberLimit || members.some(([mxid, id]) => !isGroupMxid(mxid) || !isGroupEventId(id)) ||
       targets.some(target => !Object.hasOwn(audience, target.ownerMxid))) return;
   const canonicalAudience = Object.fromEntries(members.sort(([left], [right]) => left.localeCompare(right, "en"))) as Record<string, string>;
   return { targets, audience: canonicalAudience, ...(proactive === true && typeof policyEventId === "string" && { proactive, policyEventId }) };

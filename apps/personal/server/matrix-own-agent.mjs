@@ -8,6 +8,7 @@ import { conversationPrompt } from './runtime.mjs';
 import { APIError, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
 
 const jobs = 'matrix_dm_agent_job';
+const groupConsents = 'matrix_group_agent_consent';
 const runtimes = ['codex', 'claude', 'pi'];
 const runtimeLabels = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
 const active = ['queued', 'running', 'verifying'];
@@ -18,6 +19,9 @@ const scopeChanged = () => new APIError(403, 'matrix_dm_agent_scope_changed', '�
 const conflict = () => new APIError(409, 'idempotency_conflict', '同一发送标识对应的私聊、Agent 或文本已变化');
 const token = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,512}$/u.test(value);
 const mxid = value => token(value) && /^@[^:]+:.+$/u.test(value);
+const groupGrantId = value => typeof value === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
+const consentKey = ({ roomId, ownerMxid, deviceId, agentId }) => digest(JSON.stringify([roomId, ownerMxid, deviceId, agentId]));
 const scopeHash = scope => digest(JSON.stringify([scope.roomId, scope.ownerMxid, scope.peerMxid, scope.deviceId, scope.membership]));
 const requestKey = value => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(value)) throw invalid();
@@ -33,13 +37,13 @@ const groupSilence = 'PILE_IN_GROUP_NO_REPLY';
 const receiptBinding = job => ['matrix-dm-agent-context', job.id, job.binding, job.fingerprint];
 
 function groupScope(value) {
-  const { roomId, eventId, senderMxid, sourceDeviceId, target, turn } = value || {};
+  const { roomId, eventId, senderMxid, sourceDeviceId, grantId, target, turn } = value || {};
   const { ownerMxid, agentId, enableEventId } = target || {};
   const audience = turn?.audience;
   if (!token(roomId) || !roomId.startsWith('!') || !token(eventId) || !eventId.startsWith('$') ||
-      !mxid(senderMxid) || !token(sourceDeviceId) || !mxid(ownerMxid) || typeof agentId !== 'string' ||
+      !mxid(senderMxid) || !token(sourceDeviceId) || !groupGrantId(grantId) || !mxid(ownerMxid) || typeof agentId !== 'string' ||
       !/^[A-Za-z0-9_-]{1,160}$/.test(agentId) || !token(enableEventId) || !enableEventId.startsWith('$') ||
-      !audience || Object.keys(audience).length > 30 || !token(audience[senderMxid]) || !token(audience[ownerMxid]) ||
+      !audience || Object.keys(audience).length > 31 || !token(audience[senderMxid]) || !token(audience[ownerMxid]) ||
       !Array.isArray(turn.targets) || !turn.targets.length || turn.targets.length > 6 ||
       (turn.proactive === true ? turn.targets.length !== 1 || !token(turn.policyEventId) || !turn.policyEventId.startsWith('$') :
         turn.proactive !== undefined || turn.policyEventId !== undefined) || !turn.targets.some(item => item?.ownerMxid === ownerMxid && item.agentId === agentId &&
@@ -47,7 +51,7 @@ function groupScope(value) {
   const peerMxid = senderMxid === ownerMxid ? Object.keys(audience).find(member => member !== ownerMxid) : senderMxid;
   if (!peerMxid) throw invalid();
   return readScope({ roomId, ownerMxid, peerMxid, deviceId: sourceDeviceId,
-    membership: digest(JSON.stringify([eventId, senderMxid, target, turn])) });
+    membership: digest(JSON.stringify([eventId, senderMxid, target, turn, grantId])) });
 }
 
 function groupRequestId({ roomId, eventId, target }) {
@@ -147,6 +151,11 @@ export class MatrixOwnAgentRuns {
     this.assertWorkspace();
     this.store.reconcileMatrixOwnAgentStops();
     if (command.action === 'matrix-dm-replies') return this.replies(command);
+    if (command.action === 'matrix-group-consent-set') return this.setGroupConsent(command);
+    if (command.action === 'matrix-group-consent-check') {
+      groupScope(command.scope);
+      return { current: this.hasGroupConsent(command.scope) };
+    }
     if (command.action === 'matrix-group-replies') return this.groupReplies(command);
     if (command.action === 'matrix-group-dispatch') return this.groupDispatch(command.trigger);
     if (command.action === 'matrix-group-finish') {
@@ -265,12 +274,30 @@ export class MatrixOwnAgentRuns {
     return { pending, replies, prepared: prepared.slice(-projectionLimit), failures: failures.slice(-projectionLimit) };
   }
 
+  setGroupConsent({ roomId, ownerMxid, deviceId, agentId, grant }) {
+    if (!token(roomId) || !roomId.startsWith('!') || !mxid(ownerMxid) || !token(deviceId) ||
+        typeof agentId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(agentId) ||
+        (grant !== undefined && (!groupGrantId(grant?.id) || typeof grant.proactive !== 'boolean'))) throw invalid();
+    const id = consentKey({ roomId, ownerMxid, deviceId, agentId });
+    if (grant) {
+      this.localContact(agentId);
+      this.store.put(groupConsents, { id, grantId: grant.id, proactive: grant.proactive });
+    } else this.store.delete(groupConsents, id);
+    return { accepted: true };
+  }
+
+  hasGroupConsent(scope) {
+    const { roomId, sourceDeviceId: deviceId, grantId, turn, target: { ownerMxid, agentId } } = scope;
+    const consent = this.store.get(groupConsents, consentKey({ roomId, ownerMxid, deviceId, agentId }));
+    return consent?.grantId === grantId && (!turn.proactive || consent.proactive);
+  }
+
   async groupDispatch({ scope: group, text, senderName }) {
     const scope = groupScope(group);
     const requestId = groupRequestId(group);
     const key = requestKey(requestId);
     const existing = this.store.get(jobs, key);
-    if (existing?.state === 'finished' || existing?.state === 'dispatched') return { accepted: true };
+    if (!this.hasGroupConsent(group) || existing?.state === 'finished' || existing?.state === 'dispatched') return { accepted: true };
     const cutoff = Date.now() - groupCooldownMs;
     if (group.turn.proactive && this.store.list(jobs).some(job => job.groupRoom === group.roomId &&
         job.groupOwner === group.target.ownerMxid && job.groupAgent === group.target.agentId &&
@@ -284,6 +311,7 @@ export class MatrixOwnAgentRuns {
       if (error?.code === 'matrix_dm_agent_unavailable') return { accepted: true };
       throw error;
     }
+    if (!this.hasGroupConsent(group)) return { accepted: true };
     this.authorizeGroup(group);
     this.dispatch(scope, key, { eventId: group.eventId, ownerName: '群聊', peerName: '群聊', history: [] });
     return { accepted: true };
@@ -296,6 +324,10 @@ export class MatrixOwnAgentRuns {
     for (const job of this.store.list(jobs).reverse()) {
       const group = job.groupRun;
       if (!group || job.scope.ownerMxid !== ownerMxid || job.scope.deviceId !== deviceId || job.state !== 'dispatched') continue;
+      if (!this.hasGroupConsent(group)) {
+        this.finish(job.scope, job.id);
+        continue;
+      }
       const thread = this.store.get('thread', job.threadId);
       const run = thread?.runs.find(item => item.id === job.runId);
       if (active.includes(run?.status)) { pending = true; continue; }
@@ -333,7 +365,8 @@ export class MatrixOwnAgentRuns {
     const assertActive = () => {
       signal.throwIfAborted();
       const current = job && this.store.get(jobs, job.id);
-      if (current?.state !== 'dispatched' || current.threadId !== thread.id || current.runId !== run.id) throw scopeChanged();
+      if (current?.state !== 'dispatched' || current.threadId !== thread.id || current.runId !== run.id ||
+          (current.groupRun && !this.hasGroupConsent(current.groupRun))) throw scopeChanged();
       this.localContact(job.agentId, job);
       this.store.assertExecutorReady(job.runtime);
     };

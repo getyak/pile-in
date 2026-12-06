@@ -6,7 +6,7 @@ import { matrixAgentCardBody, matrixContactCardBody, matrixMediaLimit, matrixRea
 import type { FederatedSourceOwner, MatrixAgentAuthority } from "./matrix-agent-authority";
 import { readMatrixContactPreferenceChange } from "../../../personal/src/matrix-contact-preference";
 import { identityPath, readAgentIdentityProposal, type AgentDeviceAck, type AgentDeviceIncoming, type AgentDeviceReceipt, type AgentDeviceScope, type AgentDeviceSend } from "./matrix-agent-device";
-import type { AgentTemplateImport, FederatedAgentSelection, FederatedInvitationSelection } from "../../../personal/src/federated-agent-contract";
+import { matrixFriendAgentQuestionLimit, type AgentTemplateImport, type FederatedAgentSelection, type FederatedInvitationSelection } from "../../../personal/src/federated-agent-contract";
 import type { OfficialWelcomeRoom } from "./official-welcome";
 
 export { isMatrixMessageId } from "./matrix-pins";
@@ -63,7 +63,7 @@ export type MatrixRuntimeCommand =
   | (Extract<MatrixCommand, { action: "login" | "register" }> & { storagePassword: string; welcomeRoom?: OfficialWelcomeRoom })
   | { action: "restore"; session: MatrixSessionRecord; previousCrypto?: MatrixCryptoSession; welcomeRoom?: OfficialWelcomeRoom }
   | { action: "keys-import"; passphrase: string; encryptedKeys: string }
-  | (Extract<MatrixCommand, { action: "group-public-agent-set" }> & { name?: string })
+  | (Extract<MatrixCommand, { action: "group-public-agent-set" }> & { name?: string; grantId?: string })
   | { action: "matrix-group-scan" }
   | { action: "matrix-group-ack"; eventIds: string[] }
   | { action: "matrix-group-publish"; reply: MatrixGroupReply; transactionId: string }
@@ -380,14 +380,14 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       checkKeys("roomId", "requestId", "publicationId", "targetKey", "purpose", "groupRoomId", "ownerReadable");
       if (raw.ownerReadable !== undefined && (raw.ownerReadable !== true || raw.groupRoomId !== undefined)) throw new Error("无效的对话记录共享确认");
       const requestId = agentIdentifier(raw.requestId), purpose = field(raw.purpose, "调用内容", 8000);
-      if (requestId.length < 16 || requestId.length > 64 || purpose.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(purpose)) throw new Error("无效的 Agent 调用内容");
+      if (requestId.length < 16 || requestId.length > 64 || purpose.length > matrixFriendAgentQuestionLimit || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(purpose)) throw new Error("无效的 Agent 调用内容");
       return { action, ...readAgentConversation(raw), requestId, publicationId: agentIdentifier(raw.publicationId), targetKey: readAgentTargetKey(raw.targetKey), purpose, ...(raw.ownerReadable === true ? { ownerReadable: true } : {}) };
     }
     case "agent-ask-in-room": {
       checkKeys("roomId", "publicationId", "targetKey", "text", "transactionId", "replyTo", "message");
       const text = field(raw.text, "调用内容", 8000), transactionId = agentIdentifier(raw.transactionId);
       const { replyTo } = raw;
-      if (text.length > 2000 || transactionId.length < 16 || transactionId.length > 64 ||
+      if (text.length > matrixFriendAgentQuestionLimit || transactionId.length < 16 || transactionId.length > 64 ||
           /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text) ||
           (replyTo !== undefined && !isMatrixMessageId(replyTo))) throw new Error("无效的 Agent 调用内容");
       const message = readFriendAgentMessage(raw.message, text);

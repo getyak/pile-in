@@ -1,4 +1,4 @@
-import { EventStatus, EventTimeline, EventType, KnownMembership, MsgType, RelationType, type MatrixClient, type MatrixEvent, type Room } from "matrix-js-sdk";
+import { EventStatus, EventTimeline, EventType, KnownMembership, MatrixEvent, Method, MsgType, RelationType, type MatrixClient, type Room } from "matrix-js-sdk";
 import { matrixAgentCardBody, matrixAgentCardDetailsKey, matrixAgentCardKey, matrixContactCardBody, matrixContactCardKey, matrixReactionEmoji, readMatrixAgentCard, readMatrixAgentCardDetails, readMatrixContactCard, type MatrixAgentCard, type MatrixContactCard, type MatrixMessage, type MatrixOwnAgentPresentation, type MatrixReactionEmoji } from "../../../../personal/src/matrix-contract";
 import { MATRIX_CONTACT_AGENT_PREVIEW, isMatrixMessageId, type MatrixOwnAgentReceipt } from "../../shared/federated-matrix";
 
@@ -7,6 +7,7 @@ import { MATRIX_GROUP_TURN, readMatrixGroupTurn, type MatrixGroupTurn } from "..
 import { readEncryptedMatrixFile, readMatrixMedia } from "./media-crypto";
 
 export const MATRIX_FRIEND_AGENT_ASK = "com.agentstudio.friend_agent_ask.v1";
+const friendAgentQuote = "com.agentstudio.friend_agent_quote.v1";
 const agentReply = "com.agentstudio.own_agent.v1";
 const replyWithoutFallback = "com.agentstudio.reply_without_fallback.v1";
 const cleanName = (value: string) => value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, "").trim().slice(0, 80);
@@ -30,6 +31,25 @@ function agentPresentation(value: unknown): MatrixOwnAgentPresentation | undefin
 type TextClient = Pick<MatrixClient, "getUserId" | "sendMessage" | "resendEvent">;
 const sends = new WeakMap<TextClient, Map<string, { fingerprint: string; result: Promise<string> }>>();
 
+export async function fetchFriendRoomEvent(client: Pick<MatrixClient, "http" | "decryptEventIfNeeded">, roomId: string, eventId: string,
+    sender: string, signal: AbortSignal): Promise<MatrixEvent | null> {
+  if (!isMatrixMessageId(eventId)) return null;
+  signal.throwIfAborted();
+  const path = "/rooms/" + encodeURIComponent(roomId) + "/event/" + encodeURIComponent(eventId);
+  const wire = await client.http.authedRequest<ConstructorParameters<typeof MatrixEvent>[0]>(
+    Method.Get, path, undefined, undefined, { abortSignal: signal, localTimeoutMs: 5_000, priority: "low" });
+  signal.throwIfAborted();
+  const event = new MatrixEvent(wire);
+  const content = event.getWireContent();
+  if (event.getId() !== eventId || event.getRoomId() !== roomId || event.getSender() !== sender ||
+      event.isRedacted() || event.isState() || event.getWireType() !== EventType.RoomMessageEncrypted ||
+      content.algorithm !== "m.megolm.v1.aes-sha2" || typeof content.ciphertext !== "string" || !content.ciphertext ||
+      event.getUnsigned()["m.relations"]?.["m.replace"]) return null;
+  await client.decryptEventIfNeeded(event);
+  signal.throwIfAborted();
+  return event;
+}
+
 export function readFriendAgentRoomQuestion(event: MatrixEvent | undefined, roomId: string, sender: string, curveKey: string, publicationId: string) {
   if (event?.isRedacted()) return null;
   if (!event || event.isDecryptionFailure() || event.getType() === EventType.RoomMessageEncrypted) return;
@@ -39,6 +59,7 @@ export function readFriendAgentRoomQuestion(event: MatrixEvent | undefined, room
       !acknowledgedEvent(event) || event.getRelation()?.rel_type === RelationType.Replace || !event.messageVisibility().visible ||
       content.msgtype !== MsgType.Text || content[MATRIX_FRIEND_AGENT_ASK] !== publicationId || typeof content.body !== "string") return null;
   const replyTo = matrixReplyTarget(event);
+  if (content[friendAgentQuote] !== replyTo) return null;
   const displayMentions = content[MATRIX_DISPLAY_MENTIONS] === undefined ? undefined : readMatrixDisplayMentions(content[MATRIX_DISPLAY_MENTIONS], content.body);
   if (content[MATRIX_DISPLAY_MENTIONS] !== undefined && !displayMentions) return null;
   return { body: content.body, timestamp: event.getTs(), ...(replyTo && { replyTo }), ...(displayMentions?.length && { displayMentions }) };
@@ -48,11 +69,12 @@ export function readFriendAgentRoomReply(event: MatrixEvent | undefined, roomId:
   if (event?.isRedacted()) return null;
   if (!event || event.isDecryptionFailure() || event.getType() === EventType.RoomMessageEncrypted) return;
   const content = event.getOriginalContent();
-  const eventId = event.getId();
+  const eventId = event.getId(), replyTo = matrixReplyTarget(event);
   if (!isMatrixMessageId(eventId) || event.getRoomId() !== roomId || event.getSender() !== sender ||
       event.getWireType() !== EventType.RoomMessageEncrypted || event.getType() !== EventType.RoomMessage ||
       !acknowledgedEvent(event) || !event.messageVisibility().visible || event.replacingEvent() ||
-      !matrixReplyTarget(event) || content.msgtype !== MsgType.Text || agentPresentation(content[agentReply])?.publicationId !== publicationId ||
+      !replyTo || content[friendAgentQuote] !== replyTo || content.msgtype !== MsgType.Text ||
+      agentPresentation(content[agentReply])?.publicationId !== publicationId ||
       typeof content.body !== "string" || !content.body || content.body.length > 8192) return null;
   return { eventId, text: content.body };
 }
@@ -157,7 +179,7 @@ function removeRichReplyFallback(body: string) {
 export class MatrixMentionTargetError extends Error {}
 
 export async function sendMatrixText(client: TextClient, room: Room, text: string, transactionId: string, agent?: MatrixOwnAgentPresentation, replyTo?: string, agentCard?: MatrixAgentCard, contactCard?: MatrixContactCard, mentionMxids: readonly string[] = [], displayMentions: readonly MatrixDisplayMention[] = [],
-  options: { friendAgentPublicationId?: string; groupTurn?: MatrixGroupTurn } = {}): Promise<string> {
+  options: { friendAgentPublicationId?: string; groupTurn?: MatrixGroupTurn; verifiedReplyTarget?: MatrixEvent } = {}): Promise<string> {
   const key = JSON.stringify([room.roomId, transactionId]);
   const stamp = agentPresentation(agent);
   if (agent && !stamp) throw new Error("Agent 身份无效");
@@ -172,7 +194,8 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
   const { friendAgentPublicationId } = options;
   const groupTurn = options.groupTurn && readMatrixGroupTurn(options.groupTurn);
   if (options.groupTurn && !groupTurn) throw new Error("群 Agent 投递范围无效");
-  const fingerprint = JSON.stringify([body, stamp, replyTo, card, contact, mentionMxids, mentions, friendAgentPublicationId, groupTurn]);
+  const encryptedQuote = (friendAgentPublicationId || stamp?.publicationId) ? replyTo : undefined;
+  const fingerprint = JSON.stringify([body, stamp, replyTo, card, contact, mentionMxids, mentions, friendAgentPublicationId, groupTurn, encryptedQuote]);
   let active = sends.get(client);
   if (!active) sends.set(client, active = new Map());
   const pending = active.get(key);
@@ -195,7 +218,7 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
     if (existing.getType() !== EventType.RoomMessage || content.msgtype !== MsgType.Text ||
         JSON.stringify([content.body, agentPresentation(content[agentReply]), matrixReplyTarget(existing),
           readAgentCardContent(content), readMatrixContactCard(content[matrixContactCardKey]), content["m.mentions"]?.user_ids ?? [],
-          existingMentions, content[MATRIX_FRIEND_AGENT_ASK], readMatrixGroupTurn(content[MATRIX_GROUP_TURN])]) !== fingerprint) throw conflict();
+          existingMentions, content[MATRIX_FRIEND_AGENT_ASK], readMatrixGroupTurn(content[MATRIX_GROUP_TURN]), content[friendAgentQuote]]) !== fingerprint) throw conflict();
   }
   if (existing && (existing.status === null || existing.status === EventStatus.SENT)) {
     const id = existing.getId();
@@ -208,7 +231,12 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
     throw new MatrixMentionTargetError("仅可提及当前会话的成员");
   }
 
-  if (replyTo && !readEncryptedMatrixMessages(room.getLiveTimeline().getEvents()).some(message => message.id === replyTo && message.text !== null)) {
+  const { verifiedReplyTarget } = options;
+  const historicalReply = verifiedReplyTarget && (friendAgentPublicationId || stamp?.publicationId) &&
+    verifiedReplyTarget.getRoomId() === room.roomId && verifiedReplyTarget.getId() === replyTo && !verifiedReplyTarget.isState() &&
+    acknowledgedEvent(verifiedReplyTarget) && readEncryptedMatrixMessages([verifiedReplyTarget]).some(message => message.text !== null);
+  if (replyTo && !historicalReply &&
+      !readEncryptedMatrixMessages(room.getLiveTimeline().getEvents()).some(message => message.id === replyTo && message.text !== null)) {
     throw new Error("无法引用当前加密会话中的这条消息");
   }
 
@@ -218,6 +246,7 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
     ...(details ? { [matrixAgentCardDetailsKey]: details } : {}), ...(contact ? { [matrixContactCardKey]: contact } : {}),
     ...(mentions.length ? { [MATRIX_DISPLAY_MENTIONS]: mentions } : {}),
     ...(friendAgentPublicationId ? { [MATRIX_FRIEND_AGENT_ASK]: friendAgentPublicationId } : {}),
+    ...(encryptedQuote ? { [friendAgentQuote]: encryptedQuote } : {}),
     ...(groupTurn ? { [MATRIX_GROUP_TURN]: groupTurn } : {}),
     ...(replyTo ? { [replyWithoutFallback]: true, "m.relates_to": { "m.in_reply_to": { event_id: replyTo } } } : {}),
   }, transactionId)).then(receipt => {
@@ -257,9 +286,9 @@ export async function withScopedMatrixRecipients<T>(room: Room,
 }
 
 export function sendScopedMatrixText(client: TextClient, room: Room, text: string, transactionId: string,
-  stillAllowed: (recipients: readonly { userId: string }[]) => Promise<boolean>, agent?: MatrixOwnAgentPresentation, replyTo?: string, displayMentions?: readonly MatrixDisplayMention[]) {
+  stillAllowed: (recipients: readonly { userId: string }[]) => Promise<boolean>, agent?: MatrixOwnAgentPresentation, replyTo?: string, displayMentions?: readonly MatrixDisplayMention[], verifiedReplyTarget?: MatrixEvent) {
   return withScopedMatrixRecipients(room, stillAllowed, () => sendMatrixText(client, room, text, transactionId, agent, replyTo,
-    undefined, undefined, undefined, displayMentions));
+    undefined, undefined, undefined, displayMentions, { verifiedReplyTarget }));
 }
 
 function acknowledgedEvent(event: MatrixEvent) {

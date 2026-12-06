@@ -61,16 +61,17 @@ function readPublicGroup(input, members) {
   if (input === undefined) return;
   const { audience, policyEventId, agents } = input ?? {};
   if (!audience || typeof audience !== 'object' || Array.isArray(audience) || Object.keys(audience).length < 2 ||
-      Object.keys(audience).length > 30 || (policyEventId !== undefined && !eventId(policyEventId)) ||
+      Object.keys(audience).length > 31 || (policyEventId !== undefined && !eventId(policyEventId)) ||
       !Object.entries(audience).every(([user, event]) => mxid(user) && eventId(event) && Object.hasOwn(members, user)) ||
       !Array.isArray(agents) || agents.length > 100) throw invalid();
   const entries = new Map();
   for (const entry of agents) {
     if (!mxid(entry?.ownerMxid) || !Object.hasOwn(audience, entry.ownerMxid) || !token(entry.agentId) ||
-        !eventId(entry.enableEventId) || !token(entry.sourceDeviceId) || typeof entry.proactive !== 'boolean') throw invalid();
+        !eventId(entry.enableEventId) || !token(entry.sourceDeviceId) ||
+        typeof entry.grantId !== 'string' || !/^[0-9a-f-]{36}$/.test(entry.grantId) || typeof entry.proactive !== 'boolean') throw invalid();
     const key = canonical([entry.ownerMxid, entry.agentId]);
     if (entries.has(key)) throw invalid();
-    entries.set(key, { enableEventId: entry.enableEventId, sourceDeviceId: entry.sourceDeviceId, proactive: entry.proactive });
+    entries.set(key, { enableEventId: entry.enableEventId, sourceDeviceId: entry.sourceDeviceId, grantId: entry.grantId, proactive: entry.proactive });
   }
   return { audience, policyEventId, entries };
 }
@@ -198,7 +199,7 @@ export class FederatedAgentUtility {
     if (!participation) throw changed();
     const entry = participation.entries.get(canonical([scope.target.ownerMxid, scope.target.agentId]));
     const audience = Object.entries(scope.turn.audience);
-    if (!entry || entry.enableEventId !== scope.target.enableEventId || entry.sourceDeviceId !== scope.sourceDeviceId ||
+    if (!entry || entry.enableEventId !== scope.target.enableEventId || entry.sourceDeviceId !== scope.sourceDeviceId || entry.grantId !== scope.grantId ||
         !Object.hasOwn(participation.audience, scope.senderMxid) || audience.length !== Object.keys(participation.audience).length ||
         audience.some(([mxid, event]) => participation.audience[mxid] !== event) ||
         scope.turn.proactive && (!entry.proactive || participation.policyEventId !== scope.turn.policyEventId)) throw changed();

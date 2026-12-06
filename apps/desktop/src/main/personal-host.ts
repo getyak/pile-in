@@ -31,6 +31,8 @@ export type FederatedAgentCommand =
   | { action: "replace-authority"; snapshot: FederatedAuthoritySnapshot }
   | { action: "receive"; invocation: FederatedInvocation }
   | { action: "receive-device"; packet: AgentDeviceIncoming }
+  | { action: "matrix-group-consent-set"; roomId: string; ownerMxid: string; deviceId: string; agentId: string; grant?: { id: string; proactive: boolean } }
+  | { action: "matrix-group-consent-check"; scope: MatrixGroupRunScope }
   | { action: "matrix-group-dispatch"; trigger: MatrixGroupTrigger }
   | { action: "matrix-group-replies"; ownerMxid: string; deviceId: string }
   | { action: "matrix-group-finish"; scope: MatrixGroupRunScope }
@@ -90,6 +92,8 @@ export type FederatedReply = {
   "device-conversations": FederatedAgentConversation[];
   "owner-activity": OwnerAgentActivity;
   "owner-activity-history": OwnerAgentActivityHistory;
+  "matrix-group-consent-set": { accepted: true };
+  "matrix-group-consent-check": { current: boolean };
   "matrix-group-dispatch": { accepted: true };
   "matrix-group-replies": { pending: boolean; replies: MatrixGroupReply[] };
   "matrix-group-finish": { accepted: true };
