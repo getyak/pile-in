@@ -836,7 +836,9 @@ Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timel
 
 另一台设备撤销当前浏览器会话后，工作区立即关闭并回到 `web-sign-in`，同时显示 `web-session-expired`（`role="status"`），页面不再保留任何会话内容；带失效 Cookie 重新打开页面时同样显示该说明。重新登录后按原 URL 恢复会话，未发送的草稿保留。
 
-宽屏工作区使用与 Mac 版同一布局的左侧导航、会话列表与阅读区，窄屏改为底部带文字的导航。切换页面后，键盘焦点移到该页标题（会话、阿屋 Roo、联系人、Agent 或账号设置），不留在已卸载的入口上。打开或关闭会话不会重建会话列表：搜索词、筛选与滚动位置保持不变。宽屏下焦点留在所打开的那一行，窄屏下列表隐藏时焦点先进入阅读区，返回列表时回到原来那一行。阅读区是带 `role="region"` 的「会话内容」地标。没有任何会话的新账号在阅读区显示 `web-welcome`，以阿屋的欢迎消息呈现设备和官方群入口。`web-welcome-connect` 打开 Agent 页的设备接入步骤。首屏的 `web-welcome-group-open` 和列表中的 `web-official-welcome-link` 打开 `/app?community=official`。配置了官方群的 Web 部署通过 `web-community-frame` 自动连接并同步固定的 Matrix 房间。Scout 和内置 Agent 使用 `web-scout-agent` 与 `web-builtin-agent`。Agent 页的设备入口仍是 `runner-setup-open`，文案为「添加设备」。
+宽屏工作区使用左侧导航、会话列表与阅读区，窄屏改为底部带文字的导航。切换页面后，键盘焦点移到该页标题。打开或关闭会话保留会话列表的搜索词、筛选和滚动位置。宽屏下焦点留在所打开的那一行，窄屏下列表隐藏时焦点先进入阅读区，返回列表时回到原来那一行。阅读区是带 `role="region"` 的「会话内容」地标。`web-welcome` 显示使用指南，`web-welcome-connect` 打开 Agent 页的设备接入步骤。首屏的 `web-welcome-group-open` 和列表中的 `web-official-welcome-link` 打开 `/app?community=official`。配置了官方群的 Web 部署通过 `web-community-frame` 自动连接并同步固定的 Matrix 房间。Agent 页的设备入口为 `runner-setup-open`，文案为「添加设备」。
+
+Pile In AI 的会话行是 `web-pile-in-ai-conversation`，Agent 页入口是 `web-pile-in-ai-agent`。旧 `?guide=scout` 链接打开可访问的同一官方会话或使用指南。没有云端助手访问权限的账号以 `web-scout-agent` 和 `web-scout-conversation` 打开使用指南。其他内置 Agent 使用 `web-builtin-agent`。
 
 独立入口的 `matrix-web-message` 使用 `data-message-id` 标识已加载的事件，仅在原始加密 JPEG 或 PNG 可查看时显示 `matrix-web-image-open`。用户点击后打开 `matrix-web-image-preview`，通过 `matrix-web-image-status` 查看核验进度，`matrix-web-image-content` 显示临时预览，`matrix-web-image-close` 关闭。切换会话、撤回消息或授权失效时预览自动关闭。
 
@@ -886,6 +888,8 @@ Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-olde
 远程会话使用 `web-agent-chat`、`web-agent-input`、`web-agent-send` 和 `web-agent-message`，消息的 `data-author` 区分 `user` 和 `agent`。草稿和未确认发送按账号及 Agent 保留在当前浏览器标签页，重试复用原请求标识。`web-agent-pending-message` 显示未确认的发送，`web-agent-pending-discard` 放弃它但保留原请求标识，`web-agent-abandoned-message` 保留被放弃消息的文字与附件名，`web-agent-abandoned-note` 说明这条消息可能已经发出、重新发送相同的文字和附件不会重复执行（放弃后可以重新添加同样的附件）。服务端已确认的发送在刷新后仍显示为已确认，直到连续两次成功读取都没有出现这条记录为止（读取包括轮询与点击「加载更早的消息」），之后回到可重试或可放弃的未确认状态（保留原请求标识）；解锁后重新发送需要再等两次读取；回执指向已被清空的记录时，界面说明没有重新发送，输入框为空才把内容放回去，否则保留读者已经写好的内容并说明原内容已丢弃。放弃后重新添加的附件可以单独移除；文字或附件与上次不同时，`web-agent-abandoned-changed` 说明这次会作为新消息发送、可能重复执行（只有完全相同的文字和附件才能复用原请求标识）。`web-agent-status` 的 `data-status` 表示排队、运行、失败、停止或结果未知。`web-agent-stop` 请求停止当前任务。结果未知时，`web-agent-recheck` 核查已知的远程任务，`web-agent-acknowledge` 记录用户已在远程服务核对并恢复发送。`web-agent-older` 加载更早消息。`web-agent-search-toggle` 和 `web-agent-search` 搜索完整聊天记录，匹配项在 `web-agent-search-results` 中以 `web-agent-search-turn` 展示，`web-agent-search-more` 加载更早的匹配项。
 
 `web-agent-unread` 统计远程 Agent 的未读终态结果。浏览器获得焦点并在会话时间线中实际显示对应回复或终态提示后，才会提交逐条已读回执。查看搜索结果保留原来的未读状态。
+
+Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处理方分别显示在 `web-pile-in-ai-status` 和 `web-pile-in-ai-provider`。`web-pile-in-ai-privacy` 打开云端会话的数据说明。`web-pile-in-ai-suggestion` 将示例填入空输入框，由用户确认发送。`web-pile-in-ai-guide` 打开使用指南，`web-guide-back` 返回。官方助手只接收文本。
 
 `web-account-profile-link` 显示当前账号并打开设置。设置页使用 `friends-account-logout` 退出当前浏览器。一个标签页发起登录或退出时，同一源站的工作区 `/app` 页和已打开的收到的 Agent 原对话会收起原账号内容。工作区前台标签页在完成后从 Friends 重新核对当前账号，再恢复会话、联系人与审批。`web-sessions` 列出当前账号的登录设备。每个 `web-session` 显示可用的设备名称与类型、登录时间、有效期和会话短编号。未上报资料的旧原生会话显示为未知设备。`data-current="true"` 标识当前浏览器。退出其他设备时依次使用 `web-session-revoke` 和 `web-session-revoke-confirm`。选中后焦点先落在 `web-session-revoke-cancel`，取消时回到同行。支持 `boundSessionRevocation` 的 Friends 服务会用确认时的浏览器会话核对写入和读回。`web-session-revoke-status` 显示已退出或结果未确认，未确认时可刷新设备列表。
 

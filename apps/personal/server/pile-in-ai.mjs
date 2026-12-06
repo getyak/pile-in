@@ -1,0 +1,224 @@
+import { APIError } from './store.mjs';
+
+export const pileInAiId = 'pile-in-ai';
+const maxInput = 4096;
+const protocolAllowance = 128;
+const maxOutput = 768;
+const maxBodyBytes = 128 * 1024;
+const dayMs = 86_400_000;
+const persona = {
+  role: 'system',
+  content: 'You are Pile In AI, the cloud assistant in Pile In. Reply in the language the user uses. Help explain Pile In, turn ideas into discussion topics, and suggest how to invite friends or connect their own Agent. Pile In has a Friends area, official community chat, and a device setup in the Agent page. You can only reply in this private text conversation. You cannot access other conversations, files, tools or devices, and cannot take actions. Give practical steps and say when unsure.',
+};
+
+function positiveInt(value, maximum) {
+  return Number.isSafeInteger(value) && value > 0 && value <= maximum;
+}
+
+export function readPileInAi(entry, url, accounts) {
+  const config = entry.deepseek;
+  if (!config || typeof config !== 'object' || Array.isArray(config) || !entry.token ||
+      !url.pathname.endsWith('/chat/completions') ||
+      typeof config.model !== 'string' || !/^[a-zA-Z0-9_.:/-]{1,96}$/.test(config.model) ||
+      typeof config.providerLabel !== 'string' || !config.providerLabel.trim() || config.providerLabel.length > 100 ||
+      /[\u0000-\u001f\u007f]/.test(config.providerLabel) ||
+      (config.paused !== undefined && typeof config.paused !== 'boolean') ||
+      !positiveInt(config.dailyTurns, 100) ||
+      !positiveInt(config.dailyBudgetMicros, 1_000_000_000) ||
+      !positiveInt(config.monthlyBudgetMicros, 10_000_000_000) ||
+      !positiveInt(config.inputMicrosPerMillion, 100_000_000) ||
+      !positiveInt(config.outputMicrosPerMillion, 100_000_000)) {
+    throw new Error('Invalid Pile In AI configuration');
+  }
+  const providerLabel = config.providerLabel.trim();
+  const version = accounts.mac('pile-in-ai-processor', url.href, providerLabel);
+  const binding = accounts.mac('pile-in-ai-route', version, config.model);
+  return { ...config, providerLabel, url: url.href, version, binding, token: entry.token };
+}
+
+function cost(config, input, output) {
+  return Math.ceil((input * config.inputMicrosPerMillion + output * config.outputMicrosPerMillion) / 1_000_000);
+}
+
+function windowAt(now) {
+  const date = new Date(now);
+  return {
+    day: date.toISOString().slice(0, 10),
+    month: date.toISOString().slice(0, 7),
+    resetAt: (Math.floor(now / dayMs) + 1) * dayMs,
+  };
+}
+
+export class PileInAiLedger {
+  constructor(db, clock) {
+    this.db = db;
+    this.clock = clock;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS pile_in_ai_usage (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL, day TEXT NOT NULL, month TEXT NOT NULL,
+        cost INTEGER NOT NULL, dispatched INTEGER NOT NULL DEFAULT 0, held_until INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS pile_in_ai_usage_day ON pile_in_ai_usage(day, owner);
+      CREATE INDEX IF NOT EXISTS pile_in_ai_usage_month ON pile_in_ai_usage(month);
+      CREATE INDEX IF NOT EXISTS pile_in_ai_usage_held ON pile_in_ai_usage(held_until);
+      CREATE TABLE IF NOT EXISTS pile_in_ai_welcome (
+        owner TEXT PRIMARY KEY, claim TEXT NOT NULL, expires INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS pile_in_ai_pause (
+        route TEXT PRIMARY KEY, state TEXT NOT NULL, until INTEGER NOT NULL
+      );
+    `);
+  }
+
+  state(owner, config, now = this.clock()) {
+    const period = windowAt(now);
+    const daily = this.db.prepare('SELECT count(*) FILTER (WHERE owner=?) AS turns, coalesce(sum(cost),0) AS cost FROM pile_in_ai_usage WHERE day=?')
+      .get(owner, period.day);
+    const monthly = this.db.prepare('SELECT coalesce(sum(cost),0) AS cost FROM pile_in_ai_usage WHERE month=?').get(period.month);
+    const pause = this.db.prepare('SELECT state FROM pile_in_ai_pause WHERE route=? AND until>?').get(config.binding, now);
+    const remaining = Math.max(0, config.dailyTurns - daily.turns);
+    const reserved = cost(config, maxInput, maxOutput);
+    const state = config.paused ? 'paused' : pause?.state ||
+      (remaining === 0 ? 'quota' : daily.cost + reserved > config.dailyBudgetMicros ||
+        monthly.cost + reserved > config.monthlyBudgetMicros ? 'busy' : 'ready');
+    return { ...period, state, reserved, remaining };
+  }
+
+  view(owner, config) {
+    const { state, remaining, resetAt } = this.state(owner, config);
+    const seen = this.db.prepare('SELECT seen FROM pile_in_ai_welcome WHERE owner=?').get(owner)?.seen;
+    const hasTurns = this.db.prepare('SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? LIMIT 1')
+      .get(owner, pileInAiId);
+    return { state, remaining, resetAt, version: config.version, providerLabel: config.providerLabel,
+      ...(!seen && !hasTurns && state === 'ready' && { firstVisit: true }) };
+  }
+
+  welcome(owner, config, action, claim) {
+    const now = this.clock();
+    if (action === 'welcome-seen') {
+      this.db.prepare('UPDATE pile_in_ai_welcome SET seen=1 WHERE owner=? AND claim=?').run(owner, claim);
+      return {};
+    }
+    if (!this.view(owner, config).firstVisit) return { claimed: false };
+    const result = this.db.prepare(`
+      INSERT INTO pile_in_ai_welcome(owner,claim,expires) VALUES (?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET claim=excluded.claim, expires=excluded.expires
+      WHERE seen=0 AND (expires<=? OR claim=excluded.claim)
+    `).run(owner, claim, now + 15_000, now);
+    return { claimed: result.changes > 0 };
+  }
+
+  reserve(id, owner, config, now) {
+    const status = this.state(owner, config, now);
+    if (status.state === 'quota') throw new APIError(429, 'pile_in_ai_quota', '今天的体验次数已用完。');
+    if (status.state !== 'ready') throw new APIError(503, 'pile_in_ai_unavailable', '云端助手暂时无法接收新消息，请稍后重试。');
+    this.db.prepare('INSERT INTO pile_in_ai_usage(id,owner,day,month,cost) VALUES (?,?,?,?,?)')
+      .run(id, owner, status.day, status.month, status.reserved);
+  }
+
+  hasCapacity(now, limit) {
+    return this.db.prepare('SELECT count(*) AS active FROM pile_in_ai_usage WHERE held_until>?').get(now).active < limit;
+  }
+
+  dispatch(id, config, heldUntil, limit) {
+    const now = this.clock();
+    if (config.paused || this.db.prepare('SELECT 1 FROM pile_in_ai_pause WHERE route=? AND until>?').get(config.binding, now)) {
+      return false;
+    }
+    return this.db.prepare(`UPDATE pile_in_ai_usage SET dispatched=1,held_until=? WHERE id=? AND dispatched=0
+      AND (SELECT count(*) FROM pile_in_ai_usage WHERE held_until>?)<?`).run(heldUntil, id, now, limit).changes > 0;
+  }
+
+  releaseTerminalBeforeDispatch() {
+    this.db.exec(`DELETE FROM pile_in_ai_usage WHERE dispatched=0 AND id IN
+      (SELECT id FROM web_agent_turns WHERE agent='pile-in-ai' AND status IN ('failed','cancelled','unknown'))`);
+  }
+
+  settle(id, config, result) {
+    if (result.uncharged) this.db.prepare('DELETE FROM pile_in_ai_usage WHERE id=?').run(id);
+    else if (result.status !== 'unknown') this.db.prepare('UPDATE pile_in_ai_usage SET held_until=0 WHERE id=?').run(id);
+    const { prompt_tokens: input, completion_tokens: output } = result.usage ?? {};
+    if (Number.isSafeInteger(input) && input >= 0 && input <= 10_000_000 &&
+        Number.isSafeInteger(output) && output >= 0 && output <= 10_000_000) {
+      this.db.prepare('UPDATE pile_in_ai_usage SET cost=? WHERE id=?').run(cost(config, input, output), id);
+      if (input > maxInput || output > maxOutput) result.pause = 'paused';
+    }
+    if (result.pause) {
+      this.db.prepare(`INSERT INTO pile_in_ai_pause(route,state,until) VALUES (?,?,?)
+        ON CONFLICT(route) DO UPDATE SET state=excluded.state, until=excluded.until`)
+        .run(config.binding, result.pause, this.clock() + (result.pause === 'paused' ? 300_000 : 15_000));
+    }
+  }
+}
+
+function fits(messages) {
+  return Buffer.byteLength(JSON.stringify(messages)) <= maxInput - protocolAllowance;
+}
+
+export function validatePileInAiQuestion(question) {
+  if (!fits([persona, { role: 'user', content: question }])) {
+    throw new APIError(400, 'pile_in_ai_message_too_long', '这条消息太长，请缩短后再发给云端助手。');
+  }
+}
+
+export function pileInAiMessages(history, question) {
+  const messages = [{ role: 'user', content: question }];
+  for (const turn of history) {
+    const prior = [{ role: 'user', content: turn.question }, { role: 'assistant', content: turn.reply }];
+    if (!fits([persona, ...prior, ...messages])) break;
+    messages.unshift(...prior);
+  }
+  return [persona, ...messages];
+}
+
+async function readResponse(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if ((bytes += value.byteLength) > maxBodyBytes) return null;
+      chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function requestPileInAi(config, messages, userId, signal) {
+  try {
+    const response = await fetch(config.url, {
+      method: 'POST', redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]),
+      headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: config.model, messages, user_id: userId, stream: false,
+        thinking: { type: 'disabled' }, max_tokens: maxOutput }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      if ([401, 402, 403].includes(response.status)) {
+        return { status: 'failed', pause: 'paused', uncharged: true, error: '云端助手暂时不可用。' };
+      }
+      if (response.status === 429) {
+        return { status: 'failed', pause: 'busy', uncharged: true, error: '云端助手正在忙，请稍后重试。' };
+      }
+      if ([400, 404, 422].includes(response.status)) {
+        return { status: 'failed', uncharged: true, error: '云端服务暂时无法处理这条消息。' };
+      }
+      return { status: 'unknown', error: '这次云端回复未能确认。' };
+    }
+    const result = await readResponse(response);
+    const reply = result?.choices?.[0]?.message?.content;
+    if (typeof reply === 'string' && reply.trim()) {
+      return { status: 'completed', reply: reply.trim().replaceAll(config.token, '[已隐藏]').slice(0, 12_000), usage: result.usage };
+    }
+    return { status: 'failed', error: '云端助手没有返回文字回复。', usage: result?.usage };
+  } catch {
+    return { status: 'unknown', error: '这次云端回复未能确认。' };
+  }
+}

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { APIError } from './store.mjs';
+import { pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
 
 const agentId = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const jobId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -11,7 +12,9 @@ const fields = {
   read: ['agentId', 'epoch', 'receipts'],
   export: ['agentId', 'before'],
   'clear-history': ['agentId'],
-  send: ['agentId', 'clientId', 'text', 'files'],
+  send: ['agentId', 'clientId', 'text', 'files', 'processorVersion'],
+  'welcome-claim': ['agentId', 'clientId'],
+  'welcome-seen': ['agentId', 'clientId'],
   cancel: ['agentId', 'jobId'],
   acknowledge: ['agentId', 'jobId'],
   recheck: ['agentId', 'jobId'],
@@ -74,10 +77,12 @@ function directoryEntries(entries, accounts) {
     const name = entry.name.trim();
     const description = entry.description?.trim();
     const token = entry.token;
+    const hosted = entry.id === pileInAiId && Object.hasOwn(entry, 'deepseek') ? readPileInAi(entry, url, accounts) : null;
     directory.set(entry.id, {
-      view: { id: entry.id, name, ...(registered && { builtIn: true }), ...(description && { description }) },
+      view: { id: entry.id, name: hosted ? 'Pile In AI' : name, ...((registered || hosted) && { builtIn: true }), ...(description && { description }) },
       audiences: registered ? null : new Set(entry.emails.map(email => accounts.emailKey(email))),
-      binding: accounts.mac('web-agent-binding', url.href, protocolVersion, token ?? null),
+      binding: hosted?.version ?? accounts.mac('web-agent-binding', url.href, protocolVersion, token ?? null),
+      hosted,
       connection: { url: url.href, name, a2aTransport: { protocolBinding: 'JSONRPC', protocolVersion, tenant: '' } },
       redact: value => token ? value.replaceAll(token, '[已隐藏]') : value,
       token,
@@ -176,10 +181,29 @@ export class WebAgentService {
         END;
     `);
     this.db.function('web_agent_search_normalize', { deterministic: true }, value => (value ?? '').normalize('NFC').toLowerCase());
+    const officialEntry = this.catalog.get(pileInAiId);
+    const usesHostedIdentity = Boolean(officialEntry?.hosted);
+    if (officialEntry) this.registerPileInAiIdentity(usesHostedIdentity);
+    this.pileInAi = usesHostedIdentity ? new PileInAiLedger(this.db, clock) : null;
     if (this.catalog.size) {
       this.timer = setInterval(() => this.tick(), 700);
       this.timer.unref();
     }
+  }
+
+  registerPileInAiIdentity(hosted) {
+    this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS web_agent_pile_in_identity (
+        id INTEGER PRIMARY KEY CHECK(id=1), hosted INTEGER NOT NULL
+      )`);
+      const identity = this.db.prepare('SELECT hosted FROM web_agent_pile_in_identity WHERE id=1').get();
+      const history = this.db.prepare('SELECT 1 FROM web_agent_turns WHERE agent=? LIMIT 1').get(pileInAiId);
+      if (history && Boolean(identity?.hosted) !== hosted) {
+        throw new Error('Pile In AI identity conflicts with an existing Web Agent conversation');
+      }
+      this.db.prepare(`INSERT INTO web_agent_pile_in_identity(id,hosted) VALUES (1,?)
+        ON CONFLICT(id) DO UPDATE SET hosted=excluded.hosted`).run(Number(hosted));
+    }, true);
   }
 
   agentFor(owner, id) {
@@ -197,20 +221,30 @@ export class WebAgentService {
         const entry = this.agentFor(owner, id);
         if (!entry) return [];
         const unreadCount = this.unread(owner, id);
-        return [{ ...entry.view, ...(unreadCount && { unreadCount, readSequence: this.latestReadSequence(owner, id) }) }];
+        return [{ ...entry.view, ...(entry.hosted && { hosted: this.pileInAi.view(owner, entry.hosted) }),
+          ...(unreadCount && { unreadCount, readSequence: this.latestReadSequence(owner, id) }) }];
       });
       return { agents };
     }
     if (typeof input.agentId !== 'string' || !agentId.test(input.agentId)) throw invalid();
     const entry = this.agentFor(owner, input.agentId);
     if (!entry) throw unavailable();
+    if (input.action === 'welcome-claim' || input.action === 'welcome-seen') {
+      if (!entry.hosted || typeof input.clientId !== 'string' || !jobId.test(input.clientId)) throw invalid();
+      return this.transaction(() => this.pileInAi.welcome(owner, entry.hosted, input.action, input.clientId), true);
+    }
     if (input.action === 'chat' || input.action === 'export' || input.action === 'search') {
-      return this.transaction(() => this.chat(owner, input, entry.binding));
+      return this.transaction(() => ({
+        ...this.chat(owner, input, entry.binding),
+        ...(entry.hosted && input.action === 'chat' && { hosted: this.pileInAi.view(owner, entry.hosted) }),
+      }));
     }
     if (input.action === 'read') return this.read(owner, input);
     if (input.action === 'clear-history') return this.clear(owner, input.agentId);
     if (input.action === 'cancel') return this.cancel(owner, input);
     if (input.action === 'acknowledge' || input.action === 'recheck') return this.review(owner, input, entry.binding);
+    if (entry.hosted) return this.transaction(() => this.send(owner, input, entry.binding, entry.hosted), true);
+    if (input.processorVersion !== undefined) throw invalid();
     return this.send(owner, input, entry.binding);
   }
 
@@ -312,7 +346,7 @@ export class WebAgentService {
     };
   }
 
-  send(owner, { agentId: agent, clientId, text, files }, binding) {
+  send(owner, { agentId: agent, clientId, text, files, processorVersion }, binding, hosted) {
     if (typeof clientId !== 'string' || !jobId.test(clientId) ||
         typeof text !== 'string' || !text.trim() || text.length > 4000 || invalidControl.test(text)) throw invalid();
     text = text.trim();
@@ -326,6 +360,11 @@ export class WebAgentService {
     };
     const old = readReceipt();
     if (old) return receiptView(old);
+    if (hosted) {
+      if (processorVersion !== hosted.version) throw new APIError(409, 'pile_in_ai_processor_changed', '云端处理方已更新，请查看说明后重发。');
+      if (files !== undefined) throw invalid();
+      validatePileInAiQuestion(text);
+    }
     const now = this.clock();
     const id = randomUUID();
     const result = this.db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,status,created,deadline,retry_at,files_json,request_hash)
@@ -339,6 +378,7 @@ export class WebAgentService {
       if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status='unknown' AND reviewed_at IS NULL LIMIT 1").get(owner, agent)) throw unresolved();
       throw conflict();
     }
+    if (hosted) this.pileInAi.reserve(id, owner, hosted, now);
     queueMicrotask(() => this.tick());
     return { jobId: id };
   }
@@ -364,6 +404,7 @@ export class WebAgentService {
     if (!row) throw unavailable();
     if (row.status === 'queued') {
       this.db.prepare("UPDATE web_agent_turns SET status='cancelled' WHERE id=? AND status='queued'").run(id);
+      if (agent === pileInAiId) this.pileInAi?.releaseTerminalBeforeDispatch();
     } else if (row.status === 'running' && !row.cancel_requested) {
       if (row.task_id) {
         this.db.prepare("UPDATE web_agent_turns SET cancel_requested=1,retry_at=? WHERE id=? AND status='running' AND cancel_requested=0").run(this.clock(), id);
@@ -405,15 +446,18 @@ export class WebAgentService {
       partial=NULL, lease_id=NULL, lease_until=NULL
       WHERE (status='queued' AND deadline<=?) OR
         (status='running' AND (deadline<=? OR ((task_id IS NULL OR cancel_requested=2) AND lease_until<=?)))`).run(now, now, now);
+    this.pileInAi?.releaseTerminalBeforeDispatch();
     while (this.active.size < dispatchLimit) {
       const lease = randomUUID();
+      const hostedCapacity = !this.pileInAi || this.pileInAi.hasCapacity(now, dispatchLimit);
       const row = this.db.prepare(`UPDATE web_agent_turns SET status='running', lease_id=?,
         lease_until=CASE WHEN task_id IS NULL THEN ? ELSE ? END,
         deadline=CASE WHEN task_id IS NULL THEN ? ELSE deadline END,
         cancel_requested=CASE WHEN cancel_requested=1 THEN 2 ELSE cancel_requested END
-        WHERE rowid = (SELECT rowid FROM web_agent_turns WHERE retry_at<=? AND
+        WHERE rowid = (SELECT rowid FROM web_agent_turns WHERE retry_at<=? AND (? OR agent<>?) AND
           (status='queued' OR (status='running' AND task_id IS NOT NULL AND cancel_requested<>2 AND (lease_id IS NULL OR lease_until<=?)))
-          ORDER BY retry_at,rowid LIMIT 1) RETURNING *`).get(lease, now + sendLease, now + leaseTime, now + runTime, now, now);
+          ORDER BY retry_at,rowid LIMIT 1) RETURNING *`).get(lease, now + sendLease, now + leaseTime, now + runTime, now,
+        Number(hostedCapacity), pileInAiId, now);
       if (!row) return;
       const controller = new AbortController();
       const promise = this.run(row, controller.signal).catch(() => {
@@ -428,7 +472,7 @@ export class WebAgentService {
   }
 
   save(row, status, { reply = null, partial = null, error = null, taskId = row.task_id } = {}) {
-    this.db.prepare(`UPDATE web_agent_turns SET status=?,reply=?,partial=?,error=?,task_id=?,retry_at=?,lease_id=NULL,lease_until=NULL
+    return this.db.prepare(`UPDATE web_agent_turns SET status=?,reply=?,partial=?,error=?,task_id=?,retry_at=?,lease_id=NULL,lease_until=NULL
       WHERE id=? AND status='running' AND lease_id=?`).run(status, reply, partial, error, taskId, this.clock() + 1200, row.id, row.lease_id);
   }
 
@@ -436,6 +480,20 @@ export class WebAgentService {
     const entry = this.agentFor(row.owner, row.agent);
     if (!entry || entry.binding !== row.binding) {
       this.save(row, row.task_id ? 'unknown' : 'failed', { error: 'Agent 的授权或连接已变更。' });
+      return;
+    }
+    if (entry.hosted) {
+      const config = entry.hosted;
+      if (!this.pileInAi.dispatch(row.id, config, row.lease_until, dispatchLimit)) {
+        this.save(row, 'failed', { error: '云端助手暂时未能接收这条消息。' });
+        return;
+      }
+      const result = await requestPileInAi(config, pileInAiMessages(this.history(row), row.question),
+        this.accountMac('pile-in-ai-user', row.owner), signal);
+      this.transaction(() => {
+        this.pileInAi.settle(row.id, config, result);
+        this.save(row, result.status, result);
+      }, true);
       return;
     }
     const vault = {
@@ -477,10 +535,14 @@ export class WebAgentService {
     }
   }
 
-  context(row) {
-    const history = this.db.prepare(`SELECT question,reply FROM web_agent_turns
+  history(row) {
+    return this.db.prepare(`SELECT question,reply FROM web_agent_turns
       WHERE owner=? AND agent=? AND binding=? AND status='completed' AND cleared_at IS NULL AND created<=? ORDER BY rowid DESC LIMIT 4`)
       .all(row.owner, row.agent, row.binding, row.created);
+  }
+
+  context(row) {
+    const history = this.history(row);
     const files = row.files_json ? JSON.parse(row.files_json) : [];
     if (!history.length && !files.length) return row.question;
     const transcript = history.reverse().map(turn => ({

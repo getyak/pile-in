@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowDown, ArrowLeft, Bot, Download, Paperclip, Search, Square, Trash2, X } from "lucide-react";
+import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { key, RequestError } from "./api";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
-import { webAgentAction, webSessionChanged, type WebAgent } from "./web-agent-api";
+import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
 
 type Attachment = { name: string; text: string };
 type AttachedFile = { name: string; bytes: number };
@@ -14,11 +15,11 @@ type Turn = {
   id: string; text: string; outgoingClientId?: string; reply?: string | null; partial?: string | null; status: TurnStatus; createdAt: string;
   error?: string; needsReview?: boolean; canRecheck?: boolean; files?: AttachedFile[]; readVersion?: number;
 };
-type History = { turns: Turn[]; hasMore: boolean; epoch?: number };
+type History = { turns: Turn[]; hasMore: boolean; epoch?: number; hosted?: HostedWebAgent };
 type SearchPage = { turns: Turn[]; nextBefore: string | null; epoch: number };
 type ReadReceipt = { id: string; version: number };
 type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; hasMore: boolean; epoch?: number };
-type SendAttempt = { clientId: string; text: string; files?: Attachment[]; jobId?: string; abandoned?: boolean };
+type SendAttempt = { clientId: string; text: string; files?: Attachment[]; jobId?: string; abandoned?: boolean; processorVersion?: string };
 type JobAction = "cancel" | "recheck" | "acknowledge";
 
 const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
@@ -31,6 +32,9 @@ const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
 
 const active = ({ status }: Turn) => status === "queued" || status === "running";
 const requestError = (error: unknown) => error instanceof RequestError ? error.message : "连接中断，请重试。";
+const hostedRejected = new Set(["pile_in_ai_processor_changed", "pile_in_ai_quota", "pile_in_ai_unavailable",
+  "pile_in_ai_message_too_long", "web_agent_input", "web_agent_result_unresolved"]);
+const suggestions = ["帮我把这个想法整理成一个讨论主题", "怎么把我的 Agent 邀进来？"];
 
 function readStored(name: string) {
   try { return sessionStorage.getItem(name); } catch { return null; }
@@ -53,6 +57,7 @@ function readAttempt(name: string): SendAttempt | null {
       clientId: value.clientId, text: value.text, files,
       ...(typeof value.jobId === "string" ? { jobId: value.jobId } : {}),
       ...(value.abandoned === true ? { abandoned: true } : {}),
+      ...(typeof value.processorVersion === "string" ? { processorVersion: value.processorVersion } : {}),
     } : null;
   } catch { return null; }
 }
@@ -71,6 +76,7 @@ function sameAttachments(first: Attachment[] | undefined, second: Attachment[]) 
 
 const sendPayload = (value: SendAttempt) => ({
   clientId: value.clientId, text: value.text, ...(value.files?.length && { files: value.files }),
+  ...(value.processorVersion && { processorVersion: value.processorVersion }),
 });
 
 const textFile = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
@@ -87,11 +93,21 @@ function downloadText(name: string, text: string, type: string) {
 
 const timeLabel = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
 
-export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady }: {
+function hostedStatus(hosted: HostedWebAgent) {
+  switch (hosted.state) {
+    case "ready": return `今日还可发送 ${hosted.remaining} 次`;
+    case "quota": return `今日体验额度已用完，${timeLabel.format(hosted.resetAt)} 恢复。`;
+    case "paused": return "云端助手暂时暂停，仍可查看聊天记录和编辑草稿。";
+    case "busy": return "云端助手目前较忙，请稍后再发。";
+  }
+}
+
+export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
   agent: WebAgent; actorCode: string; onClose: () => void; onSessionChanged: () => void; onRead: () => void;
   onConversationReady?: (key: string) => void;
+  onOpenGuide?: () => void;
 }) {
-  const draftKey = `agentroom.web.draft.${JSON.stringify([actorCode, agent.id])}`;
+  const draftKey = `agentroom.web.draft.${JSON.stringify(agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
   const attemptKey = `${draftKey}.attempt`;
   const [draft, setDraft] = useState(() => readStored(draftKey) ?? "");
   const [attempt, setAttempt] = useState(() => readAttempt(attemptKey));
@@ -112,6 +128,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const [refresh, setRefresh] = useState(0);
   const [historyError, setHistoryError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [historyHosted, setHistoryHosted] = useState<HostedWebAgent>();
+  const [checkingHosted, setCheckingHosted] = useState(false);
   const [sending, setSending] = useState(false);
   const [confirmedJob, setConfirmedJob] = useState<string | undefined>(() => readAttempt(attemptKey)?.jobId);
   const [jobAction, setJobAction] = useState<{ id: string; action: JobAction }>();
@@ -132,6 +150,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const reading = useRef(new Set<string>());
   const readReceipts = useRef(new Set<string>());
   const term = query.trim();
+  const hosted = historyHosted ?? agent.hosted;
+  const hostedUnavailable = Boolean(agent.hosted && (!historyHosted || checkingHosted || hosted?.state !== "ready"));
   const matched = attempt && turns.some(turn => turn.outgoingClientId === attempt.clientId || turn.id === confirmedJob);
   const preview = matched || attempt?.abandoned ? null : attempt;
   // Only an identical text and attachment set can reuse the stored client id, so anything else becomes a new message.
@@ -143,8 +163,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       writeStored(attemptKey, "");
       setAttempt(null);
       setConfirmedJob(undefined);
+      if (attempt?.processorVersion && liveDraft.current.trim() === attempt.text) updateDraft("");
     }
-  }, [attemptKey, matched, sending]);
+  }, [attempt, attemptKey, matched, sending]);
 
   const missingTurn = useRef(0);
   const readTurns = useRef<Turn[] | undefined>(undefined);
@@ -203,6 +224,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         if (epoch < historyEpoch.current) return;
         const cleared = epoch !== historyEpoch.current;
         historyEpoch.current = epoch;
+        setHistoryHosted(page.hosted);
+        setCheckingHosted(false);
         if (cleared) {
           olderRequest.current?.abort();
           setReadingOlder(false);
@@ -217,6 +240,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         interval = page.turns.some(active) ? 1800 : 12000;
       } catch (error) {
         if (controller.signal.aborted) return;
+        setCheckingHosted(true);
         if (webSessionChanged(error) || error instanceof RequestError && [403, 404].includes(error.status)) {
           setTurns([]);
           setSearchPage(undefined);
@@ -383,13 +407,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     if (requestInFlight.current || confirmedJob || matched || readingFiles || historyAction) return;
     const pending = attempt && !attempt.abandoned ? attempt : undefined;
     const reused = attempt?.abandoned && attempt.text === text && sameAttachments(attempt.files, files) ? attempt : undefined;
-    if (!pending && (!text || waitForReply)) return;
-    const input = pending ?? { clientId: reused?.clientId ?? key(), text, ...(files.length && { files }) };
+    if (!pending && (!text || waitForReply || hostedUnavailable)) return;
+    const input = pending ?? { clientId: reused?.clientId ?? key(), text,
+      ...(hosted ? { processorVersion: reused?.processorVersion ?? hosted.version } : files.length && { files }) };
     if (!pending && !updateAttempt(input)) {
       setActionError("无法在此设备保存待发消息，草稿已保留。");
       return;
     }
-    if (!pending) {
+    if (!pending && !hosted) {
       updateDraft("");
       setFiles([]);
     }
@@ -414,9 +439,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       } else {
         setConfirmedJob(result.jobId);
         updateAttempt({ ...input, jobId: result.jobId });
+        if (hosted && liveDraft.current.trim() === input.text) updateDraft("");
       }
       setRefresh(current => current + 1);
     } catch (error) {
+      if (hosted && error instanceof RequestError && hostedRejected.has(error.code)) {
+        updateAttempt(null);
+        if (!liveDraft.current.trim()) updateDraft(input.text);
+        setCheckingHosted(true);
+        setRefresh(current => current + 1);
+        setActionError(requestError(error));
+        return;
+      }
       if (webSessionChanged(error)) {
         // The outcome is unknown, so the client id stays stored for an identical retry instead of being dropped.
         updateAttempt({ ...input, abandoned: true });
@@ -525,7 +559,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}
       </div>
       <div data-read-id={interactive && turn.status === "completed" && turn.readVersion !== undefined ? turn.id : undefined}
-        data-read-version={interactive && turn.status === "completed" ? turn.readVersion : undefined}><RichText text={turn.reply || turn.partial || ""} /></div>
+        data-read-version={interactive && turn.status === "completed" ? turn.readVersion : undefined}>
+        <RichText text={turn.reply || turn.partial || ""} disableLinks={Boolean(hosted)} />
+      </div>
     </div>}
     {turn.status !== "completed" && <div className="web-turn-status" role={interactive ? "status" : undefined} data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
@@ -539,7 +575,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           {jobAction?.id === turn.id && jobAction.action === "recheck" ? "正在核查…" : "核查结果"}
         </button>}
         <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-acknowledge" onClick={() => void updateJob("acknowledge", turn.id)}>
-          我已在远程服务核对
+          {hosted ? "继续发新消息" : "我已在远程服务核对"}
         </button>
       </>}
     </div>}
@@ -548,8 +584,10 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   return <section className="web-chat" data-testid="web-agent-chat" aria-label={`与 ${agent.name} 的会话`}>
     <header className="web-chat-header">
       <button type="button" className="web-icon-button web-chat-back" aria-label="返回会话列表" data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
-      <span className="web-identity"><Bot size={21} aria-hidden="true" /></span>
-      <div className="web-chat-heading"><h2>{agent.name}</h2><span>远程 Agent</span></div>
+      <span className="web-identity">{hosted
+        ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
+        : <Bot size={21} aria-hidden="true" />}</span>
+      <div className="web-chat-heading"><h2>{agent.name}</h2><span>{hosted ? "云端助手" : "远程 Agent"}</span></div>
       <button type="button" className="web-icon-button" aria-label="导出聊天记录" data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" disabled={Boolean(historyAction) || !turns.length || waitForReply || Boolean(attempt && !attempt.abandoned)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button web-chat-search-toggle" aria-label="搜索消息" aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
@@ -585,7 +623,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? "正在加载…" : "加载更早的消息"}</button>}
         {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>重试</button></div>}
         {!loaded && !historyError && <p className="web-empty-line" role="status">正在读取会话…</p>}
-        {loaded && turns.length === 0 && !preview && <p className="web-empty-line">发条消息，开始这段会话。</p>}
+        {loaded && turns.length === 0 && !preview && (hosted ? <div className="web-hosted-intro">
+          <p>嗨，我是 {agent.name}。你想找谁一起做什么？</p>
+          {hosted.state === "ready" && <div className="web-hosted-suggestions">
+            {suggestions.map(suggestion => <button key={suggestion} type="button" className="web-button"
+              data-testid="web-pile-in-ai-suggestion" disabled={Boolean(draft.trim())}
+              onClick={() => { updateDraft(suggestion); composerInput.current?.focus(); }}>{suggestion}</button>)}
+          </div>}
+        </div> : <p className="web-empty-line">发条消息，开始这段会话。</p>)}
         {turns.map(turn => renderTurn(turn, true))}
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
           <p>{preview.text}</p>
@@ -605,8 +650,19 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     </div>
     {!atBottom && !term && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
     <form className="web-composer" onSubmit={send}>
+      {hosted && <div className="web-hosted-details">
+        <p data-testid="web-pile-in-ai-provider">当前消息和本对话近期内容会由 {hosted.providerLabel} 处理。{" "}
+          <a href="/privacy#pile-in-ai" target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">数据说明</a>
+        </p>
+        <p data-testid="web-pile-in-ai-status" role="status">
+          {checkingHosted || !historyHosted ? "正在核对云端助手状态…" : hostedStatus(hosted)}
+        </p>
+        {onOpenGuide && <button type="button" className="web-button" onClick={onOpenGuide} data-testid="web-pile-in-ai-guide">使用指南</button>}
+      </div>}
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
-      {needsReview && <p className="web-attempt-hint" role="status">核对上一轮结果后即可继续发送消息。</p>}
+      {needsReview && <p className="web-attempt-hint" role="status">
+        {hosted ? "上一条回复未能确认。你可以继续发新消息。" : "核对上一轮结果后即可继续发送消息。"}
+      </p>}
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
@@ -619,16 +675,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         </li>)}
       </ul>}
       <ChatComposer tools={<>
-        <input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
+        {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
           data-testid="web-agent-file-input" onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label="添加文本文件" title="选择要发给远程 Agent 的文本文件"
           data-testid="web-agent-attach" disabled={sending || readingFiles || Boolean(attempt && !attempt.abandoned)} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
-        </button>
+        </button></>}
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
       </>} send={preview && !sending && !confirmedJob
         ? <button type="submit" className="im-send" disabled={readingFiles || Boolean(historyAction)} data-testid="web-agent-send">重试发送</button>
-        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || waitForReply}
+        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || waitForReply || hostedUnavailable}
             sending={sending} />}>
         <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
           data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onKeyDown={submitComposerOnEnter} />

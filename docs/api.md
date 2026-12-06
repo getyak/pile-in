@@ -726,7 +726,7 @@ Explicit role planning now accepts 0–3 model-authored roles; a proposed group 
 
 ## 浏览器工作区与远程 Agent
 
-Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-agents` 使用已验证的同源 Friends 浏览器会话，每个请求包含当前 `actorCode`。服务端按账号解析已配置的 A2A Agent。
+Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-agents` 使用已验证的同源 Friends 浏览器会话，每个请求包含当前 `actorCode`。服务端按账号解析已配置的 A2A Agent 和官方云端助手。
 
 | Action | 参数 | 返回 |
 | --- | --- | --- |
@@ -740,6 +740,10 @@ Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-
 | `acknowledge` | `agentId, jobId` | 用户确认已从原服务核查，可以继续发送 |
 | `export` | `agentId, before?` | 同一分页结果，包含用户附件正文 |
 | `clear-history` | `agentId` | `{epoch}`，清除服务中的会话正文和附件，保留重试回执 |
+
+官方云端助手的固定 ID 为 `pile-in-ai`。`list` 和 `chat` 返回 `hosted`，包含 `state`（`ready`、`paused`、`quota`、`busy`）、`providerLabel`、`version`、`remaining`、`resetAt`（UTC 日配额重置时刻，毫秒）和可选的 `firstVisit`。客户端发送纯文本并附已展示的 `processorVersion`。处理方版本变化返回 `409 pile_in_ai_processor_changed`，个人额度已用完返回 `429 pile_in_ai_quota`，暂停或预算不足返回 `503 pile_in_ai_unavailable`。同一发送的回执可在处理方变化后读回。
+
+`welcome-claim` 和 `welcome-seen` 仅接受官方云端助手，参数均为 `agentId, clientId`。首个操作返回 `{claimed}` 并短时保留展示资格，第二个操作用相同 `clientId` 确认展示并返回 `{}`。手动打开会话不依赖首登资格。
 
 好友账号动作 `auth-sessions` 和 `auth-revoke-session` 均要求当前 `actorCode`。撤销动作另带由列表返回的 `sessionId`。当前登录使用 `auth-logout`。列表行可带 `device: {kind, name?}`。设备类型为 `mac`、`iphone`、`ipad` 或 `browser`。原生客户端在验证登录和恢复会话时发送 `X-AgentRoom-Client-Device`，值为设备类型，可加冒号和百分号编码的名称。Web 从浏览器请求提取浏览器和系统类别。资料只更新当前有效会话并仅在本账号设备列表返回。旧会话在重新连接后补齐资料。
 

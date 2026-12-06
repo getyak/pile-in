@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -339,6 +340,152 @@ async function returningScreen() {
   }
 }
 
-await firstScreen({ label: 'community-not-configured', matrixWeb: false });
-await firstScreen({ label: 'matrix-web', matrixWeb: true });
-await returningScreen();
+async function hostedFirstScreen() {
+  const dataDir = await mkdtemp(join(evidence, 'web-ai-first-screen-'));
+  const codes = new Map();
+  const email = 'new-ai-visitor@example.test';
+  const service = await openFriendsService({
+    dataDir,
+    staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
+    sendCode: async (recipient, code) => { codes.set(recipient, code); },
+  });
+  const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
+  try {
+    const context = await browser.newContext({ viewport: viewports[2] });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const messages = [];
+    let claim;
+    let claims = 0;
+    let seen = false;
+    let eligible = true;
+    let legacyReservedAgent = false;
+    let linkedRuntime = true;
+    let rotateOnSend = false;
+    let hosted = { version: 'fixture-v1', providerLabel: 'DeepSeek', state: 'ready', remaining: 5, resetAt: Date.now() + 86_400_000 };
+    await context.route('**/api/friends', route => {
+      const request = route.request();
+      if (request.method() !== 'POST' || request.postDataJSON()?.action !== 'owned-agent-sources') return route.continue();
+      return route.fulfill({ json: { sources: linkedRuntime ? [{ id: 'linked-runtime', name: '我的电脑', agents: [] }] : [] } });
+    });
+    await context.route('**/api/web-agents', route => {
+      const body = route.request().postDataJSON();
+      const response = json => route.fulfill({ json });
+      switch (body.action) {
+        case 'list':
+          return response({ agents: eligible ? [{ id: 'pile-in-ai', name: 'Pile In AI', builtIn: true,
+            hosted: { ...hosted, ...(!seen && { firstVisit: true }) } }]
+            : legacyReservedAgent ? [{ id: 'pile-in-ai', name: '已有远程 Agent' }] : [] });
+        case 'welcome-claim':
+          claim = body.clientId;
+          claims += 1;
+          return response({ claimed: !seen });
+        case 'welcome-seen':
+          assert.equal(body.clientId, claim);
+          seen = true;
+          return response({});
+        case 'chat':
+          return response({ turns: eligible ? messages : [], hasMore: false, ...(eligible && { hosted }) });
+        case 'send': {
+          assert.equal(body.agentId, 'pile-in-ai');
+          assert.equal(body.files, undefined);
+          if (rotateOnSend) {
+            rotateOnSend = false;
+            hosted = { ...hosted, version: 'fixture-v2', providerLabel: '新处理服务', state: 'paused' };
+          }
+          if (body.processorVersion !== hosted.version) {
+            return route.fulfill({ status: 409, json: { error: { code: 'pile_in_ai_processor_changed', message: '模型处理方已更新。' } } });
+          }
+          const id = randomUUID();
+          messages.push({ id, text: body.text, outgoingClientId: body.clientId, status: 'completed',
+            reply: messages.length === 0 ? '记住了纸风车。 [外部地址](https://example.test) ![外部图片](https://example.test/asset.png)' : '你刚才让我记住纸风车。',
+            createdAt: new Date().toISOString() });
+          return response({ jobId: id });
+        }
+        default: throw new Error('Unexpected Web Agent action: ' + body.action);
+      }
+    });
+
+    await page.goto(service.origin + '/app');
+    const emailOption = page.getByTestId('friends-account-email-option');
+    if (await emailOption.count()) await emailOption.click();
+    await page.getByTestId('friends-account-email').fill(email);
+    await page.getByTestId('friends-account-start').click();
+    await expect(page.getByTestId('friends-account-code')).toBeVisible();
+    await page.getByTestId('friends-account-code').fill(codes.get(email));
+    await page.getByTestId('friends-account-name').fill('AI 首登验收');
+    const checkedRuntime = page.waitForResponse(response => new URL(response.url()).pathname === '/api/friends' &&
+      response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'owned-agent-sources');
+    await page.getByTestId('friends-account-verify').click();
+    await checkedRuntime;
+    await expect(page.getByTestId('web-pile-in-ai-conversation')).toBeVisible();
+    await expect(page.getByTestId('web-agent-chat')).toHaveCount(0);
+    assert.equal(claims, 0, 'a linked workspace without conversations suppresses the auto-open');
+    linkedRuntime = false;
+    await page.reload();
+    await expect(page).toHaveURL(/agent=pile-in-ai/);
+    const input = page.getByTestId('web-agent-input');
+    const send = page.getByTestId('web-agent-send');
+    await expect(page.getByTestId('web-agent-chat')).toBeVisible();
+    await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('DeepSeek');
+    await expect(page.getByTestId('web-pile-in-ai-privacy')).toHaveAttribute('href', '/privacy#pile-in-ai');
+    await expect(page.getByTestId('web-agent-attach')).toHaveCount(0);
+    await page.getByTestId('web-pile-in-ai-suggestion').first().click();
+    await expect(input).toHaveValue('帮我把这个想法整理成一个讨论主题');
+    assert.equal(messages.length, 0);
+
+    await input.fill('请记住纸风车。');
+    await send.click();
+    await expect(page.getByTestId('web-agent-message')).toHaveCount(2);
+    await expect(page.getByTestId('web-agent-message').last()).toContainText('记住了纸风车');
+    await expect(page.getByTestId('web-agent-message').last()).toContainText('外部图片');
+    assert.equal(await page.getByTestId('web-agent-message').last().evaluate(reply => reply.querySelectorAll('a,img').length), 0);
+    await input.fill('我刚才让你记住什么？');
+    await send.click();
+    await expect(page.getByTestId('web-agent-message').last()).toContainText('你刚才让我记住纸风车');
+    await expect.poll(() => seen).toBe(true);
+    await page.getByTestId('web-chat-back').click();
+    await expect(page.getByTestId('web-pile-in-ai-conversation')).toBeVisible();
+    await expect(page.getByTestId('web-agent-chat')).toHaveCount(0);
+
+    await page.goto(service.origin + '/app?guide=scout');
+    await expect(page.getByTestId('web-agent-message')).toHaveCount(4);
+    await page.reload();
+    await expect(page.getByTestId('web-agent-message')).toHaveCount(4);
+    rotateOnSend = true;
+    await input.fill('待发送的草稿');
+    await send.click();
+    await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('新处理服务');
+    await expect(input).toHaveValue('待发送的草稿');
+    await expect(send).toBeDisabled();
+    await expect(page.getByTestId('web-pile-in-ai-status')).toContainText('暂时暂停');
+    assert.equal(messages.length, 2);
+
+    eligible = false;
+    await page.reload();
+    await expect(page.getByTestId('web-welcome')).toContainText('使用指南');
+    await expect(page.getByTestId('web-agent-input')).toHaveCount(0);
+    legacyReservedAgent = true;
+    await page.goto(service.origin + '/app?agent=pile-in-ai');
+    await expect(page.getByTestId('web-agent-chat')).toContainText('已有远程 Agent');
+    await expect(page.getByTestId('web-agent-attach')).toBeVisible();
+    await expect(page.getByTestId('web-pile-in-ai-provider')).toHaveCount(0);
+    assert.equal(claims, 1);
+    assert.deepEqual(errors, []);
+    console.log('PASS hosted AI: new-account auto-open, two replies, alias, changed provider and pause preserve draft');
+  } finally {
+    await browser.close();
+    await service.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+if (process.env.AGENTROOM_WEB_FIRST_SCREEN_CASE === 'hosted') {
+  await hostedFirstScreen();
+} else {
+  await firstScreen({ label: 'community-not-configured', matrixWeb: false });
+  await firstScreen({ label: 'matrix-web', matrixWeb: true });
+  await returningScreen();
+  await hostedFirstScreen();
+}
