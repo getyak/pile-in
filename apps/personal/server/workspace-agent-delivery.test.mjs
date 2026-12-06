@@ -13,6 +13,7 @@ import { createWorkspaceAgentChats } from './workspace-agent-chats.mjs';
 
 const scope = { ownerCode: 'owner-fixture', sourceId: 'mac-fixture' };
 const agentId = 'agent_claude';
+const assertFreshGrant = () => {};
 const inventory = status => ({ agents: [{ id: 'claude', name: 'Claude Code', installed: true,
   execution: { supported: true }, auth: { status } }] });
 
@@ -43,8 +44,8 @@ test('a durable source send survives missing login, lost receipts and a workspac
   let current = f.open('required');
   const { id: threadId } = current.messenger.createChat({ kind: 'direct', memberIds: [agentId] });
   const command = { agentId, threadId, clientId: randomUUID(), text: 'Reply once, please.' };
-  const receipt = current.chats.receiveDurableSend(command);
-  assert.deepEqual(current.chats.receiveDurableSend(command), receipt);
+  const receipt = current.chats.receiveDurableSend(command, assertFreshGrant);
+  assert.deepEqual(current.chats.receiveDurableSend(command, assertFreshGrant), receipt);
   assert.deepEqual(f.store.require('thread', threadId).messages.map(message => message.id), [receipt.messageId]);
   assert.equal(f.store.require('thread', threadId).runs.length, 0);
   const waiting = current.chats.run({ operation: 'read', agentId, threadId }).thread.messages[0];
@@ -60,7 +61,7 @@ test('a durable source send survives missing login, lost receipts and a workspac
   current.messenger.sync(inventory('configured'));
   current.chats.resumeDeferredSends();
   current.chats.resumeDeferredSends();
-  assert.deepEqual(current.chats.receiveDurableSend(command), receipt);
+  assert.deepEqual(current.chats.receiveDurableSend(command, assertFreshGrant), receipt);
   const thread = f.store.require('thread', threadId);
   assert.deepEqual(thread.messages.map(message => message.id), [receipt.messageId]);
   assert.deepEqual(thread.runs.map(run => run.messageId), [receipt.messageId]);
@@ -95,7 +96,7 @@ test('an explicit retry targets one definitely failed run and reuses the deliver
   const { chats, messenger } = f.open('configured');
   const { id: threadId } = messenger.createChat({ kind: 'direct', memberIds: [agentId] });
   const command = { agentId, threadId, clientId: randomUUID(), text: 'Reply once, please.' };
-  const { messageId } = chats.receiveDurableSend(command);
+  const { messageId } = chats.receiveDurableSend(command, assertFreshGrant);
   chats.resumeDeferredSends();
   const [first] = f.store.require('thread', threadId).runs;
   f.store.updateThread(threadId, thread => { thread.runs[0].status = 'blocked'; });
@@ -156,15 +157,21 @@ test('the source claims a signaled durable send and acknowledges only a committe
   assert.deepEqual(calls, ['owned-workspace-claim', 'refresh', 'owned-workspace-send-claim', 'owned-workspace-send-finish']);
 });
 
-test('a claim delivered after the Mac clock advances is ignored and a fresh claim can recover', async t => {
+for (const expiry of ['after the claim response', 'during the SQLite write']) test(`an expired claim ${expiry} leaves no writes and a fresh claim can recover`, async t => {
   const f = await fixture(t);
   const { chats, messenger } = f.open('required');
   const { id: threadId } = messenger.createChat({ kind: 'direct', memberIds: [agentId] });
   const command = { agentId, threadId, clientId: randomUUID(), text: 'A claim delayed by sleep' };
   const events = new EventEmitter();
-  let wall = Date.now(), issued = 0;
+  let wall = Date.now(), issued = 0, stateAfterExpiredClaim;
   const acceptedOn = [];
   t.mock.method(Date, 'now', () => wall);
+  const put = f.store.put.bind(f.store);
+  t.mock.method(f.store, 'put', (kind, body) => {
+    const saved = put(kind, body);
+    if (issued === 1 && kind === 'owned_workspace_send_receipt' && expiry === 'during the SQLite write') wall += 4010;
+    return saved;
+  });
   const worker = createOwnedWorkspaceWorker({
     captureSession: () => ({ id: 'fixture-session', current: () => true }),
     source: () => scope,
@@ -174,15 +181,22 @@ test('a claim delivered after the Mac clock advances is ignored and a fresh clai
     beginMutation: () => () => {},
     chats: {
       ...chats,
-      receiveDurableSend(request) {
+      receiveDurableSend(request, assertGrantCurrent) {
+        const receipt = chats.receiveDurableSend(request, assertGrantCurrent);
         acceptedOn.push(issued);
-        return chats.receiveDurableSend(request);
+        return receipt;
       },
     },
     async send(input) {
       if (input.action === 'owned-workspace-claim') return { request: null, durableSendPending: true };
       if (input.action === 'owned-workspace-send-claim') {
-        if (++issued === 1) wall += 4010;
+        if (++issued === 1 && expiry === 'after the claim response') wall += 4010;
+        if (issued === 2) {
+          const thread = f.store.require('thread', threadId);
+          stateAfterExpiredClaim = [thread.messages.length, thread.runs.length,
+            f.store.list('owned_workspace_deferred_send').length, f.store.list('owned_workspace_send_receipt').length,
+            f.store.db.prepare('SELECT count(*) AS n FROM idempotency WHERE key=?').get(command.clientId).n];
+        }
         return { request: command, validForMs: 4000 };
       }
       if (input.action === 'owned-workspace-send-finish') events.emit('finish');
@@ -195,6 +209,7 @@ test('a claim delivered after the Mac clock advances is ignored and a fresh clai
     worker.start();
     await finished;
     assert.deepEqual(acceptedOn, [2]);
+    assert.deepEqual(stateAfterExpiredClaim, [0, 0, 0, 0, 0]);
     const thread = f.store.require('thread', threadId);
     assert.deepEqual(thread.messages.map(message => message.text), [command.text]);
     assert.equal(thread.runs.length, 0);

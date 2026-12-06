@@ -124,22 +124,28 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     return threadAgent(thread);
   }
 
-  function receiveDurableSend({ agentId, threadId, clientId, text }) {
+  function receiveDurableSend({ agentId, threadId, clientId, text }, assertGrantCurrent) {
     const scope = durableSendScope?.();
     if (!scope) throw missing();
     let inserted = false;
-    const receipt = store.idempotent(`owned-workspace:${scope.sourceId}:${threadId}:messages`, clientId,
-      { agentId, text, ...scope }, () => {
-        const thread = requireThread(threadId);
-        if (durableThreadAgent(thread) !== agentId) throw missing();
-        const binding = bindingFingerprint(requireAgent(agentId));
-        const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
-        const messageId = accepted.messages.at(-1).id;
-        store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope });
-        store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
-        inserted = true;
-        return { messageId };
-      });
+    const receipt = store.transaction(() => {
+      // BEGIN may wait for the write lock. Recheck inside the transaction and before COMMIT.
+      assertGrantCurrent();
+      const saved = store.idempotent(`owned-workspace:${scope.sourceId}:${threadId}:messages`, clientId,
+        { agentId, text, ...scope }, () => {
+          const thread = requireThread(threadId);
+          if (durableThreadAgent(thread) !== agentId) throw missing();
+          const binding = bindingFingerprint(requireAgent(agentId));
+          const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
+          const messageId = accepted.messages.at(-1).id;
+          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope });
+          store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
+          inserted = true;
+          return { messageId };
+        });
+      assertGrantCurrent();
+      return saved;
+    });
     if (inserted) onThreadChanged(threadId, false);
     return receipt;
   }

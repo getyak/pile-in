@@ -105,3 +105,19 @@ test('an unknown outcome after handoff never becomes a second enqueue', async ()
   await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
   assert.equal(submits, 1);
 });
+
+test('a rejection after a lost submit response does not make a previously attempted message editable', async () => {
+  const storage = storageFixture();
+  let submits = 0;
+  const transport = {
+    async enqueue() {
+      if (++submits === 1) throw new Error('lost acknowledgement');
+      throw Object.assign(new Error('source removed'), { status: 404 });
+    },
+  };
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.equal(listOwnedWorkspaceSends('owner', storage)[0].state, 'unknown');
+  assert.equal(submits, 2);
+});

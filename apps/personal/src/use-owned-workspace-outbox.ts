@@ -10,7 +10,7 @@ export function useOwnedWorkspaceSendWorker(actorCode?: string, origin?: string)
     let timer: number | undefined;
     const wake = () => {
       if (controller.signal.aborted || !navigator.onLine || task) return;
-      task = flushOwnedWorkspaceSends(actorCode, ownedWorkspaceSendTransport, controller.signal, undefined, origin);
+      task = Promise.resolve().then(() => flushOwnedWorkspaceSends(actorCode, ownedWorkspaceSendTransport, controller.signal, undefined, origin));
       void task.finally(() => { task = undefined; });
     };
     const poll = () => {

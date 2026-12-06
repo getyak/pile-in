@@ -16,7 +16,7 @@ export type OwnedWorkspaceSendResult =
 
 export type OwnedWorkspaceOutboxRow = OwnedWorkspaceSend & (
   OwnedWorkspaceSendResult | { state: "local" }
-) & { cancelRequested?: true };
+) & { attempted?: true; cancelRequested?: true };
 
 export type OwnedWorkspaceSendTransport = Record<"enqueue" | "status" | "cancel",
   (send: OwnedWorkspaceSend, signal: AbortSignal) => Promise<OwnedWorkspaceSendResult>>;
@@ -107,17 +107,21 @@ export async function flushOwnedWorkspaceSends(actorCode: string, transport: Own
     if (signal.aborted) return;
     const saved = current(row, storage);
     if (!saved || saved.state === "delivered" || saved.state === "unavailable" || saved.state === "canceled") continue;
-    const canEnqueue = saved.state === "local" && Date.now() - Date.parse(saved.createdAt) < localSendLifetime;
+    const age = Date.now() - Date.parse(saved.createdAt);
+    const canEnqueue = saved.state === "local" && age >= 0 && age < localSendLifetime;
     const action = saved.cancelRequested ? "cancel" : canEnqueue ? "enqueue" : "status";
+    if (action === "enqueue" && !saved.attempted && !update({ ...saved, attempted: true }, storage)) continue;
     let next: OwnedWorkspaceSendResult;
     try {
       next = await transport[action](saved, signal);
     } catch (error) {
       if (signal.aborted) return;
-      const status = typeof error === "object" && error ? (error as { status?: number }).status : undefined;
-      if (action === "status" && status === 404) next = { state: "unknown" };
-      else if ([400, 403, 404, 409, 413].includes(status ?? 0) && action === "enqueue") next = { state: "unavailable" };
-      else continue;
+      const failure = typeof error === "object" && error ? error as { status?: number; code?: string } : undefined;
+      if (failure?.code === "friend_login_changed") continue;
+      if (action === "status" && failure?.status === 404) next = { state: "unknown" };
+      else if (action === "enqueue" && [400, 403, 404, 409, 413].includes(failure?.status ?? 0)) {
+        next = { state: saved.attempted ? "unknown" : "unavailable" };
+      } else continue;
     }
     if (signal.aborted) return;
     const latest = current(saved, storage);

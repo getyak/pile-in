@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { maximumWorkspaceResultBytes } from './owned-workspace-relay.mjs';
+import { APIError } from './store.mjs';
 
 function boundedResult(value) {
   const { id, title, agentId, messages, readSequence, readBaseline, sentMessageId } = value.thread;
@@ -52,12 +53,15 @@ async function serviceDurableSends({ pending, scope, current, isStopped, send, a
   const { request, validForMs } = await send({ action: 'owned-workspace-send-claim', ...scope }, claimSignal);
   if (!request || isStopped()) return;
   authorize(current);
+  const grantCurrent = () => !isStopped() && current() && !claimSignal.aborted && liveDurableSendGrant(validForMs, startedAt, wallStart);
   const { clientId, agentId, threadId } = request;
   let result;
   const finishMutation = beginMutation();
   try {
-    if (claimSignal.aborted || !liveDurableSendGrant(validForMs, startedAt, wallStart)) return;
-    result = chats.receiveDurableSend(request);
+    if (!grantCurrent()) return;
+    result = chats.receiveDurableSend(request, () => {
+      if (!grantCurrent()) throw new APIError(503, 'owned_workspace_send_grant_expired', '本次跨设备投递授权已过期');
+    });
   } catch (error) {
     if (![400, 403, 404].includes(error?.status) && error?.code !== 'idempotency_conflict') throw error;
     result = { unavailable: true };
