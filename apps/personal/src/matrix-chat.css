@@ -42,6 +42,7 @@
 .im-peer-message.mine .matrix-chat-agent-byline { justify-content: flex-end; }
 .matrix-chat-agent-byline strong { font-size: 11px; color: var(--im-ink); }
 .matrix-chat-agent-byline small { font-size: 10px; }
+.matrix-chat-mentioned { color: var(--im-muted); font-size: 11px; }
 .matrix-chat-agent-failure { color: var(--danger); font-size: 11px; overflow-wrap: anywhere; }
 .matrix-chat-composer-area .matrix-chat-mentions { bottom: calc(100% - 6px); border: 1px solid var(--im-line); }
 .matrix-agent-card-message { display: grid; gap: 5px; min-width: 0; justify-items: start; }

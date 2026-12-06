@@ -378,7 +378,9 @@ Matrix 私聊使用联系人昵称、人物头像和左右气泡。点击聊天�
 
 ## Agent cards in encrypted friend chats
 
-在已建立的 Matrix 好友私聊和加密群聊里，输入 `@` 或点击 `matrix-mention-open` 可以搜索已保存、可分享的 Agent 与已添加的 Matrix 或 Pile In 好友。搜索支持名称、备注和账号标识。输入独立的 Agent 搜索词后，回车直接发送高亮的 Agent 名片。按 Tab 或点结果，先在 `matrix-agent-card-draft` 或 `matrix-contact-card-draft` 预览，再用回车或发送按钮发送。附言可选。已有附言时，第一次回车保留附言并选中名片。`matrix-ask-agent` 仍用于在好友私聊中请本机 Agent 回答。
+在已建立的 Matrix 好友私聊和加密群聊里，输入 @ 或点击「提及 Agent 或联系人」（`matrix-mention-open`）可搜索已保存、可分享的 Agent 与已添加的 Matrix 或 Pile In 好友。搜索支持名称、备注和账号标识。选中当前会话里的好友会以对方公开显示名插入提及，收件人在消息下看到「提及了你」（`matrix-mentioned-me`）。私人备注只用于查找。选中会话外的好友会打开联系人名片草稿。选中独立的 Agent 搜索结果后，回车可以直接发送名片，Tab 或点结果可先预览。群里发送 Agent 名片仍使用群聊的资料分享权限。
+
+在好友私聊开头选中可用的本机 Agent 时，可以直接发送名片，也可以补上问题请它在此聊天回答。输入栏明确显示当前发送动作。`matrix-mention-question` 显示提问状态，「改发名片」（`matrix-mention-send-as-card`）保留编辑中的文字作为附言。此入口只提供问题正文。单独的「请我的 Agent 回答」按钮依然支持发送者主动选择近期记录。
 
 聊天中的 `matrix-agent-card` 显示头像、名称和简介。打开 `matrix-agent-card-details` 后可看到分享者、简介、已分享的技能和可展开的运行信息。名片按内容收起，在窄屏使用有高度上限的底部面板。
 

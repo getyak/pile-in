@@ -487,6 +487,8 @@ The timeline returns display metadata only. `media-preview` and `media-save` acc
 
 ### Matrix message reactions
 
+Desktop encrypted chat `send` accepts optional `mentionMxids` with up to ten distinct Matrix account IDs. This form requires the original `expectedAccount` and `expectedDeviceId`. The renderer checks each selected account is a joined member other than the sender, then writes `m.mentions.user_ids` into the encrypted message content. A timeline snapshot provides `mentionableMxids` for the active room. A retry confirms the same mention targets as the original send.
+
 Desktop Matrix IPC accepts `{action:"react",roomId,eventId,emoji,expectedAccount?}`. An emoji sets the signed-in account's reaction to an acknowledged, decrypted text or attachment event in the current room timeline. `emoji:null` removes that account's reactions to the event. The runtime uses the joined encrypted-room send policy, including acceptance for friend rooms, and derives every reaction ID it redacts from events authored by the current account. The palette is `👍 ❤️ 😂 🎉 🤔 👀 ✅`. A `timeline` or `react` snapshot can include `messages[].reactions[]` with `sender`, `senderName` and `emoji`.
 
 ### One-off Agent replies in Matrix private chats

@@ -32,7 +32,7 @@ test("an Agent card is encrypted message content with an immutable send receipt"
   const { client, room } = fixture();
   const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$card" });
   await sendMatrixText(client, room, "", transactionId, undefined, undefined, card);
-  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body: "分享了 Agent 名片 · Research", [key]: card });
+  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body: "分享了 Agent 名片 · Research", "m.mentions": {}, [key]: card });
   const confirmed = encryptedEvent("$card", own, { [key]: card, body: "分享了 Agent 名片 · Research" });
   vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([confirmed]);
   assert.deepEqual(readEncryptedMatrixMessages([confirmed])[0]?.agentCard, card);
@@ -75,7 +75,7 @@ test("contact cards round-trip through encrypted history, preserve caption and b
   const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$contact" });
   await sendMatrixText(client, room, "认识一下", transactionId, undefined, undefined, undefined, card);
   const body = "分享了联系人名片 · Chen\n\n认识一下";
-  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body, [key]: card });
+  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body, "m.mentions": {}, [key]: card });
   const confirmed = encryptedEvent("$contact", own, { [key]: card, body });
   vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([confirmed]);
   const row = readEncryptedMatrixMessages([confirmed])[0];
@@ -231,7 +231,7 @@ test("an encrypted owned Agent reply has distinct attribution and cannot replace
   vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([]);
   send.mockResolvedValue({ event_id: "$new" });
   await sendMatrixText(client, room, text, "new-agent-reply", agent);
-  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body: text, "com.agentstudio.own_agent.v1": agent });
+  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body: text, "m.mentions": {}, "com.agentstudio.own_agent.v1": agent });
 });
 
 
@@ -328,7 +328,7 @@ test("sends a rich reply by event ID and rejects missing or changed targets", as
   const reply = sendMatrixText(client, room, "reply", transactionId, undefined, "$second");
   assert.equal(send.mock.calls.length, 1);
   assert.deepEqual(send.mock.calls[0], [roomId, {
-    msgtype: MsgType.Text, body: "reply", "com.agentstudio.reply_without_fallback.v1": true, "m.relates_to": { "m.in_reply_to": { event_id: "$second" } },
+    msgtype: MsgType.Text, body: "reply", "m.mentions": {}, "com.agentstudio.reply_without_fallback.v1": true, "m.relates_to": { "m.in_reply_to": { event_id: "$second" } },
   }, transactionId]);
   await assert.rejects(sendMatrixText(client, room, "reply", transactionId, undefined, "$first"), /发送标识/);
   finish({ event_id: "$reply" });
@@ -446,4 +446,33 @@ test("only an original encrypted video in the exact room becomes a noninteractiv
   const document = encryptedEvent("$document", peer, { msgtype: MsgType.File, body: "original.pdf", file: encryptedFile });
   assert.equal(messages([document])[0]?.media?.kind, "file");
   assert.equal(messages([document])[0]?.unsupportedAttachment, undefined);
+});
+
+test("explicit Matrix mentions are stored with the original encrypted send", async () => {
+  const { client, room } = fixture();
+  const body = "Hi @Bob";
+  vi.spyOn(room, "getMember").mockReturnValue({ membership: "join" } as ReturnType<Room["getMember"]>);
+  const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$mention" });
+  await sendMatrixText(client, room, body, transactionId, undefined, undefined, undefined, undefined, [peer]);
+  assert.deepEqual(send.mock.calls[0]?.[1], { msgtype: MsgType.Text, body, "m.mentions": { user_ids: [peer] } });
+  const confirmed = encryptedEvent("$mention", own, { body, "m.mentions": { user_ids: [peer] } });
+  vi.spyOn(room.getLiveTimeline(), "getEvents").mockReturnValue([confirmed]);
+  await sendMatrixText(client, room, body, transactionId, undefined, undefined, undefined, undefined, [peer]);
+  await assert.rejects(sendMatrixText(client, room, body, transactionId), /发送标识/);
+  assert.equal(send.mock.calls.length, 1);
+});
+
+test("a mention cannot notify a person who is not in the room", async () => {
+  const { client, room } = fixture();
+  const send = vi.spyOn(client, "sendMessage").mockResolvedValue({ event_id: "$wrong-member" });
+  await assert.rejects(sendMatrixText(client, room, "Hi @Bob", transactionId, undefined, undefined, undefined, undefined, [peer]), /成员/);
+  assert.equal(send.mock.calls.length, 0);
+});
+
+test("only a structured incoming Matrix mention marks the current user", () => {
+  const mention = encryptedEvent("$selected", peer, { body: "HI @Alice", "m.mentions": { user_ids: [own] } });
+  const plain = encryptedEvent("$typed", peer, { body: "HI @Alice" });
+  const ownMessage = encryptedEvent("$own", own, { body: "HI @Alice", "m.mentions": { user_ids: [own] } });
+  assert.deepEqual(readEncryptedMatrixMessages([mention, plain, ownMessage], undefined, own)
+    .map(message => message.mentionsMe), [true, undefined, undefined]);
 });

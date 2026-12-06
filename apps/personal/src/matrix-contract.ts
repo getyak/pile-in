@@ -163,7 +163,7 @@ export type MatrixCommand = (MatrixAgentCommand
   | { action: "verify-start" | "verify-setup"; roomId: string }
   | { action: "verify-accept" | "verify-cancel"; roomId: string; flowId: string }
   | { action: "verify-reply"; roomId: string; flowId: string; comparisonId: string; matches: boolean }
-  | { action: "send"; roomId: string; text: string; transactionId: string; replyTo?: string; agentCard?: MatrixAgentCard; contactCard?: MatrixContactCard }
+  | { action: "send"; roomId: string; text: string; transactionId: string; replyTo?: string; agentCard?: MatrixAgentCard; contactCard?: MatrixContactCard; mentionMxids?: string[] }
   | { action: "media-send"; roomId: string; media: MatrixMediaInput; transactionId: string }
   | { action: "media-preview" | "media-save"; roomId: string; eventId: string }
   | { action: "react"; roomId: string; eventId: string; emoji: MatrixReactionEmoji | null }
@@ -223,6 +223,7 @@ export interface MatrixMessage {
   sender: string;
   senderName?: string;
   ownTransactionId?: string;
+  mentionsMe?: true;
   replyTo?: string;
   agent?: MatrixOwnAgentPresentation;
   agentCard?: MatrixAgentCard;
@@ -249,9 +250,11 @@ export interface MatrixSnapshot {
   rooms: MatrixRoomSummary[];
   officialWelcomeRoom?: { roomId: string; joined: boolean; cardSent: boolean; left?: true };
   activeRoomId?: string;
+  mentionableMxids?: string[];
   messages?: MatrixMessage[];
   ownAgentFailures?: { requestId: string; name: string }[];
   ownAgentSendRejection?: "unavailable";
+  mentionSendRejection?: "member-unavailable";
   agents?: FederatedRoomAgents;
   groupAgents?: FederatedGroupAgents;
   workspaceEdit?: FederatedWorkspaceEdit;

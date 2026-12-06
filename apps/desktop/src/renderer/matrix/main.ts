@@ -18,7 +18,7 @@ import {
 } from "../../shared/federated-matrix";
 import { MatrixVerification, MatrixVerificationError } from "./verification";
 import { MatrixFriendPresence, matrixPresenceRequest } from "./friend-presence";
-import { acknowledgedMatrixText, matrixDisplayName, matrixOwnAgentReceipt, readEncryptedMatrixMessages, sendMatrixText, sendScopedMatrixText, setMatrixReaction, withScopedMatrixRecipients } from "./messages";
+import { acknowledgedMatrixText, matrixDisplayName, MatrixMentionTargetError, matrixOwnAgentReceipt, readEncryptedMatrixMessages, sendMatrixText, sendScopedMatrixText, setMatrixReaction, withScopedMatrixRecipients } from "./messages";
 import { readMatrixMedia } from "./media-crypto";
 import { downloadMatrixMedia, matrixMediaEvent, MatrixMediaError, sendMatrixMedia } from "./media";
 import { decryptMatrixKeyFile, encryptMatrixKeyFile } from "../../shared/matrix-key-file";
@@ -938,9 +938,12 @@ function snapshot(roomId?: string, messages = false): MatrixSnapshot {
         officialWelcomeCard(event, officialWelcomeRoom!.roomId))),
     ...(welcomeRoomLeft && { left: true as const }),
   };
+  const room = roomId && messages ? client?.getRoom(roomId) : undefined;
+  const mentionableMxids = room && myMembership(room) === KnownMembership.Join
+    ? room.getJoinedMembers().filter(member => member.userId !== account?.mxid).map(member => member.userId) : undefined;
   return { state, account, rooms: presenceIsLive && friendPresence ? friendPresence.project(organized) : organized,
     ...(welcome && { officialWelcomeRoom: welcome }),
-    ...(roomId ? { activeRoomId: roomId } : {}),
+    ...(roomId ? { activeRoomId: roomId } : {}), ...(mentionableMxids ? { mentionableMxids } : {}),
     ...(roomId && messages ? { messages: timeline(roomId) } : {}) };
 }
 
@@ -1717,22 +1720,31 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const summary = roomSummary(room);
       if (!summary || !canSendMatrixText(summary)) throw new MatrixActionError("等待加入加密会话并确认好友关系");
       const active = client;
-      const send = () => sendMatrixText(active, room, command.text, command.transactionId, undefined, command.replyTo, command.agentCard, command.contactCard);
+      const send = async () => {
+        try {
+          await sendMatrixText(active, room, command.text, command.transactionId, undefined, command.replyTo, command.agentCard, command.contactCard, command.mentionMxids);
+          return true;
+        } catch (error) {
+          if (error instanceof MatrixMentionTargetError) return false;
+          throw error;
+        }
+      };
+      let sent: boolean;
       if ((command.agentCard || command.contactCard) && summary.kind === "group") {
         if (command.agentCard?.publicationId) throw new MatrixActionError("群聊名片不能携带私聊共享标识");
         // Profile-only cards use the same encrypted recipient and history rules as group text.
-        await send();
+        sent = await send();
       } else if (command.agentCard || command.contactCard) {
         const peer = verifiedContactPeer(active, room.roomId);
         if (!peer || summary.peerMembership !== KnownMembership.Join) throw new MatrixActionError("请在已加入的好友私聊中分享名片");
         const owner = account.mxid;
-        await withScopedMatrixRecipients(room, members => {
+        sent = await withScopedMatrixRecipients(room, members => {
           const users = new Set(members.map(member => member.userId));
           return !signal.aborted && verifiedContactPeer(active, room.roomId) === peer &&
             users.size === 2 && users.has(owner) && users.has(peer);
         }, send);
-      } else await send();
-      return { snapshot: snapshot(room.roomId, true) };
+      } else sent = await send();
+      return { snapshot: { ...snapshot(room.roomId, true), ...(!sent && { mentionSendRejection: "member-unavailable" as const }) } };
     }
     case "media-send": {
       const active = client;
