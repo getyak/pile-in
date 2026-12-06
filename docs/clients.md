@@ -380,7 +380,9 @@ Matrix 私聊使用联系人昵称、人物头像和左右气泡。点击聊天�
 
 在已建立的 Matrix 好友私聊和加密群聊里，输入 `@` 或点击 `matrix-mention-open` 可以搜索已保存、可分享的 Agent 与已添加的 Matrix 或 Pile In 好友。搜索支持名称、备注和账号标识。输入独立的 Agent 搜索词后，回车直接发送高亮的 Agent 名片。按 Tab 或点结果，先在 `matrix-agent-card-draft` 或 `matrix-contact-card-draft` 预览，再用回车或发送按钮发送。附言可选。已有附言时，第一次回车保留附言并选中名片。`matrix-ask-agent` 仍用于在好友私聊中请本机 Agent 回答。
 
-聊天中的 `matrix-agent-card` 显示头像、名称和简介。所有能看到消息的人都可点卡片，打开 `matrix-agent-card-details` 查看分享时的完整资料。拥有原有分享入口的私聊收件人可在详情通过 `matrix-agent-card-open` 打开 Agent 对话。
+聊天中的 `matrix-agent-card` 显示头像、名称和简介。打开 `matrix-agent-card-details` 后可看到分享者、简介、已分享的技能和可展开的运行信息。名片按内容收起，在窄屏使用有高度上限的底部面板。
+
+加密好友私聊中的收件人会按名片的分享标识核对当前权限。授权可见的卡片通过 `matrix-agent-card-open` 进入申请、待审记录或已有对话。打开名片和进入对话都不会发送消息。仅资料的名片（包括旧版名片和群聊中的名片）可以通过 `matrix-agent-card-ask` 回到原聊天询问分享者。输入框为空时会填入可编辑的引用草稿，已有草稿会保留。自己发出的私聊名片提供 `matrix-agent-card-manage`，打开该好友的共享设置。
 
 单独发送完整的 HTTP(S) 网页地址会显示 `matrix-web-link-card`。卡片只使用地址中的域名和路径，点击后在外部浏览器打开。正文中的地址、已有邀请和回复仍走原消息逻辑。其他卡片类型的呈现和版本设计见[聊天卡片设计](personal/chat-cards.md)。
 
