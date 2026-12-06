@@ -297,7 +297,8 @@ export function createMobileCompanion({
       return Boolean(connection && !connection.node);
     },
   };
-  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, onThreadChanged, missing });
+  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, onThreadChanged, missing,
+    durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions
     ? createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision }) : undefined;

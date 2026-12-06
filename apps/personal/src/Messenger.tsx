@@ -51,6 +51,7 @@ import { useConversationPreferences } from "./conversation-preferences";
 import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDelivery } from "./account-conversation-draft";
 import { useReceivedConversations } from "./use-received-conversations";
 import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
+import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { hasSyncedContactLabels } from "./friends-account-state";
 import { isEstablishedMatrixContact, MatrixChat, MatrixConnectionSettings, MatrixContactCard, MatrixFriends, MatrixRoomRow, matrixPeer, matrixRoomName, useManagedMatrix, useMatrix } from "./MatrixConversations";
@@ -190,6 +191,7 @@ function Messenger() {
   const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot } = useFriendsAccount();
   const friendsState = accountState ?? undefined;
   const ownedWorkspaceActor = desktop && friendsState?.auth?.signedIn ? friendsState.profile?.code : undefined;
+  useOwnedWorkspaceSendWorker(ownedWorkspaceActor, friendsState?.origin);
   const ownedWorkspaceAccount = ownedWorkspaceActor ? JSON.stringify([friendsState?.origin, ownedWorkspaceActor]) : undefined;
   const [ownedWorkspaceRequest, setOwnedWorkspace] = useState<{ account: string; chat?: OwnedWorkspaceTarget }>();
   const ownedWorkspace = ownedWorkspaceRequest?.account === ownedWorkspaceAccount ? ownedWorkspaceRequest : undefined;

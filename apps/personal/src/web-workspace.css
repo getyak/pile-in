@@ -411,6 +411,7 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-abandoned-message small { display: block; margin-top: 4px; }
 .web-owned-chat-timeline { display: flex; flex-direction: column; gap: 9px; }
 .web-owned-chat-timeline .web-message { min-width: 0; overflow-wrap: anywhere; }
+.web-owned-message-state { display: block; margin-top: 4px; font-size: 11px; }
 .web-owned-chat-timeline .web-agent-reply { align-self: flex-start; padding: 8px 12px; border: 1px solid var(--web-line); border-radius: 13px 13px 13px 3px; }
 .web-excerpt-trigger { margin-block-start: 6px; }
 .web-excerpt-trigger[hidden] { display: none; }
