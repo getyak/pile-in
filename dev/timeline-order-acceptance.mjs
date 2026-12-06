@@ -112,6 +112,13 @@ try {
   await expect.poll(revisionInLocation).toBe(secondRevision);
   pass('approval and v2 re-share publish in order, and delivery opens only its originally authorized revision');
 
+  app.store.updateThread(direct.id, thread => { thread.messages[0].role = 'system'; });
+  await enter(direct.id);
+  await timeline.getByTestId('im-timeline-source').first().click();
+  const systemSource = timeline.getByTestId('im-schedule-event').locator('..');
+  await expect(systemSource).toBeFocused();
+  pass('delivery source navigation also focuses schedule events that have no message bubble');
+
   const earlier = (await send(group.id, '这是最初的问题')).messages.at(-1);
   const firstQuestion = messageById(earlier.id);
   const runId = 'run_delayed_timeline_fixture';

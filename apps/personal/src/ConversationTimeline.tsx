@@ -110,8 +110,10 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     onMore();
   }
   const locate = (timeline: HTMLElement, id: string) => {
-    const node = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+    const node = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`) ||
+      timeline.querySelector<HTMLElement>(`[data-timeline-key="${CSS.escape(`message:${id}`)}"]`);
     if (!node) return false;
+    node.tabIndex = -1;
     node.dataset.replyFocus = "";
     node.addEventListener("blur", () => delete node.dataset.replyFocus, { once: true });
     node.focus({ preventScroll: true });
