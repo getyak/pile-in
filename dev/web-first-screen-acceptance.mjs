@@ -21,6 +21,13 @@ const viewports = [
 ];
 // The deployment gate needs two separate HTTPS hosts, so the acceptance serves the client state instead.
 const matrixWebOrigin = 'https://matrix.agentroom.test';
+const officialWelcomeLink = 'https://matrix.to/#/%23welcome%3Aagentroom-matrix.roamorrow.com';
+async function expectOfficialWelcomeLink(locator) {
+  await expect(locator).toHaveAttribute('href', officialWelcomeLink);
+  await expect(locator).toHaveAttribute('target', '_blank');
+  await expect(locator).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(locator).toContainText('用 Matrix 账号加入');
+}
 
 async function firstScreen({ label, matrixWeb }) {
   const dataDir = await mkdtemp(join(evidence, `web-first-screen-${label}-`));
@@ -81,13 +88,8 @@ async function firstScreen({ label, matrixWeb }) {
     assert.match(await connect.innerText(), /连接一台电脑/);
     assert.match(await connect.getAttribute('href'), /view=agents/);
     assert.match(await connect.getAttribute('href'), /setup=runner/);
-    if (matrixWeb) {
-      await expect(page.getByTestId('web-welcome-group-status')).toHaveCount(0);
-      assert.equal(await page.getByTestId('web-welcome-group-open').getAttribute('href'), matrixWebOrigin);
-    } else {
-      await expect(page.getByTestId('web-welcome-group-open')).toHaveCount(0);
-      assert.equal(await page.getByTestId('web-welcome-group-status').getAttribute('data-status'), 'preparing');
-    }
+    await expectOfficialWelcomeLink(page.getByTestId('web-welcome-group-open'));
+    await expect(page.getByTestId('web-official-welcome-link')).toHaveCount(0);
 
     for (const viewport of viewports) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -114,6 +116,7 @@ async function firstScreen({ label, matrixWeb }) {
 
     await page.goto(service.origin + '/app?view=settings');
     await expect(page.getByTestId('web-settings')).toBeVisible();
+    if (matrixWeb) await expect(page.getByTestId('web-matrix-open')).toHaveAttribute('href', matrixWebOrigin);
     await page.getByTestId('web-nav-chats').press('Enter');
     await expect(page.getByTestId('web-welcome')).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('web-welcome-title');
@@ -211,6 +214,11 @@ async function returningScreen() {
     await page.goto(service.origin + '/app');
     await expect(page.getByTestId('web-workspace')).toBeVisible();
     await expect(page.getByTestId('web-welcome')).toHaveCount(0);
+    await expectOfficialWelcomeLink(page.getByTestId('web-official-welcome-link'));
+    await page.getByTestId('web-conversation-search').fill('来都来了');
+    await expect(page.getByTestId('web-official-welcome-link')).toBeVisible();
+    await expect(page.getByTestId('web-friend-conversation')).toHaveCount(0);
+    await page.getByTestId('web-conversation-search').clear();
     await expect(page.getByTestId('web-agent-conversation')).toHaveCount(1);
     await expect(page.getByTestId('web-friend-conversation')).toHaveCount(1);
 
@@ -324,6 +332,6 @@ async function returningScreen() {
   }
 }
 
-await firstScreen({ label: 'preparing', matrixWeb: false });
+await firstScreen({ label: 'matrix-permalink', matrixWeb: false });
 await firstScreen({ label: 'matrix-web', matrixWeb: true });
 await returningScreen();
