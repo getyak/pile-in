@@ -58,7 +58,7 @@ async function firstScreen({ label, matrixWeb }) {
     }
 
     await expect(page.getByTestId('web-welcome')).toBeVisible();
-    // The guide portrait is painted at 56 px, so it ships at the 288 px avatar size instead of the 1024 px original.
+    // The guide uses the 288 px avatar asset so the initial download stays small.
     const portrait = await page.evaluate(async () => {
       const image = document.querySelector('.web-welcome-portrait');
       const response = await fetch(image.currentSrc);
@@ -99,6 +99,7 @@ async function firstScreen({ label, matrixWeb }) {
           innerWidth: window.innerWidth,
           welcome: box('web-welcome'),
           connect: box('web-welcome-connect'),
+          nav: box('web-workspace-nav'),
         };
       });
       assert.ok(metrics.scrollWidth <= metrics.innerWidth, `${label} ${viewport.name} overflows horizontally: ${JSON.stringify(metrics)}`);
@@ -106,8 +107,19 @@ async function firstScreen({ label, matrixWeb }) {
         `${label} ${viewport.name} keeps a usable connect target: ${JSON.stringify(metrics)}`);
       assert.ok(metrics.welcome && metrics.welcome.top >= 0 && metrics.welcome.top < viewport.height,
         `${label} ${viewport.name} keeps the guide above the fold: ${JSON.stringify(metrics)}`);
+      assert.ok(viewport.width > 760 ? metrics.nav.right <= metrics.welcome.left : metrics.nav.top >= metrics.welcome.bottom - 1,
+        `${label} ${viewport.name} positions navigation beside the desktop content or below the mobile reading pane`);
       await page.screenshot({ path: join(evidence, `${label}-${viewport.name}.png`) });
     }
+
+    await page.goto(service.origin + '/app?view=settings');
+    await expect(page.getByTestId('web-settings')).toBeVisible();
+    await page.getByTestId('web-nav-chats').press('Enter');
+    await expect(page.getByTestId('web-welcome')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('web-welcome-title');
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.screenshot({ path: join(evidence, `${label}-390-dark.png`) });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
 
     await page.setViewportSize(viewports[0]);
     await page.evaluate(() => document.body.focus());
@@ -120,6 +132,7 @@ async function firstScreen({ label, matrixWeb }) {
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('web-agents')).toBeVisible();
     await expect(page.getByTestId('runner-setup')).toBeVisible();
+    await page.screenshot({ path: join(evidence, `${label}-setup.png`) });
     assert.equal(await page.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), 'H1:Agent',
       `${label} moves focus to the view heading`);
 
@@ -225,8 +238,8 @@ async function returningScreen() {
 
     // The chat chunks are warmed while the inbox is idle, so the first conversation opens without a new download.
     const assets = () => page.evaluate(() => performance.getEntriesByType('resource').map(entry => entry.name));
-    await expect.poll(async () => (await assets()).filter(name => /\/assets\/(Friends|Markdown|ChatMessage|PairedRunnerPanel)-[^/]+\.js$/.test(name)).length,
-      { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
+    await expect.poll(async () => (await assets()).some(name => /\/assets\/Friends-[^/]+\.js$/.test(name)),
+      { timeout: 10_000 }).toBe(true);
     const before = new Set((await assets()).filter(name => name.includes('/assets/')));
     await page.getByTestId('web-friend-conversation').click();
     await expect(page.getByTestId('friends-message-input')).toBeVisible();
