@@ -15,8 +15,8 @@ test('guest and legacy group identities stay out of the personal directory', () 
 });
 test('the directory shows the current guide once while people with the old name stay visible', () => {
   const contacts = [
-    { id: 'agentroom_roomie', name: '阿屋 Roo', systemRole: 'guide' },
-    { id: 'agentroom_guide', name: '阿屋 Roo', systemRole: 'guide' },
+    { id: 'agentroom_roomie', name: 'Scout', systemRole: 'guide' },
+    { id: 'agentroom_guide', name: 'Scout', systemRole: 'guide' },
     { id: 'my-agent', name: 'Kit' },
   ];
   assert.deepEqual(directoryContacts(contacts, 'agentroom_guide').map(c => c.id), ['agentroom_guide', 'my-agent']);

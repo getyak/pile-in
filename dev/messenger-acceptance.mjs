@@ -345,10 +345,12 @@ try {
   expect(replyWithSoul.messages.at(-1).text).toContain('核对事实，简洁回答。');
   check('the real chat execution path receives the saved Soul in the next ordinary prompt');
 
-  await page.getByTestId('im-nav-contacts').click(); await page.getByTestId('im-discovery-entry').click();
+  await page.getByTestId('im-nav-chats').click();
+  await page.getByTestId(`im-chat-${(await request('/bootstrap')).workspace.guideThreadId}`).click();
+  await page.getByTestId('workspace-guide-discover').click();
   await expect(page.getByTestId('im-host-discovery')).toBeVisible();
   await page.getByTestId(`im-discovery-open-${researcher.id}`).click();
-  expect(new URL(page.url()).searchParams.get('thread')).toBe(directId);
+  await expect.poll(() => new URL(page.url()).searchParams.get('thread')).toBe(directId);
   check('read-only host discovery opens the existing conversation without creating a duplicate identity');
   await page.getByTestId('im-promote-group').click();
   await page.getByTestId('im-member-agent_codex').check();

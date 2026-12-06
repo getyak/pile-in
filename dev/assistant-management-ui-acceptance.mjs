@@ -50,6 +50,10 @@ try {
     catalog.operations = [operation, ...catalog.operations]; return fulfill(route, operation);
   });
   await page.goto(`http://127.0.0.1:${host.address().port}`);
+  await expect(page.getByTestId('im-pinned')).toContainText('Scout');
+  const addedContactIds = () => host.store.list('contact')
+    .filter(contact => contact.added === true && contact.id !== 'self').map(contact => contact.id).sort();
+  const contactsBeforeInstall = addedContactIds();
   const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
   await open();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('添加并聊天');
@@ -85,8 +89,7 @@ try {
   await expect(page.getByTestId('im-assistant-update-acp_fixture')).toContainText('4.0.0');
   await page.getByTestId('im-local-tab-local').click();
   await expect(page.getByTestId('im-local-candidate-acp_fixture')).toBeVisible();
-  const added = host.store.list('contact').filter(contact => contact.added === true && contact.id !== 'self');
-  assert.equal(added.length, 0, 'Installing a catalog item must not adopt a contact automatically');
+  assert.deepEqual(addedContactIds(), contactsBeforeInstall, 'Installing a catalog item must not adopt a contact automatically');
   check('ambiguous install reuses its original version/clientId despite refresh; success refreshes local discovery');
 
   refreshFailure = true;

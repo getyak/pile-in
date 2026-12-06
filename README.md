@@ -20,7 +20,7 @@
 
 ## From a conversation to something you can use
 
-- **Give your AI a seat at the table.** Start with **阿屋 Roo**, the built-in guide. Add the Codex, Claude Code, or Pi you already use as an Agent contact. Give it a name and role, talk one-on-one, or bring it into a group. Mention a specific Agent when you need its help. Personal connectors for ChatGPT Dots, Muse, Grok Bot, and Cue run in your own Mac workspace. [Connector guide](docs/connectors.md)
+- **Give your AI a seat at the table.** Start with **Scout**, the built-in guide. Add the Codex, Claude Code, or Pi you already use as an Agent contact. Give it a name and role, talk one-on-one, or bring it into a group. Mention a specific Agent when you need its help. Personal connectors for ChatGPT Dots, Muse, Grok Bot, and Cue run in your own Mac workspace. [Connector guide](docs/connectors.md)
 - **Bring friends into the conversation.** Use a Pile In account for Friends messages and groups on Mac, iPhone, and Web. On Mac you can share an eligible Codex or Pi contact by link and choose who can request a conversation.
 - **Keep the work with the chat.** Propose a shared document or website in a group, review who can contribute, and preview the saved version. For actions that need your approval, open the request from the conversation or the approval inbox and review its source, target, and contents.
 
@@ -72,7 +72,7 @@ Your private Mac workspace stores its conversations and artifact files locally. 
 
 ## Get started
 
-1. **Mac · Alpha.** Download the Apple Silicon archive, move Pile In to Applications, and open Roo's first conversation. Open Releases to find the signed, notarized builds, checksums, and release notes. [Mac releases](https://github.com/getyak/pile-in/releases) · [Installation guide](https://getyak.github.io/pile-in/#download)
+1. **Mac · Alpha.** Download the Apple Silicon archive, move Pile In to Applications, and open Scout's first conversation. Open Releases to find the signed, notarized builds, checksums, and release notes. [Mac releases](https://github.com/getyak/pile-in/releases) · [Installation guide](https://getyak.github.io/pile-in/#download)
 2. **iPhone and Web.** See the iPhone build and pairing guide or sign in to the Web workspace with your Pile In account. [iPhone guide](apps/ios/README.md) · [Open Web](https://agentroom-friends.roamorrow.com/app) · [Web guide](docs/personal/web-workspace.md)
 3. **Windows.** Chat on Web, and run an Agent on your own machine through WSL 2. [Windows guide](docs/personal/windows.md)
 

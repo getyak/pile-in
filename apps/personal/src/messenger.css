@@ -195,9 +195,6 @@
 .im-contact-list .im-row-copy { gap: 1px; }
 .im-contact-list .im-row-copy strong { font-size: 13px; }
 .im-contact-list .im-row-copy small { font-size: 11px; }
-.im-contact-list .im-onboarding-entry { min-height: 33px; margin-block: 0; padding: 5px 8px; }
-.im-contact-list .im-onboarding-entry > svg { width: 15px; height: 15px; }
-.im-contact-list .roomie-entry-icon { width: 21px; height: 21px; }
 .im-contact-device { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--im-muted); }
 
 .im-handle { color: var(--im-blue); font-size: 12px; overflow-wrap: anywhere; }
@@ -551,10 +548,6 @@
   .im-chat-row.selected, .im-nav-item.selected { outline: 1px solid var(--im-blue); outline-offset: -1px; }
 }
 
-.im-onboarding-entry { display: flex; align-items: center; gap: 10px; width: calc(100% - 24px); margin: 2px 12px; padding: 10px; border-radius: 9px; color: var(--im-muted); text-align: left; font-size: 12px; }
-.im-onboarding-entry:hover { background: var(--im-hover); color: var(--im-ink); }
-.im-onboarding-entry span { flex: 1; }
-.im-onboarding-entry small { display: none; }
 .im-onboarding-dialog { max-width: 650px; }
 .im-onboarding-intro { display: flex; gap: 14px; align-items: flex-start; }
 .im-onboarding-intro h2 { margin: 0 0 7px; font-size: 19px; line-height: 1.5; }

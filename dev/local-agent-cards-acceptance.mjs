@@ -132,7 +132,8 @@ try {
   checks.push('unconfigured agents stay out of the default directory and remain discoverable by search');
   await page.getByTestId('im-contact-agent_codex').click();
   await expect(page.getByTestId('im-agent-card')).toContainText(native ? '额度由模型提供商管理' : '服务尚未提供额度数据');
-  await page.getByTestId('im-local-add-entry').click();
+  await page.getByTestId('im-contact-agentroom_guide').dblclick();
+  await page.getByTestId('workspace-guide-local').click();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('打开聊天');
   await page.getByTestId('im-local-refresh').click();
   await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();
@@ -170,6 +171,7 @@ try {
     await expect(page.getByTestId('personal-modal')).toContainText('连接');
     expect(server.store.get('contact', 'agent_pi').added).toBe(false);
     await page.getByTestId('personal-modal-close').click();
+    await page.getByTestId('im-nav-contacts').click();
     await page.getByTestId('im-new').click();
     await expect(page.getByTestId('im-local-picker')).toBeVisible();
     checks.push('signed-out assistant directs to setup without adoption or model execution');

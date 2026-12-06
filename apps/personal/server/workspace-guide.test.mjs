@@ -30,11 +30,11 @@ test('fresh workspace has one real guide conversation without executing a model'
   assert.equal(boot.workspace.guide.agentId, 'codex');
   assert.equal(boot.workspace.guide.executionVerified, false);
   const contact = (await s.get('/contacts')).contacts.find(c => c.systemRole === 'guide');
-  assert.equal(contact.name, '阿屋 Roo'); assert.equal(contact.avatar, null);
+  assert.equal(contact.name, 'Scout'); assert.equal(contact.avatar, null);
   assert.equal(contact.availability, 'ready');
   const thread = await s.get(`/threads/${boot.workspace.guide.threadId}`);
   assert.equal(thread.messages.length, 1); assert.equal(thread.runs.length, 0);
-  assert.match(thread.messages[0].text, /阿屋 Roo/);
+  assert.match(thread.messages[0].text, /Scout/);
   await Promise.all([s.get('/bootstrap'), s.get('/contacts'), s.get('/bootstrap')]);
   await s.restart();
   const again = await s.get('/bootstrap');
@@ -63,13 +63,15 @@ test('missing backend still offers a guide, binds when configured, and never sil
   assert.equal((await s.get('/contacts')).contacts.find(c => c.id === guide.contactId).availability, 'login_required');
 });
 
-test('populated workspace keeps its normal entry; reopening deliberately creates 阿屋 Roo', async t => {
+test('populated workspaces get Scout without restarting onboarding', async t => {
   const s = await setup(t, [agent('codex')]);
   s.app.store.put('memory', { id: 'private', text: 'private secret fixture' });
   await s.restart();
-  assert.equal((await s.get('/bootstrap')).workspace.guide, null);
-  s.app.store.put('setting', { id: 'workspace-onboarding', completed: false });
+  const fastBoot = (await s.get('/bootstrap?discover=0')).workspace;
+  assert.equal(fastBoot.onboardingCompleted, true);
+  assert.equal(fastBoot.guideThreadId, fastBoot.guide.threadId);
   const { guide } = (await s.get('/bootstrap')).workspace;
+  assert.equal(guide.threadId, fastBoot.guideThreadId);
   assert.equal(guide.agentId, 'codex');
   assert.equal(guide.communityWelcome, undefined);
   assert.equal(s.app.store.get('memory', 'private').text, 'private secret fixture');
@@ -89,18 +91,15 @@ test('guide context is bounded facts, never private history or raw configuration
   assert.equal(context.executionVerified, false);
 });
 
-test('reopening a populated workspace preserves existing handles when seeding 阿屋 Roo', async t => {
+test('seeding Scout preserves existing handles', async t => {
   const s = await setup(t, [agent('codex')]);
-  s.app.store.put('contact', { id: 'owner-roo', kind: 'human', name: 'Roo 原联系人', handle: 'roo', version: 1, binding: null });
-  s.app.store.put('contact', { id: 'owner-roo', kind: 'human', name: '阿屋 Roo 原联系人', handle: 'roo', version: 1, binding: null });
-  s.app.store.put('contact', { id: 'owner-roo-2', kind: 'human', name: '其他联系人', handle: 'roo-2', version: 1, binding: null });
+  s.app.store.put('contact', { id: 'owner-scout', kind: 'human', name: 'Scout 原联系人', handle: 'scout', version: 1, binding: null });
+  s.app.store.put('contact', { id: 'owner-scout-2', kind: 'human', name: '其他联系人', handle: 'scout-2', version: 1, binding: null });
   await s.restart();
-  s.app.store.put('setting', { id: 'workspace-onboarding', completed: false });
   await s.get('/bootstrap');
   const contacts = (await s.get('/contacts')).contacts;
-  assert.equal(contacts.find(c => c.id === 'owner-roo').handle, 'roo');
-  assert.equal(contacts.find(c => c.id === 'owner-roo').handle, 'roo');
-  assert.equal(contacts.find(c => c.systemRole === 'guide').handle, 'roo-3');
+  assert.equal(contacts.find(c => c.id === 'owner-scout').handle, 'scout');
+  assert.equal(contacts.find(c => c.systemRole === 'guide').handle, 'scout-3');
   assert.equal(new Set(contacts.map(c => c.handle)).size, contacts.length);
 });
 
@@ -158,10 +157,10 @@ function seedCompanion(s, contactId = 'agentroom_roomie', patch = {}) {
   return { contact, thread };
 }
 
-test('completed onboarding still binds an existing Roo without seeding another conversation', async t => {
+test('completed onboarding still binds an existing Scout without seeding another conversation', async t => {
   const s = await setup(t, [agent('codex'), agent('claude')]);
   const original = seedCompanion(s, 'agentroom_guide');
-  assert.equal((await s.get('/bootstrap')).workspace.guide, null);
+  assert.equal((await s.get('/bootstrap')).workspace.guideThreadId, original.thread.id);
   const contact = (await s.get('/contacts')).contacts.find(c => c.id === original.contact.id);
   assert.equal(contact.binding.localAgentId, 'codex');
   assert.equal(contact.agentInfo.model, 'fixture-model');
@@ -169,6 +168,23 @@ test('completed onboarding still binds an existing Roo without seeding another c
   assert.equal(s.app.store.list('thread').length, 1);
   assert.deepEqual(s.app.store.require('thread', original.thread.id).messages, original.thread.messages);
   assert.equal(s.app.store.require('setting', 'workspace-onboarding').completed, true);
+});
+
+test('an existing setup-only conversation becomes the default Scout chat without duplication', async t => {
+  const s = await setup(t, [agent('codex')]);
+  const { contact, thread } = seedCompanion(s, 'agentroom_guide');
+  s.app.store.put('thread', { ...thread, purpose: 'roo_setup' });
+  s.app.store.put('setting', { id: 'roomie', threadId: thread.id });
+  const { workspace } = await s.get('/bootstrap?discover=0');
+  assert.equal(workspace.onboardingCompleted, true);
+  assert.equal(workspace.guide.contactId, contact.id);
+  assert.equal(workspace.guide.threadId, thread.id);
+  assert.equal(workspace.guideThreadId, thread.id);
+  assert.deepEqual(s.app.store.list('thread').map(record => record.id), [thread.id]);
+  const saved = s.app.store.require('thread', thread.id);
+  assert.equal(saved.purpose, undefined);
+  assert.equal(saved.title, 'Scout');
+  assert.deepEqual(saved.messages, thread.messages);
 });
 
 test('legacy Roomie gains a local CLI and its original DM dispatches through the normal worker', async t => {
@@ -184,7 +200,7 @@ test('legacy Roomie gains a local CLI and its original DM dispatches through the
   assert.equal(contact.systemRole, 'guide');
   assert.equal(contact.binding.localAgentId, 'claude');
   assert.equal(contact.availability, 'ready');
-  assert.equal(contact.name, '阿屋 Roo');
+  assert.equal(contact.name, 'Scout');
   for (const field of ['id', 'handle', 'instructions', 'configuration', 'avatar']) assert.deepEqual(contact[field], original[field]);
   assert.equal(s.app.store.get('contact', 'agentroom_guide'), null);
   assert.equal(s.app.store.require('thread', thread.id).purpose, undefined);
@@ -282,7 +298,7 @@ test('legacy migration rolls back routing and binding together on interruption',
 test('explicitly reopening guidance reuses the upgraded Roomie DM without a new introduction', async t => {
   const s = await setup(t, [agent('codex')]);
   const { contact, thread } = seedCompanion(s);
-  assert.equal((await s.get('/bootstrap')).workspace.guide, null);
+  assert.equal((await s.get('/bootstrap')).workspace.guideThreadId, thread.id);
   const response = await fetch(`http://127.0.0.1:${s.app.address().port}/api/workspace/onboarding`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'restart', clientId: 'legacy-reopen' }),
   });

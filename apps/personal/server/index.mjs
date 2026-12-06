@@ -1165,9 +1165,12 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && path === '/api/bootstrap') {
         const onboardingCompleted = Boolean(store.get('setting', 'workspace-onboarding')?.completed);
         if (url.search !== '?discover=0' || !onboardingCompleted) messenger.sync(await localAgents());
+        else if (!guide.state()) guide.sync({ agents: [] });
+        const guideState = guide.state();
         return json(response, 200, {
           friendsAccountReady: Boolean(friends.session),
-          workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guide.state(), guideContactId: roomie.contactId },
+          workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
+            guideThreadId: store.get('setting', 'roomie')?.threadId ?? guideState?.threadId },
           threads: store.list('thread').filter(visibleThread).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(thread => { const { id: threadId, title, status, summary, updatedAt, kind, memberIds, version, groupAvatar, messages, decisions } = thread;
             const last = messages.at(-1);
             return { id: threadId, title, status, summary, updatedAt,

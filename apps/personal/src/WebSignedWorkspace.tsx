@@ -1,3 +1,4 @@
+import { GUIDE_NAME } from "../server/guide-name.mjs";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -121,7 +122,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       return !workspace.querySelector(".web-conversations[data-loading]");
     };
     if (focusHeading()) return;
-    // Suspense can mount the heading later. On mobile an empty inbox also replaces its heading with Roo's.
+    // Suspense can mount the heading later. On mobile an empty inbox also replaces its heading with Scout's.
     const observer = new MutationObserver(() => {
       if (focusHeading()) observer.disconnect();
     });
@@ -311,7 +312,7 @@ function WebWelcome({ owner, matrixWebOrigin, go }: { owner: string; matrixWebOr
   return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
     <header className="web-welcome-header">
       <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
-      <h2 id="web-welcome-title" tabIndex={-1}>阿屋 Roo</h2>
+      <h2 id="web-welcome-title" tabIndex={-1}>{GUIDE_NAME}</h2>
     </header>
     <div className="web-welcome-scroll">
       <div className="web-welcome-thread">
@@ -555,7 +556,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
         {emptyInbox && !term && !archived && !unreadOnly &&
           <div className="web-guide-row" aria-current={!hasSelection ? "true" : undefined}>
             <img src={guidePortrait} width={36} height={36} alt="" />
-            <span><strong>阿屋 Roo</strong><small>连接你的第一台电脑</small></span>
+            <span><strong>{GUIDE_NAME}</strong><small>连接你的第一台电脑</small></span>
           </div>}
         {!loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
           (term || unreadOnly || archived || !emptyInbox) &&

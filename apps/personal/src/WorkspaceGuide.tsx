@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Search, Settings2, Sparkles, UserPlus, Users } from "lucide-react";
+import { ArrowRight, Check, Monitor, Search, Settings2, Sparkles, UserPlus, Users } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { api, key } from "./api";
 import type { Bootstrap } from "./types";
 import type { MatrixAction } from "./MatrixConversations";
 import type { MatrixSnapshot } from "./matrix-contract";
 import { ChatBubble } from "./ChatMessage";
+import { GUIDE_NAME } from "../server/guide-name.mjs";
 import "./workspace-guide.css";
 
 export function useOfficialWelcome(eligible: boolean, snapshot: MatrixSnapshot | undefined, act: MatrixAction) {
@@ -44,7 +45,7 @@ export function OfficialWelcomeInvitation({ welcome, onOpen }: {
 }) {
   if (!welcome || !welcome.room.joined && welcome.phase !== "failed") return null;
   const { room, phase, retry } = welcome;
-  return <ChatBubble incoming label="阿屋 Roo" testId="workspace-official-welcome">
+  return <ChatBubble incoming label={GUIDE_NAME} testId="workspace-official-welcome">
     <p>{room.joined
       ? room.cardSent ? "我把你加进官方群「来都来了」啦。靠窗位给你留着呢 👋" : "你已经在「来都来了」里啦。来看看大家在聊什么 👋"
       : "我想带你去「来都来了」，群聊暂时没连上。"}</p>
@@ -62,8 +63,8 @@ export function OfficialWelcomeInvitation({ welcome, onOpen }: {
   </ChatBubble>;
 }
 
-export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, onSetup, onRefresh }: {
-  data: Bootstrap; onDiscover: () => void; onLocal: () => void; onConnect: () => void; onRoles: () => void; onSetup: () => void; onRefresh: () => Promise<void>;
+export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, onSetup, onWorkspaces, onRefresh }: {
+  data: Bootstrap; onDiscover: () => void; onLocal: () => void; onConnect: () => void; onRoles: () => void; onSetup: () => void; onWorkspaces?: () => void; onRefresh: () => Promise<void>;
 }) {
   const guide = data.workspace?.guide;
   const [name, setName] = useState(data.workspace?.displayName === "你" ? "" : data.workspace?.displayName || "");
@@ -103,6 +104,7 @@ export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, 
       <button onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>添加本机助手<small>选择已安装的 Agent 作为联系人</small></span><ArrowRight size={16} /></button>
       <button onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>连接已有伙伴<small>账号、工具和其他设备的联系人申请</small></span><ArrowRight size={16} /></button>
       <button onClick={onRoles} data-testid="workspace-guide-roles"><Sparkles size={19} /><span>一起准备角色<small>实际测试后，挑选适合你的建议</small></span><ArrowRight size={16} /></button>
+      {onWorkspaces && <button onClick={onWorkspaces} data-testid="im-owned-workspaces-open"><Monitor size={19} /><span>我的工作区<small>使用其他 Mac 上的 Agent</small></span><ArrowRight size={16} /></button>}
       <button onClick={onSetup} data-testid="workspace-guide-setup"><Users size={19} /><span>整理项目与组队<small>选择目录、补充资料、准备话题群</small></span><ArrowRight size={16} /></button>
     </div>
   </section>;
