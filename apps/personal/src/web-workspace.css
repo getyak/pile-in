@@ -194,10 +194,11 @@
 .web-nav a:last-child { margin-block-start: auto; }
 /* A rail item hovers the way the Mac rail does (.im-nav-item:hover): the shared wash, with the icon's ink
    untouched. The selected item keeps the tint, the accent ink and its ring, so a hovered item no longer looks
-   like the selected one. */
+   like the selected one. Its rule is declared after the hover one, the way messenger-navigation.css re-declares
+   .im-nav-item.selected after messenger.css, so a hovered selected item keeps its tint as well. */
 .web-nav a[aria-current], .web-home:hover, .web-account-link:hover { color: var(--web-accent); }
-.web-nav a[aria-current] { background: var(--web-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--web-accent) 14%, transparent); }
 .web-nav a:hover, .web-home:hover, .web-account-link:hover { background: var(--web-hover); }
+.web-nav a[aria-current] { background: var(--web-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--web-accent) 14%, transparent); }
 .web-nav a > span, .web-account-link > strong {
   position: absolute;
   inline-size: 1px;

@@ -218,7 +218,8 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   border-radius: 8px;
   color: var(--web-muted);
 }
-/* These are the Mac message actions' .im-icon, so they hover with accent ink on the shared wash. */
+/* A message action hovers with accent ink on the shared wash, like every other control. Its box stays as the
+   stylesheets that share it define it, so it is not the Mac .im-icon's circle. */
 .web-peer-actions button:hover { color: var(--web-accent); background: var(--web-hover); }
 @media (hover: hover) and (pointer: fine) {
   .web-peer-message:not(:hover):not(:focus-within) .web-peer-actions { opacity: 0; }
