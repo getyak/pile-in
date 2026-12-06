@@ -85,7 +85,7 @@ export function WebFriendMessage({ body, quote, author, avatar, sentAt, mine, co
         {details}
       </div>
       {controls && <div className="web-peer-actions">{controls}</div>}
-      {Number.isFinite(timestamp.getTime()) && <time className="web-peer-time" dateTime={sentAt}
+      {Number.isFinite(timestamp.getTime()) && <time className="web-peer-time" data-testid="web-peer-time" dateTime={sentAt}
         title={`${peerMessageDay.format(timestamp)} ${peerMessageTime.format(timestamp)}`}>{peerMessageTime.format(timestamp)}</time>}
     </div>
   </article>;

@@ -185,15 +185,17 @@ button.web-peer-identity:hover { background: var(--web-well); }
   background: color-mix(in srgb, var(--web-accent) 7%, transparent);
   color: var(--web-ink);
 }
-/* The owner's bubble carries white ink, so a quote and a bare link inside it keep that ink. A link card
-   and a button-styled link paint their own surface, so they keep their own ink. */
+/* The owner's bubble carries white ink, so a quote and a bare link inside it keep that ink. A link card and a
+   button-styled link are left alone: the card paints its own surface and keeps its own ink, and the button
+   draws its own border. */
 .web-peer-message.mine .web-peer-bubble .friends-reply-context {
   color: #fff;
   background: color-mix(in srgb, #fff 18%, transparent);
   border-inline-start-color: rgb(255 255 255 / 75%);
 }
 .web-peer-message.mine .web-peer-bubble a:not(.chat-web-link):not(.friends-button) { color: #fff; text-decoration: underline; }
-/* A link card paints its own surface, so it keeps its own ink even where the bubble's ink is white. */
+/* A link card keeps its own ink even where the bubble's ink is white; this rule only has to outrank the
+   workspace's inherited link colour. */
 .web-peer-message.mine .web-peer-bubble .chat-web-link { color: var(--im-ink, var(--pile-ink)); }
 .web-peer-actions {
   position: absolute;
