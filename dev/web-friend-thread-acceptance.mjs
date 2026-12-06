@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
+
+const evidence = process.env.AGENTROOM_EVIDENCE_DIR;
+assert.ok(evidence, 'Give this acceptance an isolated evidence directory');
+await mkdir(evidence, { recursive: true, mode: 0o700 });
+const dataDir = await mkdtemp(join(evidence, 'friend-thread-'));
+const requireDesktop = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
+const { chromium, expect } = requireDesktop('@playwright/test');
+const codes = new Map();
+let clock = new Date('2026-11-21T09:00:00Z').getTime();
+let service, browser;
+
+try {
+  service = await openFriendsService({
+    dataDir, clock: () => clock,
+    staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
+    sendCode: async (recipient, code) => { codes.set(recipient, code); },
+  });
+  browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
+
+  const act = async (context, action, fields) => {
+    const result = await context.request.post(service.origin + '/api/friends', {
+      headers: { Origin: service.origin }, data: { action, ...fields },
+    });
+    assert.equal(result.status(), 200, 'fixture action ' + action);
+    return result.json();
+  };
+  const signIn = async (name, email) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const { challengeId } = await act(context, 'auth-start', { email });
+    const { profile } = await act(context, 'auth-verify', { challengeId, code: codes.get(email), name });
+    return { code: profile.code, context };
+  };
+  const owner = await signIn('小夏', 'thread-owner@example.test');
+  const peer = await signIn('林舟', 'thread-peer@example.test');
+  const { relationship } = await act(peer.context, 'request', { code: owner.code, version: 0 });
+  await act(owner.context, 'respond', { code: peer.code, decision: 'accept', version: relationship.version });
+
+  const send = (sender, recipient, text, replyTo) => {
+    clock += 1000;
+    return act(sender.context, 'send', { code: recipient.code, text, clientId: randomUUID(), ...(replyTo && { actorCode: sender.code, replyTo }) });
+  };
+  for (let index = 0; index < 18; index++) {
+    await send(peer, owner, `咖啡豆试喝笔记 · 第 ${index + 1} 次\n低一点的水温，后段会比较干净。\n周末把不同磨度并排比较一下。`);
+  }
+  clock += 86_400_000;
+  const { message: first } = await send(peer, owner, '周末去试一下那家新开的咖啡店？');
+  const { message: second } = await send(peer, owner, '河边那家，窗边可以坐两个人。');
+  await send(owner, peer, '可以。我十点从地铁口出来，沿河走过去。');
+  const { message: quoted } = await send(owner, peer, '就坐窗边吧。', second.id);
+  await send(peer, owner, '好，我带上上次说的那包豆子。先试一杯手冲，再决定要不要一起买。');
+  const { message: outgoing } = await send(owner, peer, '好！☕');
+
+  const { room } = await act(peer.context, 'group-create', { title: '周末咖啡路线', people: [owner.code], clientId: randomUUID() });
+  await act(owner.context, 'group-answer', { groupId: room.id, decision: 'join' });
+  async function groupSend(sender, text) {
+    clock += 1000;
+    return act(sender.context, 'group-send', { groupId: room.id, text, clientId: randomUUID() });
+  }
+  await groupSend(peer, '我在整理周末的备选店。第一家十点开门，另一家要到中午。');
+  await groupSend(owner, '那我们先去河边。天气好的话可以沿河走回来。');
+  await groupSend(peer, '店里有手冲课，我问一下还能不能报名。');
+  await groupSend(peer, '如果人多，我们就把第二站换成山坡上的小店。');
+  await groupSend(owner, '好，我把时间空出来。');
+  await groupSend(peer, '路线从东门开始。出站之后沿河走十分钟。');
+  const { message: grouped } = await groupSend(peer, '我把集合点发到群里。');
+  await groupSend(owner, '收到。我会早点到。');
+
+  const page = await owner.context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const row = (message, type = 'friends-message') => page.getByTestId(type).and(page.locator(`[data-friend-message-id="${message.id}"]`));
+  const box = async locator => {
+    const position = await locator.boundingBox();
+    assert.ok(position);
+    return position;
+  };
+  const assertComposer = async ({ panel, composer, sendButton }) => {
+    await expect(page.getByTestId('web-peer-header')).toBeInViewport({ ratio: 1 });
+    await expect(composer).toBeInViewport({ ratio: 1 });
+    await expect(sendButton).toBeInViewport({ ratio: 1 });
+    const [pane, send] = await Promise.all([box(panel), box(sendButton)]);
+    assert.ok(pane.y + pane.height - send.y - send.height < 32, 'input remains near the pane bottom');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+
+  await page.goto(`${service.origin}/app?person=${peer.code}`);
+  await expect(row(outgoing)).toBeInViewport();
+  await expect(row(second)).toHaveAttribute('data-connected', 'true');
+  await expect(row(first)).not.toHaveAttribute('data-connected');
+  await expect(page.getByTestId('friends-chat-contact')).toHaveAccessibleName('查看林舟的好友名片');
+  await expect(page.getByTestId('web-peer-header')).not.toContainText(peer.code);
+  const [incomingBubble, outgoingBubble, timeline] = await Promise.all([
+    box(row(second).getByTestId('web-peer-bubble')), box(row(outgoing).getByTestId('web-peer-bubble')), box(page.getByTestId('web-peer-timeline')),
+  ]);
+  assert.ok(incomingBubble.x < outgoingBubble.x && outgoingBubble.width < timeline.width / 3);
+  assert.ok(incomingBubble.width < timeline.width / 2);
+  const dm = { panel: page.getByTestId('friends-chat'), composer: page.getByTestId('friends-message-input'), sendButton: page.getByTestId('friends-send') };
+
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await assertComposer(dm);
+    await expect(row(outgoing)).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: join(evidence, `friend-thread-${width}.png`) });
+  }
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.screenshot({ path: join(evidence, 'friend-thread-390-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await row(quoted).getByTestId('friends-reply-quote').click();
+  await expect(row(second)).toBeFocused();
+  await row(second).getByTestId('friends-reply-message').press('Enter');
+  await expect(page.getByTestId('friends-reply-preview')).toContainText('河边那家');
+  await expect(dm.composer).toBeFocused();
+  await page.getByTestId('friends-cancel-reply').click();
+
+  const scroll = page.getByTestId('web-peer-timeline');
+  await scroll.evaluate(node => { node.scrollTop = 0; });
+  const returnToLatest = page.getByTestId('web-peer-latest');
+  await expect(returnToLatest).toBeVisible();
+  await assertComposer(dm);
+  await returnToLatest.press('Enter');
+  await expect(row(outgoing)).toBeInViewport();
+  await expect(returnToLatest).toHaveCount(0);
+  await dm.composer.fill('跨日聊天的多行草稿。\n这里还在继续写。\n等我整理完再发。\n最后一行。');
+  await expect(row(outgoing)).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 420 });
+  const attachments = Array.from({ length: 8 }, (_, index) => ({
+    name: `咖啡路线笔记和测试附件交接草稿-${index}.txt`, mimeType: 'text/plain', buffer: Buffer.from('fixture'),
+  }));
+  await page.getByTestId('friends-media-input').setInputFiles(attachments);
+  await expect(dm.panel).toContainText(attachments.at(-1).name);
+  await assertComposer(dm);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await scroll.focus();
+  await page.keyboard.press('Home');
+  await expect(returnToLatest).toBeVisible();
+  await returnToLatest.press('Enter');
+  await expect(scroll).toBeFocused();
+
+  await page.goto(`${service.origin}/app?group=${room.id}`);
+  await expect(row(grouped, 'friends-group-message')).toHaveAttribute('data-connected', 'true');
+  const group = { panel: page.getByTestId('friends-group-chat'), composer: page.getByTestId('friends-group-input'),
+    sendButton: page.getByTestId('friends-group-send') };
+  await assertComposer(group);
+  await page.screenshot({ path: join(evidence, 'group-thread-390.png') });
+  await page.getByTestId('friends-group-roster-toggle').press('Enter');
+  await expect(page.getByTestId('friends-group-members')).toContainText('林舟');
+  await page.screenshot({ path: join(evidence, 'group-members-390.png') });
+
+  assert.deepEqual(errors, [], 'no uncaught errors in the populated conversations');
+  console.log('PASS populated direct and group chats: hierarchy, bubble geometry, responsive composer, reply jump, and history return');
+} finally {
+  await browser?.close();
+  await service?.close();
+  await rm(dataDir, { recursive: true, force: true });
+}

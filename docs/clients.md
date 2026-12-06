@@ -809,6 +809,8 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 
+Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。短间隔的同一发送方消息通过 `data-connected` 分组。每个 `web-peer-bubble` 保留时间，翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
+
 深链指向的会话已不在账号内（好友、Agent、群聊、运行器或工作区）时，阅读区显示 `web-conversation-unavailable`（「这个会话当前不可用。」）与「返回会话列表」，不再显示各面板自己的输入错误。运行器目录仍在读取或读取失败时保持面板原有状态。
 
 启用独立 Matrix Web 源站后，已验证的浏览器用户在「设置」使用 `web-matrix-open` 打开独立加密会话入口。

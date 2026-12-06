@@ -47,6 +47,7 @@ import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
 import type { FriendImageDescriptor } from "./friend-image-contract";
+import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
 import "./friends.css";
 import "./peer-message.css";
@@ -234,8 +235,8 @@ type FriendChatMedia = {
 
 type WorkspaceFriendChat = { toolbar: ReactNode; onBack: () => void; covered: boolean };
 
-function FriendChat({ profile, friend, friendshipAt, workspace, social, revision, refreshCount, accountRefreshes, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, onBack, handoff, media, contact, onConversationReady }: {
-  profile: Person; friend: Person; friendshipAt?: string; workspace?: WorkspaceFriendChat;
+function FriendChat({ profile, friend, friendshipAt, workspace, webThread, social, revision, refreshCount, accountRefreshes, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, onBack, handoff, media, contact, onConversationReady }: {
+  profile: Person; friend: Person; friendshipAt?: string; workspace?: WorkspaceFriendChat; webThread?: boolean;
   social: boolean; revision?: number; refreshCount: number;
   accountRefreshes?: boolean; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onBack: () => void; handoff?: FriendChatDraft;
   media?: FriendChatMedia;
@@ -460,9 +461,10 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
     (!history.hasMore || acceptedTime >= Date.parse(messages[0]?.createdAt ?? ""));
   const welcomeBefore = welcomeInView ? messages.findIndex(message => Date.parse(message.createdAt) >= acceptedTime) : -1;
   const welcome = welcomeInView && <div className="friends-friendship-notice" data-testid="friends-friendship-notice">
-    <time dateTime={friendshipAt}>{new Date(acceptedTime).toLocaleString("zh-CN", {
-      year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
-    })}</time>
+    {webThread ? <WebFriendDate value={new Date(acceptedTime)} />
+      : <time dateTime={friendshipAt}>{new Date(acceptedTime).toLocaleString("zh-CN", {
+        year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+      })}</time>}
     <span><Hand size={15} aria-hidden="true" />你们成为好友啦，打个招呼吧！</span>
   </div>;
   const openContact = (trigger: HTMLButtonElement) => { history.cancelOlder(); contact?.open(trigger); };
@@ -471,28 +473,14 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
   const contactPortrait = contact ? <button type="button" className="friends-chat-avatar" ref={contact.buttonRef}
     data-testid="friends-chat-contact" aria-label="查看好友名片" title="查看好友名片" onClick={event => openContact(event.currentTarget)}>{portrait}</button> : portrait;
 
-  return <section className={workspace ? "friends-chat friends-workspace-chat" : "friends-chat"} data-testid="friends-chat" hidden={contact?.hidden}>
-    {workspace ? <header className="im-header im-conversation-header">
-      <button type="button" className="im-icon" aria-label="返回聊天列表" data-testid="im-back" onClick={workspace.onBack}><ArrowLeft size={21} /></button>
-      {workspace.toolbar}
-      {contact ? <ConversationIdentity name={friend.name} portrait={portrait} status="私信" className="im-chat-contact-trigger"
-        testId="friends-chat-contact" onOpen={openContact} buttonRef={contact.buttonRef} opensDialog={false} />
-        : <>{portrait}<div className="im-header-copy"><strong dir="auto">{friend.name}</strong><small>私信</small></div></>}
-    </header> : <header className="friends-row">
-      <button type="button" className="friends-button" onClick={onBack} disabled={busy} data-testid="friends-chat-back"><ArrowLeft size={16} />好友</button>
-      <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
-    </header>}
-    {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">本次发送：{friend.name} · {friend.code}</p>}
-    <div className={workspace ? "im-timeline friends-workspace-timeline" : "friends-messages"} role="log" aria-label="好友消息" ref={list} onScroll={event => {
-      const node = event.currentTarget;
-      follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60;
-    }}>
+  const timelineContent = <>
       <FriendHistoryControl {...history} />
       {messages.map((message, index) => {
         const mine = message.from === profile.code;
         const sentAt = new Date(message.createdAt);
         const welcomeOnDay = index === welcomeBefore && sentAt.toDateString() === new Date(acceptedTime).toDateString();
-        const startsDay = workspace && !welcomeOnDay && startsPeerMessageDay(sentAt, new Date(messages[index - 1]?.createdAt ?? NaN));
+        const previous = messages[index - 1], next = messages[index + 1];
+        const startsDay = (workspace || webThread) && !welcomeOnDay && startsPeerMessageDay(sentAt, new Date(previous?.createdAt ?? NaN));
         const quote = message.replyTo && <FriendReplyQuote target={byMessageId.get(message.replyTo)}
           onJump={id => jumpToFriendMessage(list.current, id)} />;
         const body = <>
@@ -517,8 +505,12 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
           </div>
           {details}
         </div>;
+        const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage testId="friends-message" body={body} quote={quote}
+          sentAt={message.createdAt} messageId={message.id} mine={mine} connected={index !== welcomeBefore && webMessagesInSequence(message, previous)}
+          continues={index + 1 !== welcomeBefore && Boolean(next && webMessagesInSequence(next, message))}
+          controls={reply || picker ? <>{reply}{picker}</> : undefined} details={details} />;
         const reactions = messageReactions && <FriendMessageReactions message={message} profile={profile} name={() => friend.name}
-          layout={workspace ? layout : undefined}
+          layout={webThread ? webLayout : workspace ? layout : undefined}
           submit={async (emoji, clientId) => {
             await act("react", { code: friend.code, actorCode: profile.code, messageId: message.id, emoji, clientId });
             history.react(message.id, emoji);
@@ -526,8 +518,9 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
           }} />;
         return <Fragment key={message.id}>
           {index === welcomeBefore && welcome}
-          {startsDay && <div className="im-date im-peer-message-date" data-testid="friends-message-date"><span>{peerMessageDay.format(sentAt)}</span></div>}
-          <article className={`${workspace ? "im-peer-message" : "friends-message"} ${mine ? "mine" : ""}`}
+          {startsDay && (webThread ? <WebFriendDate value={sentAt} />
+            : <div className="im-date im-peer-message-date" data-testid="friends-message-date"><span>{peerMessageDay.format(sentAt)}</span></div>)}
+          {webThread ? reactions || webLayout() : <article className={`${workspace ? "im-peer-message" : "friends-message"} ${mine ? "mine" : ""}`}
             data-testid="friends-message" data-friend-message-id={message.id} tabIndex={-1}>
             {workspace ? <>
               {mine ? ownPortrait : contact ? <button type="button" className="im-peer-message-contact"
@@ -538,7 +531,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
               <time dateTime={message.createdAt}>{timestamp(message.createdAt)}</time>
               <div className="friends-message-tools">{reply}{reactions}</div>
             </>}
-          </article>
+          </article>}
         </Fragment>;
       })}
       {welcomeBefore === -1 && welcome}
@@ -563,7 +556,10 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
           abandonFriendMedia(profile.code, item.media);
           setError("");
         }} />)}
-    </div>
+  </>;
+
+  const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
+  const feedback = <>
     {error && <p role="alert" className="friends-error">{error}</p>}
     {imageError && <p role="alert" className="friends-error">{imageError}</p>}
     {tooLong && <p role="status" className="friends-muted">{image ? "图片说明最多 3990 字。" : "好友消息最多 4000 字，请删减草稿后发送。"}</p>}
@@ -580,8 +576,9 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
     {preparingImage && <p role="status" className="friends-muted">正在准备图片…</p>}
     {imageUnavailable && media && <p role="status" className="friends-muted">当前服务暂停了图片发送。可保留图片，或移除图片后发送文字。</p>}
     <AccountDraftConflict draft={draftSync} />
-    <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
-      <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />
+  </>;
+  const form = <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
+      {!webThread && attachments}
       <ChatComposer tools={<>
         {canAttachFiles && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles || Boolean(image)} />}
         {canSendImage && <label className="im-icon im-file-button" title="选择好友图片">
@@ -599,7 +596,29 @@ function FriendChat({ profile, friend, friendshipAt, workspace, social, revision
         <textarea ref={composerInput} aria-label="给好友的消息" onKeyDown={submitComposerOnEnter} data-testid="friends-message-input"
           placeholder="发送消息…" rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} readOnly={lockedDraft} />
       </ChatComposer>
-    </form>
+    </form>;
+
+  return <section className={webThread ? "web-peer-chat" : workspace ? "friends-chat friends-workspace-chat" : "friends-chat"} data-testid="friends-chat" hidden={contact?.hidden}>
+    {workspace ? <header className="im-header im-conversation-header">
+      <button type="button" className="im-icon" aria-label="返回聊天列表" data-testid="im-back" onClick={workspace.onBack}><ArrowLeft size={21} /></button>
+      {workspace.toolbar}
+      {contact ? <ConversationIdentity name={friend.name} portrait={portrait} status="私信" className="im-chat-contact-trigger"
+        testId="friends-chat-contact" onOpen={openContact} buttonRef={contact.buttonRef} opensDialog={false} />
+        : <>{portrait}<div className="im-header-copy"><strong dir="auto">{friend.name}</strong><small>私信</small></div></>}
+    </header> : webThread
+      ? <WebFriendHeader name={friend.name} avatar={portrait} detail="好友私信" backId="friends-chat-back" busy={busy} onBack={onBack}
+          contactRef={contact?.buttonRef} onOpenContact={contact && openContact} />
+      : <header className="friends-row">
+      <button type="button" className="friends-button" onClick={onBack} disabled={busy} data-testid="friends-chat-back"><ArrowLeft size={16} />好友</button>
+      <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
+    </header>}
+    {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">本次发送：{friend.name} · {friend.code}</p>}
+    {webThread ? <WebFriendTimeline label="好友消息" list={list} follow={follow}>{timelineContent}</WebFriendTimeline>
+      : <div className={workspace ? "im-timeline friends-workspace-timeline" : "friends-messages"} role="log" aria-label="好友消息" ref={list} onScroll={event => {
+        const node = event.currentTarget;
+        follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60;
+      }}>{timelineContent}</div>}
+    {webThread ? <WebFriendFooter feedback={<>{feedback}{attachments}</>}>{form}</WebFriendFooter> : <>{feedback}{form}</>}
   </section>;
 }
 
@@ -1332,7 +1351,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       onFollow={following => followPerson(profileFriend, following)} onMessage={profileOverChat ? closeProfile : () => openMessage(profileFriend)} />}
     {selectedFriend && (!profileFriend || profileOverChat) && <FriendChat key={JSON.stringify(["chat", activeAccountKey, selectedFriend.code])} profile={state.profile}
       friend={{ ...selectedFriend, name: contactName(selectedFriend) }} friendshipAt={imageRelationship?.updatedAt}
-      workspace={workspaceChat} social={socialEnabled}
+      workspace={workspaceChat} webThread={Boolean(webWorkspace?.onCloseChat)} social={socialEnabled}
       revision={state.revision} refreshCount={refreshCount} accountRefreshes={watchInWorkspace}
       messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} onConversationReady={onConversationReady}
       contact={{ hidden: profileOverChat, buttonRef: chatContactButton, open: trigger => {
@@ -1409,7 +1428,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       <FriendRooms rooms={[groupInvite]} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
     </> : room ?
       <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId])} groupId={room.groupId} requestedAgent={room.agentId}
-        revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} sourceAgents={sourceAgents}
+        revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} webThread={Boolean(webWorkspace?.groupId)} sourceAgents={sourceAgents}
         listed={state.rooms?.some(candidate => candidate.id === room.groupId && candidate.membership === "joined")}
         messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} requestActors={state.requestActors}
         origin={state.origin || (browser ? location.origin : undefined)} shareAgentId={shareAgentId}

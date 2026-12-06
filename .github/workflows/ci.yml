@@ -118,6 +118,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-main-chat" node dev/friends-main-chat-acceptance.mjs
           node dev/owned-workspace-inbox-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/account-drafts" node dev/account-drafts-browser-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-friend-thread" node dev/web-friend-thread-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-first-screen" node dev/web-first-screen-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-view-resilience" node dev/web-view-resilience-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-session-expiry" node dev/web-session-expiry-acceptance.mjs
@@ -154,6 +155,7 @@ jobs:
             output/playwright/agent-card/
             output/playwright/paired-runner/
             ${{ runner.temp }}/web-first-screen/
+            ${{ runner.temp }}/web-friend-thread/
             ${{ runner.temp }}/web-view-resilience/
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
