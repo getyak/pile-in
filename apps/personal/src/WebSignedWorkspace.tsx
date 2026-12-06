@@ -246,7 +246,6 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     <ErrorBoundary key={route.view + (route.runnerSetup ? "-setup" : "")} className="web-view-error" testId="web-view-error"
       message="这部分页面没有加载成功。可以切换到其他页面，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开页面…</p>}>{inboxOpen && <ConversationWorkspace route={route} profile={profile}
       agents={agents} people={people} rooms={state.rooms ?? []} friendInbox={state.friendInbox} receivedConversations={state.receivedConversations}
-      matrixWebOrigin={state.matrixWebOrigin}
       receivedAgentResume={receivedAgentResume}
       receivedAgentExcerpt={state.receivedAgentExcerpt}
       ownedAgentThreads={state.ownedAgentThreads}
@@ -308,7 +307,10 @@ type InboxRow = { id: string; name: string; description?: string; status?: strin
   readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route };
 type InboxKind = Destination | "shared";
 
-function WebWelcome({ owner, matrixWebOrigin, go }: { owner: string; matrixWebOrigin?: string; go: (route: Route) => void }) {
+const officialWelcomeName = "来都来了";
+const officialWelcomeLink = "https://matrix.to/#/%23welcome%3Aagentroom-matrix.roamorrow.com";
+
+function WebWelcome({ owner, go }: { owner: string; go: (route: Route) => void }) {
   return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
     <header className="web-welcome-header">
       <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
@@ -329,16 +331,11 @@ function WebWelcome({ owner, matrixWebOrigin, go }: { owner: string; matrixWebOr
               <span><strong>连接一台电脑</strong><small>macOS、Windows（WSL 2）或 Linux</small></span>
               <ChevronRight size={17} aria-hidden="true" />
             </a>
-            {matrixWebOrigin
-              ? <a className="web-roo-action" href={matrixWebOrigin} target="_blank" rel="noopener noreferrer" data-testid="web-welcome-group-open">
-                <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
-                <span><strong>来都来了</strong><small>进群看看</small></span>
-                <ChevronRight size={17} aria-hidden="true" />
-              </a>
-              : <div className="web-roo-action" data-testid="web-welcome-group-status" data-status="preparing">
-                <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
-                <span><strong>来都来了</strong><small>官方群的网页入口准备中</small></span>
-              </div>}
+            <a className="web-roo-action" href={officialWelcomeLink} target="_blank" rel="noopener noreferrer" data-testid="web-welcome-group-open">
+              <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
+              <span><strong>{officialWelcomeName}</strong><small>用 Matrix 账号加入</small></span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </a>
           </div>
         </div>
       </div>
@@ -346,14 +343,14 @@ function WebWelcome({ owner, matrixWebOrigin, go }: { owner: string; matrixWebOr
   </section>;
 }
 
-function ConversationWorkspace({ route, profile, agents, people, rooms, friendInbox, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, matrixWebOrigin, go, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ route, profile, agents, people, rooms, friendInbox, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
   friendInbox?: FriendsState["friendInbox"];
   receivedConversations?: FriendsState["receivedConversations"];
   receivedAgentResume?: true;
   receivedAgentExcerpt?: true;
   ownedAgentThreads?: FriendsState["ownedAgentThreads"];
-  loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; matrixWebOrigin?: string; go: (route: Route) => void;
+  loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; go: (route: Route) => void;
   onReload: () => void; onRead: () => void; onSessionChanged: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -459,7 +456,9 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
         preferenceKey: `shared/${item.conversationId}`, symbol: <Avatar contact={sharedAgentPortrait(item.agent)} size="small" /> }];
     }) },
   ];
-  const emptyInbox = !loadingAgents && !loadingRunners && !error && !runnerError && sections.every(section => section.rows.length === 0);
+  const hasConversations = sections.some(section => section.rows.length > 0);
+  const emptyInbox = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
+  const showOfficialWelcome = !emptyInbox && !archived && !unreadOnly && officialWelcomeName.includes(term);
   const hasArchive = sections.some(section => section.rows.some(row => preferenceFor(row)?.archived)) ||
     [...organization.preferences?.values() ?? []].some(preference => preference.archived &&
       (preference.key.startsWith("shared/") || owned.hasMore && preference.key.startsWith("workspace/")));
@@ -558,7 +557,14 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
             <img src={guidePortrait} width={36} height={36} alt="" />
             <span><strong>{GUIDE_NAME}</strong><small>连接你的第一台电脑</small></span>
           </div>}
-        {!loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
+        {showOfficialWelcome && <section aria-label="官方群"><h2>官方群</h2>
+          <ul><li className="web-inbox-row"><a href={officialWelcomeLink} target="_blank" rel="noopener noreferrer"
+            data-testid="web-official-welcome-link">
+            <span className="web-identity" aria-hidden="true"><Users size={19} /></span>
+            <span><strong>{officialWelcomeName}</strong><small>用 Matrix 账号加入</small></span>
+          </a></li></ul>
+        </section>}
+        {!showOfficialWelcome && !loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
           (term || unreadOnly || archived || !emptyInbox) &&
           <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。" : "没有未归档的会话。"}</p>}
         {pinned.length > 0 && <section aria-label="置顶会话" data-testid="web-chat-pinned-section"><h2>置顶</h2>
@@ -596,7 +602,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           <p role="status">{route.agent && loadingAgents ? "正在读取 Agent…" : route.agent && error ? error : "这个会话当前不可用。"}</p>
           {route.agent && error && <button type="button" className="web-button" onClick={onReload}>重试</button>}
           <button type="button" className="web-button" onClick={back}>返回会话列表</button>
-        </div> : emptyInbox ? <WebWelcome owner={profile.name} matrixWebOrigin={matrixWebOrigin} go={go} /> : <div className="web-empty">
+        </div> : emptyInbox ? <WebWelcome owner={profile.name} go={go} /> : <div className="web-empty">
           <div className="web-empty-icon"><MessageCircle size={28} aria-hidden="true" /></div>
           <h2>开始一段会话</h2>
           <p>从列表选择会话，或查看可用的 Agent。</p>

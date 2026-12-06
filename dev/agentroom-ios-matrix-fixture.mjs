@@ -489,17 +489,19 @@ export async function openMatrixFixture(directory, python, allocatePort, {
       async verifyWelcomeMembership(reason, queryForRoom) {
         assert(federated, 'Welcome membership needs two independent homeservers.');
         const { room_id: welcome } = await peer.createRoom({
-          name: 'Welcome membership fixture', room_version: '11', preset: 'public_chat', visibility: 'private',
+          name: 'Welcome membership fixture', room_alias_name: 'welcome', room_version: '11', preset: 'public_chat', visibility: 'private',
           initial_state: [
             { type: EventType.RoomEncryption, state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } },
             { type: EventType.RoomHistoryVisibility, state_key: '', content: { history_visibility: 'joined' } },
             { type: EventType.RoomGuestAccess, state_key: '', content: { guest_access: 'forbidden' } },
           ],
         });
-        const path = '/join/' + encodeURIComponent(welcome);
+        const alias = '#welcome:' + peerHome.serverName;
         const via = [peerHome.serverName];
-        const join = () => phone.client.http.authedRequest('POST', path, { via, server_name: via }, { reason });
-        assert.equal((await join()).room_id, welcome);
+        const { room_id: resolved } = await phone.client.getRoomIdForAlias(alias);
+        assert.equal(resolved, welcome, 'The other homeserver resolves the same room through its public alias.');
+        const join = room => phone.client.http.authedRequest('POST', '/join/' + encodeURIComponent(room), { via, server_name: via }, { reason });
+        assert.equal((await join(alias)).room_id, welcome);
         const member = await until(() => {
           const event = peer.getRoom(welcome)?.getMember(phone.userId)?.events.member;
           return event?.getContent().membership === 'join' ? event : undefined;
@@ -510,9 +512,29 @@ export async function openMatrixFixture(directory, python, allocatePort, {
         assert.equal(member.getRoomId(), welcome);
         assert(peer.getRoom(welcome).getLiveTimeline().getEvents().some(event => event.getId() === member.getId()),
           'The room-side timeline did not contain the welcome join.');
-        assert.equal((await join()).room_id, welcome);
+        assert.equal((await join(welcome)).room_id, welcome);
         const sync = () => phone.client.http.authedRequest('GET', '/sync', queryForRoom(welcome));
         assert(Object.hasOwn((await sync()).rooms?.join ?? {}, welcome), 'Filtered sync did not report joined membership.');
+        await start(phone.client);
+        await until(() => phone.client.getRoom(welcome)?.getMember(desktop.userId)?.membership === 'join',
+          'The joined account did not see the official room member.');
+        const exchange = async (from, to, body) => {
+          const receiver = to.getUserId();
+          await until(async () => {
+            const { device_keys: keys } = await from.downloadKeysForUsers([receiver]);
+            return Boolean(keys?.[receiver]?.[to.getDeviceId()]);
+          }, 'The sending homeserver could not read the recipient device keys.');
+          const { event_id: eventId } = await from.sendTextMessage(welcome, body);
+          await until(() => {
+            const event = to.getRoom(welcome)?.getLiveTimeline().getEvents().find(item => item.getId() === eventId);
+            return event?.getType() === EventType.RoomMessage && event.getContent().body === body;
+          }, 'The other homeserver did not deliver a decryptable welcome message.');
+          const wire = await to.fetchRoomEvent(welcome, eventId);
+          assert.equal(wire.type, EventType.RoomMessageEncrypted);
+          assert.equal(wire.content.algorithm, 'm.megolm.v1.aes-sha2');
+        };
+        await exchange(peer, phone.client, 'Welcome from the room homeserver.');
+        await exchange(phone.client, peer, 'Hello from a different homeserver.');
         await phone.client.leave(welcome);
         assert(Object.hasOwn((await sync()).rooms?.leave ?? {}, welcome), 'Filtered sync did not report left membership.');
       },

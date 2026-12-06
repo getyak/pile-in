@@ -70,16 +70,11 @@
 
 实现者用现有类型映射下列状态，不新增平行枚举，也不以本地状态冒充尚未接通的服务端事实。
 
-**首登官方群**
+**官方群**
 
-| 状态 | 含义 | Web 当前呈现 |
-|---|---|---|
-| 准备中 | 部署未提供独立 Matrix Web 源站，或托管身份尚未建立 | `web-welcome-group-status`，`data-status="preparing"` |
-| 已加入 | 浏览器 Matrix 设备已在「来都来了」房间内 | 未实现，需要托管 Matrix 身份与房间加入 |
-| 可重试 | 加入失败，Web 工作区仍可继续接入设备 | 未实现，同上 |
-| 已退出 | 用户退群后重新登录，不自动拉回 | 未实现，同上 |
+Scout 的欢迎页和已有会话账号的列表提供「来都来了」入口。两个入口打开同一个[正式 Matrix 房间别名](https://matrix.to/#/%23welcome%3Aagentroom-matrix.roamorrow.com)，用户在支持 Matrix 的客户端使用自己的 homeserver 账号加入。已配置的独立 Matrix Web 仍可从设置打开。
 
-配置了 `AGENTROOM_WEB_MATRIX_ORIGIN` 时，首屏显示 `web-welcome-group-open` 打开独立加密入口；否则显示「准备中」。其余三行在托管身份落地前不实现。
+Web 的 Friends 登录尚未建立浏览器 Matrix 身份，首次登录时只提供房间入口。Web 会话列表不会把入口计为已入群的对话。macOS 的首登入群和退出规则见 [Matrix 官方迎新群](../matrix-events.md#official-welcome-room)。
 
 **设备**
 

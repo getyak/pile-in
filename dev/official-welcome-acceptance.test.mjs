@@ -9,7 +9,7 @@ import { openMatrixFixture } from './agentroom-ios-matrix-fixture.mjs';
 
 const python = process.env.AGENTROOM_SYNAPSE_PYTHON;
 const artifactDir = process.env.DEV_ARTIFACT_DIR;
-test('the marked welcome join federates and the account can see its leave', {
+test('the same welcome room resolves across servers and delivers encrypted messages in both directions', {
   skip: !python || !artifactDir, timeout: 90_000,
 }, async t => {
   assert(isAbsolute(python) && isAbsolute(artifactDir));

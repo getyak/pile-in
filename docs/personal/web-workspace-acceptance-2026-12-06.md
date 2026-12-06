@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 01 基线与交接契约 | 已完成 | 依赖、类型检查、Web 构建与服务端套件可运行；三个可读状态约定写入 `docs/personal/web-workspace.md`；testid 契约写入 `docs/clients.md` |
 | 02 Web 首屏与接入向导 | 已完成 | `dev/web-first-screen-acceptance.mjs` 的准备中、Matrix Web 源站、回访账号三个场景在 1440 / 1024 / 390 通过；新账号首屏为 `web-welcome`，Agent 页入口为「添加设备」，无设备账号显示 `runner-empty` |
-| 03 首登进入官方群「来都来了」 | 未验证 | 本机没有 Matrix homeserver 与 HTTPS 双源站。Web 只显示 `web-welcome-group-status`（`data-status="preparing"`）或外链 `web-welcome-group-open`，其余三态未实现并已在文档写明 |
+| 03 首登进入官方群「来都来了」 | 未验证 | 首次 Friends 登录自动入群仍待验证。Scout 与会话列表均可打开同一个 Matrix 正式群。跨服加入和消息用独立双 Synapse 验收。 |
 | 04 Linux / WSL 2 一条命令接入 | 未验证 | WSL 2 内没有 Node，安装命令被权限门禁拒绝。CI 用 `dev/agentroom-web-real-runner.sh wsl2 --ci` 覆盖；面板仍提供下载、`doctor` 与配对码流程 |
 | 05 Mac App 连接并继续原会话 | 未验证 | 本机没有 Mac App 与签名环境 |
 | 06 原生 Windows 接入 | 未开放 | 平台枚举不含 win32；Node ≥ 18.20 拒绝无 shell 启动 `.cmd`；`codexAuthSource` 在 win32 抛错。Web 侧如实标注「需要 WSL 2」，不提供无效入口 |
