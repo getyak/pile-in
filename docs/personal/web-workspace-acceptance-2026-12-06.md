@@ -144,6 +144,8 @@
 | 低危：解锁计数把「加载更早的消息」也算作一次成功读取 | 未改 | 与第九轮同一项：分页读取也是成功读取，重试复用原请求标识、服务端去重，不会重复执行 |
 | 低危（措辞）：`friend_login_changed` 时重新读取账号可能直接返回新登录的账号，页面显示的是新账号而不是登录表单 | 修正措辞 | `docs/clients.md` 与本节改为「回到登录入口，或直接切到新登录的账号」；两种情况都仍有回到登录的路径 |
 
+交付前从提交的源码重新构建一次，并在新产物上复跑六项验收：首屏、登录失效、好友实时更新，以及今天改动涉及的三处界面（配对运行器、访客名片、摘录目录），六项全部 `code:0`，确认验证所依据的构建产物与提交源码一致。
+
 第十一轮专项复核（只读）只覆盖 `1f39f12` 这一处修复，结论 PASS、没有发现：三个依赖（`activeAccountKey`、`lockAccount`、`refresh`）的引用都稳定（`refresh` 来自只创建一次的账号对象，`lockAccount` 只依赖 `setState`，`activeAccountKey` 是按值稳定的字符串）；`useCallback` 之前没有任何提前 return，钩子顺序在所有渲染路径上一致；回调行为与修改前相同，`activeAccountKey` 作为依赖项会在账号变化的那一次渲染重建回调，`lockAccount` 内部还会在状态更新器里再核对一次账号；同一行的其余属性（`key` 与 `accountScope`）都是字符串，面板的轮询效果不再有属性驱动的重启；探针的读取次数断言在退回内联箭头时会失败。
 
 今晚的八个探针在最终构建上全部复跑通过：`agent-pending`（18 项断言）、`friends-runner-session`（回到登录与轮询链各一项）、`access-read-error`、`group-answer`、`sessions-refresh`、`shares-latch`、`runner-poll`（12 秒内 3 次读取）、`pair-expiry`。
