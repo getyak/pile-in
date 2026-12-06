@@ -2,7 +2,7 @@ import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, Inbox, Laptop, MessageCircle, Pin, Search, Settings2, Users } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users } from "lucide-react";
 import type { FriendsState } from "./Friends";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
@@ -45,6 +45,7 @@ type Destination = (typeof destinationKinds)[number];
 type Route = { view: View; thread?: string; fromInbox?: boolean; runnerSetup?: boolean } & Partial<Record<Destination, string>>;
 type Catalog = { agents: WebAgent[] };
 const newChats: Route = { view: "chats" };
+const connectRunner: Route = { view: "agents", runnerSetup: true };
 
 function readRoute(): Route {
   const params = new URLSearchParams(location.search);
@@ -100,30 +101,32 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     setRoute(next);
   };
 
-  // A view change moves focus to that view's heading so keyboard and screen reader
-  // users keep their place instead of falling back to the document body.
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const focusedView = useRef(route.view);
   useEffect(() => {
-    if (focusedView.current === route.view) return;
+    const workspace = workspaceRef.current;
+    if (!workspace || focusedView.current === route.view) return;
     focusedView.current = route.view;
-    let frame = 0;
-    // The requests view arrives in its own chunk, so on a slow connection its heading can take several seconds to
-    // render: keep trying until it does. Stop once the view has rendered a heading that is hidden (a narrow layout
-    // with a conversation open has none to focus) or once the view itself reports that it failed.
-    const deadline = performance.now() + 15000;
-    // A suspended transition keeps the previous view mounted but hidden, so only a
-    // rendered heading counts, and focus has to be confirmed before stopping.
+
+    let managedHeading: HTMLElement | undefined;
     const focusHeading = () => {
-      const headings = [...document.querySelectorAll<HTMLElement>(".web-workspace :is(main, aside) h1")];
-      const heading = headings.find(node => node.getClientRects().length > 0);
-      if (heading) {
+      const heading = [...workspace.querySelectorAll<HTMLElement>(":is(main, aside) h1, .web-welcome h2")]
+        .find(node => node.getClientRects().length > 0);
+      if (!heading) return Boolean(workspace.querySelector(".web-view-error, .web-conversations[data-detail]"));
+      const active = document.activeElement;
+      if (!managedHeading || (heading !== managedHeading && (active === managedHeading || active === document.body))) {
         heading.focus({ preventScroll: true });
-        if (document.activeElement === heading) return;
-      } else if (headings.length > 0 || document.querySelector('[data-testid="web-view-error"]')) return;
-      if (performance.now() < deadline) frame = requestAnimationFrame(focusHeading);
+        if (document.activeElement === heading) managedHeading = heading;
+      }
+      return !workspace.querySelector(".web-conversations[data-loading]");
     };
-    focusHeading();
-    return () => cancelAnimationFrame(frame);
+    if (focusHeading()) return;
+    // Suspense can mount the heading later. On mobile an empty inbox also replaces its heading with Roo's.
+    const observer = new MutationObserver(() => {
+      if (focusHeading()) observer.disconnect();
+    });
+    observer.observe(workspace, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-loading", "data-empty"] });
+    return () => observer.disconnect();
   }, [route.view]);
 
   const [catalog, setCatalog] = useState<Catalog>();
@@ -224,16 +227,20 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     return () => window.clearTimeout(timer);
   }, [warmChat]);
 
-  return <div className="web-workspace" data-testid="web-workspace">
+  return <div className="web-workspace" ref={workspaceRef} data-testid="web-workspace">
     <header className="web-topbar">
       <a className="web-home" href="/app" aria-label="Pile In 首页" onClick={event => intercept(event, newChats, go)}><Brand /></a>
-      <nav aria-label="工作区导航" className="web-nav">
+      <nav aria-label="工作区导航" className="web-nav" data-testid="web-workspace-nav">
         {navigation.map(({ id, label, icon: Icon }) => <a key={id} href={routeHref({ view: id })} onClick={event => intercept(event, { view: id }, go)}
-          aria-current={route.view === id ? "page" : undefined} data-testid={`web-nav-${id}`}><Icon size={18} aria-hidden="true" /><span>{label}</span></a>)}
+          aria-current={route.view === id ? "page" : undefined} title={label} data-testid={`web-nav-${id}`}>
+          <Icon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
+        </a>)}
       </nav>
       <a className="web-account-link" href={routeHref({ view: "settings" })} aria-label={`${profile.name}，账号设置`}
-        data-testid="web-account-profile-link"
-        onClick={event => intercept(event, { view: "settings" }, go)}><span aria-hidden="true">{Array.from(profile.name).slice(0, 1).join("") || "我"}</span><strong>{profile.name}</strong></a>
+        data-testid="web-account-profile-link" title={profile.name}
+        onClick={event => intercept(event, { view: "settings" }, go)}>
+        <Avatar contact={friendPersonPortrait(profile.code, profile.name)} size="small" /><strong>{profile.name}</strong>
+      </a>
     </header>
     <ErrorBoundary key={route.view + (route.runnerSetup ? "-setup" : "")} className="web-view-error" testId="web-view-error"
       message="这部分页面没有加载成功。可以切换到其他页面，或重新加载。"><Suspense fallback={<p className="web-view-loading" role="status">正在打开页面…</p>}>{inboxOpen && <ConversationWorkspace route={route} profile={profile}
@@ -254,12 +261,16 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       </div>
     </main>}
     {route.view === "agents" && <main className="web-page" data-testid="web-agents">
-      <div className="web-page-inner">
+      <div className="web-page-inner web-agent-page">
         <header className="web-page-header"><h1 tabIndex={-1}>Agent</h1></header>
         <Suspense fallback={<p className="web-view-loading" role="status">正在读取本机 Agent…</p>}>
-          <section className="friends-panel web-runner-area" aria-label="本机 Agent"><PairedRunnerPanel key={String(Boolean(route.runnerSetup))} initiallyExpanded
-            initiallySetupOpen={route.runnerSetup} accountScope={code}
-            onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} /></section>
+          <section className="friends-panel web-runner-area" aria-labelledby="web-devices-heading">
+            <PairedRunnerPanel key={String(Boolean(route.runnerSetup))} heading={<header className="web-devices-heading">
+              <span className="web-identity"><Laptop size={20} aria-hidden="true" /></span>
+              <div><h2 id="web-devices-heading">本机 Agent</h2><p>让电脑上的 Agent 在这里回复你。</p></div>
+            </header>} initiallySetupOpen={route.runnerSetup} accountScope={code}
+              onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} />
+          </section>
           <WebOwnedAgentSources actorCode={code} onSessionChanged={onSessionChanged}
             onOpenChat={(sourceId, agentId) => go({ view: "chats", workspace: `${sourceId}.${agentId}` })} />
           {state.cardOwnedShares && <WebOwnedShares actorCode={code} revision={state.revision} onSessionChanged={onSessionChanged} />}
@@ -295,6 +306,44 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 type InboxRow = { id: string; name: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
   readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route };
 type InboxKind = Destination | "shared";
+
+function WebWelcome({ owner, matrixWebOrigin, go }: { owner: string; matrixWebOrigin?: string; go: (route: Route) => void }) {
+  return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
+    <header className="web-welcome-header">
+      <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
+      <h2 id="web-welcome-title" tabIndex={-1}>阿屋 Roo</h2>
+    </header>
+    <div className="web-welcome-scroll">
+      <div className="web-welcome-thread">
+        <img className="web-roo-message-avatar" src={guidePortrait} width={34} height={34} alt="" />
+        <div className="web-roo-message">
+          <div className="web-roo-greeting">
+            <strong>嗨，{owner}！</strong>
+            <p>把运行 Agent 的电脑连进来，就能在这里和它聊天。</p>
+          </div>
+          <div className="web-roo-actions">
+            <a className="web-roo-action" href={routeHref(connectRunner)} data-testid="web-welcome-connect"
+              onClick={event => intercept(event, connectRunner, go)}>
+              <span className="web-identity"><Laptop size={19} aria-hidden="true" /></span>
+              <span><strong>连接一台电脑</strong><small>macOS、Windows（WSL 2）或 Linux</small></span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </a>
+            {matrixWebOrigin
+              ? <a className="web-roo-action" href={matrixWebOrigin} target="_blank" rel="noopener noreferrer" data-testid="web-welcome-group-open">
+                <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
+                <span><strong>来都来了</strong><small>进群看看</small></span>
+                <ChevronRight size={17} aria-hidden="true" />
+              </a>
+              : <div className="web-roo-action" data-testid="web-welcome-group-status" data-status="preparing">
+                <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
+                <span><strong>来都来了</strong><small>官方群的网页入口准备中</small></span>
+              </div>}
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>;
+}
 
 function ConversationWorkspace({ route, profile, agents, people, rooms, friendInbox, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, matrixWebOrigin, go, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
@@ -477,19 +526,23 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
       } } : undefined} /></li>;
   };
 
-  return <main className="web-conversations" data-detail={hasSelection || undefined} data-empty={emptyInbox || undefined} data-testid="web-conversations">
+  return <main className="web-conversations" data-detail={hasSelection || undefined} data-empty={emptyInbox || undefined}
+    data-loading={loadingAgents || loadingRunners || undefined} data-testid="web-conversations">
     <aside className="web-inbox" ref={inboxRef} aria-label={archived ? "已归档会话" : "会话列表"}>
       <header className="web-inbox-header">
         <h1 tabIndex={-1}>{archived ? "已归档" : "会话"}</h1>
-        <label className="web-search" data-testid="web-conversation-search-field"><Search size={17} aria-hidden="true" />
-          <input type="search" aria-label="搜索会话" placeholder="搜索会话" data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
-        </label>
-        <button className="web-button web-archive-toggle" type="button" data-testid="web-chat-filter-unread"
-          aria-pressed={unreadOnly} onClick={() => setUnreadOnly(current => !current)}>未读</button>
-        {(hasArchive || archived) && <button className="web-button web-archive-toggle" type="button"
-          data-testid="web-chat-archive" aria-pressed={archived} onClick={() => setArchived(current => !current)}>
-          <Archive size={16} aria-hidden="true" />{archived ? "全部会话" : "已归档"}
-        </button>}
+        <div className="web-inbox-tools">
+          <label className="web-search" data-testid="web-conversation-search-field"><Search size={16} aria-hidden="true" />
+            <input type="search" aria-label="搜索会话" placeholder="搜索" data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
+          </label>
+          <button className="web-inbox-tool" type="button" aria-label="未读会话" title="未读会话" data-testid="web-chat-filter-unread"
+            aria-pressed={unreadOnly} onClick={() => setUnreadOnly(current => !current)}><Mail size={17} aria-hidden="true" /></button>
+          {(hasArchive || archived) && <button className="web-inbox-tool" type="button"
+            data-testid="web-chat-archive" aria-pressed={archived} aria-label={archived ? "全部会话" : "已归档"}
+            title={archived ? "全部会话" : "已归档"} onClick={() => setArchived(current => !current)}>
+            <Archive size={17} aria-hidden="true" />
+          </button>}
+        </div>
       </header>
       <div className="web-inbox-items">
         {(loadingAgents || loadingRunners) && <p role="status">正在读取 Agent…</p>}
@@ -499,9 +552,14 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
         {reading.error && <p role="alert">{reading.error}</p>}
         {shared.error && <p role="alert" data-testid="web-shared-conversations-error">{shared.error}</p>}
         {owned.error && <p role="alert">{owned.error}</p>}
+        {emptyInbox && !term && !archived && !unreadOnly &&
+          <div className="web-guide-row" aria-current={!hasSelection ? "true" : undefined}>
+            <img src={guidePortrait} width={36} height={36} alt="" />
+            <span><strong>阿屋 Roo</strong><small>连接你的第一台电脑</small></span>
+          </div>}
         {!loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
-          <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。"
-            : emptyInbox ? "连接一台电脑，或从 Agent、联系人开始。" : "你可从 Agent 或联系人开始新会话。"}</p>}
+          (term || unreadOnly || archived || !emptyInbox) &&
+          <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。" : "没有未归档的会话。"}</p>}
         {pinned.length > 0 && <section aria-label="置顶会话" data-testid="web-chat-pinned-section"><h2>置顶</h2>
           <ul>{pinned.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
@@ -537,18 +595,7 @@ function ConversationWorkspace({ route, profile, agents, people, rooms, friendIn
           <p role="status">{route.agent && loadingAgents ? "正在读取 Agent…" : route.agent && error ? error : "这个会话当前不可用。"}</p>
           {route.agent && error && <button type="button" className="web-button" onClick={onReload}>重试</button>}
           <button type="button" className="web-button" onClick={back}>返回会话列表</button>
-        </div> : emptyInbox ? <div className="web-empty web-welcome" data-testid="web-welcome">
-          <img className="web-welcome-portrait" src={guidePortrait} width={56} height={56} alt="" />
-          <h2>我是阿屋 Roo</h2>
-          <p>这里还没有会话。先连接一台电脑，你的 Agent 就能在浏览器里回复你。</p>
-          <div className="web-welcome-actions">
-            <a className="web-button web-primary" href={routeHref({ view: "agents", runnerSetup: true })} data-testid="web-welcome-connect"
-              onClick={event => intercept(event, { view: "agents", runnerSetup: true }, go)}>连接一台电脑 <ArrowRight size={16} aria-hidden="true" /></a>
-            {matrixWebOrigin
-              ? <a className="web-button" href={matrixWebOrigin} target="_blank" rel="noopener noreferrer" data-testid="web-welcome-group-open">进群看看</a>
-              : <p className="web-welcome-group" data-testid="web-welcome-group-status" data-status="preparing">官方群「来都来了」的网页入口准备中。</p>}
-          </div>
-        </div> : <div className="web-empty">
+        </div> : emptyInbox ? <WebWelcome owner={profile.name} matrixWebOrigin={matrixWebOrigin} go={go} /> : <div className="web-empty">
           <div className="web-empty-icon"><MessageCircle size={28} aria-hidden="true" /></div>
           <h2>开始一段会话</h2>
           <p>从列表选择会话，或查看可用的 Agent。</p>

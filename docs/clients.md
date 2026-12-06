@@ -813,11 +813,11 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 启用独立 Matrix Web 源站后，已验证的浏览器用户在「设置」使用 `web-matrix-open` 打开独立加密会话入口。
 
-某个页面的脚本块加载失败或渲染出错时，页面区域显示 `web-view-error`（`role="alert"`）与 `web-view-error-reload`，顶部导航和账号入口保持可用，切换到其他页面即清除该状态；整个应用无法加载时显示 `web-load-error` 与 `web-load-error-reload`。会话内的脚本块失败时，同一 `web-view-error` 只替换阅读区，会话列表保持可用，改开其他会话或返回列表即清除。
+某个页面的脚本块加载失败或渲染出错时，页面区域显示 `web-view-error`（`role="alert"`）与 `web-view-error-reload`，工作区导航和账号入口保持可用，切换到其他页面即清除该状态；整个应用无法加载时显示 `web-load-error` 与 `web-load-error-reload`。会话内的脚本块失败时，同一 `web-view-error` 只替换阅读区，会话列表保持可用，改开其他会话或返回列表即清除。
 
 另一台设备撤销当前浏览器会话后，工作区立即关闭并回到 `web-sign-in`，同时显示 `web-session-expired`（`role="status"`），页面不再保留任何会话内容；带失效 Cookie 重新打开页面时同样显示该说明。重新登录后按原 URL 恢复会话，未发送的草稿保留。
 
-在 `web-workspace` 内切换页面后，键盘焦点移到该页标题（会话、联系人、Agent 或账号设置），不留在已卸载的入口上。打开或关闭会话不会重建会话列表：搜索词、筛选与滚动位置保持不变。宽屏下焦点留在所打开的那一行，窄屏下列表隐藏时焦点先进入阅读区，返回列表时回到原来那一行。阅读区是带 `role="region"` 的「会话内容」地标。没有任何会话的新账号在首屏显示 `web-welcome`。`web-welcome-connect` 打开 Agent 页的设备接入步骤。部署提供独立 Matrix Web 源站时，首屏显示 `web-welcome-group-open`；否则显示 `web-welcome-group-status` 且 `data-status="preparing"`。Agent 页的设备入口仍是 `runner-setup-open`，文案为「添加设备」。
+宽屏工作区使用与 Mac 版同一布局的左侧导航、会话列表与阅读区，窄屏改为底部带文字的导航。切换页面后，键盘焦点移到该页标题（会话、阿屋 Roo、联系人、Agent 或账号设置），不留在已卸载的入口上。打开或关闭会话不会重建会话列表：搜索词、筛选与滚动位置保持不变。宽屏下焦点留在所打开的那一行，窄屏下列表隐藏时焦点先进入阅读区，返回列表时回到原来那一行。阅读区是带 `role="region"` 的「会话内容」地标。没有任何会话的新账号在阅读区显示 `web-welcome`，以阿屋的欢迎消息呈现设备和官方群入口。`web-welcome-connect` 打开 Agent 页的设备接入步骤。部署提供独立 Matrix Web 源站时，首屏显示 `web-welcome-group-open`；否则显示 `web-welcome-group-status` 且 `data-status="preparing"`。Agent 页的设备入口仍是 `runner-setup-open`，文案为「添加设备」。
 
 独立入口的 `matrix-web-message` 使用 `data-message-id` 标识已加载的事件，仅在原始加密 JPEG 或 PNG 可查看时显示 `matrix-web-image-open`。用户点击后打开 `matrix-web-image-preview`，通过 `matrix-web-image-status` 查看核验进度，`matrix-web-image-content` 显示临时预览，`matrix-web-image-close` 关闭。切换会话、撤回消息或授权失效时预览自动关闭。
 
