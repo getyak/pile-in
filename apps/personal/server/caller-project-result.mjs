@@ -38,7 +38,7 @@ function assertRoot(project) {
 function pinnedFileOperation() {
   const fs = require('node:fs');
   const { createHash } = require('node:crypto');
-  const [device, inode, filename, tmp, expectedHash, saved] = process.argv.slice(1);
+  const [device, inode, filename, tmp, expectedHash, saved, syncDirectory] = process.argv.slice(1);
   const root = fs.statSync('.');
   if (!root.isDirectory() || String(root.dev) !== device || String(root.ino) !== inode) process.exit(3);
   const data = fs.readFileSync(0);
@@ -72,19 +72,23 @@ function pinnedFileOperation() {
       }
     }
     if (!matchingFile()) process.exit(2);
-    // Directory fsync is a POSIX durability step; Windows cannot fsync a directory handle.
-    if (process.platform !== 'win32') {
+    // Directory fsync is a POSIX durability step. Windows rejects fsync on a directory handle
+    // (EPERM), which would fail every caller project result save. The decision is made by the
+    // parent and passed in, because this function is serialised and cannot read module state.
+    if (syncDirectory !== 'skip') {
       const dir = fs.openSync('.', fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
       try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
     }
   } catch { process.exit(2); }
 }
 
-function materialize(project, receipt, text) {
+export const shouldSyncDirectory = (platform = process.platform) => platform !== 'win32';
+
+export function materialize(project, receipt, text, platform = process.platform) {
   assertRoot(project);
   const result = spawnSync(process.execPath, ['-e', `(${pinnedFileOperation.toString()})()`, '--',
     project.device, project.inode, receipt.filename, `.agentroom-${randomUUID()}.tmp`, receipt.sha256,
-    receipt.savedAt ? 'saved' : 'pending'], {
+    receipt.savedAt ? 'saved' : 'pending', shouldSyncDirectory(platform) ? 'sync' : 'skip'], {
     cwd: project.root, input: Buffer.from(text), env: { ELECTRON_RUN_AS_NODE: '1' },
     timeout: 5000, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true,
   });

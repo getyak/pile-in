@@ -12,7 +12,23 @@ const dataDir = await mkdtemp(join(output, 'isolated-'));
 const checks = [], errors = [];
 const title = '旅行预算表.md';
 const original = '# 旅行预算\n初始估算：交通与住宿，合成验收编号木棉。';
-const updated = '# 旅行预算\n第二版已加入应急交通。';
+const updated = `# 旅行预算
+> 第二版已加入应急交通。出发前请确认同行人数，并在群聊中同步最新预算。
+
+## 行程安排
+
+- 周五出发，先入住车站附近，方便第二天转车。
+- 周六安排主行程，晚餐前在群聊确认次日的集合时间。
+- 周日留出半天机动时间，下午返程。
+
+## 费用估算
+
+| 项目 | 预计费用 |
+| --- | ---: |
+| 往返交通 | 500 元 |
+| 两晚住宿 | 800 元 |
+| 应急交通 | 200 元 |
+`;
 let browser, proposalRevision;
 const app = await createPersonalServer({
   dataDir, port: 0, staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'), codexCommand: process.execPath,
@@ -60,6 +76,8 @@ try {
   await call('/workspace/onboarding', { action: 'complete', name: '合成验收' }, true);
   const agent = await call('/contacts', { kind: 'agent', name: '旅行规划 Agent', handle: 'travel', binding: { type: 'local', localAgentId: 'codex' } }, true);
   const chat = await call('/chats', { kind: 'direct', memberIds: [agent.id] }, true);
+  const partner = await call('/contacts', { kind: 'human', name: '旅行伙伴', handle: 'partner' }, true);
+  const group = await call('/chats', { kind: 'group', title: '旅行筹备群', memberIds: [agent.id, partner.id] }, true);
   await call(`/threads/${chat.id}/attachments`, { name: '未发送.txt', mime: 'text/plain', data: Buffer.from('Only draft').toString('base64'), uploadId: crypto.randomUUID() });
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage({ viewport: { width: 1320, height: 860 } });
@@ -118,6 +136,38 @@ try {
   const first = await call(`/library/artifacts/${artifactId}/files`, { revisionId: before.artifact.headRevisionId });
   expect(first.files[0].text).toBe(original);
   checks.push('saving a file creates v1; the next human edit is a separate version');
+  const revisionPicker = page.getByTestId('artifact-revision-select');
+  const preview = page.getByTestId('artifact-document-preview');
+  await page.getByTestId('artifact-tab-preview').click();
+  await revisionPicker.selectOption(before.artifact.headRevisionId);
+  await expect(preview).toContainText('初始估算');
+  const share = page.getByTestId('artifact-share');
+  await share.click();
+  await expect(page.getByTestId('artifact-share-form')).toContainText('共享版本 1');
+  await page.keyboard.press('Escape');
+  await expect(share).toBeFocused();
+  await share.click();
+  await page.getByTestId('artifact-share-thread').selectOption(group.id);
+  await expect(page.getByTestId('artifact-share-form')).toContainText('旅行规划 Agent');
+  await expect(page.getByTestId('artifact-share-follow')).not.toBeChecked();
+  await page.screenshot({ path: join(output, 'library-share-version.png') });
+  await page.getByTestId('artifact-share-confirm').click();
+  await expect(page.getByTestId('artifact-share-notice')).toContainText('固定为版本 1');
+  const { links } = await call(`/library/artifacts/${artifactId}`);
+  expect(links.find(link => link.threadId === group.id)).toMatchObject({
+    follow: false, revisionId: before.artifact.headRevisionId, state: 'active',
+  });
+  await page.getByTestId('artifact-tab-permissions').click();
+  await expect(page.getByTestId('artifact-share-revoke')).toBeVisible();
+  checks.push('sharing a historical version keeps it pinned and exposes the group permission controls');
+  await revisionPicker.selectOption(after.artifact.headRevisionId);
+  await page.getByTestId('artifact-tab-preview').click();
+  await expect(preview).toContainText('第二版已加入应急交通');
+  await page.getByTestId('im-nav-library').click();
+  await page.getByTestId('library-scope-all').click();
+  await page.getByTestId(`library-artifact-${artifactId}`).click();
+  await expect(preview).toContainText('第二版已加入应急交通');
+  await page.screenshot({ path: join(output, 'library-work-desktop.png') });
   await page.getByTestId('artifact-agent-handoff').click();
   const beforeDraft = (await call(`/threads/${chat.id}`)).messages.length;
   await page.getByTestId('artifact-agent-instruction').fill('加入一条应急联系人');
@@ -143,10 +193,17 @@ try {
   await expect(page.getByTestId(`library-artifact-${artifactId}`)).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId(`library-artifact-${artifactId}`).click();
-  await expect(page.getByTestId('artifact-workspace')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const workspace = page.getByTestId('artifact-workspace');
+  await expect(workspace).toBeVisible();
+  await expect(preview).toContainText('第二版已加入应急交通');
+  expect(await workspace.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.screenshot({ path: join(output, 'library-work-narrow.png') });
-  checks.push('work detail fits a 390px viewport');
+  await page.getByTestId('artifact-tab-activity').click();
+  await expect(page.getByTestId('artifact-tab-activity')).toHaveAttribute('aria-current', 'page');
+  await share.click();
+  await expect(page.getByTestId('artifact-share-form')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  checks.push('work detail and sharing fit a 390px viewport');
   expect(errors).toEqual([]);
   await writeFile(join(output, 'report.json'), JSON.stringify({ synthetic: true, checks, pageErrors: errors }, null, 2));
   console.log(JSON.stringify({ checks, output }));
