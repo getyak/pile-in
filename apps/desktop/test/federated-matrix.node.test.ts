@@ -8,7 +8,7 @@ import { isFriendshipAgentEnvelope, readAgentDeviceEnvelope, wireAgentDirectory,
 import { readEnabledGroupAgent } from "../src/shared/matrix-agent-authority";
 import { mayCancelMatrixApproval, type MatrixRoomSummary } from "../../personal/src/matrix-contract";
 import { chatWebLink } from "../../personal/src/chat-web-link";
-import { beginMatrixSend, matrixAgentMentionAt, updateMatrixDraft } from "../../personal/src/matrix-draft";
+import { beginMatrixSend, matrixAgentMentionAt, matrixSelectedQuestionAgent, updateMatrixDraft, updateMatrixMentionRanges } from "../../personal/src/matrix-draft";
 
 const alice = "@alice:a.example";
 const bob = "@bob:b.example";
@@ -398,4 +398,75 @@ test("shared call is a separate direct frame and the activity bridge accepts onl
   const share = { action: "agent-share-one", roomId, agentId: "agent_codex", expectedVersion: 12, enabled: true };
   assert.deepEqual(readMatrixCommand(share), share);
   assert.throws(() => readMatrixCommand({ ...share, peerMxid: bob }));
+});
+
+test("a selected contact survives edits outside its name and is cleared when the name is edited", () => {
+  const oldText = "Hi @Bobby, plans?";
+  const mentions = [{ start: 3, label: "@Bobby", mxid: bob }];
+  assert.deepEqual(updateMatrixMentionRanges(oldText, "Hey! " + oldText, mentions, { start: 0, end: 0 }), [{ ...mentions[0], start: 8 }]);
+  assert.deepEqual(updateMatrixMentionRanges(oldText, "Hi @Bobby, plans tonight?", mentions, { start: 16, end: 16 }), mentions);
+  assert.deepEqual(updateMatrixMentionRanges(oldText, "Hi @Bobi, plans?", mentions, { start: 6, end: 9 }), []);
+  assert.deepEqual(updateMatrixMentionRanges(oldText, "", mentions, { start: 0, end: oldText.length }), []);
+});
+
+test("the same selected Agent resolves to either a card or an explicit question", () => {
+  const selected = { agentCard: { name: "Scout" }, cardContactId: "scout", askWithText: true as const };
+  assert.equal(matrixSelectedQuestionAgent({ ...selected, text: "帮我们想一个方案" }), "scout");
+  for (const text of ["", " \n", "👋", "1️⃣", "？！"]) assert.equal(matrixSelectedQuestionAgent({ ...selected, text }), undefined);
+  assert.equal(matrixSelectedQuestionAgent({ ...selected, text: "这是 Scout", askWithText: undefined }), undefined);
+  assert.equal(matrixSelectedQuestionAgent({ ...selected, text: "看看这条", replyTo: "$context" }), undefined);
+});
+
+test("Matrix send accepts only explicit member mention identities", () => {
+  const send = { action: "send", roomId, text: "Hi @Bob", transactionId: "mention-send",
+    mentionMxids: [bob] };
+  assert.deepEqual(readMatrixCommand(send), send);
+  assert.throws(() => readMatrixCommand({ ...send, mentionMxids: [bob, bob] }), /提及/);
+  assert.throws(() => readMatrixCommand({ ...send, mentionMxids: ["@Bob"] }));
+});
+
+test("stored mentions and Agent actions survive send recovery without changing the original intent", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key),
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  });
+  try {
+    const key = "selected-mentions";
+    const mentions = [{ start: 0, label: "@Bob", mxid: bob }];
+    updateMatrixDraft(key, { text: "@Bob hi", mentions });
+    const original = beginMatrixSend(key, "DEVICE");
+    assert.deepEqual(original?.mentions, mentions);
+    const choice = { agentCard: { name: "Scout" }, cardContactId: "scout", askWithText: true as const };
+    updateMatrixDraft(key, { text: "帮我查一下", ...choice });
+    vi.resetModules();
+    const reopened = await import("../../personal/src/matrix-draft");
+    const retry = reopened.beginMatrixSend(key, "DEVICE");
+    assert.deepEqual(retry, original);
+    assert.ok(retry);
+    reopened.finishMatrixSend(key, retry);
+    const question = reopened.beginMatrixSend(key, "DEVICE");
+    assert.ok(question);
+    assert.equal(reopened.matrixSelectedQuestionAgent(question), "scout");
+    assert.equal(reopened.rejectMatrixSend(key, question), true);
+    reopened.updateMatrixDraft(key, { askWithText: undefined });
+    const caption = reopened.beginMatrixSend(key, "DEVICE");
+    assert.ok(caption);
+    assert.equal(reopened.matrixSelectedQuestionAgent(caption), undefined);
+    assert.deepEqual(caption.agentCard, choice.agentCard);
+
+    reopened.updateMatrixDraft("card-only", { text: " ", ...choice });
+    const card = reopened.beginMatrixSend("card-only", "DEVICE");
+    assert.equal(card?.agentId, undefined);
+    assert.deepEqual(card?.agentCard, choice.agentCard);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a pasted or identical unselected name cannot inherit a deleted mention", () => {
+  const mentions = [{ start: 0, label: "@Bob", mxid: bob }];
+  assert.deepEqual(updateMatrixMentionRanges("@Bob @Bob ", "@Bob ", mentions, { start: 0, end: 5 }), []);
+  assert.deepEqual(updateMatrixMentionRanges("@Bob hello", "@Bob hello", mentions, { start: 0, end: 10 }), []);
 });

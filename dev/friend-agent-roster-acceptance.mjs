@@ -24,7 +24,8 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
 const room = { id: '!friend:example.test', title: 'Neo', kind: 'contact', membership: 'join', accepted: true, encrypted: true,
   peerMxid: '@neo:example.test', peerMembership: 'join', updatedAt: Date.now() };
-const snapshot = { state: 'ready', account: { mxid: '@owner:example.test', deviceId: 'SYNTHETIC', homeserver: 'https://example.test' }, rooms: [room] };
+const group = { id: '!group:example.test', title: '周末计划', kind: 'group', membership: 'join', encrypted: true, updatedAt: room.updatedAt };
+const snapshot = { state: 'ready', account: { mxid: '@owner:example.test', deviceId: 'SYNTHETIC', homeserver: 'https://example.test' }, rooms: [room, group] };
 const publication = { agentId: 'researcher', name: '研究助手', avatar: null, capability: 'conversation', availability: 'ready',
   publicationId: 'published-researcher', publicationVersion: 1, targetKey: 'researcher-key', skills: ['文档摘要', '资料整理'] };
 const friendAgentProfiles = [
@@ -38,7 +39,7 @@ const roster = { ready: true, friendshipOnly: true, cards: [publication], friend
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' && { channel: 'chrome' }) });
 try {
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
-  const errors = [], calls = [], shareCommands = [], verificationCommands = [];
+  const errors = [], calls = [], shareCommands = [], verificationCommands = [], composerCommands = [];
   page.on('pageerror', error => errors.push(error.message));
   const peerMessage = { sender: room.peerMxid, senderName: room.title, sentAt: Date.now() };
   const agentCard = { name: publication.name, description: '整理项目资料，归纳文档要点。',
@@ -47,6 +48,7 @@ try {
     { ...peerMessage, id: '$legacy', text: `分享了 Agent 名片 · ${agentCard.name}`, agentCard },
     { ...peerMessage, id: '$published', sentAt: Date.now() + 1, text: `分享了 Agent 名片 · ${agentCard.name}`,
       agentCard: { ...agentCard, publicationId: publication.publicationId } },
+    { ...peerMessage, id: '$mention', sentAt: Date.now() + 2, text: '@Owner hello', mentionsMe: true },
   ];
   let profiles;
   let publicationAvailable = true;
@@ -55,6 +57,7 @@ try {
   let showAllFriendProfiles = true;
   await page.exposeFunction('fixtureMatrix', command => {
     if (command.action === 'agent-view' && command.expectedAccount) accessReads.push(command);
+    if (command.action === 'send' || command.action === 'own-agent-ask') composerCommands.push(command);
     if (command.action.startsWith('verify-')) verificationCommands.push(command.action);
     if (command.action === 'agent-share') {
       shareCommands.push(command);
@@ -65,11 +68,14 @@ try {
       outgoing = [{ id: command.requestId, agentName: publication.name, targetKey: publication.targetKey,
         publicationId: publication.publicationId, state: 'pending', purpose: command.purpose, createdAt: Date.now(), sentAt: Date.now() }];
     }
-    return { ...snapshot, messages: command.action === 'timeline' ? messages : [], ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
+    return { ...snapshot, messages: command.action === 'timeline' && command.roomId === room.id ? messages : [],
+      ...(command.roomId === group.id && { mentionableMxids: [room.peerMxid] }), ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
       { agents: { ...roster, cards: profiles?.length && publicationAvailable ? roster.cards : [], friendAgentProfiles: profiles, outgoing, showAllFriendProfiles } }) };
   });
   await page.addInitScript(() => {
     const listeners = new Set();
+    const localAgent = { id: 'local-codex-test', name: '周末顾问', handle: 'weekend', kind: 'agent', color: 'teal', availability: 'ready',
+      binding: { type: 'local', localAgentId: 'codex' }, profile: { agentId: 'codex' }, execution: { agentId: 'codex' } };
     window.refreshRoster = () => listeners.forEach(listener => listener());
     window.agentStudioPersonal = {
       platform: 'darwin',
@@ -77,7 +83,7 @@ try {
       matrix: command => window.fixtureMatrix(command),
       request: async ({ path }) => ({ status: 200, body: path === '/api/bootstrap?discover=0'
         ? { threads: [], connections: [], memories: [], settings: { defaultMode: 'local' }, workspace: { onboardingCompleted: true } }
-        : path === '/api/contacts' ? { contacts: [] } : path === '/api/approvals' ? { approvals: [] }
+        : path === '/api/contacts' ? { contacts: [localAgent] } : path === '/api/approvals' ? { approvals: [] }
           : path === '/api/contact-labels' ? { revision: 0, labels: [], assignments: {} } : { enabled: false, relationships: [] } }),
       onCommand: () => () => {},
       onChanged: () => () => {},
@@ -145,6 +151,66 @@ try {
   const openCard = sharedDetails.getByTestId('matrix-agent-card-open');
   const composer = page.getByTestId('matrix-composer');
   const closeCard = page.getByTestId('personal-modal-close');
+  await expect(page.getByTestId('matrix-mentioned-me')).toHaveText('提及了你');
+
+  room.alias = '只在本机查找的备注';
+  await page.evaluate(() => window.refreshRoster());
+  await composer.fill('@只在本机查找的备注');
+  const human = page.getByTestId('matrix-mention-option').filter({ hasText: room.alias });
+  await expect(human).toContainText('提及好友');
+  await human.click();
+  await expect(composer).toHaveValue('@Neo ');
+  await composer.press('End');
+  await composer.pressSequentially('你好');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(1);
+  assert.deepEqual(composerCommands[0].mentionMxids, [room.peerMxid]);
+  assert.equal(composerCommands[0].text, '@Neo 你好');
+  assert.equal(composerCommands[0].contactCard, undefined);
+  delete room.alias;
+  await page.evaluate(() => window.refreshRoster());
+
+  await composer.fill('@weekend');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '周末顾问' }).click();
+  await expect(page.getByTestId('matrix-agent-card-draft')).toBeVisible();
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(2);
+  assert.equal(composerCommands[1].action, 'send');
+  assert.equal(composerCommands[1].agentCard.name, '周末顾问');
+
+  await composer.fill('@weekend');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '周末顾问' }).click();
+  await composer.fill('帮我们想一个雨天方案');
+  await expect(page.getByTestId('matrix-mention-question')).toContainText('请 周末顾问 在此聊天回答');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(3);
+  assert.equal(composerCommands[2].action, 'own-agent-ask');
+  assert.equal(composerCommands[2].agentId, 'local-codex-test');
+  assert.equal(composerCommands[2].includeHistory, undefined);
+
+  await composer.fill('@weekend');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: '周末顾问' }).click();
+  await composer.fill('这是我上次说的助手');
+  await page.getByTestId('matrix-mention-send-as-card').click();
+  await expect(page.getByTestId('matrix-agent-card-draft')).toBeVisible();
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(4);
+  assert.equal(composerCommands[3].action, 'send');
+  assert.equal(composerCommands[3].agentCard.name, '周末顾问');
+  assert.equal(composerCommands[3].text, '这是我上次说的助手');
+  await composer.fill('@Neo');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: 'Neo' }).click();
+  await composer.press('End');
+  await composer.pressSequentially('@Neo ');
+  await composer.press('Escape');
+  await composer.evaluate(field => field.setSelectionRange(0, 5));
+  await composer.press('Backspace');
+  await expect(composer).toHaveValue('@Neo ');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(5);
+  assert.equal(composerCommands[4].text, '@Neo ');
+  assert.equal(composerCommands[4].mentionMxids, undefined);
+  accessReads.length = 0;
 
   await legacyMessage.getByTestId('matrix-agent-card').click();
   await expect(sharedDetails.getByTestId('matrix-agent-card-source')).toHaveText('由 Neo 分享');
@@ -155,7 +221,7 @@ try {
   await expect(composer).toBeFocused();
   await expect(composer).toHaveValue('可以分享一下怎么和「研究助手」对话吗？');
   await expect(page.getByTestId('matrix-composer-quote')).toBeVisible();
-  await expect(page.getByTestId('matrix-message')).toHaveCount(2);
+  await expect(page.getByTestId('matrix-message')).toHaveCount(messages.length);
   await composer.fill('还没写完的消息');
   await legacyMessage.getByTestId('matrix-agent-card').click();
   await sharedDetails.getByTestId('matrix-agent-card-ask').click();
@@ -209,9 +275,21 @@ try {
   await publishedMessage.getByTestId('matrix-agent-card').click();
   await expect(openCard).toHaveText('继续对话');
   await closeCard.click();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.getByTestId('matrix-room-row').filter({ hasText: group.title }).click();
+  await composer.fill('@Neo');
+  const groupFriend = page.getByTestId('matrix-mention-option').filter({ hasText: 'Neo' });
+  await expect(groupFriend).toContainText('提及好友');
+  await groupFriend.click();
+  await composer.pressSequentially(' 你有空吗？');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(6);
+  assert.equal(composerCommands[5].roomId, group.id);
+  assert.deepEqual(composerCommands[5].mentionMxids, [room.peerMxid]);
+
   assert.deepEqual(verificationCommands, [], 'Browsing the roster and requesting conversation should not initiate manual verification');
   assert.deepEqual(errors, []);
-  console.log('PASS Accepted friend roster and pending approval from Contacts and chat without manual Matrix verification');
+  console.log('PASS Friend roster, Agent cards and calls, and selected mentions in encrypted private and group chat');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

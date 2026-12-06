@@ -123,7 +123,9 @@ function removeRichReplyFallback(body: string) {
   return lines[separator]?.trim() === "" ? lines.slice(separator + 1).join("\n") : body;
 }
 
-export async function sendMatrixText(client: TextClient, room: Room, text: string, transactionId: string, agent?: MatrixOwnAgentPresentation, replyTo?: string, agentCard?: MatrixAgentCard, contactCard?: MatrixContactCard): Promise<void> {
+export class MatrixMentionTargetError extends Error {}
+
+export async function sendMatrixText(client: TextClient, room: Room, text: string, transactionId: string, agent?: MatrixOwnAgentPresentation, replyTo?: string, agentCard?: MatrixAgentCard, contactCard?: MatrixContactCard, mentionMxids: readonly string[] = []): Promise<void> {
   const key = JSON.stringify([room.roomId, transactionId]);
   const stamp = agentPresentation(agent);
   if (agent && !stamp) throw new Error("Agent 身份无效");
@@ -132,7 +134,7 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
   if (agentCard && (!card || stamp || contactCard)) throw new Error("无效的 Agent 名片");
   if (contactCard && (!contact || stamp)) throw new Error("无效的联系人名片");
   const body = card ? matrixAgentCardBody(card, text) : contact ? matrixContactCardBody(contact, text) : text;
-  const fingerprint = JSON.stringify([body, stamp, replyTo, card, contact]);
+  const fingerprint = JSON.stringify([body, stamp, replyTo, card, contact, mentionMxids]);
   let active = sends.get(client);
   if (!active) sends.set(client, active = new Map());
   const pending = active.get(key);
@@ -153,10 +155,14 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
     const content = existing.getOriginalContent();
     if (existing.getType() !== EventType.RoomMessage || content.msgtype !== MsgType.Text ||
         JSON.stringify([content.body, agentPresentation(content[agentReply]), matrixReplyTarget(existing),
-          readAgentCardContent(content), readMatrixContactCard(content[matrixContactCardKey])]) !== fingerprint) throw conflict();
+          readAgentCardContent(content), readMatrixContactCard(content[matrixContactCardKey]), content["m.mentions"]?.user_ids ?? []]) !== fingerprint) throw conflict();
   }
   if (existing && (existing.status === null || existing.status === EventStatus.SENT)) return;
   if (existing && existing.status !== EventStatus.NOT_SENT) throw new Error("消息正在发送，请稍后重试");
+
+  if (mentionMxids.some(mxid => mxid === client.getUserId() || room.getMember(mxid)?.membership !== KnownMembership.Join)) {
+    throw new MatrixMentionTargetError("仅可提及当前会话的成员");
+  }
 
   if (replyTo && !readEncryptedMatrixMessages(room.getLiveTimeline().getEvents()).some(message => message.id === replyTo && message.text !== null)) {
     throw new Error("无法引用当前加密会话中的这条消息");
@@ -164,7 +170,7 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
 
   const { details, ...legacyCard } = card ?? {};
   const result = existing ? client.resendEvent(existing, room) : client.sendMessage(room.roomId, {
-    msgtype: MsgType.Text, body, ...(stamp ? { [agentReply]: stamp } : {}), ...(card ? { [matrixAgentCardKey]: legacyCard } : {}),
+    msgtype: MsgType.Text, body, "m.mentions": mentionMxids.length ? { user_ids: [...mentionMxids] } : {}, ...(stamp ? { [agentReply]: stamp } : {}), ...(card ? { [matrixAgentCardKey]: legacyCard } : {}),
     ...(details ? { [matrixAgentCardDetailsKey]: details } : {}), ...(contact ? { [matrixContactCardKey]: contact } : {}),
     ...(replyTo ? { [replyWithoutFallback]: true, "m.relates_to": { "m.in_reply_to": { event_id: replyTo } } } : {}),
   }, transactionId);
@@ -320,9 +326,11 @@ export function readEncryptedMatrixMessages(events: readonly MatrixEvent[], prof
     const agentCard = canReadCard && !Object.hasOwn(original, matrixContactCardKey) ? readAgentCardContent(original) : undefined;
     const contactCard = canReadCard && !Object.hasOwn(original, matrixAgentCardKey) ? readMatrixContactCard(original[matrixContactCardKey]) : undefined;
     const replyTo = matrixReplyTarget(event);
+    const users = content["m.mentions"]?.user_ids;
+    const mentionsMe = ownMxid && sender !== ownMxid && Array.isArray(users) && users.includes(ownMxid);
     const transactionId = sender === ownMxid ? (event.getUnsigned().transaction_id ?? event.getTxnId()) : undefined;
     if (!previous || previous.text === null && !previous.unsupportedAttachment) {
-      messages.set(id, { id, sender, senderName, sentAt: event.getTs(), text: media?.name ?? (replyTo && content[replyWithoutFallback] !== true ? removeRichReplyFallback(content.body) : content.body).slice(0, 32768), ...(media ? { media } : {}), ...(agent ? { agent } : {}), ...(agentCard ? { agentCard } : {}), ...(contactCard ? { contactCard } : {}), ...(replyTo ? { replyTo } : {}), ...(typeof transactionId === "string" ? { ownTransactionId: transactionId } : {}) });
+      messages.set(id, { id, sender, senderName, sentAt: event.getTs(), text: media?.name ?? (replyTo && content[replyWithoutFallback] !== true ? removeRichReplyFallback(content.body) : content.body).slice(0, 32768), ...(media ? { media } : {}), ...(agent ? { agent } : {}), ...(agentCard ? { agentCard } : {}), ...(contactCard ? { contactCard } : {}), ...(replyTo ? { replyTo } : {}), ...(mentionsMe ? { mentionsMe: true } : {}), ...(typeof transactionId === "string" ? { ownTransactionId: transactionId } : {}) });
     }
   }
   const visible = [...messages.values()].slice(-100);

@@ -376,7 +376,7 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       return { action, roomId: readRoomId(raw.roomId), agentId: agentIdentifier(raw.agentId), text, transactionId, ...(raw.includeHistory && { includeHistory: true }) };
     }
     case "send": {
-      checkKeys("roomId", "text", "transactionId", "replyTo", "agentCard", "contactCard");
+      checkKeys("roomId", "text", "transactionId", "replyTo", "agentCard", "contactCard", "mentionMxids");
       const transactionId = field(raw.transactionId, "发送标识", 128);
       if (!/^[A-Za-z0-9_-]+$/.test(transactionId)) throw new Error("无效的发送标识");
       const replyTo = raw.replyTo === undefined ? undefined : field(raw.replyTo, "原消息标识", 255, false);
@@ -387,7 +387,11 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       if (raw.contactCard !== undefined && !contactCard) throw new Error("无效的联系人名片");
       if (typeof raw.text !== "string" || raw.text.length > 32768 || raw.text.includes("\0")) throw new Error("无效的消息");
       field(agentCard ? matrixAgentCardBody(agentCard, raw.text) : contactCard ? matrixContactCardBody(contactCard, raw.text) : raw.text, "消息", 32768, false);
-      return { action, roomId: readRoomId(raw.roomId), text: raw.text, transactionId, ...(replyTo ? { replyTo } : {}), ...(agentCard ? { agentCard } : {}), ...(contactCard ? { contactCard } : {}) };
+      if (raw.mentionMxids !== undefined && (!Array.isArray(raw.mentionMxids) || raw.mentionMxids.length === 0 || raw.mentionMxids.length > 10))
+        throw new Error("无效的好友提及");
+      const mentionMxids = Array.isArray(raw.mentionMxids) ? raw.mentionMxids.map(readMxid) : undefined;
+      if (mentionMxids && new Set(mentionMxids).size !== mentionMxids.length) throw new Error("重复的好友提及");
+      return { action, roomId: readRoomId(raw.roomId), text: raw.text, transactionId, ...(replyTo ? { replyTo } : {}), ...(agentCard ? { agentCard } : {}), ...(contactCard ? { contactCard } : {}), ...(mentionMxids ? { mentionMxids } : {}) };
     }
     case "media-send": {
       checkKeys("roomId", "media", "transactionId");
