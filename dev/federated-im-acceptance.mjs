@@ -1423,6 +1423,25 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   await peer.waitForFunction(async roomId =>
     (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation?.agents.length === 2, roomId, wait);
   const composer = peer.getByTestId('matrix-composer');
+  // Start with the proactive turn so it is eligible before the Agent's answer cooldown.
+  await source.getByTestId('matrix-group-agent-open').click();
+  await roomProactive.click(wait);
+  await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-proactive"]:checked'), undefined, wait);
+  await ownProactive.click(wait);
+  await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-agent-proactive"]:checked'), undefined, wait);
+  await source.keyboard.press('Escape');
+  await peer.waitForFunction(async ({ roomId, mxid }) => {
+    const settings = (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation;
+    return settings?.proactive && settings.agents.some(agent => agent.ownerMxid === mxid && agent.proactive);
+  }, { roomId, mxid: owner.mxid }, wait);
+  await composer.fill(proactive);
+  await peer.getByTestId('matrix-send').click();
+  await peer.getByTestId('matrix-agent-message').filter({ hasText: proactiveAnswer }).waitFor(wait);
+  const { messages: proactiveMessages } = await peer.evaluate(roomId => window.agentStudioPersonal.matrix({ action: 'timeline', roomId }), roomId);
+  const trigger = proactiveMessages.find(message => message.text === proactive);
+  const answers = proactiveMessages.filter(message => message.agent && message.replyTo === trigger?.id);
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].sender, owner.mxid);
   await composer.fill('@Arrival');
   await peer.getByTestId('matrix-mention-option').filter({ hasText: friendAgentName }).click(wait);
   await composer.press('End');
@@ -1442,24 +1461,6 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
     assert.equal(responses.length, 1);
     assert.equal(responses[0].replyTo, asked?.id);
   }
-  await source.getByTestId('matrix-group-agent-open').click();
-  await roomProactive.click(wait);
-  await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-proactive"]:checked'), undefined, wait);
-  await ownProactive.click(wait);
-  await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-agent-proactive"]:checked'), undefined, wait);
-  await source.keyboard.press('Escape');
-  await peer.waitForFunction(async ({ roomId, mxid }) => {
-    const settings = (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation;
-    return settings?.proactive && settings.agents.some(agent => agent.ownerMxid === mxid && agent.proactive);
-  }, { roomId, mxid: owner.mxid }, wait);
-  await composer.fill(proactive);
-  await peer.getByTestId('matrix-send').click();
-  await peer.getByTestId('matrix-agent-message').filter({ hasText: proactiveAnswer }).waitFor(wait);
-  const { messages } = await peer.evaluate(roomId => window.agentStudioPersonal.matrix({ action: 'timeline', roomId }), roomId);
-  const trigger = messages.find(message => message.text === proactive);
-  const answers = messages.filter(message => message.agent && message.replyTo === trigger?.id);
-  assert.equal(answers.length, 1);
-  assert.equal(answers[0].sender, owner.mxid);
   await peer.getByTestId('matrix-timeline').screenshot({ path: join(artifact, 'group-agent-native-room.png') });
   console.log('PASS native encrypted group, two explicit Agents with exact replies and one opted-in proactive turn');
 }
