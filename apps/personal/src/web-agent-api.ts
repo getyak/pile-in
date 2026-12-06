@@ -1,5 +1,6 @@
 import type { AgentExecutionState } from "./conversation-status";
 import { api, RequestError } from "./api";
+import { retryFriendsRead } from "./friends-diagnostics";
 import { desktopBridge } from "./native";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import type { OwnedSendReceipt } from "./owned-workspace-send-history";
@@ -174,17 +175,24 @@ async function ownedFriendsAction<T>(actorCode: string, body: Record<string, unk
 
 async function ownedWorkspaceRequest(actorCode: string, sourceId: string,
   command: OwnedWorkspaceCommand, signal: AbortSignal) {
-  const { requestId } = await ownedFriendsAction<{ requestId: string }>(actorCode, {
+  const retryableReadFailure = (failure: unknown) => failure instanceof RequestError &&
+    ["friends_timeout", "friends_network", "friends_invalid_response", "friends_service_unavailable"].includes(failure.code);
+  const recoverRead = <T>(attempt: () => Promise<T>, active: () => boolean) => command.operation === "read"
+    ? retryFriendsRead(attempt, active, retryableReadFailure) : attempt();
+  const active = () => !signal.aborted;
+  // A replay uses the original client ID when the relay admitted the read but its response was lost.
+  const { requestId } = await recoverRead(() => ownedFriendsAction<{ requestId: string }>(actorCode, {
     action: "owned-workspace-submit", sourceId, ...command,
-  }, signal);
+  }, signal), active);
   const deadline = Date.now() + 18_000;
+  const withinDeadline = () => active() && Date.now() < deadline;
   let pollDelay = 500;
   do {
     signal.throwIfAborted();
-    const result = await ownedFriendsAction<{ state: "waiting" | "complete"; thread?: OwnedWorkspaceThread; approvals?: OwnedApprovalPreview[];
+    const result = await recoverRead(() => ownedFriendsAction<{ state: "waiting" | "complete"; thread?: OwnedWorkspaceThread; approvals?: OwnedApprovalPreview[];
       approvalDetail?: OwnedApprovalDetail; approvalReceipt?: OwnedApprovalReceipt }>(actorCode, {
       action: "owned-workspace-result", sourceId, requestId,
-    }, signal);
+    }, signal), withinDeadline);
     if (result.state === "complete") return { ...result, requestId };
     const delay = Math.min(pollDelay, Math.max(0, deadline - Date.now()));
     await new Promise<void>(resolve => window.setTimeout(resolve, delay));

@@ -88,11 +88,11 @@ function uncertain(error: unknown) {
     ["friends_timeout", "friends_network", "friends_invalid_response"].includes(error.code));
 }
 
-export async function retryFriendsRead<T>(read: () => Promise<T>, active = () => true) {
+export async function retryFriendsRead<T>(read: () => Promise<T>, active = () => true, retryable = uncertain) {
   try {
     return await read();
   } catch (error) {
-    if (!uncertain(error) || !active()) throw error;
+    if (!retryable(error) || !active()) throw error;
     await new Promise(resolve => setTimeout(resolve, 400));
     if (!active()) throw error;
     return read();

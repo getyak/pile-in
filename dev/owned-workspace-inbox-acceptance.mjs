@@ -35,7 +35,10 @@ try {
     const actorCode = 'pile-in-test-owner';
     const requests = new Map();
     const sent = new Map();
+    const replyReadTimeout = { status: 504, body: { error: { code: 'friends_timeout', message: '好友服务响应超时，请重试。' } } };
     window.ownedChatRequests = [];
+    window.completedReplySubmissions = [];
+    window.completedReplyReads = [];
     window.releaseCodexHistory = false;
     window.agentStudioPersonal = {
       onChanged: () => () => {},
@@ -67,7 +70,12 @@ try {
         }
         if (path === '/api/friends' && body?.action === 'owned-workspace-submit') {
           window.ownedChatRequests.push(body);
+          const alreadyAdmitted = requests.has(body.clientId);
           requests.set(body.clientId, body);
+          if (body.operation === 'read' && sent.has(body.threadId) && window.fixtureExecutionState === 'completed') {
+            window.completedReplySubmissions.push(body.clientId);
+            if (!alreadyAdmitted) return replyReadTimeout;
+          }
           if (body.operation === 'retry-delivered' && body.threadId === 'thr_claude' &&
               body.messageId === 'thr_claude_sent' && body.runId === 'fixture_failed_run') window.fixtureExecutionState = 'running';
           return ok({ requestId: body.clientId });
@@ -88,7 +96,14 @@ try {
               messages.push({ id: row.id + '_sent', role: 'user', text: outgoing.text, createdAt, outgoingClientId: outgoing.clientId,
                 ...(executionState !== 'completed' && { executionState }),
                 ...(executionState === 'failed' && { replyRetryRunId: 'fixture_failed_run' }) });
-              if (executionState === 'completed') messages.push({ id: row.id + '_reply', role: 'assistant', text: '只回复一次', createdAt });
+              if (executionState === 'completed') {
+                messages.push({ id: row.id + '_reply', role: 'assistant', text: '只回复一次', createdAt });
+                if (command.operation === 'read') {
+                  const firstPoll = !window.completedReplyReads.includes(body.requestId);
+                  window.completedReplyReads.push(body.requestId);
+                  if (firstPoll) return replyReadTimeout;
+                }
+              }
             }
             return ok({ state: 'complete', thread: { id: row.id, title: row.title, messages } });
           }
@@ -165,9 +180,15 @@ try {
   await activity.getByRole('button', { name: '重新运行' }).click();
   await expect(activity).toHaveAttribute('data-status', 'running');
   await page.evaluate(() => { window.fixtureExecutionState = 'completed'; });
-  await expect(pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' })).toHaveCount(1);
+  await expect(pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' })).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered).toHaveCount(1);
   await expect(activity).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.completedReplySubmissions.length)).toBeGreaterThanOrEqual(2);
+  const replySubmissions = await page.evaluate(() => window.completedReplySubmissions.slice(0, 2));
+  assert.equal(replySubmissions[1], replySubmissions[0], 'Recover the relay admission with the same client ID');
+  const replyReads = await page.evaluate(() => window.completedReplyReads.slice(0, 2));
+  assert.equal(replyReads.length, 2);
+  assert.equal(replyReads[1], replyReads[0], 'Recover the completed reply with the same read request');
   const commands = await page.evaluate(() => window.ownedChatRequests);
   assert.deepEqual(commands.filter(command => command.action === 'owned-workspace-send-enqueue').map(({ threadId, agentId }) =>
     ({ threadId, agentId })), [{ threadId: 'thr_claude', agentId: 'agent_claude' }]);
@@ -182,7 +203,7 @@ try {
   await expect(pane).toHaveAttribute('data-thread-id', 'thr_codex');
   await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Codex 的历史消息');
   assert.deepEqual(errors, []);
-  console.log('PASS synced Mac conversations open in the main pane, switch exact threads, send, and navigate back on narrow windows');
+  console.log('PASS synced Mac conversations recover a single reply after read timeouts and remain usable on narrow windows');
 } finally {
   await browser?.close();
   server.close();
