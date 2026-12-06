@@ -244,6 +244,8 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   box-shadow: var(--web-pop-shadow);
   color: var(--web-accent);
 }
+/* A floating jump control fills on hover with the tint, like the Mac .im-new-button and .im-row-pin, which
+   fill with the soft accent. Everything else hovers on a wash: the shared 7% one, or the composer's 9% one. */
 .web-peer-latest:hover { background: var(--web-tint); }
 
 .web-peer-footer {
