@@ -7,6 +7,59 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { openFriendsService } from './friends-service.mjs';
 
+test('the old Web entry redirects while existing API and encrypted origins stay isolated', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'agentroom-friends-domains-'));
+  const origin = 'https://app.example.test';
+  const legacyOrigin = 'https://friends.legacy.test';
+  const matrixWebOrigin = 'https://encrypted.example.test';
+  const legacyMatrixWebOrigin = 'https://encrypted.legacy.test';
+  await writeFile(join(root, 'web.html'), '<!doctype html><title>Web</title>');
+  await writeFile(join(root, 'friends.html'), '<!doctype html><title>Friends</title>');
+  const service = await openFriendsService({
+    origin, legacyOrigin, matrixWebOrigin, legacyMatrixWebOrigin, staticDir: root,
+    dataDir: join(root, 'data'), iosAppId: 'TESTTEAM12.com.getyak.agentroom.ios',
+  });
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  const call = (site, path, headers = {}, method = 'GET') => new Promise((resolve, reject) => {
+    const request = http.request({
+      hostname: '127.0.0.1', port: service.port, path, method, headers: { Host: new URL(site).host, ...headers },
+    }, response => {
+      response.resume();
+      response.on('end', () => resolve(response));
+      response.on('error', reject);
+    });
+    request.on('error', reject);
+    request.end();
+  });
+  const app = await call(origin, '/app?view=agents');
+  assert.equal(app.statusCode, 200);
+  const redirect = await call(legacyOrigin, '/app?view=agents');
+  assert.equal(redirect.statusCode, 302);
+  assert.equal(redirect.headers.location, origin + '/app?view=agents');
+  assert.equal(redirect.headers['cache-control'], 'no-store');
+  assert.equal((await call(legacyOrigin, '/friends', {}, 'HEAD')).headers.location, origin + '/friends');
+  const desktopCard = await call(legacyOrigin, '/friends', { 'User-Agent': 'Electron AgentRoomCardWindow/1' });
+  assert.equal(desktopCard.statusCode, 200);
+  for (const site of [origin, legacyOrigin]) {
+    const api = await call(site, '/api/friends');
+    assert.equal(api.statusCode, 200);
+    const association = await call(site, '/.well-known/apple-app-site-association');
+    assert.equal(association.statusCode, 200);
+  }
+  const preflight = (site, frame) => call(site, '/api/friends/matrix-web/authorize', {
+    Origin: frame, 'Sec-Fetch-Site': 'same-site',
+    'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type',
+  }, 'OPTIONS');
+  for (const [site, frame] of [[origin, matrixWebOrigin], [legacyOrigin, legacyMatrixWebOrigin]]) {
+    const reply = await preflight(site, frame);
+    assert.equal(reply.statusCode, 204);
+    assert.equal(reply.headers['access-control-allow-origin'], frame);
+  }
+  const crossed = await preflight(legacyOrigin, matrixWebOrigin);
+  assert.equal(crossed.statusCode, 403);
+  assert.equal(crossed.headers['access-control-allow-origin'], undefined);
+});
+
 test('the web client is served compressed only when the browser accepts gzip', async t => {
   const root = await mkdtemp(join(tmpdir(), 'agentroom-friends-static-'));
   const dist = join(root, 'dist');

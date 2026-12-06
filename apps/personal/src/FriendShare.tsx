@@ -2,7 +2,7 @@ import { Avatar, syncedAgentPortrait } from "./ContactAvatar";
 import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowUpRight, Bot, Check, Copy, Download, LockKeyhole, MessageCircle, ShieldCheck, UserPlus } from "lucide-react";
 import "./friend-share.css";
-import { defaultFriendsOrigin, desktopFriendShareUrl, friendShareUrl, type FriendShareTarget } from "./friend-share-links";
+import { defaultFriendsOrigin, friendShareUrl, officialFriendsWebOrigin, webToDesktopFriendShareUrl, type FriendShareTarget } from "./friend-share-links";
 
 const macReleases = "https://github.com/getyak/pile-in/releases";
 
@@ -68,13 +68,13 @@ export function FriendShareEntry({ target, inviter, macDownloadUrl, onContinue, 
       </div>
     </header>}
     <div className="friends-actions">
-      {mac && <a className="friends-button primary" data-testid="friends-share-desktop" href={desktopFriendShareUrl(location.origin, target)}><ArrowUpRight size={16} />打开 Pile In</a>}
+      {mac && <a className="friends-button primary" data-testid="friends-share-desktop" href={webToDesktopFriendShareUrl(location.origin, target)}><ArrowUpRight size={16} />打开 Pile In</a>}
       {continueWeb}
       <a className="friends-button" href={macDownloadUrl || macReleases} target="_blank" rel="noopener noreferrer" data-testid="friends-share-download"><Download size={16} />下载 Mac 版</a>
     </div>
     <small>{macDownloadUrl
       ? mac ? "安装后回到此页，点击「打开 Pile In」继续。" : "可复制链接，在 Mac 上下载并继续。"
-      : location.origin === defaultFriendsOrigin
+      : location.origin === defaultFriendsOrigin || location.origin === officialFriendsWebOrigin
         ? "桌面版适用于 Apple 芯片 Mac。也可以直接在网页继续。"
         : "此邀请使用自建好友服务，可直接在网页继续，也可用连接该服务的桌面版打开。"}</small>
     <ShareField label="分享链接" value={friendShareUrl(location.origin, target)} testId="friends-share-url" onCopied={setNotice} />

@@ -9,6 +9,8 @@
 3. 构建 `@agentstudio/matrix-web`，按该应用的文档提供 `AGENTROOM_MATRIX_WEB_ORIGIN`、`AGENTROOM_MATRIX_WEB_FRIENDS_ORIGIN` 和 `AGENTROOM_MATRIX_WEB_HOMESERVERS`，另设置 `AGENTROOM_MATRIX_WEB_WELCOME_FRAME=1`。加密站点按生成的 `_headers` 返回实际 HTTP 头。只允许给定的 Friends 源站嵌入。加密空间独立验证账号与设备，给父页面的消息只有加入状态。
 4. 可选。将实际可执行的 A2A Agent 配到私有的 `AGENTROOM_WEB_AGENTS_FILE`。对全体已验证账号提供的条目设置 `audience: "registered"`。指定邮箱授权的条目继续用 `emails`。Scout 的站内向导入口随 Web 客户端提供。
 
+更换正式域名时，设置 `AGENTROOM_FRIENDS_LEGACY_URL` 和 `AGENTROOM_WEB_LEGACY_MATRIX_ORIGIN` 可保留原有客户端和已打开的加密工作区。反向代理向回环服务转发原始 `Host`。将原、新 OAuth 回调分别登记在启用的第三方登录提供商中。两个加密构建分别配置对应的 Friends 源站，均需允许受管账号签发响应使用的 homeserver URL。Matrix server name、房间 ID 和联邦路由沿用现有值。
+
 [Matrix 应用服务账号协议](https://spec.matrix.org/latest/application-service-api/#server-admin-style-permissions) · [Synapse 令牌时限](https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html#user-session-management)
 
 ## 验收
