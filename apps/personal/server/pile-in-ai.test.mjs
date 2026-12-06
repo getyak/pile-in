@@ -124,4 +124,3 @@ test('an existing custom A2A Agent keeps its name, routing and conversation', as
       inputMicrosPerMillion: 300_000, outputMicrosPerMillion: 1_200_000 } }], Date.now), /identity conflicts/);
   assert.equal(service.act('owner', { action: 'chat', agentId: 'pile-in-ai' }).turns[0].text, 'Existing question');
 });
-
