@@ -172,12 +172,14 @@ try {
   if (evidence) await page.screenshot({ path: resolve(evidence, 'shared-agent-card-desktop.png') });
   publicationAvailable = false;
   await openCard.click();
-  await expect(access).toContainText('当前仅分享了资料');
+  await expect(access).toContainText('暂未找到对话权限');
   await expect(openCard).toHaveCount(0);
   await expect(sharedDetails.getByTestId('matrix-agent-card-ask')).toBeVisible();
   assert.equal(calls.length, 0, 'Revoking after opening the card must prevent navigation to a callable Agent');
-  await closeCard.click();
   publicationAvailable = true;
+  await sharedDetails.getByTestId('matrix-agent-card-retry').click();
+  await expect(openCard).toHaveText('申请对话');
+  await closeCard.click();
 
   await page.getByTestId('matrix-chat-contact').click();
   await expect(rows).toHaveCount(4);
@@ -202,6 +204,10 @@ try {
   await page.getByTestId('matrix-agent-chat-back').click();
   await publishedMessage.getByTestId('matrix-agent-card').click();
   await expect(openCard).toHaveText('查看申请');
+  await closeCard.click();
+  outgoing = outgoing.map(call => ({ ...call, state: 'succeeded' }));
+  await publishedMessage.getByTestId('matrix-agent-card').click();
+  await expect(openCard).toHaveText('继续对话');
   await closeCard.click();
   assert.deepEqual(verificationCommands, [], 'Browsing the roster and requesting conversation should not initiate manual verification');
   assert.deepEqual(errors, []);

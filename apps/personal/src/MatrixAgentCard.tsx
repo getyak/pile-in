@@ -27,7 +27,7 @@ export type MatrixAgentCardContext = {
   onOpen?: (card: FederatedRemoteAgentCard) => void;
 };
 
-type Access = { state: "checking" | "unconfirmed" | "closed" } | {
+type Access = { state: "checking" | "unconfirmed" | "missing" | "closed" } | {
   state: "published";
   card: FederatedRemoteAgentCard;
   action?: "申请对话" | "继续对话" | "查看申请" | "查看对话";
@@ -36,7 +36,7 @@ type Access = { state: "checking" | "unconfirmed" | "closed" } | {
 function cardAccess(view: FederatedRoomAgents | undefined, publicationId?: string): Access {
   if (!view?.ready) return { state: "unconfirmed" };
   const card = view.cards.find(candidate => candidate.publicationId === publicationId);
-  if (!card) return { state: "closed" };
+  if (!card) return { state: "missing" };
   const last = view.outgoing.findLast(call => call.targetKey === card.targetKey);
   const state = last?.state;
   if (state === "pending" || state === null) return { state: "published", card, action: "查看申请" };
@@ -92,7 +92,8 @@ function MatrixAgentCardProfile({ card, avatar, context, onClose }: {
   // Conversation actions always come from the current friend-room publication.
   const current = readAccess && access.state === "published" ? access : undefined;
   const checking = Boolean(readAccess && (opening || access.state === "checking"));
-  const unconfirmed = readAccess && access.state === "unconfirmed";
+  const unconfirmed = Boolean(readAccess && access.state === "unconfirmed");
+  const missing = Boolean(readAccess && access.state === "missing");
   const name = current?.card.name ?? card.name;
   const skills = current?.card.skills ?? card.details?.skills;
   const { origin, model, provider } = card.details ?? {};
@@ -101,13 +102,13 @@ function MatrixAgentCardProfile({ card, avatar, context, onClose }: {
   const waiting = current?.action === "查看申请";
   const accessTitle = mine ? "你分享了这张名片" : checking ? "正在核对对话权限" :
     waiting ? "申请处理中" : current?.card.availability === "ready" ? "可与 Agent 对话" :
-    current ? "Agent 当前不可用" : unconfirmed ? "暂时无法核对权限" : "当前仅分享了资料";
-  const accessDetail = mine ? "你可以在好友的 Agent 设置中管理对话权限。" :
+    current ? "Agent 当前不可用" : unconfirmed ? "暂时无法核对权限" : missing ? "暂未找到对话权限" : "当前仅分享了资料";
+  const accessDetail = mine ? "在好友的 Agent 设置中查看共享范围。" :
     waiting ? "打开对话查看申请进度。" :
     current?.card.availability === "ready" ? current.card.capability === "read-only" ?
       "这个 Agent 只提供只读协作。首次发消息需要主人同意。" : "首次发消息需要主人同意。" :
     current ? "可以稍后再试，或问问分享者。" :
-    unconfirmed ? "可以重试核对，或问问分享者。" :
+    unconfirmed || missing ? "可以重新核对，或问问分享者。" :
     onAsk ? group ? "你可以在群聊里问分享者如何使用。" : "你可以请分享者开放对话申请。" : undefined;
 
   return <Modal title={name} className="im-dialog matrix-card-dialog" onClose={onClose}>
@@ -145,12 +146,12 @@ function MatrixAgentCardProfile({ card, avatar, context, onClose }: {
         <div className="matrix-agent-card-actions">
           {current?.action && <button className="im-primary" type="button" data-testid="matrix-agent-card-open"
             onClick={() => void checkAccess(true)} disabled={opening}><MessageCircle size={16} aria-hidden="true" />{current.action}</button>}
-          {readAccess && !current?.action && (unconfirmed || current) && <button className="im-secondary" type="button"
+          {readAccess && !current?.action && (unconfirmed || missing || current) && <button className="im-secondary" type="button"
             data-testid="matrix-agent-card-retry" disabled={opening} onClick={() => void checkAccess(false)}>重新核对</button>}
           {onAsk && !checking && current?.card.availability !== "ready" && <button className="im-secondary" type="button"
             data-testid="matrix-agent-card-ask" onClick={() => { onClose(); onAsk(); }}><CircleHelp size={16} aria-hidden="true" />{group ? "在群里问分享者" : "向分享者询问"}</button>}
           {onManage && <button className="im-secondary" type="button" data-testid="matrix-agent-card-manage"
-            onClick={() => { onClose(); onManage(); }}><Settings2 size={16} aria-hidden="true" />管理对话权限</button>}
+            onClick={() => { onClose(); onManage(); }}><Settings2 size={16} aria-hidden="true" />查看共享设置</button>}
         </div>
       </footer>
     </article>
