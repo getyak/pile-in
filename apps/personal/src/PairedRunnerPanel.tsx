@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AppWindow, Laptop, Terminal } from "lucide-react";
 import { ShareField } from "./FriendShare";
 import { RichText } from "./Markdown";
-
+import { ChatComposer } from "./ChatComposer";
+import { ChatSendButton } from "./ChatMessage";
+import { submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RequestError } from "./api";
 import { webSessionChanged } from "./web-agent-api";
 import { pairedRunnerAction, pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
@@ -73,7 +75,7 @@ function latestChat(previous: Chat | undefined, next: Chat | undefined) {
 }
 
 type PairedRunnerPanelProps = {
-  initiallyExpanded?: boolean;
+  heading?: ReactNode;
   initiallySetupOpen?: boolean;
   accountScope?: string;
   conversationId?: string;
@@ -85,9 +87,9 @@ export function PairedRunnerPanel(props: PairedRunnerPanelProps) {
   return <RunnerPanel key={JSON.stringify([props.accountScope, props.conversationId])} {...props} />;
 }
 
-function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, accountScope, conversationId, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
-  const [expanded, setExpanded] = useState(initiallyExpanded);
-  const unfolded = Boolean(conversationId) || expanded;
+function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conversationId, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
+  const [expanded, setExpanded] = useState(false);
+  const unfolded = Boolean(conversationId || heading) || expanded;
   const [runners, setRunners] = useState<PairedRunner[]>([]);
   const [catalogRead, setCatalogRead] = useState(false);
   const [selected, setSelected] = useState(conversationId || "");
@@ -295,17 +297,20 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
     <a className="friends-text" href="/downloads/pile-in-runner-checksum" download>SHA-256</a>
   </>;
   const management = !sessionInvalid && !conversationId && <>
-      <div className="friends-actions">
-        <button className={`friends-button${setupOpen ? "" : " primary"}`} type="button" disabled={busy}
-          data-testid="runner-setup-open" aria-expanded={setupOpen} aria-controls={setupOpen ? setupId : undefined} onClick={() => {
-            setSetupOpen(!setupOpen);
-            setPair(undefined);
-            setNotice("");
-            setError("");
-          }}>
-          <Laptop size={15} aria-hidden="true" /> {setupOpen ? "收起接入步骤" : "添加设备"}
-        </button>
-        {!setupOpen && downloads}
+      <div className="runner-management-bar">
+        {heading}
+        <div className="friends-actions">
+          <button className={`friends-button${setupOpen ? "" : " primary"}`} type="button" disabled={busy}
+            data-testid="runner-setup-open" aria-expanded={setupOpen} aria-controls={setupOpen ? setupId : undefined} onClick={() => {
+              setSetupOpen(!setupOpen);
+              setPair(undefined);
+              setNotice("");
+              setError("");
+            }}>
+            <Laptop size={15} aria-hidden="true" /> {setupOpen ? "收起接入步骤" : "添加设备"}
+          </button>
+          {!heading && !setupOpen && downloads}
+        </div>
       </div>
       {setupOpen && <div className="runner-setup" id={setupId} data-testid="runner-setup">
         <fieldset className="runner-platforms" disabled={busy} data-testid="runner-platform">
@@ -371,7 +376,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
         </>}
       </div>}
       {catalogRead && runners.length === 0 && <p className="friends-muted" role="status" data-testid="runner-empty">
-        还没有连接设备。生成配对码并在设备上启动运行器后，这里会显示这台设备。
+        还没有连接设备。
       </p>}
       {runners.map(runner => <div className="friends-row" key={runner.id}>
         <button className="friends-person" type="button" disabled={busy} aria-pressed={selected === runner.id}
@@ -385,7 +390,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
     {management}
     {!sessionInvalid && <>
       {selected && !chat && !connectionError && <small role="status">正在读取本机对话…</small>}
-      {chat && <section className="friends-chat" data-testid="runner-chat">
+      {chat && <section className="friends-chat runner-conversation" data-testid="runner-chat">
         <div className="friends-row">
           <span><strong>{chat.runner.name}</strong><small>{pairedRunnerSummary(chat.runner)}</small>
             {chat.runner.lastSeenAt && <small>上次连接 <time dateTime={chat.runner.lastSeenAt}>{new Date(chat.runner.lastSeenAt).toLocaleString()}</time></small>}
@@ -406,7 +411,7 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
         </div>
         {statusNote(chat.runner) && <p className="runner-status-note" role="status" data-testid="runner-status-note" data-status={chat.runner.status}>{statusNote(chat.runner)}</p>}
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>加载更早的消息</button>}
-        <div className="friends-messages" aria-live="polite" data-testid="runner-messages" ref={messages}>
+        <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat">
             <div className="friends-message mine"><span>{turn.text}</span></div>
             {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /></div>}
@@ -436,22 +441,21 @@ function RunnerPanel({ initiallyExpanded = false, initiallySetupOpen = false, ac
           已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
         {pendingSend?.abandoned && !committed && draft.trim() && draft.trim() !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
           内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
-        {!chat.runner.revoked && <form className="friends-chat" onSubmit={event => { event.preventDefault(); send(); }}>
-          <label className="friends-field">发给 {chat.runner.name}
-            <textarea rows={2} maxLength={4000} data-testid="runner-message" value={draft}
+        {!chat.runner.revoked && <form onSubmit={event => { event.preventDefault(); send(); }}>
+          <ChatComposer send={pendingRetry && !pendingRetry.jobId
+            ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>重试发送</button>
+            : <ChatSendButton testId="runner-send" label="发送" sending={busy}
+              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || waiting || !chat.runner.ready || !draft.trim()} />}>
+            <textarea rows={1} maxLength={4000} data-testid="runner-message" value={draft}
+              aria-label={`发给 ${chat.runner.name}`} placeholder={`发给 ${chat.runner.name}`}
+              onKeyDown={submitComposerOnEnter}
               onChange={event => { setDraft(event.target.value); saveDraft(chat.runner.id, event.target.value, awaiting.current); }} />
-          </label>
-          <div className="friends-actions">
-            <button type="submit" className="friends-button primary" data-testid="runner-send"
-              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!pendingRetry && (waiting || !chat.runner.ready || !draft.trim()))}>
-              {pendingRetry && !pendingRetry.jobId ? "重试发送" : "发送"}
-            </button>
-          </div>
+          </ChatComposer>
         </form>}
       </section>}
     </>}
   </div>;
-  if (conversationId) return <div data-testid="runner-panel">{content}</div>;
+  if (conversationId || heading) return <div className="runner-panel" data-testid="runner-panel">{content}</div>;
   return <details open={expanded} className="friends-card" data-testid="runner-panel" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary><Laptop size={16} aria-hidden="true" /> 本机 Agent</summary>
     {content}

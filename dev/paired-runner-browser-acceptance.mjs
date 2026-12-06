@@ -34,7 +34,8 @@ try {
     },
   });
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
-  const page = await browser.newPage({ viewport: { width: 820, height: 920 } });
+  const context = await browser.newContext({ viewport: { width: 820, height: 920 } });
+  const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   const setupUrl = service.origin + '/app?view=agents&setup=runner';
   await page.goto(setupUrl);
@@ -144,7 +145,7 @@ try {
   const receipt = page.waitForResponse(response => response.url() === endpoint &&
     response.request().method() === 'POST' && response.request().postDataJSON()?.action === 'send');
   try {
-    await chat.getByTestId('runner-send').click();
+    await chat.getByTestId('runner-message').press('Enter');
     await seen.promise;
     await expect(chat.getByTestId('runner-message')).toHaveValue('');
     await expect(chat.getByTestId('runner-pending-message')).toContainText(prompt);
@@ -315,6 +316,19 @@ try {
   await expect(panel.getByTestId('runner-error')).toHaveCount(0, { timeout: 20_000 });
   await expect(chat.getByTestId(`runner-reply-${sixthJobId}`)).toHaveText(reply);
   assert.equal(executions, executionsBeforeOutage, 'a reconnect must not re-run a finished turn');
+
+  const mobile = await context.newPage();
+  try {
+    await mobile.setViewportSize({ width: 390, height: 844 });
+    await mobile.goto(service.origin + '/app?runner=' + encodeURIComponent(pair.runner.id));
+    const mobileChat = mobile.getByTestId('web-runner-chat');
+    await expect(mobileChat.getByTestId(`runner-reply-${sixthJobId}`)).toHaveText(reply);
+    await expect(mobileChat.getByTestId('runner-message')).toBeInViewport({ ratio: 1 });
+    await expect(mobileChat.getByTestId('runner-send')).toBeInViewport({ ratio: 1 });
+    await mobile.screenshot({ path: join(evidence, 'runner-conversation-narrow.png') });
+  } finally {
+    await mobile.close();
+  }
 
   // The evidence names every request, the device that took it and the committed result, without message text.
   const history = await page.request.post(service.origin + '/api/agent-runner', {
