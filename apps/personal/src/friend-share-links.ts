@@ -7,6 +7,7 @@ export type FriendShareTarget =
 
 export const friendShareScheme = "agentroom";
 export const defaultFriendsOrigin = "https://agentroom-friends.roamorrow.com";
+export const officialFriendsWebOrigin = "https://app.pilein.im";
 const opaque = /^[0-9a-f-]{36}$/;
 const shareToken = /^[A-Za-z0-9_-]{43}$/;
 
@@ -48,6 +49,11 @@ export function friendShareUrl(origin: string, target: FriendShareTarget): strin
 
 export function desktopFriendShareUrl(origin: string, target: FriendShareTarget): string {
   return `${friendShareScheme}://friends?${new URLSearchParams({ origin })}#${shareFragment(target)}`;
+}
+
+export function webToDesktopFriendShareUrl(origin: string, target: FriendShareTarget): string {
+  // Installed official clients still scope accounts and deep links to the original service origin.
+  return desktopFriendShareUrl(origin === officialFriendsWebOrigin ? defaultFriendsOrigin : origin, target);
 }
 
 export function readFriendShareUrl(value: string, origin: string): FriendShareTarget | null {

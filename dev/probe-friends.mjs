@@ -29,7 +29,7 @@ async function probe(origin, route, check) {
 }
 
 try {
-  const origin = publicOrigin(process.argv[2] || 'https://agentroom-friends.roamorrow.com');
+  const origin = publicOrigin(process.argv[2] || 'https://app.pilein.im');
   const pages = ['/app', '/friends'].map(route => probe(origin, route, async response => {
     const html = await response.text();
     return !response.headers.get('content-type')?.includes('text/html') || !/<div\s+id=["']root["']/.test(html)

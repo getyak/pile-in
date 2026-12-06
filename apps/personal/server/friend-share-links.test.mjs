@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  desktopFriendShareUrl, friendShareUrl, readDesktopFriendShareUrl, readFriendShareHash, readFriendShareUrl,
+  defaultFriendsOrigin, desktopFriendShareUrl, friendShareUrl, officialFriendsWebOrigin,
+  readDesktopFriendShareUrl, readFriendShareHash, readFriendShareUrl, webToDesktopFriendShareUrl,
 } from '../src/friend-share-links.ts';
 
 const origin = 'https://friends.example.test';
@@ -61,4 +62,9 @@ test('native invitations accept the configured local development service', () =>
   assert.deepEqual(readDesktopFriendShareUrl(desktopFriendShareUrl(loopback, friend), loopback), friend);
   const insecure = 'http://friends.example.test';
   assert.equal(readDesktopFriendShareUrl(desktopFriendShareUrl(insecure, friend), insecure), null);
+});
+
+test('official Web links can open installed desktop clients with the existing service configured', () => {
+  assert.deepEqual(readDesktopFriendShareUrl(webToDesktopFriendShareUrl(officialFriendsWebOrigin, card), defaultFriendsOrigin), card);
+  assert.deepEqual(readDesktopFriendShareUrl(webToDesktopFriendShareUrl(origin, card), origin), card);
 });

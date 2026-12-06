@@ -1301,7 +1301,7 @@ function staticFile(request, response, directory, pathname, welcomeFrameOrigin) 
   return true;
 }
 
-export async function openFriendsService({ dataDir, port = 0, origin: publicOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
+export async function openFriendsService({ dataDir, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
   // Desktop uses the request helpers from this module without running the standalone service.
   const { WebAgentService } = await import('./web-agents.mjs');
   const imageCodec = directImageWrites ? await import('./friends-direct-image-codec.mjs') : null;
@@ -1315,12 +1315,21 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   if (iosAppId && !/^[A-Z0-9]{10}\.com\.getyak\.agentroom\.ios$/.test(iosAppId)) throw new Error('Invalid AgentRoom iOS app ID');
   const matrixConfig = readManagedMatrixConfig(managedMatrix);
   const welcomeConfig = readWelcomeMatrixConfig(welcomeMatrix);
-  let origin = publicOrigin && friendsOrigin(publicOrigin);
-  const matrixWeb = matrixWebOrigin && friendsOrigin(matrixWebOrigin);
-  if (matrixWeb && (!origin?.startsWith('https:') || !matrixWeb.startsWith('https:') ||
-      new URL(origin).hostname === new URL(matrixWeb).hostname)) throw new Error('Matrix Web requires separate HTTPS Friends and client hosts');
+  let canonicalOrigin = publicOrigin && friendsOrigin(publicOrigin);
+  const canonicalMatrixWeb = matrixWebOrigin && friendsOrigin(matrixWebOrigin);
+  const legacy = legacyOrigin && friendsOrigin(legacyOrigin);
+  const legacyMatrixWeb = legacyMatrixWebOrigin && friendsOrigin(legacyMatrixWebOrigin);
+  for (const [friends, frame] of [[canonicalOrigin, canonicalMatrixWeb], [legacy, legacyMatrixWeb]]) {
+    if (frame && (!friends?.startsWith('https:') || !frame.startsWith('https:') ||
+        new URL(friends).hostname === new URL(frame).hostname)) throw new Error('Matrix Web requires separate HTTPS Friends and client hosts');
+  }
+  const publicHosts = [canonicalOrigin, canonicalMatrixWeb, legacy, legacyMatrixWeb]
+    .filter(Boolean).map(site => new URL(site).hostname);
+  if (legacy && (!canonicalOrigin?.startsWith('https:') || !legacy.startsWith('https:') ||
+      new Set(publicHosts).size !== publicHosts.length)) throw new Error('Legacy Friends requires a distinct HTTPS site');
+  const legacyHost = legacy && new URL(legacy).host;
   const providerConfigs = await configureFriendsProviders(providers, providerFetch);
-  if (providerConfigs.size && !origin?.startsWith('https:')) throw new Error('Friends identity providers require a public HTTPS origin');
+  if (providerConfigs.size && !canonicalOrigin?.startsWith('https:')) throw new Error('Friends identity providers require a public HTTPS origin');
   let diningCatalog;
   try { diningCatalog = loadDiningCatalog(diningCatalogFile); }
   catch {
@@ -1335,13 +1344,14 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   directory.mobileSources = mobileSources;
   const ownedWorkspaceRelay = new OwnedWorkspaceRelay(directory, dataDir);
   ownedWorkspaceRelay.expireSends();
-  const mobilePush = new FriendsMobilePush(directory, sendPush, () => origin);
+  // Existing native registrations validate the service fingerprint before opening a notification.
+  const mobilePush = new FriendsMobilePush(directory, sendPush, () => legacy || canonicalOrigin);
   directory.mobilePush = mobilePush;
   const matrix = matrixConfig && accounts.required ? new FriendsManagedMatrix(accounts, matrixConfig) : null;
-  const welcome = welcomeConfig && matrixWeb && accounts.required
+  const welcome = welcomeConfig && canonicalMatrixWeb && accounts.required
     ? new FriendsWelcomeMatrix(accounts, welcomeConfig, welcomeMatrixFetch) : null;
   const managedEligibilityEnabled = matrixWebManagedEligibility === true && matrix?.homeserver.startsWith('https:');
-  const matrixWebReservations = matrixWeb && managedEligibilityEnabled ? new FriendsManagedWebReservations(directory.db) : null;
+  const matrixWebReservations = canonicalMatrixWeb && managedEligibilityEnabled ? new FriendsManagedWebReservations(directory.db) : null;
   const pairedRunners = new PairedRunnerService(directory.db, clock);
   let webAgentService, liveActivities;
   try {
@@ -1430,8 +1440,17 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
 
   const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, async (request, response) => {
     try {
+      // The loopback listener receives the original Host from the tunnel. Only the configured alias selects the legacy policy.
+      const legacyRequest = legacyHost && request.headers.host === legacyHost;
+      const origin = legacyRequest ? legacy : canonicalOrigin;
+      const matrixWeb = legacyRequest ? legacyMatrixWeb : canonicalMatrixWeb;
       const url = new URL(request.url, origin);
       if (url.origin !== origin) throw forbidden();
+      const desktopCard = url.pathname === '/friends' && (request.headers['user-agent'] || '').includes('AgentRoomCardWindow/1');
+      if (legacyRequest && !desktopCard && ['GET', 'HEAD'].includes(request.method) && ['/', '/app', '/friends'].includes(url.pathname)) {
+        response.writeHead(302, { ...secureHeaders, Location: canonicalOrigin + url.pathname + url.search }).end();
+        return;
+      }
       const realIp = proxyIpHeader && request.headers[proxyIpHeader];
       const ip = typeof realIp === 'string' && isIP(realIp) ? realIp : request.socket.remoteAddress;
       const managedEligibility = url.pathname === matrixWebManagedEligibilityPath;
@@ -2139,7 +2158,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
     });
   } catch (error) { liveActivities.close(); mobilePush.close(); await webAgentService.close(); directory.db.close(); throw error; }
-  origin ||= `http://127.0.0.1:${server.address().port}`;
+  canonicalOrigin ||= `http://127.0.0.1:${server.address().port}`;
   const privateDataExpiry = setInterval(() => {
     try { directory.groups.dining.expire(); } catch { /* The expiry is enforced on read and delivery. */ }
     try { ownedWorkspaceRelay.expireSends(); } catch { /* The expiry is enforced on read and delivery. */ }
@@ -2148,7 +2167,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   mobilePush.kick();
   liveActivities.kick();
   return {
-    origin, port: server.address().port,
+    origin: canonicalOrigin, port: server.address().port,
     async close() {
       clearInterval(privateDataExpiry);
       shutdown.abort();
@@ -2176,9 +2195,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     webAgents: webAgentsFromEnv(process.env),
     directImageWrites: process.env.AGENTROOM_FRIENDS_DIRECT_IMAGE_WRITES === '1',
     matrixWebOrigin: process.env.AGENTROOM_WEB_MATRIX_ORIGIN,
+    legacyMatrixWebOrigin: process.env.AGENTROOM_WEB_LEGACY_MATRIX_ORIGIN,
     welcomeMatrix: welcomeMatrixFromEnv(process.env),
     matrixWebManagedEligibility: process.env.AGENTROOM_WEB_MATRIX_MANAGED_ELIGIBILITY === '1',
     origin: process.env.AGENTROOM_FRIENDS_URL,
+    legacyOrigin: process.env.AGENTROOM_FRIENDS_LEGACY_URL,
     dataDir: process.env.AGENTROOM_FRIENDS_DATA_DIR || join(appDir, '..', '..', '.local', 'friends'),
     staticDir: process.env.AGENTROOM_FRIENDS_STATIC_DIR || join(appDir, 'dist'),
     macDownloadUrl: process.env.AGENTROOM_FRIENDS_MAC_DOWNLOAD_URL,

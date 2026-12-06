@@ -19,6 +19,12 @@ A group chat for you, your friends, and the AI you already use.
 
 历史 fork 已更名为 [cubxxw/pile-in](https://github.com/cubxxw/pile-in) 和 [kubbot/pile-in](https://github.com/kubbot/pile-in)。原 Git 地址已验证可读，两个地址分别指向各自的同一份 HEAD。第三方上游及原项目署名依照历史归属保留。桥接版更新器识别 `AgentRoom.app` 和 `Pile In.app` 两种 ZIP 路径，后续发行仍须验证由原应用就地替换。
 
+## Web 域名
+
+官网使用 `pilein.im`，Web 工作区使用 `app.pilein.im`，加密工作区使用 `encrypted.pilein.im`，Matrix 客户端 API 可通过 `matrix.pilein.im` 访问。原 Friends 地址继续提供已安装客户端使用的 API、登录回调和 Mac 名片窗口，普通浏览器入口跳到新站。浏览器在新域名重新登录并建立新的加密设备。历史加密消息能否解密取决于该设备取得的密钥。
+
+Matrix 已有账号、房间和服务器签名仍使用原联邦身份。这些标识与客户端访问地址分别配置。
+
 ## 已安装身份
 
 仓库网址、应用菜单和商店显示名属于品牌层。macOS 和 iOS 的 bundle ID、Apple 更新关系、APNs topic、Keychain / Safe Storage、Electron user data、协议路径、已有配对和 deep link 是已安装客户端的兼容契约。桥接版沿用这些值并更新显示名。
