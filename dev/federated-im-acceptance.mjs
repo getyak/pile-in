@@ -212,6 +212,7 @@ async function readSyncedContactManagement(account, peer, expected) {
 async function verifyFriendshipParity(a, b) {
   const evaluationId = randomBytes(12).toString('hex');
   const message = '好友关系验收消息';
+  const mentionMessage = '这里有一条加密提及';
   const alias = '好友关系验收备注';
   const note = '这条笔记只保存在我自己的联系人资料里。';
   const label = '验收标签';
@@ -228,9 +229,17 @@ async function verifyFriendshipParity(a, b) {
     await matrixAccount(page, b.mxid);
     const invitation = page.getByTestId('matrix-invitation').filter({ hasText: a.mxid });
     await invitation.getByTestId('matrix-accept').click({ timeout: 30_000 });
-    await page.getByTestId('matrix-composer').fill(message, { timeout: 40_000 });
+    const composer = page.getByTestId('matrix-composer');
+    await composer.fill(message, { timeout: 40_000 });
     await page.getByTestId('matrix-send').click();
     await assertMessage(page, message);
+    await composer.fill('@' + a.username);
+    const mention = page.getByTestId('matrix-mention-option').filter({ hasText: a.mxid });
+    await mention.click({ timeout: 30_000 });
+    await composer.press('End');
+    await composer.pressSequentially(mentionMessage);
+    await page.getByTestId('matrix-send').click();
+    await assertMessage(page, mentionMessage);
   }, evaluationId);
   await verifyFriendPresence(a, b, { clientName: 'parity-sender', evaluationId, name: 'bob' });
   await desktop('parity-sender', async page => {
@@ -238,6 +247,8 @@ async function verifyFriendshipParity(a, b) {
     const friends = page.getByTestId('matrix-account');
     await friends.getByTestId('matrix-room-row').click({ timeout: 30_000 });
     await assertMessage(page, message);
+    await page.getByTestId('matrix-message').filter({ hasText: mentionMessage })
+      .getByTestId('matrix-mentioned-me').waitFor({ timeout: 30_000 });
     await page.getByTestId('matrix-message-contact').first().click();
     const card = page.getByTestId('matrix-contact-card');
     assert.equal(await card.getByTestId('matrix-contact-server').isVisible(), false);
