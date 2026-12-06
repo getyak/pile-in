@@ -1333,9 +1333,20 @@ export async function createPersonalServer(options = {}) {
             if (run.agentSchedule && action === 'retry' && !run.externalTaskId) throw new APIError(409, 'goal_retry_policy', '目标运行请从 Agent 设置中点击立即运行，按当前目标和每日次数重新安排');
             if (run.workspaceTrigger && action === 'retry') throw new APIError(409, 'workspace_trigger_retry', '工作区触发使用原执行记录，不能从聊天重复发起');
             const conversation=store.get('conversation_input',run.id);
-            if (conversation?.state==='cancelled') throw new APIError(409,'conversation_cancelled','原本机会话已停止，请发送一条新消息。');
+            if (['cancelled', 'closed_without_reply'].includes(conversation?.state)) throw new APIError(409,'conversation_cancelled','原本机会话已结束，请发送一条新消息。');
+            if (body.continueWithoutReply === true) {
+              const session = conversation && store.get('conversation_session', conversation.sessionId);
+              if (action !== 'reconcile' || !body.runId || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
+                  !['unknown', 'sending'].includes(conversation?.state) || session?.adapter.id !== 'codex' ||
+                  session.pendingRunId !== run.id || run.status !== 'unknown' || run.cancelPending) {
+                throw new APIError(409, 'codex_continue_unavailable', '仅能结束已停止、缺少回执的本机 Codex 私聊任务');
+              }
+              run.continueWithoutReply = true;
+            } else {
+              delete run.continueWithoutReply;
+            }
             if(conversation && !['prepared','not_sent'].includes(conversation.state)) {
-              if(action!=='reconcile' || run.stopUnconfirmed || run.cancelPending)throw new APIError(409,'conversation_reconcile_required','请核查原会话，不能重复提交或绕过未确认的进程');
+              if (action !== 'reconcile' || (run.stopUnconfirmed && !run.continueWithoutReply) || run.cancelPending) throw new APIError(409,'conversation_reconcile_required','请核查原会话，不能重复提交或绕过未确认的进程');
               run.status='queued';run.phase='conversation_reconcile';delete run.error;delete run.finishedAt;thread.summary='已排队核查原会话，不会重新发送';
             } else if (run.mode === 'connection' && run.externalTaskId) {
               run.status = 'queued'; run.phase = 'reconcile'; delete run.error; delete run.finishedAt;

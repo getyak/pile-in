@@ -825,6 +825,11 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
       const outcome = await run(command,args,{...isolated.deps,env},{cwd,signal,dialogue,onSpawn:onProcess,inputEchoBytes:Buffer.byteLength(JSON.stringify(prompt + localAttachmentContext(mediaFiles)))});
       if (outcome.code !== 0) throw new LocalAgentError('execution_failed');
       const result = dialogue.result();
+      if (result.terminalError !== undefined) {
+        const error = new LocalAgentError(codexFailure(result.terminalError) || 'execution_failed');
+        error.codexTurnFailed = true;
+        throw error;
+      }
       if (Buffer.byteLength(result.markdown) > deps.maxOutputBytes) throw new LocalAgentError('output_limit');
       const conversationReceipt = await codexFileReceipt(session,result,manifest);
       emit('completed');

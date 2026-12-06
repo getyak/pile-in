@@ -987,7 +987,10 @@ function Messenger() {
     const signature = `${id}:${run.id}:${action}:${run.status}`;
     const clientId = actionRequests.current.get(signature) || key(); actionRequests.current.set(signature, clientId);
     try {
-      await api<Thread>(`/threads/${id}/${action}`, { clientId, runId: run.id });
+      const continuing = action === "continue-chat";
+      await api<Thread>(`/threads/${id}/${continuing ? "reconcile" : action}`, {
+        clientId, runId: run.id, ...(continuing ? { continueWithoutReply: true } : {}),
+      });
       if (actionRequests.current.get(signature) === clientId) actionRequests.current.delete(signature);
       await refresh();
     }

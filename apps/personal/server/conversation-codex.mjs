@@ -85,8 +85,14 @@ export function codexDialogue({conversation, selection, workspace, home, session
       if (message.method === 'turn/completed' && phase === 'turn' && message.params?.threadId === threadId && message.params.turn?.id === turnId) {
         const {turn} = message.params;
         const answer = turn.items?.filter(item => item.type === 'agentMessage' && (item.phase === 'final_answer' || item.phase == null)).at(-1);
-        if (turn.status !== 'completed' || turn.error || !answer?.text?.trim()) throw failure();
-        result = {threadId,turnId,file,markdown:answer.text}; phase='done';
+        if (turn.status === 'failed' && typeof turn.error?.message === 'string') {
+          result = { terminalError: turn.error.message };
+        } else if (turn.status === 'completed' && !turn.error && answer?.text?.trim()) {
+          result = {threadId,turnId,file,markdown:answer.text};
+        } else {
+          throw failure();
+        }
+        phase='done';
         return true;
       }
       if (message.method || message.id === undefined) return;

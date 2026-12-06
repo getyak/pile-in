@@ -115,14 +115,47 @@ export class ConversationSessions {
       chatToolReads:unique([...(session.chatToolReads || []),...(run.chatToolReads || [])]),
       artifactReads:unique([...(session.artifactReads || []),...(run.artifactReads || [])]),receipt:manifest.receipt,updatedAt:now()});
     const completed={...manifest,state:'completed',completedAt:now()}; this.store.put('conversation_input',completed); run.contextDispatch=this.summary(completed);
+    delete run.continueWithoutReply;
   }
 
   fail(runId) {
-    const manifest=this.store.get('conversation_input',runId); if (!manifest || ['completed','not_sent','cancelled'].includes(manifest.state)) return;
+    const manifest=this.store.get('conversation_input',runId); if (!manifest || ['completed','not_sent','cancelled','closed_without_reply'].includes(manifest.state)) return;
     const session=this.store.require('conversation_session',manifest.sessionId), unknown=manifest.state!=='prepared';
     this.store.put('conversation_input',{...manifest,state:unknown?'unknown':'not_sent'});
     this.store.put('conversation_session',{...session,state:unknown?'reconcile_required':'ready',pendingRunId:unknown?runId:null});
     this.publishSummary({...manifest,state:unknown?'unknown':'not_sent'});
+  }
+
+  closeCodexWithoutReply(threadId, runId, error, { stopConfirmed = false } = {}) {
+    const input = this.store.get('conversation_input', runId);
+    if (input?.threadId !== threadId || !['sending', 'unknown'].includes(input.state)) return false;
+    const session = this.store.require('conversation_session', input.sessionId);
+    const thread = this.store.require('thread', threadId);
+    const run = thread.runs.find(item => item.id === runId);
+    if (thread.kind !== 'direct' || thread.purpose || thread.sharedAgent || thread.taskTeam ||
+        session.adapter.id !== 'codex' || session.threadId !== threadId || session.pendingRunId !== runId ||
+        run?.status !== 'running' || run.cancelPending || (run.stopUnconfirmed && !stopConfirmed)) return false;
+    this.store.transaction(() => {
+      const finishedAt = now();
+      const closed = { ...input, state: 'closed_without_reply', finishedAt };
+      this.store.put('conversation_input', closed);
+      this.store.put('conversation_session', { ...session, state: 'retired', retiredAt: finishedAt, pendingRunId: null });
+      this.store.updateThread(threadId, item => {
+        const selected = item.runs.find(entry => entry.id === runId);
+        selected.status = 'blocked';
+        selected.finishedAt = finishedAt;
+        selected.requiresReconciliation = false;
+        selected.executionUnverified = true;
+        delete selected.stopUnconfirmed;
+        selected.contextDispatch = this.summary(closed);
+        selected.error = error;
+        item.summary = error;
+        delete selected.continueWithoutReply;
+        delete selected.progress;
+        this.store.event(item, 'blocked', error, {runId});
+      });
+    });
+    return true;
   }
 
   confirmLocalStop(threadId, runId) {

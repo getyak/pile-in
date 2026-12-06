@@ -90,7 +90,7 @@ stateDiagram-v2
   unknown --> queued: 排队核查原任务
 ```
 
-这是主要产品路径。实际对象还保存 `phase`、`deliveryState`、`actionState`、`verificationState`。远端请求发出后，取消可只停止本机等待：记录为 `cancelled`，同时保留 `requiresReconciliation: true`，不证明远端作用已经取消。核查先进入 `queued / phase: reconcile`，再读取原 taskId/回执，不重新提交原写入；不是所有 unknown 都能安全恢复。
+这是主要产品路径。实际对象还保存 `phase`、`deliveryState`、`actionState`、`verificationState`。远端请求发出后，取消可只停止本机等待：记录为 `cancelled`，同时保留 `requiresReconciliation: true`，不证明远端作用已经取消。核查先进入 `queued / phase: reconcile`，再读取原 taskId/回执，不重新提交原写入；不是所有 unknown 都能安全恢复。对于本机原生 Codex 私聊，已确认失败的轮次会结束会话并显示具体错误。缺少回执时，用户可选择继续聊天。后台确认原进程已退出并检查回执，仍无法验证回复时结束原运行，保留聊天和运行记录，后续消息使用新会话。远端与 ACP 执行继续走原核查流程。
 
 | 情况 | 处理 |
 | --- | --- |

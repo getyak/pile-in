@@ -203,6 +203,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
     }).catch(error => {
       const interrupted = ['aborted', 'output_limit', 'acp_output_limit', 'timeout', 'stop_unconfirmed'].includes(error.code);
       const failure = new APIError(503, interrupted ? 'codex_interrupted' : (error.code || 'local_agent_failed'), error.message || '本机助手未返回可确认的成果');
+      if (error.codexTurnFailed) failure.codexTurnFailed = true;
       failure.stopUnconfirmed = error.code === 'stop_unconfirmed';
       throw failure;
     });
@@ -617,6 +618,11 @@ export class PersonalWorker {
           this.notify({ threadId:thread.id });
           return;
         }
+        if (error.codexTurnFailed && !job.controller.signal.aborted &&
+            this.conversations.closeCodexWithoutReply(thread.id, run.id, error.message)) {
+          this.notify({ threadId: thread.id });
+          return;
+        }
         this.conversations.fail(run.id);
         const conversationUnknown=this.store.get('conversation_input',run.id)?.state==='unknown';
         if(conversationUnknown)this.store.updateThread(thread.id,item=>{const selected=item.runs.find(r=>r.id===run.id);if(selected.status==='cancelled'){selected.status='running';selected.cancelPending=false;}selected.requiresReconciliation=true;});
@@ -636,6 +642,7 @@ export class PersonalWorker {
           selected.error = uncertain && selected.mode === 'connection' ? '远端执行结果未知。已保留核查信息，不会自动重复提交。' : error.message || '任务被中断';
           selected.finishedAt = now();
           delete selected.remoteReconnecting;
+          delete selected.continueWithoutReply;
           if (selected.deliveryState === 'sending') selected.deliveryState = 'unknown';
           if (selected.actionState === 'running') selected.actionState = 'unknown';
           if (selected.status === 'unknown' && (conversationUnknown || selected.mode === 'connection')) selected.requiresReconciliation = true;
@@ -735,17 +742,42 @@ export class PersonalWorker {
 
   async recoverConversation(thread,run) {
     const manifest=this.store.require('conversation_input',run.id),session=this.store.require('conversation_session',manifest.sessionId);
-    if(run.stopUnconfirmed || run.cancelPending)throw new APIError(409,'conversation_stop_unconfirmed','原会话进程停止尚未确认，不能发布或重新发送');
+    if (run.cancelPending || (run.stopUnconfirmed && !run.continueWithoutReply)) {
+      throw new APIError(409,'conversation_stop_unconfirmed','原会话进程停止尚未确认，不能发布或重新发送');
+    }
     if (session.adapter.id === 'acp' && (await ownedACPChildrenAlive(session.directory)
       || (await Promise.all((manifest.acpProcessIds || []).map(ownedACPProcessGroupAlive))).some(Boolean))) {
       throw new APIError(409, 'conversation_process_active', '原 ACP 进程尚未结束，暂未发布');
     }
-    if(manifest.processId && session.adapter.id!=='acp'){let alive=true;try{process.kill(manifest.processId,0);}catch(error){alive=error.code!=='ESRCH';}if(alive)throw new APIError(409,'conversation_process_active','原会话进程仍在运行或尚不能确认停止，暂未发布');}
+    if (session.adapter.id !== 'acp') {
+      const pid = manifest.processId;
+      const recorded = Number.isSafeInteger(pid) && pid > 1;
+      const targets = !recorded ? [] : run.continueWithoutReply && process.platform !== 'win32' ? [pid, -pid] : [pid];
+      const alive = targets.some(target => {
+        try { process.kill(target, 0); return true; }
+        catch (error) { return error.code !== 'ESRCH'; }
+      });
+      if (alive || (run.continueWithoutReply && !recorded)) throw new APIError(409, 'conversation_process_active', '原会话进程仍在运行或尚不能确认停止，暂未发布');
+    }
     const result=session.adapter.id==='codex' ? await inspectCodexReceipt(session,manifest)
       : session.adapter.id==='acp' ? this.recoverACP(manifest)
         : await inspectPiTurn(session,manifest,session.receipt,{maxOutputBytes:this.options.localAgentDeps?.maxOutputBytes});
-    if(result.state!=='completed')throw new APIError(409,'conversation_reconcile_required','原会话结果尚未确认，已保留原输入，没有重新发送');
-    this.conversations.recordResult(run.id,result.receipt);
+    if (result.state !== 'completed') {
+      if (run.continueWithoutReply && this.conversations.closeCodexWithoutReply(thread.id, run.id,
+        '原回复未能核实。本次运行已结束，下一条消息会开启新的本机会话。', { stopConfirmed: true })) {
+        this.notify({ threadId: thread.id });
+        return null;
+      }
+      throw new APIError(409, 'conversation_reconcile_required', '原会话结果尚未确认，已保留原输入，没有重新发送');
+    }
+    this.store.transaction(() => {
+      this.conversations.recordResult(run.id, result.receipt);
+      if (run.stopUnconfirmed && run.continueWithoutReply) {
+        this.store.updateThread(thread.id, item => {
+          delete item.runs.find(entry => entry.id === run.id).stopUnconfirmed;
+        });
+      }
+    });
     return result.markdown;
   }
 
@@ -796,7 +828,11 @@ export class PersonalWorker {
     if (thread.purpose === 'agent_onboarding') return this.options.executeOnboarding(thread, run, signal);
     if (run.mode === 'connection') return this.executeRemote(thread, run, signal);
     const input=this.store.get('conversation_input',run.id);
-    if(input && !['prepared','not_sent'].includes(input.state)){const body=await this.recoverConversation(thread,run);if(!signal.aborted)this.publishBody(threadId,runId,body);return;}
+    if (input && !['prepared', 'not_sent'].includes(input.state)) {
+      const body = await this.recoverConversation(thread, run);
+      if (body !== null && !signal.aborted) this.publishBody(threadId, runId, body);
+      return;
+    }
     const connections = run.mode === 'codex' && !run.contactSnapshot ? this.store.list('connection') : [];
     if (connections.length) {
       this.change(threadId, runId, (item, selected) => { selected.phase = 'planning'; item.summary = '正在根据这件事选择合适的执行方式'; });
