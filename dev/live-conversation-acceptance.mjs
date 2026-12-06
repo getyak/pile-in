@@ -87,17 +87,19 @@ try {
   expect(accepted.runs.map(r => r.executionSnapshot.model)).toEqual(['alpha', 'alpha', 'beta']);
   expect(accepted.runs[2].executionSnapshot.thinking).toBe('low');
   check('saved Pi changes appear without restart and only new sends use the changed model');
-  await writeFile(release, 'release'); await waitThread(id, t => t.runs.every(r => r.status === 'completed'));
+  await writeFile(release, 'release');
+  const delivered = await waitThread(id, t => t.runs.every(r => r.status === 'completed'));
   await expect(page.getByTestId('im-streaming-message')).toHaveCount(0);
-  await expect(page.getByTestId('im-message')).toHaveCount(6);
-  const order = await page.getByTestId('im-timeline').evaluate(node => [...node.querySelectorAll('[data-testid="im-message"]')].map(n => n.textContent));
-  expect(order[0]).toContain('第一问'); expect(order[1]).toContain('FIRST_REPLY'); expect(order[2]).toContain('第二问'); expect(order[3]).toContain('SECOND_REPLY');
+  const timelineMessages = page.getByTestId('im-timeline').getByTestId('im-message');
+  await expect(timelineMessages).toHaveCount(6);
+  expect(await timelineMessages.evaluateAll(nodes => nodes.map(node => node.dataset.messageId)))
+    .toEqual(delivered.messages.map(message => message.id));
   const calls = (await readFile(trace, 'utf8')).trim().split('\n').map(JSON.parse);
   expect(calls[1].context.messages.some(m => m.role === 'assistant' && m.text.includes('FIRST_REPLY'))).toBe(true);
   expect(JSON.stringify(calls[1].context)).not.toContain('第三问');
   const markdown = await page.getByTestId('im-timeline').evaluate(node => ({ heading: !!node.querySelector('h2'), code: !!node.querySelector('pre code'), table: !!node.querySelector('table') }));
   expect(markdown).toEqual({ heading: true, code: true, table: true }); await capture('completed-markdown');
-  check('replies replace their original slots, include the late prior answer and render Markdown');
+  check('completed replies follow persisted publication order, and context and Markdown still render');
   await page.getByTestId('im-chat-info').click(); await page.getByTestId('im-agent-basic').click();
   await page.getByTestId('im-contact-advanced').click();
   await page.getByTestId('im-model-select').selectOption(JSON.stringify(['fixture', 'alpha']));
@@ -139,7 +141,8 @@ try {
     check('dark mode, reduced motion and narrow chat keep controls and Markdown within the window');
   } else {
     expect(page.url().startsWith('file:')).toBe(true); const health = await request('/health'); expect(health.build.serverFiles['creation-service.mjs']).toBeTruthy(); expect(health.build.serverFiles['agentroom-tool-proxy.mjs']).toBeTruthy();
-    check('actual Electron runs the bundled eight-module backend through fixed IPC');
+    expect(health.build.serverFiles['conversation-order.mjs']).toMatch(/^[a-f0-9]{64}$/);
+    check('actual Electron runs the bundled conversation backend through fixed IPC');
   }
   expect(errors).toEqual([]); check('no renderer exceptions');
 } catch (error) { await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); throw error; }

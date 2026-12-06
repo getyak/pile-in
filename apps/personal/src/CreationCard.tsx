@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ArrowUpRight, Check, FileText, ShieldCheck, Square } from 'lucide-react';
-import { OwnerPermissionReview, OwnerWorkReview } from './ArtifactOwnerReview';
 import { api, key } from './api';
-import type { CreationProposal, CreationState, Contact } from './types';
+import type { CreationRow } from './conversation-rows';
+import type { CreationProposal, Contact } from './types';
 
 export const creationLabel = (state: string) => ({ draft: '正在准备方案', ready: '等你决定', needs_input: '需要调整方案', approved: '方案已同意', rejected: '暂不制作', queued: '等待执行', running: '正在执行', verifying: '正在检查', completed: '本轮已完成', blocked: '需要处理', unknown: '执行结果待核查', cancelled: '已停止', waiting_dependency: '等待伙伴', waiting_local_changes: '版本已保存，本地修改待协调', waiting_permission: '等待权限决定', waiting_preview: '文件已保存，预览待检查' }[state] || state);
 
@@ -62,18 +62,63 @@ export function ProposalCard({ proposal, contacts, refresh, onError, onResolved 
     {['ready', 'needs_input'].includes(proposal.state) && <footer><button className="im-primary" disabled={busy || proposal.state !== 'ready' || editing} data-testid="creation-approve" onClick={() => void act('approve')}><Check size={16} />同意，开始制作</button><button className="im-secondary" disabled={busy} data-testid="creation-adjust" onClick={() => setEditing(!editing)}>调整方案</button><button className="im-text-button" disabled={busy} data-testid="creation-reject" onClick={() => void act('reject')}>暂不做</button></footer>}
   </article>;
 }
-export function CreationCards({ state, group, contacts, refresh, onOpen, onError }: { state?: CreationState; group: boolean; contacts: Contact[]; refresh: () => Promise<unknown>; onOpen: (id: string, revisionId?: string) => void; onError: (text: string) => void }) {
-  const [busy, setBusy] = useState(''), [permissionId, setPermissionId] = useState<string | null>(null), [workId, setWorkId] = useState<string | null>(null);
-  if (!state) return null;
-  const act = async (path: string, body: Record<string, unknown>) => { setBusy(path); try { await api(path, { ...body, clientId: key() }); await refresh(); } catch (error) { onError((error as Error).message); } finally { setBusy(''); } };
-  const name = (id: string) => contacts.find(c => c.id === id)?.name || id;
-  return <div className={group ? 'creation-cards in-group' : 'creation-cards'} data-testid="creation-cards">
-    {state.proposals.map(proposal => <ProposalCard key={`${proposal.id}-${proposal.version}`} proposal={proposal} contacts={contacts} refresh={refresh} onError={onError} />)}
-    {state.permissionRequests.map(request => <article className="creation-card permission-card" key={request.id} data-testid="artifact-permission-card"><header><ShieldCheck size={22} /><div><small>额外权限 · {request.state === 'pending' ? '等你决定' : request.state}</small><h3>{name(request.requestedBy)} 提交了权限申请</h3></div></header><p>所有者可私下审核用途、文件范围和资料接收者。</p><button className="im-secondary" data-testid="artifact-permission-review" onClick={() => setPermissionId(request.id)}>查看并审核权限</button></article>)}
-    {state.collaborations.map(work => <article className="creation-card creation-result" key={work.id} data-testid="artifact-result-card" data-notification-work-id={work.id}><header><FileText size={22} /><div><small>{creationLabel(work.status)}</small><h3>{work.title}</h3></div></header>{work.error && <p className="im-field-hint" data-testid="collaboration-blocker">{work.error}</p>}<ol className="creation-roles">{work.steps.map(step => <li key={step.id}><strong>{name(step.contactId)} · {creationLabel(step.status)}</strong></li>)}</ol>{work.finalChecks && <p className="im-field-hint">文件与资源检查：{work.finalChecks.passed ? '已通过' : '需要处理'}{work.previewChecks ? ` · 预览检查：${work.previewChecks.passed ? '已通过' : '需要处理'}` : ''}</p>}<footer>{work.artifactId && work.finalRevisionId && <button className="im-primary" data-testid="artifact-open" onClick={() => onOpen(work.artifactId!, work.finalRevisionId)}>打开本轮版本<ArrowUpRight size={16} /></button>}<button className="im-text-button" data-testid="collaboration-owner-review" onClick={() => setWorkId(work.id)}>查看私有执行详情</button>{!['completed', 'cancelled'].includes(work.status) && <button className="im-secondary" disabled={Boolean(busy)} data-testid="collaboration-stop" onClick={() => void act(`/collaborations/${work.id}/control`, { action: 'stop' })}><Square size={13} />停止本轮</button>}</footer></article>)}
-    {state.links.filter(link => !state.collaborations.some(work => work.artifactId === link.artifactId)).map(link => <button className="creation-linked" key={link.id} data-testid="artifact-linked" onClick={() => onOpen(link.artifactId, link.revisionId)}><FileText size={18} /><span>已共享作品 · {link.revisionId}<small>{link.follow ? '跟随新版本' : '固定版本'} · {link.paths.join('、')}</small></span><ArrowUpRight size={16} /></button>)}
-    {state.toolActivity.length > 0 && <details className="creation-activity" data-testid="artifact-tool-activity"><summary>{state.toolActivity.length} 次实际工具调用</summary>{state.toolActivity.map(item => <p key={item.id}><span>{name(item.contactId)}</span><code>{item.name}</code><small>{item.state === 'pending' ? '待核查' : item.ok ? '已完成' : '未完成'}</small></p>)}</details>}
-    {permissionId && <OwnerPermissionReview requestId={permissionId} contacts={contacts} onClose={() => setPermissionId(null)} onChanged={refresh} />}
-    {workId && <OwnerWorkReview workId={workId} contacts={contacts} onClose={() => setWorkId(null)} onChanged={refresh} />}
-  </div>;
+
+export function CreationTimelineCard({ row, group, contacts, refresh, onOpen, onError, onReview }: {
+  row: CreationRow; group: boolean; contacts: Contact[]; refresh: () => Promise<unknown>;
+  onOpen: (id: string, revisionId: string) => void; onError: (text: string) => void;
+  onReview: (target: { kind: 'work' | 'permission'; id: string }) => void;
+}) {
+  const [stopping, setStopping] = useState(false);
+  const name = (id: string) => contacts.find(contact => contact.id === id)?.name || id;
+  const stop = async (id: string) => {
+    setStopping(true);
+    try {
+      await api(`/collaborations/${id}/control`, { action: 'stop', clientId: key() });
+      await refresh();
+    } catch (error) { onError((error as Error).message); }
+    finally { setStopping(false); }
+  };
+  const card = () => {
+    switch (row.type) {
+      case 'proposal':
+        return <ProposalCard key={row.proposal.version} proposal={row.proposal} contacts={contacts} refresh={refresh} onError={onError} />;
+      case 'permission': {
+        const { request } = row;
+        return <article className="creation-card permission-card" data-testid="artifact-permission-card">
+          <header><ShieldCheck size={18} aria-hidden="true" /><div>
+            <small>额外权限 · {request.state === 'pending' ? '等你决定' : creationLabel(request.state)}</small>
+            <h3>{name(request.contactId)}</h3>
+          </div></header>
+          <button className="im-secondary" data-testid="artifact-permission-review"
+            onClick={() => onReview({ kind: 'permission', id: request.id })}>审核权限</button>
+        </article>;
+      }
+      case 'work': {
+        const { work } = row;
+        const { artifactId, finalRevisionId } = work;
+        return <article className="creation-card creation-result" data-testid="artifact-result-card" data-notification-work-id={work.id}>
+          <header><FileText size={20} aria-hidden="true" /><div>
+            <small>{creationLabel(work.status)}</small><h3>{work.title}</h3>
+          </div></header>
+          {work.error && <p className="im-field-hint" data-testid="collaboration-blocker">{work.error}</p>}
+          <footer>
+            {artifactId && finalRevisionId && <button className="im-primary" data-testid="artifact-open"
+              onClick={() => onOpen(artifactId, finalRevisionId)}>打开本轮版本<ArrowUpRight size={16} aria-hidden="true" /></button>}
+            <button className="im-text-button" data-testid="collaboration-owner-review"
+              onClick={() => onReview({ kind: 'work', id: work.id })}>查看私有执行详情</button>
+            {!['completed', 'cancelled'].includes(work.status) && <button className="im-secondary" disabled={stopping}
+              data-testid="collaboration-stop" onClick={() => void stop(work.id)}><Square size={13} aria-hidden="true" />停止本轮</button>}
+          </footer>
+        </article>;
+      }
+      case 'link': {
+        const { link } = row;
+        return <button className="creation-linked" data-testid="artifact-linked" onClick={() => onOpen(link.artifactId, link.revisionId)}>
+          <FileText size={18} aria-hidden="true" /><span>已共享作品 · {link.revisionId}
+            <small>{link.follow ? '跟随新版本' : '固定版本'} · {link.paths.join('、')}</small></span><ArrowUpRight size={16} aria-hidden="true" />
+        </button>;
+      }
+    }
+  };
+  return <div className={group ? 'creation-cards in-group' : 'creation-cards'}>{card()}</div>;
 }

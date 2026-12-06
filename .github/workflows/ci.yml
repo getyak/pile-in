@@ -106,6 +106,7 @@ jobs:
           node dev/decisions-acceptance.mjs
           node dev/mcp-access-acceptance.mjs
           node dev/live-conversation-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/timeline-order" node dev/timeline-order-acceptance.mjs
           AGENTROOM_CONTEXT_EVIDENCE_DIR=output/playwright/contact-context node dev/contact-context-acceptance.mjs
           node dev/macos-design-acceptance.mjs
           node dev/peer-devices-acceptance.mjs
@@ -149,6 +150,7 @@ jobs:
             output/playwright/decisions/
             output/playwright/mcp-access/
             output/playwright/live-conversations/
+            ${{ runner.temp }}/timeline-order/
             output/playwright/contact-context/
             output/playwright/macos-design/
             output/playwright/peer-devices/

@@ -69,12 +69,12 @@ try {
  await page.getByTestId('im-nav-chats').click(); await expect.poll(() => readCount('thr_history')).toBe(0);
  await page.getByTestId('im-settings').click(); append('thr_history'); await page.evaluate(() => window.dispatchEvent(new Event('online'))); await expect(page.getByTestId('im-unread-thr_history')).toHaveText('1'); expect(await readCount('thr_history')).toBe(1);
  await page.keyboard.press('Escape'); await expect.poll(() => readCount('thr_history')).toBe(0); pass('a covering dialog preserves unread until closed');
+ await page.evaluate(() => { document.hasFocus = () => false; });
  await page.getByTestId('im-chat-thr_late').click(); await refresh();
  const late = page.getByTestId('im-message').filter({ hasText: '迟到的旧问题回复' });
- await expect(late).toHaveCount(0); await expect(page.getByTestId('im-unread-thr_late')).toHaveText('1'); expect(await readCount('thr_late')).toBe(1);
- await page.getByTestId('im-load-more').click(); await late.scrollIntoViewIfNeeded();
- await page.getByTestId('im-timeline').evaluate(node => node.dispatchEvent(new Event('scroll')));
- await expect.poll(() => readCount('thr_late')).toBe(0); pass('a late old-run reply stays unread outside rendered rows and clears only when visible');
+ await expect(late).toBeInViewport(); await expect(page.getByTestId('im-unread-thr_late')).toHaveText('1'); expect(await readCount('thr_late')).toBe(1);
+ await page.evaluate(() => { document.hasFocus = () => true; window.dispatchEvent(new Event('focus')); });
+ await expect.poll(() => readCount('thr_late')).toBe(0); pass('a late old-run reply is visible in the latest window and clears only with focus');
  await page.getByTestId('im-chat-thr_history').click();
  await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(0, 0); win.setBounds({ width: 640, height: 820 }); });
  await expect(page.getByTestId('im-back')).toBeVisible(); await page.getByTestId('im-back').click(); append('thr_history'); await refresh(); await expect(page.getByTestId('im-unread-thr_history')).toHaveText('1'); expect(await readCount('thr_history')).toBe(1); pass('narrow list view does not read the hidden detail');

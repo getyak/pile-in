@@ -2,7 +2,7 @@ import { FileText, History } from "lucide-react";
 import { DecisionView, Modal } from "./ConversationPanels";
 import { MCPAccess } from "./MCPAccess";
 import { agentActivityPresentation, localWorkspaceRunActivity } from "./conversation-status";
-import type { Artifact, Connection, Decision, Run, Thread } from "./types";
+import type { Artifact, Connection, Contact, Decision, Run, Thread } from "./types";
 
 export const runText: Record<string, string> = { queued: "等待回复", running: "正在回复", verifying: "正在保存回复", needs_input: "等待审批", blocked: "需要处理", unknown: "结果待核查", failed: "未完成", cancelled: "已停止", completed: "已回复" };
 const confirmedRemoteFailure = (run: Run) => run.mode === "connection" && run.status === "failed" &&
@@ -33,11 +33,12 @@ export function runRecovery(run: Run) {
   return run.groupTask ? null : { action: "retry", label: "重试" };
 }
 
-export function ConversationDetails({ thread, connections, busy, onClose, onRead, onRun, onDecide }: {
-  thread: Thread; connections: Connection[]; busy: string; onClose: () => void;
+export function ConversationDetails({ thread, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
+  thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
+  const tools = thread.creation?.toolActivity ?? [];
   const workspaceMessages = new Set(thread.messages.filter(message => message.role === "user" && message.contactId === "self" &&
     message.ownedWorkspaceExecution).map(message => message.id));
   return <Modal title="聊天记录与成果" className="im-details-dialog" onClose={onClose}>
@@ -63,6 +64,15 @@ export function ConversationDetails({ thread, connections, busy, onClose, onRead
         })}
         {!thread.runs.length && <p className="im-field-hint">还没有执行记录。</p>}
       </section>
+      {tools.length > 0 && <section>
+        <details className="creation-activity" data-testid="artifact-tool-activity">
+          <summary>{tools.length} 次实际工具调用</summary>
+          {tools.map(item => <p key={item.id}>
+            <span>{contacts.find(contact => contact.id === item.contactId)?.name || item.contactId}</span>
+            <code>{item.name}</code><small>{item.state === "pending" ? "待核查" : item.ok ? "已完成" : "未完成"}</small>
+          </p>)}
+        </details>
+      </section>}
       {thread.decisions.length > 0 && <section><h3>审批记录</h3>{thread.decisions.map(decision => <DecisionView key={decision.id} decision={decision} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />)}</section>}
       {thread.events.length > 0 && <section><h3>会话进展</h3><ol className="event-list">{thread.events.map(event => <li key={event.id}><time>{new Date(event.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time><span>{event.text}</span></li>)}</ol></section>}
     </div>

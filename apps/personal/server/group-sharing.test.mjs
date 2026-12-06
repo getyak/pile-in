@@ -168,6 +168,10 @@ test('group message pins preserve chronology and never expand a guest invitation
   assert.deepEqual(thread.messages.map(message => message.id), ['private_before', visible]);
   const read = await f.request(url, undefined, guest.cookie);
   assert.deepEqual(read.body.thread.pinnedMessageIds, [visible]);
+  assert.deepEqual(read.body.thread.timelineOrder, {
+    [`message:${visible}`]: { sequence: 1, at: read.body.thread.messages[0].createdAt },
+  });
+  assert.equal(f.store.conversationOrder.project(thread)[`message:${visible}`].sequence, 2);
   assert.ok(!JSON.stringify(read.body).includes('private_before'));
   assert.equal((await f.request(`${url}/actions`, { type: 'pin', messageId: visible, pinned: false, clientId: crypto.randomUUID() }, guest.cookie)).status, 400);
   f.messenger.pinMessage(f.thread.id, { messageId: visible, pinned: false });

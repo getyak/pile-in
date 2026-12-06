@@ -1,5 +1,7 @@
+import type { PendingConversationMessage } from "./conversation-rows";
+
 export type GroupEnvelope = { text: string; replyTo?: string; clientId: string };
-export type GroupDraft = { version: 1; text: string; replyTo?: string; pending: GroupEnvelope | null };
+export type GroupDraft = { version: 1; text: string; replyTo?: string; pending: GroupEnvelope | null; pendingPosition?: Omit<PendingConversationMessage, "clientId"> };
 export function restoreGroupDraft(raw: string | null, actorId?: string): GroupDraft {
   const empty: GroupDraft = { version: 1, text: '', pending: null };
   if (!raw) return empty;
@@ -8,5 +10,9 @@ export function restoreGroupDraft(raw: string | null, actorId?: string): GroupDr
   const saved = value as Record<string, unknown>; if (actorId && saved.actorId !== actorId) return empty;
   const pending = saved.pending as Record<string, unknown> | null;
   const valid = pending && typeof pending === 'object' && !Array.isArray(pending) && Object.keys(pending).every(k => ['text', 'replyTo', 'clientId'].includes(k)) && typeof pending.text === 'string' && pending.text.length <= 4000 && typeof pending.clientId === 'string' && /^[a-zA-Z0-9_-]{8,160}$/.test(pending.clientId) && (pending.replyTo === undefined || typeof pending.replyTo === 'string');
-  return { version: 1, text: typeof saved.text === 'string' ? saved.text.slice(0, 4000) : '', ...(typeof saved.replyTo === 'string' ? { replyTo: saved.replyTo } : {}), pending: valid ? { text: pending.text as string, ...(typeof pending.replyTo === 'string' ? { replyTo: pending.replyTo } : {}), clientId: pending.clientId as string } : null };
+  const position = saved.pendingPosition as { at?: unknown; afterSequence?: unknown } | undefined;
+  const pendingPosition = valid && position && typeof position.at === 'string' && Number.isFinite(Date.parse(position.at))
+    ? { at: position.at, afterSequence: typeof position.afterSequence === 'number' && Number.isSafeInteger(position.afterSequence) && position.afterSequence >= 0 ? position.afterSequence : undefined }
+    : undefined;
+  return { version: 1, ...(pendingPosition ? { pendingPosition } : {}), text: typeof saved.text === 'string' ? saved.text.slice(0, 4000) : '', ...(typeof saved.replyTo === 'string' ? { replyTo: saved.replyTo } : {}), pending: valid ? { text: pending.text as string, ...(typeof pending.replyTo === 'string' ? { replyTo: pending.replyTo } : {}), clientId: pending.clientId as string } : null };
 }

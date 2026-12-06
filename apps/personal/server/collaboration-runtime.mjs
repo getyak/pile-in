@@ -79,7 +79,11 @@ export class CollaborationRuntime {
       if (artifact.kind === 'website' && !(work.previewChecks?.passed && work.previewChecks.revisionId === expected)) { work.status = 'waiting_preview'; this.store.put('collaboration', work); this.requestPreview(work); return; }
       const projected = artifact.currentRevisionId === expected && artifact.materializationState === 'clean' ? artifact : this.service.artifacts.materialize(artifact.id);
       if (projected.materializationState !== 'clean' || projected.currentRevisionId !== expected) { work.status = 'waiting_local_changes'; this.store.put('collaboration', work); return; }
-      this.service.artifacts.markDelivered(artifact.id, expected); work.status = 'completed'; work.finishedAt = now(); this.store.put('collaboration', work); this.updateLink(work, expected);
+      this.service.artifacts.markDelivered(artifact.id, expected);
+      this.store.transaction(() => {
+        work.status = 'completed'; work.finishedAt = now();
+        this.store.put('collaboration', work); this.updateLink(work, expected);
+      });
     } catch (error) { work.status = 'blocked'; work.error = error.message; this.store.put('collaboration', work); }
     this.service.notify({ threadId: work.threadId });
   }
@@ -110,8 +114,10 @@ export class CollaborationRuntime {
     const grant = this.store.require('capability_grant', work.grantId), revision = this.service.artifacts.revision(work.artifactId, revisionId);
     if (!grant.producedRevisionIds.includes(revisionId) || revision.state !== 'committed' || !revision.deliveredAt) fail('permission_required', '只能共享本轮实际产生并已交付的版本');
     const existing = this.store.list('artifact_link').find(link => link.artifactId === work.artifactId && link.threadId === work.threadId);
+    const version = (existing?.version || 0) + 1;
     this.store.put('artifact_link', { id: existing?.id || id('link'), artifactId: work.artifactId, threadId: work.threadId, revisionId, follow: false, paths: work.publishPaths || ['**'],
-      audienceIds: work.audienceIds, audienceBindings: work.audienceBindings, version: (existing?.version || 0) + 1, state: 'active', createdAt: existing?.createdAt || now() });
+      audienceIds: work.audienceIds, audienceBindings: work.audienceBindings, version, publicationVersion: version,
+      sourceWorkId: work.id, state: 'active', createdAt: work.finishedAt || now() });
   }
   prepare(threadId, runId) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId), work = this.store.require('collaboration', run.collaboration.workId), step = work.steps.find(item => item.id === run.collaboration.stepId);

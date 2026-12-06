@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
 import { ChatWebLink } from "./ChatWebLink";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
@@ -8,7 +8,9 @@ import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversat
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { Avatar } from "./ContactAvatar";
 import { runLabel, runRecovery } from "./ConversationDetails";
-import { conversationRows } from "./conversation-rows";
+import { conversationRows, type ConversationRow, type PendingConversationMessage } from "./conversation-rows";
+import { CreationTimelineCard } from "./CreationCard";
+import { OwnerPermissionReview, OwnerWorkReview } from "./ArtifactOwnerReview";
 import { canDraftToFriend } from "./friend-draft-handoff";
 import { RichText } from "./Markdown";
 import { DecisionView } from "./ConversationPanels";
@@ -54,7 +56,7 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onPin, pinBusy, jumpRequest }: {
+export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow }: {
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
@@ -63,6 +65,11 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   onPin?: (messageId: string, pinned: boolean) => void;
   pinBusy?: boolean;
   jumpRequest?: { id: string; threadId: string; timeline: HTMLElement };
+  orderedRows?: ConversationRow[];
+  preserveWindow?: boolean;
+  pending?: PendingConversationMessage;
+  pendingContent?: ReactNode;
+  creation?: { refresh: () => Promise<unknown>; open: (artifactId: string, revisionId: string) => void };
   onDecide?: (decision: Decision, choice: string) => void;
   onOpenChat?: (threadId: string) => void;
   onEditTaskTeam?: (decision: Decision) => void;
@@ -70,8 +77,38 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   onTormieDraft?: (text: string) => void;
   originalAction?: (decision: Decision) => (() => void) | undefined;
 }) {
-  const allRows = conversationRows(thread).filter(row => !(thread.kind === "group" && row.type === "reply" && !row.run.groupTask && !row.messages.length && !row.run.progress?.text && !row.run.remoteReconnecting && pendingStatuses.includes(row.run.status))), rows = allRows.slice(-limit * 2);
+  const allRows = useMemo(() => orderedRows ?? conversationRows(thread, pending), [orderedRows, thread, pending]);
+  const windowStart = useRef<{ threadId: string; key: string } | undefined>(undefined);
+  const nominalStart = Math.max(0, allRows.length - Math.max(1, limit) * 2);
+  const retained = preserveWindow && windowStart.current?.threadId === thread.id
+    ? allRows.findIndex(row => row.key === windowStart.current!.key) : -1;
+  const firstIndex = retained >= 0 ? Math.min(nominalStart, retained) : nominalStart;
+  const rows = allRows.slice(firstIndex);
+  const firstKey = rows[0]?.key;
+  useLayoutEffect(() => { windowStart.current = firstKey ? { threadId: thread.id, key: firstKey } : undefined; }, [thread.id, firstKey]);
   const pendingJump = useRef<{ id: string; threadId: string; timeline: HTMLElement } | null>(null);
+  const prependAnchor = useRef<{ top: number; row: HTMLElement; timeline: HTMLElement } | null>(null);
+  const [review, setReview] = useState<{ threadId: string; kind: "work" | "permission"; id: string }>();
+  const currentReview = review?.threadId === thread.id ? review : undefined;
+  const messagesById = useMemo(() => new Map(thread.messages.map(message => [message.id, message])), [thread.messages]);
+  useLayoutEffect(() => {
+    const anchor = prependAnchor.current;
+    if (!anchor) return;
+    prependAnchor.current = null;
+    if (anchor.timeline.contains(anchor.row)) anchor.timeline.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+  }, [limit, thread.id]);
+  function loadOlder(timeline: HTMLElement | null) {
+    if (timeline) {
+      const viewport = timeline.getBoundingClientRect();
+      const row = Array.from(timeline.querySelectorAll<HTMLElement>("[data-timeline-key]"))
+        .find(item => item.getBoundingClientRect().bottom > viewport.top);
+      if (row) {
+        const content = row.querySelector<HTMLElement>("[data-message-id], [data-notification-work-id], [data-decision-id]") || row;
+        prependAnchor.current = { row: content, timeline, top: content.getBoundingClientRect().top };
+      }
+    }
+    onMore();
+  }
   const locate = (timeline: HTMLElement, id: string) => {
     const node = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
     if (!node) return false;
@@ -90,7 +127,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
 
   function jumpTo(timeline: HTMLElement | null, id: string) {
     if (!timeline || locate(timeline, id)) return;
-    const index = allRows.findIndex(row => row.type === "message" ? row.message.id === id : row.messages.some(message => message.id === id));
+    const index = allRows.findIndex(row => row.type === "message" && row.message.id === id);
     if (index === -1) { onError("无法定位这条原消息。"); return; }
     pendingJump.current = { id, threadId: thread.id, timeline };
     onMore(Math.ceil((allRows.length - index) / 2));
@@ -174,6 +211,10 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         title="结束本机等待，Tormie 原任务的结果仍待确认" onClick={() => onRun(run, "cancel")}>结束等待</button>}
     </div>;
   };
+  const runStatus = (run: Run, hasMessage: boolean) => <>
+    {Boolean(run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">已拒绝助手的额外权限请求（{run.acpPermissionsDenied} 次）</p>}
+    {runState(run, hasMessage)}
+  </>;
   const request = (decision: Decision) => {
     const run = thread.runs.find(item => item.id === decision.runId);
     const approval = { ...decision, contact: (decision as Approval).contact || run?.contactSnapshot || null } as Approval;
@@ -181,14 +222,15 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}><div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
   };
   const resultArtifacts = onReadArtifact ? new Map(thread.artifacts.map(artifact => [artifact.id, artifact])) : undefined;
-  const bubble = (message: Message, run?: Run, preview = false) => {
+  const bubble = (message: Message, run?: Run, preview = false, sourceMessageId?: string) => {
     if (message.taskTeamReceipt) return <button type="button" className="group-chat-card" data-testid="im-task-team-receipt"
       onClick={() => onOpenGroup?.(message.taskTeamReceipt!.threadId)}><strong>{message.text}</strong><span>打开任务与成果</span></button>;
     if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? "邀请等你确认" : message.groupCard.state === "published" ? "公开范围已确认" : "伙伴已在群里"}</span><small>打开群聊</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
     const current = contacts.find(contact => contact.id === message.contactId);
     const sender = message.contactSnapshot ? { ...message.contactSnapshot, avatar: message.contactSnapshot.avatar ?? null, ...(run?.connectionId ? originalAvatar(run) : {}) } : current;
-    const reply = message.replyTo ? thread.messages.find(item => item.id === message.replyTo) : null;
+    const replyId = message.replyTo || sourceMessageId;
+    const reply = replyId ? messagesById.get(replyId) : undefined;
     const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";
     const incomplete = preview && !["running", "verifying"].includes(run?.status || "");
     const noDispatch = groupHasAgents && !incoming && message.role === "user" && !dispatchedMessageIds.has(message.id);
@@ -231,7 +273,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         onSelect={chooseReaction} />}>
         {group && <div className="group-message-sender">{message.contactId === viewerId ? "你" : sender?.name || "朋友"}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? "主人" : "朋友"}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
-        {message.replyTo && (reply ? <button type="button" className="im-reply-quote im-reply-jump" data-testid="im-reply-quote"
+        {replyId && (reply ? <button type="button" className="im-reply-quote im-reply-jump" data-testid="im-reply-quote"
           data-reply-to={reply.id} onClick={event => jumpTo(event.currentTarget.closest<HTMLElement>(".im-timeline"), reply.id)}>
           <span>{reply.contactId === viewerId ? "你" : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || "朋友"}</span>{reply.text.slice(0, 120)}
         </button> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">原消息当前不可见</div>)}
@@ -256,30 +298,66 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       </ChatBubble>)}
     </>;
   };
-  return <>
-    {allRows.length > rows.length && <button className="im-load-more" data-testid="im-load-more" onClick={() => onMore()}>查看更早的消息</button>}
-    {rows.map((row, i) => {
-      const at = row.type === "message" ? row.message.createdAt : row.run.createdAt;
-      const previous = rows[i - 1]; const previousAt = previous?.type === "message" ? previous.message.createdAt : previous?.run.createdAt;
-      const waiting = row.type === "message" ? workspaceWaiting(row.message) : undefined;
-      return <div key={row.id} className="im-message-group" data-testid={row.type === "reply" ? `im-response-${row.id}` : undefined} data-notification-run-id={row.type === "reply" ? row.run.id : undefined}>
-        {(!previousAt || date(at) !== date(previousAt)) && <div className="im-date"><span>{date(at)}</span></div>}
-        {row.type === "message" ? <>
-          {bubble(row.message)}
+  const sourceLink = (row: ConversationRow) => row.sourceMessageId && <button type="button"
+    className="im-text-button im-timeline-source" data-testid="im-timeline-source"
+    onClick={event => jumpTo(event.currentTarget.closest<HTMLElement>(".im-timeline"), row.sourceMessageId!)}>
+    <Reply size={13} aria-hidden="true" />查看原消息
+  </button>;
+  const renderRow = (row: ConversationRow, latestQuestion?: string) => {
+    switch (row.type) {
+      case "message": {
+        const waiting = workspaceWaiting(row.message);
+        const origin = !row.message.replyTo && row.sourceMessageId !== latestQuestion ? row.sourceMessageId : undefined;
+        return <>
+          {bubble(row.message, row.run, false, origin)}
           {workspaceMessages.has(row.message.id) && <div className="im-workspace-delivery">
             <MessageDeliveryReceipt status={{ state: "delivered", storedAt: row.message.createdAt }} />
           </div>}
           {waiting && workspaceAgent && <AgentActivity state={waiting} agentName={workspaceAgent.name}
             loginCommand={workspaceLoginCommand} testId="im-workspace-agent-activity" />}
-        </> : <>
-          {row.messages.map(message => <div key={message.id}>{bubble(message, row.run)}</div>)}
-          {thread.decisions.filter(decision => decision.runId === row.run.id).map(request)}
-          {Boolean(row.run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">已拒绝助手的额外权限请求（{row.run.acpPermissionsDenied} 次）</p>}
-          {!row.messages.length && (row.run.mode !== "connection" || runningStatuses.includes(row.run.status)) && row.run.progress?.text && bubble({ id: `preview-${row.run.id}`, text: row.run.progress.text, role: "assistant", createdAt: row.run.startedAt || row.run.createdAt, contactId: row.run.contactId, contactSnapshot: row.run.contactSnapshot }, row.run, true)}
-          {runState(row.run, Boolean(row.messages.length))}
-        </>}
+          {row.lastInRun && row.run && runStatus(row.run, true)}
+        </>;
+      }
+      case "reply": {
+        const { run } = row;
+        const preview = run.mode !== "connection" || runningStatuses.includes(run.status) ? run.progress?.text : undefined;
+        return <>
+          {preview && bubble({ id: `preview-${run.id}`, text: preview, role: "assistant",
+            createdAt: row.at || run.createdAt, contactId: run.contactId, contactSnapshot: run.contactSnapshot }, run, true)}
+          {runStatus(run, false)}
+        </>;
+      }
+      case "pending":
+        return pendingContent;
+      case "decision":
+        return <>{sourceLink(row)}{request(row.decision)}</>;
+      default:
+        return creation && ownerControls && <>{sourceLink(row)}
+          <CreationTimelineCard row={row} group={thread.kind === "group"} contacts={contacts}
+            refresh={creation.refresh} onOpen={creation.open} onError={onError}
+            onReview={target => setReview({ ...target, threadId: thread.id })} />
+        </>;
+    }
+  };
+  let latestQuestion = allRows.slice(0, firstIndex).findLast(row => row.type === "message" && row.message.role === "user")?.id;
+  return <>
+    {firstIndex > 0 && <button className="im-load-more" data-testid="im-load-more"
+      onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>查看更早的消息</button>}
+    {rows.map((row, index) => {
+      const previousAt = rows[index - 1]?.at;
+      const showDate = row.at && (!previousAt || new Date(row.at).toDateString() !== new Date(previousAt).toDateString());
+      const run = row.type === "reply" || (row.type === "message" && row.lastInRun) ? row.run : undefined;
+      const content = renderRow(row, latestQuestion);
+      if (row.type === "message" && row.message.role === "user") latestQuestion = row.message.id;
+      return <div key={row.key} className="im-message-group" data-timeline-key={row.key}
+        data-testid={run ? `im-response-${run.id}` : undefined} data-notification-run-id={run?.id}>
+        {showDate && <div className="im-date"><span>{date(row.at!)}</span></div>}
+        {content}
       </div>;
     })}
-    {thread.decisions.filter(decision => !decision.runId || !thread.runs.some(run => run.id === decision.runId)).map(request)}
+    {creation && currentReview?.kind === "permission" && <OwnerPermissionReview key={currentReview.id} requestId={currentReview.id}
+      contacts={contacts} onClose={() => setReview(undefined)} onChanged={creation.refresh} />}
+    {creation && currentReview?.kind === "work" && <OwnerWorkReview key={currentReview.id} workId={currentReview.id}
+      contacts={contacts} onClose={() => setReview(undefined)} onChanged={creation.refresh} />}
   </>;
 }

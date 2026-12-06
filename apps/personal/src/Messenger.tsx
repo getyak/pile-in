@@ -9,7 +9,7 @@ import { useLocalConversationUnread } from "./use-local-conversation-unread";
 import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, AtSign, Check, ChevronRight, Copy, FileText, Info, Link2, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Reply, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
@@ -32,7 +32,6 @@ import { AgentMentionPicker } from "./AgentMentionPicker";
 import { HostDiscovery } from "./HostDiscovery";
 import { Discovery } from "./Discovery";
 import { QuickChatTools } from "./QuickChatTools";
-import { CreationCards } from "./CreationCard";
 import { ArtifactLibrary, LibraryWelcome, type LibraryMaterial } from "./ArtifactLibrary";
 import { ArtifactWorkspace } from "./ArtifactWorkspace";
 import { CommittedMaterialActions, LibraryMaterialView } from "./LibraryMaterialView";
@@ -41,6 +40,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
 import { ChatPins, threadPinEntries } from "./ChatPins";
 import { ConversationTimeline } from "./ConversationTimeline";
+import { compareConversationRows, conversationRows, latestConversationPublication, newestTimelineSequence, type ConversationRow } from "./conversation-rows";
 import { TaskTeamDialog, TaskTeamProgress } from "./TaskTeam";
 import { ConversationIdentity } from "./MessengerIdentity";
 import { ConversationDetails } from "./ConversationDetails";
@@ -358,6 +358,16 @@ function Messenger() {
   const confirmedText = Boolean(pendingText && Array.isArray(thread?.localTextSendClientIds) &&
     thread.localTextSendClientIds.includes(pendingText.clientId));
   const visiblePendingText = confirmedText ? undefined : pendingText;
+  const orderedThread = useMemo(() => {
+    if (!thread) return undefined;
+    const byId = new Map(approvals.filter(approval => approval.threadId === thread.id).map(approval => [approval.id, approval]));
+    return { ...thread, decisions: thread.decisions.map(decision => ({ ...byId.get(decision.id), ...decision })) };
+  }, [thread, approvals]);
+  const pendingClientId = visiblePendingText?.clientId;
+  const pendingTimeline = draft.pending?.timeline;
+  const orderedRows = useMemo(() => orderedThread ? conversationRows(orderedThread,
+    pendingClientId ? { clientId: pendingClientId, ...pendingTimeline } : undefined) : [], [orderedThread, pendingClientId, pendingTimeline]);
+  const seenPublication = useRef<{ threadId: string; row?: ConversationRow } | undefined>(undefined);
   const workspaceContact = thread?.kind === "direct" && !thread.purpose && !thread.sharedAgent && directContact?.kind === "agent" && !directContact.systemRole && directContact.added !== false &&
     directContact.binding?.type === "local" && ["codex", "claude", "pi"].includes(directContact.binding.localAgentId) ? directContact : undefined;
   const approvalAgent = contacts.find(c => c.id === approvalAgentId);
@@ -511,6 +521,7 @@ function Messenger() {
     setRoomieOpen(false);
     setOpenGuidePins(undefined);
     setPinJump(undefined);
+    seenPublication.current = undefined;
     cancelNotificationRouting();
     setNotificationRouting(fromNotification);
     viewEpoch.current += 1;
@@ -580,7 +591,7 @@ function Messenger() {
       : kind === "decision" || kind === "approval" || kind === "decision-recovery" ? "decision-id"
       : kind === "work-recovery" ? "notification-work-id" : "notification-run-id";
     const anchor = node.querySelector<HTMLElement>(`[data-${match}="${CSS.escape(id)}"]`);
-    const fullLimit = thread.messages.length + thread.runs.length;
+    const fullLimit = Math.ceil(orderedRows.length / 2);
     if (!anchor && messageLimit < fullLimit) {
       setMessageLimit(fullLimit);
       return;
@@ -599,7 +610,7 @@ function Messenger() {
       setNotificationRouting(false);
     });
     return () => cancelAnimationFrame(frame);
-  }, [notificationFocus, thread, screen, messageLimit]);
+  }, [notificationFocus, thread, screen, messageLimit, orderedRows.length]);
 
   const openMatrixRoom = (id: string, details: "agents" | null = null) => {
     setAgentActivity(undefined);
@@ -789,13 +800,19 @@ function Messenger() {
     };
     window.addEventListener("keydown", shortcut); return () => { unsubscribe?.(); window.removeEventListener("keydown", shortcut); };
   }, [desktop, screen, toggleList]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = timeline.current;
-    if (!node) return;
-    if (notificationRouting) return;
+    if (!node || screen !== "chats" || notificationRouting) return;
+    if (orderedThread) {
+      const previous = seenPublication.current?.threadId === orderedThread.id ? seenPublication.current : undefined;
+      const latest = latestConversationPublication(orderedRows);
+      const advanced = latest && (!previous?.row ||
+        (previous.row.key !== latest.key && compareConversationRows(latest, previous.row) > 0));
+      if (!previous || advanced) seenPublication.current = { threadId: orderedThread.id, row: latest };
+      if (previous && advanced && !nearBottom.current) setNewMessages(true);
+    }
     if (nearBottom.current) node.scrollTop = node.scrollHeight;
-    else setNewMessages(true);
-  }, [thread?.id, thread?.messages.length, thread?.runs.map(r => `${r.status}:${r.progress?.updatedAt || ""}`).join(","), screen, mobileDetail, visiblePendingText?.clientId]);
+  }, [orderedThread, orderedRows, notificationRouting, screen, mobileDetail, visiblePendingText?.clientId]);
 
   const startChat = async (person: Contact, propagateError = false, stillRequested = () => true) => {
     setBusy(person.id); setError("");
@@ -866,8 +883,9 @@ function Messenger() {
     }
     const task = id === "new" || !thread?.kind;
     const delivery = !snapshot.pending && accountDraft.enabled && text ? accountDraft.captureDelivery() : undefined;
+    const timelinePosition = () => ({ at: new Date().toISOString(), afterSequence: newestTimelineSequence(thread?.timelineOrder) });
     const retried = pending?.workingDirectoryRejected && workingProjectId !== undefined
-      ? retryWorkingDirectory(pending, workingProjectId, key()) : undefined;
+      ? { ...retryWorkingDirectory(pending, workingProjectId, key()), timeline: timelinePosition() } : undefined;
     const handoff = snapshot.artifactHandoff;
     const request: NonNullable<Draft["pending"]> = retried || pending || { body: task
       ? { text, clientId: key(), attachments: snapshot.attachments.map(({ name, text }) => ({ name, text })), mode: snapshot.mode ?? (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode) ?? "local", connectionId: (snapshot.connectionId ?? thread?.runs.at(-1)?.connectionId) || undefined, memoryIds: data?.memories.map(m => m.id) || [] }
@@ -884,7 +902,7 @@ function Messenger() {
     if (retried && !persistDraft(id, { ...snapshot, pending: retried }, true)) return;
     if (!snapshot.pending) {
       const queued = { ...snapshot, text: "", replyTo: undefined, attachments: [], workspaceFiles: undefined, artifactHandoff: undefined,
-        pending: isLocalText ? { ...request, localTextPreview: true as const } : request };
+        pending: isLocalText ? { ...request, localTextPreview: true as const, timeline: timelinePosition() } : request };
       if (!persistDraft(id, queued, true)) return;
       if (accountDraft.enabled) {
         if (delivery) accountDraft.clearSent(delivery);
@@ -1547,6 +1565,17 @@ function Messenger() {
     if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void send(); }
   };
 
+  const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label="待发消息" testId="im-message">
+    <p className="im-pending-chat-text">{visiblePendingText.text}</p>
+    <p className="im-message-notice" role="status" data-testid="im-pending-chat-send">
+      {sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId ? "发送中" : draft.pending?.workingDirectoryRejected ? "工作目录已变化，待重新发送" : "发送尚未确认"}
+    </p>
+    {!sending && <button className="im-text-button" type="button" onClick={() => {
+      persistDraft(selected, { ...draftRef.current, pending: undefined });
+      setError("");
+    }}>移除待发送消息</button>}
+  </ChatBubble>;
+
   return <div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">测试模式 · 独立资料</span>
@@ -1778,6 +1807,8 @@ function Messenger() {
         {directContact?.systemRole === "guide" && selected === guideThreadId && data && <ChatPins scope={selected}
           entries={[]} label={`${guideName} 设置`} testId="workspace-guide-pin" open={openGuidePins === selected}
           onOpenChange={open => setOpenGuidePins(open ? selected : undefined)}>
+          {selected === data.workspace?.guide?.threadId &&
+            <OfficialWelcomeInvitation welcome={officialWelcome} onOpen={openMatrixRoom} />}
           <WorkspaceGuide data={data} onDiscover={() => setDiscoveryOpen(true)} onLocal={() => setLocalPicker("local")} onConnect={() => setPreferences(true)} onRoles={() => setOnboardingOpen(true)} onSetup={() => setRoomieOpen(true)} onWorkspaces={ownedWorkspaceActor ? () => openOwnedWorkspace() : undefined} onRefresh={refresh} />
           <details className="roo-inline-settings" open={roomieOpen} onToggle={event=>setRoomieOpen(event.currentTarget.open)} data-testid="roo-settings"><summary>项目、伙伴与对话配置</summary><RoomieChat onOpenThread={openThread} onConnect={()=>setPreferences(true)} onChanged={refresh}/></details>
         </ChatPins>}
@@ -1795,34 +1826,23 @@ function Messenger() {
         </button>}
         {notificationNotice && <p className="im-notification-notice" data-testid="im-notification-notice" role="status">{notificationNotice}</p>}
         <div className="im-timeline" ref={timeline} data-testid="im-timeline" onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
-          {thread && !visiblePendingText && thread.messages.length === 0 && thread.decisions.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? "伙伴到齐，开始聊吧。" : `和 ${directContact?.name || thread.title} 聊聊`}</h2><p>{thread.kind === "group" ? "成员会结合自己的角色选择回应；也可以 @ 指定一位伙伴。" : directContact?.instructions || directContact?.description || "发一条消息，开始这段对话。"}</p></div>}
-          {thread && <ConversationTimeline onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} thread={{ ...thread, decisions: thread.decisions.map(decision => ({ ...approvals.find(approval => approval.id === decision.id && approval.threadId === thread.id), ...decision })), runs: thread.runs.filter(run => !run.collaboration) }} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}
+          {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? "伙伴到齐，开始聊吧。" : `和 ${directContact?.name || thread.title} 聊聊`}</h2><p>{thread.kind === "group" ? "成员会结合自己的角色选择回应；也可以 @ 指定一位伙伴。" : directContact?.instructions || directContact?.description || "发一条消息，开始这段对话。"}</p></div>}
+          {thread && orderedThread && <ConversationTimeline thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
+            pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}
+            onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}
             onTormieDraft={canDraftTormieNote ? draftTormieNote : undefined}
             onPin={thread.kind === "group" ? (id, pinned) => void setMessagePin(id, pinned) : undefined}
             pinBusy={pinBusy} jumpRequest={pinJump}
             onDraftToFriend={draftScope && directContact?.kind === "agent" ? text => {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
-            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => setMessageLimit(value => Math.max(value + 80, minimum ?? 0))} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} />}
-          {visiblePendingText && <ChatBubble incoming={false} label="待发消息" testId="im-message">
-            <p className="im-pending-chat-text">{visiblePendingText.text}</p>
-            <p className="im-message-notice" role="status" data-testid="im-pending-chat-send">
-              {sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId ? "发送中" : draft.pending?.workingDirectoryRejected ? "工作目录已变化，待重新发送" : "发送尚未确认"}
-            </p>
-            {!sending && <button className="im-text-button" type="button" onClick={() => {
-              persistDraft(selected, { ...draftRef.current, pending: undefined });
-              setError("");
-            }}>移除待发送消息</button>}
-          </ChatBubble>}
-          {directContact?.systemRole === "guide" && selected === data?.workspace?.guide?.threadId &&
-            <OfficialWelcomeInvitation welcome={officialWelcome} onOpen={openMatrixRoom} />}
-          {thread && <CreationCards state={thread.creation} group={thread.kind === "group"} contacts={contacts} refresh={refresh} onOpen={openArtifact} onError={setError} />}
+            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} />}
+          {!orderedThread && pendingTimelineContent}
 
         </div>
         {newMessages && <button className="im-new-messages" data-testid="im-new-results" onClick={() => {
-          const latest = thread?.messages.findLast(message => message.role === "assistant");
-          if (thread && latest) setNotificationFocus({ kind: "result", threadId: thread.id, id: latest.id });
-          else if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
+          nearBottom.current = true;
+          if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
           setNewMessages(false);
         }}><ArrowDown size={16} />查看新消息</button>}
         {!thread?.taskTeam?.finishedAt && <div className="im-composer-area">
@@ -1984,7 +2004,7 @@ function Messenger() {
       onApprovals={() => { setProfileId(null); setGroupEditor(null); setMeOpen(false); switchScreen("approvals"); setApprovalAgentId(profileContact.id); }}
       onOpenThread={id => { setProfileId(null); setGroupEditor(null); setMeOpen(false); openThread(id); }} />}
     {contactEditor && <ContactEditor contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen("contacts"); setMobileDetail(true); }} />}
-    {details && thread && <ConversationDetails thread={thread} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
+    {details && thread && <ConversationDetails thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || '小熊'} thread={thread}
       inviteFriend={groupEditor !== "new" && groupEditor?.id === thread.id ? groupInviteFriend : undefined}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setGroupInviteFriend(undefined); }} />}
