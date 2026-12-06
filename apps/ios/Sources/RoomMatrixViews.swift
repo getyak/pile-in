@@ -134,6 +134,7 @@ struct RoomMatrixAvatarView: View {
     var message: RoomMatrixMessage? = nil
     var size: CGFloat = 26
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loaded: (RoomMatrixAvatarRequest, UIImage)?
 
     var body: some View {
@@ -141,6 +142,7 @@ struct RoomMatrixAvatarView: View {
         Group {
             if let loaded, loaded.0 == request {
                 Image(uiImage: loaded.1).resizable().scaledToFill()
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             } else {
                 let person = message?.sender ?? room.peer
                 RoomAvatar(name: person ?? room.title, kind: person == nil && room.kind == .standard ? .group : .person,
@@ -154,7 +156,9 @@ struct RoomMatrixAvatarView: View {
             guard let request else { loaded = nil; return }
             if let image = await RoomPortraitImage.retry(while: { matrix.permitsAvatar(request) },
                                                          load: { await matrix.avatarImage(request) }) {
-                loaded = (request, image)
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                    loaded = (request, image)
+                }
             }
         }
     }

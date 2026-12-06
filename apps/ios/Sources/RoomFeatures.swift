@@ -1309,6 +1309,13 @@ struct RoomChatView: View {
         }
         .padding(5)
         .roomComposerSurface()
+        .overlay {
+            Capsule()
+                .strokeBorder(RoomTheme.accent.opacity(composerFocused ? 0.46 : 0), lineWidth: 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: composerFocused)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .sensoryFeedback(.impact(weight: .light), trigger: sendFeedback)

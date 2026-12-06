@@ -18,13 +18,13 @@ Chats and ordinary Friends contacts use account-synced preferences where the ser
 
 Long-press any Agent to share it. An owned Agent that can grant access opens the existing audience picker. Other Agents share an introduction containing their name and, when the owner is known, the owner's Pile In contact link. The owner manages chat access. Friends supports tags, contact sharing, marking a direct chat read, and confirmed removal of accepted friends. One-way follows appear in Friends. The relationship controls whether the contact can receive a direct message.
 
-Use **Connect encrypted contacts** to add the iPhone to the same Matrix account. Pull to refresh the directory. Share a Friends contact as a Pile In web card or a verified encrypted contact as a Matrix profile link. Share links and QR images use the system share sheet. Copy, QR, and browser actions all use the same URL.
+Use **Connect encrypted contacts** to add the iPhone to the same Matrix account. Pull to refresh Friends and Matrix contacts in parallel. Share a Friends contact as a Pile In web card or a verified encrypted contact as a Matrix profile link. Share links and QR images use the system share sheet. Copy, QR, and browser actions all use the same URL.
 
 ## Notifications and Live Activities
 
 Open **More actions → Settings → Notifications** to check notification authorization, open iOS settings, or send a test notification on the current iPhone. The test has generic content. iOS applies the current Focus and notification delivery settings. Builds without a push environment can still send the local test.
 
-In a paired Agent conversation, use **Track run** on an eligible message to show its current phase on the Lock Screen and Dynamic Island. The system presentation uses a phase symbol and a generic label. Tap the activity to reopen the conversation after Pile In verifies access. Sending a message uses a short spring and haptic feedback. Reduce Motion turns off the custom spring and decorative phase animation.
+In a paired Agent conversation, use **Track run** on an eligible message to show its current phase on the Lock Screen and Dynamic Island. The system presentation uses a phase symbol and a generic label. Tap the activity to reopen the conversation after Pile In verifies access. The composer highlights its outline when focused, and sending uses a short spring and haptic feedback. Reduce Motion turns off the focus transition, custom spring, and decorative phase animation.
 
 ## Release versioning
 
@@ -51,7 +51,7 @@ iPhone saves the Friends session in Keychain and checks it on cold launch. A val
 
 Chats, contacts, Agent lists, conversation titles, and message authors use the same avatar for the same identity. Friends accounts use bundled portraits selected by the stable Friends code. Group portraits use joined members and refresh when the roster changes. Agent icons and custom portraits come from the original workspace or from the share the account can read. Accepted individual cards retain the portrait saved when the owner shared them. Group Agents follow the currently authorized grant and its latest published appearance. A temporarily unavailable picture is retried while it remains visible.
 
-Encrypted Matrix rooms and message authors use the room and sender thumbnails supplied by the active Matrix account. The app requests bounded thumbnails through its signed-in homeserver and discards them when the Matrix session changes.
+Encrypted Matrix rooms and message authors use the room and sender thumbnails supplied by the active Matrix account. The app requests bounded thumbnails through its signed-in homeserver and discards them when the Matrix session changes. Fetched Matrix thumbnails and Agent portraits fade in as they arrive, with a static update when Reduce Motion is enabled.
 
 While the app is active, Friends changes wake an account-scoped request and refresh the account, chat previews and the open Friends conversation. Older servers and interrupted connections use periodic refresh. A paired workspace refreshes independently over its own connection.
 

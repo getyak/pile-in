@@ -143,6 +143,7 @@ struct RoomAgentPortrait: View {
             tint(profile.color).opacity(0.14)
             if let image = image ?? RoomPortraitImage.decode(profile.portraitPng) {
                 Image(uiImage: image).resizable().scaledToFit()
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             } else if let svg = profile.portraitSvg, svg.utf8.count <= 32_000, Data(base64Encoded: svg) != nil {
                 LocalAgentPortrait(svg: svg).id(svg)
             } else if profile.avatar == nil, profile.icon == "auto",
