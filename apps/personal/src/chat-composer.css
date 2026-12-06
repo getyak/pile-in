@@ -1,10 +1,10 @@
 .chat-composer {
   --composer-paper: var(--im-bg, var(--web-panel, #fff));
-  --composer-ink: var(--im-ink, var(--web-ink, #27343e));
-  --composer-muted: var(--im-muted, var(--web-muted, #5d6b77));
+  --composer-ink: var(--im-ink, var(--web-ink, #24243a));
+  --composer-muted: var(--im-muted, var(--web-muted, #5d6076));
   --composer-line: var(--im-line, var(--web-line, #e3e8ec));
-  --composer-accent: var(--im-blue, var(--web-accent, #35627b));
-  --composer-send: var(--im-outgoing, var(--web-filled, var(--web-accent, #294f68)));
+  --composer-accent: var(--im-blue, var(--web-accent, #3b44ec));
+  --composer-send: var(--im-outgoing, var(--web-filled, var(--web-accent, #383fcb)));
   --composer-hover: color-mix(in srgb, var(--composer-accent) 9%, transparent);
   position: relative;
   display: grid;
@@ -112,6 +112,27 @@
   background: color-mix(in srgb, var(--composer-muted) 9%, transparent);
   color: var(--composer-muted);
   opacity: 1;
+}
+
+/* The icon-only send control is a circle, like the Mac app; a labelled retry button keeps its shape. */
+.web-workspace-page .chat-composer .im-send:has(> svg:only-child) { width: 36px; padding: 0; border-radius: 50%; }
+
+/* Tools inside the composer are icon controls, not form buttons. */
+.web-workspace-page .chat-composer .chat-composer-tools .friends-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--composer-muted);
+}
+.web-workspace-page .chat-composer .chat-composer-tools .friends-button:not(:disabled):hover {
+  background: var(--composer-hover);
+  color: var(--composer-accent);
 }
 
 .chat-composer .im-file-button { position: relative; cursor: pointer; }
