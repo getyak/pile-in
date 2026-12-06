@@ -60,7 +60,7 @@ keyUsage = critical,digitalSignature,keyEncipherment,keyCertSign
   return { root, clientPort, federationPort, serverName, homeserver, cert, key };
 }
 
-async function startHomeserver(plan, peer, python, processes, ipBlocklist, { historyBurst, federationOutage, existingDeviceLogin = false }) {
+async function startHomeserver(plan, peer, python, processes, ipBlocklist, { historyBurst, federationOutage, existingDeviceLogin = false, welcomeAppservice }) {
   const { root, clientPort, federationPort, serverName, homeserver, cert, key } = plan;
   const config = join(root, 'homeserver.yaml');
   const listeners = [{ type: 'http', port: clientPort, bind_addresses: ['127.0.0.1'], tls: false,
@@ -69,11 +69,23 @@ async function startHomeserver(plan, peer, python, processes, ipBlocklist, { his
     listeners.push({ type: 'http', port: federationPort, bind_addresses: ['127.0.0.1'], tls: true,
       resources: [{ names: ['federation'] }] });
   }
+  const appserviceFile = join(root, 'welcome-appservice.yml');
+  if (welcomeAppservice) {
+    const exactServer = serverName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await writeFile(appserviceFile, JSON.stringify({
+      id: 'pile-in-welcome', url: null, as_token: welcomeAppservice, hs_token: randomBytes(32).toString('hex'),
+      sender_localpart: '_pile_in_welcome_service', rate_limited: true,
+      namespaces: { users: [{ exclusive: false, regex: '^@ar_[0-9a-f]{64}:' + exactServer + '$' }], aliases: [], rooms: [] },
+    }), { mode: 0o600 });
+  }
   await writeFile(config, JSON.stringify({
     server_name: serverName, public_baseurl: homeserver + '/', report_stats: false,
     pid_file: join(root, 'synapse.pid'), signing_key_path: join(root, 'signing.key'),
     media_store_path: join(root, 'media'), suppress_key_server_warning: true, trusted_key_servers: [],
     enable_registration: true, enable_registration_without_verification: true,
+    ...(welcomeAppservice && {
+      app_service_config_files: [appserviceFile], refreshable_access_token_lifetime: '90s', refresh_token_lifetime: '2m',
+    }),
     ...(existingDeviceLogin && { login_via_existing_session: {
       enabled: true, require_ui_auth: true, token_timeout: '30s',
     } }),
@@ -144,7 +156,7 @@ function listenerRefuses(port) {
 
 export async function openMatrixFixture(directory, python, allocatePort, {
   prepareBackup = false, prepareVerification = false, federated = false, historyBurst = false,
-  federationOutage = false, existingDeviceLogin = false,
+  federationOutage = false, existingDeviceLogin = false, welcomeAppservice = false,
 } = {}) {
   if (federationOutage && !federated) throw new Error('The outage fixture requires two independent homeservers.');
   const { ClientEvent, EventType, MsgType, createClient } = await import(pathToFileURL(desktopRequire.resolve('matrix-js-sdk')));
@@ -181,8 +193,9 @@ export async function openMatrixFixture(directory, python, allocatePort, {
       'print(json.dumps(list(map(str, outside))))',
     ].join('\n')], { encoding: 'utf8' })) : ['0.0.0.0/0'];
     const ipBlocklist = [...blockedIPv4, '::/0'];
+    const appserviceToken = welcomeAppservice ? randomBytes(32).toString('hex') : undefined;
     const initialPhoneProcess = await startHomeserver(phoneHome, federated ? peerHome : null, python, processes,
-      ipBlocklist, { historyBurst, federationOutage, existingDeviceLogin });
+      ipBlocklist, { historyBurst, federationOutage, existingDeviceLogin, welcomeAppservice: appserviceToken });
     if (federated) await startHomeserver(peerHome, phoneHome, python, processes, ipBlocklist, { historyBurst, federationOutage });
     const { homeserver } = phoneHome;
     async function register(baseUrl, username, cryptoCallbacks, verificationMethods, fetchFn) {
@@ -486,6 +499,32 @@ export async function openMatrixFixture(directory, python, allocatePort, {
         return { device: phone.client.getDeviceId(), token: phone.client.getAccessToken() };
       },
       ...(federationOutage && { verifyFederationOutage }),
+      ...(appserviceToken && { async officialWelcomeFixture() {
+        const { room_id: roomId } = await peer.createRoom({
+          name: '来都来了', room_alias_name: 'welcome', room_version: '11', preset: 'public_chat', visibility: 'private',
+          initial_state: [
+            { type: EventType.RoomEncryption, state_key: '', content: { algorithm: 'm.megolm.v1.aes-sha2' } },
+            { type: EventType.RoomHistoryVisibility, state_key: '', content: { history_visibility: 'joined' } },
+            { type: EventType.RoomGuestAccess, state_key: '', content: { guest_access: 'forbidden' } },
+          ],
+        });
+        return {
+          roomId, homeserver, serverName: phoneHome.serverName, via: [peerHome.serverName], appserviceToken,
+          joined: (mxid, reason) => until(() => {
+            const event = peer.getRoom(roomId)?.getMember(mxid)?.events.member;
+            return event?.getContent().membership === 'join' && event.getContent().reason === reason;
+          }, 'A verified Web account failed to join the official room.'),
+          async send(mxid, body) {
+            await until(async () => Object.keys((await peer.downloadKeysForUsers([mxid])).device_keys?.[mxid] ?? {}).length > 0,
+              'Web room member did not publish its device keys.');
+            return peer.sendTextMessage(roomId, body);
+          },
+          received: (mxid, body) => until(() => peer.getRoom(roomId)?.getLiveTimeline().getEvents().some(event =>
+            event.getSender() === mxid && event.getWireType() === EventType.RoomMessageEncrypted && event.getContent().body === body),
+          'Peer did not decrypt the Web message.'),
+          left: mxid => until(() => peer.getRoom(roomId)?.getMember(mxid)?.membership === 'leave', 'Peer did not see the Web member leave.'),
+        };
+      } }),
       async verifyWelcomeMembership(reason, queryForRoom) {
         assert(federated, 'Welcome membership needs two independent homeservers.');
         const { room_id: welcome } = await peer.createRoom({

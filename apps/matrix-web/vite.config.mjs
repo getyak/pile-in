@@ -16,9 +16,9 @@ export default defineConfig(({ mode }) => {
         `<meta http-equiv="Content-Security-Policy" content="${csp}">`),
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: '_headers', source: [
-          '/*', `  Content-Security-Policy: ${csp}; frame-ancestors 'none'`,
+          '/*', `  Content-Security-Policy: ${csp}; frame-ancestors ${policy.welcomeFrame ? policy.friendsOrigin : "'none'"}`,
           '  Referrer-Policy: no-referrer', '  X-Content-Type-Options: nosniff',
-          '  X-Frame-Options: DENY', '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
+          ...(policy.welcomeFrame ? [] : ['  X-Frame-Options: DENY']), '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
           '  Cache-Control: no-store', '',
         ].join('\n') });
       },

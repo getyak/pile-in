@@ -82,6 +82,7 @@ export type FriendsState = {
   otherProfileAgents?: ProfileAgent[];
   managedMatrix?: boolean;
   matrixWebOrigin?: string;
+  matrixWelcome?: true;
   sessionExpired?: boolean;
   profileNameEditing?: boolean;
   messageReactions?: boolean;

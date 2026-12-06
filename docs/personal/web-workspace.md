@@ -70,11 +70,11 @@
 
 实现者用现有类型映射下列状态，不新增平行枚举，也不以本地状态冒充尚未接通的服务端事实。
 
-**官方群**
+**官方群和内置 Agent**
 
-Scout 的欢迎页和已有会话账号的列表提供「来都来了」入口。两个入口打开同一个[正式 Matrix 房间别名](https://matrix.to/#/%23welcome%3Aagentroom-matrix.roamorrow.com)，用户在支持 Matrix 的客户端使用自己的 homeserver 账号加入。已配置的独立 Matrix Web 仍可从设置打开。
+「来都来了」是同一个跨部署 Matrix 房间。配置正式迎新群后，已验证的 Friends 用户登录 Web 时，站内加密工作区会连接当前部署分配的 Matrix 身份、确认并自动加入房间。每个部署使用自己的账号映射和 Matrix 主服务器。房间加入确认后才在会话列表显示群聊。没有其他会话的用户直接打开官方群，已有阅读位置和深链接优先。主动退出后不会自动拉回。部署和验收见[官方群 Web 接入](web-official-community.md)。
 
-Web 的 Friends 登录尚未建立浏览器 Matrix 身份，首次登录时只提供房间入口。Web 会话列表不会把入口计为已入群的对话。macOS 的首登入群和退出规则见 [Matrix 官方迎新群](../matrix-events.md#official-welcome-room)。
+Scout 在会话列表和 Agent 页提供站内入口。服务管理员可通过 `audience: "registered"` 在内置目录发布真实运行的 A2A Agent，每个已验证账号都能找到并调用。使用 `emails` 的 Agent 继续由服务端核对账号权限。官方群上方可打开内置 Agent，Agent 对话使用各自的私聊。
 
 **设备**
 

@@ -529,3 +529,11 @@ a.web-roo-action:hover { background: var(--web-tint); }
 .web-workspace .web-file-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: .35rem 0; padding: 0; list-style: none; }
 .web-workspace .web-file-list li { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid currentColor; border-radius: .55rem; padding: .25rem .45rem; font-size: .8rem; overflow-wrap: anywhere; }
 .web-workspace .web-file-list .web-icon-button { min-width: 1.35rem; min-height: 1.35rem; width: 1.35rem; height: 1.35rem; }
+
+
+.web-conversations[hidden], .web-community-pane[hidden] { display: none; }
+.web-community-pane { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.web-community-header { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--web-line); }
+.web-community-header > a { margin-inline-start: auto; }
+.web-community-pane iframe { border: 0; flex: 1; width: 100%; min-height: 0; }
+.web-official-scout { border-radius: 10px; object-fit: cover; }

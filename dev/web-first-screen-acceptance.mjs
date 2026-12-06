@@ -21,12 +21,11 @@ const viewports = [
 ];
 // The deployment gate needs two separate HTTPS hosts, so the acceptance serves the client state instead.
 const matrixWebOrigin = 'https://matrix.agentroom.test';
-const officialWelcomeLink = 'https://matrix.to/#/%23welcome%3Aagentroom-matrix.roamorrow.com';
+const officialWelcomeLink = '/app?community=official';
 async function expectOfficialWelcomeLink(locator) {
   await expect(locator).toHaveAttribute('href', officialWelcomeLink);
-  await expect(locator).toHaveAttribute('target', '_blank');
-  await expect(locator).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(locator).toContainText('用 Matrix 账号加入');
+  await expect(locator).not.toHaveAttribute('target', '_blank');
+  await expect(locator).toContainText('来都来了');
 }
 
 async function firstScreen({ label, matrixWeb }) {
@@ -64,6 +63,12 @@ async function firstScreen({ label, matrixWeb }) {
       await expect(page.getByTestId('web-workspace')).toBeVisible();
     }
 
+    await expect(page.getByTestId('web-welcome')).toBeVisible();
+    await page.getByTestId('web-welcome-group-open').click();
+    await expect(page.getByTestId('web-community')).toBeVisible();
+    await expect(page).toHaveURL(/community=official/);
+    await expect(page.getByTestId('web-community')).toContainText('这个工作区尚未连通官方群。');
+    await page.getByTestId('web-community-back').click();
     await expect(page.getByTestId('web-welcome')).toBeVisible();
     // The guide uses the 288 px avatar asset so the initial download stays small.
     const portrait = await page.evaluate(async () => {
@@ -153,6 +158,7 @@ async function firstScreen({ label, matrixWeb }) {
     assert.notEqual(ring, 'none', `${label} shows a focus ring around the conversation search`);
     await page.getByTestId('web-nav-agents').click();
     await expect(page.getByTestId('web-agents')).toBeVisible();
+    await expect(page.getByTestId('web-scout-agent')).toBeVisible();
     const toggle = page.getByTestId('runner-setup-open');
     assert.match(await toggle.innerText(), /添加设备/);
     await toggle.click();
@@ -215,6 +221,7 @@ async function returningScreen() {
     await expect(page.getByTestId('web-workspace')).toBeVisible();
     await expect(page.getByTestId('web-welcome')).toHaveCount(0);
     await expectOfficialWelcomeLink(page.getByTestId('web-official-welcome-link'));
+    await expect(page.getByTestId('web-scout-conversation')).toBeVisible();
     await page.getByTestId('web-conversation-search').fill('来都来了');
     await expect(page.getByTestId('web-official-welcome-link')).toBeVisible();
     await expect(page.getByTestId('web-friend-conversation')).toHaveCount(0);
@@ -332,6 +339,6 @@ async function returningScreen() {
   }
 }
 
-await firstScreen({ label: 'matrix-permalink', matrixWeb: false });
+await firstScreen({ label: 'community-not-configured', matrixWeb: false });
 await firstScreen({ label: 'matrix-web', matrixWeb: true });
 await returningScreen();

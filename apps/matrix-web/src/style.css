@@ -91,3 +91,54 @@ input, select, textarea { width: 100%; color: inherit; background: var(--surface
   .panel-heading { padding-inline: 12px; }
   .attachment-actions:has(#pick-text-file:not([hidden])) { flex-basis: 100%; }
 }
+
+
+#leave-welcome, .welcome-encryption { display: none; }
+[data-welcome-embed] {
+  color: #242038;
+  background: #f8f6f2;
+  --line: #e5e0d9;
+  --surface: #fffdfa;
+  --muted: #645e75;
+  --accent: #5140ae;
+  --welcome-own: #eee8fb;
+  --welcome-timeline: #f8f6f2;
+  font-size: 14px;
+}
+[data-welcome-embed] .top,
+[data-welcome-embed] #workspace .sidebar,
+[data-welcome-embed] #back { display: none; }
+[data-welcome-embed] #workspace:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 0;
+}
+[data-welcome-embed] #workspace .conversation { display: flex; background: var(--welcome-timeline); }
+[data-welcome-embed] .conversation .panel-heading { min-height: 42px; padding: 4px 16px; background: var(--surface); }
+[data-welcome-embed] .welcome-encryption { display: block; color: var(--muted); font-size: .82rem; }
+[data-welcome-embed] #leave-welcome { display: block; margin-inline-start: auto; min-height: 32px; padding: 3px 8px; color: var(--muted); font-size: .82rem; }
+[data-welcome-embed] :is(.timeline, .composer, .history, .chat-note) { width: min(100%, 760px); margin-inline: auto; }
+[data-welcome-embed] .timeline { width: 100%; padding-inline: max(12px, calc((100% - 730px) / 2)); }
+[data-welcome-embed] .message { padding: 6px 9px; background: var(--surface); border-color: var(--line); max-width: min(88%, 600px); }
+[data-welcome-embed] .message.mine { background: var(--welcome-own); }
+[data-welcome-embed] .message.welcome-contact { align-self: center; margin-block: 3px; font-size: .88rem; border-color: transparent; background: transparent; text-align: center; }
+[data-welcome-embed] .welcome-contact .message-meta { justify-content: center; }
+[data-welcome-embed] .message-reply { min-height: 28px; padding: 2px 5px; margin-inline-start: -4px; }
+[data-welcome-embed] .welcome-member-card { color: var(--muted); }
+[data-welcome-embed] .welcome-member-card summary { cursor: pointer; }
+[data-welcome-embed] .composer { background: var(--surface); align-items: end; }
+[data-welcome-embed] .composer textarea { min-height: 44px; max-height: 26dvh; }
+@media (prefers-color-scheme: dark) {
+  [data-welcome-embed] {
+    color-scheme: dark;
+    color: #eeeaf5;
+    background: #1f1c2a;
+    --line: #443d53;
+    --surface: #272334;
+    --muted: #b9afca;
+    --accent: #7053ca;
+    --welcome-own: #392f58;
+    --welcome-timeline: #1f1c2a;
+  }
+}

@@ -14,7 +14,7 @@ export function matrixWebPolicy(env, testOnly = false) {
   if (homes.length > 2 || new Set([appOrigin, friendsOrigin, ...homes]).size !== homes.length + 2) {
     throw new Error('Use distinct Web, Friends and one or two Matrix origins');
   }
-  return { appOrigin, friendsOrigin, homes };
+  return { appOrigin, friendsOrigin, homes, ...(env.AGENTROOM_MATRIX_WEB_WELCOME_FRAME === '1' && { welcomeFrame: true }) };
 }
 
 export function matrixWebCsp({ friendsOrigin, homes }) {

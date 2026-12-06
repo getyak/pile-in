@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { createServer as createHttpsServer } from 'node:https';
+import { request } from 'node:http';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { extname, isAbsolute, join, resolve } from 'node:path';
+import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
+import { welcomeContactCaption } from '../apps/desktop/src/shared/official-welcome.ts';
+import { openMatrixFixture } from './agentroom-ios-matrix-fixture.mjs';
+
+const root = process.env.DEV_ARTIFACT_DIR;
+const python = process.env.AGENTROOM_SYNAPSE_PYTHON;
+assert(root && python && isAbsolute(root) && isAbsolute(python));
+assert.equal((await stat(root)).mode & 0o777, 0o700);
+const output = await mkdtemp(join(root, 'web-official-community-'));
+const { chromium, expect } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@playwright/test');
+const closers = [];
+const addCloser = close => closers.unshift(close);
+const listen = async server => {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server.address().port;
+};
+const allocatePort = async () => {
+  const socket = createServer();
+  const port = await listen(socket);
+  await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
+  return port;
+};
+const relay = (req, res, target) => {
+  const path = new URL(req.url, target);
+  if (path.origin !== target) { res.writeHead(403).end(); return; }
+  const upstream = request(path, { method: req.method, headers: req.headers }, response => {
+    res.writeHead(response.statusCode, response.headers);
+    response.pipe(res);
+  });
+  upstream.on('error', () => res.destroy());
+  res.on('close', () => upstream.destroy());
+  req.pipe(upstream);
+};
+
+try {
+  const cert = join(output, 'cert.pem'), key = join(output, 'key.pem');
+  execFileSync('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=friends.pile.test',
+    '-addext', 'subjectAltName=DNS:friends.pile.test,DNS:encrypted.pile.test,IP:127.0.0.1', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const tls = { cert: await readFile(cert), key: await readFile(key) };
+  const pin = createHash('sha256').update(new X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+  const https = async (host, handler) => {
+    const server = createHttpsServer(tls, handler);
+    const port = await listen(server);
+    addCloser(() => new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }));
+    return 'https://' + host + ':' + port;
+  };
+  await mkdir(join(output, 'synapse'), { mode: 0o700 });
+  const matrix = await openMatrixFixture(join(output, 'synapse'), python, allocatePort, { federated: true, welcomeAppservice: true });
+  addCloser(() => matrix.close());
+  const room = await matrix.officialWelcomeFixture();
+  const matrixOrigin = await https('127.0.0.1', (req, res) => relay(req, res, room.homeserver));
+  let friends, frameCsp;
+  const frameBuild = join(output, 'frame');
+  const friendsOrigin = await https('friends.pile.test', (req, res) => relay(req, res, 'http://127.0.0.1:' + friends.port));
+  const frameOrigin = await https('encrypted.pile.test', async (req, res) => {
+    const path = new URL(req.url, 'https://encrypted.pile.test').pathname;
+    const file = path === '/' ? 'index.html' : /^\/assets\/[a-zA-Z0-9_.-]+$/.test(path) && path.slice(1);
+    const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.map': 'application/json' };
+    try {
+      if (!file || !mime[extname(file)]) throw new Error('Not found');
+      const data = await readFile(join(frameBuild, file));
+      res.writeHead(200, { 'Content-Type': mime[extname(file)], 'Content-Security-Policy': frameCsp });
+      res.end(data);
+    } catch { res.writeHead(404).end(); }
+  });
+  execFileSync('pnpm', ['--filter', '@agentstudio/matrix-web', 'exec', 'vite', 'build', '--outDir', frameBuild], {
+    env: { ...process.env, AGENTROOM_MATRIX_WEB_ORIGIN: frameOrigin, AGENTROOM_MATRIX_WEB_FRIENDS_ORIGIN: friendsOrigin,
+      AGENTROOM_MATRIX_WEB_HOMESERVERS: matrixOrigin, AGENTROOM_MATRIX_WEB_WELCOME_FRAME: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
+  });
+  frameCsp = (await readFile(join(frameBuild, '_headers'), 'utf8')).split('\n').find(line =>
+    line.trim().startsWith('Content-Security-Policy:')).trim().split(': ').slice(1).join(': ');
+  assert.match(frameCsp, new RegExp('frame-ancestors ' + friendsOrigin));
+  // Verify the AS account namespace in the actual homeserver, without printing its token.
+  const outside = await fetch(room.homeserver + '/_matrix/client/v3/login', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + room.appserviceToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'm.login.application_service', identifier: { type: 'm.id.user', user: 'iphone' }, refresh_token: true }),
+  });
+  assert.equal(outside.status, 403);
+  await outside.body?.cancel();
+  const codes = new Map();
+  friends = await openFriendsService({
+    origin: friendsOrigin, matrixWebOrigin: frameOrigin, dataDir: join(output, 'friends'),
+    staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
+    sendCode: async (email, code) => { codes.set(email, code); },
+    welcomeMatrix: { ...room, homeserver: matrixOrigin },
+    // The browser's TLS proxy only has a fixture trust pin. Server-to-server requests use the same isolated upstream.
+    welcomeMatrixFetch: (url, init) => fetch(new URL(new URL(url).pathname, room.homeserver), init),
+    webAgents: [{ id: 'built-in-example', name: '内置验收 Agent', url: 'http://127.0.0.1:1', audience: 'registered' }],
+  });
+  addCloser(() => friends.close());
+  const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' && !process.env.CI ? { channel: 'chrome' } : {}),
+    args: ['--no-proxy-server', '--host-resolver-rules=MAP *.pile.test 127.0.0.1', '--ignore-certificate-errors-spki-list=' + pin] });
+  addCloser(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  const browserErrors = [];
+  page.on('pageerror', error => browserErrors.push(error.message));
+  let grant;
+  const leases = [];
+  page.on('response', async response => {
+    if (!response.url().endsWith('/matrix-web/welcome-session') || !response.ok() || response.request().method() !== 'POST') return;
+    try {
+      grant = await response.json();
+      leases.push(grant);
+    } catch {}
+  });
+  await page.goto(friendsOrigin + '/app');
+  const email = 'community-web@example.test';
+  const emailOption = page.getByTestId('friends-account-email-option');
+  if (await emailOption.count()) await emailOption.click();
+  await page.getByTestId('friends-account-email').fill(email);
+  await page.getByTestId('friends-account-start').click();
+  await expect(page.getByTestId('friends-account-code')).toBeVisible();
+  await page.getByTestId('friends-account-name').fill('跨服新朋友');
+  await page.getByTestId('friends-account-code').fill(codes.get(email));
+  await page.getByTestId('friends-account-verify').click();
+  const community = page.getByTestId('web-official-welcome-link');
+  await expect(community).toContainText('官方群聊', { timeout: 45_000 });
+  await expect.poll(() => grant?.roomId).toBe(room.roomId);
+  const localId = grant.userId, deviceId = grant.deviceId;
+  assert.equal(Object.hasOwn(grant, 'refresh_token'), false);
+  assert(grant.validForMs > 0 && grant.validForMs <= 120_000);
+  await room.joined(localId, welcomeContactCaption);
+  await expect(page).toHaveURL(/\/app\?community=official$/);
+  let frame = page.frameLocator('[data-testid=web-community-frame]');
+  await expect(frame.getByTestId('matrix-web-message-input')).toBeVisible();
+  await expect(frame.getByTestId('matrix-web-login')).toBeHidden();
+  await room.send(localId, '从另一台服务器发来的欢迎');
+  await expect(frame.getByTestId('matrix-web-timeline')).toContainText('从另一台服务器发来的欢迎', { timeout: 25_000 });
+  await frame.getByTestId('matrix-web-message-input').fill('网页新用户已加入同一个群');
+  await expect(frame.getByTestId('matrix-web-send')).toBeEnabled();
+  await frame.getByTestId('matrix-web-send').click();
+  try {
+    await room.received(localId, '网页新用户已加入同一个群');
+  } catch (error) {
+    await page.screenshot({ path: join(output, 'community-send-failure.png') });
+    console.error('Browser send state', {
+      note: await frame.getByTestId('matrix-web-chat-note').textContent(),
+      access: await frame.getByTestId('matrix-web-access-status').textContent(),
+      pending: await frame.getByTestId('matrix-web-pending-retry').count(),
+    });
+    throw error;
+  }
+  await page.screenshot({ path: join(output, 'community-joined.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(frame.getByTestId('matrix-web-message-input')).toBeInViewport();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({ path: join(output, 'community-joined-mobile.png') });
+
+  await page.getByTestId('web-community-agents').click();
+  await expect(page.getByTestId('web-scout-agent')).toBeVisible();
+  await expect(page.getByTestId('web-builtin-agent')).toContainText('内置验收 Agent');
+  await page.getByTestId('web-scout-agent').click();
+  await expect(page.getByTestId('web-welcome')).toBeVisible();
+  await page.getByTestId('web-welcome-group-open').click();
+  await expect(page.getByTestId('web-community-frame')).toBeVisible();
+  await page.reload();
+  frame = page.frameLocator('[data-testid=web-community-frame]');
+  await expect(frame.getByTestId('matrix-web-message-input')).toBeVisible({ timeout: 25_000 });
+  assert(leases.every(lease => lease.userId === localId && lease.deviceId === deviceId), 'Reload restores the same room identity and browser device.');
+  await frame.locator('#leave-welcome').click();
+  await room.left(localId);
+  await expect(frame.getByTestId('matrix-web-access-status')).toHaveText('你已退出官方群。');
+  await page.reload();
+  await expect(page.frameLocator('[data-testid=web-community-frame]').getByTestId('matrix-web-access-status'))
+    .toHaveText('你已退出官方群。', { timeout: 25_000 });
+  assert.deepEqual(browserErrors, [], 'No uncaught browser errors.');
+  console.log('PASS signup and automatic welcome join in Pile In, same room with a distinct homeserver, Megolm both ways, Agent entries, reload and leave.');
+  console.log('Screenshot: ' + join(output, 'community-joined.png'));
+} finally {
+  for (const close of closers) await close();
+  // The managed artifact keeps the screenshot and the isolated server logs for acceptance.
+  await rm(join(output, 'key.pem'), { force: true });
+}
+// Matrix SDK timers can outlive closed clients in the test process.
+process.exit(0);

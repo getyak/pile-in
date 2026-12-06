@@ -1,11 +1,14 @@
-export type Policy = { appOrigin: string; friendsOrigin: string; homes: string[] };
+import { readOfficialWelcomeRoom, type OfficialWelcomeRoom } from '../../desktop/src/shared/official-welcome.ts';
+
+export type Policy = { appOrigin: string; friendsOrigin: string; homes: string[]; welcomeFrame?: true };
 export type FriendsBinding = { actorCode: string; sessionBinding: string };
-export type Session = FriendsBinding & { friendsOrigin: string; home: string; mxid: string; device: string; token: string; key: number[] };
+export type Session = FriendsBinding & { friendsOrigin: string; home: string; mxid: string; device: string; token: string; key: number[]; welcome?: OfficialWelcomeRoom & { attempt: string; expiresAt: number } };
 export const sessionKey = 'agentroom-matrix-web-session-v1';
 const matrixPath = '/_matrix/';
 const actorPattern = /^AR-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/;
 const bindingPattern = /^[A-Za-z0-9_-]{16,200}$/;
 const devicePattern = /^ARWEB_[a-f0-9]{32}$/;
+const attemptPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 export class AuthorityFailure extends Error {
   readonly definitive: boolean;
@@ -33,6 +36,10 @@ export function parseSavedSession(raw: string | null, policy: Policy): Session |
   if (!raw || raw.length > 10_000) return null;
   try {
     const data = JSON.parse(raw) as Session;
+    if (data?.welcome && (!Array.isArray(data.welcome.via) || !data.welcome.via.every(value => typeof value === 'string') ||
+        typeof data.welcome.roomId !== 'string' || !readOfficialWelcomeRoom(data.welcome.roomId, data.welcome.via.join(',')) ||
+        typeof data.welcome.attempt !== 'string' || !attemptPattern.test(data.welcome.attempt) ||
+        !Number.isSafeInteger(data.welcome.expiresAt))) return null;
     if (data && data.friendsOrigin === policy.friendsOrigin && policy.homes.includes(data.home) && isMXID(data.mxid) &&
         typeof data.actorCode === 'string' && actorPattern.test(data.actorCode) &&
         typeof data.sessionBinding === 'string' && bindingPattern.test(data.sessionBinding) &&
@@ -131,6 +138,31 @@ export async function loginMatrix(policy: Policy, binding: FriendsBinding, input
   }
   return { ...binding, friendsOrigin: policy.friendsOrigin, home, mxid, device, token: data.access_token,
     key: Array.from(crypto.getRandomValues(new Uint8Array(32))) };
+}
+
+export async function authorizeWelcome(policy: Policy, binding: FriendsBinding, attempt: string, signal: AbortSignal): Promise<Session> {
+  const started = Date.now();
+  const response = await fetch(`${policy.friendsOrigin}/api/friends/matrix-web/welcome-session`, {
+    method: 'POST', credentials: 'include', redirect: 'error', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', 'X-AgentRoom-Matrix-Session': binding.sessionBinding },
+    body: JSON.stringify({ attemptId: attempt }), signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+  });
+  if (!response.ok) {
+    const revoked = [401, 403, 409, 410].includes(response.status);
+    throw new AuthorityFailure('暂时无法连接官方群。', revoked, revoked);
+  }
+  const raw = await readObject(response);
+  const { homeserver: home, userId: mxid, deviceId: device, accessToken: token, validForMs, roomId, via } = raw;
+  const room = typeof roomId === 'string' && Array.isArray(via) && via.every(value => typeof value === 'string') &&
+    readOfficialWelcomeRoom(roomId, via.join(','));
+  if (!room || typeof home !== 'string' || !policy.homes.includes(home) || !isMXID(mxid) || typeof mxid !== 'string' ||
+      !mxid.startsWith('@ar_') || typeof device !== 'string' || !devicePattern.test(device) ||
+      typeof token !== 'string' || !token || token.length > 4096 || typeof validForMs !== 'number' ||
+      !Number.isSafeInteger(validForMs) || validForMs > 120_000 || started + validForMs - Date.now() < 18_000) {
+    throw new AuthorityFailure('官方群未返回可核对的浏览器设备。', true);
+  }
+  return { ...binding, friendsOrigin: policy.friendsOrigin, home, mxid, device, token,
+    key: Array.from(crypto.getRandomValues(new Uint8Array(32))), welcome: { ...room, attempt, expiresAt: started + validForMs } };
 }
 
 export async function logoutMatrix(session: Session, transport: typeof fetch = fetch) {

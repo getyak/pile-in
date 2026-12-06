@@ -1,0 +1,18 @@
+# Pile In Web 官方群
+
+「来都来了」使用每个部署共同配置的 Matrix 房间 ID 和联邦路由。用户只完成 Pile In 登录。站内官方群应以真实成员事件显示加入，退出后保留退出状态。不同部署继续使用各自的 Friends 账号和 Matrix 主服务器。用户通过标题栏打开内置 Agent，并在各自的私聊中使用它们。
+
+## 配置
+
+1. 每个部署使用自己的 Synapse 主服务器提供予本部署分配的账号。生产 Synapse 的 Application Service token 放在该部署的 Friends 服务，且仅能操作该主服务器的 `^@ar_[0-9a-f]{64}:<转义后的本服名称>$` 用户命名空间。应用服务配置 `exclusive: false`，允许相同命名空间中的现有原生会话创建账号。承载受管账号的 homeserver 关闭对外直接注册，原生注册如已启用继续使用部署自己的受管签发。应用服务的 aliases 和 rooms 列表为空。将 `refreshable_access_token_lifetime` 和 `refresh_token_lifetime` 设为最多两分钟。Friends 服务仅转交受限时长的 access token，丢弃 refresh token。续接使用原浏览器设备标识申请新限时 access token。
+2. Friends 服务设置 `AGENTROOM_WEB_MATRIX_ORIGIN` 为同站不同域的 HTTPS 加密工作区，设置 `AGENTROOM_WELCOME_MATRIX_URL`、`AGENTROOM_WELCOME_MATRIX_SERVER_NAME` 和 `AGENTROOM_WELCOME_MATRIX_AS_TOKEN` 为本部署身份配置。部署间使用相同 `AGENTROOM_WELCOME_ROOM_ID` 和逗号分隔的 `AGENTROOM_WELCOME_ROOM_VIA`。房间使用 Megolm、已加入历史和禁止访客。生产密钥仅由部署者提供，经私密渠道配置。
+3. 构建 `@agentstudio/matrix-web`，按该应用的文档提供 `AGENTROOM_MATRIX_WEB_ORIGIN`、`AGENTROOM_MATRIX_WEB_FRIENDS_ORIGIN` 和 `AGENTROOM_MATRIX_WEB_HOMESERVERS`，另设置 `AGENTROOM_MATRIX_WEB_WELCOME_FRAME=1`。加密站点按生成的 `_headers` 返回实际 HTTP 头。只允许给定的 Friends 源站嵌入。加密空间独立验证账号与设备，给父页面的消息只有加入状态。
+4. 可选。将实际可执行的 A2A Agent 配到私有的 `AGENTROOM_WEB_AGENTS_FILE`。对全体已验证账号提供的条目设置 `audience: "registered"`。指定邮箱授权的条目继续用 `emails`。Scout 的站内向导入口随 Web 客户端提供。
+
+[Matrix 应用服务账号协议](https://spec.matrix.org/latest/application-service-api/#server-admin-style-permissions) · [Synapse 令牌时限](https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html#user-session-management)
+
+## 验收
+
+`dev/web-official-community-acceptance.mjs` 使用隔离的 HTTPS Friends 站点、加密工作区和两台真实 Synapse。从首次注册开始检查官方房间自动加入、跨服双向加密收发、窄屏、内置目录、刷新后保留身份和主动退出。Web 构建目录通过 `AGENTROOM_FRIENDS_STATIC_DIR` 提供，Synapse 解释器通过 `AGENTROOM_SYNAPSE_PYTHON` 提供，产物通过 `DEV_ARTIFACT_DIR` 保存在受管目录。
+
+正式部署需要先完成独立加密 HTTPS 站点、每部署限定命名空间的应用服务登记和短期令牌核对。只有配置完整的部署会向已登录浏览器声明官方群能力。
