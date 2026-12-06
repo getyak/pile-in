@@ -50,7 +50,7 @@ import { FriendsAccountProvider, useFriendsAccount } from "./FriendsAccount";
 import { useConversationPreferences } from "./conversation-preferences";
 import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDelivery } from "./account-conversation-draft";
 import { useReceivedConversations } from "./use-received-conversations";
-import { DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
+import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { hasSyncedContactLabels } from "./friends-account-state";
 import { isEstablishedMatrixContact, MatrixChat, MatrixConnectionSettings, MatrixContactCard, MatrixFriends, MatrixRoomRow, matrixPeer, matrixRoomName, useManagedMatrix, useMatrix } from "./MatrixConversations";
@@ -193,6 +193,7 @@ function Messenger() {
   const ownedWorkspaceAccount = ownedWorkspaceActor ? JSON.stringify([friendsState?.origin, ownedWorkspaceActor]) : undefined;
   const [ownedWorkspaceRequest, setOwnedWorkspace] = useState<{ account: string; chat?: OwnedWorkspaceTarget }>();
   const ownedWorkspace = ownedWorkspaceRequest?.account === ownedWorkspaceAccount ? ownedWorkspaceRequest : undefined;
+  const ownedWorkspaceChat = ownedWorkspace?.chat;
   const ownedThreadIndex = useOwnedWorkspaceThreads(ownedWorkspaceActor, friendsState?.ownedAgentThreads);
   useEffect(() => {
     if (ownedWorkspaceRequest && !ownedWorkspace) setOwnedWorkspace(undefined);
@@ -246,7 +247,7 @@ function Messenger() {
   const [details, setDetails] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
   useEffect(() => {
-    const open = (event: Event) => { const threadId = (event as CustomEvent).detail; if (typeof threadId === "string" && /^thr_[A-Za-z0-9_-]+$/.test(threadId)) { setAgentActivity(undefined); setFriendsChat(undefined); setSelected(threadId); setScreen("chats"); setPreferences(false); setMobileDetail(true); } };
+    const open = (event: Event) => { const threadId = (event as CustomEvent).detail; if (typeof threadId === "string" && /^thr_[A-Za-z0-9_-]+$/.test(threadId)) { setAgentActivity(undefined); setFriendsChat(undefined); setOwnedWorkspace(undefined); setSelected(threadId); setScreen("chats"); setPreferences(false); setMobileDetail(true); } };
     window.addEventListener("agentroom:open-device-request", open);
     return () => window.removeEventListener("agentroom:open-device-request", open);
   }, []);
@@ -496,6 +497,7 @@ function Messenger() {
     setMatrixRoomId(null);
     setMatrixAgent(undefined);
     setFriendsChat(undefined);
+    setOwnedWorkspace(undefined);
     setRoomieOpen(false);
     cancelNotificationRouting();
     setNotificationRouting(fromNotification);
@@ -591,6 +593,7 @@ function Messenger() {
     setAgentActivity(undefined);
     if (!matrixAccount) return;
     cancelNotificationRouting();
+    setOwnedWorkspace(undefined);
     setMatrixViewOwner(matrixAccount.mxid);
     setMatrixAgent(undefined);
     setMatrixProfileTrigger(null);
@@ -611,6 +614,7 @@ function Messenger() {
     setAgentActivity(undefined);
     if (!matrixAccount) return;
     cancelNotificationRouting();
+    setOwnedWorkspace(undefined);
     setMatrixViewOwner(matrixAccount.mxid);
     setMatrixProfileTrigger(null); setMatrixContactDetails(null);
     setMatrixAgent(target); setMatrixRoomId(null); setScreen("chats"); setMobileDetail(true); setFriendsOpen(false); setFriendsChat(undefined); setFriendsContact(undefined);
@@ -741,6 +745,7 @@ function Messenger() {
   useEffect(() => {
     const navigate = () => {
       cancelNotificationRouting();
+      setOwnedWorkspace(undefined);
       const params = new URL(location.href).searchParams;
       const artifact = params.get("artifact"), material = params.get("material");
       if (artifact || material) {
@@ -1035,12 +1040,13 @@ function Messenger() {
     input.current?.focus();
     if (attachment.media && !pending) void api(attachmentPath(attachment.media), undefined, "DELETE").catch(() => {});
   };
-  const switchScreen = useCallback((value: Screen) => { setAgentActivity(undefined); cancelNotificationRouting(); clearApprovalSelection(); setApprovalMode("pending"); setScreen(value); setMatrixRoomId(null); setMatrixAgent(undefined); setFriendsChat(undefined); setMatrixProfileTrigger(null); setApprovalAgentId(null); setSearch(""); setFilter("all"); setMobileDetail(false); setListHidden(false); setError(""); }, [cancelNotificationRouting, clearApprovalSelection]);
+  const switchScreen = useCallback((value: Screen) => { setAgentActivity(undefined); cancelNotificationRouting(); clearApprovalSelection(); setApprovalMode("pending"); setScreen(value); setMatrixRoomId(null); setMatrixAgent(undefined); setFriendsChat(undefined); setOwnedWorkspace(undefined); setMatrixProfileTrigger(null); setApprovalAgentId(null); setSearch(""); setFilter("all"); setMobileDetail(false); setListHidden(false); setError(""); }, [cancelNotificationRouting, clearApprovalSelection]);
 
   const openAgentActivity = (conversationId?: string) => {
     if (!matrixAccount) return;
     if (screen === "chats") cancelNotificationRouting();
     else switchScreen("chats");
+    setOwnedWorkspace(undefined);
     setAgentActivity({ mxid: matrixAccount.mxid, deviceId: matrixAccount.deviceId, conversationId });
     setMobileDetail(true);
   };
@@ -1235,6 +1241,7 @@ function Messenger() {
     setFriendsLookupCode(undefined);
     setFriendShare(null);
     setShareAgentId(undefined);
+    setOwnedWorkspace(undefined);
     setError("");
     setFriendsChat({ actorCode: friendsActorCode, origin: friendsState?.origin, code: person.code });
     setScreen("chats");
@@ -1291,6 +1298,16 @@ function Messenger() {
     if (!ownedWorkspaceAccount) return;
     cancelNotificationRouting();
     setOwnedWorkspace({ account: ownedWorkspaceAccount, chat });
+    if (chat) {
+      setAgentActivity(undefined);
+      setMatrixRoomId(null);
+      setMatrixAgent(undefined);
+      setMatrixProfileTrigger(null);
+      setFriendsChat(undefined);
+      setRoomieOpen(false);
+      setError("");
+      setMobileDetail(true);
+    }
   };
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && screen === "chats" ? ownedThreadIndex.threads
     .filter(item => item.sourceId !== friendsState?.localOwnedWorkspaceId)
@@ -1300,10 +1317,10 @@ function Messenger() {
       title: item.title, searchTerms: item.sourceName, kind: "agent", updatedAt: item.updatedAt,
       fallback: item.online ? item.sourceName : `${item.sourceName} · 离线`,
       readSequence: item.readSequence, unreadCount: conversationReading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
-      selected: ownedWorkspace?.chat?.sourceId === item.sourceId && ownedWorkspace?.chat?.threadId === item.id,
+      selected: ownedWorkspaceChat?.sourceId === item.sourceId && ownedWorkspaceChat?.threadId === item.id,
       onOpen: ready => {
         pendingReadOpen.current = { key: `workspace/${item.sourceId}/${item.id}`, ready };
-        openOwnedWorkspace({ sourceId: item.sourceId, sourceName: item.sourceName, agentId: item.agentId, threadId: item.id });
+        openOwnedWorkspace({ sourceId: item.sourceId, sourceName: item.sourceName, agentId: item.agentId, threadId: item.id, title: item.title });
       },
     })) : [];
   const friendsGroups: ConversationEntry[] = friendsActorCode && screen === "chats" ? (friendsState?.rooms ?? []).flatMap(room => {
@@ -1532,12 +1549,12 @@ function Messenger() {
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />正在打开…</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
         {screen === "chats" && <ConversationList threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
-          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
+          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
             return (await openThread(id))?.id === id && currentId.current === id;
           }} onNew={() => setNewChat(true)} organization={conversationOrganization}
-          reading={conversationReading} localReading={localReading} detailOpen={mobileDetail || Boolean(friendsOpen) || Boolean(ownedWorkspace)}
+          reading={conversationReading} localReading={localReading} detailOpen={mobileDetail || Boolean(friendsOpen)}
           notifications={notificationPrefs && {
             modes: notificationPrefs.modes,
             setMode: (threadId, value) => changeNotificationSettings({ kind: "mode", threadId, value }),
@@ -1708,6 +1725,10 @@ function Messenger() {
         initialChat={{ actorCode: friendsChat.actorCode, person: activeFriend }} onConversationReady={conversationReady}
         workspaceChat={{ toolbar: focusControl, covered: Boolean(friendsOpen || meOpen || preferences || newChat || ownedWorkspace),
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
+      : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
+        key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} onConversationReady={conversationReady}
+        onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
         <header className="im-header im-conversation-header">
           <IconButton label="返回聊天列表" testId="im-back" onClick={() => setMobileDetail(false)}><ArrowLeft size={21} /></IconButton>{focusControl}
@@ -1864,9 +1885,8 @@ function Messenger() {
           setNotificationNotice(`已发送给 ${name}。`);
         }} />
     </Modal>}
-    {ownedWorkspace && ownedWorkspaceActor && <DesktopOwnedWorkspaces key={ownedWorkspace.account} actorCode={ownedWorkspaceActor}
-      localSourceId={friendsState?.localOwnedWorkspaceId} initialChat={ownedWorkspace.chat}
-      onConversationReady={conversationReady} onClose={closeOwnedWorkspace} onSessionChanged={closeOwnedWorkspace} />}
+    {ownedWorkspace && !ownedWorkspaceChat && ownedWorkspaceActor && <DesktopOwnedWorkspaces key={ownedWorkspace.account} actorCode={ownedWorkspaceActor}
+      localSourceId={friendsState?.localOwnedWorkspaceId} onClose={closeOwnedWorkspace} onSessionChanged={closeOwnedWorkspace} />}
     {friendsOpen && <Modal key={friendShare?.sequence ?? friendsContact?.person.code ?? friendsLookupCode ?? browsedGroup ?? "friends"} title={shareAgentId ? "分享 Agent" : browsedGroup ? "好友群" : "好友"} className="im-dialog im-friends-dialog im-friends-center"
       onClose={() => { setFriendsOpen(false); setFriendsGroup(undefined); setFriendsContact(undefined); setFriendShare(null); setShareAgentId(undefined); setFriendsLookupCode(undefined); }}>
       <Friends key={shareAgentId ?? "friends-panel"} initialLookupCode={friendsOpen === "add" ? friendsLookupCode : undefined} focusAddFriend={friendsOpen === "add" && !friendShare && !shareAgentId && !friendsContact}
@@ -1936,7 +1956,7 @@ function Messenger() {
         return matrix.act(command);
       }}
         managedAvailable={Boolean(managedMatrixProfile)} connectManaged={managedMatrix.connect} />}
-      onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
+      onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setOwnedWorkspace(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
     {reading && <Reader artifact={reading} sources={thread?.messages.flatMap(m => m.attachments || []) || []} onClose={() => setReading(null)} />}
     {source && <Modal title={source.name} className="reader-modal" onClose={() => setSource(null)}>{sourcePreview?.materialId && <div className="library-preview-toolbar"><CommittedMaterialActions key={sourcePreview.materialId} id={sourcePreview.materialId} onOpenArtifact={openArtifact} onChanged={refreshLibrary} /></div>}<div className="reader-scroll">{source.media ? <ChatAttachmentContent key={source.media.id} attachment={{ ...source, media: source.media }} /> : <RichText text={source.text} reading />}</div></Modal>}
   </div>;
