@@ -1,4 +1,4 @@
-type Correlation = { requestId?: string; rayId?: string; serviceOrigin?: string };
+type Correlation = { requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number };
 
 export class RequestError extends Error {
   readonly code: string;
@@ -6,6 +6,8 @@ export class RequestError extends Error {
   readonly requestId?: string;
   readonly rayId?: string;
   readonly serviceOrigin?: string;
+  // Seconds the service asked the caller to wait, when it stated one.
+  readonly retryAfter?: number;
   readonly occurredAt = new Date().toISOString();
 
   constructor(message: string, code: string, status: number, correlation: Correlation = {}) {
@@ -15,7 +17,12 @@ export class RequestError extends Error {
     this.requestId = safeIdentifier(correlation.requestId);
     this.rayId = safeIdentifier(correlation.rayId);
     this.serviceOrigin = correlation.serviceOrigin;
+    this.retryAfter = safeSeconds(correlation.retryAfter);
   }
+}
+
+function safeSeconds(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 86_400 ? Math.ceil(value) : undefined;
 }
 
 function safeIdentifier(value: unknown) {
@@ -41,13 +48,14 @@ export async function readFriendsResponse<T>(response: Response): Promise<T> {
     if (!(error instanceof SyntaxError)) throw error;
     return null;
   }) : null;
+  const wait = safeSeconds(result?.error?.retryAfter) ?? safeSeconds(Number(response.headers.get("retry-after")));
   if (!response.ok) {
     const code = safeCode(result?.error?.code);
     const fallback = response.status >= 500 ? "好友服务暂时不可用，请稍后重试。"
       : response.status === 429 ? "请求过于频繁，请稍后再试。" : "好友服务未能处理这次请求。";
     const message = code && typeof result?.error?.message === "string" ? result.error.message : fallback;
     throw new RequestError(message, code ?? (response.status >= 500 ? "friends_service_unavailable" : "friends_http_error"),
-      response.status, correlation);
+      response.status, { ...correlation, retryAfter: wait });
   }
   if (!result || typeof result !== "object" || Array.isArray(result)) {
     throw new RequestError("好友服务返回了无法读取的响应，请重试。", "friends_invalid_response", response.status, correlation);

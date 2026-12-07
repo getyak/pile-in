@@ -42,7 +42,7 @@ import type { ReceivedAgentPage } from "./received-agent-api";
 import type { OwnedThreadPage } from "./web-agent-api";
 import { FriendImageDraft, FriendMessageImage, prepareFriendImage } from "./FriendImage";
 import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
-import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
+import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, hasVisibleText, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
@@ -258,6 +258,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   const canAttachFiles = friendMediaVersion === 1 && Boolean(media) && !handoff;
   const actorCode = social || handoff || messageReplies ? profile.code : undefined;
   const tooLong = draft.trim().length > (image ? 3990 : 4000);
+  const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
   const replyUnavailable = Boolean(replyTarget && !messageReplies);
   const canSendImage = Boolean(media?.canWrite && imageEligible);
   const imageUnavailable = Boolean(image && !canSendImage);
@@ -357,6 +358,9 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     } finally { if (active.current) setPreparingImage(false); }
   };
 
+  // The reason a send failed also stays with its own row: the periodic refresh clears the shared error line, and
+  // a reader who retries needs to know what the service said and how long to wait.
+  const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
     if (submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || !active.current || (handoff && !handoff.canSend())) return;
     const { clientId, text, replyTo, image, media: files } = submission;
@@ -370,6 +374,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     setBusy(true);
     setError("");
     setImageError("");
+    setSendFailure(undefined);
     try {
       const target = { code: friend.code, clientId, ...(replyTo && { replyTo }),
         ...(messageReceiptVersion === 1 && { receiptVersion: 1 }) };
@@ -390,6 +395,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
       if (pending.current[0]?.clientId !== submission.clientId) return;
       const message = confirmedFriendMessage(result, clientId, profile.code, requiresReceipt);
       removePending(clientId);
+      setSendFailure(undefined);
       if (!active.current || (handoff && !handoff.canSend())) return;
       generation.current++;
       history.append(message);
@@ -402,7 +408,9 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     } catch (failure) {
       if (active.current && pending.current[0]?.clientId === submission.clientId && !upload.current?.signal.aborted) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
+        const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
         setError(errorText(failure));
+        setSendFailure({ clientId, message: errorText(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
     } finally {
       upload.current = null;
@@ -414,7 +422,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   const send = async (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (stagingFiles || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
+    if (stagingFiles || blankDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
     if (handoff && !handoff.canSend()) {
       setError("好友关系或账号已变化，请重新选择。");
       return;
@@ -543,6 +551,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
       {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={busy && item === head} portrait={ownPortrait}
         reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(list.current, id)}
         retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
+        failure={sendFailure?.clientId === item.clientId ? sendFailure : undefined}
         recoverMedia={item.mediaExpired ? () => {
           const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
           if (draft.trim() || replyTarget || fileDraft.files.length || item.replyTo && !quote) {
@@ -567,6 +576,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     {error && <p role="alert" className="friends-error">{error}</p>}
     {imageError && <p role="alert" className="friends-error">{imageError}</p>}
     {tooLong && <p role="status" className="friends-muted">{image ? "图片说明最多 3990 字。" : "好友消息最多 4000 字，请删减草稿后发送。"}</p>}
+    {blankDraft && <p role="status" className="friends-muted">这条消息没有可见内容，无法发送。</p>}
     {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
       setReplyTarget(null);
       composerInput.current?.focus();
@@ -596,7 +606,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
         </label>}
         <ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={stagingFiles || lockedDraft} />
       </>} send={<ChatSendButton testId="friends-send" sending={busy || stagingFiles}
-        disabled={stagingFiles || Boolean(handoff && head) || preparingImage || tooLong || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
+        disabled={stagingFiles || Boolean(handoff && head) || preparingImage || tooLong || blankDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
         <textarea ref={composerInput} aria-label="给好友的消息" onKeyDown={submitComposerOnEnter} data-testid="friends-message-input"
           placeholder="发送消息…" rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} readOnly={lockedDraft} />
       </ChatComposer>

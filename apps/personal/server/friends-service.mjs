@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
-import { committedReceipt, messageContent, messageInput, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, hasVisibleText, messageContent, messageInput, wantsSendReceipt } from './friends-message-content.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
@@ -118,7 +118,9 @@ const actionFields = {
   ...agentCardActions,
   ...ownedWorkspaceRelayActions,
 };
-const failure = (status, code, message) => new APIError(status, code, message);
+const failure = (status, code, message, retryAfter) => new APIError(status, code, message, retryAfter);
+// A limited caller learns how long to wait, so a client can wait instead of retrying into the same wall.
+const busy = seconds => failure(429, 'friends_busy', `操作频繁，请等待 ${seconds} 秒后再试`, seconds);
 const invalid = () => failure(400, 'invalid_input', '请检查填写的内容');
 const unavailable = () => failure(404, 'invite_unavailable', '邀请已失效，请向对方索取新链接');
 const missing = () => failure(404, 'friend_not_found', '没有找到该好友码');
@@ -676,7 +678,8 @@ class FriendDirectory {
       if (version !== (row?.version || 0)) throw conflict();
       const stamp = this.clock();
       if (row && ['declined', 'removed'].includes(row.state) && row.sender === code && stamp - row.updated_at < DAY) {
-        throw failure(429, 'friend_request_cooldown', '请给对方一些时间，明天再试');
+        const left = DAY - (stamp - row.updated_at);
+        throw failure(429, 'friend_request_cooldown', `请给对方一些时间，约 ${Math.max(1, Math.ceil(left / 3_600_000))} 小时后再试`, left / 1000);
       }
       if (invite) {
         const spent = this.db.prepare('UPDATE invites SET claims=claims+1 WHERE token_hash=? AND claims<20').run(digest(invite));
@@ -1193,6 +1196,7 @@ class FriendDirectory {
     const peer = peerCode(input.code), clientId = receiptKey(input.clientId);
     const payload = messageInput(input, 4000);
     const text = validString(payload.text, 4000);
+    if (!hasVisibleText(text)) throw invalid();
     const requestedReceipt = wantsSendReceipt(input);
     const result = (row, stored) => ({
       message: this.message(row, stored && directImageDescriptor(stored), Boolean(payload.parts)),
@@ -1238,11 +1242,11 @@ function checkRate(buckets, key, limit) {
   const now = Date.now();
   if (buckets.size > 10_000) {
     for (const [k, value] of buckets) if (value.reset <= now) buckets.delete(k);
-    if (buckets.size > 10_000 && !buckets.has(key)) throw failure(429, 'friends_busy', '操作频繁，请稍后再试');
+    if (buckets.size > 10_000 && !buckets.has(key)) throw busy(60);
   }
   const current = buckets.get(key);
   const bucket = current?.reset > now ? current : { used: 0, reset: now + 60_000 };
-  if (++bucket.used > limit) throw failure(429, 'friends_busy', '操作频繁，请稍后再试');
+  if (++bucket.used > limit) throw busy(Math.max(1, Math.ceil((bucket.reset - now) / 1000)));
   buckets.set(key, bucket);
 }
 
@@ -2152,7 +2156,9 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         const rayId = typeof ray === 'string' && /^[a-f0-9]{16,32}-[A-Z]{3}$/i.test(ray) ? ray : undefined;
         console.warn('Friends API request failed', { requestId, rayId, status, code });
       }
-      json(response, status, { error: { code, message } }, requestId ? { 'X-Request-Id': requestId } : undefined);
+      const retryAfter = expected ? error.retryAfter : undefined;
+      json(response, status, { error: { code, message, ...(retryAfter ? { retryAfter } : {}) } },
+        { ...(requestId ? { 'X-Request-Id': requestId } : {}), ...(retryAfter ? { 'Retry-After': String(retryAfter) } : {}) });
     }
   });
   try {

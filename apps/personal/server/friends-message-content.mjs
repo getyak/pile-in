@@ -1,6 +1,10 @@
 import { APIError } from './store.mjs';
 
 const invalidContent = () => new APIError(400, 'invalid_message_content', '无法识别消息内容');
+// Whitespace, control characters, zero-width and bidi format characters all render as nothing, so a message made
+// only of them would reach the reader as an empty bubble.
+const blank = /^[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff]*$/;
+export const hasVisibleText = value => typeof value === 'string' && !blank.test(value);
 const mediaId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 export function messageInput(input, textLimit) {
@@ -17,7 +21,8 @@ export function messageInput(input, textLimit) {
   for (const part of content.parts) {
     if (part?.type === 'text' && typeof part.text === 'string' && Object.keys(part).length === 2 && text === undefined) {
       if (part.text.length > textLimit) throw invalidContent();
-      text = part.text.trim();
+      const trimmed = part.text.trim();
+      text = hasVisibleText(trimmed) ? trimmed : undefined;
       if (text) parts.push({ type: 'text', text });
     } else if (part?.type === 'media' && typeof part.id === 'string' && mediaId.test(part.id) &&
         Object.keys(part).length === 2 && !files.has(part.id)) {

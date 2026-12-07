@@ -18,7 +18,7 @@ import { friendAction, friendError } from "./friend-api";
 import { FriendDining, type DiningPlan, type DiningArea } from "./FriendDining";
 import { friendShareUrl } from "./friend-share-links";
 import { useFriendReadPosition } from "./use-friend-read-position";
-import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
+import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, hasVisibleText, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
@@ -291,6 +291,9 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
       if (pinnedRequest.current === request) pinnedRequest.current = null;
     }
   };
+  // The reason a send failed also stays with its own row: the periodic refresh clears the shared error line, and
+  // a reader who retries needs to know what the service said and how long to wait.
+  const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
     if (submission.mediaExpired || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
     const { clientId, text, target: destination, replyTo, media: files } = submission;
@@ -302,6 +305,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
     transmitting.current = true;
     setSending(true);
     setError("");
+    setSendFailure(undefined);
     try {
       const result = await friendAction<{ message: RoomMessage; receipt?: FriendSendReceipt }>("group-send", { groupId, ...friendTextPayload(text, messageReceiptVersion, files), clientId,
         ...(messageReceiptVersion === 1 && { receiptVersion: 1 }),
@@ -318,17 +322,20 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
     } catch (failure) {
       if (pending.current[0]?.clientId === submission.clientId) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
+        const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
         setError(friendError(failure));
+        setSendFailure({ clientId, message: friendError(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
     } finally {
       transmitting.current = false;
       setSending(false);
     }
   };
+  const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (stagingFiles || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
+    if (stagingFiles || blankDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
     const delivery = draftSync.captureDelivery();
     let staged: Awaited<ReturnType<typeof fileDraft.stage>> | undefined;
     if (fileDraft.files.length) {
@@ -475,6 +482,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
+          failure={sendFailure?.clientId === item.clientId ? sendFailure : undefined}
           recoverMedia={item.mediaExpired ? () => {
             const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
             if (draft.trim() || replyTarget || fileDraft.files.length || Boolean(target) || item.replyTo && !quote) {
@@ -503,6 +511,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
           composerInput.current?.focus();
         }} />}
         {replyUnavailable && <small role="status">当前服务无法发送引用。可等服务恢复，或取消引用后发送。</small>}
+        {blankDraft && <small role="status">这条消息没有可见内容，无法发送。</small>}
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
@@ -517,7 +526,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
             </select>
           </label>}
           <ComposerEmojiButton input={composerInput} onChange={setDraft} />
-        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || (!draft.trim() && !fileDraft.files.length)} />}>
+        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || blankDraft || (!draft.trim() && !fileDraft.files.length)} />}>
           <textarea ref={composerInput} aria-label="发送好友群消息" onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
             placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} />
         </ChatComposer>

@@ -9,7 +9,7 @@ const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const randomToken = () => randomBytes(32).toString('base64url');
 const invalidCode = () => new APIError(422, 'friend_login_invalid_code', '验证码无效或已过期');
-const slowDown = () => new APIError(429, 'friend_login_rate_limited', '验证码请求过于频繁，请稍后再试');
+const slowDown = seconds => new APIError(429, 'friend_login_rate_limited', `验证码请求过于频繁，请等待 ${seconds} 秒后再试`, seconds);
 const mailUnavailable = () => new APIError(503, 'friend_login_unavailable', '暂时无法发送验证码，请稍后再试');
 
 export function normalizeEmail(value) {
@@ -105,7 +105,9 @@ export class FriendsAccounts {
       this.db.prepare('DELETE FROM friend_login_challenges WHERE created_at<=?').run(now - 60 * minute);
       this.db.prepare('DELETE FROM friend_login_sessions WHERE expires_at<=?').run(now);
       const recent = this.db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS latest FROM friend_login_challenges WHERE email_key=?').get(emailKey);
-      if (recent.n >= 5 || (recent.latest !== null && recent.latest > now - minute)) throw slowDown();
+      if (recent.n >= 5 || (recent.latest !== null && recent.latest > now - minute)) {
+        throw slowDown(recent.latest !== null && recent.latest > now - minute ? Math.max(1, Math.ceil((recent.latest + minute - now) / 1000)) : 60);
+      }
       this.db.prepare('INSERT INTO friend_login_challenges(id,email_key,proof,mac,created_at) VALUES (?,?,?,?,?)')
         .run(challengeId, emailKey, proof, this.mac('otp', challengeId, code), now);
     });
