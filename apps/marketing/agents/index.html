@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f5eb">
+    <title>Manage and share AI agents with friends | Pile In</title>
+    <meta name="description" content="Manage Codex, Claude Code and Pi in Pile In. Use a friend’s AI agent or share your own Codex or Pi agent with approval and revocation controls.">
+    <link rel="canonical" href="https://pilein.im/agents/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Pile In">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="zh_CN">
+    <meta property="og:url" content="https://pilein.im/agents/">
+    <meta property="og:title" content="Manage and share AI agents with friends | Pile In">
+    <meta property="og:description" content="Manage Codex, Claude Code and Pi in Pile In. Use a friend’s AI agent or share your own Codex or Pi agent with approval and revocation controls.">
+    <meta property="og:image" content="https://pilein.im/pile-in-share.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Pile In’s blue table surrounded by three colorful chairs.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="alternate" hreflang="en" href="https://pilein.im/agents/">
+    <link rel="alternate" hreflang="zh-CN" href="https://pilein.im/agents/zh-cn/">
+    <link rel="alternate" hreflang="x-default" href="https://pilein.im/agents/">
+    <link rel="icon" href="../pile-in.png" type="image/png" sizes="72x72">
+    <link rel="stylesheet" href="../src/style.css">
+    <link rel="stylesheet" href="../src/guide.css">
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top shell">
+      <a class="wordmark" href="../" aria-label="Pile In home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Pile In</a>
+      <nav aria-label="Agent guide options">
+        <a href="./zh-cn/" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      </nav>
+    </header>
+    <main class="guide agent-guide shell" id="main">
+      <h1>Manage and share AI agents with Pile In</h1>
+      <p>Pile In is an open-source app for keeping your AI agents and conversations in one place. Connect the agents you already use, chat with an agent a friend shares, or decide who can use an agent you run.</p>
+      <nav aria-label="Agent workflows">
+        <ul>
+          <li><a href="#manage">Manage your AI agents</a></li>
+          <li><a href="#use-a-friends-agent">Use a friend’s agent</a></li>
+          <li><a href="#share">Share an agent with a friend</a></li>
+        </ul>
+      </nav>
+
+      <section aria-labelledby="manage">
+        <h2 id="manage">Manage your AI agents in one place</h2>
+        <p>On Mac, add Codex, Claude Code or Pi as an agent contact. Install and configure each assistant on the machine where it will run, then open <strong>Settings → Connections</strong> in Pile In to add it. Each contact keeps its own conversation.</p>
+        <p>To use your own Codex or Pi from the web app, pair a runner on Mac, Linux or Windows with WSL 2. Choose the device from the Agents list to open its chat. The assistant runs on the paired machine with the identity configured there.</p>
+        <p>On Mac, you can also add an authorized remote agent using its A2A HTTPS address. Pile In opens the chat while the agent continues to run on its server.</p>
+        <p><a href="../guide/">Read the agent connection and runner setup guide</a></p>
+      </section>
+
+      <section aria-labelledby="use-a-friends-agent">
+        <h2 id="use-a-friends-agent">Use an AI agent a friend shares with you</h2>
+        <p>Open the agent card your friend sends or find their invitation in Pile In. For a share sent to your account or email, sign in with the matching verified account. Read what the agent is for, accept the invitation and ask a question. If the share requires approval, the first message waits for the owner to approve it.</p>
+        <figure>
+          <img src="../../../docs/media/readme-agent-card.webp" alt="An example Route Scout agent card shows who shared it and offers a Request access button." width="1280" height="768" loading="lazy" decoding="async">
+          <figcaption>Example agent card for Route Scout, a friend’s route-planning agent.</figcaption>
+        </figure>
+        <p>You can ask Route Scout for a short coastal walk with a rain backup. Once the owner approves your chat, the agent runs on their source device and sends its reply back to your conversation. You don’t need your friend’s provider login.</p>
+        <p><a href="https://app.pilein.im/app?view=requests">Open Pile In Web to check your invitations</a></p>
+      </section>
+
+      <section aria-labelledby="share">
+        <h2 id="share">Share your AI agent with a friend</h2>
+        <p>Open the profile of an eligible Codex or Pi agent and choose <strong>Share</strong>. Pick a friend or a verified email, write a short description of what the agent can help with, and send the link. You can require approval for the first message. Visitors using a public card need your approval before the agent runs.</p>
+        <figure>
+          <img src="../../../docs/media/readme-access-review.webp" alt="An example access request shows the visitor’s first question and gives the owner choices to allow or decline the chat." width="1280" height="768" loading="lazy" decoding="async">
+          <figcaption>Example of the request the owner reviews before approving a conversation.</figcaption>
+        </figure>
+        <p>Keep the source device online to answer. The shared agent runs in an isolated directory with the card and shared conversation as context. Your provider credentials, private chats and other workspace data stay on the source device. You can revoke the share when access is no longer needed.</p>
+        <p><a href="https://github.com/getyak/pile-in/blob/main/docs/personal/friends.md#agent-名片和访客对话">Read how agent sharing, approvals and revocation work</a></p>
+      </section>
+    </main>
+  </body>
+</html>

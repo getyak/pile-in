@@ -6,7 +6,7 @@ const origin = "https://pilein.im";
 const readOutput = (path) => readFile(new URL(`./dist/${path}`, import.meta.url), "utf8");
 
 test("the sitemap lists only canonical, indexable marketing pages", async () => {
-  const routes = ["", "guide/", "guide/zh-cn/"];
+  const routes = ["", "guide/", "guide/zh-cn/", "agents/", "agents/zh-cn/"];
   const robots = await readOutput("robots.txt");
   const sitemap = await readOutput("sitemap.xml");
   assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
@@ -37,18 +37,20 @@ test("the sitemap lists only canonical, indexable marketing pages", async () => 
   assert.ok((await stat(new URL("./dist/pile-in-share.jpg", import.meta.url))).size > 0);
 });
 
-test("both setup guides expose reciprocal language alternatives", async () => {
-  for (const page of ["guide/index.html", "guide/zh-cn/index.html"]) {
-    const html = await readOutput(page);
-    assert.deepEqual(
-      Object.fromEntries([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)]
-        .map((match) => [match[1], match[2]])),
-      {
-        en: `${origin}/guide/`,
-        "zh-CN": `${origin}/guide/zh-cn/`,
-        "x-default": `${origin}/guide/`,
-      },
-    );
+test("both language pairs expose reciprocal language alternatives", async () => {
+  for (const section of ["guide", "agents"]) {
+    for (const route of [`${section}/`, `${section}/zh-cn/`]) {
+      const html = await readOutput(`${route}index.html`);
+      assert.deepEqual(
+        Object.fromEntries([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)]
+          .map((match) => [match[1], match[2]])),
+        {
+          en: `${origin}/${section}/`,
+          "zh-CN": `${origin}/${section}/zh-cn/`,
+          "x-default": `${origin}/${section}/`,
+        },
+      );
+    }
   }
 });
 
@@ -56,4 +58,16 @@ test("the legacy app redirect is excluded from the search index", async () => {
   const html = await readOutput("app/index.html");
   assert.match(html, /<meta name="robots" content="noindex">/);
   assert.ok(html.includes('location.replace("https://app.pilein.im/app" + location.search + location.hash)'));
+});
+
+test("the homepage links to all three answer sections in static HTML", async () => {
+  const home = await readOutput("index.html");
+  for (const route of ["agents/", "agents/zh-cn/"]) {
+    const html = await readOutput(`${route}index.html`);
+    for (const id of ["manage", "use-a-friends-agent", "share"]) {
+      assert.ok(html.includes(`<h2 id="${id}">`), `${route}#${id}`);
+      if (route === "agents/") assert.ok(home.includes(`href="./agents/#${id}"`));
+    }
+  }
+  assert.ok(home.includes('href="./agents/zh-cn/"'));
 });

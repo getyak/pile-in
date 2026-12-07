@@ -15,7 +15,11 @@ const guideSources = new Map([
 
 export default defineConfig({
   base: "./",
-  build: { rolldownOptions: { input: [home, guide, chineseGuide] } },
+  build: {
+    rolldownOptions: {
+      input: [home, guide, chineseGuide, fromSite("./agents/index.html"), fromSite("./agents/zh-cn/index.html")],
+    },
+  },
   plugins: [{
     name: "pile-in-guides",
     async transformIndexHtml(html, { filename }) {

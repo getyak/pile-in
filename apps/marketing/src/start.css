@@ -507,3 +507,47 @@
     padding: 15px 0 0;
   }
 }
+
+.agent-workflows {
+  padding-block: 0 clamp(42px, 6vw, 80px);
+}
+
+.agent-workflows h2 {
+  font-size: clamp(1.35rem, 2.4vw, 2.25rem);
+  letter-spacing: -.045em;
+}
+
+.agent-workflows ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-workflows li {
+  padding: clamp(16px, 2vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fffcf5;
+}
+
+.agent-workflows h3 a {
+  color: #3731a8;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.agent-workflows p {
+  margin-top: .5rem;
+  color: #514d58;
+  line-height: 1.52;
+}
+
+@media (max-width: 650px) {
+  .agent-workflows ul {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}

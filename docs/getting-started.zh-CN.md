@@ -2,7 +2,7 @@
 
 从登录和第一条消息开始，按需部署自己的聊天服务器、接入 Agent，再从接收方确认消息确实送达。
 
-[打开正式网页版](https://app.pilein.im/app) · [下载 Mac](https://github.com/getyak/pile-in/releases) · [iPhone 安装](https://github.com/getyak/pile-in/tree/main/apps/ios#connect-it) · [English](https://pilein.im/guide/)
+[打开正式网页版](https://app.pilein.im/app) · [下载 Mac](https://github.com/getyak/pile-in/releases) · [iPhone 安装](https://github.com/getyak/pile-in/tree/main/apps/ios#connect-it) · [管理和分享 Agent](https://pilein.im/agents/zh-cn/) · [English](https://pilein.im/guide/)
 
 ## 1. 选服务器和客户端
 
