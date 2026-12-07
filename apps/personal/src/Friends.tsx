@@ -94,7 +94,8 @@ export type FriendsState = {
   conversationReadHeads?: ConversationReadHead[];
   mobileSourceRetirement?: boolean;
   directImageWrites?: boolean;
-  friendInbox?: { direct: { code: string; lastMessageAt: number; unread: boolean }[]; groupUnread: string[] };
+  friendInbox?: { direct: { code: string; lastMessageAt: number; unread: boolean;
+    preview?: { kind: "text" | "image" | "file"; text: string; mine: boolean } }[]; groupUnread: string[] };
   conversationPreferences?: ConversationPreference[];
   conversationMute?: boolean;
   conversationDrafts?: boolean;
