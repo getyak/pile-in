@@ -3,6 +3,11 @@ import { chatWebLink } from "./chat-web-link";
 export type { FriendSendReceipt } from "./chat-outbox";
 import type { FriendMediaRef } from "./friend-media";
 
+// Whitespace, control characters, zero-width and bidi format characters all render as nothing, so a draft made
+// only of them would reach the reader as an empty bubble. The server refuses the same text.
+const blank = /^[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff]*$/;
+export const hasVisibleText = (value: string) => !blank.test(value);
+
 export type FriendMessageContent = {
   version: 1;
   parts: readonly { type: string; text?: string; url?: string }[];

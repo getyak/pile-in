@@ -137,6 +137,10 @@ Synapse 使用 `jwt_config.enabled: true`、`algorithm: HS256`、`issuer: agentr
 
 `auth-verify` 和 `auth-provider-finish` 以已验证邮箱为准。服务仍接受旧客户端发送的 `useExisting: true`。
 
+被限流的请求会说明还要等多久。`429` 响应带 `Retry-After` 头和 `error.retryAfter`（秒），文案里也写明秒数或小时数，好友申请冷却按剩余小时表述。`auth-start` 的 `retryAt` 是绝对毫秒时间戳，与 `retryAfter` 的相对秒数含义不同。图片并发上限仍返回 `friends_busy`，但它是并发忙而不是时间窗，文案为「图片服务正忙，请稍后再试」且不带等待秒数。
+
+只含空白、控制字符、零宽或双向格式字符的正文会被拒绝（`400`），因为它们在界面上渲染成空气泡。`send`、`group-send` 和 `content.parts` 的文本部件都适用；带媒体的消息仍可发送，存储正文为 `[附件]` 或 `[图片]`。
+
 新好友关系的 `version` 为 0，已有关系的版本来自 GET 或查找结果。每次读写私信时重新核对好友或互关权限。`actorCode` 与当前会话账号一致。登录后的 GET 和登录响应附带本人的 `socialProfile` 与 `socialContacts`，并用 `profileNameEditing` 告知客户端是否支持编辑昵称。桌面代理确认本机旧会话已失效后，会用 `sessionExpired` 提供重新登录状态。好友模块使用独立 SQLite 数据库，不将正文送入本机 Agent 上下文。
 
 iPhone 的 Friends 名单包含同一账号的已接受好友、互关、单向关注、关注者和已收到的 Agent 邀请来源。私信按好友或互关关系开放。加密联系人在同一页独立显示，通过「连接加密联系人」设置这台 iPhone 的 Matrix 设备。打开该页后下拉，可以刷新 Friends 名单并重新核对已连接的加密联系人。

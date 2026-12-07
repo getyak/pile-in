@@ -15,7 +15,11 @@ export const connectionIdentity = connection => ({ connectionId: connection.id, 
   credentialRef: connection.credentialRef || null, credentialVersion: connection.credentialVersion || 0 });
 
 export class APIError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, retryAfter) {
+    super(message); this.status = status; this.code = code;
+    // A caller that has to wait learns how long, the way Telegram's FLOOD_WAIT_X states it.
+    if (Number.isFinite(retryAfter) && retryAfter > 0) this.retryAfter = Math.ceil(retryAfter);
+  }
 }
 
 function matrixAgentProcessAbsent(pid) {
