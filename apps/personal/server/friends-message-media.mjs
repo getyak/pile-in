@@ -19,6 +19,11 @@ const denied = () => new APIError(403, 'friend_media_denied', '无法访问此�
 const conflict = () => new APIError(409, 'friend_media_changed', '附件或会话已变化');
 const expired = () => new APIError(409, 'friend_media_expired', '附件已过期，请重新选择原件');
 const audienceChanged = () => new APIError(409, 'friend_media_audience_changed', '收件范围已变化，请重新选择附件');
+// A file that does not add up to the promised hash leaves nothing worth resuming, so the draft is dropped and the
+// sender is told to upload the file again rather than handed an offset that can never complete.
+const corrupt = () => new APIError(409, 'friend_media_corrupt', '附件校验失败，请重新上传');
+// An upload that never finished is the sender's own unfinished work, not a permission problem.
+const incomplete = () => new APIError(409, 'friend_media_incomplete', '附件还没上传完，请重新上传');
 
 export const friendMediaActions = {
   'media-start': ['actorCode', 'code', 'groupId', 'id', 'name', 'mime', 'bytes', 'sha256'],
@@ -147,7 +152,7 @@ export class FriendMessageMedia {
         typeof base64 !== 'string' || base64.length > Math.ceil(chunkBytes / 3) * 4) throw invalid();
     const chunk = Buffer.from(base64, 'base64');
     if (!chunk.length || chunk.toString('base64') !== base64) throw invalid();
-    return this.directory.transaction(() => {
+    const result = this.directory.transaction(() => {
       const row = this.db.prepare('SELECT * FROM friend_message_media WHERE id=? AND owner=?').get(id, owner);
       if (!row || !row.message_id && row.expires <= this.directory.clock()) throw denied();
       if (offset < row.received) {
@@ -157,17 +162,25 @@ export class FriendMessageMedia {
       }
       if (row.message_id || offset !== row.received || chunk.length !== Math.min(chunkBytes, row.bytes - offset)) throw conflict();
       const end = offset + chunk.length;
-      this.db.prepare('INSERT INTO friend_message_media_chunks VALUES (?,?,?)').run(id, offset, chunk);
       if (end === row.bytes) {
         const hash = createHash('sha256');
         for (const part of this.db.prepare('SELECT data FROM friend_message_media_chunks WHERE media_id=? ORDER BY offset').iterate(id)) {
           hash.update(part.data);
         }
-        if (hash.digest('hex') !== row.sha256) throw invalid();
+        hash.update(chunk);
+        // Only the finished file can be checked, so an earlier wrong chunk surfaces here. Nothing is kept: the same
+        // id then starts from an empty draft instead of resuming an offset that can never complete.
+        if (hash.digest('hex') !== row.sha256) {
+          this.db.prepare('DELETE FROM friend_message_media WHERE id=? AND owner=?').run(id, owner);
+          return null;
+        }
       }
+      this.db.prepare('INSERT INTO friend_message_media_chunks VALUES (?,?,?)').run(id, offset, chunk);
       this.db.prepare('UPDATE friend_message_media SET received=? WHERE id=?').run(end, id);
       return { id, offset: end };
     });
+    if (!result) throw corrupt();
+    return result;
   }
 
   abandon(owner, { id }) {
@@ -180,8 +193,9 @@ export class FriendMessageMedia {
       if (part.type === 'text') return part;
       const row = this.db.prepare('SELECT * FROM friend_message_media WHERE id=? AND owner=?').get(part.id, owner);
       if (!row || (!row.message_id && row.expires <= this.directory.clock())) throw expired();
-      if (row.destination !== destination.key || row.received !== row.bytes || row.message_id) throw denied();
+      if (row.destination !== destination.key || row.message_id) throw denied();
       if (row.audience !== destination.audience) throw audienceChanged();
+      if (row.received !== row.bytes) throw incomplete();
       this.db.prepare('UPDATE friend_message_media SET message_id=? WHERE id=?').run(messageId, row.id);
       return partsDescriptor(row);
     });

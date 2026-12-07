@@ -653,11 +653,6 @@ test('media commits to the exact conversation and survives receipt loss for huma
     for (let offset = 0; offset < bytes.length; offset += chunkSize) {
       const chunk = bytes.subarray(offset, offset + chunkSize);
       const part = { actorCode: owner.code, id, offset, base64: chunk.toString('base64') };
-      if (offset > 0) {
-        const wrong = Buffer.alloc(chunk.length).toString('base64');
-        assert.equal((await owner.call('media-append', { ...part, base64: wrong })).status, 400);
-        assert.deepEqual(await owner.act('media-start', fields), { id, offset });
-      }
       const expected = { id, offset: offset + chunk.length };
       assert.deepEqual(await owner.act('media-append', part), expected);
       assert.deepEqual(await owner.act('media-append', part), expected);
@@ -722,6 +717,58 @@ test('media commits to the exact conversation and survives receipt loss for huma
   assert.equal((await stranger.call('media-read', { ...agentRead, actorCode: stranger.code })).status, 403);
   await peer.act('group-answer', { ...groupTarget, decision: 'leave' });
   assert.equal((await peer.call('media-read', agentRead)).status, 403);
+});
+
+test('a corrupted upload is discarded so the same file can be sent again', async t => {
+  const login = await fixture(t);
+  const owner = await login('corrupt-owner'), peer = await login('corrupt-peer');
+  await befriend(owner, peer);
+  const chunkSize = 48 * 1024, bytes = Buffer.alloc(chunkSize * 2 + 7, 21), id = randomUUID();
+  const fields = { code: peer.code, actorCode: owner.code, id, name: 'report.txt', bytes: bytes.length, mime: 'text/plain',
+    sha256: createHash('sha256').update(bytes).digest('hex') };
+  const part = (offset, chunk) => ({ actorCode: owner.code, id, offset, base64: chunk.toString('base64') });
+  assert.deepEqual(await owner.act('media-start', fields), { id, offset: 0 });
+  assert.deepEqual(await owner.act('media-append', part(0, bytes.subarray(0, chunkSize))), { id, offset: chunkSize });
+  // An interrupted upload resumes from what the service already holds.
+  assert.deepEqual(await owner.act('media-start', fields), { id, offset: chunkSize });
+  // A wrong chunk in the middle is taken at face value: only the finished file can be checked against its hash.
+  assert.deepEqual(await owner.act('media-append', part(chunkSize, Buffer.alloc(chunkSize))), { id, offset: chunkSize * 2 });
+  const refused = await owner.call('media-append', part(chunkSize * 2, bytes.subarray(chunkSize * 2)));
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, 'friend_media_corrupt');
+  // Nothing of the bad draft survives, so the same id starts over and the file arrives whole.
+  assert.deepEqual(await owner.act('media-start', fields), { id, offset: 0 });
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    assert.deepEqual(await owner.act('media-append', part(offset, chunk)), { id, offset: offset + chunk.length });
+  }
+  const sent = await owner.act('send', { code: peer.code, actorCode: owner.code, clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'media', id }] } });
+  const read = { code: owner.code, actorCode: peer.code, messageId: sent.message.id, id };
+  assert.ok(Buffer.from((await peer.act('media-read', { ...read, offset: 0 })).base64, 'base64').equals(bytes.subarray(0, chunkSize)));
+  assert.ok(Buffer.from((await peer.act('media-read', { ...read, offset: chunkSize * 2 })).base64, 'base64').equals(bytes.subarray(chunkSize * 2)));
+});
+
+test('an unfinished attachment is refused as unfinished rather than forbidden', async t => {
+  const login = await fixture(t);
+  const owner = await login('unfinished-owner'), peer = await login('unfinished-peer');
+  await befriend(owner, peer);
+  const chunkSize = 48 * 1024, bytes = Buffer.alloc(chunkSize + 5, 9), id = randomUUID();
+  const fields = { code: peer.code, actorCode: owner.code, id, name: 'draft.txt', bytes: bytes.length, mime: 'text/plain',
+    sha256: createHash('sha256').update(bytes).digest('hex') };
+  const part = (offset, chunk) => ({ actorCode: owner.code, id, offset, base64: chunk.toString('base64') });
+  assert.deepEqual(await owner.act('media-start', fields), { id, offset: 0 });
+  assert.deepEqual(await owner.act('media-append', part(0, bytes.subarray(0, chunkSize))), { id, offset: chunkSize });
+  const refused = await owner.call('send', { code: peer.code, actorCode: owner.code, clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'media', id }] } });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, 'friend_media_incomplete');
+  assert.deepEqual((await peer.act('messages', { code: owner.code })).messages, []);
+  // Finishing the upload makes the same attachment sendable.
+  assert.deepEqual(await owner.act('media-append', part(chunkSize, bytes.subarray(chunkSize))), { id, offset: bytes.length });
+  await owner.act('send', { code: peer.code, actorCode: owner.code, clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'media', id }] } });
+  assert.equal((await peer.act('messages', { code: owner.code })).messages.length, 1);
 });
 
 test('a revoked source task cannot persist generated attachment bytes', async t => {

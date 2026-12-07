@@ -39,8 +39,24 @@ export async function uploadFriendMedia(
   const bytes = await file.arrayBuffer();
   const sha256 = await hash(bytes);
   signal.throwIfAborted();
+  // The service drops a draft it cannot verify, so one more pass over the same file starts from an empty draft
+  // instead of leaving the reader to pick the file again.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await uploadOnce(bytes, file.name, file.type, id, sha256, actorCode, target, signal, progress);
+    } catch (error) {
+      if (attempt > 0 || !(error instanceof RequestError) || error.code !== "friend_media_corrupt") throw error;
+      progress(0);
+    }
+  }
+}
+
+async function uploadOnce(
+  bytes: ArrayBuffer, name: string, mime: string, id: string, sha256: string, actorCode: string,
+  target: FriendMediaTarget, signal: AbortSignal, progress: (sent: number) => void,
+): Promise<FriendMediaRef> {
   const opened = await friendAction<{ id: string; offset: number }>("media-start", {
-    actorCode, ...target, id, name: file.name, mime: file.type, bytes: bytes.byteLength, sha256,
+    actorCode, ...target, id, name, mime, bytes: bytes.byteLength, sha256,
   });
   if (opened.id !== id || !Number.isSafeInteger(opened.offset) || opened.offset < 0 || opened.offset > bytes.byteLength ||
       opened.offset !== bytes.byteLength && opened.offset % chunkBytes !== 0) throw new Error("附件上传回执无效。");
@@ -52,7 +68,7 @@ export async function uploadFriendMedia(
     progress(result.offset / bytes.byteLength);
   }
   signal.throwIfAborted();
-  return { id, name: file.name };
+  return { id, name };
 }
 
 export async function readFriendMedia(
@@ -83,5 +99,6 @@ export function abandonFriendMedia(actorCode: string, files: FriendMediaRef[] | 
 }
 
 export function friendMediaNeedsReselection(error: unknown) {
-  return error instanceof RequestError && ["friend_media_expired", "friend_media_audience_changed"].includes(error.code);
+  return error instanceof RequestError &&
+    ["friend_media_expired", "friend_media_audience_changed", "friend_media_corrupt", "friend_media_incomplete"].includes(error.code);
 }
