@@ -128,7 +128,8 @@ try {
     if (expected) {
       await expect(dot).toBeVisible();
       await expect(dot).toHaveAttribute('aria-hidden', 'true');
-      await expect(row).toHaveAccessibleName(name + '，未读消息');
+      // The row announces its name, then the newest message and when it arrived, then that it is unread.
+      await expect(row).toHaveAccessibleName(new RegExp('^' + name + '，.*未读消息$'));
     } else {
       await expect(dot).toHaveCount(0);
       await expect(row).not.toHaveAttribute('aria-label', /未读消息/);
