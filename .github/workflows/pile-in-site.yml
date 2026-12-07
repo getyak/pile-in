@@ -38,6 +38,8 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: pnpm --filter @pile-in/marketing build
+      - name: Verify crawlable pages and search metadata
+        run: node --test apps/marketing/seo.test.mjs
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:

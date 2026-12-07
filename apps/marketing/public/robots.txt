@@ -1,0 +1,4 @@
+User-agent: *
+Disallow:
+
+Sitemap: https://pilein.im/sitemap.xml
