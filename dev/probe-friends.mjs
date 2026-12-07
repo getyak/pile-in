@@ -35,7 +35,7 @@ function shellAssets(html) {
   const scripts = new Set();
   const styles = new Set();
   const preloads = new Set();
-  for (const [, tag, attributes] of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
+  for (const [, tag, attributes] of html.matchAll(/<(script|link)(?=[\s>])([^>]*)>/gi)) {
     const { type, src, rel, href } = Object.fromEntries(Array.from(
       attributes.matchAll(/\s([\w:-]+)\s*=\s*(["'])(.*?)\2/gs),
       ([, name, , value]) => [name.toLowerCase(), value],
@@ -58,7 +58,7 @@ try {
   let assets = [];
   const pages = ['/app', '/friends'].map(route => probe(origin, route, async response => {
     const body = Buffer.from(await response.arrayBuffer());
-    const html = body.toString('utf8');
+    const html = body.toString('utf8').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
     if (!response.headers.get('content-type')?.includes('text/html') || !/<div\s+id=["']root["']/.test(html)) {
       return 'invalid_web_shell';
     }
