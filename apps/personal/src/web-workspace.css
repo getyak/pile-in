@@ -82,8 +82,9 @@
    a tint of its own and keeps an ink that reads on it: the accent tint alone is the background of several panels,
    tiles and pressed controls, so a selection would disappear on them, and the Mac rule sets no colour, so a
    selection in an outgoing bubble would be white on a pale tint. The dark mix is deeper because the owner's bubble
-   would otherwise sit at the selection's own luminance; scoping a selection to that bubble instead would repaint
-   the link cards, quotes and chips inside it, which carry their own ink. */
+   would otherwise sit at the selection's own luminance; scoping a selection to that bubble instead would force the
+   bubble's white ink onto everything inside it, including the link cards, which paint their own surface and keep
+   their own ink, and would put the quotes and file chips, which take that white ink, on a wash of the same white. */
 .web-workspace-page ::selection { background: var(--web-text-selection); color: var(--web-ink); }
 .web-workspace-page :is(input, textarea) { caret-color: var(--web-accent); }
 .web-workspace-page :is(button, a) { -webkit-tap-highlight-color: transparent; }
