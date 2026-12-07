@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
-import { committedReceipt, hasVisibleText, messageContent, messageInput, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
@@ -833,7 +833,10 @@ class FriendDirectory {
   friendInbox(code) {
     const direct = this.db.prepare(`
       ${directContacts}
-      SELECT contacts.peer AS code, latest.created_at AS lastMessageAt, EXISTS (
+      SELECT contacts.peer AS code, latest.created_at AS lastMessageAt, latest.sender AS lastSender,
+        substr(latest.text, 1, 200) AS lastText,
+        EXISTS (SELECT 1 FROM friend_direct_images image WHERE image.message_id=latest.id) AS lastImage,
+        EXISTS (
         SELECT 1 FROM messages incoming WHERE incoming.low=latest.low AND incoming.high=latest.high
           AND incoming.sender=contacts.peer AND incoming.seq>coalesce(seen.seq,0)
       ) AS unread
@@ -843,7 +846,10 @@ class FriendDirectory {
       LEFT JOIN friend_read_positions cursor ON cursor.reader=:reader AND cursor.scope='direct' AND cursor.conversation=contacts.peer
       LEFT JOIN messages seen ON seen.id=cursor.message_id AND seen.low=latest.low AND seen.high=latest.high
       ORDER BY latest.seq DESC
-    `).all({ ':reader': code }).map(row => ({ ...row, unread: Boolean(row.unread) }));
+    `).all({ ':reader': code }).map(row => ({
+      code: row.code, lastMessageAt: row.lastMessageAt, unread: Boolean(row.unread),
+      preview: { ...messagePreview(row.lastText, Boolean(row.lastImage)), mine: row.lastSender === code },
+    }));
     return { direct, groupUnread: this.groups.unreadIds(code) };
   }
 

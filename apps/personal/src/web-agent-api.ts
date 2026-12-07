@@ -16,7 +16,7 @@ export type HostedWebAgent = {
   firstVisit?: true;
 };
 export type WebAgent = { builtIn?: true; id: string; name: string; description?: string; unreadCount?: number; readSequence?: number;
-  hosted?: HostedWebAgent };
+  hosted?: HostedWebAgent; lastTurn?: { at: number; status: string; mine: boolean; text: string } };
 export type OwnedAgentSource = {
   id: string;
   name: string;
