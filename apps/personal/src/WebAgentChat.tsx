@@ -5,6 +5,8 @@ import { key, RequestError } from "./api";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
+import { composerPasteNotice } from "./composer-emoji";
+import { useComposerPaste } from "./composer-paste";
 import { RichText } from "./Markdown";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
@@ -207,6 +209,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     writeStored(draftKey, value);
     setDraft(value);
   };
+
+  const paste = useComposerPaste(composerInput, draft, updateDraft);
 
   const updateAttempt = (value: SendAttempt | null) => {
     if (!writeStored(attemptKey, value ? JSON.stringify(value) : "") && value) return false;
@@ -682,6 +686,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       </div>}
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
       {blockedReason && <p className="web-attempt-hint" role="status" data-testid="web-agent-send-blocked">{blockedReason}</p>}
+      {paste.dropped > 0 && <p className="web-attempt-hint" role="status" data-testid="web-agent-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</p>}
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
@@ -706,7 +711,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || waitForReply || hostedUnavailable}
             sending={sending} />}>
         <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
-          data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onKeyDown={submitComposerOnEnter} />
+          data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
       </ChatComposer>
     </form>
   </section>;

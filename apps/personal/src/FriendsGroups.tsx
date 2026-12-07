@@ -26,6 +26,8 @@ import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "
 
 import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
 import { startsPeerMessageDay } from "./peer-message-time";
+import { composerPasteNotice } from "./composer-emoji";
+import { useComposerPaste } from "./composer-paste";
 
 export type FriendPerson = { code: string; name: string };
 export type FriendRoomSummary = { id: string; title: string; owner: string; membership: "joined" | "invited"; avatarMembers?: string[];
@@ -503,6 +505,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
             setError("");
           }} />)}
   </>;
+  const paste = useComposerPaste(composerInput, draft, setDraft);
   const draftConflict = <AccountDraftConflict draft={draftSync} />;
   const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
   const feedback = view && showRoom && <>
@@ -513,6 +516,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         }} />}
         {replyUnavailable && <small role="status">当前服务无法发送引用。可等服务恢复，或取消引用后发送。</small>}
         {blankDraft && <small role="status">这条消息没有可见内容，无法发送。</small>}
+        {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</small>}
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
@@ -529,7 +533,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
           <ComposerEmojiButton input={composerInput} onChange={setDraft} />
         </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || blankDraft || (!draft.trim() && !fileDraft.files.length)} />}>
           <textarea ref={composerInput} aria-label="发送好友群消息" onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
-            placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} />
+            placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} />
         </ChatComposer>
       </form>;
 

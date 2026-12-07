@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { insertComposerEmoji, isComposerSendKey } from "../apps/personal/src/composer-emoji.ts";
+import { composerPasteNotice, insertComposerEmoji, isComposerSendKey, pasteIntoComposer } from "../apps/personal/src/composer-emoji.ts";
 
 test("inserts complete emoji at the caret and returns its new position", () => {
   assert.deepEqual(insertComposerEmoji("中文继续", 2, 2, "👨‍👩‍👧‍👦"), {
@@ -25,6 +25,31 @@ test("preserves existing clusters at a caret or range inside a grapheme", () => 
 test("honors the pane's character limit without truncating the draft", () => {
   assert.equal(insertComposerEmoji("甲乙", 2, 2, "👍🏽", 5), undefined);
   assert.deepEqual(insertComposerEmoji("甲乙", 1, 2, "👍🏽", 5), { value: "甲👍🏽", caret: 5 });
+});
+
+test("keeps a paste inside the limit and reports what did not fit", () => {
+  assert.deepEqual(pasteIntoComposer("甲乙", 2, 2, "丙丁戊", 4), { value: "甲乙丙丁", caret: 4, dropped: 1 });
+});
+
+test("measures the room a paste has after the selection it replaces", () => {
+  assert.deepEqual(pasteIntoComposer("甲乙丙", 1, 3, "丁戊", 3), { value: "甲丁戊", caret: 3, dropped: 0 });
+});
+
+test("never leaves half an emoji behind when the limit lands inside one", () => {
+  assert.deepEqual(pasteIntoComposer("", 0, 0, "👍🏽好", 3), { value: "", caret: 0, dropped: 5 });
+  assert.deepEqual(pasteIntoComposer("", 0, 0, "👍🏽好", 4), { value: "👍🏽", caret: 4, dropped: 1 });
+});
+
+test("drops the whole paste when the draft already fills the limit", () => {
+  assert.deepEqual(pasteIntoComposer("甲乙", 2, 2, "丙", 2), { value: "甲乙", caret: 2, dropped: 1 });
+});
+
+test("pastes freely when the composer has no limit", () => {
+  assert.deepEqual(pasteIntoComposer("甲", 1, 1, "乙丙", -1), { value: "甲乙丙", caret: 3, dropped: 0 });
+});
+
+test("names how many characters a paste lost", () => {
+  assert.equal(composerPasteNotice(12, 4000), "粘贴的内容超过 4000 字上限，多出的 12 字没有粘贴。");
 });
 
 test("reserves Enter in input composition or with a modifier", () => {
