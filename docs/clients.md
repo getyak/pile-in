@@ -275,7 +275,7 @@ Matrix, local Agent and legacy Friends conversations use the same reaction artwo
 
 While a local Agent is preparing, thinking, writing, or saving a reply, a compact status label appears in that reply's slot. It follows the reported phase and clears when the completed reply is shown.
 
-Personal, federated, Friends, guest group and shared Agent composers insert emoji at the caret or replace the selection. The picker returns focus to the draft after insertion. Enter sends and Shift+Enter inserts a newline. Enter during IME composition leaves the draft in the input method.
+Personal, federated, Friends, guest group and shared Agent composers insert emoji at the caret or replace the selection. The picker returns focus to the draft after insertion. Enter sends and Shift+Enter inserts a newline. Enter during IME composition leaves the draft in the input method. 
 
 Completed direct replies display their Markdown content without a sender name, model, per-message time, delivery checkmark or original-artifact link. Groups show a compact sender and trusted owner/friend/AI label. Direct replies have no repeated avatar; groups retain an avatar button with the sender's accessible name and hover title. Incomplete replies, local-only human delivery and actionable run states remain visible. Reply/copy tools appear on hover or keyboard focus; touch devices give them a separate row. Day separators and sidebar update times remain orientation aids. Normal connected status and composer keyboard hints are omitted. Focus mode hides the conversation list while keeping the navigation rail available; its toolbar button and shortcuts reveal the list before changing screens. The message timeline uses a slim, rounded scrollbar with a transparent track (6 CSS pixels in Electron), a muted thumb that becomes clearer on hover or keyboard focus, and stronger visibility in increased-contrast or forced-color modes.
 
@@ -826,7 +826,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 
-Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。短间隔的同一发送方消息通过 `data-connected` 分组，并把相邻的角压平。每条消息的 `web-peer-time` 在 `web-peer-bubble` 内、正文末尾显示，放得下就与最后一行同行，放不下落在正文下方。翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
+Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。十五分钟内的同一发送方消息通过 `data-connected` 分组，并把相邻的角压平。每条消息的 `web-peer-time` 在 `web-peer-bubble` 内、正文末尾显示，放得下就与最后一行同行，放不下落在正文下方。翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
 
 深链指向的会话已不在账号内（好友、Agent、群聊、运行器或工作区）时，阅读区显示 `web-conversation-unavailable`（「这个会话当前不可用。」）与「返回会话列表」，不再显示各面板自己的输入错误。运行器目录仍在读取或读取失败时保持面板原有状态。
 
