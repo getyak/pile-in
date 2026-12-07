@@ -124,3 +124,46 @@ test('an existing custom A2A Agent keeps its name, routing and conversation', as
       inputMicrosPerMillion: 300_000, outputMicrosPerMillion: 1_200_000 } }], Date.now), /identity conflicts/);
   assert.equal(service.act('owner', { action: 'chat', agentId: 'pile-in-ai' }).turns[0].text, 'Existing question');
 });
+
+test('a long official answer is cut and says so', async t => {
+  const upstream = createServer(async (request, response) => {
+    for await (const chunk of request) { /* drain the request */ }
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ message: { content: '长'.repeat(20_000) } }],
+      usage: { prompt_tokens: 10, completion_tokens: 10 } }));
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE people(code TEXT PRIMARY KEY);
+    INSERT INTO people VALUES ('owner');
+    CREATE TABLE friend_accounts(code TEXT PRIMARY KEY,email_key TEXT);
+    INSERT INTO friend_accounts VALUES ('owner','owner@example.test');`);
+  const accounts = {
+    mac: (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex'),
+    emailKey: email => email.toLowerCase(),
+  };
+  const hosted = { id: 'pile-in-ai', name: 'Pile In AI',
+    url: 'http://127.0.0.1:' + upstream.address().port + '/chat/completions',
+    token: 'fixture-token', emails: ['owner@example.test'],
+    deepseek: { model: 'deepseek-flash', providerLabel: 'DeepSeek', dailyTurns: 5, dailyBudgetMicros: 500_000,
+      monthlyBudgetMicros: 1_000_000, inputMicrosPerMillion: 300_000, outputMicrosPerMillion: 1_200_000 } };
+  const service = new WebAgentService({ db }, accounts, [hosted], Date.now);
+  t.after(async () => { await service.close(); db.close(); });
+  const version = service.act('owner', { action: 'list' }).agents[0].hosted.version;
+  const receipt = service.act('owner', { action: 'send', agentId: 'pile-in-ai', clientId: randomUUID(),
+    text: '给我一段很长的回答', processorVersion: version });
+  let turn;
+  for (let n = 0; n < 100; n++) {
+    turn = service.act('owner', { action: 'chat', agentId: 'pile-in-ai' }).turns.find(item => item.id === receipt.jobId);
+    if (turn?.status === 'completed') break;
+    if (turn && !['queued', 'running'].includes(turn.status)) assert.fail(turn.error);
+    await delay(20);
+  }
+  assert.equal(turn.status, 'completed');
+  assert.equal(turn.reply.length, 12_000);
+  assert.equal(turn.truncated, true);
+  const exported = service.act('owner', { action: 'export', agentId: 'pile-in-ai' }).turns.find(item => item.id === receipt.jobId);
+  assert.equal(exported.truncated, true);
+});

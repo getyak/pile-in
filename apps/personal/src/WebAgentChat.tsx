@@ -544,13 +544,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     }
   }
 
+  const [retryReused, setRetryReused] = useState(false);
   async function updateJob(action: JobAction, id: string) {
     if (jobActionInFlight.current) return;
     jobActionInFlight.current = true;
     setJobAction({ id, action });
     setActionError("");
+    setRetryReused(false);
     try {
-      await webAgentAction(actorCode, action, { agentId: agent.id, jobId: id });
+      const result = await webAgentAction<{ jobId?: string; reused?: boolean }>(actorCode, action, { agentId: agent.id, jobId: id });
+      setRetryReused(action === "retry" && result?.reused === true);
       setRefresh(current => current + 1);
     } catch (error) {
       if (webSessionChanged(error)) onSessionChanged();
@@ -590,7 +593,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     {turn.status !== "completed" && <div className="web-turn-status" role={interactive ? "status" : undefined} data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
-      <span>{turn.error ? (turn.status === "failed" ? `${statusLabel.failed}。${turn.error}` : turn.error) : statusLabel[turn.status]}</span>
+      <span>{turn.error ? (turn.status === "failed" || turn.status === "running" ? `${statusLabel[turn.status]}。${turn.error}` : turn.error) : statusLabel[turn.status]}</span>
       {interactive && active(turn) && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-stop" onClick={() => void updateJob("cancel", turn.id)}>
         <Square size={13} aria-hidden="true" />{jobAction?.id === turn.id && jobAction.action === "cancel" ? "正在停止…" : turn.status === "running" ? "停止" : "取消排队"}
       </button>}
@@ -688,7 +691,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       </div>}
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
       {blockedReason && <p className="web-attempt-hint" role="status" data-testid="web-agent-send-blocked">{blockedReason}</p>}
-      {paste.dropped > 0 && <p className="web-attempt-hint" role="status" data-testid="web-agent-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</p>}
+      {retryReused && <p className="web-attempt-hint" role="status" data-testid="web-agent-retry-reused">这次重试已经派发过，下面显示的是那一轮的结果。</p>}
+      {paste.dropped > 0 && <p className="web-attempt-hint" role="status" data-testid="web-agent-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
       {controlDraft && <p className="web-attempt-hint" role="status" data-testid="web-agent-control-notice">{controlCharactersNotice}
         <button type="button" className="web-button" data-testid="web-agent-control-cleanup" onClick={() => {
           updateDraft(stripControlCharacters(draft));

@@ -48,8 +48,8 @@ import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
 import type { FriendImageDescriptor } from "./friend-image-contract";
-import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
-import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
+import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline } from "./WebFriendThread";
+import { peerMessageDay, peerMessageTime, startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import "./friends.css";
@@ -583,7 +583,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     {imageError && <p role="alert" className="friends-error">{imageError}</p>}
     {tooLong && <p role="status" className="friends-muted">{image ? "图片说明最多 3990 字。" : "好友消息最多 4000 字，请删减草稿后发送。"}</p>}
     {blankDraft && <p role="status" className="friends-muted">这条消息没有可见内容，无法发送。</p>}
-    {paste.dropped > 0 && <p role="status" className="friends-muted" data-testid="friends-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</p>}
+    {paste.dropped > 0 && <p role="status" className="friends-muted" data-testid="friends-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
     {controlDraft && <p role="status" className="friends-muted" data-testid="friends-control-notice">{controlCharactersNotice}
       <button type="button" className="friends-text" data-testid="friends-control-cleanup" onClick={() => {
         setDraft(stripControlCharacters(draft));

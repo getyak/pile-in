@@ -3,6 +3,8 @@ import { MessageCircle, Shapes, Users } from 'lucide-react';
 import { ChatComposer } from './ChatComposer';
 import { ChatBubble, ChatSendButton } from './ChatMessage';
 import { ComposerEmojiButton, submitComposerOnEnter } from './ComposerEmojiButton';
+import { composerPasteNotice } from './composer-emoji';
+import { useComposerPaste } from './composer-paste';
 import { Avatar, groupAvatarMembers } from './ContactAvatar';
 import { ChatPins, threadPinEntries } from './ChatPins';
 import { ConversationTimeline } from './ConversationTimeline';
@@ -20,6 +22,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
   const pendingPosition = useRef(restored.pendingPosition);
   const followBottom = useRef(true);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const paste = useComposerPaste(composerInput, draft, setDraft);
   const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const current = useRef(draft); current.current = draft;
   const currentReply = useRef(reply); currentReply.current = reply; const timeline = useRef<HTMLDivElement>(null), sending = useRef(false), pending = useRef<GroupEnvelope | null>(restored.pending);
@@ -92,11 +95,12 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
     }}><details className="group-brief-summary"><summary>这次一起做什么</summary><p>{room.brief}</p></details><ConversationTimeline preserveWindow={!followBottom.current} pending={pendingState ? { clientId: pendingState.clientId, ...pendingPosition.current } : undefined} pendingContent={pendingContent} jumpRequest={pinJump} thread={room.thread} contacts={room.contacts} serviceAvatars={{}} viewerId={room.me.id} ownerControls={false} limit={limit} onMore={minimum => { followBottom.current = false; setLimit(n => Math.max(n + 80, minimum ?? 0)); }} onReply={setReply} onContact={() => {}} onSource={() => {}} onRun={() => {}} onReaction={(message, emoji, active) => { if (!offline) void onAction({ type: 'reaction', messageId: message.id, emoji, active, clientId: crypto.randomUUID() }).catch(e => setError(e instanceof Error ? e.message : '回应没有保存')); }} onError={setError} busy={busy ? 'sending' : ''} />
       </div>
       <div className="im-composer-area">{reply && <div className="im-composer-reply"><span>回复：{reply.text.slice(0, 70)}</span><button onClick={() => setReply(null)}>取消</button></div>}{error && <p className="group-error" role="alert">{error}</p>}{pendingState && !busy && <button className="im-text-button" data-testid="group-reconcile-send" disabled={offline} onClick={() => void submit(pendingState)}>核对上一条发送，再继续写</button>}
+        {paste.dropped > 0 && <p className="group-composer-caption" role="status" data-testid="group-guest-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
         <form onSubmit={e => { e.preventDefault(); send(); }}>
           <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={setDraft} />}
             send={<ChatSendButton testId="group-send" sending={busy} disabled={busy || Boolean(pendingState) || offline || !draft.trim()} />}>
             <textarea ref={composerInput} aria-label="群消息" data-testid="group-message" value={draft} rows={1} maxLength={4000}
-              placeholder="发送消息…" onChange={e => setDraft(e.target.value)} onKeyDown={submitComposerOnEnter} />
+              placeholder="发送消息…" onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
           </ChatComposer>
         </form>
         <small className="group-composer-caption">{offline ? '连接中断，草稿保留在这里' : `你是 ${room.me.id === 'self' ? '主人' : room.roster.find(p => p.id === room.me.id)?.name || '朋友'}。${room.share?.agents.length ? `还可执行 ${room.remainingTurns} 次 Agent 任务。` : ''}`}</small></div>

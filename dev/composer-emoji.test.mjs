@@ -36,8 +36,13 @@ test("measures the room a paste has after the selection it replaces", () => {
 });
 
 test("never leaves half an emoji behind when the limit lands inside one", () => {
-  assert.deepEqual(pasteIntoComposer("", 0, 0, "👍🏽好", 3), { value: "", caret: 0, dropped: 5 });
+  assert.deepEqual(pasteIntoComposer("", 0, 0, "👍🏽好", 3), { value: "", caret: 0, dropped: 2 });
   assert.deepEqual(pasteIntoComposer("", 0, 0, "👍🏽好", 4), { value: "👍🏽", caret: 4, dropped: 1 });
+});
+
+test("never splits an emoji that the draft's own caret or selection lands inside", () => {
+  assert.deepEqual(pasteIntoComposer("👍🏽abc", 0, 2, "X", 4000), { value: "Xabc", caret: 1, dropped: 0 });
+  assert.deepEqual(pasteIntoComposer("ab🇨🇳cd", 3, 3, "X", 4000), { value: "ab🇨🇳Xcd", caret: 7, dropped: 0 });
 });
 
 test("drops the whole paste when the draft already fills the limit", () => {
@@ -48,8 +53,8 @@ test("pastes freely when the composer has no limit", () => {
   assert.deepEqual(pasteIntoComposer("甲", 1, 1, "乙丙", -1), { value: "甲乙丙", caret: 3, dropped: 0 });
 });
 
-test("names how many characters a paste lost", () => {
-  assert.equal(composerPasteNotice(12, 4000), "粘贴的内容超过 4000 字上限，多出的 12 字没有粘贴。");
+test("names the field's limit and how many characters did not fit", () => {
+  assert.equal(composerPasteNotice(12, 4000), "输入框最多 4000 字，这次有 12 字没有粘贴。");
 });
 
 test("reserves Enter in input composition or with a modifier", () => {

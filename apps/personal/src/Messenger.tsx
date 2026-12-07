@@ -1,5 +1,6 @@
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
-import { isComposerSendKey } from "./composer-emoji";
+import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
+import { useComposerPaste } from "./composer-paste";
 import { friendPersonPortrait, groupAvatarMembers } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -419,6 +420,7 @@ function Messenger() {
       ? { ...emptyDraft(), mode: draft.mode, connectionId: draft.connectionId }
       : { ...draft, pending: undefined });
   }, [confirmedText, draft, selected, sending, friendsState, friendsError, accountDraft.clearSent]);
+  const paste = useComposerPaste(input, composerText, text => editDraft({ text }));
   const editDraft = (patch: Partial<Draft>) => {
     if (!currentId.current) return;
     const { text, ...metadata } = patch;
@@ -1890,7 +1892,7 @@ function Messenger() {
                 disabled={!connected || sending || Boolean(draft.pending && !draft.pending.workingDirectoryRejected)} />}
             </>} send={<ChatSendButton label={draft.pending?.workingDirectoryRejected ? "按当前工作目录重试" : draft.pending ? "重试发送原消息" : "发送消息"} sending={sending}
               disabled={sending || uploadingAttachments.includes(selected || "") || !connected || workingDirectoryPending || Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || (!draft.pending && !composerText.trim() && !draft.attachments.length)} />}>
-              <textarea ref={input} rows={1} maxLength={30000} value={composerText}
+              <textarea ref={input} rows={1} maxLength={30000} value={composerText} onPaste={paste.onPaste}
                 onChange={e => { setManualMention(undefined); setMentionCaretAtEnd(e.target.selectionStart === e.target.value.length && e.target.selectionEnd === e.target.value.length); editDraft({ text: e.target.value }); }}
                 onSelect={e => setMentionCaretAtEnd(e.currentTarget.selectionStart === e.currentTarget.value.length && e.currentTarget.selectionEnd === e.currentTarget.value.length)}
                 onBlur={() => setManualMention(undefined)}
@@ -1901,6 +1903,7 @@ function Messenger() {
             </ChatComposer>
           </form>
           {(selected === "new" || (thread && !thread.kind)) && <details className="im-send-options"><summary data-testid="im-send-options-toggle">{(draft.mode || (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode) || "local") === "local" ? "本地整理" : (draft.mode || (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode)) === "connection" ? data?.connections.find(c => c.id === (draft.connectionId ?? thread?.runs.at(-1)?.connectionId))?.name || "原连接已移除" : "本机助手"}<ChevronRight size={13} /></summary><div><label>发送方式<select data-testid="im-task-mode" value={draft.mode || (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode) || "local"} onChange={e => editDraft({ mode: e.target.value as Draft["mode"], connectionId: e.target.value === "connection" ? draft.connectionId ?? thread?.runs.at(-1)?.connectionId ?? "" : "" })}><option value="local">本地整理资料</option><option value="codex">本机助手</option><option value="connection">已连接服务</option></select></label>{(draft.mode || (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode)) === "connection" && <label>选择连接<select data-testid="im-task-connection" value={draft.connectionId ?? thread?.runs.at(-1)?.connectionId ?? ""} onChange={e => editDraft({ connectionId: e.target.value })}><option value="">请选择原连接</option>{data?.connections.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}{Boolean(draft.connectionId) && !data?.connections.some(c => c.id === draft.connectionId) && <option value={draft.connectionId}>原连接已移除</option>}</select></label>}</div></details>}
+          {paste.dropped > 0 && <p className="im-composer-hint" role="status" data-testid="im-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
           {uploadingAttachments.includes(selected || "") && <p className="im-composer-hint" role="status">正在添加附件…</p>}
           {draft.recoveryError && <p className="im-error" role="alert">{draft.recoveryError}</p>}
           {draftWarning && <p className="im-error" role="alert">本机草稿存储已满，当前内容仅保留在此窗口，请先复制保存。</p>}

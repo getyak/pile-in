@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowDownToLine, ArrowUpRight, ChevronRight, MessageCircle, ShieldCheck } from "lucide-react";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
+import { composerPasteNotice } from "./composer-emoji";
+import { useComposerPaste } from "./composer-paste";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
 import { readChatSend, saveChatSend } from "./chat-outbox";
@@ -93,6 +95,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
   const editDraft = useCallback((text: string) => {
     setDraft(text);
   }, []);
+  const paste = useComposerPaste(composerInput, draft, editDraft);
 
   const clearDraft = useCallback(() => {
     pending.current = null;
@@ -449,11 +452,12 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
         {view.access === "pending" && view.pendingRequestId && <button type="button" className="text-button"
           disabled={busy} onClick={withdraw} data-testid="agent-share-withdraw-request">撤回申请</button>}
       </div>}
+      {!locked && paste.dropped > 0 && <p className="friends-muted" role="status" data-testid="agent-share-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
       {!locked && <form className="im-composer-area" onSubmit={send}>
         <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={editDraft} disabled={view.busy} />}
           send={<ChatSendButton testId="agent-share-send" disabled={busy || Boolean(outgoing && !outgoing.abandoned) || view.busy || !draft.trim()} sending={busy} />}>
           <textarea ref={composerInput} aria-label={`给 ${card.name} 的消息`} data-testid="agent-share-message-input" placeholder="发送消息…" rows={1} maxLength={4000}
-            value={draft} onChange={event => editDraft(event.target.value)} onKeyDown={submitComposerOnEnter} />
+            value={draft} onChange={event => editDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
         </ChatComposer>
       </form>}
     </section>
