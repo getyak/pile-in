@@ -21,9 +21,11 @@ export function messageInput(input, textLimit) {
   for (const part of content.parts) {
     if (part?.type === 'text' && typeof part.text === 'string' && Object.keys(part).length === 2 && text === undefined) {
       if (part.text.length > textLimit) throw invalidContent();
-      const trimmed = part.text.trim();
-      text = hasVisibleText(trimmed) ? trimmed : undefined;
-      if (text) parts.push({ type: 'text', text });
+      text = part.text.trim();
+      // A text part that renders as nothing would silently change what the reader sees, so it is refused rather
+      // than dropped, even when the message also carries media.
+      if (!hasVisibleText(text)) throw invalidContent();
+      parts.push({ type: 'text', text });
     } else if (part?.type === 'media' && typeof part.id === 'string' && mediaId.test(part.id) &&
         Object.keys(part).length === 2 && !files.has(part.id)) {
       files.add(part.id);

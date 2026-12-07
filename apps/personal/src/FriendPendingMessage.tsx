@@ -9,8 +9,17 @@ export type PendingFailure = { message: string; retryAt?: number };
 function useWaitSeconds(retryAt?: number) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!retryAt || retryAt <= Date.now()) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    // A failure that arrives after the row mounted states a fresh wait, so the countdown starts from now rather
+    // than from the moment the row first rendered.
+    const started = Date.now();
+    setNow(started);
+    if (!retryAt || retryAt <= started) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      // The wait is over, so the row stops re-rendering twice a second while it stays on screen.
+      if (current >= retryAt) window.clearInterval(timer);
+    }, 500);
     return () => window.clearInterval(timer);
   }, [retryAt]);
   return retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;

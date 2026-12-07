@@ -914,6 +914,8 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 按下发送后，当前客户端先接受消息并清空输入框。文字会先以待发消息出现在时间线，后台继续同步好友服务、加密会话或来源工作区。存有下一条草稿时，上一条回执保留新草稿。Friends 私信和群聊按会话排队，以 `friends-pending-message` 显示待发内容。照片与说明一同移动到待发消息，预览为 `friends-pending-image`。通过 `friends-pending-retry` 重试时沿用原请求 ID。尚未确认的发送会保留相应的状态和恢复入口。配对运行器通过 `runner-pending-message` 显示本地消息，回执到达后保留此时正在编辑的新草稿。`runner-pending-discard` 放弃未确认的发送但保留原请求标识，`runner-abandoned-message` 在 `runner-messages` 实时区域内保留被放弃消息的文字，`runner-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行；文字与上次不同时，`runner-abandoned-changed` 说明这次会作为新消息发送、可能重复执行。运行器读取因登录变更被拒时，独立的 `/friends` 页与工作区一样立刻锁定当前账号并重新读取：回到登录入口，或直接切到新登录的账号。
 
+待发行会显示服务给出的失败原因，而不是只说「发送尚未确认」。服务声明等待时间时，`friends-pending-retry` 在倒计时期间禁用并显示「请等待 N 秒」，倒计时结束后恢复为「重试发送」。只含不可见字符的草稿不会启用发送按钮，并提示没有可见内容。
+
 ## Marketing website
 
 `marketing-open-web` opens the public Web workspace from the hero. In the platform section, `marketing-mac-install` opens the `marketing-install` dialog. The steps `marketing-install-zip`, `marketing-install-move` and `marketing-install-kit` correspond to downloading the ZIP, moving the app into Applications, and opening it. `marketing-install-releases` opens the project's Releases. With JavaScript disabled, the platform link opens Releases directly.

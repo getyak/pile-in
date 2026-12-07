@@ -1241,8 +1241,13 @@ class FriendDirectory {
 function checkRate(buckets, key, limit) {
   const now = Date.now();
   if (buckets.size > 10_000) {
-    for (const [k, value] of buckets) if (value.reset <= now) buckets.delete(k);
-    if (buckets.size > 10_000 && !buckets.has(key)) throw busy(60);
+    let earliest = Infinity;
+    for (const [k, value] of buckets) {
+      if (value.reset <= now) buckets.delete(k);
+      else if (value.reset < earliest) earliest = value.reset;
+    }
+    // The service is full, so the honest wait is until the first live window frees a slot.
+    if (buckets.size > 10_000 && !buckets.has(key)) throw busy(Math.max(1, Math.ceil(((Number.isFinite(earliest) ? earliest : now + 60_000) - now) / 1000)));
   }
   const current = buckets.get(key);
   const bucket = current?.reset > now ? current : { used: 0, reset: now + 60_000 };
@@ -1380,7 +1385,8 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     const [accountBodies = 0, ipBodies = 0] = keys.map(key => imageBodies.get(key));
     if (activeImageBodies >= 16 || accountBodies >= 2 || ipBodies >= 6) {
       response.setHeader('Connection', 'close');
-      throw failure(429, 'friends_busy', '操作频繁，请稍后再试');
+      // A concurrency ceiling has no stated wait, so it says what it is instead of inventing a number of seconds.
+      throw failure(429, 'friends_busy', '图片服务正忙，请稍后再试');
     }
     imageBodies.set(keys[0], accountBodies + 1);
     imageBodies.set(keys[1], ipBodies + 1);
@@ -1422,7 +1428,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     wantsSendReceipt(input);
     const caption = input.caption === undefined ? '' : profileText(input.caption, 3990);
     const data = directImageBytes(input.base64);
-    if (activeImageEncodes >= 2) throw failure(429, 'friends_busy', '操作频繁，请稍后再试');
+    if (activeImageEncodes >= 2) throw failure(429, 'friends_busy', '图片服务正忙，请稍后再试');
     let normalized;
     activeImageEncodes++;
     try {
