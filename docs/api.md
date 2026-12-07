@@ -738,11 +738,11 @@ Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-
 | `cancel` | `agentId, jobId` | 请求停止，结果使用 `chat` 读回 |
 | `recheck` | `agentId, jobId` | 对已知远程任务执行只读核查 |
 | `acknowledge` | `agentId, jobId` | 用户确认已从原服务核查，可以继续发送 |
-| `retry` | `agentId, jobId` | 只对失败轮次可用：用原问题与附件新建一轮并返回新的 `jobId`；结果未知或已完成的轮次返回 `409` |
+| `retry` | `agentId, jobId` | 只对失败轮次可用：用原问题与附件新建一轮并返回 `jobId`；同一失败轮次再次重试返回第一次重试创建的那一轮，不会重复派发；结果未知或已完成的轮次返回 `409` |
 | `export` | `agentId, before?` | 同一分页结果，包含用户附件正文 |
 | `clear-history` | `agentId` | `{epoch}`，清除服务中的会话正文和附件，保留重试回执 |
 
-同一 Agent 同时只允许一轮在途。上一轮仍在排队或运行时，`send` 与 `clear-history` 返回 `409 web_agent_busy`；上一轮结果未知且未核查时返回 `409 web_agent_result_unresolved`。附件被拒返回 `400 web_agent_file`，文案指出文件名与原因：不是受支持的文本文件、空文件、超过单个文件 8 KB、合计超过 16 KB，或超过 3 个文件。失败轮次的 `error` 按远程结论区分执行失败、被拒绝、需要先授权和需要补充信息；远程已经答复的错误保留传输层的原始原因。
+同一 Agent 同时只允许一轮在途。上一轮仍在排队或运行时，`send`、`retry` 与 `clear-history` 返回 `409 web_agent_busy`；上一轮结果未知且未核查时返回 `409 web_agent_result_unresolved`。附件被拒返回 `400 web_agent_file`，文案指出原因，单个文件的问题会点名文件名：不是受支持的文本文件、空文件、超过单个文件 8 KB；合计超过 16 KB 或超过 3 个文件时不点名文件。失败轮次的 `error` 按远程结论区分执行失败、被拒绝、需要先授权和需要补充信息；首次派发时远程已经答复的错误保留传输层的原始原因。`search` 与 `export` 复用 `chat` 的读取实现，同样返回 `truncated:true`，进行中的回复被截断时也带这个标记。
 
 官方云端助手的固定 ID 为 `pile-in-ai`。`list` 和 `chat` 返回 `hosted`，包含 `state`（`ready`、`paused`、`quota`、`busy`）、`providerLabel`、`version`、`remaining`、`resetAt`（UTC 日配额重置时刻，毫秒）和可选的 `firstVisit`。客户端发送纯文本并附已展示的 `processorVersion`。处理方版本变化返回 `409 pile_in_ai_processor_changed`，个人额度已用完返回 `429 pile_in_ai_quota`，暂停或预算不足返回 `503 pile_in_ai_unavailable`。同一发送的回执可在处理方变化后读回。
 
