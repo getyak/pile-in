@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { APIError } from './store.mjs';
 import { pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
@@ -18,11 +18,21 @@ const fields = {
   cancel: ['agentId', 'jobId'],
   acknowledge: ['agentId', 'jobId'],
   recheck: ['agentId', 'jobId'],
+  retry: ['agentId', 'jobId'],
 };
 const invalid = () => new APIError(400, 'web_agent_input', '请检查 Agent 请求');
 const unavailable = () => new APIError(404, 'web_agent_unavailable', '找不到这个 Agent 或会话记录');
 const unresolved = () => new APIError(409, 'web_agent_result_unresolved', '请先核查上一条远程任务的结果。');
 const conflict = () => new APIError(409, 'web_agent_conflict', '请求状态已改变，请刷新后重试');
+// A turn that is still queued or running is why a second message cannot be sent, so it says so instead of
+// reporting a state conflict the reader cannot act on.
+const busy = () => new APIError(409, 'web_agent_busy', '上一条消息还在处理中，请等它完成或先停止。');
+// A retry has to be replay-safe: the same failed turn always derives the same client id, so a repeated click, or a
+// response that never arrived, returns the turn it already created instead of dispatching the remote task twice.
+const retryClientId = (owner, agent, source) => {
+  const hex = createHash('sha256').update(`web-agent-retry:${owner}:${agent}:${source}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
 const dispatchLimit = 3;
 const pageSize = 35;
 const fileTypes = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
@@ -100,17 +110,27 @@ function redactStrings(value, redact) {
   return value;
 }
 
+// A refused attachment names the file and the limit it broke, so the reader can fix it without guessing.
+const fileProblem = (name, detail) => new APIError(400, 'web_agent_file', `${name} ${detail}`);
+const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || '附件';
+
 function normalizeFiles(value) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 3) throw invalid();
+  if (!Array.isArray(value)) throw invalid();
+  if (value.length > 3) throw new APIError(400, 'web_agent_file', '最多添加 3 个文件');
   let bytes = 0;
   const files = [];
   for (const file of value) {
     if (!file || typeof file.name !== 'string' || typeof file.text !== 'string' ||
-        !fileTypes.test(file.name) || file.name.length > 100 || /[\\/\u0000-\u001f\u007f]/u.test(file.name) ||
+        file.name.length > 100 || /[\\/\u0000-\u001f\u007f]/u.test(file.name) ||
         invalidControl.test(file.text) || Object.keys(file).some(key => !['name', 'text'].includes(key))) throw invalid();
+    const name = printableName(file.name);
+    if (!fileTypes.test(file.name)) throw fileProblem(name, '不是受支持的文本文件（.txt、.md、.csv、.tsv、.json、.log、.yaml、.yml）');
     const size = Buffer.byteLength(file.text);
-    if (!size || size > maxFileBytes || (bytes += size) > maxAttachmentBytes) throw invalid();
+    if (!size) throw fileProblem(name, '是空文件');
+    if (size > maxFileBytes) throw fileProblem(name, `超过单个文件 ${maxFileBytes / 1024} KB 的上限`);
+    bytes += size;
+    if (bytes > maxAttachmentBytes) throw new APIError(400, 'web_agent_file', `附件合计超过 ${maxAttachmentBytes / 1024} KB 的上限`);
     files.push({ name: file.name, text: file.text });
   }
   return files;
@@ -153,6 +173,7 @@ export class WebAgentService {
     if (!columns.some(field => field.name === 'cleared_at')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN cleared_at INTEGER');
     if (!columns.some(field => field.name === 'read_version')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN read_version INTEGER NOT NULL DEFAULT 0');
     if (!columns.some(field => field.name === 'read_at')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN read_at INTEGER');
+    if (!columns.some(field => field.name === 'reply_truncated')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN reply_truncated INTEGER NOT NULL DEFAULT 0');
     if (!columns.some(field => field.name === 'read_sequence')) this.transaction(() => {
       this.db.exec(`
         ALTER TABLE web_agent_turns ADD COLUMN read_sequence INTEGER NOT NULL DEFAULT 0;
@@ -245,6 +266,7 @@ export class WebAgentService {
     if (input.action === 'clear-history') return this.clear(owner, input.agentId);
     if (input.action === 'cancel') return this.cancel(owner, input);
     if (input.action === 'acknowledge' || input.action === 'recheck') return this.review(owner, input, entry.binding);
+    if (input.action === 'retry') return this.retry(owner, input, entry.binding, entry.hosted);
     if (entry.hosted) return this.transaction(() => this.send(owner, input, entry.binding, entry.hosted), true);
     if (input.processorVersion !== undefined) throw invalid();
     return this.send(owner, input, entry.binding);
@@ -340,7 +362,7 @@ export class WebAgentService {
     }
     const match = term === undefined ? '' : ` AND (instr(web_agent_search_normalize(question),?) OR
       instr(web_agent_search_normalize(reply),?) OR instr(web_agent_search_normalize(partial),?))`;
-    const rows = this.db.prepare(`SELECT id,client_id,question,status,reply,partial,error,created,reviewed_at,task_id,binding,files_json,read_at,read_version FROM web_agent_turns
+    const rows = this.db.prepare(`SELECT id,client_id,question,status,reply,partial,error,created,reviewed_at,task_id,binding,files_json,read_at,read_version,reply_truncated FROM web_agent_turns
       WHERE owner=? AND agent=? AND cleared_at IS NULL AND rowid<?${match} ORDER BY rowid DESC LIMIT ?`)
       .all(owner, agent, beforeRow, ...(term === undefined ? [] : [term, term, term]), size + 1);
     const hasMore = rows.length > size;
@@ -351,6 +373,7 @@ export class WebAgentService {
         id: row.id, text: row.question, reply: row.reply, status: row.status, createdAt: new Date(row.created).toISOString(),
         ...(action === 'chat' && { outgoingClientId: row.client_id }),
         ...(row.partial && { partial: row.partial }), ...(row.error && { error: row.error }),
+        ...(row.reply_truncated === 1 && { truncated: true }),
         ...(action === 'chat' && row.read_at === null && row.status !== 'queued' && row.status !== 'running' && { readVersion: row.read_version }),
         ...(row.files_json && { files: JSON.parse(row.files_json).map(file => action === 'export'
           ? file : { name: file.name, bytes: Buffer.byteLength(file.text) }) }),
@@ -391,6 +414,7 @@ export class WebAgentService {
       const concurrent = readReceipt();
       if (concurrent) return receiptView(concurrent);
       if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status='unknown' AND reviewed_at IS NULL LIMIT 1").get(owner, agent)) throw unresolved();
+      if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status IN ('queued','running') LIMIT 1").get(owner, agent)) throw busy();
       throw conflict();
     }
     if (hosted) this.pileInAi.reserve(id, owner, hosted, now);
@@ -400,14 +424,14 @@ export class WebAgentService {
 
   clear(owner, agent) {
     return this.transaction(() => {
-      if (this.db.prepare(`SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND
-        (status IN ('queued','running') OR (status='unknown' AND reviewed_at IS NULL)) LIMIT 1`).get(owner, agent)) throw unresolved();
+      if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status IN ('queued','running') LIMIT 1").get(owner, agent)) throw busy();
+      if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status='unknown' AND reviewed_at IS NULL LIMIT 1").get(owner, agent)) throw unresolved();
       const older = this.db.prepare('SELECT id,question FROM web_agent_turns WHERE owner=? AND agent=? AND request_hash IS NULL AND cleared_at IS NULL').all(owner, agent);
       const bind = this.db.prepare('UPDATE web_agent_turns SET request_hash=? WHERE id=?');
       for (const row of older) bind.run(this.accountMac('web-agent-request', owner, agent, row.question, []), row.id);
       const previous = this.epoch(owner, agent);
       const next = Math.max(this.clock(), previous + 1);
-      const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL
+      const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL,reply_truncated=0
          WHERE owner=? AND agent=? AND cleared_at IS NULL`).run(next, owner, agent);
       return { epoch: result.changes ? next : previous };
     }, true);
@@ -431,6 +455,20 @@ export class WebAgentService {
     }
     queueMicrotask(() => this.tick());
     return {};
+  }
+
+  // Only a turn the remote already failed or refused may run again, and it runs as a new turn with the same
+  // question and attachments. An unknown result still needs its review, so it cannot be retried from here.
+  retry(owner, { agentId: agent, jobId: id }, binding, hosted) {
+    if (typeof id !== 'string' || !jobId.test(id)) throw invalid();
+    const row = this.db.prepare('SELECT question, files_json, status FROM web_agent_turns WHERE owner=? AND agent=? AND id=? AND cleared_at IS NULL')
+      .get(owner, agent, id);
+    if (!row) throw unavailable();
+    if (row.status !== 'failed') throw conflict();
+    const input = { agentId: agent, clientId: retryClientId(owner, agent, id), text: row.question,
+      ...(row.files_json && { files: JSON.parse(row.files_json) }),
+      ...(hosted && { processorVersion: hosted.version }) };
+    return hosted ? this.transaction(() => this.send(owner, input, binding, hosted), true) : this.send(owner, input, binding);
   }
 
   review(owner, { action, agentId: agent, jobId: id }, binding) {
@@ -486,9 +524,9 @@ export class WebAgentService {
     }
   }
 
-  save(row, status, { reply = null, partial = null, error = null, taskId = row.task_id } = {}) {
-    return this.db.prepare(`UPDATE web_agent_turns SET status=?,reply=?,partial=?,error=?,task_id=?,retry_at=?,lease_id=NULL,lease_until=NULL
-      WHERE id=? AND status='running' AND lease_id=?`).run(status, reply, partial, error, taskId, this.clock() + 1200, row.id, row.lease_id);
+  save(row, status, { reply = null, partial = null, error = null, taskId = row.task_id, truncated = false } = {}) {
+    return this.db.prepare(`UPDATE web_agent_turns SET status=?,reply=?,partial=?,error=?,task_id=?,retry_at=?,lease_id=NULL,lease_until=NULL,reply_truncated=?
+      WHERE id=? AND status='running' AND lease_id=?`).run(status, reply, partial, error, taskId, this.clock() + 1200, truncated ? 1 : 0, row.id, row.lease_id);
   }
 
   async run(row, signal) {
@@ -525,7 +563,7 @@ export class WebAgentService {
         method === 'message/send' ? sendTimeout : undefined);
       if (result.kind === 'message') {
         const text = result.role === 'agent' ? replyText(result.parts).trim() : '';
-        this.save(row, text ? 'completed' : 'unknown', text ? { reply: text.slice(0, maxReply) } : { error: 'Agent 没有返回可确认的文字回复。' });
+        this.save(row, text ? 'completed' : 'unknown', text ? { reply: text.slice(0, maxReply), truncated: text.length > maxReply } : { error: 'Agent 没有返回可确认的文字回复。' });
         return;
       }
       if (!result.id || (row.task_id && result.id !== row.task_id)) {
@@ -535,17 +573,24 @@ export class WebAgentService {
       const state = result.status?.state;
       const text = (replyText(result.artifacts?.flatMap(artifact => artifact.parts ?? [])) || replyText(result.status?.message?.parts)).trim();
       if (result.metadata?.uncertain === true) this.save(row, 'unknown', { taskId: result.id, error: '远程执行结果待核查。' });
-      else if (state === 'completed' && text) this.save(row, 'completed', { taskId: result.id, reply: text.slice(0, maxReply) });
+      else if (state === 'completed' && text) this.save(row, 'completed', { taskId: result.id, reply: text.slice(0, maxReply), truncated: text.length > maxReply });
       else if (cancelling && state !== 'canceled') this.save(row, 'unknown', { error: '远程服务未确认任务停止。' });
       else if (state === 'canceled') this.save(row, 'cancelled', { taskId: result.id });
-      else if (['failed', 'rejected', 'auth-required', 'input-required'].includes(state)) this.save(row, 'failed', { taskId: result.id, error: 'Agent 未完成，或需要在远程服务处理。' });
-      else if (state === 'submitted' || state === 'working') this.save(row, 'running', { taskId: result.id, partial: text.slice(0, maxReply) || null });
+      // Each remote outcome says what the reader can do next, instead of collapsing into one sentence.
+      else if (state === 'failed') this.save(row, 'failed', { taskId: result.id, error: '远程任务没有完成，可以重试。' });
+      else if (state === 'rejected') this.save(row, 'failed', { taskId: result.id, error: 'Agent 拒绝了这条消息。' });
+      else if (state === 'auth-required') this.save(row, 'failed', { taskId: result.id, error: 'Agent 需要先在远程服务完成授权。' });
+      else if (state === 'input-required') this.save(row, 'failed', { taskId: result.id, error: 'Agent 需要补充信息才能继续。' });
+      else if (state === 'submitted' || state === 'working') this.save(row, 'running', { taskId: result.id, partial: text.slice(0, maxReply) || null, truncated: text.length > maxReply });
       else this.save(row, 'unknown', { taskId: result.id, error: '远程执行结果待核查。' });
-    } catch {
+    } catch (error) {
+      // The transport already states what went wrong whenever the remote answered at all, so an unconfirmed
+      // result keeps that reason instead of calling every failure a broken connection.
+      const stated = error instanceof APIError ? error.message : null;
       this.save(row, row.task_id && !cancelling ? 'running' : 'unknown', {
         partial: cancelling ? null : row.partial,
         error: cancelling ? '远程服务未确认任务停止。'
-          : row.task_id ? '远程连接中断，正在核对任务结果。' : '远程连接中断，远程执行结果待核查。',
+          : stated ?? (row.task_id ? '远程连接中断，正在核对任务结果。' : '远程连接中断，远程执行结果待核查。'),
       });
     }
   }
