@@ -661,7 +661,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
         {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}</span>
       {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
-        dateTime={new Date(row.lastAt).toISOString()}>{timeLabel}</time>}
+        dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={row.name}
       reading={key ? { unread: hasUnread(kind, row), pending: reading.pending.has(key), toggle: () => {
         void reading.mark(key, !hasUnread(kind, row), row.readSequence).then(saved => {

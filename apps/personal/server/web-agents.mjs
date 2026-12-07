@@ -269,7 +269,10 @@ export class WebAgentService {
       WHERE owner=? AND agent=? AND cleared_at IS NULL ORDER BY rowid DESC LIMIT 1`).get(owner, agent);
     if (!row) return undefined;
     const answer = row.reply || row.partial || '';
-    return { at: row.created, status: row.status, mine: !answer, text: (answer || row.question).slice(0, 200) };
+    const preview = (answer || row.question).slice(0, 200);
+    // A preview must never end on half of a surrogate pair, which would render as a replacement character.
+    const last = preview.charCodeAt(preview.length - 1);
+    return { at: row.created, status: row.status, mine: !answer, text: last >= 0xd800 && last <= 0xdbff ? preview.slice(0, -1) : preview };
   }
 
   epoch(owner, agent) {

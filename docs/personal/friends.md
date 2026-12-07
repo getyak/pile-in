@@ -201,7 +201,7 @@ Web 请求页从账号快照读取好友申请和群聊邀请。支持账号绑�
 
 Mac 与 Web 的好友私信和群聊在窗口有焦点且最新消息实际可见时推进个人已读位置。阅读较早消息时，新的来信保留当前滚动位置，滚到最新消息后再更新。
 
-同步收件箱的验证账号会收到 `friendInbox`。`direct` 列出当前可访问且已有历史的私信，包含好友码、最近消息时间和未读状态。每项还带 `preview {kind,text,mine}`，`kind` 为 `text`、`image` 或 `file`，`mine` 表示最近一条是本人发的；列表只读该会话自己最新的一条消息。`rooms` 中已加入的群同样带 `lastMessageAt` 和 `preview {kind,text,mine,name}`，`name` 是发言者；待接受邀请的群和加入之前的历史不带预览。未读取决于对方是否发过晚于本人已读位置的新消息。同账号在另一设备发送的消息不会产生未读。`groupUnread` 列出本人仍在其中、且有可见新消息的群。群成员加入之前的消息和依赖这些消息的迟到 Agent 回复不进入未读标记。Mac 和 Web 从同一账户快照更新圆点。
+同步收件箱的验证账号会收到 `friendInbox`。`direct` 列出当前可访问且已有历史的私信，包含好友码、最近消息时间和未读状态。每项还带 `preview {kind,text,mine}`，`kind` 为 `text`、`image` 或 `file`，`mine` 表示最近一条是本人发的；列表只读该会话自己最新的一条消息。`rooms` 中已加入的群在有可见消息时同样带 `lastMessageAt` 和 `preview {kind,text,mine,name}`，`name` 是发言者；待接受邀请的群，以及可见消息全部落在加入边界之前的群不带预览。未读取决于对方是否发过晚于本人已读位置的新消息。同账号在另一设备发送的消息不会产生未读。`groupUnread` 列出本人仍在其中、且有可见新消息的群。群成员加入之前的消息和依赖这些消息的迟到 Agent 回复不进入未读标记。Mac 和 Web 从同一账户快照更新圆点。
 
 iPhone 的 Friends 私信在前台且会话底部可见时提交已读位置。好友服务用已登录状态中的 `mobileInboxReadPositions: true` 声明手机收件箱已支持同步。`mobile-inbox` 为有记录的私信返回本账号的 `readMessageId`，供同账号其他 iPhone 更新未读标记。尚未声明手机收件箱同步的服务继续使用本机已读标记。
 
