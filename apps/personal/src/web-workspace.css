@@ -77,9 +77,10 @@
 .web-workspace-page button:disabled { opacity: .5; }
 .web-workspace-page a { color: inherit; }
 /* Text selection, the caret and the touch highlight also come from styles.css on the Mac side. A selection takes
-   the accent tint and keeps an ink that reads on it, so selected text in an outgoing bubble does not end up
-   white on a pale tint. */
-.web-workspace-page ::selection { background: var(--web-tint); color: var(--web-ink); }
+   a tint of its own and keeps an ink that reads on it. The accent tint alone is the background of the entry panel,
+   the excerpt quote, the approval review and the pressed toggles, so a selection would disappear on them, and an
+   outgoing bubble's white text would sit on a pale tint. */
+.web-workspace-page ::selection { background: color-mix(in srgb, var(--web-accent) 32%, var(--web-bg)); color: var(--web-ink); }
 .web-workspace-page :is(input, textarea) { caret-color: var(--web-accent); }
 .web-workspace-page :is(button, a) { -webkit-tap-highlight-color: transparent; }
 
