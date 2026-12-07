@@ -6,6 +6,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
+import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
 
 type Attachment = { name: string; text: string };
@@ -92,6 +93,17 @@ function downloadText(name: string, text: string, type: string) {
 }
 
 const timeLabel = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
+const turnTime = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+// A turn from today shows its clock time and an older one keeps its date; the title always carries the full stamp.
+const turnTimeLabel = (value: string) => {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return startsPeerMessageDay(date, new Date()) ? turnTime.format(date) : peerMessageTime.format(date);
+};
+const turnTimeTitle = (value: string) => {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? `${peerMessageDay.format(date)} ${peerMessageTime.format(date)}` : undefined;
+};
 
 function hostedStatus(hosted: HostedWebAgent) {
   switch (hosted.state) {
@@ -550,7 +562,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
-      <p>{turn.text}</p>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}<time dateTime={turn.createdAt}>{timeLabel.format(new Date(turn.createdAt))}</time>
+      <p>{turn.text}<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time></p>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
     </div>
     {(turn.reply || turn.partial) && <div className="web-message web-agent-reply" data-testid={interactive ? "web-agent-message" : undefined} data-author="agent">
       <div className="web-reply-meta"><span className="web-reply-name">{agent.name}</span>

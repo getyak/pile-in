@@ -826,7 +826,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 
-Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。短间隔的同一发送方消息通过 `data-connected` 分组。时间在 `web-peer-bubble` 下方以 `web-peer-time` 显示，同一组只显示最后一条的时间，其余时间在悬停或键盘聚焦时出现，翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
+Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。短间隔的同一发送方消息通过 `data-connected` 分组，并把相邻的角压平。每条消息的 `web-peer-time` 在 `web-peer-bubble` 内、正文末尾显示，放得下就与最后一行同行，放不下落在正文下方。翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
 
 深链指向的会话已不在账号内（好友、Agent、群聊、运行器或工作区）时，阅读区显示 `web-conversation-unavailable`（「这个会话当前不可用。」）与「返回会话列表」，不再显示各面板自己的输入错误。运行器目录仍在读取或读取失败时保持面板原有状态。
 
