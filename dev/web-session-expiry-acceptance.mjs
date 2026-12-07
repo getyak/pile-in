@@ -64,7 +64,8 @@ try {
 
   await page.goto(service.origin + '/app?person=' + peer.code);
   await expect(page.getByTestId('friends-message-input')).toBeVisible();
-  await expect(page.getByText(peerMessage)).toBeVisible();
+  // The inbox row now previews the same text, so scope the thread assertion to the message bubble.
+  await expect(page.getByTestId('web-peer-bubble').getByText(peerMessage)).toBeVisible();
   const draft = 'An unsent draft that must survive the revoked session';
   await page.getByTestId('friends-message-input').fill(draft);
   const draftOf = async () => (await act(second.context, 'conversation-draft', { actorCode: owner.code, key: 'direct/' + peer.code })).draft.text;
@@ -108,7 +109,8 @@ try {
   await expect(page.getByTestId('web-workspace')).toBeVisible();
   await expect(expired).toHaveCount(0);
   await expect(page.getByTestId('friends-message-input')).toHaveValue(draft);
-  await expect(page.getByText(peerMessage)).toBeVisible();
+  // The inbox row now previews the same text, so scope the thread assertion to the message bubble.
+  await expect(page.getByTestId('web-peer-bubble').getByText(peerMessage)).toBeVisible();
   console.log('PASS signing in again reopens the same conversation with the unsent draft and no leftover expiry notice');
 
   // An older service never names the expiry; the browser itself must still explain why the workspace closed.
