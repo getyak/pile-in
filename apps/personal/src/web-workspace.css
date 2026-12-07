@@ -77,10 +77,17 @@
 .web-workspace-page button:disabled { opacity: .5; }
 .web-workspace-page a { color: inherit; }
 /* Text selection, the caret and the touch highlight also come from styles.css on the Mac side. A selection takes
-   a tint of its own and keeps an ink that reads on it. The accent tint alone is the background of the entry panel,
-   the excerpt quote, the approval review and the pressed toggles, so a selection would disappear on them, and an
-   outgoing bubble's white text would sit on a pale tint. */
+   a tint of its own and keeps an ink that reads on it: the accent tint alone is the background of several panels,
+   tiles and pressed controls, so a selection would disappear on them, and the Mac rule sets no colour, so a
+   selection in an outgoing bubble would be white on a pale tint. */
 .web-workspace-page ::selection { background: color-mix(in srgb, var(--web-accent) 32%, var(--web-bg)); color: var(--web-ink); }
+/* A filled surface needs a selection of its own: the mix above sits too close to the owner's bubble in dark mode.
+   A white wash marks the selection and keeps the surface's own white text. */
+:is(.web-peer-message.mine .web-peer-bubble, .web-peer-stream > .friends-message.mine, .web-user-message:not(.web-abandoned-message), .web-primary, .web-button-primary, .web-unread-badge)::selection,
+:is(.web-peer-message.mine .web-peer-bubble, .web-peer-stream > .friends-message.mine, .web-user-message:not(.web-abandoned-message), .web-primary, .web-button-primary, .web-unread-badge) ::selection {
+  background: color-mix(in srgb, #fff 20%, transparent);
+  color: #fff;
+}
 .web-workspace-page :is(input, textarea) { caret-color: var(--web-accent); }
 .web-workspace-page :is(button, a) { -webkit-tap-highlight-color: transparent; }
 
@@ -101,8 +108,8 @@
   .web-workspace-page *::-webkit-scrollbar-thumb:hover { background: var(--web-muted); }
   .web-workspace-page *::-webkit-scrollbar-button { display: none; }
 }
-/* Increased contrast strengthens secondary text and hairlines and outlines the selection, the way the Mac app
-   does (messenger.css:549). The filled colour follows the outgoing one, as it does at rest. */
+/* Increased contrast strengthens secondary text and hairlines and outlines the selected row and nav item, the way
+   the Mac app does (messenger.css:549). The filled colour follows the outgoing one, as it does at rest. */
 @media (prefers-contrast: more) {
   .web-workspace-page { --web-muted: var(--web-ink); --web-line: var(--web-muted); --web-outgoing: #163b54; --web-filled: #163b54; }
   .web-workspace-page * { --web-scrollbar: var(--web-ink); }
