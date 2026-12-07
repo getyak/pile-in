@@ -281,3 +281,66 @@ test('only explicitly published built-ins are available to every verified accoun
   assert.deepEqual(service.act('unverified', { action: 'list' }), { agents: [] });
   assert.equal(service.agentFor('second', 'private'), null);
 });
+
+test('a clipped prior turn never ends inside a character', async t => {
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE people (code TEXT PRIMARY KEY); INSERT INTO people VALUES ('owner');");
+  const service = new WebAgentService({ db }, { mac: () => 'binding', emailKey: email => email }, [], Date.now);
+  t.after(async () => { await service.close(); db.close(); });
+  // Both prior fields are one character longer than their limit, so a plain slice would cut an emoji in half.
+  db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,reply,status,created,deadline,retry_at)
+    VALUES ('prior','owner','agent','binding','client',?,?,'completed',1,0,0)`).run('字'.repeat(1999) + '👍', '答'.repeat(2499) + '🎉');
+  const context = service.context({ owner: 'owner', agent: 'agent', binding: 'binding', question: '现在这条', files_json: null, created: 2 });
+  const transcript = JSON.parse(context.slice(context.indexOf('['), context.indexOf(']') + 1));
+  assert.equal(transcript[0].user, '字'.repeat(1999));
+  assert.equal(transcript[0].agent, '答'.repeat(2499));
+  assert.ok(context.isWellFormed());
+});
+
+test('an unusable search query names the search term', async t => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE people (code TEXT PRIMARY KEY);');
+  const service = new WebAgentService({ db }, { mac: () => 'binding', emailKey: email => email }, [], Date.now);
+  t.after(async () => { await service.close(); db.close(); });
+  for (const query of ['', '   ', 'x'.repeat(101), 'x\u0007']) {
+    assert.throws(() => service.chat('owner', { action: 'search', agentId: 'agent', query }, 'binding'),
+      error => error.status === 400 && error.code === 'web_agent_search_query' && error.message.includes('搜索词'));
+  }
+  // A usable query still reads, so the new error did not swallow ordinary searches.
+  assert.deepEqual(service.chat('owner', { action: 'search', agentId: 'agent', query: '问题' }, 'binding').turns, []);
+  // The limit counts characters of the trimmed term: a padded hundred and sixty emoji both pass.
+  assert.deepEqual(service.chat('owner', { action: 'search', agentId: 'agent', query: 'x'.repeat(100) + ' ' }, 'binding').turns, []);
+  assert.deepEqual(service.chat('owner', { action: 'search', agentId: 'agent', query: '👍'.repeat(60) }, 'binding').turns, []);
+  // An unusable epoch is not blamed on the search term.
+  for (const epoch of [-1, 1.5, '3']) {
+    assert.throws(() => service.chat('owner', { action: 'search', agentId: 'agent', query: '问题', epoch }, 'binding'),
+      error => error.status === 400 && error.code === 'web_agent_input');
+  }
+});
+
+test('a prior turn at or under its limit reaches the Agent whole', async t => {
+  const build = () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec("CREATE TABLE people (code TEXT PRIMARY KEY); INSERT INTO people VALUES ('owner');");
+    return { db, service: new WebAgentService({ db }, { mac: () => 'binding', emailKey: email => email }, [], Date.now) };
+  };
+  const first = build(), second = build();
+  t.after(async () => { await first.service.close(); first.db.close(); await second.service.close(); second.db.close(); });
+  const insert = (db, question, reply) => db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,reply,status,created,deadline,retry_at)
+    VALUES ('prior','owner','agent','binding','client',?,?,'completed',1,0,0)`).run(question, reply);
+  const transcript = service => {
+    const context = service.context({ owner: 'owner', agent: 'agent', binding: 'binding', question: '现在这条', files_json: null, created: 2 });
+    return JSON.parse(context.slice(context.indexOf('['), context.indexOf(']') + 1));
+  };
+  // The pair ends exactly on the limit, so nothing may be dropped to make room for it.
+  const exactQuestion = '字'.repeat(1998) + '👍', exactReply = '答'.repeat(2498) + '🎉';
+  insert(first.db, exactQuestion, exactReply);
+  const exact = transcript(first.service);
+  assert.equal(exact[0].user, exactQuestion);
+  assert.equal(exact[0].agent, exactReply);
+  // A turn well under the limit is never touched.
+  insert(second.db, '短问题', '短答复');
+  const short = transcript(second.service);
+  assert.equal(short[0].user, '短问题');
+  assert.equal(short[0].agent, '短答复');
+});
