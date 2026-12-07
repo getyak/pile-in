@@ -14,14 +14,14 @@ type AttachedFile = { name: string; bytes: number };
 type TurnStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
 type Turn = {
   id: string; text: string; outgoingClientId?: string; reply?: string | null; partial?: string | null; status: TurnStatus; createdAt: string;
-  error?: string; needsReview?: boolean; canRecheck?: boolean; files?: AttachedFile[]; readVersion?: number;
+  error?: string; needsReview?: boolean; canRecheck?: boolean; files?: AttachedFile[]; readVersion?: number; truncated?: boolean;
 };
 type History = { turns: Turn[]; hasMore: boolean; epoch?: number; hosted?: HostedWebAgent };
 type SearchPage = { turns: Turn[]; nextBefore: string | null; epoch: number };
 type ReadReceipt = { id: string; version: number };
 type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; hasMore: boolean; epoch?: number };
 type SendAttempt = { clientId: string; text: string; files?: Attachment[]; jobId?: string; abandoned?: boolean; processorVersion?: string };
-type JobAction = "cancel" | "recheck" | "acknowledge";
+type JobAction = "cancel" | "recheck" | "acknowledge" | "retry";
 
 const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
   queued: "等待执行",
@@ -559,6 +559,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const searchFailure = searchError?.query === term ? searchError.message : "";
   const needsReview = turns.some(turn => turn.needsReview);
   const waitForReply = !loaded || Boolean(confirmedJob) || needsReview || turns.some(active);
+  // The composer says why it cannot send, so pressing Enter is never a silent no-op.
+  const blockedReason = sending || !loaded ? ""
+    : confirmedJob || turns.some(active) ? "上一条消息还在处理中，可以先停止，或等它完成再发。"
+    : needsReview ? (hosted ? "上一条回复未能确认。点「继续发新消息」后即可再发。" : "核对上一轮结果后即可继续发送消息。")
+    : "";
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
@@ -573,6 +578,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       <div data-read-id={interactive && turn.status === "completed" && turn.readVersion !== undefined ? turn.id : undefined}
         data-read-version={interactive && turn.status === "completed" ? turn.readVersion : undefined}>
         <RichText text={turn.reply || turn.partial || ""} disableLinks={Boolean(hosted)} />
+        {turn.truncated && <p className="web-turn-note" data-testid={interactive ? "web-agent-truncated" : undefined}>回复超过 12000 字符，已截断。</p>}
       </div>
     </div>}
     {turn.status !== "completed" && <div className="web-turn-status" role={interactive ? "status" : undefined} data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
@@ -581,6 +587,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       <span>{turn.status === "unknown" && turn.error ? turn.error : statusLabel[turn.status]}{turn.status === "failed" && turn.error ? `。${turn.error}` : ""}</span>
       {interactive && active(turn) && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-stop" onClick={() => void updateJob("cancel", turn.id)}>
         <Square size={13} aria-hidden="true" />{jobAction?.id === turn.id && jobAction.action === "cancel" ? "正在停止…" : turn.status === "running" ? "停止" : "取消排队"}
+      </button>}
+      {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
+        {jobAction?.id === turn.id && jobAction.action === "retry" ? "正在重试…" : "重试"}
       </button>}
       {interactive && turn.needsReview && <>
         {turn.canRecheck && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-recheck" onClick={() => void updateJob("recheck", turn.id)}>
@@ -672,9 +681,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         {onOpenGuide && <button type="button" className="web-button" onClick={onOpenGuide} data-testid="web-pile-in-ai-guide">使用指南</button>}
       </div>}
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
-      {needsReview && <p className="web-attempt-hint" role="status">
-        {hosted ? "上一条回复未能确认。你可以继续发新消息。" : "核对上一轮结果后即可继续发送消息。"}
-      </p>}
+      {blockedReason && <p className="web-attempt-hint" role="status" data-testid="web-agent-send-blocked">{blockedReason}</p>}
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}

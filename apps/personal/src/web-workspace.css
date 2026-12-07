@@ -698,6 +698,7 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-turn-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--web-muted); font-size: 13px; }
 .web-turn-status[data-status="failed"], .web-action-error { color: var(--web-danger); }
 .web-turn-status .web-button { min-height: 32px; font-size: 13px; }
+.web-turn-note { margin: 6px 0 0; color: var(--web-muted); font-size: 12px; }
 .web-jump { align-self: center; margin: 4px 0; }
 .web-composer { width: min(100%, 746px); margin-inline: auto; padding: 8px clamp(12px, 3vw, 28px) max(14px, env(safe-area-inset-bottom)); }
 .web-composer :is(.web-action-error, .web-attempt-hint) { margin: 0 0 4px; font-size: 13px; }
