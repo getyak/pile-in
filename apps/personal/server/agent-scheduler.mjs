@@ -1,4 +1,5 @@
 import { APIError, connectionIdentity, digest } from './store.mjs';
+import { controlCharacterCode, hasControlCharacters, stripControlCharacters } from './message-control.mjs';
 
 const MINUTE = 60_000;
 const active = ['queued', 'running', 'verifying', 'needs_input'];
@@ -80,6 +81,8 @@ export class AgentScheduler {
     if (body.version !== previous.version) fail('目标或调度已更新，请刷新后再保存', 'version_conflict', 409);
     const goal = body.goal, scheduler = body.scheduler;
     if (!goal || typeof goal.text !== 'string' || goal.text.length > 12000 || !['active', 'paused', 'completed'].includes(goal.status)) fail('请填写有效的目标与目标状态');
+    // A scheduled run sends this text as a message, so it is refused here rather than when the timer fires.
+    if (hasControlCharacters(goal.text)) fail('目标里有不可见的控制字符，请删掉后再保存。', controlCharacterCode);
     if (!scheduler || typeof scheduler.enabled !== 'boolean' || !['interval', 'daily', 'autonomous'].includes(scheduler.mode) ||
         !Number.isInteger(scheduler.intervalMinutes) || scheduler.intervalMinutes < 15 || scheduler.intervalMinutes > (scheduler.mode === 'autonomous' ? 1440 : 10080) ||
         typeof scheduler.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduler.time) ||
@@ -124,10 +127,12 @@ export class AgentScheduler {
     const previous = this.store.get('schedule_slot', receiptId);
     if (previous) return { ...previous, control: this.get(contactId) };
     const thread = this.messenger.createChat({ kind: 'direct', memberIds: [contactId] });
-    const result = this.messenger.appendMessage(thread, { text: `按自己的目标继续本次工作：\n${record.goal.text}`, attachments: [], memoryIds: [] }, this.options.validateInput, 'self', { goalSchedule: true });
+    // A goal saved before the rule existed still runs: the timer strips what a new save now refuses.
+    const goalText = stripControlCharacters(record.goal.text);
+    const result = this.messenger.appendMessage(thread, { text: `按自己的目标继续本次工作：\n${goalText}`, attachments: [], memoryIds: [] }, this.options.validateInput, 'self', { goalSchedule: true });
     const run = result.runs.at(-1), message = result.messages.find(item => item.id === run.messageId);
     run.agentSchedule = { contactId, version: record.version, trigger, slot, acceptedAt, goal: structuredClone(record.goal), mode: record.scheduler.mode, timeZone: record.scheduler.timeZone, maxRunsPerDay: record.scheduler.maxRunsPerDay };
-    Object.assign(message, { role: 'system', contactId: null, trigger: 'agent_schedule', text: `${trigger === 'timer' ? '调度器' : '手动运行目标'} · ${contact.name}\n${record.goal.text}` });
+    Object.assign(message, { role: 'system', contactId: null, trigger: 'agent_schedule', text: `${trigger === 'timer' ? '调度器' : '手动运行目标'} · ${contact.name}\n${goalText}` });
     this.store.put('thread', result);
     this.store.put('agent_control', { ...record, state: 'queued', lastRunAt: acceptedAt, nextRunAt: null, lastReason: '' });
     const receipt = { id: receiptId, threadId: thread.id, runId: run.id };

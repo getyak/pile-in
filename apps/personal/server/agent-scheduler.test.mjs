@@ -189,3 +189,11 @@ test('native API uses the shared worker, idempotent run receipts and validated a
   assert.equal(app.scheduler.get('agent_codex').scheduler.enabled, false);
   assert.equal((await api('/host/discovery')).body.readyContacts[0].contactId, 'agent_codex');
 });
+
+test('a goal that carries a control character is refused before a timer can send it', async t => {
+  const f = await setup(t), previous = f.service.get('agent_codex');
+  assert.throws(() => f.service.save('agent_codex', {
+    version: previous.version, goal: { text: '整理\u0007进展', status: 'active' }, scheduler: { ...previous.scheduler, enabled: true },
+  }), { code: 'invalid_message_control_characters' });
+  assert.equal(f.service.get('agent_codex').goal.text, previous.goal.text);
+});

@@ -4,6 +4,7 @@ import { open } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
+import { hasControlCharacters } from './message-control.mjs';
 import { assistantReadPosition } from './unread.mjs';
 import { createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
@@ -172,7 +173,7 @@ function phoneTextAttachments(value) {
     if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length !== 2) throw invalid();
     const name = textAttachmentName(item.name), text = item.text;
     if (!name || typeof text !== 'string' || !text.isWellFormed() || !text.trim() ||
-        /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(text)) throw invalid();
+        hasControlCharacters(text)) throw invalid();
     const bytes = Buffer.byteLength(text);
     total += bytes;
     if (bytes > textFileLimit || total > textFilesLimit) throw invalid();

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowDownToLine, ArrowUpRight, ChevronRight, MessageCircle, 
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
 import { readChatSend, saveChatSend } from "./chat-outbox";
@@ -96,6 +97,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
     setDraft(text);
   }, []);
   const paste = useComposerPaste(composerInput, draft, editDraft);
+  const controlDraft = hasControlCharacters(draft);
 
   const clearDraft = useCallback(() => {
     pending.current = null;
@@ -311,7 +313,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
     event.preventDefault();
     const text = draft.trim();
     if (!text || !view || action.current || (pending.current && !pending.current.abandoned) || view.busy ||
-        view.access === "pending" || view.access === "denied") return;
+        view.access === "pending" || view.access === "denied" || controlDraft) return;
     // An abandoned send keeps its client id, so retyping the same text cannot run the request twice.
     const reused = pending.current?.abandoned && pending.current.conversationId === view.conversation.id && pending.current.text === text
       ? pending.current : null;
@@ -453,9 +455,14 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
           disabled={busy} onClick={withdraw} data-testid="agent-share-withdraw-request">撤回申请</button>}
       </div>}
       {!locked && paste.dropped > 0 && <p className="friends-muted" role="status" data-testid="agent-share-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
+      {!locked && controlDraft && <p className="friends-muted" role="status" data-testid="agent-share-control-notice">{controlCharactersNotice}
+        <button type="button" className="text-button" data-testid="agent-share-control-cleanup" onClick={() => {
+          editDraft(stripControlCharacters(draft));
+          composerInput.current?.focus();
+        }}>清理控制字符</button></p>}
       {!locked && <form className="im-composer-area" onSubmit={send}>
         <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={editDraft} disabled={view.busy} />}
-          send={<ChatSendButton testId="agent-share-send" disabled={busy || Boolean(outgoing && !outgoing.abandoned) || view.busy || !draft.trim()} sending={busy} />}>
+          send={<ChatSendButton testId="agent-share-send" disabled={busy || Boolean(outgoing && !outgoing.abandoned) || view.busy || !draft.trim() || controlDraft} sending={busy} />}>
           <textarea ref={composerInput} aria-label={`给 ${card.name} 的消息`} data-testid="agent-share-message-input" placeholder="发送消息…" rows={1} maxLength={4000}
             value={draft} onChange={event => editDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
         </ChatComposer>

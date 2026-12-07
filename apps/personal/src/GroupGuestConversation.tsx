@@ -5,6 +5,7 @@ import { ChatBubble, ChatSendButton } from './ChatMessage';
 import { ComposerEmojiButton, submitComposerOnEnter } from './ComposerEmojiButton';
 import { composerPasteNotice } from './composer-emoji';
 import { useComposerPaste } from './composer-paste';
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from './composer-text';
 import { Avatar, groupAvatarMembers } from './ContactAvatar';
 import { ChatPins, threadPinEntries } from './ChatPins';
 import { ConversationTimeline } from './ConversationTimeline';
@@ -23,6 +24,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
   const followBottom = useRef(true);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const paste = useComposerPaste(composerInput, draft, setDraft);
+  const controlDraft = hasControlCharacters(draft);
   const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const current = useRef(draft); current.current = draft;
   const currentReply = useRef(reply); currentReply.current = reply; const timeline = useRef<HTMLDivElement>(null), sending = useRef(false), pending = useRef<GroupEnvelope | null>(restored.pending);
@@ -57,7 +59,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
     }
   };
   const send = () => {
-    if (!draft.trim() || pending.current || offline) return;
+    if (!draft.trim() || pending.current || offline || controlDraft) return;
     const envelope = { text: draft, ...(reply ? { replyTo: reply.id } : {}), clientId: crypto.randomUUID() };
     pendingPosition.current = { at: new Date().toISOString(), afterSequence: newestTimelineSequence(room.thread.timelineOrder) };
     try {
@@ -96,9 +98,14 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
       </div>
       <div className="im-composer-area">{reply && <div className="im-composer-reply"><span>回复：{reply.text.slice(0, 70)}</span><button onClick={() => setReply(null)}>取消</button></div>}{error && <p className="group-error" role="alert">{error}</p>}{pendingState && !busy && <button className="im-text-button" data-testid="group-reconcile-send" disabled={offline} onClick={() => void submit(pendingState)}>核对上一条发送，再继续写</button>}
         {paste.dropped > 0 && <p className="group-composer-caption" role="status" data-testid="group-guest-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
+        {controlDraft && <p className="group-composer-caption" role="status" data-testid="group-guest-control-notice">{controlCharactersNotice}
+          <button type="button" className="im-text-button" data-testid="group-guest-control-cleanup" onClick={() => {
+            setDraft(stripControlCharacters(draft));
+            composerInput.current?.focus();
+          }}>清理控制字符</button></p>}
         <form onSubmit={e => { e.preventDefault(); send(); }}>
           <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={setDraft} />}
-            send={<ChatSendButton testId="group-send" sending={busy} disabled={busy || Boolean(pendingState) || offline || !draft.trim()} />}>
+            send={<ChatSendButton testId="group-send" sending={busy} disabled={busy || Boolean(pendingState) || offline || !draft.trim() || controlDraft} />}>
             <textarea ref={composerInput} aria-label="群消息" data-testid="group-message" value={draft} rows={1} maxLength={4000}
               placeholder="发送消息…" onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
           </ChatComposer>

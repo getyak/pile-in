@@ -1,4 +1,5 @@
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
+import { hasControlCharacters } from './message-control.mjs';
 import { randomUUID } from 'node:crypto';
 import { readCallGroup } from './agent-call-permissions.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
@@ -36,7 +37,7 @@ const sameDevice = (channel, device) => Boolean(device && channel?.peerDeviceIds
 const roomCallRequestId = (room, event) => digest(JSON.stringify(['matrix-agent-room-call', room, event]));
 const localRequestId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 const purposeText = value => typeof value === 'string' && value.length > 0 && value.length <= 2000 && value.trim() === value
-  && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value);
+  && !hasControlCharacters(value);
 const validProposal = proposal => localRequestId(proposal?.id) && token(proposal.publicationId) && localRequestId(proposal.shareId) && shareableIdentityPaths.includes(proposal.path) &&
   Number.isSafeInteger(proposal.expectedRevision) && proposal.expectedRevision > 0 && validIdentityText(proposal.text);
 const profileContact = contact => contact?.kind === 'agent' && contact.added !== false && !contact.systemRole &&
