@@ -3,11 +3,10 @@
 .im-app .im-dialog:has(.im-local-picker) .modal-header { padding: 18px 24px; }
 .im-local-picker { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; text-align: left; min-width: 0; }
 .im-local-toolbar { flex-shrink: 0; padding: 14px 24px 12px; border-bottom: 1px solid var(--im-line); }
-.im-local-picker header, .im-local-picker header > div { display: flex; align-items: center; gap: 9px; }
-.im-local-picker header { justify-content: space-between; }
-.im-local-picker header > div > svg { color: var(--im-muted); }
+.im-local-tab-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.im-local-tab-row > .im-icon { color: var(--im-muted); }
 .im-app .im-local-picker h3 { font-size: 14px; font-weight: 550; margin: 0; }
-.im-local-tabs { display: flex; align-items: center; gap: 20px; margin-top: 8px; }
+.im-local-tabs { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .im-local-tabs > button { display: inline-flex; align-items: center; gap: 7px; position: relative; padding: 10px 0 12px; color: var(--im-muted); font-size: 13px; }
 .im-local-tabs > button[aria-selected=true] { color: var(--im-blue); font-weight: 600; }
 .im-local-tabs > button[aria-selected=true]::after { content: ""; position: absolute; height: 2px; left: 0; right: 0; bottom: 1px; border-radius: 2px; background: var(--im-blue); }

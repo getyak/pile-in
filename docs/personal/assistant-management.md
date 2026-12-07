@@ -12,11 +12,11 @@
 
 目录在后台按日缓存刷新，界面可主动更新。目录返回 freshness、读取时间及失败信息；网络失败保留经过校验的本地目录，首次无缓存时仍显示本机发现。刷新元数据不安装、不启动模型、不改变账号。上游删除的条目仍保留已安装版本的启动信息。
 
-ACP 卡片显示目录图标、简介和本机安装状态。按需从 ACP 官方 CDN 获取图标，在后台转成有尺寸上限的 PNG。内置头像用于缺图或网络失败的条目。维护者、许可证和来源放在详情里。七天内新收录且适合本机安装的条目可进入「推荐试用」。首次同步建立基线。
+ACP 卡片显示目录图标、简介和本机安装状态。按需从 ACP 官方 CDN 获取图标，后台限制图标体积，界面以独立图像展示 SVG。内置头像用于缺图或网络失败的条目。维护者、许可证和来源放在详情里。七天内新收录且适合本机安装的条目可进入「推荐试用」。首次同步建立基线。
 
 ## 远端 Agent 目录
 
-「发现更多」可直接粘贴 A2A 地址。部署者还可以通过 `AGENTROOM_A2A_DIRECTORY_FILE` 为个人工作区提供精选目录。填绝对路径，文件是最多 20 项的 JSON 数组。每项需要稳定的 `id` 和无凭据、无查询参数的 HTTPS `url`。可选字段有 `name`、`description`、`site` 和 `featured`。示例中的域名需替换成实际服务地址。
+「发现更多」可直接粘贴 A2A 地址。部署者还可以通过 `AGENTROOM_A2A_DIRECTORY_FILE` 为个人工作区提供精选目录。填绝对路径，文件是最多 20 项的 JSON 数组。每项需要稳定的 `id` 和无凭据、无查询参数的 HTTPS `url`，可以填服务根地址或以 `.json` 结尾的 Agent Card 地址。可选字段有 `name`、`description`、`site` 和 `featured`。示例中的域名需替换成实际服务地址。
 
 ```json
 [
@@ -61,7 +61,7 @@ ACP v1 使用换行 JSON-RPC stdio。个人私聊内嵌 `acpx/runtime`，复用 
 ## API 与测试
 
 - `GET /api/assistants`：本机目录、安装作业及 `remote` 远端目录快照。
-- `GET /api/assistants/icons/:id`：按已校验的 ACP 目录 ID 返回 PNG 图标。
+- `GET /api/assistants/icons/:id`：按已校验的 ACP 目录 ID 返回受限大小的 SVG 图标。
 - `POST /api/assistants/refresh {}`：显式刷新官方目录/版本，参数为空。
 - `POST /api/assistants/install {agentId,action,expectedVersion,clientId}`：接受安装/升级作业并返回 202；不接受任意命令、地址或环境变量。
 - 原 `/api/integrations` 与 `/api/contacts/local` 保持兼容，安装的 ACP 助手加入受支持 inventory，只有明确采用才加入通讯录。

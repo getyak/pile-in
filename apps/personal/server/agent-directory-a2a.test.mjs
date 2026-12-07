@@ -144,6 +144,7 @@ test('rejects malformed, oversized, duplicate and credential-bearing operator ca
     [{ id: 'reader', url: 'http://reader.example/card.json' }],
     [{ id: 'reader', url: 'https://user:password@reader.example/card.json' }],
     [{ id: 'reader', url: 'https://reader.example/card.json?token=value' }],
+    [{ id: 'reader', url: 'https://reader.example/ambiguous-service-route' }],
     [{ ...reader, site: 'javascript:alert(1)' }],
     [reader, { ...reader, url: 'https://different.example/card.json' }],
     Array.from({ length: 21 }, (_, i) => ({ ...reader, id: 'entry-' + i })),

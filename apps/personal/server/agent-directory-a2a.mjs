@@ -47,8 +47,11 @@ async function readCatalog(path) {
         || Object.keys(entry).some(key => !['id', 'url', 'name', 'description', 'featured', 'site'].includes(key))
         || typeof entry.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(entry.id) || catalog.has(entry.id)
         || (entry.featured !== undefined && typeof entry.featured !== 'boolean')) throw new Error(configUnavailable);
+      const url = httpsURL(entry.url);
+      const pathName = new URL(url).pathname;
+      if (pathName !== '/' && !pathName.endsWith('.json')) throw new Error(configUnavailable);
       catalog.set(entry.id, {
-        id: entry.id, url: httpsURL(entry.url), name: label(entry.name, 100), description: label(entry.description, 800),
+        id: entry.id, url, name: label(entry.name, 100), description: label(entry.description, 800),
         featured: entry.featured === true, site: entry.site === undefined ? undefined : httpsURL(entry.site),
       });
     }

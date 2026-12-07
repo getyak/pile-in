@@ -18,8 +18,8 @@ For ACP, import public media, attribution and version fields only. Newly observe
 
 ## Verification steps
 
-- [ ] Add red tests for ACP icons and new entry detection and for A2A source isolation, stable data and recovery.
-- [ ] Add the read-only catalog projections and preserve install and connection entry contracts.
-- [ ] Build a shared compact card and route both A2A discovery actions through the existing confirmation API.
+- [x] Add red tests for ACP icons and new entry detection and for A2A source isolation, stable data and recovery.
+- [x] Add the read-only catalog projections and preserve install and connection entry contracts.
+- [x] Build a shared compact card and route both A2A discovery actions through the existing confirmation API.
 - [ ] Run TypeScript, server suites and browser interaction tests, including the existing install regression.
 - [ ] Request an independent review and run current-head CI before integration.

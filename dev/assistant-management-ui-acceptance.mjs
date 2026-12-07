@@ -62,7 +62,7 @@ try {
   const fulfill = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/assistants', route => { catalogReads++; return fulfill(route, catalogReads === 1 ? { ...catalog, source: { ...catalog.source, refreshing: true }, entries: catalog.entries.slice(0, 1) } : catalog); });
   await page.route('**/api/assistants/icons/acp_fixture', route => fulfill(route, {
-    icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII='
+    icon: 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>').toString('base64')
   }));
   await page.route('**/api/assistants/refresh', route => refreshFailure ? fulfill(route, { error: { code: 'fixture_offline', message: '合成网络暂不可用' } }, 503) : fulfill(route, catalog));
   await page.route('**/api/assistants/install', route => {
@@ -98,7 +98,8 @@ try {
   await expect(page.getByTestId('im-local-tab-discover')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('im-assistant-entry-acp_fixture')).toContainText('ACP 适配器');
   const newlyFeatured = page.getByTestId('im-directory-featured').getByTestId('im-assistant-entry-acp_fixture');
-  await expect(newlyFeatured.getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'bot');
+  await expect(newlyFeatured.getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'registry');
+  await expect.poll(() => newlyFeatured.getByTestId('im-avatar-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await newlyFeatured.getByTestId('im-assistant-details-acp_fixture').click();
   await expect(newlyFeatured).toContainText('Fixture Team');
   await expect(newlyFeatured).toContainText('Apache-2.0');
@@ -201,6 +202,12 @@ try {
   check('Antigravity uses the same official avatar in discovery, the local picker, and the adopted chat');
   await open();
   await page.getByTestId('im-local-tab-discover').click();
+  await page.getByTestId('im-directory-add-address').click();
+  await page.getByTestId('im-directory-connect-url').fill('https://first-service.example');
+  await page.getByTestId('im-directory-connect-token').fill('synthetic-token-for-first-host');
+  await page.getByTestId('im-directory-connect-url').fill('https://other-service.example');
+  await expect(page.getByTestId('im-directory-connect-token')).toHaveValue('');
+  await page.getByTestId('im-directory-connect-close').click();
   await page.getByTestId('im-directory-remote-a2a_research').click();
   await expect(page.getByTestId('im-directory-connect-url')).toHaveValue(remoteCard);
   await page.getByTestId('im-directory-connect-token').fill(remoteToken);

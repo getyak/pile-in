@@ -731,10 +731,11 @@ export class AssistantManager {
       const bytes = await boundedDownload((href, init) => this.fetch(href, { ...init, redirect: 'error' }), url, {
         limit: 64 * 1024, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)])
       });
-      const { default: sharp } = await import('sharp');
-      const png = await sharp(bytes, { limitInputPixels: 1024 * 1024 })
-        .resize(48, 48, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-      return 'data:image/png;base64,' + png.toString('base64');
+      const svg = bytes.toString('utf8').replace(/^\uFEFF/, '').replace(/^\s*<\?xml[^?]*\?>/, '')
+        .replace(/^(?:\s*<!--[\s\S]*?-->)+/, '').trim();
+      // The renderer uses a standalone SVG image. Never inline registry markup.
+      if (!/^<svg(?:\s|>)/.test(svg) || !/<\/svg>\s*$/.test(svg)) return null;
+      return 'data:image/svg+xml;base64,' + bytes.toString('base64');
     })().catch(() => {
       const failed = this.catalogIcons.get(url);
       if (failed?.result === result) failed.expires = this.now() + 5 * 60_000;

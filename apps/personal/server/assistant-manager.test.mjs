@@ -1403,8 +1403,8 @@ test('the catalog imports icon and attribution, highlights new entries only afte
   assert.equal(first.hasIcon, true);
   assert.equal(first.firstSeenAt, null);
   assert.equal(f.calls.includes(icon), false);
-  assert.match(await f.manager.catalogIcon('acp_qwen'), /^data:image\/png;base64,iVBORw0KGgo/);
-  assert.match(await f.manager.catalogIcon('acp_qwen'), /^data:image\/png;base64,iVBORw0KGgo/);
+  assert.match(await f.manager.catalogIcon('acp_qwen'), /^data:image\/svg\+xml;base64,PHN2Zy/);
+  assert.match(await f.manager.catalogIcon('acp_qwen'), /^data:image\/svg\+xml;base64,PHN2Zy/);
   assert.equal(f.calls.filter(href => href === icon).length, 1);
 
   agents.push({ ...npmAgent('new-agent'), icon: 'https://generic.example/test.svg' });
