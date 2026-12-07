@@ -480,7 +480,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       setActionError("无法在此设备保存待发消息，草稿已保留。");
       return;
     }
-    if (!options.keepDraft && !hosted) {
+    // A retry resends the stored attempt, so the composer was not consumed: what the reader added while that send
+    // was unconfirmed stays there instead of being dropped.
+    if (!options.retry && !options.keepDraft && !hosted) {
       updateDraft("");
       setFiles([]);
     }
@@ -730,13 +732,6 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           </div>}
         </div> : <p className="web-empty-line">发条消息，开始这段会话。</p>)}
         {turns.map(turn => renderTurn(turn, true))}
-        {queued.map(item => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
-          <p dir="auto">{item.text}</p>
-          {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">{preview ? "上一条消息还没确认发送，先重试或放弃它。" : "排队中，等上一条完成后再发。"}</small>
-          <button className="web-button" type="button" data-testid="web-agent-queued-discard" aria-label={`取消排队：${item.text.slice(0, 20)}`}
-            onClick={() => setQueued(current => current.filter(entry => entry.clientId !== item.clientId))}>取消排队</button>
-        </div>)}
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
           <p>{preview.text}</p>
           {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
@@ -751,6 +746,13 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           {Boolean(attempt.files?.length) && <ul className="web-file-list">{attempt.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
           <small role="status">已放弃，可能已经发出。</small>
         </div>}
+        {queued.map(item => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
+          <p dir="auto">{item.text}</p>
+          {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
+          <small role="status">{preview ? "上一条消息还没确认发送，先重试或放弃它。" : "排队中，等上一条完成后再发。"}</small>
+          <button className="web-button" type="button" data-testid="web-agent-queued-discard" aria-label={`取消排队：${item.text.slice(0, 20)}`}
+            onClick={() => setQueued(current => current.filter(entry => entry.clientId !== item.clientId))}>取消排队</button>
+        </div>)}
       </div>
     </div>
     {!atBottom && !term && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
