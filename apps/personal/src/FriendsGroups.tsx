@@ -25,8 +25,8 @@ import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
 import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
 
-import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
-import { startsPeerMessageDay } from "./peer-message-time";
+import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline } from "./WebFriendThread";
+import { startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 
@@ -518,7 +518,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         }} />}
         {replyUnavailable && <small role="status">当前服务无法发送引用。可等服务恢复，或取消引用后发送。</small>}
         {blankDraft && <small role="status">这条消息没有可见内容，无法发送。</small>}
-        {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</small>}
+        {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
         {controlDraft && <small role="status" data-testid="friends-group-control-notice">{controlCharactersNotice}
           <button type="button" className="friends-text" data-testid="friends-group-control-cleanup" onClick={() => {
             setDraft(stripControlCharacters(draft));

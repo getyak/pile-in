@@ -20,3 +20,16 @@ export function inboxTimeLabel(at: number, now = new Date()) {
 export function startsPeerMessageDay(day: Date, previous: Date) {
   return Number.isFinite(day.getTime()) && day.toDateString() !== previous.toDateString();
 }
+
+export type TimedSender = { from: string; createdAt: string; agentId?: string };
+
+// A sender's own run stays one block for a quarter of an hour, the way Telegram keeps a burst together;
+// a shorter window reads a calm back-and-forth as separate bursts and repeats the avatar every few messages.
+export const sequenceWindowMs = 15 * 60_000;
+
+export function webMessagesInSequence(current: TimedSender, previous: TimedSender | undefined) {
+  if (!previous || current.from !== previous.from || current.agentId !== previous.agentId) return false;
+  const time = new Date(current.createdAt), last = new Date(previous.createdAt);
+  const gap = time.getTime() - last.getTime();
+  return gap >= 0 && gap <= sequenceWindowMs && !startsPeerMessageDay(time, last);
+}

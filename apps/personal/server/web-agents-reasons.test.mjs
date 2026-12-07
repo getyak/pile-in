@@ -14,20 +14,27 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   await writeFile(join(root, 'web.html'), 'AgentRoom Web');
   await writeFile(join(root, 'friends.html'), 'Friends');
   let hangSends = 0;
+  const dispatches = {};
   const upstream = createServer(async (req, res) => {
     const mode = new URL(req.url, 'http://127.0.0.1').pathname.replace(/^\//, '');
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (envelope.method === 'message/send') dispatches[mode] = (dispatches[mode] ?? 0) + 1;
     if (mode === 'http500') { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"boom"}'); return; }
     if (mode === 'slow') await delay(3000);
     const reply = payload => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: envelope.id, result: payload })); };
     const message = text => ({ kind: 'message', messageId: 'm-' + randomUUID(), role: 'agent', parts: [{ kind: 'text', text }] });
-    const task = (state, text) => ({ kind: 'task', id: 't-' + randomUUID(), status: { state, message: message(text) } });
+    const task = (state, text, id = 't-' + randomUUID()) => ({ kind: 'task', id, status: { state, message: message(text) } });
     if (mode === 'huge') return reply(message('长'.repeat(20_000)));
     if (mode === 'hang') {
-      if (envelope.method === 'message/send' && ++hangSends === 1) return reply(task('failed', 't-hang', '第一次失败'));
-      return reply(task('working', 't-hang', '处理中'));
+      if (envelope.method === 'message/send' && ++hangSends === 1) return reply(task('failed', '第一次失败', 't-hang'));
+      return reply(task('working', '处理中', 't-hang'));
+    }
+    // The first dispatch fails and every later one stays working, so a retry can be repeated while it is in flight.
+    if (mode === 'retryhang') {
+      if (envelope.method === 'message/send' && dispatches[mode] === 1) return reply(task('failed', '第一次失败', 't-retryhang'));
+      return reply(task('working', '处理中', 't-retryhang'));
     }
     if (['failed', 'rejected', 'auth-required', 'input-required'].includes(mode)) return reply(task(mode, 'remote says ' + mode));
     return reply(message('好的。'));
@@ -40,7 +47,7 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const service = await openFriendsService({
     dataDir: join(root, 'data'), staticDir: root,
     sendCode: async (_email, code) => { pin = code; },
-    webAgents: ['ok', 'slow', 'huge', 'http500', 'hang', 'failed', 'rejected', 'auth-required', 'input-required'].map(mode => ({
+    webAgents: ['ok', 'slow', 'huge', 'http500', 'hang', 'retryhang', 'failed', 'rejected', 'auth-required', 'input-required'].map(mode => ({
       id: mode, name: mode, url: 'http://127.0.0.1:' + upstream.address().port + '/' + mode, emails: ['owner@example.test'],
     })),
   });
@@ -115,13 +122,28 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const retried = await agent({ action: 'retry', agentId: 'failed', jobId: failedTurn.id });
   assert.equal(retried.status, 200);
   assert.ok(retried.body.jobId && retried.body.jobId !== failedTurn.id);
+  assert.equal(retried.body.reused, undefined);
   await settle('failed', retried.body.jobId);
   // A second click on the same failed turn returns the turn the first retry already created.
   const retriedAgain = await agent({ action: 'retry', agentId: 'failed', jobId: failedTurn.id });
   assert.equal(retriedAgain.status, 200);
   assert.equal(retriedAgain.body.jobId, retried.body.jobId);
+  assert.equal(retriedAgain.body.reused, true);
   const afterRetry = await agent({ action: 'chat', agentId: 'failed' });
   assert.equal(afterRetry.body.turns.filter(turn => turn.text === '重试我').length, 2, 'a repeated retry dispatched the remote task again');
+
+  // A retry that is still in flight is not dispatched again; the repeated click says it reused that turn.
+  const hangingSource = await agent({ action: 'send', agentId: 'retryhang', clientId: randomUUID(), text: '先失败再挂着' });
+  const hangingSourceTurn = await settle('retryhang', hangingSource.body.jobId);
+  assert.equal(hangingSourceTurn.status, 'failed');
+  const inFlight = await agent({ action: 'retry', agentId: 'retryhang', jobId: hangingSourceTurn.id });
+  assert.equal(inFlight.status, 200);
+  assert.equal(inFlight.body.reused, undefined);
+  const repeated = await agent({ action: 'retry', agentId: 'retryhang', jobId: hangingSourceTurn.id });
+  assert.equal(repeated.status, 200);
+  assert.equal(repeated.body.jobId, inFlight.body.jobId);
+  assert.equal(repeated.body.reused, true);
+  assert.equal(dispatches.retryhang, 2, 'a repeated retry dispatched the remote task again');
 
   // A retry while another turn of the same Agent is still running says why it cannot start.
   const firstHang = await agent({ action: 'send', agentId: 'hang', clientId: randomUUID(), text: '先失败' });
