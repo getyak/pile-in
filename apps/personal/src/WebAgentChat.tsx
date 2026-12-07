@@ -24,6 +24,10 @@ type SearchPage = { turns: Turn[]; nextBefore: string | null; epoch: number };
 type ReadReceipt = { id: string; version: number };
 type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; hasMore: boolean; epoch?: number };
 type SendAttempt = { clientId: string; text: string; files?: Attachment[]; jobId?: string; abandoned?: boolean; processorVersion?: string };
+// The server keeps one turn in flight per Agent, so a message typed while it is still working waits here and goes
+// out in order, the way Telegram lets you keep messaging a bot that is still typing.
+type QueuedSend = { clientId: string; text: string; files?: Attachment[] };
+const queueLimit = 10;
 type JobAction = "cancel" | "recheck" | "acknowledge" | "retry";
 
 const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
@@ -64,6 +68,19 @@ function readAttempt(name: string): SendAttempt | null {
       ...(typeof value.processorVersion === "string" ? { processorVersion: value.processorVersion } : {}),
     } : null;
   } catch { return null; }
+}
+
+function readQueue(name: string): QueuedSend[] {
+  try {
+    const value = JSON.parse(readStored(name) ?? "[]") as unknown;
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, queueLimit).flatMap((item: any) => {
+      const files = Array.isArray(item?.files) && item.files.every((file: any) => typeof file?.name === "string" && typeof file.text === "string")
+        ? (item.files as Attachment[]) : undefined;
+      return typeof item?.clientId === "string" && typeof item.text === "string" && item.text.length <= 4000
+        ? [{ clientId: item.clientId, text: item.text, ...(files?.length && { files }) }] : [];
+    });
+  } catch { return []; }
 }
 
 function mergeTurns(first: Turn[], second: Turn[]) {
@@ -124,9 +141,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
 }) {
   const draftKey = `agentroom.web.draft.${JSON.stringify(agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
   const attemptKey = `${draftKey}.attempt`;
+  const queueKey = `${draftKey}.queue`;
   const [draft, setDraft] = useState(() => readStored(draftKey) ?? "");
   const [attempt, setAttempt] = useState(() => readAttempt(attemptKey));
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [queued, setQueued] = useState<QueuedSend[]>(() => readQueue(queueKey));
+  const queuedInFlight = useRef<string | null>(null);
   const [readingFiles, setReadingFiles] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [historyAction, setHistoryAction] = useState<"export" | "clear">();
@@ -219,6 +239,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     setAttempt(value);
     return true;
   };
+
+  useEffect(() => { writeStored(queueKey, JSON.stringify(queued)); }, [queueKey, queued]);
 
   const scrollToEnd = () => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -422,17 +444,35 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (requestInFlight.current || confirmedJob || matched || readingFiles || historyAction) return;
+    if (readingFiles || historyAction) return;
     const pending = attempt && !attempt.abandoned ? attempt : undefined;
+    // A message typed while a turn is still working waits its turn instead of being refused.
+    if (!pending && text && !controlDraft && !hostedUnavailable && turnBusy) {
+      if (queued.length >= queueLimit) {
+        setActionError(`最多排队 ${queueLimit} 条消息，请等前面的发出后再发。`);
+        return;
+      }
+      setQueued(current => [...current, { clientId: key(), text, ...(files.length && { files }) }]);
+      updateDraft("");
+      setFiles([]);
+      setActionError("");
+      return;
+    }
+    if (requestInFlight.current || confirmedJob || matched) return;
     const reused = attempt?.abandoned && attempt.text === text && sameAttachments(attempt.files, files) ? attempt : undefined;
     if (!pending && (!text || controlDraft || waitForReply || hostedUnavailable)) return;
     const input = pending ?? { clientId: reused?.clientId ?? key(), text,
       ...(hosted ? { processorVersion: reused?.processorVersion ?? hosted.version } : files.length && { files }) };
-    if (!pending && !updateAttempt(input)) {
+    await dispatch(input, { retry: Boolean(pending), keepDraft: false });
+  }
+  // One send at a time: the server keeps a single turn in flight per Agent, so a queued message only goes out
+  // after the previous turn has settled.
+  async function dispatch(input: SendAttempt, options: { retry: boolean; keepDraft: boolean }) {
+    if (!options.retry && !updateAttempt(input)) {
       setActionError("无法在此设备保存待发消息，草稿已保留。");
       return;
     }
-    if (!pending && !hosted) {
+    if (!options.keepDraft && !hosted) {
       updateDraft("");
       setFiles([]);
     }
@@ -568,11 +608,30 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const searchFailure = searchError?.query === term ? searchError.message : "";
   const needsReview = turns.some(turn => turn.needsReview);
   const waitForReply = !loaded || Boolean(confirmedJob) || needsReview || turns.some(active);
-  // The composer says why it cannot send, so pressing Enter is never a silent no-op.
+  // A turn is busy while the Agent is still working or a result still needs a review; that is when a new message queues.
+  const turnBusy = loaded && (Boolean(confirmedJob) || needsReview || turns.some(active));
+  // The composer says what a new message will do, so pressing Enter is never a silent no-op.
   const blockedReason = sending || !loaded ? ""
-    : confirmedJob || turns.some(active) ? "上一条消息还在处理中，可以先停止，或等它完成再发。"
-    : needsReview ? (hosted ? "上一条回复未能确认。点「继续发新消息」后即可再发。" : "核对上一轮结果后即可继续发送消息。")
+    : confirmedJob || turns.some(active) ? "上一条消息还在处理中。可以先停止它，或继续发消息，新消息会排队等它完成。"
+    : needsReview ? (hosted ? "上一条回复未能确认。点「继续发新消息」后，排队中的消息会自动发出。" : "核对上一轮结果后，排队中的消息会自动发出。")
     : "";
+
+  // The queue drains one message at a time, and only once the previous turn has settled and no send is unconfirmed.
+  useEffect(() => {
+    const next = queued[0];
+    if (!next || !loaded || sending || requestInFlight.current || attempt || turnBusy || hostedUnavailable || queuedInFlight.current) return;
+    const input: SendAttempt = { clientId: next.clientId, text: next.text,
+      ...(hosted ? { processorVersion: hosted.version } : next.files?.length && { files: next.files }) };
+    // A queued message only leaves the queue once its receipt can be stored, so nothing is lost when this device
+    // cannot persist a pending send.
+    if (!writeStored(attemptKey, JSON.stringify(input))) {
+      setActionError("无法在此设备保存待发消息，排队中的消息已保留。");
+      return;
+    }
+    queuedInFlight.current = next.clientId;
+    setQueued(current => current.slice(1));
+    void dispatch(input, { retry: false, keepDraft: true }).finally(() => { queuedInFlight.current = null; });
+  }, [loaded, sending, attempt, turnBusy, hostedUnavailable, queued, hosted]);
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
@@ -619,7 +678,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         : <Bot size={21} aria-hidden="true" />}</span>
       <div className="web-chat-heading"><h2>{agent.name}</h2><span>{hosted ? "云端助手" : "远程 Agent"}</span></div>
       <button type="button" className="web-icon-button" aria-label="导出聊天记录" data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" disabled={Boolean(historyAction) || !turns.length || waitForReply || Boolean(attempt && !attempt.abandoned)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" disabled={Boolean(historyAction) || !turns.length || waitForReply || queued.length > 0 || Boolean(attempt && !attempt.abandoned)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button web-chat-search-toggle" aria-label="搜索消息" aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
     </header>
     {clearConfirm && <div className="web-inline-status" role="group" aria-label="确认清空会话">
@@ -653,7 +712,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? "正在加载…" : "加载更早的消息"}</button>}
         {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>重试</button></div>}
         {!loaded && !historyError && <p className="web-empty-line" role="status">正在读取会话…</p>}
-        {loaded && turns.length === 0 && !preview && (hosted ? <div className="web-hosted-intro">
+        {loaded && turns.length === 0 && !preview && !queued.length && (hosted ? <div className="web-hosted-intro">
           <p>嗨，我是 {agent.name}。你想找谁一起做什么？</p>
           {hosted.state === "ready" && <div className="web-hosted-suggestions">
             {suggestions.map(suggestion => <button key={suggestion} type="button" className="web-button"
@@ -662,6 +721,13 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           </div>}
         </div> : <p className="web-empty-line">发条消息，开始这段会话。</p>)}
         {turns.map(turn => renderTurn(turn, true))}
+        {queued.map(item => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message">
+          <p dir="auto">{item.text}</p>
+          {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
+          <small role="status">排队中，等上一条完成后再发。</small>
+          <button className="web-button" type="button" data-testid="web-agent-queued-discard"
+            onClick={() => setQueued(current => current.filter(entry => entry.clientId !== item.clientId))}>取消排队</button>
+        </div>)}
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
           <p>{preview.text}</p>
           {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
@@ -719,7 +785,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
       </>} send={preview && !sending && !confirmedJob
         ? <button type="submit" className="im-send" disabled={readingFiles || Boolean(historyAction)} data-testid="web-agent-send">重试发送</button>
-        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || controlDraft || waitForReply || hostedUnavailable}
+        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending} />}>
         <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
           data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
