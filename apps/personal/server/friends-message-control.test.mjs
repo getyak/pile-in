@@ -85,3 +85,24 @@ test('a group message with a control character inside visible text is refused', 
   const view = await owner.act('group-view', { groupId, actorCode: owner.code });
   assert.equal(view.messages.at(-1).text, '第一行\n\t第二行');
 });
+
+test('a shared workspace excerpt with a control character is refused and stores nothing', async t => {
+  const { login } = await fixture(t);
+  const owner = await login('excerpt-owner'), member = await login('excerpt-member');
+  await befriend(owner, member);
+  const created = await owner.act('group-create', { title: '片段群', people: [member.code], clientId: randomUUID() });
+  const groupId = created.room.id;
+  await member.act('group-answer', { groupId, decision: 'join', actorCode: member.code });
+  const { shareAudience } = await owner.act('group-view', { groupId, actorCode: owner.code });
+  // The excerpt is stored exactly as it was selected rather than trimmed, so a trailing vertical tab would otherwise
+  // reach the group and a reader could neither see nor remove it.
+  for (const text of ['  纸箱放在门廊 📦\n\u000b', '  纸箱放在门廊 📦\n\u000c', '  纸箱\u0007放在门廊']) {
+    const refused = await owner.attempt('group-share-excerpt', { groupId, text, clientId: randomUUID(), actorCode: owner.code, audienceVersion: shareAudience });
+    assert.equal(refused.status, 400, JSON.stringify(text));
+    assert.equal(refused.body.error.code, 'invalid_message_control_characters');
+  }
+  assert.ok((await owner.act('group-view', { groupId, actorCode: owner.code })).messages.every(message => !hasControlCharacters(message.text)));
+  const excerpt = '  纸箱放在门廊 📦\n  插销记得复位。\n';
+  const accepted = await owner.act('group-share-excerpt', { groupId, text: excerpt, clientId: randomUUID(), actorCode: owner.code, audienceVersion: shareAudience });
+  assert.equal(accepted.message.text, excerpt);
+});

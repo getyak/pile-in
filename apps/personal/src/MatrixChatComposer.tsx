@@ -3,6 +3,7 @@ import { AtSign, Bot, Check, Reply, X } from "lucide-react";
 import { AgentMentionPicker } from "./AgentMentionPicker";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { ChatComposer } from "./ChatComposer";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { ChatSendButton } from "./ChatMessage";
 import { MatrixMediaComposer, type MatrixMediaDrafts } from "./MatrixMedia";
 import { MatrixPersonMention } from "./MatrixMentionText";
@@ -91,6 +92,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   const active = Math.min(activeIndex, candidates.length - 1);
   const activeContact = candidates[active];
   const question = text.trim();
+  const controlDraft = hasControlCharacters(text);
   const bytes = new TextEncoder().encode(roomIntent.friend ? friendQuestion : agentId ? question : agentCard ? matrixAgentCardBody(agentCard, text) :
     contactCard ? matrixContactCardBody(contactCard, text) : text).length;
   function mentionable(person: MatrixMentionPerson | undefined): person is MatrixMentionPerson & { mxid: string } {
@@ -108,8 +110,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     return "";
   }
   const cardError = unavailableCard(draft);
-  const questionError = text.includes("\0") ? "请移除消息中的无效字符。" :
-    agentId && replyTo ? "请先取消引用，再单独提问本机 Agent。" :
+  const questionError = agentId && replyTo ? "请先取消引用，再单独提问本机 Agent。" :
     replyTo && typeof original?.text !== "string" ? "当前无法读取原消息，请取消引用后发送。" :
     agentId && !agent ? "所选 Agent 暂时不可用。" :
     unavailableMention(draft.mentions) || (cardError && !agentId ? `${cardError}请移除名片后重试。` :
@@ -119,7 +120,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   const retryOnThisDevice = attempt?.deviceId === deviceId;
   const retryCardError = attempt && retryOnThisDevice && !matrixSelectedQuestionAgent(attempt) ? unavailableCard(attempt) : "";
   const retryAllowed = retryOnThisDevice && !retryCardError;
-  const canSend = Boolean(!sending && !draft.recoveryError && !attempt && (question || hasCard) && !questionError);
+  const canSend = Boolean(!sending && !draft.recoveryError && !attempt && (question || hasCard) && !questionError && !controlDraft);
 
   function save(changes: Parameters<typeof updateMatrixDraft>[1]) {
     setStorageWarning(!updateMatrixDraft(draftKey, changes));
@@ -224,8 +225,20 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     input.current?.focus();
   }
 
+  // A mention keeps its place in the draft, so removing the characters ahead of it moves it by exactly what went.
+  function clearControlCharacters() {
+    const cleared = stripControlCharacters(text);
+    const shift = (position: number) => position - (text.slice(0, position).length - stripControlCharacters(text.slice(0, position)).length);
+    function keep<T extends { start: number; label: string }>(mentions: readonly T[] | undefined) {
+      return mentions?.flatMap(mention => hasControlCharacters(mention.label) ? [] : [{ ...mention, start: shift(mention.start) }]);
+    }
+    save({ text: cleared, mentions: keep(draft.mentions), agentMentions: keep(draft.agentMentions) });
+    input.current?.focus();
+  }
+
   async function send(retry = false) {
     if (pending.current || !(retry ? retryAllowed && !sending && !draft.recoveryError : canSend)) return;
+    if (!retry && controlDraft) return;
     if (!retry && preparingCard) {
       setQueuedCard({ cardSelectionId, text, replyTo });
       return;
@@ -347,6 +360,8 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     </Modal>}
     {(draft.recoveryError || error || (!attempt && questionError)) && <p className="im-error" role="alert">{draft.recoveryError || error || questionError}</p>}
     {storageWarning && <p className="im-error" role="alert">本机无法保存草稿，请先复制内容。</p>}
+    {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-control-notice">{controlCharactersNotice}
+      <button type="button" className="im-text-button" data-testid="matrix-control-cleanup" onClick={clearControlCharacters}>清理控制字符</button></p>}
     {pickerOpen && <AgentMentionPicker id="matrix-mention-list" className="matrix-chat-mentions" label={mode === "share" ? "提及或分享" : "请我的 Agent 回答"}
       candidates={candidates} activeIndex={active} onHighlight={setActiveIndex} onChoose={choose} optionTestId={() => "matrix-mention-option"}
       optionDetail={mode === "share" ? option => option.person

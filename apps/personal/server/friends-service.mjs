@@ -1201,9 +1201,10 @@ class FriendDirectory {
   send(code, input, image) {
     const peer = peerCode(input.code), clientId = receiptKey(input.clientId);
     const payload = messageInput(input, 4000);
+    // Refused before the trim, so a draft made only of a vertical tab cannot arrive as an empty string.
+    if (hasControlCharacters(payload.text)) throw controlCharacters();
     const text = validString(payload.text, 4000);
     if (!hasVisibleText(text)) throw invalid();
-    if (hasControlCharacters(text)) throw controlCharacters();
     const requestedReceipt = wantsSendReceipt(input);
     const result = (row, stored) => ({
       message: this.message(row, stored && directImageDescriptor(stored), Boolean(payload.parts)),

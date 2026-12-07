@@ -540,9 +540,11 @@ export class FriendGroups {
 
   send(code, input, sharingExcerpt = false) {
     const payload = messageInput(input, 4000), clientId = id(input.clientId);
+    // Refused before the trim, so a draft made only of a vertical tab cannot arrive as an empty string, and a
+    // shared excerpt is stored as the text it was sent with, so it has to pass the same rule untrimmed.
+    if (hasControlCharacters(payload.text)) throw controlCharacters();
     const trimmed = clean(payload.text, 4000);
     if (!hasVisibleText(trimmed)) throw invalid();
-    if (hasControlCharacters(trimmed)) throw controlCharacters();
     const requestedReceipt = wantsSendReceipt(input);
     const result = row => ({
       message: this.rowMessage(row, undefined, Boolean(payload.parts)),

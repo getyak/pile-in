@@ -425,7 +425,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     if (requestInFlight.current || confirmedJob || matched || readingFiles || historyAction) return;
     const pending = attempt && !attempt.abandoned ? attempt : undefined;
     const reused = attempt?.abandoned && attempt.text === text && sameAttachments(attempt.files, files) ? attempt : undefined;
-    if (!pending && (!text || waitForReply || hostedUnavailable)) return;
+    if (!pending && (!text || controlDraft || waitForReply || hostedUnavailable)) return;
     const input = pending ?? { clientId: reused?.clientId ?? key(), text,
       ...(hosted ? { processorVersion: reused?.processorVersion ?? hosted.version } : files.length && { files }) };
     if (!pending && !updateAttempt(input)) {
