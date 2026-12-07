@@ -7,6 +7,7 @@ import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { RichText } from "./Markdown";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
@@ -211,6 +212,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   };
 
   const paste = useComposerPaste(composerInput, draft, updateDraft);
+  const controlDraft = hasControlCharacters(draft);
 
   const updateAttempt = (value: SendAttempt | null) => {
     if (!writeStored(attemptKey, value ? JSON.stringify(value) : "") && value) return false;
@@ -687,6 +689,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
       {blockedReason && <p className="web-attempt-hint" role="status" data-testid="web-agent-send-blocked">{blockedReason}</p>}
       {paste.dropped > 0 && <p className="web-attempt-hint" role="status" data-testid="web-agent-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</p>}
+      {controlDraft && <p className="web-attempt-hint" role="status" data-testid="web-agent-control-notice">{controlCharactersNotice}
+        <button type="button" className="web-button" data-testid="web-agent-control-cleanup" onClick={() => {
+          updateDraft(stripControlCharacters(draft));
+          composerInput.current?.focus();
+        }}>清理控制字符</button></p>}
       {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
@@ -708,7 +715,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
       </>} send={preview && !sending && !confirmedJob
         ? <button type="submit" className="im-send" disabled={readingFiles || Boolean(historyAction)} data-testid="web-agent-send">重试发送</button>
-        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || waitForReply || hostedUnavailable}
+        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || controlDraft || waitForReply || hostedUnavailable}
             sending={sending} />}>
         <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
           data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
