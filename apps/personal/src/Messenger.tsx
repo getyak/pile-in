@@ -305,7 +305,9 @@ function Messenger() {
     setApprovalNotice(undefined);
   }, []);
   const [approvalAgentId, setApprovalAgentId] = useState<string | null>(null);
-  const [profileId, setProfileId] = useState<string | null>(null);
+  const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" } | null>(null);
+  const profileId = profile?.id ?? null;
+  const setProfileId = useCallback((id: string | null) => setProfile(id ? { id } : null), []);
   const [groupEditor, setGroupEditor] = useState<Thread | "new" | null>(null);
   const [taskTeamSource, setTaskTeamSource] = useState<{ thread: Thread; proposal?: Thread["decisions"][number] } | null>(null);
   const [groupInviteFriend, setGroupInviteFriend] = useState<GroupInviteFriend>();
@@ -1945,7 +1947,7 @@ function Messenger() {
         onCustomize={kind => { setLocalPicker(null); setPreferences(false); setContactEditorKind(kind); setContactEditor("new"); }}
         onAdded={refresh}
         onOpen={async peer => { await startChat(peer, true); setLocalPicker(null); setPreferences(false); }}
-        onSchedule={peer => { setLocalPicker(null); setPreferences(false); setProfileId(peer.id); }}
+        onSchedule={peer => { setLocalPicker(null); setPreferences(false); setProfile({ id: peer.id, initialSection: "runs" }); }}
         onOpenRemote={async (id, current) => {
           await openDiscoveredConnection(id, current);
           if (current()) { setLocalPicker(null); setPreferences(false); }
@@ -2014,7 +2016,7 @@ function Messenger() {
     {shareCard && <Modal title="分享 Agent" className="im-dialog im-agent-share-dialog" onClose={() => setShareCardId(undefined)}>
       <AgentShareControls key={shareCard.id} contact={shareCard} openConfiguration={() => { setShareCardId(undefined); setProfileId(shareCard.id); setContactEditor(shareCard); }} />
     </Modal>}
-    {profileContact && <AgentProfile key={profileContact.id} contact={profileContact} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
+    {profileContact && <AgentProfile key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
       onWorkingDirectoryChanged={workingDirectory.reload}
       onShare={canOpenAgentSharing(profileContact) ? () => openAgentSharing(profileContact.id) : undefined}
       onGroupShare={shareableFriendAgents.some(agent => agent.id === profileContact.id) ? () => shareAgent(profileContact.id) : undefined}

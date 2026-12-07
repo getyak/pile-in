@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bot, ChevronRight, Clock3, Laptop, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronRight, Clock3, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
 import { api, key } from "./api";
 import { Avatar } from "./ContactAvatar";
 import { contactStatus } from "./contact-presence";
@@ -74,7 +74,7 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   };
   const choices = localAgentChoices(inventory, contacts, recentContactIds);
   const remotes = contacts.filter(contact => contact.kind === "agent" && contact.connectionType === "a2a"
-    && contact.binding?.type === "connection" && contact.availability !== "disconnected");
+    && contact.binding?.type === "connection");
   const query = search.trim().toLocaleLowerCase();
   const matchingRemotes = remotes.filter(contact => [contactDisplayName(contact), contact.sourceName, contact.description, "A2A"].join(" ").toLocaleLowerCase().includes(query));
   const matching = choices.filter(({ agent, contact }) => [agent.name, contact && contactDisplayName(contact),
@@ -126,14 +126,16 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   };
   return <section className="im-local-picker" data-testid="im-local-picker" aria-busy={loading || Boolean(busy)}>
     <div className="im-local-toolbar">
-      <header><div><Laptop size={17} aria-hidden="true" /><h3>找到你的下一位伙伴</h3></div><button type="button" className="im-icon" data-testid="im-local-refresh" aria-label="重新检查本机助手" disabled={loading || Boolean(busy)} onClick={() => { void load(true); void management.reload(true); }}><RefreshCw size={16} className={loading ? "working" : ""} /></button></header>
+      <div className="im-local-tab-row">
       <div className="im-local-tabs" role="tablist" aria-label="助手来源" onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
         const next = event.key === "Home" ? "local" : event.key === "End" ? "discover" : tab === "local" ? "discover" : "local";
         setTab(next); document.getElementById(`im-local-tab-${next}`)?.focus();
-      }}><button type="button" role="tab" id="im-local-tab-local" aria-controls="im-local-panel" aria-selected={tab === "local"} tabIndex={tab === "local" ? 0 : -1} data-testid="im-local-tab-local" onClick={() => setTab("local")}>我的 Agent<span>{choices.length + remotes.length}</span></button><button type="button" role="tab" id="im-local-tab-discover" aria-controls="im-local-panel" aria-selected={tab === "discover"} tabIndex={tab === "discover" ? 0 : -1} data-testid="im-local-tab-discover" onClick={() => setTab("discover")}>发现更多{management.catalog && <span>{management.catalog.entries.length}</span>}</button></div>
-      <label className="im-local-search"><Search size={17} aria-hidden="true" /><input type="search" ref={searchInput} aria-label={tab === "local" ? "搜索本机助手" : "搜索更多助手"} placeholder={tab === "local" ? "搜索已安装的助手" : "搜索助手名称或用途"} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} data-testid="im-local-search" />{search && <button type="button" aria-label="清空助手搜索" data-testid="im-local-search-clear" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X size={15} /></button>}</label>
+      }}><button type="button" role="tab" id="im-local-tab-local" aria-controls="im-local-panel" aria-selected={tab === "local"} tabIndex={tab === "local" ? 0 : -1} data-testid="im-local-tab-local" onClick={() => setTab("local")}>我的 Agent<span>{choices.length + remotes.length}</span></button><button type="button" role="tab" id="im-local-tab-discover" aria-controls="im-local-panel" aria-selected={tab === "discover"} tabIndex={tab === "discover" ? 0 : -1} data-testid="im-local-tab-discover" onClick={() => setTab("discover")}>发现更多{management.catalog && <span>{management.catalog.entries.length + (management.catalog.remote?.entries.length || 0)}</span>}</button></div>
+        <button type="button" className="im-icon" data-testid="im-local-refresh" aria-label="更新助手目录" disabled={loading || Boolean(busy)} onClick={() => { void load(true); void management.reload(true); }}><RefreshCw size={16} className={loading ? "working" : ""} /></button>
+      </div>
+      <label className="im-local-search"><Search size={17} aria-hidden="true" /><input type="search" ref={searchInput} aria-label={tab === "local" ? "搜索我的 Agent" : "搜索更多助手"} placeholder={tab === "local" ? "搜索已安装或连接的 Agent" : "搜索助手名称或用途"} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} data-testid="im-local-search" />{search && <button type="button" aria-label="清空助手搜索" data-testid="im-local-search-clear" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X size={15} /></button>}</label>
     </div>
     <div className="im-local-content" role="tabpanel" id="im-local-panel" aria-labelledby={`im-local-tab-${tab}`} data-testid="im-local-panel">
       {tab === "discover" ? <AssistantManagement management={management} localChoices={choices} query={search} blocked={blocked} onLocal={() => { setTab("local"); setSearch(""); }} onOpen={selectLocal} onOpenRemote={onOpenRemote} /> : <>
@@ -144,7 +146,8 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
           {matchingRemotes.map(contact => {
             const name = contactDisplayName(contact);
             const status = contactStatus(contact);
-            const canChat = canStartContactChat(contact) && !contact.configurationError && contact.availability !== "login_required";
+            const canChat = canStartContactChat(contact) && !contact.configurationError
+              && !["login_required", "disconnected"].includes(contact.availability);
             return <article className="im-local-candidate" key={contact.id} data-testid={`im-directory-connected-${contact.id}`}>
               <div className="im-local-candidate-main">
                 <Avatar contact={contact} />

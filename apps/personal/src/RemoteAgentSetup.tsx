@@ -31,6 +31,15 @@ export function RemoteAgentSetup({ entry, onClose, onOpen }: {
     return () => { active.current = false; };
   }, [entry]);
 
+  const changeAddress = (value: string) => {
+    setUrl(value);
+    setToken("");
+    setAuthRequired(false);
+    setPreview(null);
+    setError("");
+    confirmation.current = null;
+  };
+
   const submit = async () => {
     if (lock.current) return;
     lock.current = true;
@@ -82,7 +91,7 @@ export function RemoteAgentSetup({ entry, onClose, onOpen }: {
       {preview.description && <p>{preview.description}</p>}
       {!preview.connectionId && <button type="button" className="im-text-button" disabled={busy} onClick={() => setPreview(null)} data-testid="im-directory-connect-edit">修改连接信息</button>}
     </div> : <>
-      <label>A2A 地址<input ref={address} type="url" spellCheck={false} autoComplete="off" placeholder="https://…" data-testid="im-directory-connect-url" required readOnly={Boolean(entry)} disabled={busy} value={url} onChange={event => setUrl(event.target.value)} /></label>
+      <label>A2A 地址<input ref={address} type="url" spellCheck={false} autoComplete="off" placeholder="https://…" data-testid="im-directory-connect-url" required readOnly={Boolean(entry)} disabled={busy} value={url} onChange={event => changeAddress(event.target.value)} /></label>
       <label>访问令牌{authRequired ? "" : "（可选）"}<input ref={tokenInput} type="password" autoComplete="new-password" spellCheck={false} data-testid="im-directory-connect-token" maxLength={8000} disabled={busy} value={token} onChange={event => setToken(event.target.value)} /></label>
     </>}
     {error && <p className="im-error" role="alert" data-testid="im-directory-connect-error">{error}</p>}

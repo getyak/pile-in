@@ -11,7 +11,7 @@ export function CatalogAvatar({ id, name, hasIcon }: { id: string; name: string;
     let current = true;
     const load = () => {
       void api<{ icon: string | null }>(`/assistants/icons/${encodeURIComponent(id)}`)
-        .then(result => { if (current && result.icon) setImage(result.icon); }).catch(() => {});
+        .then(result => { if (current && result.icon && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/.test(result.icon)) setImage(result.icon); }).catch(() => {});
     };
     const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) { observer?.disconnect(); load(); }
@@ -20,7 +20,11 @@ export function CatalogAvatar({ id, name, hasIcon }: { id: string; name: string;
     return () => { current = false; observer?.disconnect(); };
   }, [id, hasIcon]);
   return <span ref={anchor} className="im-directory-avatar">
-    <Avatar contact={{ kind: "agent", name, color: "teal", avatarAgent: id as LocalAgentId, avatarDataUrl: hasIcon ? image : undefined }} size="small" />
+    {hasIcon && image
+      ? <span className="im-avatar small im-avatar-agent im-avatar-brand" role="img" aria-label={name} data-testid="im-avatar" data-avatar-source="registry">
+          <img src={image} alt="" draggable={false} data-testid="im-avatar-image" onError={() => setImage(undefined)} />
+        </span>
+      : <Avatar contact={{ kind: "agent", name, color: "teal", avatarAgent: id as LocalAgentId }} size="small" />}
   </span>;
 }
 
