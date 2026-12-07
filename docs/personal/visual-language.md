@@ -18,10 +18,11 @@ Agent replies use rounded gray chat bubbles, with Grok as the reference for the 
 | Hairline | `#e3e8ec` | Pane divider and control border |
 | Ink | `#24243a` | Main text and identity |
 | Secondary ink | `#5d6076` | Supporting text |
-| Action | `#3b44ec` | Links, selection and focus |
+| Action | `#3b44ec` | Links, selected ink, the caret and focus |
 | Owner message | `#383fcb` | Separates the owner's input from Agent text |
+| Text selection | `#c0c3f9` | Selected text background: the action colour at 32% over the reading surface, 45% in dark mode, with the ink kept on it |
 
-The Web workspace reads the same tokens, so a browser window and the Mac app show the same surfaces, ink and bubble colours.
+The Web workspace reads the same tokens, so a browser window and the Mac app show the same surfaces, ink and bubble colours. Its text selection is the one exception: it uses a deeper tint of the action colour, because the accent tint alone is the background of several panels, tiles and pressed controls, and a selection has to stay visible on them.
 
 Matrix groups share the Matrix chat bubble and composer styles. Incoming group messages put the sender above the bubble and the timestamp below it. Expanding a group sender byline reveals the full Matrix ID, including on replies attributed to an Agent. The group Agent dialog uses a compact, scrollable list with a separate identity and action for each offer.
 
