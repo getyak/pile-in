@@ -40,7 +40,7 @@ Mac 和 Web 会区分好友服务未配置、网络失败、响应超时、服�
 
 点「复制诊断」可取得失败步骤、时间、已知服务源站、错误代码与 HTTP 状态，以及可用的请求编号和 Cloudflare Ray ID。诊断不会复制邮箱、好友码、分享链接片段、消息或登录资料。Friends 源站在好友 API 返回 5xx 时，记录请求编号、HTTP 状态、错误代码和可用的 Ray ID，便于关联故障。
 
-从外网探测正式服务可运行 `node dev/probe-friends.mjs`，也可以传入启用了已验证账号登录的自建 HTTPS 源站。命令分别验证 `/app`、`/friends` 的网页外壳和 `/api/friends` 的匿名账号状态，输出耗时、HTTP 状态和可用的 Ray ID，任一项异常都会以非零状态退出。探测不登录账号，邮件验证码和 OAuth 完整链路由独立测试账号做验收。
+从外网探测正式服务可运行 `node dev/probe-friends.mjs`，也可以传入启用了已验证账号登录的自建 HTTPS 源站。命令检查 `/app` 页面及其直接引用的脚本和样式、`/friends` 页面和 `/api/friends` 的匿名账号状态。输出包含耗时、HTTP 状态和可用的 Ray ID，任一项异常都会以非零状态退出。邮件验证码和 OAuth 完整链路由独立测试账号做验收。
 
 ### 配置 Agent 分享名片
 
@@ -63,7 +63,9 @@ AGENTROOM_FRIENDS_URL=https://friends.example.org \
 
 服务对 HTML、JS、CSS 与 SVG 静态资源做 gzip 协商压缩（浏览器声明支持 gzip 且没有用 `q=0` 拒绝时发送 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`；`gzip` 与 `x-gzip` 视为同一编码，重复出现时以最后一次的权重为准，`*` 覆盖没有列出的编码，权重不是合法 qvalue 时按拒绝处理），图片与字体保持原样；反向代理可以再叠加自己的压缩。`assets/` 下带八位内容哈希的文件名发送 `Cache-Control: public, max-age=31536000, immutable`，回访不再重新下载；其余 `assets/` 文件保留一天缓存，页面本身始终是 `no-store`。默认端口为 18753，可用 `AGENTROOM_FRIENDS_PORT` 修改。默认静态目录为个人 Web 构建的 `apps/personal/dist`，可用 `AGENTROOM_FRIENDS_STATIC_DIR` 覆盖。默认数据库位置为仓库的 `.local/friends`，长期部署应设独立持久目录并备份 SQLite。只在回环端口由受控反向代理接入且该代理会覆盖访客 IP 头时设置 `AGENTROOM_FRIENDS_TRUST_PROXY=1`。默认读取 `X-Real-IP`。由 Cloudflare Tunnel 直接接入时，可以设置 `AGENTROOM_FRIENDS_PROXY_IP_HEADER=cf-connecting-ip`。
 
-回滚时先运行 `node dev/check-friends-release.mjs <friends.sqlite> <候选服务的 agent-card-sharing.mjs>`。存在未撤销的限时分享时，目标服务必须支持到期检查，包括已到期且只读的原会话。存在仍未撤销且要求首问审批的定向分享时，目标服务必须支持该审批规则。若检查拒绝，保留当前服务端。需要回退界面时可将静态目录切回上一个已验证版本。
+仅发布 Web 工作区界面时，先在独立目录构建并保留当前 `web.html` 的副本。将新构建中 `/app` 需要的静态资源（含按需加载的分块）放入正在服务的 `assets/`，校验同名文件的内容一致，并保留上一版资源供已打开的标签页使用。资源可用后，在同一目录原子替换 `web.html`。服务按请求读取文件，这一步可在进程继续运行时完成。随后用 `node dev/probe-friends.mjs https://friends.example.org /path/to/vite-build` 从公网逐字节校验 `/app` 页面和它直接引用的脚本及样式。验证失败时，原子换回上一份 `web.html` 后重新探测。
+
+回滚服务端时先运行 `node dev/check-friends-release.mjs <friends.sqlite> <候选服务的 agent-card-sharing.mjs>`。存在未撤销的限时分享时，目标服务必须支持到期检查，包括已到期且只读的原会话。存在仍未撤销且要求首问审批的定向分享时，目标服务必须支持该审批规则。若检查拒绝，保留当前服务端。
 
 正式服务通过 `AGENTROOM_FRIENDS_RESEND_API_KEY` 和 `AGENTROOM_FRIENDS_MAIL_FROM` 配置邮箱投递。使用该服务专用的发信凭据和已验证的发件地址，两项在服务端同时配置。验证码有效期为 10 分钟，每份最多验证 5 次。配置邮件或 Apple、Google 后服务会要求账号登录，升级时应同步提供支持登录的客户端。移除发信配置会暂停发送新验证码，已建立的登录和登录要求仍有效。全新服务在未配置任何登录方式时保留旧名片流程。旧邀请链接启用登录后仍可用于申请，账号本人要重新复制时可更换为新的链接。 [Resend 发信接口](https://resend.com/docs/api-reference/emails/send-email)
 

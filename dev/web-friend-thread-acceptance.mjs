@@ -110,10 +110,49 @@ try {
     await page.screenshot({ path: join(evidence, `friend-thread-${width}.png`) });
   }
 
-  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-  await page.screenshot({ path: join(evidence, 'friend-thread-390-dark.png') });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await row(quoted).getByTestId('friends-reply-quote').click();
+  const quote = row(quoted).getByTestId('friends-reply-quote');
+  for (const [colorScheme, minimum] of [
+    ['dark', 3.5],
+    ['light', 2.5],
+  ]) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const ratios = await quote.evaluate(element => {
+      const bubble = element.closest('[data-testid="web-peer-bubble"]');
+      const selection = getComputedStyle(element, '::selection');
+      const pixel = new OffscreenCanvas(1, 1).getContext('2d');
+      const paint = color => {
+        pixel.fillStyle = color;
+        pixel.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map(value => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      paint(getComputedStyle(bubble).backgroundColor);
+      const surface = paint(getComputedStyle(element).backgroundColor);
+      const fill = paint(selection.backgroundColor);
+      return { surface: ratio(fill, surface), text: ratio(paint(selection.color), fill) };
+    });
+    assert.ok(ratios.surface >= minimum && ratios.text >= 7,
+      `${colorScheme} quote selection needs a distinct fill and readable text: ${JSON.stringify(ratios)}`);
+    console.log(`PASS ${colorScheme} quote selection: ${ratios.surface.toFixed(2)}:1 against the quote, ${ratios.text.toFixed(2)}:1 selected text`);
+    if (colorScheme === 'dark') await page.screenshot({ path: join(evidence, 'friend-thread-390-dark.png') });
+  }
+  await page.emulateMedia({ forcedColors: 'active' });
+  assert.ok(await quote.evaluate(element => {
+    const sample = document.createElement('span');
+    sample.style.cssText = 'forced-color-adjust: none; background-color: Highlight; color: HighlightText';
+    document.body.append(sample);
+    const system = getComputedStyle(sample);
+    const selection = getComputedStyle(element, '::selection');
+    const matches = system.backgroundColor === selection.backgroundColor && system.color === selection.color;
+    sample.remove();
+    return matches;
+  }), 'the quote uses system selection colors in forced-colors mode');
+  await page.emulateMedia({ forcedColors: 'none' });
+  await quote.click();
   await expect(row(second)).toBeFocused();
   await row(second).getByTestId('friends-reply-message').press('Enter');
   await expect(page.getByTestId('friends-reply-preview')).toContainText('河边那家');
