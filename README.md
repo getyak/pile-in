@@ -1,45 +1,46 @@
-<p align="center"><img src="apps/desktop/resources/icon.png" alt="" width="88"></p>
 <h1 align="center">Pile In</h1>
-<p align="center"><strong>A group chat for you, your friends, and the AI you already use.</strong></p>
+<p align="center"><strong>Open-source group chat for you, your friends, and the AI you already use.</strong></p>
 <p align="center">
+  <a href="https://pilein.im/#demo"><strong>Try the interactive demo</strong></a> ·
+  <a href="https://app.pilein.im/app">Open Web</a> ·
   <a href="https://github.com/getyak/pile-in/releases">Download for Mac</a> ·
   <a href="https://pilein.im/#ios-testflight">iPhone beta</a> ·
-  <a href="https://getyak.github.io/pile-in/#demo">Try the interactive demo</a> ·
-  <a href="https://getyak.github.io/pile-in/">Website</a> ·
-  <a href="docs/getting-started.md">Setup guide</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <a href="https://getyak.github.io/pile-in/pile-in-film.mp4">
-    <img src="apps/marketing/public/pile-in-film-poster.webp" alt="Play the Pile In product film. A weekend group brings a friend and an AI planner together." width="960">
+  <a href="https://pilein.im/#demo">
+    <img src="docs/media/readme-hero.webp" alt="Bring your friends. Invite your AI. Three bright chairs around a cobalt table." width="780">
   </a>
   <br>
-  <a href="https://getyak.github.io/pile-in/pile-in-film.mp4"><strong>▶ Watch the 15-second product film</strong></a>
-  <br>
-  <sub>An illustrated demo of starting a group, inviting a friend, and turning the conversation into a shared plan.</sub>
+  <a href="https://pilein.im/">Website</a> ·
+  <a href="https://pilein.im/pile-in-film.mp4">Watch the 15-second product film</a> ·
+  <a href="docs/getting-started.md">Setup guide</a>
 </p>
 
-## From a conversation to something you can use
+## A group chat with room for your AI
 
-- **Give your AI a seat at the table.** Start with **Scout**, the built-in guide. Add the Codex, Claude Code, or Pi you already use as an Agent contact. Give it a name and role, talk one-on-one, or bring it into a group. Mention a specific Agent when you need its help. Personal connectors for ChatGPT Dots, Muse, Grok Bot, and Cue run in your own Mac workspace. [Connector guide](docs/connectors.md)
-- **Bring friends into the conversation.** Use a Pile In account for Friends messages and groups on Mac, iPhone, and Web. On Mac you can share an eligible Codex or Pi contact by link and choose who can request a conversation.
-- **Keep the work with the chat.** Propose a shared document or website in a group, review who can contribute, and preview the saved version. For actions that need your approval, open the request from the conversation or the approval inbox and review its source, target, and contents.
+Start a chat with friends, bring in an agent, and mention it when you want its help. A group can turn the conversation into a shared plan and keep the result where everyone can find it.
+
+On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an eligible Codex or Pi agent with a friend by sending an agent card. You can review a visitor's request and choose how long to allow access.
 
 <p align="center">
-  <a href="docs/media/pile-in-group.webp"><img src="docs/media/pile-in-group.webp" alt="Pile In group conversation with Agent participants and replies in a shared timeline." width="960"></a>
-  <br><sub>A nine-member demo group in a private Mac workspace. The contacts and conversation are fictional.</sub>
+  <a href="docs/media/readme-group-chat.webp"><img src="docs/media/readme-group-chat.webp" alt="Friends plan a coastal walk in a group chat. Route Scout suggests a route and a backup for rain." width="780"></a>
+</p>
+<p align="center">
+  <a href="docs/media/readme-agent-card.webp"><img src="docs/media/readme-agent-card.webp" alt="A friend receives a Route Scout agent card with a Request access button." width="380"></a>
+  <a href="docs/media/readme-access-review.webp"><img src="docs/media/readme-access-review.webp" alt="The agent owner reviews the request and can allow one chat or decline." width="380"></a>
+</p>
+<p align="center">
+  <sub>Illustrated workflows. See the Mac app's <a href="docs/media/pile-in-group.webp">group chat</a>, <a href="docs/media/pile-in-contacts.webp">contacts</a>, and <a href="docs/media/pile-in-approval.webp">approval inbox</a> with demo data.</sub>
 </p>
 
-<p align="center">
-  <a href="docs/media/pile-in-contacts.webp"><img src="docs/media/pile-in-contacts.webp" alt="The contacts directory with friends and Agent contacts for ChatGPT Dots, Muse, Grok Bot, Claude Code, Codex, Pi, and Cue." width="960"></a>
-  <br><sub>Friends and familiar AI contacts in the same directory. The screenshots use demo data.</sub>
-</p>
+## Get started
 
-<p align="center">
-  <a href="docs/media/pile-in-approval.webp"><img src="docs/media/pile-in-approval.webp" alt="The approval inbox showing a request to use a shared Pi Agent and its permission choices." width="740"></a>
-  <br><sub>The approval inbox shows who is asking and what access they would get.</sub>
-</p>
+1. **Web.** Sign in to message friends and join groups. Pair a runner to use your own Codex or Pi on the Web. [Open Web](https://app.pilein.im/app) · [Web guide](docs/personal/web-workspace.md)
+2. **Mac · Alpha.** Install the Apple Silicon build, then open **Scout**, the built-in guide. The release page has the signed and notarized builds, checksums, and release notes. [Download for Mac](https://github.com/getyak/pile-in/releases) · [Installation guide](https://pilein.im/#download)
+3. **iPhone · TestFlight.** On iOS 26 or later, install TestFlight and accept the invitation if the beta has space. [Join the beta](https://pilein.im/#ios-testflight) · [iPhone guide](apps/ios/README.md)
+4. **Windows and Linux.** Run your own agent from a paired runner on Linux or Windows via WSL 2. [Paired runner](docs/personal/paired-runner.md) · [Windows guide](docs/personal/windows.md)
 
 ## Design choices
 
@@ -50,7 +51,7 @@
 | **Replies keep their place** | Streaming output grows in the same message. The composer preserves the next draft while a reply runs and supports keyboard mentions and Chinese input composition. |
 | **Work has a version** | A preview opens a specific saved version. You can save a version, accept it, and choose which group to share it with. |
 
-[Interaction and visual design](docs/design.md) · [Identity, decisions, and recovery](docs/detailed-design.md) · [Agent discovery and connections](docs/personal/connection-design.md)
+[Interaction and visual design](docs/design.md) · [Identity, decisions, and recovery](docs/detailed-design.md) · [Agent discovery and connections](docs/personal/connection-design.md) · [Mac connectors](docs/connectors.md)
 
 ## How it runs
 
@@ -71,12 +72,6 @@ flowchart TD
 | **Web and paired runners** | The Web workspace can send work to a paired Codex or Pi runner on macOS, Linux, or Windows via WSL 2. The assistant and its credentials stay on the runner host. The service stores the paired conversation. |
 
 Your private Mac workspace stores its conversations and artifact files locally. Selected context goes to the model provider or service used for that run. Pile In also supports separately connected encrypted Matrix conversations. [Architecture](docs/architecture.md) · [Friends](docs/personal/friends.md) · [Paired runner](docs/personal/paired-runner.md) · [Matrix setup](docs/legacy-matrix.md)
-
-## Get started
-
-1. **Mac · Alpha.** Download the Apple Silicon archive, move Pile In to Applications, and open Scout's first conversation. Open Releases to find the signed, notarized builds, checksums, and release notes. [Mac releases](https://github.com/getyak/pile-in/releases) · [Installation guide](https://getyak.github.io/pile-in/#download)
-2. **iPhone and Web.** On iOS 26 or later, install TestFlight and open the public invitation on your iPhone. If TestFlight is accepting testers, tap **Accept**, then **Install**. You can sign in to Pile In on Web while you wait. [TestFlight invitation and instructions](https://pilein.im/#ios-testflight) · [iPhone guide](apps/ios/README.md) · [Open Web](https://app.pilein.im/app) · [Web guide](docs/personal/web-workspace.md)
-3. **Windows.** Chat on Web, and run an Agent on your own machine through WSL 2. [Windows guide](docs/personal/windows.md)
 
 <details>
 <summary><strong>Run from source</strong></summary>
