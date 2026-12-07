@@ -236,14 +236,19 @@ test('the private inbox includes accepted contacts without follows and only inco
   assert.deepEqual((await web.act()).friendInbox.direct, []);
   const { message: first } = await phone.act('send', { code: peer.code, text: 'Own first message', clientId: randomUUID() });
   const when = Date.parse(first.createdAt);
-  assert.deepEqual((await web.act()).friendInbox.direct, [{ code: peer.code, lastMessageAt: when, unread: false }]);
-  assert.deepEqual((await peer.act()).friendInbox.direct, [{ code: phone.code, lastMessageAt: when, unread: true }]);
+  // Every row also previews the newest message and says which side sent it.
+  assert.deepEqual((await web.act()).friendInbox.direct,
+    [{ code: peer.code, lastMessageAt: when, unread: false, preview: { kind: 'text', text: 'Own first message', mine: true } }]);
+  assert.deepEqual((await peer.act()).friendInbox.direct,
+    [{ code: phone.code, lastMessageAt: when, unread: true, preview: { kind: 'text', text: 'Own first message', mine: false } }]);
   const { message: incoming } = await peer.act('send', { code: phone.code, text: 'An unread message', clientId: randomUUID() });
   const { message: ownLast } = await phone.act('send', { code: peer.code, text: 'Own last message from another device', clientId: randomUUID() });
-  assert.deepEqual((await web.act()).friendInbox.direct, [{ code: peer.code, lastMessageAt: when, unread: true }]);
+  assert.deepEqual((await web.act()).friendInbox.direct,
+    [{ code: peer.code, lastMessageAt: when, unread: true, preview: { kind: 'text', text: 'Own last message from another device', mine: true } }]);
   assert.deepEqual((await outsider.act()).friendInbox.direct, []);
   await phone.read({ code: peer.code, messageId: incoming.id });
-  assert.deepEqual((await web.act()).friendInbox.direct, [{ code: peer.code, lastMessageAt: when, unread: false }]);
+  assert.deepEqual((await web.act()).friendInbox.direct,
+    [{ code: peer.code, lastMessageAt: when, unread: false, preview: { kind: 'text', text: 'Own last message from another device', mine: true } }]);
   assert.deepEqual(await phone.read({ code: peer.code, messageId: ownLast.id }), { messageId: ownLast.id });
   await phone.act('respond', { code: peer.code, version: relationship.version, decision: 'remove' });
   assert.deepEqual((await web.act()).friendInbox.direct, []);
