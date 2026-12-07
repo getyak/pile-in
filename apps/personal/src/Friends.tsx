@@ -49,6 +49,8 @@ import { FriendPendingMessage } from "./FriendPendingMessage";
 import type { FriendImageDescriptor } from "./friend-image-contract";
 import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
+import { composerPasteNotice } from "./composer-emoji";
+import { useComposerPaste } from "./composer-paste";
 import "./friends.css";
 import "./peer-message.css";
 
@@ -572,12 +574,14 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
         }} />)}
   </>;
 
+  const paste = useComposerPaste(composerInput, lockedDraft && head ? "" : draft, setDraft);
   const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
   const feedback = <>
     {error && <p role="alert" className="friends-error">{error}</p>}
     {imageError && <p role="alert" className="friends-error">{imageError}</p>}
     {tooLong && <p role="status" className="friends-muted">{image ? "图片说明最多 3990 字。" : "好友消息最多 4000 字，请删减草稿后发送。"}</p>}
     {blankDraft && <p role="status" className="friends-muted">这条消息没有可见内容，无法发送。</p>}
+    {paste.dropped > 0 && <p role="status" className="friends-muted" data-testid="friends-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</p>}
     {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
       setReplyTarget(null);
       composerInput.current?.focus();
@@ -609,7 +613,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
       </>} send={<ChatSendButton testId="friends-send" sending={busy || stagingFiles}
         disabled={stagingFiles || Boolean(handoff && head) || preparingImage || tooLong || blankDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
         <textarea ref={composerInput} aria-label="给好友的消息" onKeyDown={submitComposerOnEnter} data-testid="friends-message-input"
-          placeholder="发送消息…" rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} readOnly={lockedDraft} />
+          placeholder="发送消息…" rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} onPaste={paste.onPaste} readOnly={lockedDraft} />
       </ChatComposer>
     </form>;
 
