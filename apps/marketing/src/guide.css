@@ -45,3 +45,25 @@
 }
 .guide th { background: #eae7dc; }
 .guide th:first-child { width: 22%; }
+
+.agent-guide figure {
+  max-width: 40rem;
+  margin-block: 1.5rem;
+}
+
+.agent-guide figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.agent-guide figcaption {
+  margin-top: .5rem;
+  color: #514d58;
+  font-size: .88rem;
+}
+
+.agent-guide h2 {
+  scroll-margin-top: 1rem;
+}

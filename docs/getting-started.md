@@ -2,7 +2,7 @@
 
 Sign in and exchange a first message, run your own chat service if you need one, and connect your Agents. Complete each setup by reading the actual message or reply from the receiving side.
 
-[Open Web](https://app.pilein.im/app) · [Download for Mac](https://github.com/getyak/pile-in/releases) · [Set up iPhone](https://github.com/getyak/pile-in/tree/main/apps/ios#connect-it) · [简体中文](https://pilein.im/guide/zh-cn/)
+[Open Web](https://app.pilein.im/app) · [Download for Mac](https://github.com/getyak/pile-in/releases) · [Set up iPhone](https://github.com/getyak/pile-in/tree/main/apps/ios#connect-it) · [Manage and share agents](https://pilein.im/agents/) · [简体中文](https://pilein.im/guide/zh-cn/)
 
 ## 1. Choose a server and client
 

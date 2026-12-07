@@ -16,6 +16,11 @@ The English and Simplified Chinese guides are rendered from the Markdown in
 `docs/getting-started*.md` during the Vite build. The site publishes them at
 `/guide/` and `/guide/zh-cn/`. Edits to either guide trigger the Pages workflow.
 
+The English and Simplified Chinese Agent pages at `/agents/` and
+`/agents/zh-cn/` explain how to manage agents, use a friend’s agent, and
+share one with a friend. Keep their platform and approval details aligned
+with `docs/getting-started*.md` and `docs/personal/friends.md`.
+
 The homepage and guides declare canonical URLs on `https://pilein.im`.
 When adding an indexable page, update `public/sitemap.xml` and the build
 checks in `seo.test.mjs`. After building, run

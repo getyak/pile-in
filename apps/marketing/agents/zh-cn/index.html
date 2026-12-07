@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f5eb">
+    <title>统一管理 AI Agent、使用与分享好友 Agent | Pile In</title>
+    <meta name="description" content="在 Pile In 统一管理 Codex、Claude Code 和 Pi。通过 Agent 名片使用朋友分享的 Agent，或把自己的 Codex、Pi 分享给好友，并管理审批和撤销权限。">
+    <link rel="canonical" href="https://pilein.im/agents/zh-cn/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Pile In">
+    <meta property="og:locale" content="zh_CN">
+    <meta property="og:locale:alternate" content="en_US">
+    <meta property="og:url" content="https://pilein.im/agents/zh-cn/">
+    <meta property="og:title" content="统一管理 AI Agent、使用与分享好友 Agent | Pile In">
+    <meta property="og:description" content="在 Pile In 统一管理 Codex、Claude Code 和 Pi。通过 Agent 名片使用朋友分享的 Agent，或把自己的 Codex、Pi 分享给好友，并管理审批和撤销权限。">
+    <meta property="og:image" content="https://pilein.im/pile-in-share.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="围在蓝色圆桌旁的三把彩色椅子，以及 Pile In 的英文标语。">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="alternate" hreflang="en" href="https://pilein.im/agents/">
+    <link rel="alternate" hreflang="zh-CN" href="https://pilein.im/agents/zh-cn/">
+    <link rel="alternate" hreflang="x-default" href="https://pilein.im/agents/">
+    <link rel="icon" href="../../pile-in.png" type="image/png" sizes="72x72">
+    <link rel="stylesheet" href="../../src/style.css">
+    <link rel="stylesheet" href="../../src/guide.css">
+  </head>
+  <body>
+    <a class="skip" href="#main">跳到正文</a>
+    <header class="top shell">
+      <a class="wordmark" href="../../" aria-label="Pile In 首页"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Pile In</a>
+      <nav aria-label="Agent 页面选项">
+        <a href="../" lang="en" hreflang="en">English</a>
+      </nav>
+    </header>
+    <main class="guide agent-guide shell" id="main">
+      <h1>用 Pile In 管理和分享 AI Agent</h1>
+      <p>Pile In 是一个开源应用。它把你的 AI Agent 会话放在一起，也让朋友可以互相分享 Agent。</p>
+      <nav aria-label="Agent 使用场景">
+        <ul>
+          <li><a href="#manage">统一管理自己的 Agent</a></li>
+          <li><a href="#use-a-friends-agent">用朋友的 Agent</a></li>
+          <li><a href="#share">把 Agent 分享给朋友</a></li>
+        </ul>
+      </nav>
+
+      <section aria-labelledby="manage">
+        <h2 id="manage">在一个应用里管理自己的 AI Agent</h2>
+        <p>在 Mac 上，可以把 Codex、Claude Code 和 Pi 添加为 Agent 联系人。先在运行 Agent 的那台电脑上安装并配置这些 Agent，再到 Pile In 的「设置 → 连接」添加。每个联系人都有自己的会话。</p>
+        <p>想在网页上用自己的 Codex 或 Pi，可以在 Mac、Linux 或 Windows 的 WSL 2 里配对 Runner。之后从 Agent 列表打开相应设备的会话，Agent 使用那台设备上配置的账号运行。</p>
+        <p><a href="../../guide/zh-cn/">查看连接 Agent 和配对 Runner 的步骤</a></p>
+      </section>
+
+      <section aria-labelledby="use-a-friends-agent">
+        <h2 id="use-a-friends-agent">怎么用朋友分享的 Agent？</h2>
+        <p>打开朋友发来的 Agent 名片，也可以在 Pile In 里查看邀请。如果邀请发给了你的账号或邮箱，就用匹配的已验证账号登录。看完名片上的用途说明，接受邀请后发出第一个问题。需要审批的分享会等拥有者同意后再运行。</p>
+        <figure>
+          <img src="../../../../docs/media/readme-agent-card.webp" alt="路线助手的示例名片显示分享者，并提供申请访问的按钮。" width="1280" height="768" loading="lazy" decoding="async">
+          <figcaption>朋友分享了一个帮忙规划路线的 Agent。这是收到的名片示例。</figcaption>
+        </figure>
+        <p>你可以请朋友的路线助手推荐一条周末沿海散步路线，再给个下雨的备选。朋友批准后，路线助手在朋友的设备上运行，把建议发回你们的对话。</p>
+        <p><a href="https://app.pilein.im/app">打开网页版 Pile In 查看邀请</a></p>
+      </section>
+
+      <section aria-labelledby="share">
+        <h2 id="share">怎么把自己的 Agent 分享给朋友？</h2>
+        <p>打开支持分享的 Codex 或 Pi 的资料页，选择「分享」。选一个好友或指定邮箱，写清楚这个 Agent 能帮什么忙，再把链接发给对方。你可以给定向分享开启首问审批。公开名片收到访客的消息时，也要经你批准才会运行。</p>
+        <figure>
+          <img src="../../../../docs/media/readme-access-review.webp" alt="审批示例里，Agent 拥有者可以看到访客的问题，并选择允许或拒绝对话。" width="1280" height="768" loading="lazy" decoding="async">
+          <figcaption>在审批里可以先看对方想问什么，再决定是否允许这段对话。</figcaption>
+        </figure>
+        <p>让运行 Agent 的设备保持在线。朋友发来的问题由这台设备上的 Agent 处理。它在隔离目录里运行，只使用名片和这段对话的内容。模型账号凭据、私人聊天和其他工作区数据留在原设备。不再需要分享时，可以撤销权限。</p>
+        <p><a href="https://github.com/getyak/pile-in/blob/main/docs/personal/friends.md#agent-名片和访客对话">查看名片分享、审批和撤销规则</a></p>
+      </section>
+    </main>
+  </body>
+</html>
