@@ -74,11 +74,14 @@ function readQueue(name: string): QueuedSend[] {
   try {
     const value = JSON.parse(readStored(name) ?? "[]") as unknown;
     if (!Array.isArray(value)) return [];
-    return value.slice(0, queueLimit).flatMap((item: any) => {
-      const files = Array.isArray(item?.files) && item.files.every((file: any) => typeof file?.name === "string" && typeof file.text === "string")
-        ? (item.files as Attachment[]) : undefined;
-      return typeof item?.clientId === "string" && typeof item.text === "string" && item.text.length <= 4000
-        ? [{ clientId: item.clientId, text: item.text, ...(files?.length && { files }) }] : [];
+    // Keep every entry that still reads as a whole message. Cutting the stored list short, or keeping an entry whose
+    // attachments no longer parse, would send something the reader never queued.
+    return value.flatMap((item: any) => {
+      if (typeof item?.clientId !== "string" || typeof item.text !== "string" || item.text.length > 4000) return [];
+      if (item.files !== undefined && !(Array.isArray(item.files) &&
+          item.files.every((file: any) => typeof file?.name === "string" && typeof file.text === "string"))) return [];
+      const files = item.files as Attachment[] | undefined;
+      return [{ clientId: item.clientId, text: item.text, ...(files?.length && { files }) }];
     });
   } catch { return []; }
 }
@@ -240,7 +243,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     return true;
   };
 
-  useEffect(() => { writeStored(queueKey, JSON.stringify(queued)); }, [queueKey, queued]);
+  useEffect(() => {
+    if (!writeStored(queueKey, JSON.stringify(queued)) && queued.length) {
+      setActionError("无法在此设备保存排队中的消息，刷新页面后可能丢失。");
+    }
+  }, [queueKey, queued]);
 
   const scrollToEnd = () => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -446,8 +453,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     const text = draft.trim();
     if (readingFiles || historyAction) return;
     const pending = attempt && !attempt.abandoned ? attempt : undefined;
-    // A message typed while a turn is still working waits its turn instead of being refused.
-    if (!pending && text && !controlDraft && !hostedUnavailable && turnBusy) {
+    // A message typed while a turn is still working waits its turn instead of being refused, and an unconfirmed send
+    // never swallows what the reader typed next: that text becomes its own queued message.
+    if (text && !controlDraft && !hostedUnavailable && (turnBusy || pending)) {
       if (queued.length >= queueLimit) {
         setActionError(`最多排队 ${queueLimit} 条消息，请等前面的发出后再发。`);
         return;
@@ -619,7 +627,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   // The queue drains one message at a time, and only once the previous turn has settled and no send is unconfirmed.
   useEffect(() => {
     const next = queued[0];
-    if (!next || !loaded || sending || requestInFlight.current || attempt || turnBusy || hostedUnavailable || queuedInFlight.current) return;
+    // An abandoned send no longer holds the queue back, because the reader already chose not to wait for its receipt.
+    if (!next || !loaded || sending || requestInFlight.current || (attempt && !attempt.abandoned) || turnBusy || hostedUnavailable || queuedInFlight.current) return;
     const input: SendAttempt = { clientId: next.clientId, text: next.text,
       ...(hosted ? { processorVersion: hosted.version } : next.files?.length && { files: next.files }) };
     // A queued message only leaves the queue once its receipt can be stored, so nothing is lost when this device
@@ -631,7 +640,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     queuedInFlight.current = next.clientId;
     setQueued(current => current.slice(1));
     void dispatch(input, { retry: false, keepDraft: true }).finally(() => { queuedInFlight.current = null; });
-  }, [loaded, sending, attempt, turnBusy, hostedUnavailable, queued, hosted]);
+  }, [attemptKey, loaded, sending, attempt, turnBusy, hostedUnavailable, queued, hosted]);
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
@@ -678,7 +687,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         : <Bot size={21} aria-hidden="true" />}</span>
       <div className="web-chat-heading"><h2>{agent.name}</h2><span>{hosted ? "云端助手" : "远程 Agent"}</span></div>
       <button type="button" className="web-icon-button" aria-label="导出聊天记录" data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" disabled={Boolean(historyAction) || !turns.length || waitForReply || queued.length > 0 || Boolean(attempt && !attempt.abandoned)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" title={queued.length > 0 ? "还有排队中的消息，发出后才能清空聊天记录" : "清空聊天记录"} disabled={Boolean(historyAction) || !turns.length || waitForReply || queued.length > 0 || Boolean(attempt && !attempt.abandoned)} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button web-chat-search-toggle" aria-label="搜索消息" aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
     </header>
     {clearConfirm && <div className="web-inline-status" role="group" aria-label="确认清空会话">
@@ -721,11 +730,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           </div>}
         </div> : <p className="web-empty-line">发条消息，开始这段会话。</p>)}
         {turns.map(turn => renderTurn(turn, true))}
-        {queued.map(item => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message">
+        {queued.map(item => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
           <p dir="auto">{item.text}</p>
           {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">排队中，等上一条完成后再发。</small>
-          <button className="web-button" type="button" data-testid="web-agent-queued-discard"
+          <small role="status">{preview ? "上一条消息还没确认发送，先重试或放弃它。" : "排队中，等上一条完成后再发。"}</small>
+          <button className="web-button" type="button" data-testid="web-agent-queued-discard" aria-label={`取消排队：${item.text.slice(0, 20)}`}
             onClick={() => setQueued(current => current.filter(entry => entry.clientId !== item.clientId))}>取消排队</button>
         </div>)}
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
@@ -764,7 +773,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           updateDraft(stripControlCharacters(draft));
           composerInput.current?.focus();
         }}>清理控制字符</button></p>}
-      {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。重试会使用原消息。</p>}
+      {preview && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。输入框为空时重试原消息；写了新内容就作为新消息排队。</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
       {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">
@@ -783,9 +792,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
-      </>} send={preview && !sending && !confirmedJob
+      </>} send={preview && !sending && !confirmedJob && !draft.trim()
         ? <button type="submit" className="im-send" disabled={readingFiles || Boolean(historyAction)} data-testid="web-agent-send">重试发送</button>
-        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || Boolean(attempt && !attempt.abandoned) || readingFiles || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
+        : <ChatSendButton testId="web-agent-send" label="发送" disabled={sending || readingFiles || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending} />}>
         <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
           data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
