@@ -50,6 +50,16 @@ const directImageFields = {
   'send-direct-image': ['action', 'actorCode', 'code', 'clientId', 'caption', 'replyTo', 'base64', 'receiptVersion'],
   'read-direct-image': ['action', 'actorCode', 'code', 'messageId'],
 };
+// A list row shows the author's own unsent words in place of the newest message, so the account snapshot carries a
+// short preview of every draft it still holds; the body itself is still read from the conversation that owns it.
+const draftPreviewLimit = 120;
+function draftPreview(text) {
+  const collapsed = text.replace(/\s+/gu, ' ').trim();
+  if (collapsed.length <= draftPreviewLimit) return collapsed;
+  // Never cut a character in half: a trailing high surrogate would reach the row as a replacement character.
+  const last = collapsed.charCodeAt(draftPreviewLimit - 1);
+  return collapsed.slice(0, last >= 0xd800 && last <= 0xdbff ? draftPreviewLimit - 1 : draftPreviewLimit);
+}
 const webAgentPath = '/api/web-agents';
 const runnerAPI = '/api/agent-runner';
 // Keep the original routes for callers that already saved them. Extensionless
@@ -1139,6 +1149,16 @@ class FriendDirectory {
     return { key, version: draft?.version ?? 0, text: draft?.text ?? '' };
   }
 
+  // Only the author reads this, and a row can only look up a key it already shows, so no per-key access check runs here.
+  conversationDraftPreviews(owner) {
+    const previews = {};
+    for (const { key, text } of this.db.prepare('SELECT key,text FROM friend_conversation_drafts WHERE owner=?').all(owner)) {
+      const preview = draftPreview(text);
+      if (preview) previews[key] = preview;
+    }
+    return previews;
+  }
+
   setConversationDraft(owner, { key, version, text, editId }) {
     if (!Number.isSafeInteger(version) || version < 0 || typeof text !== 'string' ||
         !text.isWellFormed() || text.includes('\0') || text.length > 30_000 ||
@@ -1871,6 +1891,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
           conversationPreferences: directory.conversationPreferences(person.code), conversationMute: true, conversationDrafts: true,
+          conversationDraftPreviews: directory.conversationDraftPreviews(person.code),
           conversationPreferenceSources: directory.conversationPreferenceSources(person.code),
           ...(accountIdentity.browser && { boundSessionRevocation: true, receivedAgentResume: true, receivedAgentExcerpt: true }),
           ownedAgentThreads: mobileSources.readThreadIndex(person.code,
