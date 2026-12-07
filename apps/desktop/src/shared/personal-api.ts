@@ -47,6 +47,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     executionProjectPreference,
     /^\/api\/friends$/,
     /^\/api\/assistants$/,
+    /^\/api\/assistants\/icons\/acp_[a-z0-9][a-z0-9_-]{0,99}$/,
     /^\/api\/mcp\/access$/,
     /^\/api\/integrations\/nango\/recovery$/,
     /^\/api\/roomie$/,

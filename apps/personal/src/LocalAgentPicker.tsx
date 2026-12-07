@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bot, ChevronRight, Laptop, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronRight, Clock3, Laptop, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
 import { api, key } from "./api";
 import { Avatar } from "./ContactAvatar";
-import { contactDisplayName } from "./contact-directory.mjs";
+import { contactStatus } from "./contact-presence";
+import { contactDisplayName, canStartContactChat } from "./contact-directory.mjs";
 import { localAgentChoices, type LocalAgentChoice } from "./local-agent-choices.mjs";
 import { AssistantCatalogStatus, AssistantDetails, AssistantInstallStatus, AssistantManagement, useAssistantManagement } from "./AssistantManagement";
 import type { Contact, Integrations } from "./types";
@@ -10,10 +11,12 @@ import "./local-agent-picker.css";
 
 export type AgentPickerTab = "local" | "discover";
 
-export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, recentContactIds = [], initialTab = "local" }: {
+export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local" }: {
   onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
   onConfigure?: (contact: Contact) => void; onCustomize?: (kind: "agent" | "human") => void; recentContactIds?: readonly string[];
   onFriends?: () => void;
+  onSchedule?: (contact: Contact) => void;
+  onOpenRemote: (id: string, current: () => boolean) => Promise<void>;
   initialTab?: AgentPickerTab;
 }) {
   const [tab, setTab] = useState<AgentPickerTab>(initialTab);
@@ -62,8 +65,18 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
     } catch (e) { if (alive.current) setActionError({ id: choice.agent.id, message: e instanceof Error ? e.message : "暂时无法打开聊天，请重试。" }); }
     finally { action.current = false; if (alive.current) setBusy(""); }
   };
+  const openRemote = async (contact: Contact) => {
+    if (action.current || contact.binding?.type !== "connection") return;
+    action.current = true; setBusy(contact.id); setActionError(null);
+    try { await onOpenRemote(contact.binding.connectionId, () => alive.current); }
+    catch (error) { if (alive.current) setActionError({ id: contact.id, message: error instanceof Error ? error.message : "暂时无法打开聊天" }); }
+    finally { action.current = false; if (alive.current) setBusy(""); }
+  };
   const choices = localAgentChoices(inventory, contacts, recentContactIds);
+  const remotes = contacts.filter(contact => contact.kind === "agent" && contact.connectionType === "a2a"
+    && contact.binding?.type === "connection" && contact.availability !== "disconnected");
   const query = search.trim().toLocaleLowerCase();
+  const matchingRemotes = remotes.filter(contact => [contactDisplayName(contact), contact.sourceName, contact.description, "A2A"].join(" ").toLocaleLowerCase().includes(query));
   const matching = choices.filter(({ agent, contact }) => [agent.name, contact && contactDisplayName(contact),
     contact?.name, contact?.sourceName, contact?.providerName, contact?.handle, contact?.description].join(" ").toLocaleLowerCase().includes(query));
   const ready = matching.filter(choice => choice.state === "ready");
@@ -93,6 +106,8 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
         <div className="im-local-copy"><div className="im-local-name"><strong>{name}</strong>{reason && <span>{reason}</span>}</div>
           <small>{[status, model].filter(Boolean).join(" · ")}</small>
         </div>
+        {contact && added && state === "ready" && onSchedule &&
+          <button type="button" className="im-icon" disabled={blocked} onClick={() => onSchedule(contact)} aria-label={`运行安排：${name}`} data-testid={`im-directory-schedule-${contact.id}`}><Clock3 size={15} /></button>}
         <button type="button" className={choice === ready[0] && !added ? "im-primary" : "im-secondary"} data-testid={`im-local-action-${agent.id}`} disabled={blocked} onClick={() => state === "ready" ? void open(choice) : contact?.configurationError && onConfigure ? onConfigure(contact) : onConnect()} aria-label={`${actionLabel}：${name}`}>
           {busy === agent.id ? <><Loader2 size={14} className="working" /><span>正在打开…</span></> : <><span>{actionLabel}</span>{state === "ready" ? <ChevronRight size={14} /> : <ArrowUpRight size={14} />}</>}
         </button>
@@ -117,16 +132,31 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
         event.preventDefault();
         const next = event.key === "Home" ? "local" : event.key === "End" ? "discover" : tab === "local" ? "discover" : "local";
         setTab(next); document.getElementById(`im-local-tab-${next}`)?.focus();
-      }}><button type="button" role="tab" id="im-local-tab-local" aria-controls="im-local-panel" aria-selected={tab === "local"} tabIndex={tab === "local" ? 0 : -1} data-testid="im-local-tab-local" onClick={() => setTab("local")}>本机已有<span>{choices.length}</span></button><button type="button" role="tab" id="im-local-tab-discover" aria-controls="im-local-panel" aria-selected={tab === "discover"} tabIndex={tab === "discover" ? 0 : -1} data-testid="im-local-tab-discover" onClick={() => setTab("discover")}>发现更多{management.catalog && <span>{management.catalog.entries.length}</span>}</button></div>
+      }}><button type="button" role="tab" id="im-local-tab-local" aria-controls="im-local-panel" aria-selected={tab === "local"} tabIndex={tab === "local" ? 0 : -1} data-testid="im-local-tab-local" onClick={() => setTab("local")}>我的 Agent<span>{choices.length + remotes.length}</span></button><button type="button" role="tab" id="im-local-tab-discover" aria-controls="im-local-panel" aria-selected={tab === "discover"} tabIndex={tab === "discover" ? 0 : -1} data-testid="im-local-tab-discover" onClick={() => setTab("discover")}>发现更多{management.catalog && <span>{management.catalog.entries.length}</span>}</button></div>
       <label className="im-local-search"><Search size={17} aria-hidden="true" /><input type="search" ref={searchInput} aria-label={tab === "local" ? "搜索本机助手" : "搜索更多助手"} placeholder={tab === "local" ? "搜索已安装的助手" : "搜索助手名称或用途"} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} data-testid="im-local-search" />{search && <button type="button" aria-label="清空助手搜索" data-testid="im-local-search-clear" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X size={15} /></button>}</label>
     </div>
     <div className="im-local-content" role="tabpanel" id="im-local-panel" aria-labelledby={`im-local-tab-${tab}`} data-testid="im-local-panel">
-      {tab === "discover" ? <AssistantManagement management={management} localChoices={choices} query={search} blocked={blocked} onLocal={() => { setTab("local"); setSearch(""); }} onOpen={selectLocal} /> : <>
-        <p className="im-local-intro">沿用运行设备已有的登录和模型配置，选择一位开始聊天。</p>
+      {tab === "discover" ? <AssistantManagement management={management} localChoices={choices} query={search} blocked={blocked} onLocal={() => { setTab("local"); setSearch(""); }} onOpen={selectLocal} onOpenRemote={onOpenRemote} /> : <>
         {loading && <p role="status" className="im-local-loading"><Loader2 size={15} className="working" />{inventory ? "正在更新助手状态…" : "正在查找本机助手…"}</p>}
         {ready.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">可用</h4>{ready.map(renderChoice)}</section>}
         {setup.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">待配置</h4>{setup.map(renderChoice)}</section>}
-        {!loading && inventory && (query ? !matching.length : !ready.length && !setup.length) && <div className="im-local-empty" data-testid="im-local-empty"><p>{query ? "没有找到匹配的本机助手。" : unsupported.length ? "已找到助手，当前版本尚不支持它们聊天。" : "还没有找到本机助手。"}</p>{query ? <button type="button" className="im-text-button" data-testid="im-local-reset-search" onClick={() => { setSearch(""); searchInput.current?.focus(); }}>查看全部本机助手</button> : <div><button type="button" className="im-primary" disabled={Boolean(busy)} data-testid="im-local-discover-empty" onClick={() => setTab("discover")}>发现更多助手<ChevronRight size={14} /></button><button type="button" className="im-text-button" disabled={Boolean(busy)} data-testid="im-local-connect-empty" onClick={onConnect}>连接其他助手</button></div>}</div>}
+        {matchingRemotes.length > 0 && <section className="im-local-choices" data-testid="im-directory-connected"><h4 className="im-local-group-heading">远端</h4>
+          {matchingRemotes.map(contact => {
+            const name = contactDisplayName(contact);
+            const status = contactStatus(contact);
+            const canChat = canStartContactChat(contact) && !contact.configurationError && contact.availability !== "login_required";
+            return <article className="im-local-candidate" key={contact.id} data-testid={`im-directory-connected-${contact.id}`}>
+              <div className="im-local-candidate-main">
+                <Avatar contact={contact} />
+                <div className="im-local-copy"><div className="im-local-name"><strong>{name}</strong></div><small>{status.label || (canChat ? "已连接" : "待检查")} · A2A</small></div>
+                {onSchedule && <button type="button" className="im-icon" disabled={Boolean(busy)} onClick={() => onSchedule(contact)} aria-label={`运行安排：${name}`} data-testid={`im-directory-schedule-${contact.id}`}><Clock3 size={15} /></button>}
+                <button type="button" className="im-secondary" data-testid={`im-directory-open-${contact.id}`} disabled={Boolean(busy)} onClick={() => canChat ? void openRemote(contact) : onConnect()}>{busy === contact.id ? "正在打开…" : canChat ? "聊天" : "检查连接"}<ChevronRight size={14} /></button>
+              </div>
+              {actionError?.id === contact.id && <p className="im-error" role="alert">{actionError.message}</p>}
+            </article>;
+          })}
+        </section>}
+        {!loading && !matchingRemotes.length && inventory && (query ? !matching.length : !ready.length && !setup.length) && <div className="im-local-empty" data-testid="im-local-empty"><p>{query ? "没有找到匹配的 Agent。" : unsupported.length ? "已找到助手，当前版本尚不支持它们聊天。" : "还没有找到本机助手。"}</p>{query ? <button type="button" className="im-text-button" data-testid="im-local-reset-search" onClick={() => { setSearch(""); searchInput.current?.focus(); }}>查看全部 Agent</button> : <div><button type="button" className="im-primary" disabled={Boolean(busy)} data-testid="im-local-discover-empty" onClick={() => setTab("discover")}>发现更多助手<ChevronRight size={14} /></button><button type="button" className="im-text-button" disabled={Boolean(busy)} data-testid="im-local-connect-empty" onClick={onConnect}>连接其他助手</button></div>}</div>}
         {visibleUnsupported.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">暂不可用</h4>{visibleUnsupported.map(renderUnsupported)}</section>}
         {other.length > 0 && <details className="im-local-other"><summary data-testid="im-local-other">其他暂不可用的助手<span>{other.length}</span></summary>{other.map(renderUnsupported)}</details>}
         {loadError && <div className="im-local-load-error"><p className="im-error" role="alert">{loadError}</p><button type="button" className="im-text-button" data-testid="im-local-retry" disabled={loading || Boolean(busy)} onClick={() => void load(true)}>重新检查</button></div>}
@@ -135,7 +165,7 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
     </div>
     <footer>
       {onCustomize && <div className="im-local-secondary"><button type="button" data-testid="im-local-customize" disabled={Boolean(busy)} onClick={() => onCustomize("agent")}><Bot size={16} />自定义角色</button><button type="button" data-testid="im-local-human" disabled={Boolean(busy)} onClick={() => onCustomize("human")}><UserRound size={16} />保存本地联系人</button>{onFriends && <button type="button" data-testid="im-local-add-friend" disabled={Boolean(busy)} onClick={onFriends}><UserPlus size={16} />加好友</button>}</div>}
-      <button type="button" className="im-text-button" data-testid="im-local-connect" disabled={Boolean(busy)} onClick={onConnect}>连接远端助手与工具<ChevronRight size={14} /></button>
+      <button type="button" className="im-text-button" data-testid="im-local-connect" disabled={Boolean(busy)} onClick={onConnect}>连接设置<ChevronRight size={14} /></button>
     </footer>
   </section>;
 }

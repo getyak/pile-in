@@ -18,10 +18,6 @@
 .im-assistant-details dt { color: var(--im-muted); }
 .im-assistant-details dd { color: var(--im-ink); }
 .im-assistant-discovery { min-width: 0; }
-.im-assistant-discovery-intro { display: flex; align-items: center; gap: 12px; padding: 4px 0 2px; }
-.im-assistant-discovery-intro > svg { color: var(--im-blue); flex-shrink: 0; }
-.im-assistant-discovery-intro strong { font-size: 14px; font-weight: 550; }
-.im-assistant-discovery-intro p { color: var(--im-muted); font-size: 11px; line-height: 1.7; margin-top: 4px; }
 .im-assistant-catalog-group { margin-top: 16px; }
 .im-assistant-catalog-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
 .im-assistant-catalog-card { display: flex; flex-direction: column; min-width: 0; padding: 16px; border: 1px solid var(--im-line); border-radius: 11px; background: var(--im-paper); }
@@ -30,7 +26,7 @@
 .im-app .im-assistant-catalog-heading h3 { color: var(--im-ink); font-size: 13px; overflow-wrap: anywhere; }
 .im-assistant-catalog-heading > div > span { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; color: var(--im-muted); font-size: 10px; margin-top: 3px; }
 .im-assistant-catalog-heading > button { color: var(--im-blue); font-size: 10px; flex-shrink: 0; gap: 1px; }
-.im-assistant-description { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--im-muted); font-size: 11px; line-height: 1.7; margin-top: 12px !important; min-height: 37px; }
+.im-assistant-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--im-muted); font-size: 12px; line-height: 1.55; margin-top: 8px !important; }
 .im-assistant-catalog-card > .im-assistant-details { margin-top: auto; padding-top: 10px; }
 .im-assistant-reason { margin-top: 8px !important; color: var(--im-muted); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
 .im-assistant-empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 48px 16px; color: var(--im-muted); font-size: 12px; }
@@ -40,5 +36,25 @@
 @media (max-width: 600px) {
   .im-assistant-catalog-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .im-assistant-catalog-card { padding: 14px; }
-  .im-assistant-description { min-height: 0; }
 }
+
+.im-directory-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.im-directory-toolbar > button { font-size: 12px; gap: 4px; }
+.im-directory-filters { display: flex; gap: 3px; align-items: center; padding: 3px; border-radius: 9px; background: var(--im-well); }
+.im-directory-filters button { appearance: none; border: 0; border-radius: 6px; background: transparent; color: var(--im-muted); padding: 5px 11px; font: inherit; font-size: 12px; cursor: pointer; }
+.im-directory-filters button[aria-pressed="true"] { background: var(--im-paper); color: var(--im-ink); box-shadow: 0 1px 3px rgb(0 0 0 / .09); }
+.im-directory-avatar { display: inline-flex; align-items: center; flex: none; }
+.im-assistant-catalog-heading > .im-directory-remote-action { padding: 5px 7px; min-height: 30px; font-size: 11px; gap: 3px; }
+.im-assistant-details dd a { color: var(--im-blue); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.im-assistant-details dd a:hover { text-decoration: underline; }
+.im-directory-connect { margin-top: 12px; display: grid; gap: 10px; border: 1px solid var(--im-line); background: var(--im-paper); padding: 12px 14px; border-radius: 11px; }
+.im-directory-connect-heading, .im-directory-connect-action { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.im-directory-connect-heading strong { font-size: 13px; color: var(--im-ink); overflow-wrap: anywhere; }
+.im-directory-connect-action { justify-content: flex-end; }
+.im-directory-connect label { display: grid; gap: 4px; font-size: 11px; color: var(--im-muted); }
+.im-directory-connect input { color: var(--im-ink); background: var(--im-well); border: 1px solid var(--im-line); border-radius: 7px; padding: 7px 9px; font: inherit; font-size: 12px; min-width: 0; }
+.im-directory-preview { display: grid; gap: 6px; color: var(--im-ink); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.im-directory-preview small { color: var(--im-muted); }
+.im-directory-preview button { justify-self: start; font-size: 11px; }
+.im-assistant-catalog-card .im-assistant-install { margin-top: 8px; }
+.im-assistant-catalog-card > .im-assistant-details { padding-top: 6px; }

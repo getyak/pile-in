@@ -1,6 +1,8 @@
-# 本机助手管理与 ACP
+# Agent 发现与管理
 
-GET-552 将添加联系人整合为“本机已有”和“发现更多”。它复用个人工作区后台，不迁移现有账号配置、联系人、会话或群聊。实现入口为 `assistant-manager.mjs`、`assistant-install.mjs`、`assistant-inventory.mjs`、`acp-client.mjs` 与 `LocalAgentPicker.tsx`。
+「添加 Agent」中的「发现更多」同时展示本机助手和远端 A2A 服务。「我的 Agent」列出已发现的本机助手和已连接的远端 Agent，提供聊天、运行安排和连接设置。ACP 安装和 A2A 连接沿用各自的接入流程，共用联系人、会话、任务和调度记录。
+
+本机助手沿用个人工作区已有的账号配置、联系人、会话和群聊。实现入口为 `assistant-manager.mjs`、`agent-directory-a2a.mjs` 与 `LocalAgentPicker.tsx`。
 
 ## 发现和版本
 
@@ -9,6 +11,28 @@ GET-552 将添加联系人整合为“本机已有”和“发现更多”。它
 五个原生程序的最新版本来自固定官方 npm 包：`@openai/codex`、`@anthropic-ai/claude-code`、`@mariozechner/pi-coding-agent`、`@google/gemini-cli`、`opencode-ai`。更多 ACP 适配器来自 [ACP 官方稳定目录](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)。适配器的版本和原生程序版本分别显示，不能据适配器升级声称原生程序已升级。Minion Code 的 ACP 启动参数来自目录，并通过 PyPI 核对同一包的新稳定版。PyPI 暂不可用时保留目录或上次核实的版本。
 
 目录在后台按日缓存刷新，界面可主动更新。目录返回 freshness、读取时间及失败信息；网络失败保留经过校验的本地目录，首次无缓存时仍显示本机发现。刷新元数据不安装、不启动模型、不改变账号。上游删除的条目仍保留已安装版本的启动信息。
+
+ACP 卡片显示目录图标、简介和本机安装状态。按需从 ACP 官方 CDN 获取图标，在后台转成有尺寸上限的 PNG。内置头像用于缺图或网络失败的条目。维护者、许可证和来源放在详情里。七天内新收录且适合本机安装的条目可进入「推荐试用」。首次同步建立基线。
+
+## 远端 Agent 目录
+
+「发现更多」可直接粘贴 A2A 地址。部署者还可以通过 `AGENTROOM_A2A_DIRECTORY_FILE` 为个人工作区提供精选目录。填绝对路径，文件是最多 20 项的 JSON 数组。每项需要稳定的 `id` 和无凭据、无查询参数的 HTTPS `url`。可选字段有 `name`、`description`、`site` 和 `featured`。示例中的域名需替换成实际服务地址。
+
+```json
+[
+  {
+    "id": "research",
+    "name": "研究助手",
+    "description": "查询并整理团队已开放的研究资料。",
+    "url": "https://agents.example.com/.well-known/agent-card.json",
+    "featured": true
+  }
+]
+```
+
+目录后台刷新只读取公共 Agent Card。暂时无法获取时保留并标记最近读取的资料。配置移除的服务从推荐目录撤下。服务需要认证时，用户在连接表单提供令牌，检查端点后确认连接，再打开原 Agent 的聊天。令牌走现有连接凭据库。
+
+固定间隔和每日日程使用同一个 Agent 调度器。可运行的 ACP 助手和已连接的 A2A 服务都可以配置固定日程，调度时按已确认的执行来源派发。遇到回执不明时保留原任务记录供核对。
 
 ## 安装和升级
 
@@ -36,7 +60,8 @@ ACP v1 使用换行 JSON-RPC stdio。个人私聊内嵌 `acpx/runtime`，复用 
 
 ## API 与测试
 
-- `GET /api/assistants`：目录、安装事实和作业；默认快速返回本机/缓存事实，后台可刷新。
+- `GET /api/assistants`：本机目录、安装作业及 `remote` 远端目录快照。
+- `GET /api/assistants/icons/:id`：按已校验的 ACP 目录 ID 返回 PNG 图标。
 - `POST /api/assistants/refresh {}`：显式刷新官方目录/版本，参数为空。
 - `POST /api/assistants/install {agentId,action,expectedVersion,clientId}`：接受安装/升级作业并返回 202；不接受任意命令、地址或环境变量。
 - 原 `/api/integrations` 与 `/api/contacts/local` 保持兼容，安装的 ACP 助手加入受支持 inventory，只有明确采用才加入通讯录。
