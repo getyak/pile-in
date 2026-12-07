@@ -23,6 +23,7 @@
   --web-hover: color-mix(in srgb, var(--web-accent) 7%, transparent);
   --web-selection: var(--web-panel);
   --web-row-shadow: 0 1px 3px rgb(25 30 43 / 6%), inset 0 0 0 1px rgb(25 30 43 / 3%);
+  --web-text-selection: color-mix(in srgb, var(--web-accent) 32%, var(--web-bg));
   --web-pop-shadow: 0 8px 28px rgb(20 40 60 / 13%);
   --web-dialog-shadow: 0 20px 80px rgb(21 50 73 / 19%);
   --web-ink: var(--pile-ink);
@@ -62,6 +63,7 @@
     --web-well: rgb(0 0 0 / 15%);
     --web-selection: #35363e;
     --web-row-shadow: 0 1px 3px rgb(0 0 0 / 13%), inset 0 0 0 1px rgb(255 255 255 / 3%);
+    --web-text-selection: color-mix(in srgb, var(--web-accent) 45%, var(--web-bg));
     --web-pop-shadow: 0 8px 28px rgb(0 0 0 / 45%);
     --web-dialog-shadow: 0 20px 80px rgb(0 0 0 / 55%);
   }
@@ -79,15 +81,10 @@
 /* Text selection, the caret and the touch highlight also come from styles.css on the Mac side. A selection takes
    a tint of its own and keeps an ink that reads on it: the accent tint alone is the background of several panels,
    tiles and pressed controls, so a selection would disappear on them, and the Mac rule sets no colour, so a
-   selection in an outgoing bubble would be white on a pale tint. */
-.web-workspace-page ::selection { background: color-mix(in srgb, var(--web-accent) 32%, var(--web-bg)); color: var(--web-ink); }
-/* A filled surface needs a selection of its own: the mix above sits too close to the owner's bubble in dark mode.
-   A white wash marks the selection and keeps the surface's own white text. */
-:is(.web-peer-message.mine .web-peer-bubble, .web-peer-stream > .friends-message.mine, .web-user-message:not(.web-abandoned-message), .web-primary, .web-button-primary, .web-unread-badge)::selection,
-:is(.web-peer-message.mine .web-peer-bubble, .web-peer-stream > .friends-message.mine, .web-user-message:not(.web-abandoned-message), .web-primary, .web-button-primary, .web-unread-badge) ::selection {
-  background: color-mix(in srgb, #fff 20%, transparent);
-  color: #fff;
-}
+   selection in an outgoing bubble would be white on a pale tint. The dark mix is deeper because the owner's bubble
+   would otherwise sit at the selection's own luminance; scoping a selection to that bubble instead would repaint
+   the link cards, quotes and chips inside it, which carry their own ink. */
+.web-workspace-page ::selection { background: var(--web-text-selection); color: var(--web-ink); }
 .web-workspace-page :is(input, textarea) { caret-color: var(--web-accent); }
 .web-workspace-page :is(button, a) { -webkit-tap-highlight-color: transparent; }
 
