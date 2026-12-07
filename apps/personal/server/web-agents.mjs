@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { APIError } from './store.mjs';
 import { pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
@@ -27,6 +27,12 @@ const conflict = () => new APIError(409, 'web_agent_conflict', '请求状态已�
 // A turn that is still queued or running is why a second message cannot be sent, so it says so instead of
 // reporting a state conflict the reader cannot act on.
 const busy = () => new APIError(409, 'web_agent_busy', '上一条消息还在处理中，请等它完成或先停止。');
+// A retry has to be replay-safe: the same failed turn always derives the same client id, so a repeated click, or a
+// response that never arrived, returns the turn it already created instead of dispatching the remote task twice.
+const retryClientId = (owner, agent, source) => {
+  const hex = createHash('sha256').update(`web-agent-retry:${owner}:${agent}:${source}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
 const dispatchLimit = 3;
 const pageSize = 35;
 const fileTypes = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
@@ -106,7 +112,7 @@ function redactStrings(value, redact) {
 
 // A refused attachment names the file and the limit it broke, so the reader can fix it without guessing.
 const fileProblem = (name, detail) => new APIError(400, 'web_agent_file', `${name} ${detail}`);
-const printableName = value => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/gu, '').slice(0, 40) : '') || '附件';
+const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || '附件';
 
 function normalizeFiles(value) {
   if (value === undefined) return [];
@@ -425,7 +431,7 @@ export class WebAgentService {
       for (const row of older) bind.run(this.accountMac('web-agent-request', owner, agent, row.question, []), row.id);
       const previous = this.epoch(owner, agent);
       const next = Math.max(this.clock(), previous + 1);
-      const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL
+      const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL,reply_truncated=0
          WHERE owner=? AND agent=? AND cleared_at IS NULL`).run(next, owner, agent);
       return { epoch: result.changes ? next : previous };
     }, true);
@@ -459,7 +465,7 @@ export class WebAgentService {
       .get(owner, agent, id);
     if (!row) throw unavailable();
     if (row.status !== 'failed') throw conflict();
-    const input = { agentId: agent, clientId: randomUUID(), text: row.question,
+    const input = { agentId: agent, clientId: retryClientId(owner, agent, id), text: row.question,
       ...(row.files_json && { files: JSON.parse(row.files_json) }),
       ...(hosted && { processorVersion: hosted.version }) };
     return hosted ? this.transaction(() => this.send(owner, input, binding, hosted), true) : this.send(owner, input, binding);
@@ -575,7 +581,7 @@ export class WebAgentService {
       else if (state === 'rejected') this.save(row, 'failed', { taskId: result.id, error: 'Agent 拒绝了这条消息。' });
       else if (state === 'auth-required') this.save(row, 'failed', { taskId: result.id, error: 'Agent 需要先在远程服务完成授权。' });
       else if (state === 'input-required') this.save(row, 'failed', { taskId: result.id, error: 'Agent 需要补充信息才能继续。' });
-      else if (state === 'submitted' || state === 'working') this.save(row, 'running', { taskId: result.id, partial: text.slice(0, maxReply) || null });
+      else if (state === 'submitted' || state === 'working') this.save(row, 'running', { taskId: result.id, partial: text.slice(0, maxReply) || null, truncated: text.length > maxReply });
       else this.save(row, 'unknown', { taskId: result.id, error: '远程执行结果待核查。' });
     } catch (error) {
       // The transport already states what went wrong whenever the remote answered at all, so an unconfirmed

@@ -13,6 +13,7 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const root = await mkdtemp(join(tmpdir(), 'agentroom-agent-reasons-'));
   await writeFile(join(root, 'web.html'), 'AgentRoom Web');
   await writeFile(join(root, 'friends.html'), 'Friends');
+  let hangSends = 0;
   const upstream = createServer(async (req, res) => {
     const mode = new URL(req.url, 'http://127.0.0.1').pathname.replace(/^\//, '');
     const chunks = [];
@@ -24,6 +25,10 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
     const message = text => ({ kind: 'message', messageId: 'm-' + randomUUID(), role: 'agent', parts: [{ kind: 'text', text }] });
     const task = (state, text) => ({ kind: 'task', id: 't-' + randomUUID(), status: { state, message: message(text) } });
     if (mode === 'huge') return reply(message('长'.repeat(20_000)));
+    if (mode === 'hang') {
+      if (envelope.method === 'message/send' && ++hangSends === 1) return reply(task('failed', 't-hang', '第一次失败'));
+      return reply(task('working', 't-hang', '处理中'));
+    }
     if (['failed', 'rejected', 'auth-required', 'input-required'].includes(mode)) return reply(task(mode, 'remote says ' + mode));
     return reply(message('好的。'));
   });
@@ -35,7 +40,7 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const service = await openFriendsService({
     dataDir: join(root, 'data'), staticDir: root,
     sendCode: async (_email, code) => { pin = code; },
-    webAgents: ['ok', 'slow', 'huge', 'http500', 'failed', 'rejected', 'auth-required', 'input-required'].map(mode => ({
+    webAgents: ['ok', 'slow', 'huge', 'http500', 'hang', 'failed', 'rejected', 'auth-required', 'input-required'].map(mode => ({
       id: mode, name: mode, url: 'http://127.0.0.1:' + upstream.address().port + '/' + mode, emails: ['owner@example.test'],
     })),
   });
@@ -84,7 +89,12 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
     assert.equal(turn.status, 'failed', mode);
     reasons[mode] = turn.error;
   }
-  assert.equal(new Set(Object.values(reasons)).size, 4, 'the four failures read differently: ' + JSON.stringify(reasons));
+  assert.deepEqual(reasons, {
+    failed: '远程任务没有完成，可以重试。',
+    rejected: 'Agent 拒绝了这条消息。',
+    'auth-required': 'Agent 需要先在远程服务完成授权。',
+    'input-required': 'Agent 需要补充信息才能继续。',
+  }, 'each remote state keeps its own reason');
 
   // A remote that answers with an error keeps the transport's own reason.
   const broken = await agent({ action: 'send', agentId: 'http500', clientId: randomUUID(), text: '会 500' });
@@ -105,14 +115,31 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const retried = await agent({ action: 'retry', agentId: 'failed', jobId: failedTurn.id });
   assert.equal(retried.status, 200);
   assert.ok(retried.body.jobId && retried.body.jobId !== failedTurn.id);
+  await settle('failed', retried.body.jobId);
+  // A second click on the same failed turn returns the turn the first retry already created.
+  const retriedAgain = await agent({ action: 'retry', agentId: 'failed', jobId: failedTurn.id });
+  assert.equal(retriedAgain.status, 200);
+  assert.equal(retriedAgain.body.jobId, retried.body.jobId);
   const afterRetry = await agent({ action: 'chat', agentId: 'failed' });
-  assert.equal(afterRetry.body.turns.filter(turn => turn.text === '重试我').length, 2);
+  assert.equal(afterRetry.body.turns.filter(turn => turn.text === '重试我').length, 2, 'a repeated retry dispatched the remote task again');
+
+  // A retry while another turn of the same Agent is still running says why it cannot start.
+  const firstHang = await agent({ action: 'send', agentId: 'hang', clientId: randomUUID(), text: '先失败' });
+  const firstHangTurn = await settle('hang', firstHang.body.jobId);
+  assert.equal(firstHangTurn.status, 'failed');
+  const hanging = await agent({ action: 'send', agentId: 'hang', clientId: randomUUID(), text: '挂着' });
+  assert.equal(hanging.status, 200);
+  const retryWhileBusy = await agent({ action: 'retry', agentId: 'hang', jobId: firstHangTurn.id });
+  assert.equal(retryWhileBusy.status, 409);
+  assert.equal(retryWhileBusy.body.error.code, 'web_agent_busy');
   const unknownRetry = await agent({ action: 'retry', agentId: 'http500', jobId: brokenTurn.id });
   assert.equal(unknownRetry.status, 409);
   assert.equal(unknownRetry.body.error.code, 'web_agent_conflict');
   const completed = await agent({ action: 'send', agentId: 'ok', clientId: randomUUID(), text: '完成了' });
   const completedTurn = await settle('ok', completed.body.jobId);
-  assert.equal((await agent({ action: 'retry', agentId: 'ok', jobId: completedTurn.id })).status, 409);
+  const completedRetry = await agent({ action: 'retry', agentId: 'ok', jobId: completedTurn.id });
+  assert.equal(completedRetry.status, 409);
+  assert.equal(completedRetry.body.error.code, 'web_agent_conflict');
 
   // A refused attachment names the file and the limit it broke.
   const refused = async files => agent({ action: 'send', agentId: 'ok', clientId: randomUUID(), text: '带附件', files });
@@ -123,5 +150,9 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   assert.match((await refused([{ name: 'empty.txt', text: '' }])).body.error.message, /empty\.txt 是空文件/);
   assert.match((await refused([{ name: 'big.txt', text: 'x'.repeat(9000) }])).body.error.message, /big\.txt 超过单个文件 8 KB/);
   assert.match((await refused(Array.from({ length: 4 }, (_, index) => ({ name: `a${index}.txt`, text: 'x' })))).body.error.message, /最多添加 3 个文件/);
+  const aggregate = await refused([0, 1, 2].map(index => ({ name: `part${index}.txt`, text: 'x'.repeat(7000) })));
+  assert.equal(aggregate.status, 400);
+  assert.equal(aggregate.body.error.code, 'web_agent_file');
+  assert.match(aggregate.body.error.message, /附件合计超过 16 KB/);
   assert.equal((await refused([{ name: 'fine.txt', text: 'x' }])).status, 200);
 });

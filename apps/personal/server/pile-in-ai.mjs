@@ -215,7 +215,8 @@ export async function requestPileInAi(config, messages, userId, signal) {
     const result = await readResponse(response);
     const reply = result?.choices?.[0]?.message?.content;
     if (typeof reply === 'string' && reply.trim()) {
-      return { status: 'completed', reply: reply.trim().replaceAll(config.token, '[已隐藏]').slice(0, 12_000), usage: result.usage };
+      const text = reply.trim().replaceAll(config.token, '[已隐藏]');
+      return { status: 'completed', reply: text.slice(0, 12_000), truncated: text.length > 12_000, usage: result.usage };
     }
     return { status: 'failed', error: '云端助手没有返回文字回复。', usage: result?.usage };
   } catch {
