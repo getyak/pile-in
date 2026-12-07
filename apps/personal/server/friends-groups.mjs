@@ -3,7 +3,7 @@ import { APIError, digest } from './store.mjs';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { FriendsDining } from './friends-dining.mjs';
 import { generatedReplyFiles } from './friends-message-media.mjs';
-import { committedReceipt, hasVisibleText, messageContent, messageInput, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 
 export const friendGroupActions = {
   'group-create': ['title', 'people', 'clientId'],
@@ -112,10 +112,29 @@ export class FriendGroups {
   }
 
   list(code) {
-    return this.db.prepare(`
-      SELECT g.id,g.title,g.owner,m.state,m.joined_after FROM friend_group_members m JOIN friend_groups g ON g.id=m.group_id
+    // The newest message a joined member may read becomes the row's preview; the join boundary and the source
+    // sequence rule are the same ones history() applies, so the list never shows a message the room hides.
+    const rows = this.db.prepare(`
+      SELECT g.id,g.title,g.owner,m.state,m.joined_after,latest.created_at AS last_message_at,
+        latest.sender AS last_sender,latest.agent_id AS last_agent,substr(latest.text,1,200) AS last_text,
+        COALESCE(a.name,p.name) AS last_name
+      FROM friend_group_members m JOIN friend_groups g ON g.id=m.group_id
+      LEFT JOIN friend_group_messages latest ON latest.seq=(
+        SELECT max(candidate.seq) FROM friend_group_messages candidate WHERE candidate.group_id=m.group_id
+          AND candidate.seq>m.joined_after AND (candidate.source_seq IS NULL OR candidate.source_seq>m.joined_after)
+      )
+      LEFT JOIN people p ON p.code=latest.sender
+      LEFT JOIN friend_group_agents a ON a.id=latest.agent_id
       WHERE m.code=? AND m.state IN ('invited','joined') ORDER BY g.created_at DESC,g.id DESC LIMIT 128
-    `).all(code).map(group => this.avatarSummary(group, group.state, code));
+    `).all(code);
+    return rows.map(group => {
+      const row = this.avatarSummary(group, group.state, code);
+      // An invited member cannot read the room yet, so the row stays a bare invitation.
+      if (group.state !== 'joined' || group.last_message_at === null) return row;
+      return { ...row, lastMessageAt: group.last_message_at,
+        preview: { ...messagePreview(group.last_text, false), name: group.last_name,
+          mine: group.last_sender === code && !group.last_agent } };
+    });
   }
 
   summary(group, membership) { return { id: group.id, title: group.title, owner: group.owner, membership }; }

@@ -122,17 +122,29 @@ try {
   };
   const direct = page => page.getByTestId('web-friend-conversation').and(page.locator(`[href="/app?person=${peer.code}"]`));
   const group = page => page.getByTestId('web-group-conversation').and(page.locator(`[data-group-id="${room.id}"]`));
+  const escapeRegExp = value => value.replace(/[-/\\^$*+?.()|[\]{}]/g, character => '\\' + character);
   const unread = async (row, name, expected) => {
     await expect(row).toBeVisible();
     const dot = row.getByTestId('web-friends-unread');
-    if (expected) {
-      await expect(dot).toBeVisible();
-      await expect(dot).toHaveAttribute('aria-hidden', 'true');
-      await expect(row).toHaveAccessibleName(name + '，未读消息');
-    } else {
+    if (!expected) {
       await expect(dot).toHaveCount(0);
       await expect(row).not.toHaveAttribute('aria-label', /未读消息/);
+      return;
     }
+    await expect(dot).toBeVisible();
+    await expect(dot).toHaveAttribute('aria-hidden', 'true');
+    // The row announces its name, then the newest message and when it arrived, then that it is unread. Asserting
+    // the rendered preview and time keeps the assertion from passing when the row stops reading either out.
+    const previewRow = row.getByTestId('web-conversation-preview');
+    const timeRow = row.getByTestId('web-conversation-time');
+    await expect(previewRow).toBeVisible();
+    await expect(timeRow).toBeVisible();
+    // An accessible name folds runs of whitespace into single spaces, so compare against the same shape.
+    const preview = ((await previewRow.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+    const time = ((await timeRow.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+    assert.ok(preview.trim(), 'an unread row must show its newest message');
+    assert.ok(time.trim(), 'an unread row must show when that message arrived');
+    await expect(row).toHaveAccessibleName(new RegExp('^' + escapeRegExp(name) + '，' + escapeRegExp(preview) + '，' + escapeRegExp(time) + '，未读消息'));
   };
   const directUnread = (page, expected) => unread(direct(page), 'Read Peer', expected);
   const groupUnread = (page, expected) => unread(group(page), 'Read position group', expected);

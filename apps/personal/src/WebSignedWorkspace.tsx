@@ -21,6 +21,7 @@ import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { readFriendShareUrl } from "./friend-share-links";
 import { pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
 import { key } from "./api";
+import { inboxTimeLabel } from "./peer-message-time";
 import { PILE_IN_AI_ID, readOwnedAgentSources, webAgentAction, webSessionChanged, type WebAgent } from "./web-agent-api";
 
 const Friends = lazy(() => import("./Friends").then(module => ({ default: module.Friends })));
@@ -336,8 +337,25 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
   </div>;
 }
 
+type InboxPreview = { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string };
 type InboxRow = { id: string; name: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
-  readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route };
+  readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
+  lastAt?: number; preview?: InboxPreview; turnStatus?: string };
+// A turn that has not finished says so in its row, the way a Telegram bot row shows that it is still typing.
+const turnStateLabel: Record<string, string> = { queued: "排队中", running: "处理中", failed: "失败", cancelled: "已取消", unknown: "待核查" };
+// The list line names who spoke, so a group row reads "Mira：…" and your own message reads "你：…".
+const previewLabel = (preview: InboxPreview) => {
+  const body = preview.kind === "image" ? (preview.text ? `图片 ${preview.text}` : "图片")
+    : preview.kind === "file" ? "附件" : preview.text;
+  if (!body) return "";
+  const author = preview.mine ? "你" : preview.name;
+  return author ? `${author}：${body}` : body;
+};
+// Newest first inside a section, and a row without a message keeps the order it arrived in.
+const byRecency = (rows: InboxRow[]) => rows
+  .map((row, index) => ({ row, index }))
+  .sort((a, b) => (b.row.lastAt ?? 0) - (a.row.lastAt ?? 0) || a.index - b.index)
+  .map(item => item.row);
 type InboxKind = Destination | "shared";
 
 const officialWelcomeName = "来都来了";
@@ -494,10 +512,13 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   }, [selection]);
   const openGroup = (group: string) => go({ view: "chats", group });
   const unreadPeople = new Set(friendInbox?.direct.filter(item => item.unread).map(item => item.code));
+  const directInbox = new Map((friendInbox?.direct ?? []).map(item => [item.code, item]));
   const unreadGroups = new Set(friendInbox?.groupUnread);
-  const sections: { kind: InboxKind; title: string; rows: InboxRow[] }[] = [
+  const listed: { kind: InboxKind; title: string; rows: InboxRow[] }[] = [
     { kind: "agent", title: "远程 Agent", rows: agents.filter(agent => agent.id !== officialAgent?.id && (!agent.builtIn || agent.readSequence))
-      .map(agent => ({ ...agent, symbol: <Bot size={19} aria-hidden="true" /> })) },
+      .map(agent => ({ ...agent, symbol: <Bot size={19} aria-hidden="true" />, lastAt: agent.lastTurn?.at,
+        preview: agent.lastTurn && { kind: "text" as const, text: agent.lastTurn.text, mine: agent.lastTurn.mine },
+        turnStatus: agent.lastTurn?.status })) },
     { kind: "runner", title: "本机 Agent", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "我的工作区", rows: owned.threads.map(item => ({
@@ -512,10 +533,13 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     { kind: "group", title: "好友群", rows: rooms.map(room => ({ id: room.id, name: room.title,
       preferenceKey: room.membership === "joined" ? `group/${room.id}` : undefined,
       description: room.membership === "invited" ? "待接受邀请" : undefined, status: room.membership,
-      unread: room.membership === "joined" && unreadGroups.has(room.id), symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
+      unread: room.membership === "joined" && unreadGroups.has(room.id), lastAt: room.lastMessageAt, preview: room.preview,
+      symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
     { kind: "person", title: "联系人", rows: people.map(person => ({ id: person.code, name: person.name,
       preferenceKey: `direct/${person.code}`,
-      unread: unreadPeople.has(person.code), symbol: <Avatar contact={friendPersonPortrait(person.code, person.name)} size="small" /> })) },
+      unread: unreadPeople.has(person.code), lastAt: directInbox.get(person.code)?.lastMessageAt,
+      preview: directInbox.get(person.code)?.preview,
+      symbol: <Avatar contact={friendPersonPortrait(person.code, person.name)} size="small" /> })) },
     { kind: "shared", title: "与我共享", rows: shared.chats.flatMap(item => {
       const link = readFriendShareUrl(item.url, location.origin);
       if (link?.kind !== "card") return [];
@@ -527,6 +551,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         preferenceKey: `shared/${item.conversationId}`, symbol: <Avatar contact={sharedAgentPortrait(item.agent)} size="small" /> }];
     }) },
   ];
+  const sections = listed.map(section => ({ ...section, rows: byRecency(section.rows) }));
   const hasConversations = sections.some(section => section.rows.length > 0);
   const showGuideByDefault = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
   const emptyInbox = !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
@@ -589,6 +614,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     const preference = preferenceFor(row);
     const key = readKey(kind, row);
     const marked = manualUnread(kind, row);
+    const second = row.preview ? previewLabel(row.preview) : row.description;
+    const timeLabel = row.lastAt !== undefined ? inboxTimeLabel(row.lastAt) : "";
+    const stateLabel = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const openOptions = (element: HTMLElement) => {
       const options = element.querySelector<HTMLDetailsElement>(":scope > details");
       if (!options) return false;
@@ -604,7 +632,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
       data-thread-id={kind === "workspace" ? row.id : undefined}
-      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}` : undefined}
+      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
@@ -623,13 +651,17 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         }
       }}>
       <span className={`web-identity${kind === "person" ? " web-person-mark" : ""}`} aria-hidden="true">{row.symbol}</span>
-      <span><span className="web-inbox-title"><strong>{row.name}</strong>
+      <span className="web-inbox-body"><span className="web-inbox-title"><strong>{row.name}</strong>
         {preference?.pinned && <Pin size={13} aria-label="已置顶" data-testid="web-chat-pinned" />}
         {preference?.muted && <BellOff size={13} aria-hidden="true" data-testid="web-chat-muted" />}
         {row.unread && <span className="web-friends-unread-dot" data-testid="web-friends-unread" aria-hidden="true" />}
         {marked && !row.unread && !row.unreadCount && <span className="web-friends-unread-dot" data-testid="web-manual-unread" aria-hidden="true" />}
         {Boolean(row.unreadCount) && <span className="web-unread-badge" data-testid="web-agent-unread"
-        aria-label={`${row.unreadCount} 条未读结果`}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}</span>{row.description && <small>{row.description}</small>}</span>
+        aria-label={`${row.unreadCount} 条未读结果`}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}
+        {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
+        {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}</span>
+      {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
+        dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={row.name}
       reading={key ? { unread: hasUnread(kind, row), pending: reading.pending.has(key), toggle: () => {
         void reading.mark(key, !hasUnread(kind, row), row.readSequence).then(saved => {

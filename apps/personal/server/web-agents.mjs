@@ -221,7 +221,9 @@ export class WebAgentService {
         const entry = this.agentFor(owner, id);
         if (!entry) return [];
         const unreadCount = this.unread(owner, id);
+        const lastTurn = this.lastTurn(owner, id);
         return [{ ...entry.view, ...(entry.hosted && { hosted: this.pileInAi.view(owner, entry.hosted) }),
+          ...(lastTurn && { lastTurn }),
           ...(unreadCount && { unreadCount, readSequence: this.latestReadSequence(owner, id) }) }];
       });
       return { agents };
@@ -258,6 +260,19 @@ export class WebAgentService {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  // The conversation list shows what the newest turn says and whether it is still working, failed or waiting
+  // for a review, so a reader can tell an idle Agent from a stuck one without opening it.
+  lastTurn(owner, agent) {
+    const row = this.db.prepare(`SELECT created,status,question,reply,partial FROM web_agent_turns
+      WHERE owner=? AND agent=? AND cleared_at IS NULL ORDER BY rowid DESC LIMIT 1`).get(owner, agent);
+    if (!row) return undefined;
+    const answer = row.reply || row.partial || '';
+    const preview = (answer || row.question).slice(0, 200);
+    // A preview must never end on half of a surrogate pair, which would render as a replacement character.
+    const last = preview.charCodeAt(preview.length - 1);
+    return { at: row.created, status: row.status, mine: !answer, text: last >= 0xd800 && last <= 0xdbff ? preview.slice(0, -1) : preview };
   }
 
   epoch(owner, agent) {

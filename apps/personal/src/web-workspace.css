@@ -339,6 +339,11 @@
 /* The guide portrait takes the same 40px slot and corner as every other row avatar. */
 .web-workspace-page .web-inbox-items li .web-official-scout,
 .web-workspace-page .web-agent-catalog li .web-official-scout { width: 40px; height: 40px; border-radius: 12px; }
+/* A row with a time gains a third column; every other row keeps the two it had. */
+.web-inbox-items li a:has(.web-inbox-time) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.web-inbox-body { min-width: 0; display: grid; gap: 2px; }
+.web-inbox-time { align-self: start; color: var(--web-muted); font-size: 12px; white-space: nowrap; }
+.web-inbox-state { flex: none; padding: 0 5px; border-radius: 6px; background: var(--web-tint); color: var(--web-muted); font-size: 11px; }
 .web-inbox-title { display: flex; align-items: center; gap: 7px; }
 .web-unread-badge { flex: none; padding: 0 5px; border-radius: 12px; background: var(--web-filled); color: white; font-size: 11px; font-weight: 650; }
 .web-friends-unread-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--web-accent); }
