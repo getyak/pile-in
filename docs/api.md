@@ -742,7 +742,7 @@ Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-
 | `export` | `agentId, before?` | 同一分页结果，包含用户附件正文 |
 | `clear-history` | `agentId` | `{epoch}`，清除服务中的会话正文和附件，保留重试回执 |
 
-同一 Agent 同时只允许一轮在途。上一轮仍在排队或运行时，`send`、`retry` 与 `clear-history` 返回 `409 web_agent_busy`；上一轮结果未知且未核查时返回 `409 web_agent_result_unresolved`。Web 工作区在客户端排队：上一轮在途或待核查时新消息进入本地队列，等这一轮结束后按顺序逐条发出；其它客户端仍会收到这两个 409，Web 工作区在另一端已经发过消息或本地视图滞后时，排空队列的那一条也会收到。附件被拒返回 `400 web_agent_file`，文案指出原因，单个文件的问题会点名文件名：不是受支持的文本文件、空文件、超过单个文件 8 KB；合计超过 16 KB 或超过 3 个文件时不点名文件。失败轮次的 `error` 按远程结论区分执行失败、被拒绝、需要先授权和需要补充信息；首次派发与重试时，远程已经答复的错误都保留传输层的原始原因。`search` 与 `export` 复用 `chat` 的读取实现，同样返回 `truncated:true`，进行中的回复被截断时也带这个标记。
+同一 Agent 同时只允许一轮在途。上一轮仍在排队或运行时，`send`、`retry` 与 `clear-history` 返回 `409 web_agent_busy`；上一轮结果未知且未核查时返回 `409 web_agent_result_unresolved`。Web 工作区在客户端排队：上一轮在途或待核查时新消息进入本地队列，等这一轮结束后按顺序逐条发出；其它客户端仍会收到这两个 409，Web 工作区在另一端已经发过消息或本地视图滞后时，排空队列的那一条也会收到。附件被拒返回 `400 web_agent_file`，文案指出原因，单个文件的问题会点名文件名：不是受支持的文本文件、空文件、超过单个文件 8 KB；合计超过 16 KB 或超过 3 个文件时不点名文件。失败轮次的 `error` 按远程结论区分执行失败、被拒绝、需要先授权和需要补充信息；首次派发与重试时，远程已经答复的错误都保留传输层的原始原因。`search` 与 `export` 复用 `chat` 的读取实现，同样返回 `truncated:true`，进行中的回复被截断时也带这个标记。`search` 的 `query` 为空、超过 100 个字符或含不可见控制字符时返回 `400 web_agent_search_query`，文案说明是搜索词的问题；`epoch` 不是非负整数时返回 `400 web_agent_input`。派发时带上的历史是最多 4 轮，问题截到 2000 字符、回复截到 2500 字符，截断不会把一个代理对从中间切开。
 
 官方云端助手的固定 ID 为 `pile-in-ai`。`list` 和 `chat` 返回 `hosted`，包含 `state`（`ready`、`paused`、`quota`、`busy`）、`providerLabel`、`version`、`remaining`、`resetAt`（UTC 日配额重置时刻，毫秒）和可选的 `firstVisit`。客户端发送纯文本并附已展示的 `processorVersion`。处理方版本变化返回 `409 pile_in_ai_processor_changed`，个人额度已用完返回 `429 pile_in_ai_quota`，暂停或预算不足返回 `503 pile_in_ai_unavailable`。同一发送的回执可在处理方变化后读回。
 
