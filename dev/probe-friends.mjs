@@ -32,10 +32,23 @@ async function probe(origin, route, check) {
 
 // Vite emits same-origin scripts, styles and module preloads under /assets/.
 function shellAssets(html) {
-  return [...new Set(Array.from(
-    html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=(["'])(\/assets\/[\w.-]+\.(?:js|css))\1/gi),
-    match => match[2],
-  ))];
+  const scripts = new Set();
+  const styles = new Set();
+  const preloads = new Set();
+  for (const [, tag, attributes] of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
+    const { type, src, rel, href } = Object.fromEntries(Array.from(
+      attributes.matchAll(/\s([\w:-]+)\s*=\s*(["'])(.*?)\2/gs),
+      ([, name, , value]) => [name.toLowerCase(), value],
+    ));
+    if (tag.toLowerCase() === 'script' && type?.toLowerCase() === 'module' && /^\/assets\/[\w.-]+\.js$/.test(src)) {
+      scripts.add(src);
+    } else if (tag.toLowerCase() === 'link' && rel?.toLowerCase() === 'stylesheet' && /^\/assets\/[\w.-]+\.css$/.test(href)) {
+      styles.add(href);
+    } else if (tag.toLowerCase() === 'link' && rel?.toLowerCase() === 'modulepreload' && /^\/assets\/[\w.-]+\.js$/.test(href)) {
+      preloads.add(href);
+    }
+  }
+  return scripts.size && styles.size ? [...new Set([...scripts, ...styles, ...preloads])] : [];
 }
 
 try {
@@ -52,9 +65,7 @@ try {
     if (!response.headers.get('cache-control')?.match(/\bno-store\b/i)) return 'invalid_web_shell_cache';
     if (route !== '/app') return;
     assets = shellAssets(html);
-    if (!assets.some(path => path.endsWith('.js')) || !assets.some(path => path.endsWith('.css'))) {
-      return 'missing_web_asset_references';
-    }
+    if (!assets.length) return 'missing_web_asset_references';
     if (expectedShell && !body.equals(expectedShell)) return 'web_shell_build_mismatch';
   }));
   const api = probe(origin, '/api/friends', async response => {
