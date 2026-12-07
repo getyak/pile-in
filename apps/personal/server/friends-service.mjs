@@ -836,6 +836,7 @@ class FriendDirectory {
       SELECT contacts.peer AS code, latest.created_at AS lastMessageAt, latest.sender AS lastSender,
         substr(latest.text, 1, 200) AS lastText,
         EXISTS (SELECT 1 FROM friend_direct_images image WHERE image.message_id=latest.id) AS lastImage,
+        EXISTS (SELECT 1 FROM friend_message_media media WHERE media.message_id=latest.id AND media.mime LIKE 'image/%') AS lastAttachedImage,
         EXISTS (
         SELECT 1 FROM messages incoming WHERE incoming.low=latest.low AND incoming.high=latest.high
           AND incoming.sender=contacts.peer AND incoming.seq>coalesce(seen.seq,0)
@@ -848,7 +849,7 @@ class FriendDirectory {
       ORDER BY latest.seq DESC
     `).all({ ':reader': code }).map(row => ({
       code: row.code, lastMessageAt: row.lastMessageAt, unread: Boolean(row.unread),
-      preview: { ...messagePreview(row.lastText, Boolean(row.lastImage)), mine: row.lastSender === code },
+      preview: { ...messagePreview(row.lastText, Boolean(row.lastImage), Boolean(row.lastAttachedImage)), mine: row.lastSender === code },
     }));
     return { direct, groupUnread: this.groups.unreadIds(code) };
   }

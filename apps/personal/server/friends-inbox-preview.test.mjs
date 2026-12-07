@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -94,6 +94,9 @@ test('a stored picture or attachment reads as its own kind of preview', () => {
   assert.deepEqual(messagePreview('[图片]\n一张照片', true), { kind: 'image', text: '一张照片' });
   assert.deepEqual(messagePreview('[图片]', true), { kind: 'image', text: '' });
   assert.deepEqual(messagePreview('[附件]', false), { kind: 'file', text: '' });
+  // An attached picture stores only its caption, so the file decides the kind.
+  assert.deepEqual(messagePreview('看这张', false, true), { kind: 'image', text: '看这张' });
+  assert.deepEqual(messagePreview('[附件]', false, true), { kind: 'image', text: '' });
   assert.deepEqual(messagePreview('普通文字', false), { kind: 'text', text: '普通文字' });
   assert.deepEqual(messagePreview(undefined, false), { kind: 'text', text: '' });
 });
@@ -128,4 +131,113 @@ test('an Agent row states what its newest turn says and whether it still needs a
   // A cleared conversation keeps no preview, the way a cleared thread keeps no history.
   db.prepare('UPDATE web_agent_turns SET cleared_at=1').run();
   assert.equal(service.act('owner', { action: 'list' }).agents[0].lastTurn, undefined);
+});
+
+async function previewFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'agentroom-inbox-preview-'));
+  const codes = new Map();
+  const service = await openFriendsService({
+    dataDir: join(root, 'data'), staticDir: root, proxyIpHeader: 'x-real-ip',
+    sendCode: async (email, code) => { codes.set(email, code); },
+  });
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  // The group Agent channel answers the native session, so these accounts sign in with a bearer credential.
+  const headers = account => ({
+    'content-type': 'application/json', Origin: service.origin, 'x-real-ip': account.ip,
+    Authorization: 'Bearer ' + account.token,
+  });
+  const post = async (account, action, fields = {}) => {
+    const response = await fetch(service.origin + '/api/friends', {
+      method: 'POST', headers: headers(account), body: JSON.stringify({ action, ...fields }),
+    });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  const state = async account => {
+    const response = await fetch(service.origin + '/api/friends', { headers: headers(account) });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const signIn = async (name, email, ip) => {
+    const pending = { name, ip, token: randomBytes(32).toString('base64url') };
+    const start = await post(pending, 'auth-start', { email });
+    assert.equal(start.status, 200);
+    const verify = await post(pending, 'auth-verify', { challengeId: start.body.challengeId, code: codes.get(email), name });
+    assert.equal(verify.status, 200);
+    return { name, ip, code: verify.body.profile.code, token: verify.body.sessionToken };
+  };
+  const befriend = async (first, second) => {
+    const requested = await post(first, 'request', { code: second.code, version: 0 });
+    assert.equal(requested.status, 200);
+    const accepted = await post(second, 'respond', { code: first.code, decision: 'accept', version: requested.body.relationship.version });
+    assert.equal(accepted.status, 200);
+  };
+  const upload = async (account, target, name, mime, bytes) => {
+    const id = randomUUID();
+    const started = await post(account, 'media-start', { actorCode: account.code, ...target, id, name, mime, bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex') });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    const appended = await post(account, 'media-append', { actorCode: account.code, id, offset: 0, base64: bytes.toString('base64') });
+    assert.equal(appended.status, 200, JSON.stringify(appended.body));
+    return id;
+  };
+  return { post, state, signIn, befriend, upload };
+}
+
+test('an attached picture previews as a picture in a direct row and in a group row', async t => {
+  const { post, state, signIn, befriend, upload } = await previewFixture(t);
+  const owner = await signIn('林深', 'owner@example.test', '10.71.1.1');
+  const peer = await signIn('Mira', 'peer@example.test', '10.71.1.2');
+  await befriend(owner, peer);
+  const picture = Buffer.from('the service reads the declared type, not the bytes');
+  const directId = await upload(owner, { code: peer.code }, 'photo.png', 'image/png', picture);
+  const sent = await post(owner, 'send', { code: peer.code, actorCode: owner.code, clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'media', id: directId }, { type: 'text', text: '看这张' }] } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const direct = (await state(owner)).friendInbox.direct.find(item => item.code === peer.code);
+  assert.deepEqual(direct.preview, { kind: 'image', text: '看这张', mine: true });
+
+  const created = await post(owner, 'group-create', { title: '图片群', people: [peer.code], clientId: randomUUID() });
+  assert.equal(created.status, 200);
+  const groupId = created.body.room.id;
+  assert.equal((await post(peer, 'group-answer', { groupId, decision: 'join' })).status, 200);
+  const groupMedia = await upload(owner, { groupId }, 'photo.png', 'image/png', picture);
+  const groupSent = await post(owner, 'group-send', { groupId, actorCode: owner.code, clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'media', id: groupMedia }] } });
+  assert.equal(groupSent.status, 200, JSON.stringify(groupSent.body));
+  const room = (await state(owner)).rooms.find(item => item.id === groupId);
+  assert.equal(room.preview.kind, 'image');
+  assert.equal(room.preview.text, '');
+  assert.equal(room.preview.name, '林深');
+});
+
+test('a late member never previews an Agent reply built on history from before the join', async t => {
+  const { post, state, signIn, befriend } = await previewFixture(t);
+  const owner = await signIn('林深', 'owner@example.test', '10.72.1.1');
+  const peer = await signIn('Mira', 'peer@example.test', '10.72.1.2');
+  const late = await signIn('后来者', 'late@example.test', '10.72.1.3');
+  await befriend(owner, peer);
+  await befriend(owner, late);
+  const created = await post(owner, 'group-create', { title: '来源群', people: [peer.code, late.code], clientId: randomUUID() });
+  assert.equal(created.status, 200);
+  const groupId = created.body.room.id;
+  assert.equal((await post(peer, 'group-answer', { groupId, decision: 'join' })).status, 200);
+  const agentId = randomUUID();
+  const added = await post(owner, 'group-agent-add', { groupId, agentId, name: '研究 Agent' });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const asked = await post(peer, 'group-send', { groupId, text: '总结一下你知道的事', targetAgentId: agentId, clientId: randomUUID(), actorCode: peer.code });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  const work = await post(owner, 'group-work');
+  assert.equal(work.status, 200);
+  const jobId = work.body.jobs[0].id, claim = randomBytes(32).toString('base64url');
+  assert.equal((await post(owner, 'group-claim', { jobId, claim })).status, 200);
+  assert.equal((await post(late, 'group-answer', { groupId, decision: 'join' })).status, 200);
+  const finished = await post(owner, 'group-finish', { jobId, claim, text: '来自加入之前的历史', failed: false });
+  assert.equal(finished.status, 200, JSON.stringify(finished.body));
+  const ownerRoom = (await state(owner)).rooms.find(item => item.id === groupId);
+  assert.equal(ownerRoom.preview.text, '来自加入之前的历史');
+  const lateRoom = (await state(late)).rooms.find(item => item.id === groupId);
+  assert.equal(lateRoom.preview, undefined, 'a reply derived from pre-join history stays out of the late member row');
+  const lateView = await post(late, 'group-view', { groupId, actorCode: late.code });
+  assert.equal(lateView.status, 200);
+  assert.deepEqual(lateView.body.messages, []);
 });

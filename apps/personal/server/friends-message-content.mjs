@@ -43,10 +43,12 @@ export function messageInput(input, textLimit) {
 }
 
 // A conversation list shows the last message on one line, so a picture reads as 图片 plus its caption and an
-// attachment as 附件 instead of repeating the stored placeholder.
-export function messagePreview(text, image) {
+// attachment as 附件 instead of repeating the stored placeholder. An attached picture stores only its caption, so
+// its kind comes from the file rather than from the text.
+export function messagePreview(text, image, attachedImage) {
   const value = typeof text === 'string' ? text : '';
   if (image) return { kind: 'image', text: value.startsWith('[图片]\n') ? value.slice('[图片]\n'.length) : '' };
+  if (attachedImage) return { kind: 'image', text: value === '[附件]' ? '' : value };
   if (value === '[附件]') return { kind: 'file', text: '' };
   return { kind: 'text', text: value };
 }
