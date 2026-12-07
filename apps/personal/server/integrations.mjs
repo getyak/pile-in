@@ -254,7 +254,10 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
     if (type !== 'mcp') {
       const card = await inspectAgentCard(url, { token, fetch: fetcher, signal, preview: true, verifyRoute });
       if (card) return { ...card, skills: previewSkills(card.a2aCard.skills, token) };
-      if (type === 'a2a') throw previewChanged();
+      if (type === 'a2a') {
+        if (verifyRoute) throw previewChanged();
+        throw new APIError(400, 'agent_card_unavailable', '无法读取 A2A Agent Card，请核对地址或访问令牌');
+      }
       if (new URL(url).pathname.endsWith('.json')) {
         throw new APIError(400, 'agent_card_unavailable', '无法读取这个 Agent Card，请核对地址或访问令牌');
       }
@@ -270,8 +273,8 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
       skills: previewSkills(inspected.tools, token), requiresAuth: Boolean(token), paymentDeclared: false, session: inspected.session };
   };
   return {
-    async inspect(value, token) {
-      const url = input(value, token), info = await discover(url, token);
+    async inspect(value, token, expectedType) {
+      const url = input(value, token), info = await discover(url, token, expectedType);
       const expires = Date.now() + 5 * 60_000;
       const scope = [info.type, expires, url, token];
       const previewKey = [info.type, expires, sign('input', ...scope), sign('routing', ...scope, routing(info.url, info.a2aTransport)),

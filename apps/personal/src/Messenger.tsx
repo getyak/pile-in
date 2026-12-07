@@ -1945,6 +1945,11 @@ function Messenger() {
         onCustomize={kind => { setLocalPicker(null); setPreferences(false); setContactEditorKind(kind); setContactEditor("new"); }}
         onAdded={refresh}
         onOpen={async peer => { await startChat(peer, true); setLocalPicker(null); setPreferences(false); }}
+        onSchedule={peer => { setLocalPicker(null); setPreferences(false); setProfileId(peer.id); }}
+        onOpenRemote={async (id, current) => {
+          await openDiscoveredConnection(id, current);
+          if (current()) { setLocalPicker(null); setPreferences(false); }
+        }}
         onConnect={() => { setLocalPicker(null); setPreferences(true); }}
       />
     </Modal>}

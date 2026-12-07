@@ -12,6 +12,12 @@ export type AssistantEntry = {
   source: "system" | "managed" | null;
   path: string | null;
   repository: string | null;
+  authors?: string[];
+  website?: string | null;
+  license?: string;
+  licenseUrl?: string | null;
+  hasIcon?: boolean;
+  firstSeenAt?: string | null;
   runtimeRequired?: "npm" | "uv";
   reason?: string;
 };
@@ -28,9 +34,26 @@ export type AssistantOperation = {
   error?: string;
 };
 
+export type CatalogSource = { status: string; checkedAt: string | null; refreshing?: boolean; error?: string };
+export type RemoteAgentEntry = {
+  id: string;
+  kind: "a2a";
+  name: string;
+  description: string;
+  url: string;
+  site?: string;
+  featured?: boolean;
+  skills?: { name: string; description?: string; examples?: string[] }[];
+  requiresAuth?: boolean;
+  paymentDeclared?: boolean;
+  checkedAt?: string;
+  unavailable?: boolean;
+};
+
 export type AssistantCatalog = {
   checkedAt: string;
-  source: { status: string; checkedAt: string | null; refreshing?: boolean; error?: string };
+  source: CatalogSource;
+  remote?: { source: CatalogSource; entries: RemoteAgentEntry[] };
   entries: AssistantEntry[];
   operations: AssistantOperation[];
 };

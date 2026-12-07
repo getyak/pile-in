@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, ChevronRight, Download, Loader2, PackageOpen, RefreshCw } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Check, ChevronRight, Download, Loader2, Plus, RefreshCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { Avatar } from "./ContactAvatar";
+import { AgentDirectoryCard, CatalogAvatar } from "./AgentDirectoryCard";
+import { RemoteAgentSetup } from "./RemoteAgentSetup";
 import { contactDisplayName } from "./contact-directory.mjs";
 import type { LocalAgentChoice } from "./local-agent-choices.mjs";
-import type { AssistantCatalog, AssistantEntry, AssistantOperation } from "./assistant-management-types";
-import type { LocalAgentId } from "./types";
+import type { AssistantCatalog, AssistantEntry, AssistantOperation, RemoteAgentEntry } from "./assistant-management-types";
 import "./assistant-management.css";
 
 type Action = AssistantOperation["action"];
@@ -82,7 +83,7 @@ export function useAssistantManagement(onInstalled: () => Promise<void>) {
     return () => { alive.current = false; sequence.current++; };
   }, [reload]);
 
-  const needsPolling = Boolean(catalog?.operations.some(active) || uncertain.length || (catalog?.source.refreshing && !error));
+  const needsPolling = Boolean(catalog?.operations.some(active) || uncertain.length || ((catalog?.source.refreshing || catalog?.remote?.source.refreshing) && !error));
   useEffect(() => {
     if (!needsPolling || loading || refreshing) return;
     let disposed = false;
@@ -141,13 +142,14 @@ export type AssistantManagementState = ReturnType<typeof useAssistantManagement>
 export function AssistantCatalogStatus({ management }: { management: AssistantManagementState }) {
   const { catalog, error, loading, refreshing, reload } = management;
   const checked = catalog?.source.checkedAt;
-  const fetching = refreshing || Boolean(catalog?.source.refreshing && !error);
+  const fetching = refreshing || Boolean((catalog?.source.refreshing || catalog?.remote?.source.refreshing) && !error);
   const date = checked ? new Date(checked) : null;
   const when = date && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(date) : "";
   return <div className="im-assistant-catalog-status" data-testid="im-assistant-catalog-status">
     <p>{loading && !catalog ? <><Loader2 size={13} className="working" />正在读取助手目录…</> : error ? "目录暂时无法更新，本机助手仍可使用。" : fetching ? <><Loader2 size={13} className="working" />正在检查最新助手目录…</> : catalog?.source.status === "unavailable" ? "暂时没有可用目录，可重新检查。" : catalog?.source.status === "cached" ? `使用已保存的目录${when ? ` · ${when}` : ""}` : `目录每天自动检查${when ? ` · ${when}` : ""}`}</p>
     <button type="button" className="im-text-button" disabled={loading || fetching} onClick={() => void reload(true)} data-testid="im-assistant-catalog-refresh"><RefreshCw size={13} className={fetching ? "working" : ""} />{fetching ? "检查中…" : "更新目录"}</button>
     {(error || catalog?.source.error) && <span className="im-assistant-catalog-error" data-testid="im-assistant-catalog-error">{error || catalog?.source.error}</span>}
+    {catalog?.remote?.source.error && <span className="im-assistant-catalog-error" role="status">{catalog.remote.source.error}</span>}
   </div>;
 }
 
@@ -181,46 +183,102 @@ export function AssistantDetails({ entry, displayName = entry.name }: { entry: A
     <div><dt>最新版本</dt><dd>{entry.latestVersion ? `v${entry.latestVersion}` : "尚未获取"}</dd></div>
     {entry.source && <div><dt>安装来源</dt><dd>{entry.source === "managed" ? "Pile In 独立安装" : "本机现有安装"}</dd></div>}
     {entry.path && <div><dt>程序位置</dt><dd>{entry.path}</dd></div>}
-    {entry.repository && <div><dt>项目来源</dt><dd>{entry.repository}</dd></div>}
+    {entry.authors?.length ? <div><dt>维护者</dt><dd>{entry.authors.join("、")}</dd></div> : null}
+    {entry.repository && <div><dt>项目来源</dt><dd><a href={entry.repository} target="_blank" rel="noopener noreferrer">查看项目<ArrowUpRight size={11} /></a></dd></div>}
+    {entry.website && entry.website !== entry.repository && <div><dt>网站</dt><dd><a href={entry.website} target="_blank" rel="noopener noreferrer">查看官网<ArrowUpRight size={11} /></a></dd></div>}
+    {entry.license && <div><dt>许可证</dt><dd>{entry.licenseUrl ? <a href={entry.licenseUrl} target="_blank" rel="noopener noreferrer">{entry.license}<ArrowUpRight size={11} /></a> : entry.license}</dd></div>}
   </dl></details>;
 }
 
-export function AssistantManagement({ management, localChoices, query, onLocal, onOpen, blocked = false }: {
+type DirectoryFilter = "all" | "local" | "remote";
+type DirectoryCard = {
+  id: string; name: string; location: Exclude<DirectoryFilter, "all">; keywords: string[];
+  order: number; collapsed?: boolean; recommended?: boolean; seenAt?: number; render: () => ReactNode;
+};
+const starterAgents = new Set(["gemini", "opencode"]);
+const sevenDays = 7 * 24 * 60 * 60 * 1000;
+
+function RemoteDetails({ entry }: { entry: RemoteAgentEntry }) {
+  return <details className="im-assistant-details"><summary data-testid={`im-assistant-details-${entry.id}`}>能力与来源</summary>
+    <dl>
+      <div><dt>服务</dt><dd>{entry.site ? <a href={entry.site} target="_blank" rel="noopener noreferrer">{new URL(entry.url).host}<ArrowUpRight size={11} /></a> : new URL(entry.url).host}</dd></div>
+      {entry.requiresAuth && <div><dt>访问条件</dt><dd>服务端访问令牌</dd></div>}
+      {entry.paymentDeclared && <div><dt>费用</dt><dd>服务声明可能收费</dd></div>}
+      {entry.skills?.map((skill, i) => <div key={`${i}-${skill.name}`}><dt>{skill.name}</dt><dd>{skill.description || skill.examples?.[0] || ""}</dd></div>)}
+    </dl>
+  </details>;
+}
+
+export function AssistantManagement({ management, localChoices, query, onLocal, onOpen, onOpenRemote, blocked = false }: {
   management: AssistantManagementState; localChoices: readonly LocalAgentChoice[]; query: string; onLocal: () => void;
-  onOpen?: (localAgentId: string) => void; blocked?: boolean;
+  onOpen?: (localAgentId: string) => void; onOpenRemote: (id: string, current: () => boolean) => Promise<void>; blocked?: boolean;
 }) {
   const { catalog, loading, error } = management;
+  const [filter, setFilter] = useState<DirectoryFilter>("all");
+  const [connect, setConnect] = useState<RemoteAgentEntry | "manual" | null>(null);
   const search = query.trim().toLocaleLowerCase();
-  const choicesById = new Map<string, LocalAgentChoice>(localChoices.map(choice => [choice.agent.id, choice]));
-  const entries = (catalog?.entries || []).map(entry => {
-    const choice = choicesById.get(entry.localAgentId);
+  const now = Date.parse(catalog?.checkedAt || "");
+  const choices = new Map<string, LocalAgentChoice>(localChoices.map(choice => [choice.agent.id, choice]));
+  const local: DirectoryCard[] = (catalog?.entries || []).map(entry => {
+    const choice = choices.get(entry.localAgentId);
     const name = choice?.contact ? contactDisplayName(choice.contact) : entry.name;
     const group = catalogGroup(entry, choice);
-    return { entry, name, group, saved: group === "ready" && Boolean(choice?.added), sourceName: choice?.contact?.sourceName };
-  }).filter(({ entry, name, sourceName }) => [entry.name, name, sourceName, entry.description, entry.kind === "acp" ? "ACP 适配器" : "本机助手"].join(" ").toLocaleLowerCase().includes(search))
-    .sort((a, b) => catalogRank[a.group] - catalogRank[b.group] || Number(b.saved) - Number(a.saved) || a.name.localeCompare(b.name, "zh-CN") || a.entry.id.localeCompare(b.entry.id));
-  const pendingOrSaved = (entry: AssistantEntry) => {
     const operation = management.operationFor(entry.id);
-    return choicesById.get(entry.localAgentId)?.added || management.busyFor(entry.id) || management.actionErrors[entry.id]
-      || management.uncertain.includes(entry.id) || operation?.state === "failed" || operation?.state === "interrupted";
-  };
-  const available = entries.filter(item => item.group === "ready");
-  const installed = entries.filter(item => item.group === "installed");
-  const installable = entries.filter(item => item.group === "install");
-  const unavailable = entries.filter(item => item.group === "unavailable" && (search || pendingOrSaved(item.entry)));
-  const other = entries.filter(item => item.group === "unavailable" && !unavailable.includes(item));
-  const renderEntry = ({ entry, name }: (typeof entries)[number]) => <article className="im-assistant-catalog-card" data-testid={`im-assistant-entry-${entry.id}`} key={entry.id}>
-    <div className="im-assistant-catalog-heading"><Avatar contact={{ kind: "agent", name, color: entry.kind === "acp" ? "teal" : "blue", avatarAgent: entry.localAgentId as LocalAgentId }} size="small" /><div><h3>{name}</h3><span>{entry.kind === "acp" ? "ACP 适配器" : "原生助手"}{entry.installed && <> · <Check size={10} />已安装</>}</span></div>{entry.installed && <button type="button" className="im-text-button" disabled={blocked || management.busyFor(entry.id)} onClick={() => onOpen ? onOpen(entry.localAgentId) : onLocal()} data-testid={`im-assistant-open-${entry.id}`}>查看助手<ChevronRight size={14} /></button>}</div>
-    <p className="im-assistant-description">{entry.description || "在 Pile In 中添加并使用这位助手。"}</p>
-    <AssistantInstallStatus entry={entry} management={management} />
-    <AssistantDetails entry={entry} displayName={name} />
-  </article>;
-  const groups = [["可用", available], ["已安装", installed], ["可安装", installable], ["暂不可用", unavailable]] as const;
+    const inProgress = management.busyFor(entry.id) || management.uncertain.includes(entry.id) || Boolean(management.actionErrors[entry.id])
+      || operation?.state === "failed" || operation?.state === "interrupted";
+    const seenAt = Date.parse(entry.firstSeenAt || "");
+    const recent = seenAt <= now && seenAt > now - sevenDays;
+    const protocolLabel = entry.kind === "acp" ? "ACP 适配器" : "原生助手";
+    const installedAction = entry.installed && <button type="button" className="im-text-button" disabled={blocked || inProgress} onClick={() => onOpen ? onOpen(entry.localAgentId) : onLocal()} data-testid={`im-assistant-open-${entry.id}`}>{group === "ready" ? "聊天" : "查看助手"}<ChevronRight size={14} /></button>;
+    return {
+      id: entry.id, name, location: "local", order: catalogRank[group], seenAt,
+      keywords: [name, entry.name, choice?.contact?.sourceName || "", entry.description, protocolLabel, ...(entry.authors || [])],
+      collapsed: group === "unavailable" && !choice?.added && !inProgress,
+      recommended: group === "install" && (recent || starterAgents.has(entry.id)),
+      render: () => <AgentDirectoryCard id={entry.id} name={name}
+        icon={<CatalogAvatar id={entry.id} name={name} hasIcon={entry.hasIcon} />}
+        meta={<>本机 · {protocolLabel}{entry.installed && <> · <Check size={10} />已安装</>}</>}
+        description={entry.description} action={installedAction} details={<AssistantDetails entry={entry} displayName={name} />}>
+        <AssistantInstallStatus entry={entry} management={management} />
+      </AgentDirectoryCard>
+    };
+  });
+  const remote: DirectoryCard[] = (catalog?.remote?.entries || []).map(entry => ({
+    id: entry.id, name: entry.name, location: "remote", order: entry.unavailable ? 3 : 2,
+    keywords: [entry.name, entry.description, "A2A", ...((entry.skills || []).flatMap(skill => [skill.name, skill.description || ""]))],
+    recommended: Boolean(entry.featured && !entry.unavailable),
+    render: () => <AgentDirectoryCard id={entry.id} name={entry.name}
+      icon={<Avatar contact={{ kind: "agent", name: entry.name, icon: "compass", color: "teal" }} size="small" />}
+      meta={<>远端 · A2A{entry.requiresAuth && " · 需令牌"}{entry.unavailable && " · 待重新核对"}</>}
+      description={entry.description} details={<RemoteDetails entry={entry} />}
+      action={<button type="button" className="im-secondary im-directory-remote-action" onClick={() => setConnect(entry)} data-testid={`im-directory-remote-${entry.id}`}>连接<ArrowUpRight size={13} /></button>} />
+  }));
+  const entries = [...local, ...remote].filter(item => (filter === "all" || item.location === filter) && (!search || item.keywords.join(" ").toLocaleLowerCase().includes(search)))
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
+  const recommended = search ? [] : entries.filter(item => item.recommended)
+    .sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0));
+  const firstRemote = recommended.find(item => item.location === "remote");
+  const highlights = firstRemote && filter === "all"
+    ? [firstRemote, ...recommended.filter(item => item !== firstRemote)].slice(0, 4)
+    : recommended.slice(0, 4);
+  const rest = entries.filter(item => !highlights.includes(item) && (search || !item.collapsed));
+  const other = entries.filter(item => !search && item.collapsed && !highlights.includes(item));
+  const cards = (items: DirectoryCard[]) => <div className="im-assistant-catalog-list">{items.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}</div>;
+
   return <div className="im-assistant-discovery" data-testid="im-assistant-discovery">
-    <div className="im-assistant-discovery-intro"><PackageOpen size={22} strokeWidth={1.5} /><div><strong>把下一位伙伴带进来</strong><p>浏览可用助手，安装后再添加为联系人。目录会持续更新。</p></div></div>
+    <div className="im-directory-toolbar">
+      <div role="group" aria-label="Agent 运行位置" className="im-directory-filters">
+        {([["all", "全部"], ["local", "本机"], ["remote", "远端"]] as const).map(([id, label]) =>
+          <button key={id} type="button" aria-pressed={filter === id} data-testid={`im-directory-filter-${id}`} onClick={() => setFilter(id)}>{label}</button>)}
+      </div>
+      <button type="button" className="im-text-button" onClick={() => setConnect("manual")} data-testid="im-directory-add-address"><Plus size={15} />添加 A2A 地址</button>
+    </div>
+    {connect && <RemoteAgentSetup key={connect === "manual" ? "manual" : connect.id} entry={connect === "manual" ? undefined : connect} onClose={() => setConnect(null)} onOpen={onOpenRemote} />}
     <AssistantCatalogStatus management={management} />
-    {!loading && !(catalog?.source.refreshing && !error) && entries.length === 0 && <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty"><strong>{search ? "没有找到匹配的助手" : error ? "暂时无法读取目录" : "还没有可安装的助手"}</strong><p>{search ? "换一个名称或关键词试试。" : "可以更新目录，或先使用本机已有助手。"}</p><button type="button" className="im-text-button" onClick={onLocal}>查看本机助手<ChevronRight size={14} /></button></div>}
-    {groups.map(([label, items]) => items.length > 0 && <section className="im-assistant-catalog-group" key={label}><h4 className="im-local-group-heading">{label}</h4><div className="im-assistant-catalog-list">{items.map(renderEntry)}</div></section>)}
-    {other.length > 0 && <details className="im-local-other" open={other.length === entries.length ? true : undefined}><summary>其他暂不可用的助手<span>{other.length}</span></summary><div className="im-assistant-catalog-list">{other.map(renderEntry)}</div></details>}
+    {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && !error && entries.length === 0 &&
+      <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty"><strong>{search ? "没有找到匹配的助手" : filter === "remote" ? "暂无远端 Agent" : "还没有可安装的助手"}</strong></div>}
+    {highlights.length > 0 && <section className="im-assistant-catalog-group" data-testid="im-directory-featured"><h4 className="im-local-group-heading">推荐试用</h4>{cards(highlights)}</section>}
+    {rest.length > 0 && <section className="im-assistant-catalog-group"><h4 className="im-local-group-heading">{search ? "搜索结果" : "全部助手"}</h4>{cards(rest)}</section>}
+    {other.length > 0 && <details className="im-local-other" open={other.length === entries.length ? true : undefined}><summary>暂不可用<span>{other.length}</span></summary>{cards(other)}</details>}
   </div>;
 }

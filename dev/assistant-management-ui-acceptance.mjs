@@ -19,17 +19,36 @@ inventory.agents.push({
   profile: { ...profile, agentId: antigravityId, protocol: 'acp' },
 });
 const entry = (id, name, fields = {}) => ({ id, localAgentId: id, name, description: '合成助手，仅验证管理界面。', kind: 'native', installed: false, installedVersion: null, latestVersion: '2.0.0', updateAvailable: false, installSupported: true, source: null, path: null, repository: 'https://example.invalid/synthetic', ...fields });
-const catalog = { checkedAt: now, source: { status: 'fresh', checkedAt: now }, entries: [
+const remoteOrigin = 'https://directory-agent.example';
+const remoteCard = remoteOrigin + '/agent-card.json';
+const remoteToken = 'fixture-directory-access-key';
+const remote = {
+  source: { status: 'fresh', checkedAt: now },
+  entries: [{ id: 'a2a_research', kind: 'a2a', name: '远端研究助手', description: '汇总公开资料和出处。', featured: true,
+    url: remoteCard, requiresAuth: true, skills: [{ name: '论文摘要', description: '归纳要点并列出出处。' }] }],
+};
+const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: now }, entries: [
   entry('codex', 'Codex', { installed: true, installedVersion: '1.0.0', latestVersion: '1.1.0', updateAvailable: true, source: 'system', path: '/synthetic/codex' }),
   entry('gemini', 'Gemini CLI'),
   entry(antigravityId, 'Google Antigravity', {
     kind: 'acp', installed: true, installedVersion: '1.5.25', latestVersion: '1.5.2', source: 'managed',
   }),
-  entry('acp_fixture', '研究伙伴', { kind: 'acp', latestVersion: '3.0.0' }),
+  entry('acp_fixture', '研究伙伴', { kind: 'acp', latestVersion: '3.0.0', hasIcon: true, authors: ['Fixture Team'], license: 'Apache-2.0', firstSeenAt: now }),
   entry('acp_needs_uv', '缺少 uv 的伙伴', { kind: 'acp', installSupported: false, runtimeRequired: 'uv', reason: '需要 uv。' }),
   entry('acp_unsupported', '需要其他运行环境的伙伴', { kind: 'acp', installSupported: false, reason: '当前系统暂不支持这种安装方式。' }),
 ], operations: [{ id: 'historical-result', agentId: 'acp_fixture', action: 'install', version: '2.0.0', state: 'succeeded', progress: '旧版本安装记录', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }] };
-const host = await createPersonalServer({ dataDir: join(output, `data-${Date.now()}`), port: 0, staticDir: resolve('apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory });
+const remoteReads = [];
+const host = await createPersonalServer({ dataDir: join(output, `data-${Date.now()}`), port: 0,
+  staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
+  integrationFetch: async (href, init) => {
+    if (href !== remoteCard) throw new Error('Unexpected fixture route');
+    const auth = new Headers(init.headers).get('authorization');
+    remoteReads.push(auth === 'Bearer ' + remoteToken);
+    if (auth !== 'Bearer ' + remoteToken) return new Response(null, { status: 401 });
+    return Response.json({ name: '远端研究助手', description: '汇总公开资料和出处。', url: remoteOrigin + '/rpc',
+      protocolVersion: '0.3', skills: remote.entries[0].skills,
+      securitySchemes: { bearer: { type: 'http', scheme: 'Bearer' } }, security: [{ bearer: [] }] });
+  } });
 let browser, page;
 const bodies = [], errors = [], checks = [];
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
@@ -42,6 +61,9 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const fulfill = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/assistants', route => { catalogReads++; return fulfill(route, catalogReads === 1 ? { ...catalog, source: { ...catalog.source, refreshing: true }, entries: catalog.entries.slice(0, 1) } : catalog); });
+  await page.route('**/api/assistants/icons/acp_fixture', route => fulfill(route, {
+    icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII='
+  }));
   await page.route('**/api/assistants/refresh', route => refreshFailure ? fulfill(route, { error: { code: 'fixture_offline', message: '合成网络暂不可用' } }, 503) : fulfill(route, catalog));
   await page.route('**/api/assistants/install', route => {
     const body = route.request().postDataJSON(); bodies.push(body);
@@ -75,6 +97,19 @@ try {
   await page.getByTestId('im-local-tab-local').focus(); await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('im-local-tab-discover')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('im-assistant-entry-acp_fixture')).toContainText('ACP 适配器');
+  const newlyFeatured = page.getByTestId('im-directory-featured').getByTestId('im-assistant-entry-acp_fixture');
+  await expect(newlyFeatured.getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'bot');
+  await newlyFeatured.getByTestId('im-assistant-details-acp_fixture').click();
+  await expect(newlyFeatured).toContainText('Fixture Team');
+  await expect(newlyFeatured).toContainText('Apache-2.0');
+  await newlyFeatured.getByTestId('im-assistant-details-acp_fixture').click();
+  await page.getByTestId('im-directory-filter-remote').click();
+  await expect(page.getByTestId('im-assistant-entry-acp_fixture')).toHaveCount(0);
+  await page.getByTestId('im-local-search').fill('论文摘要');
+  await expect(page.getByTestId('im-assistant-entry-a2a_research')).toBeVisible();
+  await page.getByTestId('im-local-search-clear').click();
+  await page.getByTestId('im-directory-filter-all').click();
+  assert.deepEqual(remoteReads, [], 'Showing directory cards must not verify, connect or dispatch to a service');
   const antigravityCatalogAvatar = page.getByTestId(`im-assistant-entry-${antigravityId}`).getByTestId('im-avatar');
   await expect(antigravityCatalogAvatar).toHaveAttribute('data-avatar-source', antigravityId);
   await expect(antigravityCatalogAvatar.getByTestId('im-avatar-image')).toHaveAttribute('src', antigravityImage);
@@ -164,6 +199,24 @@ try {
   await expect(antigravityChat).toHaveAttribute('data-avatar-source', antigravityId);
   await expect(antigravityChat.getByTestId('im-avatar-image')).toHaveAttribute('src', antigravityImage);
   check('Antigravity uses the same official avatar in discovery, the local picker, and the adopted chat');
+  await open();
+  await page.getByTestId('im-local-tab-discover').click();
+  await page.getByTestId('im-directory-remote-a2a_research').click();
+  await expect(page.getByTestId('im-directory-connect-url')).toHaveValue(remoteCard);
+  await page.getByTestId('im-directory-connect-token').fill(remoteToken);
+  await page.getByTestId('im-directory-connect-submit').click();
+  await expect(page.getByTestId('im-directory-preview')).toContainText('directory-agent.example');
+  assert.equal(host.store.list('connection').filter(item => item.url === remoteOrigin + '/rpc').length, 0);
+  await page.getByTestId('im-directory-connect-submit').click();
+  await expect(page.getByTestId('im-chat-info')).toContainText('远端研究助手');
+  const connection = host.store.list('connection').find(item => item.url === remoteOrigin + '/rpc');
+  assert.ok(connection?.credentialRef);
+  assert.ok(remoteReads.length >= 2 && remoteReads.every(Boolean));
+  await open();
+  await expect(page.getByTestId('im-directory-connected')).toContainText('远端研究助手');
+  await page.getByTestId(`im-directory-schedule-connection_${connection.id}`).click();
+  await expect(page.getByTestId('im-agent-schedule-enabled')).toBeVisible();
+  check('a directory A2A Agent is previewed, confirmed, opened in chat and managed alongside installed ACP assistants');
   assert.deepEqual(errors, []); status = 'passed';
 } catch (error) { await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); throw error; }
 finally { await writeFile(join(output, 'receipt.json'), JSON.stringify({ status, checks, errors, installRequests: bodies.length, synthetic: true }, null, 2)); await browser?.close(); await host.close(); }

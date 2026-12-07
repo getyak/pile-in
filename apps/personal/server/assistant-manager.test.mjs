@@ -1388,3 +1388,29 @@ test('explicit refresh cannot write through a rejected owned-root symlink', asyn
     await manager.close().catch(() => {});
   }
 });
+
+test('the catalog imports icon and attribution, highlights new entries only after its first sync, and loads fixed CDN icons', async t => {
+  const icon = 'https://cdn.agentclientprotocol.com/registry/v1/latest/qwen.svg';
+  const agents = [{ ...npmAgent(), icon, authors: ['Example maintainer'], website: 'https://example.com/qwen', license: 'Apache-2.0', license_url: 'https://example.com/license' }];
+  const f = await fixture({ agents, url: icon, bytes: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>' });
+  t.after(() => f.manager.close());
+  const find = (snapshot, id) => snapshot.entries.find(item => item.id === id);
+  const first = find(await f.manager.snapshot({ refresh: true }), 'acp_qwen');
+  assert.deepEqual(first.authors, ['Example maintainer']);
+  assert.equal(first.website, 'https://example.com/qwen');
+  assert.equal(first.license, 'Apache-2.0');
+  assert.equal(first.licenseUrl, 'https://example.com/license');
+  assert.equal(first.hasIcon, true);
+  assert.equal(first.firstSeenAt, null);
+  assert.equal(f.calls.includes(icon), false);
+  assert.match(await f.manager.catalogIcon('acp_qwen'), /^data:image\/png;base64,iVBORw0KGgo/);
+  assert.match(await f.manager.catalogIcon('acp_qwen'), /^data:image\/png;base64,iVBORw0KGgo/);
+  assert.equal(f.calls.filter(href => href === icon).length, 1);
+
+  agents.push({ ...npmAgent('new-agent'), icon: 'https://generic.example/test.svg' });
+  const second = find(await f.manager.snapshot({ refresh: true }), 'acp_new-agent');
+  assert.equal(second.firstSeenAt, '2026-11-14T00:00:00.000Z');
+  assert.equal(second.hasIcon, false);
+  assert.equal(await f.manager.catalogIcon('acp_new-agent'), null);
+  assert.equal(f.calls.includes('https://generic.example/test.svg'), false);
+});
