@@ -68,6 +68,42 @@
   margin-top: 4px;
 }
 
+.iphone-download {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.iphone-download .button {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: .86rem;
+  text-align: center;
+  white-space: normal;
+}
+
+.iphone-download-qr {
+  display: none;
+  justify-items: center;
+  gap: 3px;
+  color: #514d58;
+  font-size: .75rem;
+}
+
+.iphone-download-qr img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .iphone-download-qr {
+    display: grid;
+  }
+}
+
 .platform-icon {
   display: grid;
   place-items: center;
