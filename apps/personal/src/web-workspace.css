@@ -600,9 +600,21 @@ a.web-roo-action:hover { background: var(--web-hover); }
   background: var(--web-outgoing);
   color: #fff;
 }
-.web-user-message p { margin: 0; white-space: pre-wrap; }
+.web-user-message p { display: flow-root; margin: 0; white-space: pre-wrap; }
 .web-user-message a { color: #fff; text-decoration: underline; }
-.web-user-message time { display: block; text-align: end; color: rgb(255 255 255 / 72%); font-size: 11px; margin-top: 4px; }
+/* The time ends the text flow the way the friend thread writes it: it shares the last line and drops below the
+   text when it cannot. */
+.web-user-message time {
+  float: inline-end;
+  margin-block-start: 7px;
+  margin-inline-start: 10px;
+  color: rgb(255 255 255 / 72%);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  /* A copied message carries its text, not its timestamp. */
+  user-select: none;
+}
 .web-user-message.web-abandoned-message { background: transparent; border: 1px dashed var(--web-line); color: var(--web-muted); }
 .web-abandoned-message small { display: block; margin-top: 4px; }
 .web-owned-chat-timeline { display: flex; flex-direction: column; gap: 9px; }

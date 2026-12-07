@@ -137,46 +137,33 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   overflow-wrap: anywhere;
 }
 .web-peer-message.mine .web-peer-bubble { border-radius: 18px 18px 7px 18px; background: var(--web-outgoing); color: #fff; }
-.web-peer-message[data-connected]:not(.mine) .web-peer-bubble { border-start-start-radius: 8px; }
-.web-peer-message.mine[data-connected] .web-peer-bubble { border-start-end-radius: 8px; }
-.web-peer-message[data-continues]:not(.mine) .web-peer-bubble { border-end-start-radius: 8px; }
-.web-peer-message.mine[data-continues] .web-peer-bubble { border-end-end-radius: 8px; }
+/* A run reads as one block: every junction squares both of its corners, so only the run's outer corners stay
+   round and the last bubble keeps its tail. */
+.web-peer-message[data-connected] .web-peer-bubble { border-start-start-radius: 8px; border-start-end-radius: 8px; }
+.web-peer-message[data-continues] .web-peer-bubble { border-end-start-radius: 8px; border-end-end-radius: 8px; }
 .web-peer-message:focus-visible .web-peer-bubble {
   outline: 2px solid color-mix(in srgb, var(--web-accent) 64%, transparent);
   outline-offset: 2px;
 }
 .web-peer-author { display: block; margin-bottom: 2px; font-size: 12px; color: var(--web-accent); }
-.web-peer-copy { line-height: 1.6; }
+/* flow-root contains the floated time, so a message that drops it below the text grows instead of spilling. */
+.web-peer-copy { display: flow-root; line-height: 1.6; }
 .web-peer-copy [data-friend-message-body] { white-space: pre-wrap; }
-/* The sent time sits under the bubble, and a run of messages shares the time of its last one. */
+/* Every message carries its own time inside the bubble, at the end of the text: it shares the last line when
+   there is room and drops below the text when there is not. */
 .web-peer-time {
-  display: block;
-  margin-block-start: 4px;
+  float: inline-end;
+  margin-block-start: 7px;
+  margin-inline-start: 10px;
   color: var(--web-muted);
   font-size: 10px;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  /* A copied message carries its text, not its timestamp. */
+  user-select: none;
 }
-.web-peer-message.mine .web-peer-time { text-align: end; }
-/* A run shows the time of its last message. The earlier ones stay in the accessibility tree and appear on
-   hover or keyboard focus; a touch screen keeps the run's last time. */
-.web-peer-message[data-continues] .web-peer-time {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.web-peer-message[data-continues]:is(:hover, :focus-within) .web-peer-time {
-  position: static;
-  width: auto;
-  height: auto;
-  margin-block-start: 4px;
-  overflow: visible;
-  clip-path: none;
-}
+.web-peer-message.mine .web-peer-time { color: rgb(255 255 255 / 72%); }
 .web-peer-bubble .friends-reply-context {
   display: block;
   width: 100%;
@@ -232,7 +219,9 @@ button.web-peer-identity:hover { background: var(--web-hover); }
 .web-peer-stream > .friends-message.mine { border: 0; border-radius: 18px 18px 7px 18px; padding: 8px 12px; margin-block-start: 8px; background: var(--web-outgoing); color: #fff; }
 .web-peer-latest {
   position: absolute;
-  inset-inline-end: max(var(--web-peer-gutter), calc((100% - var(--web-peer-width)) / 2));
+  /* The control moves into the gutter beside the stream when that gutter can hold it, so it stops covering the
+     newest visible message; a window whose gutter is narrower than the control keeps it over the stream. */
+  inset-inline-end: max(var(--web-peer-gutter), calc((100% - var(--web-peer-width)) / 2 - 48px));
   inset-block-end: 12px;
   display: grid;
   place-items: center;
