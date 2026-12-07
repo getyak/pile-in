@@ -82,7 +82,7 @@ export function WebFriendMessage({ body, quote, author, avatar, sentAt, mine, co
         {author && <strong className="web-peer-author" dir="auto">{author}</strong>}
         {quote}
         {/* The time ends the text flow, so it shares the last line the way Telegram writes it. */}
-        <div className="web-peer-copy">{body}
+        <div className="web-peer-copy" dir="auto">{body}
           {Number.isFinite(timestamp.getTime()) && <time className="web-peer-time" data-testid="web-peer-time" dateTime={sentAt}
             title={`${peerMessageDay.format(timestamp)} ${peerMessageTime.format(timestamp)}`}>{peerMessageTime.format(timestamp)}</time>}
         </div>

@@ -612,6 +612,8 @@ a.web-roo-action:hover { background: var(--web-hover); }
   font-size: 11px;
   line-height: 1.2;
   white-space: nowrap;
+  /* A copied message carries its text, not its timestamp. */
+  user-select: none;
 }
 .web-user-message.web-abandoned-message { background: transparent; border: 1px dashed var(--web-line); color: var(--web-muted); }
 .web-abandoned-message small { display: block; margin-top: 4px; }
