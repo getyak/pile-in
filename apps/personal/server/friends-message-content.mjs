@@ -5,6 +5,10 @@ const invalidContent = () => new APIError(400, 'invalid_message_content', '无�
 // only of them would reach the reader as an empty bubble.
 const blank = /^[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff]*$/;
 export const hasVisibleText = value => typeof value === 'string' && !blank.test(value);
+// The Agent side already refuses these, and a reader can neither see nor remove them once they are stored.
+const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+export const hasControlCharacters = value => typeof value === 'string' && control.test(value);
+export const controlCharacters = () => new APIError(400, 'invalid_message_control_characters', '消息里有不可见的控制字符，请删掉后再发送。');
 const mediaId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 export function messageInput(input, textLimit) {

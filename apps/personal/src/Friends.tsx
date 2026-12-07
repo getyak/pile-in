@@ -43,6 +43,7 @@ import type { OwnedThreadPage } from "./web-agent-api";
 import { FriendImageDraft, FriendMessageImage, prepareFriendImage } from "./FriendImage";
 import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
 import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, hasVisibleText, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
@@ -262,6 +263,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   const actorCode = social || handoff || messageReplies ? profile.code : undefined;
   const tooLong = draft.trim().length > (image ? 3990 : 4000);
   const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
+  const controlDraft = hasControlCharacters(draft);
   const replyUnavailable = Boolean(replyTarget && !messageReplies);
   const canSendImage = Boolean(media?.canWrite && imageEligible);
   const imageUnavailable = Boolean(image && !canSendImage);
@@ -425,7 +427,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   const send = async (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (stagingFiles || blankDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
+    if (stagingFiles || blankDraft || controlDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
     if (handoff && !handoff.canSend()) {
       setError("好友关系或账号已变化，请重新选择。");
       return;
@@ -582,6 +584,11 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     {tooLong && <p role="status" className="friends-muted">{image ? "图片说明最多 3990 字。" : "好友消息最多 4000 字，请删减草稿后发送。"}</p>}
     {blankDraft && <p role="status" className="friends-muted">这条消息没有可见内容，无法发送。</p>}
     {paste.dropped > 0 && <p role="status" className="friends-muted" data-testid="friends-paste-notice">{composerPasteNotice(paste.dropped, 4000)}</p>}
+    {controlDraft && <p role="status" className="friends-muted" data-testid="friends-control-notice">{controlCharactersNotice}
+      <button type="button" className="friends-text" data-testid="friends-control-cleanup" onClick={() => {
+        setDraft(stripControlCharacters(draft));
+        composerInput.current?.focus();
+      }}>清理控制字符</button></p>}
     {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
       setReplyTarget(null);
       composerInput.current?.focus();
@@ -611,7 +618,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
         </label>}
         <ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={stagingFiles || lockedDraft} />
       </>} send={<ChatSendButton testId="friends-send" sending={busy || stagingFiles}
-        disabled={stagingFiles || Boolean(handoff && head) || preparingImage || tooLong || blankDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
+        disabled={stagingFiles || Boolean(handoff && head) || preparingImage || tooLong || blankDraft || controlDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
         <textarea ref={composerInput} aria-label="给好友的消息" onKeyDown={submitComposerOnEnter} data-testid="friends-message-input"
           placeholder="发送消息…" rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} onPaste={paste.onPaste} readOnly={lockedDraft} />
       </ChatComposer>

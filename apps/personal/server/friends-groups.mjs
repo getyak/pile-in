@@ -3,7 +3,7 @@ import { APIError, digest } from './store.mjs';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { FriendsDining } from './friends-dining.mjs';
 import { generatedReplyFiles } from './friends-message-media.mjs';
-import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, controlCharacters, hasControlCharacters, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 
 export const friendGroupActions = {
   'group-create': ['title', 'people', 'clientId'],
@@ -542,6 +542,7 @@ export class FriendGroups {
     const payload = messageInput(input, 4000), clientId = id(input.clientId);
     const trimmed = clean(payload.text, 4000);
     if (!hasVisibleText(trimmed)) throw invalid();
+    if (hasControlCharacters(trimmed)) throw controlCharacters();
     const requestedReceipt = wantsSendReceipt(input);
     const result = row => ({
       message: this.rowMessage(row, undefined, Boolean(payload.parts)),
