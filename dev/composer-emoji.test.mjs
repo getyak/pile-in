@@ -54,7 +54,7 @@ test("pastes freely when the composer has no limit", () => {
 });
 
 test("names the field's limit and how many characters did not fit", () => {
-  assert.equal(composerPasteNotice(12, 4000), "输入框最多 4000 字，这次有 12 字没有粘贴。");
+  assert.equal(composerPasteNotice(12, 4000), "输入框已满（上限 4000），这次有 12 个字符没有粘贴。");
 });
 
 test("reserves Enter in input composition or with a modifier", () => {

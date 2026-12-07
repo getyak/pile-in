@@ -166,7 +166,7 @@ function profileText(value, limit) {
 }
 function preferenceText(value, limit) {
   const text = profileText(value, limit);
-  if (!text.isWellFormed() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text)) throw invalid();
+  if (!text.isWellFormed() || hasControlCharacters(text)) throw invalid();
   return text.normalize('NFC');
 }
 function projectContactPreference(row) {

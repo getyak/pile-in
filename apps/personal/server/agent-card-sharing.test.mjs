@@ -1724,3 +1724,24 @@ test('pending question resumes on its source host and a tool read rechecks withd
   assert.deepEqual(view.messages.map(({ role, text, status }) => ({ role, text, status })),
     [{ role: 'visitor', text: opening, status: 'denied' }]);
 });
+
+test('a card draft with a control character is refused while a finished Agent reply is not', async t => {
+  const f = await fixture(t);
+  const source = await f.login('control-owner@example.test');
+  const refusedName = await f.raw('card-create', {
+    clientId: randomUUID(), localAgentId: 'local_codex', name: 'Codex\u0007', description: '聊聊书', audience: 'public',
+  }, source.auth);
+  assert.equal(refusedName.status, 400);
+  assert.equal(refusedName.body.error.code, 'invalid_message_control_characters');
+  const { card } = await f.create(source.auth);
+  const guest = await f.open(card, { nickname: '访客' });
+  const fields = { token: card.token, conversationId: guest.conversation.id };
+  const refused = await f.raw('card-send', { ...fields, clientId: randomUUID(), text: '你好\u0007世界' }, guest.auth);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, 'invalid_message_control_characters');
+  const accepted = await f.ok('card-send', { ...fields, clientId: randomUUID(), text: '第一行\n\t第二行' }, guest.auth);
+  assert.ok(accepted.pendingRequestId);
+  // A finished Agent reply is not a draft, so a control character in it does not turn the job into a failure.
+  const finished = await f.raw('card-finish', { jobId: randomUUID(), claim: randomBytes(32).toString('base64url'), text: '回复\u0007' }, source.auth);
+  assert.notEqual(finished.body.error?.code, 'invalid_message_control_characters');
+});

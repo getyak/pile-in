@@ -33,8 +33,30 @@ export function pasteIntoComposer(value: string, start: number, end: number, pas
   return { value: value.slice(0, start) + kept + value.slice(end), caret: start + kept.length, dropped };
 }
 
+// The part of a textarea a paste hook reads. The field is the truth a reader sees, so a paste is computed
+// from it rather than from the value React holds: a field that renders something else would otherwise snap
+// the paste back, or lose the overflow to maxlength without a word.
+export type ComposerField = {
+  value: string; selectionStart: number; selectionEnd: number; maxLength: number; readOnly: boolean; disabled: boolean;
+};
+
+// What a paste becomes in this field, and how much of it did not fit. Null leaves the paste to the browser.
+export function resolvePaste(field: ComposerField, text: string) {
+  if (!text || field.readOnly || field.disabled) return null;
+  const next = pasteIntoComposer(field.value, field.selectionStart, field.selectionEnd, text, field.maxLength);
+  return { ...next, limit: field.maxLength };
+}
+
+// The notice only stands while the draft it describes is still on screen, so editing or sending the draft
+// clears it without another state to reset.
+export function pasteNotice(pasted: { value: string; dropped: number; limit: number } | null, value: string) {
+  return pasted && pasted.value === value && pasted.dropped > 0 ? { dropped: pasted.dropped, limit: pasted.limit } : null;
+}
+
+// The limit is what the field enforces and carries no unit of its own, because a browser counts it in code
+// units while the overflow below is counted in the characters a reader sees.
 export function composerPasteNotice(dropped: number, limit: number) {
-  return `输入框最多 ${limit} 字，这次有 ${dropped} 字没有粘贴。`;
+  return `输入框已满（上限 ${limit}），这次有 ${dropped} 个字符没有粘贴。`;
 }
 
 export function isComposerSendKey(event: Pick<KeyboardEvent, "key" | "keyCode" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey" | "isComposing">) {

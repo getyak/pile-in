@@ -6,6 +6,7 @@ import { codexAuthSource, codexConversationTransport, guestCodexSession } from '
 import { executeLocalAgent } from './local-agents.mjs';
 import { conversationPrompt } from './runtime.mjs';
 import { APIError, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
+import { hasControlCharacters } from './message-control.mjs';
 
 const jobs = 'matrix_dm_agent_job';
 const groupConsents = 'matrix_group_agent_consent';
@@ -188,7 +189,7 @@ export class MatrixOwnAgentRuns {
 
   async prepare({ requestId, agentId, text, includeHistory = false, groupRun, groupSenderName }, scope, key) {
     if (typeof includeHistory !== 'boolean' || !token(agentId) || typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > inputLimit ||
-        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text)) throw invalid();
+        hasControlCharacters(text)) throw invalid();
     const binding = scopeHash(scope);
     const fingerprint = digest(JSON.stringify(includeHistory ? [binding, agentId, text, true] : [binding, agentId, text]));
     const previous = () => {

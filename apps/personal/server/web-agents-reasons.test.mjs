@@ -27,6 +27,11 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
     const message = text => ({ kind: 'message', messageId: 'm-' + randomUUID(), role: 'agent', parts: [{ kind: 'text', text }] });
     const task = (state, text, id = 't-' + randomUUID()) => ({ kind: 'task', id, status: { state, message: message(text) } });
     if (mode === 'huge') return reply(message('长'.repeat(20_000)));
+    // A partial that exactly fills the limit is not a cut reply, and every later poll fails.
+    if (mode === 'fullfail') {
+      if (envelope.method === 'message/send') return reply(task('working', '长'.repeat(12_000), 't-fullfail'));
+      res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"boom"}'); return;
+    }
     if (mode === 'hang') {
       if (envelope.method === 'message/send' && ++hangSends === 1) return reply(task('failed', '第一次失败', 't-hang'));
       return reply(task('working', '处理中', 't-hang'));
@@ -47,7 +52,7 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const service = await openFriendsService({
     dataDir: join(root, 'data'), staticDir: root,
     sendCode: async (_email, code) => { pin = code; },
-    webAgents: ['ok', 'slow', 'huge', 'http500', 'hang', 'retryhang', 'failed', 'rejected', 'auth-required', 'input-required'].map(mode => ({
+    webAgents: ['ok', 'slow', 'huge', 'fullfail', 'http500', 'hang', 'retryhang', 'failed', 'rejected', 'auth-required', 'input-required'].map(mode => ({
       id: mode, name: mode, url: 'http://127.0.0.1:' + upstream.address().port + '/' + mode, emails: ['owner@example.test'],
     })),
   });
@@ -114,6 +119,18 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   const hugeTurn = await settle('huge', huge.body.jobId);
   assert.equal(hugeTurn.reply.length, 12_000);
   assert.equal(hugeTurn.truncated, true);
+
+  // A partial that exactly fills the limit is not a cut reply, so a poll that fails keeps that answer.
+  const full = await agent({ action: 'send', agentId: 'fullfail', clientId: randomUUID(), text: '刚好满' });
+  assert.equal(full.status, 200);
+  let fullTurn;
+  for (let tries = 0; tries < 60 && !fullTurn?.error; tries++) {
+    fullTurn = (await agent({ action: 'chat', agentId: 'fullfail' })).body.turns.find(item => item.id === full.body.jobId);
+    if (!fullTurn?.error) await delay(100);
+  }
+  assert.ok(fullTurn?.error, 'the failed poll states its reason');
+  assert.equal(fullTurn.partial.length, 12_000);
+  assert.equal(fullTurn.truncated, undefined);
 
   // A failed turn can run again as a new turn; anything else cannot.
   const retryable = await agent({ action: 'send', agentId: 'failed', clientId: randomUUID(), text: '重试我' });

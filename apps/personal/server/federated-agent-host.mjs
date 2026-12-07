@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { stripControlCharacters } from './message-control.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { AgentCallPermissions } from './agent-call-permissions.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
@@ -33,7 +34,7 @@ function threadScope(record, run) {
 
 // Match the text a recipient can decode from an encrypted Agent receipt.
 function federatedAgentResult(result) {
-  const text = result?.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, '').trim();
+  const text = stripControlCharacters(result ?? '').trim();
   return text && (text.length > 8192 ? `${text.slice(0, 8188).trimEnd()}\n…` : text) || undefined;
 }
 

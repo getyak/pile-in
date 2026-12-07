@@ -3,11 +3,18 @@ import { randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { join, extname, sep } from 'node:path';
 import { APIError, digest, id } from './store.mjs';
+import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
 const text = (value, max, label, empty = false) => {
   if (typeof value !== 'string' || value.length > max || (!empty && !value.trim())) fail(400, 'invalid_input', `请填写${label}（最多 ${max} 字）`);
   return value.trim();
+};
+// Text a person typed is refused before it is trimmed, so a draft made only of a vertical tab or a form feed
+// cannot arrive as an empty string. An assistant reply is not a draft and keeps its own handling.
+const draft = (value, max, label, empty = false) => {
+  if (hasControlCharacters(value)) fail(400, controlCharacterCode, `${label}里有不可见的控制字符，请删掉后再发送。`);
+  return text(value, max, label, empty);
 };
 const fields = (body, allowed) => {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !allowed.includes(k))) fail(400, 'invalid_input', '这次操作包含不支持的内容');
@@ -34,8 +41,8 @@ export class Playrooms {
     if (!Object.hasOwn(tasks, body.template)) fail(400, 'invalid_input', '请选择一种玩法');
     if (contact?.kind !== 'agent' || contact.binding?.type !== 'local' || !['codex', 'pi'].includes(contact.binding.localAgentId)) fail(400, 'unsupported_agent', '请选择本机 Codex 或 Pi，个人服务暂不提供访客执行');
     if (this.store.list('play_room').filter(r => !r.closedAt && Date.parse(r.expiresAt) > this.clock()).length >= 30) fail(429, 'room_limit', '先结束一个不再使用的房间，再开启新房间');
-    const title = text(body.title, 80, '房间名称'), brief = text(body.brief, 6000, '共同背景'), persona = text(body.persona, 1500, '分身说明');
-    const hostName = text(body.hostName || this.store.get('contact', 'self')?.name || '主人', 40, '主人昵称');
+    const title = draft(body.title, 80, '房间名称'), brief = draft(body.brief, 6000, '共同背景'), persona = draft(body.persona, 1500, '分身说明');
+    const hostName = draft(body.hostName || this.store.get('contact', 'self')?.name || '主人', 40, '主人昵称');
     const maxGuests = integer(body.maxGuests, 5, 10), maxTurns = integer(body.maxTurns, 30, 30), ttlHours = integer(body.ttlHours, 24, 72);
     const room = this.store.idempotent('play:create', body.clientId, body, () => {
       const roomId = id('pr'), token = randomBytes(32).toString('base64url');
@@ -75,7 +82,7 @@ export class Playrooms {
   }
   join(body) {
     fields(body, ['invite', 'nickname', 'clientId']);
-    const room = this.byInvite(body.invite), name = text(body.nickname, 32, '你的昵称');
+    const room = this.byInvite(body.invite), name = draft(body.nickname, 32, '你的昵称');
     const accepted = this.store.idempotent(`play:join:${room.id}`, body.clientId, { nickname: name }, () => {
       const current = this.store.require('play_room', room.id); this.active(current);
       if (current.participants.filter(p => !p.isOwner && !p.removedAt).length >= current.maxGuests) fail(429, 'guest_limit', '朋友们坐满了，请主人增加名额或移除离开的访客');
@@ -109,7 +116,7 @@ export class Playrooms {
     this.store.idempotent(`play:action:${roomId}:${actorId}`, body.clientId, body, () => {
       const current = this.store.require('play_room', roomId); if (!acknowledging) this.active(current);
       if (body.type === 'message') {
-        const message = text(body.text, 4000, '消息');
+        const message = draft(body.text, 4000, '消息');
         this.store.assertExecutorReady(current.backend);
         const jobs = this.store.list('play_job');
         if (jobs.some(j => j.backend === current.backend && j.status === 'unknown')) fail(409, 'execution_unknown', '原执行还在核查，主人处理后才能继续提问');
@@ -129,7 +136,7 @@ export class Playrooms {
         Object.assign(task, { done: body.done, updatedBy: actorId });
       } else if (body.type === 'notes') {
         if (body.version !== current.board.notesVersion) fail(409, 'notes_conflict', '朋友刚更新了便笺。你的草稿还在，请先看最新内容再保存');
-        current.board.notes = text(body.text, 12000, '共同便笺', true); current.board.notesVersion++;
+        current.board.notes = draft(body.text, 12000, '共同便笺', true); current.board.notesVersion++;
       } else if (body.type === 'close') {
         current.closedAt = this.stamp(); this.cancel(roomId);
       } else if (body.type === 'remove') {

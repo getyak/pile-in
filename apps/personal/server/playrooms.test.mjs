@@ -151,3 +151,22 @@ test('an unconfirmed cancellation remains unknown and blocks further use of the 
   f.rooms.action(room.id, 'self', { type: 'acknowledge', jobId: unknown.id, confirmedStopped: true, clientId: crypto.randomUUID() });
   assert.equal(f.rooms.owner(room.id).jobs[0].status, 'failed');
 });
+test('a guest draft with a control character is refused while an assistant reply is kept', async t => {
+  const f = await fixture(t, async () => '助手回复\u0007');
+  const room = f.create(), guest = await f.enter(room);
+  const act = body => f.request(`/g-api/${room.id}/actions`, { clientId: crypto.randomUUID(), ...body }, guest.cookie);
+  const refused = await act({ type: 'message', text: '你好\u0007世界' });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, 'invalid_message_control_characters');
+  // A draft made only of a vertical tab would otherwise arrive as an empty message.
+  const blank = await act({ type: 'message', text: '\u000b' });
+  assert.equal(blank.status, 400);
+  assert.equal(blank.body.error.code, 'invalid_message_control_characters');
+  const notes = await act({ type: 'notes', version: 1, text: '便笺\u0007' });
+  assert.equal(notes.status, 400);
+  assert.equal(notes.body.error.code, 'invalid_message_control_characters');
+  assert.equal((await act({ type: 'message', text: '第一行\n\t第二行' })).status, 200);
+  await settled(f, room.id);
+  const state = await f.request(`/g-api/${room.id}`, undefined, guest.cookie);
+  assert.equal(state.body.messages.at(-1).text, '助手回复\u0007');
+});

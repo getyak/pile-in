@@ -8,6 +8,7 @@ import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
+import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftChatAttachment, readChatAttachment, removeDraftChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
 import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from './mcp-sdk.mjs';
@@ -66,6 +67,9 @@ function textValue(value, name, maximum, optional = false) {
 }
 
 function validateInput(store, body, threadId) {
+  // Refused before the trim, so a draft made only of a vertical tab or a form feed cannot arrive as an empty
+  // string, and every personal, federated, group and mobile send shares one rule with the other composers.
+  if (hasControlCharacters(body.text)) throw new APIError(400, controlCharacterCode, '消息里有不可见的控制字符，请删掉后再发送。');
   const text = textValue(body.text, 'text', 30_000, true);
   const mode = body.mode || 'codex';
   if (!['codex', 'local', 'connection'].includes(mode)) invalid('mode 必须是 codex、local 或 connection');
@@ -84,6 +88,7 @@ function validateInput(store, body, threadId) {
       if (mediaIds.size > chatMessageFileLimit || mediaBytes > chatAttachmentLimit) invalid(`每条消息最多附 ${chatMessageFileLimit} 份文件，合计 20 MiB`);
       return attachment;
     }
+    if (hasControlCharacters(item?.name) || hasControlCharacters(item?.text)) throw new APIError(400, controlCharacterCode, '附件里有不可见的控制字符，请删掉后再发送。');
     const name = textValue(item?.name, '附件名称', 200);
     if (typeof item.text !== 'string' || item.text.length > 500_000 || !item.text.trim()) invalid('附件正文必须是长度不超过 500000 的非空文本');
     return { name, text: item.text };

@@ -937,3 +937,22 @@ test('loopback origin checks, JSON limits, explicit memories, and corrupted arti
   const artifact = f.app.store.require('artifact', done.artifacts[0].id); artifact.body = 'tampered'; f.app.store.put('artifact', artifact);
   assert.equal((await f.api(`/api/artifacts/${artifact.id}`)).status, 500);
 });
+
+test('a personal message or attachment that carries a control character is refused', async t => {
+  const f = await fixture(t);
+  const refused = await f.api('/api/threads', { text: '你好\u0007世界', mode: 'local', clientId: clientId() });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, 'invalid_message_control_characters');
+  const created = await f.api('/api/threads', { text: '第一行\n\t第二行', mode: 'local', clientId: clientId() });
+  assert.ok([200, 201].includes(created.status), JSON.stringify(created.body));
+  const message = await f.api(`/api/threads/${created.body.id}/messages`, { text: '你好\u0007世界', clientId: clientId() });
+  assert.equal(message.status, 400);
+  assert.equal(message.body.error.code, 'invalid_message_control_characters');
+  const body = await f.api(`/api/threads/${created.body.id}/messages`, { text: '看附件', attachments: [{ name: 'notes.txt', text: 'log\u0007line' }], clientId: clientId() });
+  assert.equal(body.status, 400);
+  assert.equal(body.body.error.code, 'invalid_message_control_characters');
+  const named = await f.api(`/api/threads/${created.body.id}/messages`, { text: '看附件', attachments: [{ name: 'no\u0007tes.txt', text: 'log' }], clientId: clientId() });
+  assert.equal(named.status, 400);
+  assert.equal(named.body.error.code, 'invalid_message_control_characters');
+  assert.equal((await f.api(`/api/threads/${created.body.id}/messages`, { text: '第一行\n\t第二行', clientId: clientId() })).status, 200);
+});
