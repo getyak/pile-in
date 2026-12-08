@@ -196,6 +196,13 @@ test('an attached picture previews as a picture in a direct row and in a group r
   const direct = (await state(owner)).friendInbox.direct.find(item => item.code === peer.code);
   assert.deepEqual(direct.preview, { kind: 'image', text: '看这张', mine: true });
 
+  const literalId = await upload(owner, { code: peer.code }, 'photo.png', 'image/png', picture);
+  const literal = await post(owner, 'send', { code: peer.code, actorCode: owner.code, clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'media', id: literalId }, { type: 'text', text: '[附件]' }] } });
+  assert.equal(literal.status, 200, JSON.stringify(literal.body));
+  const literalPreview = (await state(owner)).friendInbox.direct.find(item => item.code === peer.code);
+  assert.deepEqual(literalPreview.preview, { kind: 'image', text: '[附件]', mine: true });
+
   const created = await post(owner, 'group-create', { title: '图片群', people: [peer.code], clientId: randomUUID() });
   assert.equal(created.status, 200);
   const groupId = created.body.room.id;

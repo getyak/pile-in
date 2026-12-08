@@ -116,7 +116,7 @@ export class FriendGroups {
     // sequence rule are the same ones history() applies, so the list never shows a message the room hides.
     const rows = this.db.prepare(`
       SELECT g.id,g.title,g.owner,m.state,m.joined_after,latest.created_at AS last_message_at,
-        latest.sender AS last_sender,latest.agent_id AS last_agent,substr(latest.text,1,200) AS last_text,
+        latest.id AS last_message_id,latest.sender AS last_sender,latest.agent_id AS last_agent,substr(latest.text,1,200) AS last_text,
         COALESCE(a.name,p.name) AS last_name,
         EXISTS (SELECT 1 FROM friend_message_media media WHERE media.message_id=latest.id AND media.mime LIKE 'image/%') AS last_attached_image
       FROM friend_group_members m JOIN friend_groups g ON g.id=m.group_id
@@ -133,7 +133,8 @@ export class FriendGroups {
       // An invited member cannot read the room yet, so the row stays a bare invitation.
       if (group.state !== 'joined' || group.last_message_at === null) return row;
       return { ...row, lastMessageAt: group.last_message_at,
-        preview: { ...messagePreview(group.last_text, false, Boolean(group.last_attached_image)), name: group.last_name,
+        preview: { ...messagePreview(group.last_text, false, Boolean(group.last_attached_image),
+          () => this.directory.media.content(group.last_message_id)), name: group.last_name,
           mine: group.last_sender === code && !group.last_agent } };
     });
   }
