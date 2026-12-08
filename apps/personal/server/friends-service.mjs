@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
-import { committedReceipt, controlCharacters, hasControlCharacters, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
@@ -1202,9 +1202,7 @@ class FriendDirectory {
 
   send(code, input, image) {
     const peer = peerCode(input.code), clientId = receiptKey(input.clientId);
-    const payload = messageInput(input, 4000);
-    // Refused before the trim, so a draft made only of a vertical tab cannot arrive as an empty string.
-    if (hasControlCharacters(payload.text)) throw controlCharacters();
+    const payload = messageInput(input, 4000, { typed: true });
     const text = validString(payload.text, 4000);
     if (!hasVisibleText(text)) throw invalid();
     const requestedReceipt = wantsSendReceipt(input);

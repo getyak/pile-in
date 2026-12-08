@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { hasControlCharacters } from './friends-message-content.mjs';
+import { hasControlCharacters, messageInput } from './friends-message-content.mjs';
 import { openFriendsService } from './friends-service.mjs';
 
 async function fixture(t) {
@@ -53,6 +53,11 @@ test('the rule names the control characters a message may not carry', () => {
   }
 });
 
+test('a finished structured Agent reply keeps the original control-character handling', () => {
+  const text = '你好\u0007世界';
+  assert.deepEqual(messageInput({ content: { version: 1, parts: [{ type: 'text', text }] } }, 12000), { text });
+});
+
 test('a friend message with a control character inside visible text is refused', async t => {
   const { login } = await fixture(t);
   const sender = await login('sender'), peer = await login('peer');
@@ -64,6 +69,10 @@ test('a friend message with a control character inside visible text is refused',
     content: { version: 1, parts: [{ type: 'text', text: '你好\u0007世界' }] } });
   assert.equal(parts.status, 400);
   assert.equal(parts.body.error.code, 'invalid_message_control_characters');
+  const edged = await sender.attempt('send', { code: peer.code, clientId: randomUUID(), actorCode: sender.code,
+    content: { version: 1, parts: [{ type: 'text', text: '\u000b你好世界\u000c' }] } });
+  assert.equal(edged.status, 400);
+  assert.equal(edged.body.error.code, 'invalid_message_control_characters');
   const accepted = await sender.act('send', { code: peer.code, text: '第一行\n\t第二行', clientId: randomUUID(), actorCode: sender.code });
   const history = await peer.act('messages', { code: sender.code, actorCode: peer.code });
   const stored = history.messages.at(-1);
@@ -81,6 +90,10 @@ test('a group message with a control character inside visible text is refused', 
   const refused = await owner.attempt('group-send', { groupId, text: '你好\u0007世界', clientId: randomUUID(), actorCode: owner.code });
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, 'invalid_message_control_characters');
+  const edged = await owner.attempt('group-send', { groupId, clientId: randomUUID(), actorCode: owner.code,
+    content: { version: 1, parts: [{ type: 'text', text: '\u000c你好世界\u000b' }] } });
+  assert.equal(edged.status, 400);
+  assert.equal(edged.body.error.code, 'invalid_message_control_characters');
   await owner.act('group-send', { groupId, text: '第一行\n\t第二行', clientId: randomUUID(), actorCode: owner.code });
   const view = await owner.act('group-view', { groupId, actorCode: owner.code });
   assert.equal(view.messages.at(-1).text, '第一行\n\t第二行');
