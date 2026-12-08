@@ -76,6 +76,9 @@ export class FriendMessageMedia {
         expires INTEGER NOT NULL, message_id TEXT
       );
       CREATE INDEX IF NOT EXISTS friend_message_media_by_owner ON friend_message_media(owner,message_id);
+      -- The inbox rows ask whether one message carries an image, and attached rows are never deleted, so the lookup
+      -- has to reach a message by id alone instead of scanning the whole attachment history.
+      CREATE INDEX IF NOT EXISTS friend_message_media_by_message ON friend_message_media(message_id);
       CREATE INDEX IF NOT EXISTS friend_message_media_by_expiry ON friend_message_media(expires) WHERE message_id IS NULL;
       CREATE TABLE IF NOT EXISTS friend_message_media_chunks (
         media_id TEXT NOT NULL REFERENCES friend_message_media(id) ON DELETE CASCADE,
