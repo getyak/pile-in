@@ -357,7 +357,7 @@ test('the account snapshot previews only the author\'s own unsent drafts', async
   const login = await fixture(t);
   const owner = await login('preview-owner'), web = await login('preview-owner', true);
   const peer = await login('preview-peer'), stranger = await login('preview-stranger');
-  await befriend(owner, peer);
+  const relation = await befriend(owner, peer);
   const key = 'direct/' + peer.code;
   const write = (version, text) => owner.call('conversation-draft-set', { actorCode: owner.code, key, version, text });
   assert.deepEqual((await owner.act()).conversationDraftPreviews, {});
@@ -377,6 +377,11 @@ test('the account snapshot previews only the author\'s own unsent drafts', async
   assert.equal(JSON.stringify(await owner.act()).includes('尾巴'), false);
   // A draft that only holds whitespace has nothing a row could show.
   assert.equal((await write(2, '   \n  ')).status, 200);
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, {});
+  // Losing the conversation takes its preview out of the snapshot, the way it takes its preference row out.
+  assert.equal((await write(3, 'Words kept after the friendship ended')).status, 200);
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, { [key]: 'Words kept after the friendship ended' });
+  await owner.act('respond', { code: peer.code, version: relation.version, decision: 'remove' });
   assert.deepEqual((await owner.act()).conversationDraftPreviews, {});
 });
 
