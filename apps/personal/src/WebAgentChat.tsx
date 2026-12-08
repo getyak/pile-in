@@ -21,6 +21,7 @@ type Turn = {
 };
 type History = { turns: Turn[]; hasMore: boolean; epoch?: number; hosted?: HostedWebAgent };
 type SearchPage = { turns: Turn[]; nextBefore: string | null; epoch: number };
+type SearchError = { query: string; message: string; canRetry: boolean };
 type ReadReceipt = { id: string; version: number };
 type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; hasMore: boolean; epoch?: number };
 type QueuedSend = { clientId: string; text: string; files?: Attachment[]; processorVersion?: string };
@@ -39,6 +40,11 @@ const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
 
 const active = ({ status }: Turn) => status === "queued" || status === "running";
 const requestError = (error: unknown) => error instanceof RequestError ? error.message : "连接中断，请重试。";
+const searchRequestError = (query: string, error: unknown): SearchError => ({
+  query,
+  message: requestError(error),
+  canRetry: !(error instanceof RequestError && error.code === "web_agent_search_query"),
+});
 const hostedRejected = new Set(["pile_in_ai_processor_changed", "pile_in_ai_quota", "pile_in_ai_unavailable",
   "pile_in_ai_message_too_long", "web_agent_input", "web_agent_result_unresolved"]);
 const suggestions = ["帮我把这个想法整理成一个讨论主题", "怎么把我的 Agent 邀进来？"];
@@ -174,7 +180,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState(false);
   const [searchPage, setSearchPage] = useState<(SearchPage & { query: string })>();
-  const [searchError, setSearchError] = useState<{ query: string; message: string }>();
+  const [searchError, setSearchError] = useState<SearchError>();
   const [searchVersion, setSearchVersion] = useState(0);
   const [searchingOlder, setSearchingOlder] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -206,7 +212,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const searchOlder = useRef<AbortController>(null);
   const reading = useRef(new Set<string>());
   const readReceipts = useRef(new Set<string>());
-  const term = query.trim();
+  const searchActive = search && Boolean(query.trim() || hasControlCharacters(query));
   const hosted = historyHosted ?? agent.hosted;
   const hostedUnavailable = Boolean(agent.hosted && (!historyHosted || checkingHosted || hosted?.state !== "ready"));
   const matched = attempt && turns.some(turn => turn.outgoingClientId === attempt.clientId || turn.id === confirmedJob);
@@ -344,18 +350,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   useEffect(() => () => olderRequest.current?.abort(), []);
 
   useEffect(() => {
-    if (!term) return;
+    if (!searchActive) return;
     const controller = new AbortController();
     setSearchPage(undefined);
     setSearchError(undefined);
     setSearchingOlder(false);
     const timer = window.setTimeout(() => {
-      void webAgentAction<SearchPage>(actorCode, "search", { agentId: agent.id, query: term }, controller.signal).then(page => {
-        if (!controller.signal.aborted && page.epoch >= historyEpoch.current) setSearchPage({ ...page, query: term });
+      void webAgentAction<SearchPage>(actorCode, "search", { agentId: agent.id, query }, controller.signal).then(page => {
+        if (!controller.signal.aborted && page.epoch >= historyEpoch.current) setSearchPage({ ...page, query });
       }).catch(error => {
         if (controller.signal.aborted) return;
         if (webSessionChanged(error)) onSessionChanged();
-        setSearchError({ query: term, message: requestError(error) });
+        setSearchError(searchRequestError(query, error));
       });
     }, 250);
     return () => {
@@ -363,11 +369,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       controller.abort();
       searchOlder.current?.abort();
     };
-  }, [actorCode, agent.id, onSessionChanged, term, searchVersion]);
+  }, [actorCode, agent.id, onSessionChanged, query, searchActive, searchVersion]);
 
   useEffect(() => {
     const node = list.current;
-    if (term || clearConfirm || !node || !turns.some(turn => turn.readVersion !== undefined)) return;
+    if (searchActive || clearConfirm || !node || !turns.some(turn => turn.readVersion !== undefined)) return;
     let frame = 0;
     let disposed = false;
     const check = () => {
@@ -415,16 +421,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       window.removeEventListener("resize", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [actorCode, agent.id, clearConfirm, onRead, onSessionChanged, term, turns]);
+  }, [actorCode, agent.id, clearConfirm, onRead, onSessionChanged, searchActive, turns]);
 
   useLayoutEffect(() => {
-    if (!list.current || term) return;
+    if (!list.current || searchActive) return;
     if (olderAnchor.current) {
       const { element, top } = olderAnchor.current;
       list.current.scrollTop += element.getBoundingClientRect().top - top;
       olderAnchor.current = null;
     } else if (attach.current) scrollToEnd();
-  }, [turns, term, loaded, preview?.clientId, queued]);
+  }, [turns, searchActive, loaded, preview?.clientId, queued]);
 
   async function loadOlder() {
     const oldest = turns[0];
@@ -451,22 +457,22 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   }
 
   async function loadOlderResults() {
-    if (!searchPage?.nextBefore || searchPage.query !== term || searchOlder.current) return;
+    if (!searchPage?.nextBefore || searchPage.query !== query || searchOlder.current) return;
     const controller = new AbortController();
     searchOlder.current = controller;
     setSearchingOlder(true);
     setSearchError(undefined);
     try {
       const older = await webAgentAction<SearchPage>(actorCode, "search", {
-        agentId: agent.id, query: term, before: searchPage.nextBefore, epoch: searchPage.epoch,
+        agentId: agent.id, query, before: searchPage.nextBefore, epoch: searchPage.epoch,
       }, controller.signal);
       if (controller.signal.aborted || older.epoch < historyEpoch.current) return;
-      setSearchPage(current => current === searchPage ? { ...older, turns: mergeTurns(older.turns, current.turns), query: term } : current);
+      setSearchPage(current => current === searchPage ? { ...older, turns: mergeTurns(older.turns, current.turns), query } : current);
     } catch (error) {
       if (controller.signal.aborted) return;
       if (webSessionChanged(error)) onSessionChanged();
       if (error instanceof RequestError && error.status === 409) { resetSearch(); setRefresh(current => current + 1); }
-      else setSearchError({ query: term, message: requestError(error) });
+      else setSearchError(searchRequestError(query, error));
     } finally {
       if (searchOlder.current === controller) searchOlder.current = null;
       if (!controller.signal.aborted) setSearchingOlder(false);
@@ -628,8 +634,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     }
   }
 
-  const searchResults = searchPage?.query === term && searchPage.epoch >= historyEpoch.current ? searchPage : undefined;
-  const searchFailure = searchError?.query === term ? searchError.message : "";
+  const searchResults = searchPage?.query === query && searchPage.epoch >= historyEpoch.current ? searchPage : undefined;
+  const searchFailure = searchError?.query === query ? searchError : undefined;
   const needsReview = turns.some(turn => turn.needsReview);
   const waitForReply = !loaded || Boolean(confirmedJob) || needsReview || turns.some(active);
   // A turn is busy while the Agent is still working or a result still needs a review; that is when a new message queues.
@@ -724,13 +730,13 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     </div>}
     {search && <label className="web-search web-message-search">
       <Search size={17} aria-hidden="true" />
-      <input type="search" value={query} aria-label="搜索聊天记录" placeholder="搜索聊天记录" data-testid="web-agent-search" maxLength={100}
+      <input type="search" value={query} aria-label="搜索聊天记录" placeholder="搜索聊天记录" data-testid="web-agent-search"
         onChange={event => setQuery(event.target.value)} />
     </label>}
-    {term && <section className="web-chat-scroll" aria-label="搜索结果" data-testid="web-agent-search-results">
+    {searchActive && <section className="web-chat-scroll" aria-label="搜索结果" data-testid="web-agent-search-results">
       <div className="web-chat-content">
-        {searchFailure && <div className="web-inline-status" role="alert">{searchFailure}
-          <button type="button" className="web-button" onClick={resetSearch}>重试</button></div>}
+        {searchFailure && <div className="web-inline-status" role="alert">{searchFailure.message}
+          {searchFailure.canRetry && <button type="button" className="web-button" onClick={resetSearch}>重试</button>}</div>}
         {!searchResults && !searchFailure && <p className="web-empty-line" role="status">正在搜索聊天记录…</p>}
         {searchResults && !searchResults.turns.length && <p className="web-empty-line">聊天记录中没有匹配结果。</p>}
         {searchResults && [...searchResults.turns].reverse().map(turn => renderTurn(turn, false))}
@@ -738,8 +744,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           disabled={searchingOlder} onClick={() => void loadOlderResults()}>{searchingOlder ? "正在加载…" : "加载更早的匹配结果"}</button>}
       </div>
     </section>}
-    <div className="web-chat-scroll" ref={list} hidden={Boolean(term)} onScroll={event => {
-      if (term) return;
+    <div className="web-chat-scroll" ref={list} hidden={searchActive} onScroll={event => {
+      if (searchActive) return;
       const node = event.currentTarget;
       attach.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72;
       setAtBottom(attach.current);
@@ -803,7 +809,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         </div>)}
       </div>
     </div>
-    {!atBottom && !term && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
+    {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
     <form className="web-composer" onSubmit={send}>
       {hosted && <div className="web-hosted-details">
         <p data-testid="web-pile-in-ai-provider">当前消息和本对话近期内容会由 {hosted.providerLabel} 处理。{" "}
