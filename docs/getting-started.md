@@ -18,8 +18,8 @@ Sign in and exchange a first message, run your own chat service if you need one,
 On Web, switch Friends servers by opening the corresponding domain. On Mac, get a build configured by the server owner or quit the app and launch it from a **Mac** terminal with the chosen URL:
 
 ```sh
-# Adjust for your installation. Some releases use AgentRoom.app on disk.
-APP='/Applications/AgentRoom.app'
+# Enter the exact path of your installed Pile In app.
+APP='/path/to/your/installed/app.app'
 EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")
 AGENTROOM_FRIENDS_URL=https://friends.example.org "$APP/Contents/MacOS/$EXEC"
 ```

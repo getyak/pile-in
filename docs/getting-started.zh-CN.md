@@ -18,8 +18,8 @@
 Web 通过打开相应域名切换 Friends 服务。Mac 使用发行包的默认服务；自建服务可用管理员配置的构建，也可退出 App 后在 **Mac** 的终端指定地址启动：
 
 ```sh
-# 按实际安装位置和包名修改。部分发行包在磁盘上叫 AgentRoom.app。
-APP='/Applications/AgentRoom.app'
+# 填写已安装的 Pile In 应用的完整路径。
+APP='/path/to/your/installed/app.app'
 EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")
 AGENTROOM_FRIENDS_URL=https://friends.example.org "$APP/Contents/MacOS/$EXEC"
 ```
