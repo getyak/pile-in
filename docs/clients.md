@@ -861,7 +861,7 @@ Mac 和 Web 的已验证好友私信在服务允许时显示 `friends-image-inpu
 
 好友私信和群聊的未读圆点使用 `web-friends-unread`。Mac 已有私信行使用 `im-friends-unread`，好友面板的群使用 `friends-group-unread`。每个圆点从当前账号的已读位置导出，会话行的可访问名称同步表明未读状态。
 
-Web 会话列表行使用 `web-conversation-row`。有会话的行在名称下方显示最后一条消息预览 `web-conversation-preview`（群聊带发言者名，本人发的消息以「你：」开头）并在右侧显示时间 `web-conversation-time`（今天显示时钟，昨天显示「昨天」，一周内显示星期，更早显示日期）。Agent 最新一轮尚未结束时，名称旁显示 `web-conversation-state`（排队中、处理中、失败、已取消或待核查）。同一分组内按最近消息时间从新到旧排列，没有消息的行保持原有顺序。该账号在某个会话留有未发送草稿时，行内改用 `web-conversation-draft` 显示「草稿：…」并排在同分组最前，此时不再显示 `web-conversation-preview`；这是有意只在分组内置顶，不把草稿行并入用户手动置顶的分组。整理入口使用 `web-chat-organization-menu`，动作包括 `web-chat-organization-pinned` 和 `web-chat-organization-archived`。归档入口为 `web-chat-archive`。Mac 侧使用 `im-chat-archive` 和右键菜单中的 `im-menu-archive`。iPhone 侧使用 `room-chat-archive`、`room-chat-pin` 和 `room-chat-archive-action`。
+Web 会话列表行使用 `web-conversation-row`。有会话的行在名称下方显示最后一条消息预览 `web-conversation-preview`（群聊带发言者名，本人发的消息以「你：」开头）并在右侧显示时间 `web-conversation-time`（今天显示时钟，昨天显示「昨天」，一周内显示星期，更早显示日期）。Agent 最新一轮尚未结束时，名称旁显示 `web-conversation-state`（排队中、处理中、失败、已取消或待核查）。同一分组内按最近消息时间从新到旧排列，没有消息的行保持原有顺序。该账号在某个会话留有未发送草稿时，行内在预览下方追加一行 `web-conversation-draft` 显示「草稿：…」，并排在同分组最前；`web-conversation-preview` 仍然显示最新一条消息，未读或静音行的可访问名称在末尾追加「草稿：…」。这是有意只在分组内置顶，不把草稿行并入用户手动置顶的分组。整理入口使用 `web-chat-organization-menu`，动作包括 `web-chat-organization-pinned` 和 `web-chat-organization-archived`。归档入口为 `web-chat-archive`。Mac 侧使用 `im-chat-archive` 和右键菜单中的 `im-menu-archive`。iPhone 侧使用 `room-chat-archive`、`room-chat-pin` 和 `room-chat-archive-action`。
 
 好友私聊和群聊使用 `web-chat-organization-muted`、`im-menu-mute` 或 `room-chat-mute` 切换静音。在 Web 和 Mac 上，静音图标分别使用 `web-chat-muted` 和 `im-chat-muted`。会话仍保留未读圆点，可访问名称包含静音状态。
 

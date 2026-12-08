@@ -1149,10 +1149,17 @@ class FriendDirectory {
     return { key, version: draft?.version ?? 0, text: draft?.text ?? '' };
   }
 
-  // Only the author reads this, and a row can only look up a key it already shows, so no per-key access check runs here.
+  // A conversation the author can no longer read takes its preview out of the snapshot with its preference row, so
+  // the author's own words never outlive the access that let them write them.
   conversationDraftPreviews(owner) {
     const previews = {};
     for (const { key, text } of this.db.prepare('SELECT key,text FROM friend_conversation_drafts WHERE owner=?').all(owner)) {
+      try {
+        this.requireConversationAccess(owner, key);
+      } catch (error) {
+        if (error instanceof APIError && [403, 404].includes(error.status)) continue;
+        throw error;
+      }
       const preview = draftPreview(text);
       if (preview) previews[key] = preview;
     }

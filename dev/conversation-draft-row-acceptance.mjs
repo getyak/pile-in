@@ -75,9 +75,17 @@ try {
   const draftOf = async key => (await act(owner.context, 'conversation-draft', { actorCode: owner.code, key })).draft.text;
   await expect.poll(() => draftOf('direct/' + ada.code)).toBe('An unsent thought');
   await expect(row('Row Ada').getByTestId('web-conversation-draft')).toHaveText('草稿：An unsent thought');
-  await expect(row('Row Ada').getByTestId('web-conversation-preview')).toHaveCount(0);
+  await expect(row('Row Ada').getByTestId('web-conversation-preview')).toContainText('Older message');
   assert.ok(await before('Row Ada') < await before('Row Bo'), 'the row holding a draft floats above the rest');
-  console.log('PASS an unsent draft replaces the preview in the open list and floats its row above the rest');
+  console.log('PASS an unsent draft adds its own line to the open list, keeps the newest message and floats its row above the rest');
+
+  // A row that is still unread keeps announcing what arrived and says the draft last.
+  await act(owner.context, 'conversation-draft-set', { actorCode: owner.code, key: 'direct/' + bo.code, version: 0, text: 'An unread draft' });
+  await expect(row('Row Bo').getByTestId('web-conversation-draft')).toHaveText('草稿：An unread draft');
+  await expect(row('Row Bo').getByTestId('web-conversation-preview')).toContainText('Newest message');
+  await expect(row('Row Bo').getByTestId('web-friend-conversation'))
+    .toHaveAccessibleName(new RegExp('^Row Bo，[^，]*Newest message，[^，]+，未读消息，草稿：An unread draft$'));
+  console.log('PASS an unread row with a draft still announces its newest message and appends the draft last');
 
   // Sending clears the draft, so the row goes back to its newest message.
   await chat.getByTestId('friends-send').click();

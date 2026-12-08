@@ -622,7 +622,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     const preference = preferenceFor(row);
     const key = readKey(kind, row);
     const marked = manualUnread(kind, row);
-    const second = row.draft ? `草稿：${row.draft}` : row.preview ? previewLabel(row.preview) : row.description;
+    // The newest message stays on the row even when the reader left words unsent: an unread row has to keep saying
+    // what arrived, so a draft adds its own line under the preview instead of replacing it.
+    const second = row.preview ? previewLabel(row.preview) : row.description;
     const timeLabel = row.lastAt !== undefined ? inboxTimeLabel(row.lastAt) : "";
     const stateLabel = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const openOptions = (element: HTMLElement) => {
@@ -640,7 +642,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
       data-thread-id={kind === "workspace" ? row.id : undefined}
-      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}` : undefined}
+      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}${row.draft ? `，草稿：${row.draft}` : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
@@ -667,7 +669,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         {Boolean(row.unreadCount) && <span className="web-unread-badge" data-testid="web-agent-unread"
         aria-label={`${row.unreadCount} 条未读结果`}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
-        {second && <small className={row.draft ? "web-inbox-draft" : undefined} data-testid={row.draft ? "web-conversation-draft" : row.preview ? "web-conversation-preview" : undefined}>{second}</small>}</span>
+        {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}
+        {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">草稿：{row.draft}</small>}</span>
       {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
         dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={row.name}
