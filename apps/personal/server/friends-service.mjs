@@ -50,8 +50,8 @@ const directImageFields = {
   'send-direct-image': ['action', 'actorCode', 'code', 'clientId', 'caption', 'replyTo', 'base64', 'receiptVersion'],
   'read-direct-image': ['action', 'actorCode', 'code', 'messageId'],
 };
-// A list row shows the author's own unsent words in place of the newest message, so the account snapshot carries a
-// short preview of every draft it still holds; the body itself is still read from the conversation that owns it.
+// A list row can show the author's unsent words alongside the newest message. The account snapshot carries a short
+// draft preview, and the conversation provides the full text.
 const draftPreviewLimit = 120;
 function draftPreview(text) {
   const collapsed = text.replace(/\s+/gu, ' ').trim();
@@ -1153,15 +1153,16 @@ class FriendDirectory {
   // the author's own words never outlive the access that let them write them.
   conversationDraftPreviews(owner) {
     const previews = {};
-    for (const { key, text } of this.db.prepare('SELECT key,text FROM friend_conversation_drafts WHERE owner=?').all(owner)) {
+    for (const { key, text } of this.db.prepare("SELECT key,text FROM friend_conversation_drafts WHERE owner=? AND text<>''").all(owner)) {
+      const preview = draftPreview(text);
+      if (!preview) continue;
       try {
         this.requireConversationAccess(owner, key);
       } catch (error) {
         if (error instanceof APIError && [403, 404].includes(error.status)) continue;
         throw error;
       }
-      const preview = draftPreview(text);
-      if (preview) previews[key] = preview;
+      previews[key] = preview;
     }
     return previews;
   }
