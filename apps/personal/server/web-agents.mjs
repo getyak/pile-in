@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { APIError } from './store.mjs';
-import { pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
+import { maxReply, pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
+import { controlCharacterPattern as invalidControl } from './message-control.mjs';
 
 const agentId = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const jobId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -38,9 +39,7 @@ const pageSize = 35;
 const fileTypes = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
 const maxFileBytes = 8192;
 const maxAttachmentBytes = 16_384;
-const invalidControl = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const terminalStatuses = "'completed','failed','cancelled','unknown'";
-const maxReply = 12000;
 const leaseTime = 25_000;
 const runTime = 180_000;
 // A task that already has a remote id can be polled again when its lease ends, but a synchronous
@@ -465,10 +464,16 @@ export class WebAgentService {
       .get(owner, agent, id);
     if (!row) throw unavailable();
     if (row.status !== 'failed') throw conflict();
-    const input = { agentId: agent, clientId: retryClientId(owner, agent, id), text: row.question,
+    const clientId = retryClientId(owner, agent, id);
+    const input = { agentId: agent, clientId, text: row.question,
       ...(row.files_json && { files: JSON.parse(row.files_json) }),
       ...(hosted && { processorVersion: hosted.version }) };
-    return hosted ? this.transaction(() => this.send(owner, input, binding, hosted), true) : this.send(owner, input, binding);
+    // A repeated retry finds the turn the first one already created, so it says so instead of looking like a
+    // fresh dispatch that changed nothing on screen.
+    const existing = this.db.prepare('SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND client_id=? AND cleared_at IS NULL')
+      .get(owner, agent, clientId);
+    const result = hosted ? this.transaction(() => this.send(owner, input, binding, hosted), true) : this.send(owner, input, binding);
+    return existing ? { ...result, reused: true } : result;
   }
 
   review(owner, { action, agentId: agent, jobId: id }, binding) {
@@ -589,6 +594,9 @@ export class WebAgentService {
       const stated = error instanceof APIError ? error.message : null;
       this.save(row, row.task_id && !cancelling ? 'running' : 'unknown', {
         partial: cancelling ? null : row.partial,
+        // The partial already recorded whether it was cut, so a reply that happens to fill the limit is not
+        // reported as truncated just because this attempt failed.
+        truncated: !cancelling && row.reply_truncated === 1,
         error: cancelling ? '远程服务未确认任务停止。'
           : stated ?? (row.task_id ? '远程连接中断，正在核对任务结果。' : '远程连接中断，远程执行结果待核查。'),
       });

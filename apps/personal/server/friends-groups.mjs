@@ -3,7 +3,7 @@ import { APIError, digest } from './store.mjs';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { FriendsDining } from './friends-dining.mjs';
 import { generatedReplyFiles } from './friends-message-media.mjs';
-import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, controlCharacters, hasControlCharacters, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 
 export const friendGroupActions = {
   'group-create': ['title', 'people', 'clientId'],
@@ -540,6 +540,9 @@ export class FriendGroups {
 
   send(code, input, sharingExcerpt = false) {
     const payload = messageInput(input, 4000), clientId = id(input.clientId);
+    // Refused before the trim, so a draft made only of a vertical tab cannot arrive as an empty string, and a
+    // shared excerpt is stored as the text it was sent with, so it has to pass the same rule untrimmed.
+    if (hasControlCharacters(payload.text)) throw controlCharacters();
     const trimmed = clean(payload.text, 4000);
     if (!hasVisibleText(trimmed)) throw invalid();
     const requestedReceipt = wantsSendReceipt(input);

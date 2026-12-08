@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
-import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, controlCharacters, hasControlCharacters, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
@@ -166,7 +166,7 @@ function profileText(value, limit) {
 }
 function preferenceText(value, limit) {
   const text = profileText(value, limit);
-  if (!text.isWellFormed() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text)) throw invalid();
+  if (!text.isWellFormed() || hasControlCharacters(text)) throw invalid();
   return text.normalize('NFC');
 }
 function projectContactPreference(row) {
@@ -1201,6 +1201,8 @@ class FriendDirectory {
   send(code, input, image) {
     const peer = peerCode(input.code), clientId = receiptKey(input.clientId);
     const payload = messageInput(input, 4000);
+    // Refused before the trim, so a draft made only of a vertical tab cannot arrive as an empty string.
+    if (hasControlCharacters(payload.text)) throw controlCharacters();
     const text = validString(payload.text, 4000);
     if (!hasVisibleText(text)) throw invalid();
     const requestedReceipt = wantsSendReceipt(input);

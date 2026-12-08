@@ -1,3 +1,5 @@
+// This module is imported directly by a Node test, so it keeps its own copy of the rule and the test pins that copy
+// to the shared composer rule instead of importing it across an extensionless path Node cannot resolve.
 export const matrixAgentRequestLimit = 2000;
 
 export interface MatrixAgentChecklist {

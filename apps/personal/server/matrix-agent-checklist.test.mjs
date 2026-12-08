@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { controlCharacterPattern } from '../src/composer-text.ts';
 import { matrixAgentRequestLimit, matrixAgentRequestText, readMatrixAgentChecklist } from '../src/matrix-agent-checklist.ts';
 
 test('a picked UTF-8 file becomes visible text without a local path or content omission', async () => {
@@ -27,4 +28,15 @@ test('invalid files and bytes fail before they can be added to a request', async
   await assert.rejects(readMatrixAgentChecklist(new File([new Uint8Array([0xff, 0xff])], 'check.txt')), /UTF-8/);
   await assert.rejects(readMatrixAgentChecklist(new File(['before\0after'], 'check.txt')), /有效正文/);
   await assert.rejects(readMatrixAgentChecklist(new File(['  \n'], 'check.txt')), /有效正文/);
+});
+
+test('the checklist refuses exactly the control characters the shared composer rule names', async () => {
+  for (const code of [0x00, 0x07, 0x0b, 0x0c, 0x1b, 0x1f, 0x7f]) {
+    const text = `正文${String.fromCharCode(code)}`;
+    assert.equal(controlCharacterPattern.test(text), true, JSON.stringify(text));
+    await assert.rejects(readMatrixAgentChecklist(new File([text], 'check.txt')), /有效正文/);
+  }
+  const kept = '第一行\n\t第二行\r';
+  assert.equal(controlCharacterPattern.test(kept), false);
+  assert.deepEqual(await readMatrixAgentChecklist(new File([kept], 'check.txt')), { name: 'check.txt', text: kept });
 });

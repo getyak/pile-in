@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
 import { avatarChoices, normalizeAgentAvatar } from './agent-avatar.mjs';
 import { normalizeEmail } from './friends-account.mjs';
+import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 
 export const agentCardActions = {
   'card-create': ['clientId', 'localAgentId', 'name', 'description', 'audience', 'recipient', 'shareDuration', 'requireApproval', 'profile', 'onboarding', 'mobileSource'],
@@ -84,6 +85,13 @@ function field(value, limit, optional = false) {
   return value.trim();
 }
 
+// Text a person typed is refused before it is trimmed. A finished Agent reply keeps field(), so a job result
+// that happens to carry a control character is not turned into a failed job.
+function draftField(value, limit, optional = false) {
+  if (hasControlCharacters(value)) throw error(400, controlCharacterCode, '内容里有不可见的控制字符，请删掉后再发送。');
+  return field(value, limit, optional);
+}
+
 function emailHint(email) {
   const [address, domain] = email.split('@');
   return `${address[0]}•••@${domain[0]}•••.${domain.split('.').at(-1)}`;
@@ -95,12 +103,12 @@ function onboardingSnapshot(value) {
       Object.keys(value).some(key => !['welcome', 'starters', 'motion'].includes(key))) throw invalid();
   const snapshot = {};
   if (value.welcome !== undefined) {
-    const welcome = field(value.welcome, 200, true);
+    const welcome = draftField(value.welcome, 200, true);
     if (welcome) snapshot.welcome = welcome;
   }
   if (value.starters !== undefined) {
     if (!Array.isArray(value.starters) || value.starters.length > 3) throw invalid();
-    const starters = value.starters.map(text => field(text, 160));
+    const starters = value.starters.map(text => draftField(text, 160));
     if (new Set(starters).size !== starters.length) throw invalid();
     if (starters.length) snapshot.starters = starters;
   }
@@ -624,7 +632,7 @@ export class AgentCardSharing {
       validate(uuidPattern, before.id);
     }
     if (status !== undefined && !sentRequestStatuses.has(status)) throw invalid();
-    const query = input.query === undefined ? '' : field(input.query, 80, true);
+    const query = input.query === undefined ? '' : draftField(input.query, 80, true);
     return this.directory.transaction(() => {
       const rows = this.sentRequestRows(session.code, { before, query, status });
       const page = rows.slice(0, receivedPageSize);
@@ -772,8 +780,8 @@ export class AgentCardSharing {
   create(input, session, origin, authorizeSource) {
     const clientId = validate(receiptPattern, input.clientId);
     const localAgentId = validate(/^[A-Za-z0-9_-]{1,128}$/, input.localAgentId);
-    const name = field(input.name, 80);
-    const description = field(input.description ?? '', 400, true);
+    const name = draftField(input.name, 80);
+    const description = draftField(input.description ?? '', 400, true);
     const snapshot = profileSnapshot(input.profile);
     const onboarding = onboardingSnapshot(input.onboarding);
     if (input.shareDuration !== undefined && (typeof input.shareDuration !== 'string' || !Object.hasOwn(shareDurations, input.shareDuration))) throw invalid();
@@ -949,7 +957,7 @@ export class AgentCardSharing {
     const count = this.db.prepare('SELECT count(*) AS n FROM agent_card_conversations WHERE card_id=? AND created_at>?')
       .get(card.id, now - day);
     if (count.n >= 100) throw limited();
-    const nickname = guest ? field(requestedNickname ?? '访客', 48) : session.name;
+    const nickname = guest ? draftField(requestedNickname ?? '访客', 48) : session.name;
     const id = randomUUID();
     const requiresApproval = guest || Boolean(card.require_owner_approval);
     this.db.prepare(`INSERT INTO agent_card_conversations(id,card_id,account,nickname,access,expires_at,created_at,updated_at)
@@ -1103,7 +1111,7 @@ export class AgentCardSharing {
 
   send(input, authorize, { receiptOnly = false } = {}) {
     const clientId = validate(receiptPattern, input.clientId);
-    const plainText = receiptOnly ? null : field(input.text, 4000);
+    const plainText = receiptOnly ? null : draftField(input.text, 4000);
     const target = this.directory.transaction(() => {
       const now = this.clock();
       const { card, conversation, requireAllowed, receiptKey = clientId, text, excerptHash = null } = authorize(now, clientId);

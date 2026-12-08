@@ -1,6 +1,8 @@
 import { APIError } from './store.mjs';
 
 export const pileInAiId = 'pile-in-ai';
+// A reply longer than this is cut, and both the official assistant and a custom A2A Agent say so.
+export const maxReply = 12_000;
 const maxInput = 4096;
 const protocolAllowance = 128;
 const maxOutput = 768;
@@ -216,7 +218,7 @@ export async function requestPileInAi(config, messages, userId, signal) {
     const reply = result?.choices?.[0]?.message?.content;
     if (typeof reply === 'string' && reply.trim()) {
       const text = reply.trim().replaceAll(config.token, '[已隐藏]');
-      return { status: 'completed', reply: text.slice(0, 12_000), truncated: text.length > 12_000, usage: result.usage };
+      return { status: 'completed', reply: text.slice(0, maxReply), truncated: text.length > maxReply, usage: result.usage };
     }
     return { status: 'failed', error: '云端助手没有返回文字回复。', usage: result?.usage };
   } catch {

@@ -19,13 +19,16 @@ import { FriendDining, type DiningPlan, type DiningArea } from "./FriendDining";
 import { friendShareUrl } from "./friend-share-links";
 import { useFriendReadPosition } from "./use-friend-read-position";
 import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, hasVisibleText, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
 import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
 
-import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline, webMessagesInSequence } from "./WebFriendThread";
-import { startsPeerMessageDay } from "./peer-message-time";
+import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline } from "./WebFriendThread";
+import { startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
+import { composerPasteNotice } from "./composer-emoji";
+import { useComposerPaste } from "./composer-paste";
 
 export type FriendPerson = { code: string; name: string };
 export type FriendRoomSummary = { id: string; title: string; owner: string; membership: "joined" | "invited"; avatarMembers?: string[];
@@ -333,10 +336,11 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
     }
   };
   const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
+  const controlDraft = hasControlCharacters(draft);
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (stagingFiles || blankDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
+    if (stagingFiles || blankDraft || controlDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
     const delivery = draftSync.captureDelivery();
     let staged: Awaited<ReturnType<typeof fileDraft.stage>> | undefined;
     if (fileDraft.files.length) {
@@ -503,6 +507,7 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
             setError("");
           }} />)}
   </>;
+  const paste = useComposerPaste(composerInput, draft, setDraft);
   const draftConflict = <AccountDraftConflict draft={draftSync} />;
   const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
   const feedback = view && showRoom && <>
@@ -513,6 +518,12 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
         }} />}
         {replyUnavailable && <small role="status">当前服务无法发送引用。可等服务恢复，或取消引用后发送。</small>}
         {blankDraft && <small role="status">这条消息没有可见内容，无法发送。</small>}
+        {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
+        {controlDraft && <small role="status" data-testid="friends-group-control-notice">{controlCharactersNotice}
+          <button type="button" className="friends-text" data-testid="friends-group-control-cleanup" onClick={() => {
+            setDraft(stripControlCharacters(draft));
+            composerInput.current?.focus();
+          }}>清理控制字符</button></small>}
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
@@ -527,9 +538,9 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
             </select>
           </label>}
           <ComposerEmojiButton input={composerInput} onChange={setDraft} />
-        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || blankDraft || (!draft.trim() && !fileDraft.files.length)} />}>
+        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || blankDraft || controlDraft || (!draft.trim() && !fileDraft.files.length)} />}>
           <textarea ref={composerInput} aria-label="发送好友群消息" onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
-            placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} />
+            placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} />
         </ChatComposer>
       </form>;
 

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { APIError, digest, id } from './store.mjs';
+import { hasControlCharacters } from './message-control.mjs';
 
 const requests = 'agent_call_request';
 const decisions = 'agent_call_decision';
@@ -12,10 +13,11 @@ const terminalRunStates = ['succeeded', 'failed'];
 const activeRequestStates = ['pending', 'allowed', 'running', 'unknown'];
 const requestFields = new Set(['version', 'requestId', 'publicationId', 'roomId', 'channelRoomId', 'purpose', 'inputRefs', 'group', 'ownerReadable']);
 const iso = timestamp => new Date(timestamp).toISOString();
+// An identifier-shaped field also refuses the line breaks a reader could see, so it adds them to the shared rule.
 const text = (value, max = 255) => typeof value === 'string' && value.length > 0 && value.length <= max
-  && value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
+  && value.trim() === value && !hasControlCharacters(value) && !/[\t\n\r]/u.test(value);
 const purposeText = value => typeof value === 'string' && value.length > 0 && value.length <= 2000 && value.trim() === value
-  && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value);
+  && !hasControlCharacters(value);
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
 const mxid = value => text(value) && value.startsWith('@') && value.indexOf(':', 1) > 1 && !value.endsWith(':');
 const roomId = value => text(value) && value.length > 1 && value.startsWith('!');

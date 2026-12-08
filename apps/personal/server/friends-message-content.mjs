@@ -1,10 +1,14 @@
 import { APIError } from './store.mjs';
+import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 
 const invalidContent = () => new APIError(400, 'invalid_message_content', '无法识别消息内容');
 // Whitespace, control characters, zero-width and bidi format characters all render as nothing, so a message made
 // only of them would reach the reader as an empty bubble.
 const blank = /^[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff]*$/;
 export const hasVisibleText = value => typeof value === 'string' && !blank.test(value);
+// The Agent side already refuses these, and a reader can neither see nor remove them once they are stored.
+export { hasControlCharacters };
+export const controlCharacters = () => new APIError(400, controlCharacterCode, '消息里有不可见的控制字符，请删掉后再发送。');
 const mediaId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 export function messageInput(input, textLimit) {

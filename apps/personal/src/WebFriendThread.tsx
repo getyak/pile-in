@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowLeft } from "lucide-react";
-import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
+import { peerMessageDay, peerMessageTime } from "./peer-message-time";
 
 export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAction, onOpenContact, contactRef, busy }: {
   name?: string; detail?: string; avatar?: ReactNode; onBack(): void; backId: string; headerAction?: ReactNode;
@@ -54,15 +54,6 @@ export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
         onLatest?.();
       }}><ArrowDown size={18} aria-hidden="true" /></button>}
   </div>;
-}
-
-type TimedSender = { from: string; createdAt: string; agentId?: string };
-
-export function webMessagesInSequence(current: TimedSender, previous: TimedSender | undefined) {
-  if (!previous || current.from !== previous.from || current.agentId !== previous.agentId) return false;
-  const time = new Date(current.createdAt), last = new Date(previous.createdAt);
-  const gap = time.getTime() - last.getTime();
-  return gap >= 0 && gap <= 120_000 && !startsPeerMessageDay(time, last);
 }
 
 export function WebFriendDate({ value }: { value: Date }) {

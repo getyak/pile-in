@@ -5,6 +5,7 @@ import { ArrowLeft, Bot, LockKeyhole } from "lucide-react";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { Avatar } from "./ContactAvatar";
 import { ChatComposer } from "./ChatComposer";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { ChatBubble, ChatSendButton, CopyMessageButton } from "./ChatMessage";
 import { RichText } from "./Markdown";
 import { Modal } from "./ConversationPanels";
@@ -454,13 +455,14 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const binding = callerAccount ? { expectedAccount: callerAccount, expectedDeviceId: callerDeviceId } : {};
   const canPickChecklist = Boolean(bridge && callerAccount && callerDeviceId && !groupRoomId);
   const requestText = matrixAgentRequestText(purpose, canPickChecklist ? checklist : undefined);
+  const controlDraft = hasControlCharacters(purpose);
   const requestTooLong = requestText.length > matrixAgentRequestLimit;
   const sharedDirect = !groupRoomId && card?.ownerReadable === true;
   const hasSharedCalls = calls.some(call => call.ownerReadable);
   const needsShareAcknowledgement = sharedDirect && !hasSharedCalls;
   const canShareOwnerActivity = !sharedDirect || !needsShareAcknowledgement || shareAcknowledged;
   const canSend = card?.availability === "ready" && canShareOwnerActivity && !waiting && !pending &&
-    !attempt && !readingChecklist && !requestTooLong && Boolean(requestText);
+    !attempt && !readingChecklist && !requestTooLong && !controlDraft && Boolean(requestText);
   useEffect(() => {
     if (timeline.current && nearBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
   }, [attempt?.requestId, last?.id, last?.state, last?.result]);
@@ -487,7 +489,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   }
 
   function send() {
-    if (!canSend || inFlight.current) return;
+    if (!canSend || inFlight.current || controlDraft) return;
     const command: Draft = {
       action: "agent-call", roomId, groupRoomId, publicationId, targetKey, requestId: crypto.randomUUID(),
       purpose: requestText, ownerReadable: sharedDirect ? true : undefined,
@@ -597,6 +599,11 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
           <pre>{checklist.text}</pre>
           <small>正文会随消息发给对方。需要审批时，对方可以在审批中看到正文。</small>
         </section>}
+        {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-agent-control-notice">{controlCharactersNotice}
+          <button type="button" className="im-text-button" data-testid="matrix-agent-control-cleanup" onClick={() => {
+            setPurpose(stripControlCharacters(purpose));
+            composerInput.current?.focus();
+          }}>清理控制字符</button></p>}
         <form data-testid="matrix-agent-call-form" onSubmit={event => { event.preventDefault(); void send(); }}>
           <ChatComposer tools={<>
             {canPickChecklist && <>
