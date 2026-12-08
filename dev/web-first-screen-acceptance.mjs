@@ -363,13 +363,16 @@ async function hostedFirstScreen() {
     let legacyReservedAgent = false;
     let linkedRuntime = true;
     let rotateOnSend = false;
+    let holdNextTurn = false;
+    let receiptGate;
+    const submitted = [];
     let hosted = { version: 'fixture-v1', providerLabel: 'DeepSeek', state: 'ready', remaining: 5, resetAt: Date.now() + 86_400_000 };
     await context.route('**/api/friends', route => {
       const request = route.request();
       if (request.method() !== 'POST' || request.postDataJSON()?.action !== 'owned-agent-sources') return route.continue();
       return route.fulfill({ json: { sources: linkedRuntime ? [{ id: 'linked-runtime', name: '我的电脑', agents: [] }] : [] } });
     });
-    await context.route('**/api/web-agents', route => {
+    await context.route('**/api/web-agents', async route => {
       const body = route.request().postDataJSON();
       const response = json => route.fulfill({ json });
       switch (body.action) {
@@ -390,6 +393,8 @@ async function hostedFirstScreen() {
         case 'send': {
           assert.equal(body.agentId, 'pile-in-ai');
           assert.equal(body.files, undefined);
+          submitted.push({ text: body.text, version: body.processorVersion });
+          if (receiptGate) await receiptGate;
           if (rotateOnSend) {
             rotateOnSend = false;
             hosted = { ...hosted, version: 'fixture-v2', providerLabel: '新处理服务', state: 'paused' };
@@ -398,7 +403,7 @@ async function hostedFirstScreen() {
             return route.fulfill({ status: 409, json: { error: { code: 'pile_in_ai_processor_changed', message: '模型处理方已更新。' } } });
           }
           const id = randomUUID();
-          messages.push({ id, text: body.text, outgoingClientId: body.clientId, status: 'completed',
+          messages.push({ id, text: body.text, outgoingClientId: body.clientId, status: holdNextTurn ? 'running' : 'completed',
             reply: messages.length === 0 ? '记住了纸风车。 [外部地址](https://example.test) ![外部图片](https://example.test/asset.png)' : '你刚才让我记住纸风车。',
             createdAt: new Date().toISOString() });
           return response({ jobId: id });
@@ -453,6 +458,65 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-agent-message')).toHaveCount(4);
     await page.reload();
     await expect(page.getByTestId('web-agent-message')).toHaveCount(4);
+    holdNextTurn = true;
+    let returnReceipt;
+    receiptGate = new Promise(resolve => { returnReceipt = resolve; });
+    const firstReceipt = page.waitForResponse(response => new URL(response.url()).pathname === '/api/web-agents' &&
+      response.request().postDataJSON()?.text === '先等这条回复');
+    await input.fill('先等这条回复');
+    await send.click();
+    await expect.poll(() => submitted.filter(entry => entry.text === '先等这条回复').length).toBe(1);
+    await page.getByTestId('web-chat-back').click();
+    await page.getByTestId('web-pile-in-ai-conversation').click();
+    await expect(page.getByTestId('web-agent-pending-message')).toContainText('先等这条回复');
+    await input.fill('重新打开后排队');
+    await send.click();
+    await expect(page.getByTestId('web-agent-queued-message')).toContainText('重新打开后排队');
+    returnReceipt();
+    receiptGate = undefined;
+    await (await firstReceipt).finished();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
+    await page.reload();
+    const reopenedQueue = page.getByTestId('web-agent-queued-message');
+    await expect(reopenedQueue).toContainText('重新打开后排队');
+    await reopenedQueue.getByTestId('web-agent-queued-discard').click();
+    await expect(reopenedQueue).toHaveCount(0);
+    holdNextTurn = false;
+    await page.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.endsWith('.outbox') || key.endsWith('.queue')) throw new DOMException('test quota', 'QuotaExceededError');
+        return setItem.call(this, key, value);
+      };
+    });
+    await input.fill('存储写满也要保留');
+    await send.click();
+    await expect(page.getByTestId('web-agent-error')).toContainText('草稿已保留');
+    await expect(input).toHaveValue('存储写满也要保留');
+    await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
+    await page.reload();
+    await expect(input).toHaveValue('存储写满也要保留');
+    await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
+
+    await input.fill('原处理方下排队');
+    await send.click();
+    await expect(page.getByTestId('web-agent-queued-message')).toContainText('原处理方下排队');
+    await input.fill('后来编辑的草稿');
+    hosted = { ...hosted, version: 'fixture-intermediate', providerLabel: '已更新的处理方' };
+    messages.at(-1).status = 'completed';
+    await page.reload();
+    await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('已更新的处理方');
+    const approve = page.getByTestId('web-agent-queued-approve');
+    await expect(approve).toBeVisible();
+    assert.equal(submitted.some(entry => entry.text === '原处理方下排队'), false);
+    await approve.click();
+    await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
+    await expect(page.getByTestId('web-agent-message')).toHaveCount(8);
+    await expect(input).toHaveValue('后来编辑的草稿');
+    assert.deepEqual(submitted.filter(entry => entry.text === '原处理方下排队'),
+      [{ text: '原处理方下排队', version: 'fixture-intermediate' }]);
+
     rotateOnSend = true;
     await input.fill('待发送的草稿');
     await send.click();
@@ -460,7 +524,7 @@ async function hostedFirstScreen() {
     await expect(input).toHaveValue('待发送的草稿');
     await expect(send).toBeDisabled();
     await expect(page.getByTestId('web-pile-in-ai-status')).toContainText('暂时暂停');
-    assert.equal(messages.length, 2);
+    assert.equal(messages.length, 4);
 
     eligible = false;
     await page.reload();
