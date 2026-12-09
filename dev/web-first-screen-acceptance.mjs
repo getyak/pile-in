@@ -490,10 +490,6 @@ async function hostedFirstScreen() {
     await input.fill('重新打开后排队');
     await send.click();
     await expect(page.getByTestId('web-agent-queued-message')).toContainText('重新打开后排队');
-    await input.fill('回执到达后再排一条');
-    await send.click();
-    const laterQueued = page.getByTestId('web-agent-queued-message').nth(1);
-    await expect(laterQueued).toContainText('回执到达后再排一条');
     returnReceipt();
     receiptGate = undefined;
     await (await firstReceipt).finished();
@@ -507,9 +503,6 @@ async function hostedFirstScreen() {
       }
       return null;
     })).toBeTruthy();
-    // This copy writes its own outbox right after that receipt lands, and the write has to keep the stored receipt.
-    await laterQueued.getByTestId('web-agent-queued-discard').click();
-    await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(1);
     // Nothing in this copy changes when the receipt lands, so it adopts the stored one without a reload or an event.
     await expect(page.getByTestId('web-agent-pending-message')).toContainText('已发送，正在同步…');
     hiddenTurn = undefined;
@@ -576,6 +569,41 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-agent-error')).toContainText('记录已被清空');
     await page.getByTestId('web-agent-pending-discard').click();
     await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+
+    // A write of this copy has to keep a receipt the stored attempt already carries. The outbox is put in place
+    // here, so the receipt and the write happen in one task and no adoption can run between them.
+    const outboxKey = await page.evaluate(() => {
+      const key = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+        .find(name => name?.endsWith('.outbox'));
+      if (!key) return null;
+      sessionStorage.setItem(key, JSON.stringify({
+        attempt: { clientId: 'write-keeps-receipt', text: '写回要保留回执', processorVersion: 'fixture-intermediate' },
+        queued: [{ clientId: 'write-keeps-receipt-queue', text: '写回时取消这条排队', processorVersion: 'fixture-intermediate' }],
+      }));
+      return key;
+    });
+    assert.ok(outboxKey, 'this conversation keeps its outbox in the current tab');
+    await page.reload();
+    await expect(page.getByTestId('web-agent-pending-message')).toContainText('写回要保留回执');
+    await expect(page.getByTestId('web-agent-queued-message')).toContainText('写回时取消这条排队');
+    const keptReceipt = await page.evaluate(() => {
+      const key = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+        .find(name => name?.endsWith('.outbox'));
+      if (!key) return null;
+      const stored = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+      sessionStorage.setItem(key, JSON.stringify({ ...stored, attempt: { ...stored.attempt, jobId: 'kept-by-a-write' } }));
+      document.querySelector('[data-testid="web-agent-queued-discard"]').click();
+      return JSON.parse(sessionStorage.getItem(key) ?? 'null')?.attempt?.jobId ?? null;
+    });
+    assert.equal(keptReceipt, 'kept-by-a-write', 'a write of this copy keeps the receipt the stored attempt carries');
+    await page.evaluate(() => {
+      const key = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+        .find(name => name?.endsWith('.outbox'));
+      if (key) sessionStorage.removeItem(key);
+    });
+    await page.reload();
+    await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+    await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
 
     rotateOnSend = true;
     await input.fill('待发送的草稿');

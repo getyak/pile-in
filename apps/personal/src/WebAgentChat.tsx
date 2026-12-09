@@ -264,8 +264,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       return;
     }
     // A receipt this copy dropped on purpose stays dropped, even when the write that dropped it could not land.
-    const jobId = current.jobId ?? (same && !current.cleared && stored.jobId !== droppedJob.current ? stored.jobId : undefined);
-    if (!jobId) return;
+    const jobId = current.jobId ?? (same && !current.cleared ? stored.jobId : undefined);
+    if (!jobId || jobId === droppedJob.current) return;
     setConfirmedJob(jobId);
     if (jobId === current.jobId || updateAttempt({ ...current, jobId })) setRefresh(value => value + 1);
     else setActionError(storageError);
@@ -565,6 +565,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     try {
       const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
       // A reopened conversation owns a new copy of the outbox, so an unmounted send merges its receipt by client id.
+      // Nothing is mounted to report a failed write, so the next copy that opens has to read the receipt itself.
       if (!mounted.current) { mergeStoredReceipt(draftKey, input.clientId, result); return; }
       if (result.cleared) {
         setConfirmedJob(undefined);
