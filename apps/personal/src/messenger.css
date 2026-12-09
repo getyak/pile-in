@@ -680,3 +680,13 @@
 .im-task-card-files li { padding: 2px 8px; border: 1px solid var(--im-line); border-radius: 999px; font-size: 12px; }
 .im-task-card-actions, .im-task-card-foot { display: flex; flex-wrap: wrap; gap: 12px; }
 .im-task-card-more summary { color: var(--im-muted); font-size: 12px; cursor: pointer; }
+.im-agent-work { display: grid; gap: 16px; padding: 4px 0 16px; }
+.im-agent-work-title { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 6px; font-size: 13px; color: var(--im-muted); }
+.im-agent-work-title span { font-variant-numeric: tabular-nums; }
+.im-agent-work ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.im-agent-work-none { margin: 0; font-size: 13px; color: var(--im-muted); }
+.im-agent-work-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--im-line); border-radius: 10px; background: var(--im-paper); }
+.im-agent-work-main { display: grid; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.im-agent-work-main strong { font-size: 14px; overflow-wrap: anywhere; }
+.im-agent-work-main span { font-size: 12px; color: var(--im-muted); overflow-wrap: anywhere; }
+.im-agent-work-new { justify-self: start; padding: 1px 8px; border-radius: 999px; background: #e8f1f6; color: #294f68; font-size: 11px; }

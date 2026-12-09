@@ -4,6 +4,7 @@ import type { RelationshipApproval } from "./RelationshipApprovals";
 import type { Approval, Contact } from "./types";
 
 export type ApprovalMode = "pending" | "outgoing" | "history";
+export type ApprovalScreenMode = ApprovalMode | "work";
 
 export const approvalCategories = [
   ["all", "全部类型"],
