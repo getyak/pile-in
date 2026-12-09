@@ -15,7 +15,7 @@ export function useComposerPaste(input: RefObject<HTMLTextAreaElement | null>, v
     requestAnimationFrame(() => {
       if (input.current !== field || field.value !== next.value) return;
       field.focus();
-      field.setSelectionRange(next.caret, next.caret);
+      field.setSelectionRange(next.caret, next.selectionEnd ?? next.caret);
     });
   }, [input, onChange]);
   const notice = pasteNotice(pasted, value);

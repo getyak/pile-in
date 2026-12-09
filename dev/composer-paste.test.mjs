@@ -10,6 +10,15 @@ test("inserts a paste up to the field's limit and reports what did not fit", () 
   assert.deepEqual(resolvePaste(field("甲乙", 2, 2, 5), "丙丁戊"), { value: "甲乙丙丁戊", caret: 5, dropped: 0, limit: 5 });
 });
 
+test("normalizes clipboard newlines before counting them or moving the caret", () => {
+  assert.deepEqual(resolvePaste(field("", 0, 0, 5), "a\r\nb\rc"), { value: "a\nb\nc", caret: 5, dropped: 0, limit: 5 });
+});
+
+test("a paste that cannot fit its first character preserves the selected draft", () => {
+  assert.deepEqual(resolvePaste(field("甲乙丙", 1, 2, 3), "👍🏽好"),
+    { value: "甲乙丙", caret: 1, selectionEnd: 2, dropped: 2, limit: 3 });
+});
+
 test("takes the field as the source of truth, so a field that renders another value is not snapped back", () => {
   // The hook used to compare the field with the value React holds and hand the paste to the browser, which
   // then truncated the overflow without a word. The field alone decides what a paste becomes.

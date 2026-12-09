@@ -8,11 +8,14 @@ const blank = /^[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u20
 export const hasVisibleText = value => typeof value === 'string' && !blank.test(value);
 // The Agent side already refuses these, and a reader can neither see nor remove them once they are stored.
 export { hasControlCharacters };
-export const controlCharacters = () => new APIError(400, controlCharacterCode, '消息里有不可见的控制字符，请删掉后再发送。');
+const controlCharacters = () => new APIError(400, controlCharacterCode, '消息里有不可见的控制字符，请删掉后再发送。');
 const mediaId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
-export function messageInput(input, textLimit) {
-  if (input.content === undefined) return { text: input.text };
+export function messageInput(input, textLimit, { typed = false } = {}) {
+  if (input.content === undefined) {
+    if (typed && hasControlCharacters(input.text)) throw controlCharacters();
+    return { text: input.text };
+  }
   const { content } = input;
   if (input.text !== undefined || content?.version !== 1 || !Array.isArray(content.parts) ||
       !content.parts.length || content.parts.length > 11 || Object.keys(content).length !== 2) {
@@ -25,6 +28,7 @@ export function messageInput(input, textLimit) {
   for (const part of content.parts) {
     if (part?.type === 'text' && typeof part.text === 'string' && Object.keys(part).length === 2 && text === undefined) {
       if (part.text.length > textLimit) throw invalidContent();
+      if (typed && hasControlCharacters(part.text)) throw controlCharacters();
       text = part.text.trim();
       // A text part that renders as nothing would silently change what the reader sees, so it is refused rather
       // than dropped, even when the message also carries media.
@@ -43,10 +47,16 @@ export function messageInput(input, textLimit) {
 }
 
 // A conversation list shows the last message on one line, so a picture reads as 图片 plus its caption and an
-// attachment as 附件 instead of repeating the stored placeholder.
-export function messagePreview(text, image) {
+// attachment as 附件 instead of repeating the stored placeholder. An attached picture stores only its caption, so
+// its kind comes from the file rather than from the text.
+export function messagePreview(text, image, attachedImage, readContent) {
   const value = typeof text === 'string' ? text : '';
   if (image) return { kind: 'image', text: value.startsWith('[图片]\n') ? value.slice('[图片]\n'.length) : '' };
+  if (attachedImage) {
+    // The placeholder is also a valid caption, so only this value needs a lookup of the original parts.
+    const placeholder = value === '[附件]' && !readContent?.()?.parts.some(part => part.type === 'text');
+    return { kind: 'image', text: placeholder ? '' : value };
+  }
   if (value === '[附件]') return { kind: 'file', text: '' };
   return { kind: 'text', text: value };
 }

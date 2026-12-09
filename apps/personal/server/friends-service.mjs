@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
-import { committedReceipt, controlCharacters, hasControlCharacters, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { hasControlCharacters } from './message-control.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
@@ -834,8 +835,9 @@ class FriendDirectory {
     const direct = this.db.prepare(`
       ${directContacts}
       SELECT contacts.peer AS code, latest.created_at AS lastMessageAt, latest.sender AS lastSender,
-        substr(latest.text, 1, 200) AS lastText,
+        latest.id AS lastMessageId, substr(latest.text, 1, 200) AS lastText,
         EXISTS (SELECT 1 FROM friend_direct_images image WHERE image.message_id=latest.id) AS lastImage,
+        EXISTS (SELECT 1 FROM friend_message_media media WHERE media.message_id=latest.id AND media.mime LIKE 'image/%') AS lastAttachedImage,
         EXISTS (
         SELECT 1 FROM messages incoming WHERE incoming.low=latest.low AND incoming.high=latest.high
           AND incoming.sender=contacts.peer AND incoming.seq>coalesce(seen.seq,0)
@@ -848,7 +850,8 @@ class FriendDirectory {
       ORDER BY latest.seq DESC
     `).all({ ':reader': code }).map(row => ({
       code: row.code, lastMessageAt: row.lastMessageAt, unread: Boolean(row.unread),
-      preview: { ...messagePreview(row.lastText, Boolean(row.lastImage)), mine: row.lastSender === code },
+      preview: { ...messagePreview(row.lastText, Boolean(row.lastImage), Boolean(row.lastAttachedImage),
+        () => this.media.content(row.lastMessageId)), mine: row.lastSender === code },
     }));
     return { direct, groupUnread: this.groups.unreadIds(code) };
   }
@@ -1200,9 +1203,7 @@ class FriendDirectory {
 
   send(code, input, image) {
     const peer = peerCode(input.code), clientId = receiptKey(input.clientId);
-    const payload = messageInput(input, 4000);
-    // Refused before the trim, so a draft made only of a vertical tab cannot arrive as an empty string.
-    if (hasControlCharacters(payload.text)) throw controlCharacters();
+    const payload = messageInput(input, 4000, { typed: true });
     const text = validString(payload.text, 4000);
     if (!hasVisibleText(text)) throw invalid();
     const requestedReceipt = wantsSendReceipt(input);

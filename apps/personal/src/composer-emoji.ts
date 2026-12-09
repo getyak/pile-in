@@ -21,8 +21,8 @@ export function insertComposerEmoji(value: string, start: number, end: number, e
 }
 
 export function pasteIntoComposer(value: string, start: number, end: number, pasted: string, maxLength = -1) {
-  ({ start, end } = snapToClusters(value, start, end));
-  const room = maxLength < 0 ? pasted.length : maxLength - (value.length - (end - start));
+  const range = snapToClusters(value, start, end);
+  const room = maxLength < 0 ? pasted.length : maxLength - (value.length - (range.end - range.start));
   let kept = "";
   let dropped = 0;
   // Whole clusters only, and the count a reader sees is the characters that did not fit rather than code units.
@@ -30,7 +30,8 @@ export function pasteIntoComposer(value: string, start: number, end: number, pas
     if (dropped === 0 && kept.length + segment.length <= room) kept += segment;
     else dropped += 1;
   }
-  return { value: value.slice(0, start) + kept + value.slice(end), caret: start + kept.length, dropped };
+  if (!kept) return { value, caret: start, ...(end !== start && { selectionEnd: end }), dropped };
+  return { value: value.slice(0, range.start) + kept + value.slice(range.end), caret: range.start + kept.length, dropped };
 }
 
 // The part of a textarea a paste hook reads. The field is the truth a reader sees, so a paste is computed
@@ -43,7 +44,8 @@ export type ComposerField = {
 // What a paste becomes in this field, and how much of it did not fit. Null leaves the paste to the browser.
 export function resolvePaste(field: ComposerField, text: string) {
   if (!text || field.readOnly || field.disabled) return null;
-  const next = pasteIntoComposer(field.value, field.selectionStart, field.selectionEnd, text, field.maxLength);
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const next = pasteIntoComposer(field.value, field.selectionStart, field.selectionEnd, normalized, field.maxLength);
   return { ...next, limit: field.maxLength };
 }
 
