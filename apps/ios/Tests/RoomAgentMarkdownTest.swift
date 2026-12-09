@@ -47,23 +47,23 @@ struct RoomAgentMarkdownTest {
         let table = RoomAgentMarkdownBlock.parse("| A | B |\n|---|---:\n| c | d |")
         precondition(table?.count == 1)
         precondition(table?[0].style == .table)
-        precondition(table?[0].table?.header == ["A", "B"])
+        precondition(table?[0].table?.header.map { String($0.characters) } == ["A", "B"])
         precondition(table?[0].table?.alignments == [.leading, .trailing])
-        precondition(table?[0].table?.rows == [["c", "d"]])
+        precondition(table?[0].table?.rows.map { $0.map { String($0.characters) } } == [["c", "d"]])
 
         // Prose around a table keeps rendering, and a ragged row is padded to the header width.
         let mixed = RoomAgentMarkdownBlock.parse("Before\n\n| A | B |\n|:-:|---|\n| c | d |\n| e |\n\nAfter")
         precondition(mixed?.count == 3)
         precondition(mixed?[0].style == .paragraph)
         precondition(mixed?[1].table?.alignments == [.center, .leading])
-        precondition(mixed?[1].table?.normalizedRow(["e"]) == ["e", ""])
+        precondition(mixed?[1].table?.rows.last?.map { String($0.characters) } == ["e", ""])
         precondition(mixed?[2].style == .paragraph)
 
         // A pipe inside a fenced block stays code, and an escaped pipe stays one cell.
         let fenced = RoomAgentMarkdownBlock.parse("```\n| A | B |\n|---|---|\n```")
         precondition(fenced?.count == 1 && fenced?[0].style == .code)
         let escaped = RoomAgentMarkdownBlock.parse("| A | B |\n|---|---|\n| a \\| b | c |")
-        precondition(escaped?[0].table?.rows.first == ["a | b", "c"])
+        precondition(escaped?[0].table?.rows.first?.map { String($0.characters) } == ["a | b", "c"])
 
         // A delimiter row that is not all dashes is not a table.
         precondition(RoomAgentMarkdownBlock.parse("| A | B |\n|---|-x-|\n| c | d |") == nil)
@@ -71,19 +71,33 @@ struct RoomAgentMarkdownTest {
         // A table inside a block quote is still a table.
         let quotedTable = RoomAgentMarkdownBlock.parse("> | A | B |\n> |---|---|\n> | c | d |")
         precondition(quotedTable?.first?.style == .table)
-        precondition(quotedTable?.first?.table?.header == ["A", "B"])
-        precondition(quotedTable?.first?.table?.rows == [["c", "d"]])
+        precondition(quotedTable?.first?.table?.header.map { String($0.characters) } == ["A", "B"])
+        precondition(quotedTable?.first?.table?.rows.map { $0.map { String($0.characters) } } == [["c", "d"]])
         // A quoted line with pipes but no alignment row under it stays a quote.
         precondition(RoomAgentMarkdownBlock.parse("> | A | B |\n> plain text")?.first?.style != .table)
-        precondition(RoomAgentMarkdownBlock.fenceLanguages(in: "```sh\nls\n```") == ["sh"])
-        precondition(RoomAgentMarkdownBlock.fenceLanguages(in: "````\nls\n````") == [""])
-        precondition(RoomAgentMarkdownBlock.fenceLanguages(in: "````md\nx\n````\n\n~~~sh\ny\n~~~") == ["md", "sh"])
-        precondition(RoomAgentMarkdownBlock.fenceLanguages(in: "````\n```\n````\n\n```sh\nls\n```") == ["", "sh"])
         precondition(RoomAgentMarkdownBlock.parse("````\n```\n````")?.first?.language == nil)
         let quoted = RoomAgentMarkdownBlock.parse("> ```py\n> x\n> ```\n\n```py\ny\n```")
         precondition(quoted?.count == 2)
         precondition(quoted?[0].language == "py" && quoted?[1].language == "py")
         precondition(RoomAgentMarkdownBlock.parse("````swift\nlet x = 1\n````")?.first?.language == "swift")
+        let orderedCode = RoomAgentMarkdownBlock.parse("    plain\n\n```swift title\nlet x = 1\n```")
+        precondition(orderedCode?.count == 2)
+        precondition(orderedCode?[0].language == nil && orderedCode?[1].language == "swift")
+        precondition(quotedTable?.first?.isQuote == true)
+
+        let richTable = RoomAgentMarkdownBlock.parse("""
+        [project]: https://example.com
+
+        | Path | Notes |
+        | ---- | ----: |
+        | `C:\\tmp` | [Project][project] |
+        | | **Important** |
+        """)?.first?.table
+        precondition(richTable.map { String($0.rows[0][0].characters) } == "C:\\tmp")
+        precondition(richTable?.rows[0][1].runs.first?.link?.absoluteString == "https://example.com")
+        precondition(richTable?.rows[1][0].characters.isEmpty == true)
+        precondition(richTable?.rows[1][1].runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+
         // Code highlighting: concatenating the tokens must return the source exactly.
         func checkRoundTrip(_ source: String, _ language: String?) -> [RoomAgentCodeToken] {
             let tokens = RoomAgentCodeHighlighter.tokens(in: source, language: language)

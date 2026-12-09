@@ -846,7 +846,6 @@ private struct RoomMatrixChatView: View {
                         }
                         bubbleContent(message)
                     }
-                    .padding(12)
                     .roomMessageBubble(isMine: message.isMine, grouping: grouping)
                     .contextMenu {
                         messageActions(message, timelineID: timelineID, canReply: canReply && canSelectReply)

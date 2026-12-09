@@ -29,7 +29,6 @@ struct RoomChatView: View {
     @State private var uncertainTextRemoval: String?
     @State private var nearBottom = true
     @State private var unseenCount = 0
-    @State private var lastTailID: String?
     @State private var incomingFeedback = 0
     @State private var composerSheet: RoomChatComposerSheet?
     @State private var opensFilesAfterPanel = false
@@ -344,25 +343,24 @@ struct RoomChatView: View {
         .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .sensoryFeedback(.impact(weight: .light), trigger: incomingFeedback)
-        // onChange does not fire for the first render, so seed the baseline here; without it a
-        // chat opened with messages already in it would miss its first new message.
-        .onAppear { lastTailID = rows.last?.id }
         .onChange(of: rows.last?.id) { _, latest in
-            guard latest != nil, let tail = rows.last else { return }
-            // Everything after the row that used to be last is new. Counting from that row
-            // instead of from a row count keeps older history that was prepended out of it,
-            // and losing the last row adds nothing.
-            let appended = lastTailID.flatMap { id in rows.firstIndex { $0.id == id } }.map { rows[($0 + 1)...] } ?? []
-            lastTailID = tail.id
-            // Only what the other side sent counts; the reader's own queued rows do not.
-            let arrived = appended.filter { !$0.message.isMine && $0.pending == nil && !$0.waitingForAgentReceipt }.count
-            if nearBottom {
+            if latest != nil, nearBottom {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+            }
+        }
+        .onChange(of: messages.last?.timelineID) { previous, latest in
+            guard let previous, let latest,
+                  let index = messages.firstIndex(where: { $0.timelineID == previous }) else { return }
+            let arrived = messages.dropFirst(index + 1).count { !$0.isMine }
+            guard arrived > 0 else { return }
+            if nearBottom {
+                if rows.last?.id != latest {
+                    withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+                }
             } else {
                 unseenCount += arrived
             }
-            // A light tap when the other side's message lands in the chat the reader is looking at.
-            if arrived > 0, isActiveChat, scenePhase == .active { incomingFeedback += 1 }
+            if isActiveChat, scenePhase == .active { incomingFeedback += 1 }
         }
         .onChange(of: nearBottom) { _, isNear in
             if isNear { unseenCount = 0 }
@@ -799,8 +797,6 @@ struct RoomChatView: View {
                                           scroll: scroll)
                     } else if entry.waitingForAgentReceipt {
                         Text(entry.message.text)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 9)
                             .roomMessageBubble(isMine: true)
                             .accessibilityIdentifier("room-message-" + entry.message.id)
                             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -820,7 +816,8 @@ struct RoomChatView: View {
                             .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     } else {
-                        messageRow(entry.message, previous: entry.previous, next: entry.next, scroll: scroll)
+                        messageRow(entry.message, previous: entry.previous, previousTime: entry.previousTime,
+                                   next: entry.next, scroll: scroll)
                         if entry.message.id == tailID {
                             Color.clear.frame(height: 1)
                                 .onScrollVisibilityChange(threshold: 0.5) { visible in
@@ -939,8 +936,11 @@ struct RoomChatView: View {
                 previousTime = item.createdAt
             }
         }
-        for index in rows.indices where index + 1 < rows.count {
-            rows[index].next = rows[index + 1].message
+        for index in rows.indices.dropLast() {
+            let next = rows[index + 1]
+            if next.pending == nil, !next.waitingForAgentReceipt {
+                rows[index].next = next.message
+            }
         }
         return rows
     }
@@ -1133,18 +1133,19 @@ struct RoomChatView: View {
     /// Two neighbouring rows stay in one run when the same sender wrote both, neither quotes
     /// another message, and no time divider separates them. The Matrix timeline uses the same
     /// rule, so both paths group the same way.
-    private func continuesRun(_ later: RoomMessage?, after earlier: RoomMessage?) -> Bool {
+    private func continuesRun(_ later: RoomMessage?, after earlier: RoomMessage?, previousTime: Date?) -> Bool {
         guard let later, let earlier else { return false }
         return RoomChatTimeGrouping.continuesRun(
             sameAuthor: later.hasSameAuthor(as: earlier),
             laterQuotes: later.replyTo != nil, earlierQuotes: earlier.replyTo != nil,
-            later: later.time, earlier: earlier.time, calendar: calendar)
+            later: later.time, earlier: previousTime, calendar: calendar)
     }
 
     @ViewBuilder
-    private func messageRow(_ message: RoomMessage, previous: RoomMessage?, next: RoomMessage?, scroll: ScrollViewProxy) -> some View {
-        let startsGroup = !continuesRun(message, after: previous)
-        let endsGroup = !continuesRun(next, after: message)
+    private func messageRow(_ message: RoomMessage, previous: RoomMessage?, previousTime: Date?,
+                            next: RoomMessage?, scroll: ScrollViewProxy) -> some View {
+        let startsGroup = !continuesRun(message, after: previous, previousTime: previousTime)
+        let endsGroup = !continuesRun(next, after: message, previousTime: message.time ?? previousTime)
         let grouping = RoomBubbleGrouping(hasPrevious: !startsGroup, hasNext: !endsGroup)
         let quote = message.replyTo.flatMap { target in messages.first { $0.id == target } }
         let quoteHistory = quote == nil && message.replyTo != nil ? historyContext : nil
@@ -1293,6 +1294,7 @@ struct RoomChatView: View {
                     .accessibilityIdentifier("room-cancel-reply")
                 }
                 .padding(.horizontal, 19)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("room-reply-preview")
             }
             if photoDraft != nil { photoDraftRow }
@@ -2134,7 +2136,11 @@ private struct RoomMessageBubble: View {
                             isGrowing = false
                         }
                     }
-                    .onDisappear { growthTask?.cancel() }
+                    .onDisappear {
+                        growthTask?.cancel()
+                        growthTask = nil
+                        isGrowing = false
+                    }
                     .roomMessageReplySwipe(isEnabled: onReply != nil) { onReply?() }
                     .contextMenu {
                         if let reactions {
@@ -2247,6 +2253,7 @@ private struct RoomMessageBubble: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                         RoomAgentMarkdownBlockView(block: block)
+                            .equatable()
                             .accessibilityValue(timestampAccessibilityValue, isEnabled:
                                 index == timestampBlock && message.replyTo == nil && message.time != nil)
                     }
@@ -2295,7 +2302,7 @@ private struct RoomMessageBubble: View {
     }
 }
 
-private struct RoomAgentMarkdownBlockView: View {
+private struct RoomAgentMarkdownBlockView: View, Equatable {
     let block: RoomAgentMarkdownBlock
 
     var body: some View {
@@ -2328,7 +2335,7 @@ private struct RoomAgentMarkdownBlockView: View {
                     .accessibilityHidden(true)
             }
         }
-        .accessibilityElement(children: block.style == .table ? .contain : .combine)
+        .accessibilityElement(children: block.style == .table || block.style == .code ? .contain : .combine)
         .accessibilityIdentifier(blockIdentifier)
     }
 
@@ -2366,6 +2373,8 @@ private struct RoomAgentMarkdownBlockView: View {
                     } label: {
                         Image(systemName: "doc.on.doc")
                             .font(.caption.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(RoomTheme.accent)
@@ -2391,16 +2400,14 @@ private struct RoomAgentMarkdownBlockView: View {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
                         GridRow {
                             ForEach(Array(table.header.enumerated()), id: \.offset) { index, cell in
-                                tableCell(cell, alignment: table.alignments.indices.contains(index)
-                                    ? table.alignments[index] : .leading, isHeader: true)
+                                tableCell(cell, alignment: table.alignments[index], isHeader: true)
                             }
                         }
                         Divider()
                         ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
                             GridRow {
-                                ForEach(Array(table.normalizedRow(row).enumerated()), id: \.offset) { index, cell in
-                                    tableCell(cell, alignment: table.alignments.indices.contains(index)
-                                        ? table.alignments[index] : .leading, isHeader: false)
+                                ForEach(Array(row.enumerated()), id: \.offset) { index, cell in
+                                    tableCell(cell, alignment: table.alignments[index], isHeader: false)
                                 }
                             }
                         }
@@ -2415,8 +2422,10 @@ private struct RoomAgentMarkdownBlockView: View {
 
     /// The code block with comments, strings, numbers and language keywords tinted.
     private var highlightedCode: AttributedString {
+        let source = String(block.text.characters)
+        guard source.utf8.count <= 16_384 else { return AttributedString(source) }
         var result = AttributedString()
-        for token in RoomAgentCodeHighlighter.tokens(in: String(block.text.characters), language: block.language) {
+        for token in RoomAgentCodeHighlighter.tokens(in: source, language: block.language) {
             var piece = AttributedString(token.text)
             switch token.kind {
             case .plain: break
@@ -2432,10 +2441,15 @@ private struct RoomAgentMarkdownBlockView: View {
         return result
     }
 
-    private func tableCell(_ text: String, alignment: RoomAgentMarkdownTable.ColumnAlignment, isHeader: Bool) -> some View {
-        Text(text)
+    private func tableCell(_ text: AttributedString, alignment: RoomAgentMarkdownTable.ColumnAlignment, isHeader: Bool) -> some View {
+        let column: HorizontalAlignment = switch alignment {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
+        return Text(text)
             .font(isHeader ? .footnote.weight(.semibold) : .footnote)
-            .multilineTextAlignment(alignment == .center ? .center : (alignment == .trailing ? .trailing : .leading))
+            .gridColumnAlignment(column)
             .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
 }
@@ -2584,9 +2598,6 @@ struct RoomApprovalView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var openedSessionID: UUID
-    @State private var selected: RoomApprovalConsent?
-    @State private var submission: RoomApprovalConsent?
-    @State private var reviewChanged = false
     @State private var recordedFriendDecision: RoomApprovalChoice?
 
     init(store: RoomStore, initialApproval: RoomApproval, openChat: ((RoomChat) -> Void)? = nil) {
@@ -2602,71 +2613,45 @@ struct RoomApprovalView: View {
     }
 
     var body: some View {
-        ScrollView {
-            if reviewChanged, currentApproval?.isRoomPending != false {
-                Label("This request changed. Review the latest details before deciding.", systemImage: "arrow.clockwise")
-                    .font(.subheadline)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 16)
-                    .accessibilityIdentifier("room-approval-changed")
-            }
-            if let approval = currentApproval {
-                approvalContent(approval)
-            } else if let recordedFriendDecision, store.accountSessionID == openedSessionID {
-                RoomEmptyView(title: recordedFriendDecision.id == "accept" ? "Friend added" : "Friend request declined",
-                              symbol: "checkmark.circle", detail: LocalizedStringKey(initialApproval.summary))
-                    .accessibilityIdentifier("room-approval-resolved-state")
-            } else {
-                RoomEmptyView(title: "Request unavailable", symbol: "tray", detail: "Refresh when the source is reachable.")
+        RoomApprovalDecisionFlow(store: store, sessionID: openedSessionID,
+                                 confirmationID: "room-confirm-choice", onRecorded: record) { review, submitting, changed in
+            ScrollView {
+                if changed, currentApproval?.isRoomPending != false {
+                    Label("This request changed. Review the latest details before deciding.", systemImage: "arrow.clockwise")
+                        .font(.subheadline)
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 16)
+                        .accessibilityIdentifier("room-approval-changed")
+                }
+                if let approval = currentApproval {
+                    approvalContent(approval, review: review, submitting: submitting)
+                } else if let recordedFriendDecision, store.accountSessionID == openedSessionID {
+                    RoomEmptyView(title: recordedFriendDecision.id == "accept" ? "Friend added" : "Friend request declined",
+                                  symbol: "checkmark.circle", detail: LocalizedStringKey(initialApproval.summary))
+                        .accessibilityIdentifier("room-approval-resolved-state")
+                } else {
+                    RoomEmptyView(title: "Request unavailable", symbol: "tray", detail: "Refresh when the source is reachable.")
+                }
             }
         }
         .background(RoomTheme.page.ignoresSafeArea())
         .navigationTitle("Request")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Confirm your decision", isPresented: Binding(
-            get: { selected != nil },
-            set: { if !$0 { selected = nil } }
-        ), titleVisibility: .visible, presenting: selected) { consent in
-            Button(consent.approval.displayTitle(for: consent.choice), role: decisionRole(consent.choice, for: consent.approval)) {
-                submit(consent)
-            }
-            .disabled(!store.isCurrentApprovalConsent(consent))
-            .accessibilityIdentifier("room-confirm-choice")
-            Button("Cancel", role: .cancel) {}
-        } message: { consent in
-            Text(verbatim: [consent.approval.displayTitle, consent.approval.source].filter { !$0.isEmpty }.joined(separator: "\n"))
-        }
-        .onChange(of: selected.map { store.isCurrentApprovalConsent($0) }) { _, current in
-            if current == false { markReviewChanged() }
-        }
-        .task(id: submission?.id) {
-            guard let consent = submission else { return }
-            RoomHaptics.impact(.light)
-            let result = await store.decide(consent)
-            guard !Task.isCancelled, submission?.id == consent.id, store.accountSessionID == openedSessionID else { return }
-            if case .recorded = result, case .friend = consent.scope { recordedFriendDecision = consent.choice }
-            switch result {
-            case .recorded: RoomHaptics.notify(.success)
-            case .changed: RoomHaptics.notify(.warning)
-            case .failed: RoomHaptics.notify(.error)
-            }
-            submission = nil
-            if case .changed = result { markReviewChanged() }
-            if case .recorded = result, case .group(let id) = consent.scope, consent.choice.id == "join",
-               let chat = store.chats.first(where: { $0.id == id && $0.kind == .group }) {
-                openChat?(chat)
-            }
-        }
-        .onDisappear {
-            selected = nil
-            submission = nil
-        }
         .refreshable { await store.refresh() }
         .accessibilityIdentifier("room-approval-detail")
     }
 
-    private func approvalContent(_ approval: RoomApproval) -> some View {
+    private func record(_ consent: RoomApprovalConsent) {
+        if case .friend = consent.scope { recordedFriendDecision = consent.choice }
+        if case .group(let id) = consent.scope, consent.choice.id == "join",
+           let chat = store.chats.first(where: { $0.id == id && $0.kind == .group }) {
+            openChat?(chat)
+        }
+    }
+
+    private func approvalContent(_ approval: RoomApproval, review: @escaping (RoomApprovalChoice, RoomApproval) -> Void,
+                                 submitting: Bool) -> some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
                 RoomAvatar(name: approval.displayTitle, kind: .inbox, size: 54)
@@ -2700,8 +2685,7 @@ struct RoomApprovalView: View {
                 Label("Request unavailable", systemImage: "tray")
                     .font(.subheadline)
             } else if approval.isRoomPending && !approval.choices.isEmpty {
-                approvalActions(approval)
-                    .disabled(submission != nil)
+                approvalActions(approval, review: review).disabled(submitting)
             } else {
                 Label(approval.roomStateTitle, systemImage: approval.roomStateSymbol)
                     .font(.subheadline)
@@ -2722,7 +2706,7 @@ struct RoomApprovalView: View {
                         .accessibilityIdentifier("room-approval-verification")
                 }
             }
-            if submission != nil { ProgressView("Recording decision") }
+            if submitting { ProgressView("Recording decision") }
         }
         .padding(24)
         .frame(maxWidth: 560)
@@ -2745,20 +2729,21 @@ struct RoomApprovalView: View {
     }
 
     @ViewBuilder
-    private func approvalActions(_ approval: RoomApproval) -> some View {
+    private func approvalActions(_ approval: RoomApproval,
+                                 review: @escaping (RoomApprovalChoice, RoomApproval) -> Void) -> some View {
         if approval.isCardAccessRequest {
             let durations: Set<String> = ["1d", "7d", "30d"]
             let timed = approval.choices.filter { durations.contains($0.id) }
             let directActions = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             directActions {
                 ForEach(approval.choices.filter { !durations.contains($0.id) }) { choice in
-                    approvalButton(choice, for: approval)
+                    approvalButton(choice, for: approval, review: review)
                 }
             }
             if !timed.isEmpty {
                 Menu {
                     ForEach(timed) { choice in
-                        Button(approval.displayTitle(for: choice)) { review(choice, for: approval) }
+                        Button(approval.displayTitle(for: choice)) { review(choice, approval) }
                             .accessibilityIdentifier("room-choice-\(choice.id)")
                     }
                 } label: {
@@ -2769,14 +2754,15 @@ struct RoomApprovalView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(approval.choices) { choice in approvalButton(choice, for: approval) }
+                ForEach(approval.choices) { choice in approvalButton(choice, for: approval, review: review) }
             }
         }
     }
 
-    private func approvalButton(_ choice: RoomApprovalChoice, for approval: RoomApproval) -> some View {
-        Button(role: decisionRole(choice, for: approval)) {
-            review(choice, for: approval)
+    private func approvalButton(_ choice: RoomApprovalChoice, for approval: RoomApproval,
+                                review: @escaping (RoomApprovalChoice, RoomApproval) -> Void) -> some View {
+        Button(role: choice.reviewRole) {
+            review(choice, approval)
         } label: {
             Text(approval.displayTitle(for: choice))
                 .font(.headline)
@@ -2785,31 +2771,6 @@ struct RoomApprovalView: View {
         }
         .buttonStyle(.bordered)
         .accessibilityIdentifier("room-choice-\(choice.id)")
-    }
-
-    private func decisionRole(_ choice: RoomApprovalChoice, for approval: RoomApproval) -> ButtonRole? {
-        approval.isCardAccessRequest && choice.id == "deny" ? .destructive : nil
-    }
-
-    private func review(_ choice: RoomApprovalChoice, for approval: RoomApproval) {
-        guard let consent = store.approvalConsent(for: approval, choice: choice),
-              consent.sessionID == openedSessionID else { markReviewChanged(); return }
-        reviewChanged = false
-        selected = consent
-    }
-
-    private func submit(_ consent: RoomApprovalConsent) {
-        guard submission == nil else { return }
-        guard consent.sessionID == openedSessionID, store.isCurrentApprovalConsent(consent) else { markReviewChanged(); return }
-        selected = nil
-        submission = consent
-    }
-
-    private func markReviewChanged() {
-        selected = nil
-        guard !reviewChanged else { return }
-        reviewChanged = true
-        AccessibilityNotification.Announcement(String(localized: "This request changed. Review the latest details before deciding.")).post()
     }
 }
 

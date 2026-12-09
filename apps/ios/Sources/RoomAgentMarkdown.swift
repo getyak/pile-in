@@ -4,14 +4,9 @@ import Foundation
 struct RoomAgentMarkdownTable: Equatable {
     enum ColumnAlignment: Equatable { case leading, center, trailing }
 
-    let header: [String]
+    let header: [AttributedString]
     let alignments: [ColumnAlignment]
-    let rows: [[String]]
-
-    /// Body rows padded or trimmed to the header width, so a ragged row cannot break the grid.
-    func normalizedRow(_ cells: [String]) -> [String] {
-        cells.count == header.count ? cells : (0..<header.count).map { cells.indices.contains($0) ? cells[$0] : "" }
-    }
+    let rows: [[AttributedString]]
 }
 
 /// One highlighted span of a code block. The tokenizer stays free of SwiftUI so it can be
@@ -28,7 +23,8 @@ struct RoomAgentCodeToken: Equatable {
 enum RoomAgentCodeHighlighter {
     static func tokens(in source: String, language: String?) -> [RoomAgentCodeToken] {
         let keywords = keywordSet(for: language)
-        let lineMarkers = lineCommentMarkers(for: language)
+        let lineMarkers = lineCommentMarkers(for: language).map(Array.init)
+        let blockMarker: [Character] = ["/", "*"]
         let blockComments = supportsBlockComments(language)
         let namesAreMeaningful = supportsNameKinds(for: language)
         // `NaN` and `Infinity` are numeric values in every language here that has them, so they
@@ -47,18 +43,21 @@ enum RoomAgentCodeHighlighter {
         var buffer = ""
         var index = 0
 
+        func flush() {
+            guard !buffer.isEmpty else { return }
+            tokens.append(.init(kind: .plain, text: buffer))
+            buffer = ""
+        }
+
         func append(_ kind: RoomAgentCodeToken.Kind, _ text: String) {
-            guard !text.isEmpty else { return }
-            if kind == .plain, let last = tokens.last, last.kind == .plain {
-                tokens[tokens.count - 1] = .init(kind: .plain, text: last.text + text)
+            if kind == .plain {
+                buffer.append(contentsOf: text)
             } else {
+                flush()
                 tokens.append(.init(kind: kind, text: text))
             }
         }
-        func flush() {
-            append(.plain, buffer)
-            buffer = ""
-        }
+
         func isNameStart(_ character: Character) -> Bool {
             character.isLetter || character == "_" || (dollarIsName && character == "$")
         }
@@ -88,16 +87,15 @@ enum RoomAgentCodeHighlighter {
             let character = characters[index]
             let rest = characters[index...]
 
-            if let marker = lineMarkers.first(where: { rest.starts(with: Array($0)) }) {
+            if let marker = lineMarkers.first(where: { rest.starts(with: $0) }) {
                 var end = index + marker.count
-                while end < characters.count, characters[end] != "\n" { end += 1 }
-                flush()
+                while end < characters.count, !characters[end].isNewline { end += 1 }
                 append(.comment, String(characters[index..<end]))
                 index = end
                 continue
             }
 
-            if blockComments, rest.starts(with: Array("/*")) {
+            if blockComments, rest.starts(with: blockMarker) {
                 var end = index + 2
                 var closed = false
                 while end < characters.count {
@@ -109,7 +107,6 @@ enum RoomAgentCodeHighlighter {
                     end += 1
                 }
                 if !closed { end = characters.count }
-                flush()
                 append(.comment, String(characters[index..<end]))
                 index = end
                 continue
@@ -121,11 +118,10 @@ enum RoomAgentCodeHighlighter {
                     let current = characters[end]
                     if current == "\\" { end += 2; continue }
                     if current == character { end += 1; break }
-                    if current == "\n" { break }
+                    if current.isNewline { break }
                     end += 1
                 }
                 let stop = min(end, characters.count)
-                flush()
                 append(.string, String(characters[index..<stop]))
                 index = stop
                 continue
@@ -148,7 +144,6 @@ enum RoomAgentCodeHighlighter {
                     }
                     while end > index, characters[end - 1] == "." { end -= 1 }
                 }
-                flush()
                 append(.number, String(characters[index..<end]))
                 index = end
                 continue
@@ -162,7 +157,6 @@ enum RoomAgentCodeHighlighter {
                 // forever on the same character instead of just treating it as plain text.
                 guard end > index else { buffer.append(character); index += 1; continue }
                 let word = String(characters[index..<end])
-                flush()
                 let isVariable = dollarStartsVariable && index > 0 && characters[index - 1] == "$"
                 append(isVariable ? .plain : kind(of: word, endingAt: end), word)
                 index = end
@@ -282,7 +276,7 @@ enum RoomAgentCodeHighlighter {
     }
 }
 
-struct RoomAgentMarkdownBlock {
+struct RoomAgentMarkdownBlock: Equatable {
     enum Style: Equatable {
         case paragraph
         case heading(level: Int)
@@ -304,186 +298,45 @@ struct RoomAgentMarkdownBlock {
     var language: String? = nil
     var table: RoomAgentMarkdownTable? = nil
 
-    private enum Segment {
-        case text(String)
-        case table(RoomAgentMarkdownTable)
-    }
+    // Foundation preserves inline attributes, nesting and fence hints from the same parse.
+    // Table cells arrive in source order with sparse row and column indices.
+    private struct TableBuilder {
+        let identity: Int
+        let isQuote: Bool
+        let listItem: ListItem?
+        let alignments: [RoomAgentMarkdownTable.ColumnAlignment]
+        var cells: [[AttributedString]]
 
-    /// Fence languages in source order, so the nth code block can show its language. A fence
-    /// may use three or more backticks or tildes, and it closes only on a run of the same
-    /// marker that is at least as long as the one that opened it.
-    static func fenceLanguages(in source: String) -> [String] {
-        var languages: [String] = []
-        var openMarker: Character? = nil
-        var openLength = 0
-        for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
-            // A fenced block inside a quote still becomes a code block, so its quote markers
-            // have to come off before the fence is recognised.
-            var trimmed = line.trimmingCharacters(in: .whitespaces)
-            while trimmed.hasPrefix(">") {
-                trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        init(identity: Int, columns: [PresentationIntent.TableColumn], isQuote: Bool, listItem: ListItem?) {
+            self.identity = identity
+            self.isQuote = isQuote
+            self.listItem = listItem
+            alignments = columns.map {
+                switch $0.alignment {
+                case .left: .leading
+                case .center: .center
+                case .right: .trailing
+                @unknown default: .leading
+                }
             }
-            guard let marker = trimmed.first, marker == "`" || marker == "~" else { continue }
-            let run = trimmed.prefix(while: { $0 == marker })
-            guard run.count >= 3 else { continue }
-            if let current = openMarker {
-                if marker == current, run.count >= openLength { openMarker = nil }
-                continue
-            }
-            openMarker = marker
-            openLength = run.count
-            languages.append(String(trimmed.dropFirst(run.count)).trimmingCharacters(in: .whitespaces))
+            cells = [Array(repeating: AttributedString(), count: columns.count)]
         }
-        return languages
+
+        mutating func append(_ text: AttributedString, row: Int, column: Int) {
+            while cells.count <= row {
+                cells.append(Array(repeating: AttributedString(), count: alignments.count))
+            }
+            cells[row][column].append(text)
+        }
+
+        var block: RoomAgentMarkdownBlock {
+            let table = RoomAgentMarkdownTable(header: cells[0], alignments: alignments, rows: Array(cells.dropFirst()))
+            return .init(style: .table, text: AttributedString(), isQuote: isQuote, listItem: listItem, table: table)
+        }
     }
 
-    /// Splits a reply into table regions and everything else, so a table can render as a grid
-    /// while the prose around it keeps going through the block parser.
     static func parse(_ source: String) -> [Self]? {
-        let segments = Self.segments(of: source)
-        guard segments.contains(where: { if case .table = $0 { return true } else { return false } }) else {
-            return parsePlain(source)
-        }
-
-        var blocks: [Self] = []
-        for segment in segments {
-            switch segment {
-            case .table(let table):
-                blocks.append(Self(style: .table, text: AttributedString(table.header.joined(separator: " ")),
-                                  isQuote: false, listItem: nil, table: table))
-            case .text(let text):
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                if let parsed = parsePlain(text) {
-                    blocks.append(contentsOf: parsed)
-                } else {
-                    // Prose next to a table still has to render, even when it has no block structure.
-                    let inline = try? AttributedString(markdown: text,
-                                                       options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-                    blocks.append(Self(style: .paragraph, text: inline ?? AttributedString(text),
-                                       isQuote: false, listItem: nil))
-                }
-            }
-        }
-        return blocks.isEmpty ? nil : blocks
-    }
-
-    private static func segments(of source: String) -> [Segment] {
-        let lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var segments: [Segment] = []
-        var buffer: [String] = []
-        var openMarker: Character? = nil
-        var openLength = 0
-        var index = 0
-
-        func flush() {
-            if !buffer.isEmpty {
-                segments.append(.text(buffer.joined(separator: "\n")))
-                buffer = []
-            }
-        }
-
-        while index < lines.count {
-            let line = lines[index]
-            // A table inside a fenced block stays code, so track fences the same way fenceLanguages does.
-            var trimmed = line.trimmingCharacters(in: .whitespaces)
-            while trimmed.hasPrefix(">") {
-                trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-            }
-            if let marker = trimmed.first, marker == "`" || marker == "~" {
-                let run = trimmed.prefix(while: { $0 == marker })
-                if run.count >= 3 {
-                    if let current = openMarker {
-                        if marker == current, run.count >= openLength { openMarker = nil }
-                    } else {
-                        openMarker = marker
-                        openLength = run.count
-                    }
-                    buffer.append(line)
-                    index += 1
-                    continue
-                }
-            }
-
-            if openMarker == nil, index + 1 < lines.count,
-               let header = tableCells(line), !header.isEmpty,
-               let alignments = delimiterAlignments(lines[index + 1]), alignments.count == header.count {
-                var rows: [[String]] = []
-                var cursor = index + 2
-                while cursor < lines.count, let cells = tableCells(lines[cursor]), !cells.isEmpty {
-                    rows.append(cells)
-                    cursor += 1
-                }
-                flush()
-                segments.append(.table(.init(header: header, alignments: alignments, rows: rows)))
-                index = cursor
-                continue
-            }
-
-            buffer.append(line)
-            index += 1
-        }
-        flush()
-        return segments
-    }
-
-    /// A table can sit inside a block quote, so table rows are read with their quote markers
-    /// removed.
-    private static func unquoted(_ line: String) -> String {
-        var trimmed = line.trimmingCharacters(in: .whitespaces)
-        while trimmed.hasPrefix(">") {
-            trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-        }
-        return trimmed
-    }
-
-    /// Cells of one table row, or nil when the line has no pipe. `\|` stays a literal pipe.
-    private static func tableCells(_ line: String) -> [String]? {
-        let trimmed = unquoted(line)
-        guard trimmed.contains("|") else { return nil }
-        var body = Substring(trimmed)
-        if body.hasPrefix("|") { body = body.dropFirst() }
-        if body.hasSuffix("|") { body = body.dropLast() }
-
-        var cells: [String] = []
-        var current = ""
-        var escaped = false
-        for character in body {
-            if escaped {
-                current.append(character)
-                escaped = false
-            } else if character == "\\" {
-                escaped = true
-            } else if character == "|" {
-                cells.append(current.trimmingCharacters(in: .whitespaces))
-                current = ""
-            } else {
-                current.append(character)
-            }
-        }
-        if escaped { current.append("\\") }
-        cells.append(current.trimmingCharacters(in: .whitespaces))
-        return cells
-    }
-
-    /// The alignment row: dashes with optional colons, and nothing else.
-    private static func delimiterAlignments(_ line: String) -> [RoomAgentMarkdownTable.ColumnAlignment]? {
-        guard let cells = tableCells(line), !cells.isEmpty else { return nil }
-        var alignments: [RoomAgentMarkdownTable.ColumnAlignment] = []
-        for cell in cells {
-            let value = cell.trimmingCharacters(in: .whitespaces)
-            let leading = value.hasPrefix(":")
-            let trailing = value.hasSuffix(":")
-            var dashes = Substring(value)
-            if leading { dashes = dashes.dropFirst() }
-            if trailing { dashes = dashes.dropLast() }
-            guard !dashes.isEmpty, dashes.allSatisfy({ $0 == "-" }) else { return nil }
-            alignments.append(leading && trailing ? .center : (trailing ? .trailing : .leading))
-        }
-        return alignments
-    }
-
-    private static func parsePlain(_ source: String) -> [Self]? {
-        let mayContainBlocks = source.contains(where: { $0.isNewline || "#>-+*`~".contains($0) })
+        let mayContainBlocks = source.contains { $0.isNewline || "#>-+*`~".contains($0) }
             || source.drop(while: { $0 == " " }).first?.isNumber == true
             || source.hasPrefix("    ") || source.hasPrefix("\t")
         guard mayContainBlocks,
@@ -493,52 +346,62 @@ struct RoomAgentMarkdownBlock {
 
         var blocks: [Self] = []
         var seenListItems: Set<Int> = []
-        var codeIndex = 0
-        let languages = Self.fenceLanguages(in: source)
+        var table: TableBuilder?
         for (intent, range) in document.runs[\.presentationIntent] {
             guard let components = intent?.components, let kind = components.first?.kind else { return nil }
 
-            let style: Style
-            switch kind {
-            case .paragraph: style = .paragraph
-            case .header(let level): style = .heading(level: level)
-            case .codeBlock: style = .code
-            case .thematicBreak: style = .divider
-            default:
-                // Keep the original message for unsupported structures such as tables.
-                return nil
-            }
-
-            let ancestorKinds = components.dropFirst().map(\.kind)
-            var item: ListItem?
-            if let index = components.firstIndex(where: {
-                if case .listItem = $0.kind { return true }
-                return false
-            }), case .listItem(let ordinal) = components[index].kind {
-                let context = components[components.index(after: index)...]
-                let parentList = context.first {
+            let text = AttributedString(document[range])
+            let isQuote = components.dropFirst().contains { $0.kind == .blockQuote }
+            func listItem() -> ListItem? {
+                guard let index = components.firstIndex(where: {
+                    if case .listItem = $0.kind { return true }
+                    return false
+                }), case .listItem(let ordinal) = components[index].kind else { return nil }
+                let lists = components.dropFirst(index + 1).filter {
                     $0.kind == .orderedList || $0.kind == .unorderedList
                 }
-                let depth = context.filter {
-                    $0.kind == .orderedList || $0.kind == .unorderedList
-                }.count
-                item = .init(marker: parentList?.kind == .orderedList ? "\(ordinal)." : "•",
-                             depth: max(0, depth - 1),
+                return .init(marker: lists.first?.kind == .orderedList ? "\(ordinal)." : "•",
+                             depth: max(0, lists.count - 1),
                              showsMarker: seenListItems.insert(components[index].identity).inserted)
             }
 
-            var block = Self(style: style, text: AttributedString(document[range]),
-                             isQuote: ancestorKinds.contains(.blockQuote), listItem: item)
-            if style == .code {
-                if codeIndex < languages.count, !languages[codeIndex].isEmpty {
-                    block.language = languages[codeIndex]
+            if case .tableCell(let column) = kind, components.count >= 3,
+               case .table(let columns) = components[2].kind, columns.indices.contains(column) {
+                let row: Int
+                switch components[1].kind {
+                case .tableHeaderRow: row = 0
+                case .tableRow(let index): row = index
+                default: return nil
                 }
-                codeIndex += 1
+                if table?.identity != components[2].identity {
+                    if let table { blocks.append(table.block) }
+                    table = TableBuilder(identity: components[2].identity, columns: columns,
+                                         isQuote: isQuote, listItem: listItem())
+                }
+                table?.append(text, row: row, column: column)
+                continue
             }
-            blocks.append(block)
-        }
+            if let pending = table {
+                blocks.append(pending.block)
+                table = nil
+            }
 
-        // Preserve readable text when the reply contains only decorative separators.
+            let style: Style
+            var language: String?
+            switch kind {
+            case .paragraph: style = .paragraph
+            case .header(let level): style = .heading(level: level)
+            case .codeBlock(let info):
+                style = .code
+                language = info?.split(whereSeparator: \.isWhitespace).first.map(String.init)
+            case .thematicBreak: style = .divider
+            default: return nil
+            }
+            blocks.append(.init(style: style, text: text, isQuote: isQuote, listItem: listItem(), language: language))
+        }
+        if let table { blocks.append(table.block) }
+
+        // Keep paragraph-only messages on the whitespace-preserving inline path.
         guard blocks.contains(where: { $0.style != .divider }) else { return nil }
         return blocks.contains { $0.style != .paragraph || $0.isQuote || $0.listItem != nil } ? blocks : nil
     }

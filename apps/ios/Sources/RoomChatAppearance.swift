@@ -304,7 +304,10 @@ private struct RoomMessageReplyPan: UIGestureRecognizerRepresentable {
             // view the gesture is attached to, so the timeline's own scroll view is never
             // considered even if its content ever gets wider than the screen.
             guard let view = pan.view else { return true }
-            var candidate: UIView? = view.hitTest(pan.location(in: view), with: nil)
+            let location = pan.location(in: view)
+            let translation = pan.translation(in: view)
+            let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+            var candidate: UIView? = view.hitTest(start, with: nil)
             while let current = candidate {
                 if let scroll = current as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1 {
                     return false
@@ -367,8 +370,7 @@ extension AgentRunPhase {
     }
 }
 
-/// In-chat card for a request that still needs a decision. The decision itself stays in
-/// `RoomApprovalView`, which re-reads the request from its source before submitting.
+/// In-chat summary that opens the full request details.
 struct RoomChatApprovalCard: View {
     let approval: RoomApproval
 
@@ -398,7 +400,7 @@ struct RoomChatApprovalCard: View {
                 Text(approval.summary)
                     .font(.footnote)
                     .foregroundStyle(RoomTheme.secondaryText)
-                    .lineLimit(3)
+                    .lineLimit(approval.canDecideInChat ? nil : 3)
                     .multilineTextAlignment(.leading)
             }
             HStack(spacing: 6) {
@@ -423,148 +425,164 @@ struct RoomChatApprovalCard: View {
     }
 }
 
-/// Inline decision for a request that is still waiting in the chat timeline. The full review
-/// stays one tap away on the card above; these controls cover the same choices the detail page
-/// offers and go through the same consent check, confirmation step and haptics as
-/// `RoomApprovalView`.
+/// One confirmation and submission flow for the timeline and the full review.
+struct RoomApprovalDecisionFlow<Content: View>: View {
+    let store: RoomStore
+    let sessionID: UUID
+    let confirmationID: String
+    var onRecorded: (RoomApprovalConsent) -> Void = { _ in }
+    @ViewBuilder let content: (_ review: @escaping (RoomApprovalChoice, RoomApproval) -> Void,
+                               _ isSubmitting: Bool, _ reviewChanged: Bool) -> Content
+
+    @State private var selected: RoomApprovalConsent?
+    @State private var submission: RoomApprovalConsent?
+    @State private var reviewChanged = false
+
+    var body: some View {
+        content(review, submission != nil, reviewChanged)
+            .confirmationDialog("Confirm your decision", isPresented: Binding(
+                get: { selected != nil },
+                set: { if !$0 { selected = nil } }
+            ), titleVisibility: .visible, presenting: selected) { consent in
+                Button(consent.approval.displayTitle(for: consent.choice), role: consent.choice.reviewRole) {
+                    guard submission == nil else { return }
+                    guard store.isCurrentApprovalConsent(consent) else { markChanged(); return }
+                    selected = nil
+                    submission = consent
+                }
+                .disabled(!store.isCurrentApprovalConsent(consent))
+                .accessibilityIdentifier(confirmationID)
+                Button("Cancel", role: .cancel) {}
+            } message: { consent in
+                Text(verbatim: [consent.approval.displayTitle, consent.approval.source]
+                    .filter { !$0.isEmpty }.joined(separator: "\n"))
+            }
+            .onChange(of: selected.map { store.isCurrentApprovalConsent($0) }) { _, current in
+                if current == false { markChanged() }
+            }
+            .task(id: submission?.id) {
+                guard let consent = submission else { return }
+                RoomHaptics.impact(.light)
+                let result = await store.decide(consent)
+                guard !Task.isCancelled, submission?.id == consent.id else { return }
+                submission = nil
+                guard store.accountSessionID == consent.sessionID else { return }
+                switch result {
+                case .recorded:
+                    RoomHaptics.notify(.success)
+                    onRecorded(consent)
+                case .changed:
+                    RoomHaptics.notify(.warning)
+                    markChanged()
+                case .failed:
+                    RoomHaptics.notify(.error)
+                }
+            }
+            .onDisappear {
+                selected = nil
+                submission = nil
+            }
+    }
+
+    private func review(_ choice: RoomApprovalChoice, _ approval: RoomApproval) {
+        guard submission == nil else { return }
+        guard store.accountSessionID == sessionID,
+              let consent = store.approvalConsent(for: approval, choice: choice) else { markChanged(); return }
+        reviewChanged = false
+        selected = consent
+    }
+
+    private func markChanged() {
+        selected = nil
+        guard !reviewChanged else { return }
+        reviewChanged = true
+        AccessibilityNotification.Announcement(String(localized: "This request changed. Review the latest details before deciding.")).post()
+    }
+}
+
+extension RoomApprovalChoice {
+    var reviewRole: ButtonRole? {
+        id == "deny" || id == "reject" ? .destructive : nil
+    }
+}
+
+private extension RoomApproval {
+    var canDecideInChat: Bool {
+        isRoomPending && !originalAppOnly && sourceConsent != .unavailable && !choices.isEmpty
+            && (preview?.isEmpty ?? true)
+    }
+}
+
 struct RoomChatApprovalInlineDecision: View {
     let approval: RoomApproval
     let store: RoomStore
 
     @Environment(\.dynamicTypeSize) private var dynamicType
-    @State private var consent: RoomApprovalConsent?
-    @State private var submission: RoomApprovalConsent?
-    @State private var showsChangedNotice = false
 
-    /// Nothing can be decided from the timeline when the request itself is not submittable.
-    private var canDecide: Bool {
-        approval.isRoomPending && !approval.originalAppOnly && approval.sourceConsent != .unavailable
-    }
-
-    /// Up to three choices become buttons; the rest move into a menu. The last choice always
-    /// stays a button: sources append the refusal last (`apps/personal/server/decisions.mjs`
-    /// pushes `reject` after up to eight allow options), so a truncated row must never leave
-    /// the reader with allow-only buttons.
     private var buttonChoices: [RoomApprovalChoice] {
-        guard approval.choices.count > 3, let last = approval.choices.last else { return approval.choices }
-        return Array(approval.choices.prefix(2)) + [last]
+        guard approval.choices.count > 3 else { return approval.choices }
+        guard let refusal = approval.choices.first(where: { $0.reviewRole == .destructive }) else {
+            return Array(approval.choices.prefix(3))
+        }
+        return Array(approval.choices.filter { $0.id != refusal.id }.prefix(2)) + [refusal]
     }
 
     private var menuChoices: [RoomApprovalChoice] {
-        guard approval.choices.count > 3 else { return [] }
         let shown = Set(buttonChoices.map(\.id))
         return approval.choices.filter { !shown.contains($0.id) }
     }
 
-    @ViewBuilder
     var body: some View {
-        if canDecide, !approval.choices.isEmpty {
-            let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            VStack(alignment: .leading, spacing: 8) {
-                layout {
-                    ForEach(buttonChoices) { choice in
-                        Button(role: role(for: choice)) { review(choice) } label: {
-                            Text(approval.displayTitle(for: choice))
+        if approval.canDecideInChat {
+            RoomApprovalDecisionFlow(store: store, sessionID: store.accountSessionID, confirmationID: "room-chat-approval-confirm") { review, isSubmitting, changed in
+                VStack(alignment: .leading, spacing: 8) {
+                    if dynamicType.isAccessibilitySize {
+                        VStack(spacing: 8) { choiceButtons(review, singleLine: false) }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { choiceButtons(review, singleLine: true) }
+                            VStack(spacing: 8) { choiceButtons(review, singleLine: false) }
+                        }
+                    }
+                    if !menuChoices.isEmpty {
+                        Menu {
+                            ForEach(menuChoices) { choice in
+                                Button(approval.displayTitle(for: choice), role: choice.reviewRole) { review(choice, approval) }
+                                    .accessibilityIdentifier("room-chat-approval-choice-\(choice.id)")
+                            }
+                        } label: {
+                            Label("More choices", systemImage: "ellipsis")
                                 .font(.subheadline.weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(3)
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .frame(minHeight: 44)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(submission != nil)
-                        .accessibilityIdentifier("room-chat-approval-choice-\(choice.id)")
+                        .accessibilityIdentifier("room-chat-approval-more")
+                    }
+                    if changed {
+                        Label("This request changed. Review the latest details before deciding.", systemImage: "arrow.clockwise")
+                            .font(.footnote)
+                            .foregroundStyle(RoomTheme.attention)
+                            .accessibilityIdentifier("room-approval-changed")
                     }
                 }
-                // The overflow menu gets its own row: four controls in one row on a 393pt
-                // screen leave the labels wrapped into three or four lines each.
-                if !menuChoices.isEmpty {
-                    Menu {
-                        ForEach(menuChoices) { choice in
-                            Button(approval.displayTitle(for: choice), role: role(for: choice)) { review(choice) }
-                                .accessibilityIdentifier("room-chat-approval-choice-\(choice.id)")
-                        }
-                    } label: {
-                        Label("More choices", systemImage: "ellipsis")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(submission != nil)
-                    .accessibilityIdentifier("room-chat-approval-more")
-                }
-                if showsChangedNotice {
-                    Label("This request changed. Review the latest details before deciding.", systemImage: "arrow.clockwise")
-                        .font(.footnote)
-                        .foregroundStyle(RoomTheme.attention)
-                        .accessibilityIdentifier("room-approval-changed")
-                }
-            }
-            .confirmationDialog("Confirm your decision", isPresented: Binding(
-                get: { consent != nil },
-                set: { if !$0 { consent = nil } }
-            ), titleVisibility: .visible, presenting: consent) { reviewed in
-                Button(reviewed.approval.displayTitle(for: reviewed.choice), role: role(for: reviewed.choice)) {
-                    submit(reviewed)
-                }
-                .disabled(!store.isCurrentApprovalConsent(reviewed))
-                .accessibilityIdentifier("room-chat-approval-confirm")
-                Button("Cancel", role: .cancel) {}
-            } message: { reviewed in
-                Text(verbatim: [reviewed.approval.displayTitle, reviewed.approval.source]
-                    .filter { !$0.isEmpty }.joined(separator: "\n"))
-            }
-            .task(id: submission?.id) {
-                guard let reviewed = submission else { return }
-                // A session switch while the dialog was open must not read as a failed decision.
-                guard store.accountSessionID == reviewed.sessionID else {
-                    submission = nil
-                    announceChange()
-                    return
-                }
-                RoomHaptics.impact(.light)
-                let result = await store.decide(reviewed)
-                guard !Task.isCancelled, submission?.id == reviewed.id else { return }
-                switch result {
-                case .recorded:
-                    RoomHaptics.notify(.success)
-                    showsChangedNotice = false
-                case .changed:
-                    RoomHaptics.notify(.warning)
-                    announceChange()
-                case .failed: RoomHaptics.notify(.error)
-                }
-                submission = nil
+                .disabled(isSubmitting)
             }
         }
     }
 
-    /// Refusals are the destructive choice. Sources name them `deny` (guest cards) or `reject`
-    /// (tool decisions); anything else stays a normal button.
-    private func role(for choice: RoomApprovalChoice) -> ButtonRole? {
-        ["deny", "reject"].contains(choice.id) ? .destructive : nil
-    }
-
-    private func review(_ choice: RoomApprovalChoice) {
-        guard let reviewed = store.approvalConsent(for: approval, choice: choice) else {
-            announceChange()
-            return
+    private func choiceButtons(_ review: @escaping (RoomApprovalChoice, RoomApproval) -> Void,
+                               singleLine: Bool) -> some View {
+        ForEach(buttonChoices) { choice in
+            Button(role: choice.reviewRole) { review(choice, approval) } label: {
+                Text(approval.displayTitle(for: choice))
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: singleLine, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("room-chat-approval-choice-\(choice.id)")
         }
-        showsChangedNotice = false
-        consent = reviewed
-    }
-
-    private func submit(_ reviewed: RoomApprovalConsent) {
-        guard submission == nil else { return }
-        guard store.isCurrentApprovalConsent(reviewed) else { announceChange(); return }
-        consent = nil
-        submission = reviewed
-    }
-
-    /// Shown on screen as well as announced: a button that does nothing looks broken to anyone
-    /// who is not using VoiceOver.
-    private func announceChange() {
-        showsChangedNotice = true
-        AccessibilityNotification.Announcement(String(localized: "This request changed. Review the latest details before deciding.")).post()
     }
 }
 
