@@ -475,6 +475,16 @@ async function hostedFirstScreen() {
     returnReceipt();
     receiptGate = undefined;
     await (await firstReceipt).finished();
+    // The conversation was left while that send was in flight, so its receipt has to reach the stored outbox.
+    await expect.poll(() => page.evaluate(() => {
+      for (let index = 0; index < sessionStorage.length; index += 1) {
+        const key = sessionStorage.key(index);
+        if (!key?.endsWith('.outbox')) continue;
+        const attempt = JSON.parse(sessionStorage.getItem(key) ?? 'null')?.attempt;
+        if (attempt?.text === '先等这条回复') return attempt.jobId ?? null;
+      }
+      return null;
+    })).toBeTruthy();
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
     await page.reload();

@@ -89,6 +89,18 @@ function readOutbox(draftKey: string): Outbox {
   return { attempt, queued };
 }
 
+// A conversation left while its send was in flight owns a new copy of the outbox, so the receipt is merged into
+// the stored attempt by client id instead of overwriting what that copy wrote.
+function mergeStoredReceipt(draftKey: string, clientId: string, receipt: { jobId?: string; cleared?: boolean }) {
+  const { attempt, queued } = readOutbox(draftKey);
+  // An abandoned attempt stays abandoned: the reader already chose to stop waiting for it.
+  if (!attempt || attempt.clientId !== clientId || attempt.abandoned) return;
+  const merged: SendAttempt = receipt.cleared
+    ? { ...attempt, jobId: undefined, cleared: true }
+    : typeof receipt.jobId === "string" ? { ...attempt, jobId: receipt.jobId } : attempt;
+  writeStored(`${draftKey}.outbox`, JSON.stringify({ attempt: merged, queued }));
+}
+
 function mergeTurns(first: Turn[], second: Turn[]) {
   return [...new Map([...first, ...second].map(turn => [turn.id, turn])).values()];
 }
@@ -215,6 +227,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   useEffect(() => {
     if (matched && !sending && updateAttempt(null)) setConfirmedJob(undefined);
   }, [matched, sending]);
+
+  // A receipt that arrived while this conversation was closed is already stored, so it is adopted instead of
+  // leaving an unconfirmed message that holds the queue.
+  useEffect(() => {
+    if (!attempt || attempt.jobId || attempt.abandoned || confirmedJob || sending) return;
+    const stored = parseAttempt((readJSON(outboxKey) as Partial<Outbox> | null)?.attempt);
+    if (!stored || stored.clientId !== attempt.clientId || !stored.jobId) return;
+    setConfirmedJob(stored.jobId);
+    updateAttempt({ ...attempt, jobId: stored.jobId });
+  }, [attempt, confirmedJob, outboxKey, sending]);
 
   const missingTurn = useRef(0);
   const readTurns = useRef<Turn[] | undefined>(undefined);
@@ -493,8 +515,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     attach.current = true;
     try {
       const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
-      // A reopened conversation owns a new copy of the outbox and recovers this receipt by client id.
-      if (!mounted.current) return;
+      // A reopened conversation owns a new copy of the outbox, so an unmounted send merges its receipt by client id.
+      if (!mounted.current) { mergeStoredReceipt(draftKey, input.clientId, result); return; }
       if (result.cleared) {
         setConfirmedJob(undefined);
         if (!updateAttempt({ ...input, jobId: undefined, cleared: true })) setActionError(storageError);
