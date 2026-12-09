@@ -1080,7 +1080,8 @@ export async function createPersonalServer(options = {}) {
         const teams = threads.filter(thread => thread.taskTeam && thread.memberIds?.includes('self'));
         const tasks = teams.map(thread => {
           const source = threads.find(item => item.id === thread.taskTeam.sourceThreadId);
-          const decision = source?.decisions.find(item => item.result?.threadId === thread.id);
+          // Only a temporary task team decision is this task's origin; an ordinary chat action may also point at the team thread.
+          const decision = source?.decisions.find(item => item.taskTeamDraft && item.result?.threadId === thread.id);
           const receipt = source?.messages.find(message => message.taskTeamReceipt?.threadId === thread.id);
           return { team: taskTeamWorkView(store, thread, decisions.clock), decision: decision ? decisionView(store, decision, decisions.clock) : undefined,
             origin: { threadId: thread.taskTeam.sourceThreadId, ...(decision ? { decisionId: decision.id, decisionPending: decision.state === 'pending' } : {}),

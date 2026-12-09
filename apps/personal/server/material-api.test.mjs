@@ -319,9 +319,17 @@ test('agent work lists each task once, keeps unseen deliveries and records a vie
   const draft = savedReply(store, team, { title: '未固定的中间稿', text: 'intermediate draft', runId: 'run_draft' });
   team.messages.push(message('msg_plain_chat', [], { text: '普通聊天正文' }));
   store.put('thread', team);
+  // An ordinary chat action that happens to target the team thread is not this task's origin decision.
+  const source = thread('thr_work_source', '原聊天');
+  source.decisions.push(
+    { id: 'dec_ordinary', kind: 'chat_action', state: 'decided', createdAt: stamp, result: { threadId: 'thr_work_team', title: '青海过年攻略', messageId: null, status: 'completed' } },
+    { id: 'dec_team', kind: 'chat_action', state: 'decided', createdAt: stamp, taskTeamDraft: { title: '青海过年攻略', text: '做一份攻略', steps: [] },
+      result: { threadId: 'thr_work_team', title: '青海过年攻略', messageId: null, status: 'completed' } });
+  store.put('thread', source);
   const listed = await f.request('agent-work');
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.body.tasks.map(task => task.team.id), ['thr_work_team']);
+  assert.equal(listed.body.tasks[0].origin.decisionId, 'dec_team');
   assert.deepEqual(listed.body.tasks[0].team.messages.map(item => item.id), ['msg_run_first']);
   assert.deepEqual(listed.body.tasks[0].team.artifacts.map(item => item.id), [delivery.id]);
   assert.equal(listed.body.tasks[0].team.messages[0].text, '第一天 抵达西宁');
