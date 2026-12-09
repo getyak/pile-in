@@ -8,13 +8,13 @@ import { syncNativeServices, nativeSource } from './native-services.mjs';
 import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
-import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
+import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftChatAttachment, readChatAttachment, removeDraftChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
 import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from './mcp-sdk.mjs';
 import { ChatTools } from './chat-tools.mjs';
-import { isOpenTaskTeamFor } from './task-identity.mjs';
+import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
 import { validateBearerToken } from './vault.mjs';
@@ -59,7 +59,6 @@ import { readPiIdentity, resolveExecution, watchAgentProfiles } from './agent-pr
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoDir = resolve(appDir, '../..');
-const terminal = ['completed', 'failed', 'cancelled', 'blocked', 'unknown'];
 
 function invalid(message) { throw new APIError(400, 'bad_request', message); }
 
@@ -1381,10 +1380,13 @@ export async function createPersonalServer(options = {}) {
         const record = store.idempotent(`threads:${threadId}:withdraw`, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           if (!thread.memberIds?.includes('self')) throw new APIError(403, 'not_a_member', '你不是这个会话的成员');
-          return withdrawSupplement(store, thread, body.messageId, now());
+          // The same task the append options named: a supplement is always taken back from the task it belongs to.
+          const team = currentTaskTeam(store, thread);
+          if (!team) throw new APIError(404, 'not_found', '这个会话没有可以取回补充的任务');
+          return withdrawSupplement(store, team, body.messageId, now());
         });
-        notify({ threadId });
         const thread = record.thread || record;
+        notify({ threadId: thread.id || threadId });
         return json(response, 200, { ...thread, ...projectTimeline(thread), withdrawn: record.message });
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/(retry|reconcile|cancel)$/))) {
