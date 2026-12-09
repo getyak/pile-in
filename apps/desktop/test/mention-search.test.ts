@@ -132,4 +132,7 @@ it("tells two same names apart by what actually differs between them", () => {
   expect(mentionDetail({ name: "李四", handle: "lisi", description: "写初稿" })).toBe("@lisi");
   const long = { name: "王五", handle: "wangwu", description: "核对冬季路况并给出结论以及需要人工确认的部分" };
   expect(mentionDetail(long, [long, { name: "王五", handle: "wangwu2" }])).toBe("@wangwu · 核对冬季路况并给出结论以及需要人工确…");
+  // One identity listed twice is still one identity: only a different handle can make a source shared.
+  const listedTwice = { name: "张三", handle: "zhangsan", sourceName: "复核服务" };
+  expect(mentionDetail(listedTwice, [listedTwice, { ...listedTwice }])).toBe("@zhangsan · 复核服务");
 });
