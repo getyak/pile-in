@@ -216,8 +216,20 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["room-open-agent-chat"])
         wait(identified("room-chat-detail", in: app))
         send(fixture.inference?.owned.prompt ?? "Continue the source conversation.", in: app)
-        wait(message(fixture.inference?.owned.reply ?? "Confirmed on the source Agent.", in: app),
-             timeout: fixture.inference == nil ? 25 : 125)
+        let reply = message(fixture.inference?.owned.reply ?? "Confirmed on the source Agent.", in: app)
+        wait(reply, timeout: fixture.inference == nil ? 25 : 125)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "room-agent-excerpt-open-"
+        )).firstMatch.exists)
+        if fixture.inference == nil {
+            reply.press(forDuration: 0.8)
+            let copy = identified("room-message-copy", in: app)
+            wait(copy)
+            XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH %@", "room-agent-excerpt-open-"
+            )).firstMatch.exists)
+            tap(copy)
+        }
         let original: Status = try await read("read-paired-source", at: endpoint)
         XCTAssertTrue(original.ok)
 

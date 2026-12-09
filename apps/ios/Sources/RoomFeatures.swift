@@ -433,9 +433,13 @@ struct RoomChatView: View {
         return nil
     }
 
+    private var canOfferAgentExcerpt: Bool {
+        allowReadObservation && scenePhase == .active && chat.kind == .agent && !store.agentExcerptOptions.isEmpty
+    }
+
     private var canReviewExcerpt: Bool {
         guard let excerptReview else { return false }
-        return allowReadObservation && scenePhase == .active && store.isCurrentAgentExcerptOrigin(excerptReview.origin)
+        return canOfferAgentExcerpt && store.isCurrentAgentExcerptOrigin(excerptReview.origin)
     }
 
     private var replyTargetIsVisible: Bool {
@@ -772,6 +776,7 @@ struct RoomChatView: View {
     private func timeline(scroll: ScrollViewProxy, tailID: String?, loadingOlder: Bool,
                           rows: [TimelineRow]) -> some View {
         let firstPendingID = rows.first { $0.pending != nil }?.pending?.id
+        let offersExcerpt = canOfferAgentExcerpt
         return LazyVStack(spacing: 9) {
             if let context = historyContext { olderHistoryControl(context, loading: loadingOlder) }
             if rows.isEmpty && pending.isEmpty {
@@ -817,7 +822,7 @@ struct RoomChatView: View {
                         }
                     } else {
                         messageRow(entry.message, previous: entry.previous, previousTime: entry.previousTime,
-                                   next: entry.next, scroll: scroll)
+                                   next: entry.next, offersExcerpt: offersExcerpt, scroll: scroll)
                         if entry.message.id == tailID {
                             Color.clear.frame(height: 1)
                                 .onScrollVisibilityChange(threshold: 0.5) { visible in
@@ -1143,13 +1148,14 @@ struct RoomChatView: View {
 
     @ViewBuilder
     private func messageRow(_ message: RoomMessage, previous: RoomMessage?, previousTime: Date?,
-                            next: RoomMessage?, scroll: ScrollViewProxy) -> some View {
+                            next: RoomMessage?, offersExcerpt: Bool, scroll: ScrollViewProxy) -> some View {
         let startsGroup = !continuesRun(message, after: previous, previousTime: previousTime)
         let endsGroup = !continuesRun(next, after: message, previousTime: message.time ?? previousTime)
         let grouping = RoomBubbleGrouping(hasPrevious: !startsGroup, hasNext: !endsGroup)
         let quote = message.replyTo.flatMap { target in messages.first { $0.id == target } }
         let quoteHistory = quote == nil && message.replyTo != nil ? historyContext : nil
         let reactions = reactionControls(for: message)
+        let excerptOrigin = offersExcerpt ? store.agentExcerptOrigin(chat: chat, message: message) : nil
         let request = RoomChatShareRequest(messageID: message.id, sessionID: store.accountSessionID, text: message.text)
         RoomMessageBubble(message: message, showsSender: startsGroup && !message.isMine, quote: quote,
                 avatar: endsGroup ? store.avatar(for: message, in: chat) : nil,
@@ -1187,24 +1193,15 @@ struct RoomChatView: View {
                           canRetry: olderHistoryError?.context == context && olderHistoryError?.replyID == message.id,
                           load: { requestOlderHistory(context, replyID: message.id) })
                 }, pinAction: groupPinAction(for: message), grouping: grouping, showsAvatar: endsGroup && !message.isMine,
-                colorsSenderName: chat.kind == .group)
+                colorsSenderName: chat.kind == .group, onExcerpt: excerptOrigin.map { origin in
+                    {
+                        guard canOfferAgentExcerpt, store.isCurrentAgentExcerptOrigin(origin) else { return }
+                        excerptReview = RoomAgentExcerptReview(origin: origin, text: message.text)
+                    }
+                })
         if let reactions, reactions.summary.total > 0 || reactions.unconfirmed {
             reactions
                 .disabled(reactionsDisabled)
-        }
-        if allowReadObservation, scenePhase == .active,
-           let origin = store.agentExcerptOrigin(chat: chat, message: message) {
-            Button {
-                guard store.isCurrentAgentExcerptOrigin(origin) else { return }
-                excerptReview = RoomAgentExcerptReview(origin: origin, text: message.text)
-            } label: {
-                Label("Choose excerpt for Agent", systemImage: "text.quote")
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.borderless)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("room-agent-excerpt-open-\(message.id)")
         }
         if message.isMine, let run = message.trackableRun, run.phase?.isTerminal == false,
            store.canTrackAgentRun(in: chat) {
@@ -2062,6 +2059,7 @@ private struct RoomMessageBubble: View {
     var grouping: RoomBubbleGrouping = .single
     var showsAvatar = false
     var colorsSenderName = false
+    var onExcerpt: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var oppositeInset = 35
     @State private var isGrowing = false
@@ -2159,6 +2157,10 @@ private struct RoomMessageBubble: View {
                             Button("Forward or share", systemImage: "square.and.arrow.up", action: onShare)
                                 .accessibilityIdentifier("room-message-share")
                         }
+                        if let onExcerpt {
+                            Button("Send excerpt to Agent", systemImage: "text.quote", action: onExcerpt)
+                                .accessibilityIdentifier("room-agent-excerpt-open-\(message.id)")
+                        }
                         if let pinAction {
                             Button(pinAction.pinned ? "Unpin message" : "Pin message",
                                    systemImage: pinAction.pinned ? "pin.slash" : "pin", action: pinAction.update)
@@ -2190,6 +2192,7 @@ private struct RoomMessageBubble: View {
                 if let onReply { Button("Reply", action: onReply) }
                 if let onCopy { Button("Copy", action: onCopy) }
                 if let onShare { Button("Forward or share", action: onShare) }
+                if let onExcerpt { Button("Send excerpt to Agent", action: onExcerpt) }
                 if let pinAction { Button(pinAction.pinned ? "Unpin message" : "Pin message", action: pinAction.update) }
             }
             if !message.isMine { Spacer(minLength: min(oppositeInset, 76)) }
@@ -2302,8 +2305,9 @@ private struct RoomMessageBubble: View {
     }
 }
 
-private struct RoomAgentMarkdownBlockView: View, Equatable {
+struct RoomAgentMarkdownBlockView: View, Equatable {
     let block: RoomAgentMarkdownBlock
+    var showsCopyButton = true
 
     var body: some View {
         Group {
@@ -2368,18 +2372,20 @@ private struct RoomAgentMarkdownBlockView: View, Equatable {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(RoomTheme.secondaryText)
                     Spacer(minLength: 0)
-                    Button {
-                        UIPasteboard.general.string = String(block.text.characters)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.caption.weight(.semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(.rect)
+                    if showsCopyButton {
+                        Button {
+                            UIPasteboard.general.string = String(block.text.characters)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption.weight(.semibold))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(RoomTheme.accent)
+                        .accessibilityLabel("Copy code")
+                        .accessibilityIdentifier("room-agent-markdown-code-copy")
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(RoomTheme.accent)
-                    .accessibilityLabel("Copy code")
-                    .accessibilityIdentifier("room-agent-markdown-code-copy")
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
