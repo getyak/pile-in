@@ -141,6 +141,8 @@ try {
         localProfileAgents: [...localProfileAgents.values()], otherProfileAgents });
     }
     if (path === '/library/artifacts' && request.method() === 'GET') return fulfill({ artifacts: [] });
+    // The composer asks what an append would do as soon as a conversation is open.
+    if (path.endsWith('/append-options')) return fulfill({ target: null, queue: { available: false, reason: '' }, amend: { available: false, reason: '' }, stopRedo: { available: false }, original: { available: false }, withdraw: [] });
     if (path.startsWith('/threads/')) return fulfill(threads[path.split('/')[2]]);
     const soulMatch = path.match(/^\/contacts\/([^/]+)\/workspace(?:\/soul)?$/);
     if (soulMatch && path.endsWith('/soul')) return fulfill({ file: souls.get(soulMatch[1]) || null });
