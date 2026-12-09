@@ -53,8 +53,12 @@ export class AgentScheduler {
   capability(contactId) {
     const contact = this.messenger.publicContact(this.store.require('contact', contactId));
     const connection = contact.binding?.type === 'connection' ? this.store.get('connection', contact.binding.connectionId) : null;
-    const supported = contact.kind === 'agent' && (contact.binding?.type === 'local' ? ['codex', 'claude', 'pi'].includes(contact.binding.localAgentId) : connection?.type === 'a2a');
-    return { contact, supported, autonomousSupported: supported && contact.binding.type === 'local',
+    const local = contact.binding?.type === 'local';
+    const autonomousSupported = contact.kind === 'agent' && local
+      && ['codex', 'claude', 'pi'].includes(contact.binding.localAgentId);
+    const supportsACP = local && contact.execution?.runtime?.protocol === 'acp';
+    const supported = contact.kind === 'agent' && (autonomousSupported || supportsACP || connection?.type === 'a2a');
+    return { contact, supported, autonomousSupported,
       unsupportedReason: supported ? '' : contact.kind === 'human' ? '人类联系人没有 Agent 调度器' : '工具连接需要明确的聊天后端，暂不支持自动调度' };
   }
   record(contactId) {

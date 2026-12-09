@@ -152,3 +152,23 @@ test('managed ACP starts in the selected directory and resumes only within the s
   assert.equal(switched.turns, 1);
   assert.notEqual(switched.id, begun.id);
 }));
+
+test('adopted ACP agents use the existing fixed schedule and execution ledger', () => host(async ({ api, server, until }) => {
+ const id = 'agent_acp_synthetic';
+ await api('/contacts/local', { agentIds: ['acp_synthetic'], clientId: 'schedule-adopt' });
+ const before = await api('/contacts/' + id + '/control');
+ assert.equal(before.body.supported, true);
+ assert.equal(before.body.autonomousSupported, false);
+ const saved = await api('/contacts/' + id + '/control', {
+   version: before.body.version, clientId: 'schedule-save', goal: { text: 'Reply to this fixed schedule.', status: 'active' },
+   scheduler: { ...before.body.scheduler, enabled: true, mode: 'daily' },
+ });
+ assert.equal(saved.status, 200, JSON.stringify(saved.body));
+ const run = await api('/contacts/' + id + '/run', { version: saved.body.version, clientId: 'schedule-run' });
+ assert.equal(run.status, 202, JSON.stringify(run.body));
+ const task = () => server.store.require('thread', run.body.threadId).runs.find(item => item.id === run.body.runId);
+ await until(() => ['completed', 'failed', 'blocked', 'unknown'].includes(task().status));
+ assert.equal(task().status, 'completed', JSON.stringify(task()));
+ assert.equal(task().executionSnapshot.runtime.protocol, 'acp');
+ assert.equal(task().agentSchedule.mode, 'daily');
+}));

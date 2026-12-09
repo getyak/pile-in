@@ -7,6 +7,7 @@ import { spawn as nativeSpawn } from 'node:child_process';
 import { AssistantManagerError, fail, boundedDownload, safeRelative, webURL, runChild, installBinary, npmExecutable, ownedExecutable, ownedDirectory, installerEnvironment, installedNpmOwner, processGroupAlive, uvExecutable } from './assistant-install.mjs';
 export { AssistantManagerError } from './assistant-install.mjs';
 export const ASSISTANT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
+const ICON_DIRECTORY = new URL('.', ASSISTANT_REGISTRY_URL).href;
 const MINION_PYPI_URL = 'https://pypi.org/pypi/minion-code/json';
 const DAY = 24 * 60 * 60 * 1000;
 const LEGACY_UV_REASON = '这个助手需要 Python/uv 安装，暂请从项目主页安装';
@@ -26,6 +27,7 @@ export function assistantEnvironment(env = process.env, home = homedir()) {
 const NATIVE = Object.freeze([{
   id: 'codex',
   name: 'Codex',
+  description: '阅读仓库、修改代码并运行验证。',
   package: '@openai/codex',
   bin: 'codex',
   repository: 'https://github.com/openai/codex',
@@ -34,6 +36,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'claude',
   name: 'Claude Code',
+  description: '理解大型代码库、重构和审查代码。',
   package: '@anthropic-ai/claude-code',
   bin: 'claude',
   repository: 'https://github.com/anthropics/claude-code',
@@ -42,6 +45,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'pi',
   name: 'Pi',
+  description: '轻量终端编码助手，可沿用已配好的模型与扩展。',
   package: '@mariozechner/pi-coding-agent',
   bin: 'pi',
   repository: 'https://github.com/badlogic/pi-mono',
@@ -50,6 +54,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'gemini',
   name: 'Gemini CLI',
+  description: '在终端分析项目、编辑代码和运行命令。',
   package: '@google/gemini-cli',
   bin: 'gemini',
   repository: 'https://github.com/google-gemini/gemini-cli',
@@ -58,6 +63,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'opencode',
   name: 'OpenCode',
+  description: '开源编码助手，可使用已配置的模型提供商。',
   package: 'opencode-ai',
   bin: 'opencode',
   repository: 'https://github.com/anomalyco/opencode',
@@ -166,7 +172,20 @@ function distribution(agent, platform, arch) {
     reason: '目录暂未提供适合这台电脑的安装包'
   };
 }
-function cleanRegistry(body, platform, arch) {
+function registryIcon(id, value) {
+  const expected = ICON_DIRECTORY + id + '.svg';
+  return value === expected ? expected : null;
+}
+function registryDetails(item) {
+  const authors = Array.isArray(item.authors) ? item.authors.slice(0, 8).map(value => text(value, 100)).filter(Boolean) : [];
+  return {
+    authors,
+    website: webURL(item.website),
+    license: text(item.license, 100),
+    licenseUrl: webURL(item.licenseUrl)
+  };
+}
+function cleanRegistry(body, platform, arch, previous, observedAt) {
   if (!body || !Array.isArray(body.agents) || body.agents.length > 500) fail(502, 'invalid_registry', '官方目录格式暂不可用');
   const seen = new Set(),
     entries = [];
@@ -183,6 +202,9 @@ function cleanRegistry(body, platform, arch) {
       kind: 'acp',
       repository: webURL(item.repository) || webURL(item.website),
       latestVersion: item.version,
+      ...registryDetails({ ...item, licenseUrl: item.license_url }),
+      icon: registryIcon(item.id, item.icon),
+      firstSeenAt: previous.has(item.id) ? previous.get(item.id) : observedAt,
       ...dist
     });
   }
@@ -215,7 +237,8 @@ export class AssistantManager {
       catalog: {
         checkedAt: null,
         native: {},
-        registry: []
+        registry: [],
+        registryCheckedAt: null
       },
       active: {},
       operations: [],
@@ -233,6 +256,7 @@ export class AssistantManager {
     this.closedChildren = new WeakSet();
     this.childJobs = new WeakMap();
     this.probes = new Map();
+    this.catalogIcons = new Map();
     this.closed = false;
     this.storageAvailable = false;
     this.ready = this.load().catch(() => {
@@ -295,7 +319,8 @@ export class AssistantManager {
         catalog: {
           checkedAt: atTime(cached.checkedAt) ? cached.checkedAt : null,
           native: cached.native && typeof cached.native === 'object' ? cached.native : {},
-          registry: clean
+          registry: clean,
+          registryCheckedAt: atTime(cached.registryCheckedAt) ? cached.registryCheckedAt : atTime(cached.checkedAt) ? cached.checkedAt : null
         },
         active: Object.fromEntries(Object.entries(stored.active).filter(([id, entry]) => safeId(id) && entry && typeof entry === 'object' && !Array.isArray(entry))),
         operations: stored.operations.slice(-200),
@@ -530,7 +555,10 @@ export class AssistantManager {
           signal: controller.signal
         });
         const previous = next.registry.find(isMinionPyPIEntry);
-        next.registry = cleanRegistry(JSON.parse(raw.toString('utf8')), this.platform, this.arch);
+        const known = new Map(next.registry.map(entry => [entry.id.slice(4), atTime(entry.firstSeenAt) ? entry.firstSeenAt : null]));
+        const observedAt = this.stamp();
+        next.registry = cleanRegistry(JSON.parse(raw.toString('utf8')), this.platform, this.arch, known, next.registryCheckedAt ? observedAt : null);
+        next.registryCheckedAt = observedAt;
         succeeded++;
         const minion = next.registry.find(isMinionPyPIEntry);
         if (!minion) return;
@@ -614,7 +642,7 @@ export class AssistantManager {
         id: item.id,
         localAgentId: item.id,
         name: item.name,
-        description: '沿用本机账号与配置的助手',
+        description: item.description,
         kind: 'native',
         installed: Boolean(launch),
         installedVersion: launch?.version || null,
@@ -666,6 +694,9 @@ export class AssistantManager {
         source: managed ? 'managed' : launch ? 'system' : null,
         path: launch?.command || null,
         repository: webURL(item.repository),
+        ...registryDetails(item),
+        hasIcon: Boolean(registryIcon(item.id.slice(4), item.icon)),
+        firstSeenAt: atTime(item.firstSeenAt) ? item.firstSeenAt : null,
         ...(item.reason ? {
           reason: item.reason
         } : !this.storageAvailable && plan ? {
@@ -684,6 +715,34 @@ export class AssistantManager {
       entries: [...native, ...acp],
       operations: this.state.operations.map(publicOperation)
     };
+  }
+  async catalogIcon(id) {
+    await this.ready;
+    if (this.closed || !safeId(id) || !id.startsWith('acp_')) return null;
+    const entry = this.state.catalog.registry.find(item => item.id === id);
+    const url = registryIcon(id.slice(4), entry?.icon);
+    if (!url) return null;
+    const cached = this.catalogIcons.get(url);
+    if (cached?.expires > this.now()) return cached.result;
+    if (this.catalogIcons.size >= 128) this.catalogIcons.delete(this.catalogIcons.keys().next().value);
+    const controller = new AbortController();
+    this.controllers.add(controller);
+    const result = (async () => {
+      const bytes = await boundedDownload((href, init) => this.fetch(href, { ...init, redirect: 'error' }), url, {
+        limit: 64 * 1024, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)])
+      });
+      const svg = bytes.toString('utf8').replace(/^\uFEFF/, '').replace(/^\s*<\?xml[^?]*\?>/, '')
+        .replace(/^(?:\s*<!--[\s\S]*?-->)+/, '').trim();
+      // The renderer uses a standalone SVG image. Never inline registry markup.
+      if (!/^<svg(?:\s|>)/.test(svg) || !/<\/svg>\s*$/.test(svg)) return null;
+      return 'data:image/svg+xml;base64,' + bytes.toString('base64');
+    })().catch(() => {
+      const failed = this.catalogIcons.get(url);
+      if (failed?.result === result) failed.expires = this.now() + 5 * 60_000;
+      return null;
+    }).finally(() => this.controllers.delete(controller));
+    this.catalogIcons.set(url, { expires: this.now() + DAY, result });
+    return result;
   }
   descriptor(id) {
     const native = NATIVE.find(item => item.id === id);

@@ -30,8 +30,8 @@ const formatDate = (value: string, timeZone?: string) => {
   catch { return new Date(value).toLocaleString("zh-CN"); }
 };
 
-export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged }: {
-  contact: Contact; onClose: () => void; onEdit: () => void; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; pendingApprovals: number; onApprovals: () => void; onShare?: () => void; onGroupShare?: () => void; onWorkingDirectoryChanged?: () => void;
+export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, initialRunsOpen = false }: {
+  contact: Contact; onClose: () => void; onEdit: () => void; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; pendingApprovals: number; onApprovals: () => void; onShare?: () => void; onGroupShare?: () => void; onWorkingDirectoryChanged?: () => void; initialRunsOpen?: boolean;
 }) {
   const description = contact.card?.description ?? contactDescription(contact);
   const workspace = contact.kind === "agent" && contact.binding?.type === "local" && !contact.systemRole && contact.added !== false;
@@ -42,7 +42,11 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
   const [soulEditing, setSoulEditing] = useState(false);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
   const [updatedSoul, setUpdatedSoul] = useState<WorkspaceFile>();
-  const [runsOpen, setRunsOpen] = useState(false);
+  const [runsOpen, setRunsOpen] = useState(initialRunsOpen);
+  const runsToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (initialRunsOpen) runsToggle.current?.scrollIntoView({ block: "start" });
+  }, [initialRunsOpen]);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
@@ -152,7 +156,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
       {contact.kind === "agent" && (soulWorkspace || contact.binding) && <AgentSoul key={String(soulWorkspace)} contact={contact}
         workspace={soulWorkspace} editing={soulEditing} onEditing={setSoulEditing} onChanged={onChanged} workspaceRevision={workspaceRevision} onWorkspaceSaved={setUpdatedSoul} />}
       <div className="im-agent-profile-details" hidden={soulEditing}>
-      {contact.kind === "agent" && <button type="button" className="im-agent-basic im-agent-run-link" data-testid="im-agent-runs-open"
+      {contact.kind === "agent" && <button ref={runsToggle} type="button" className="im-agent-basic im-agent-run-link" data-testid="im-agent-runs-open"
         aria-expanded={runsOpen} aria-controls="im-agent-runs" onClick={() => setRunsOpen(open => !open)}>
         <Clock3 size={17} aria-hidden="true" />
         <span>运行与计划<small>{control?.goal.text ? `${stateLabels[control.state]} · ${control.goal.text}` : "单次运行、自动运行与记录"}</small></span>

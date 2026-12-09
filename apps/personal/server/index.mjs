@@ -1,3 +1,4 @@
+import { A2ADirectory } from './agent-directory-a2a.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
 import { notificationItems, UnreadMessages } from './unread.mjs';
 import http from 'node:http';
@@ -160,7 +161,7 @@ function connectionView(connection) {
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs']) {
+  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs']) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
@@ -264,6 +265,11 @@ export async function createPersonalServer(options = {}) {
   const assistants = options.assistantManager === false ? null : options.assistantManager || (options.discoverLocalAgents ? null : new AssistantManager({ dataDir, home: localAgentDeps.home, env: localAgentDeps.env, commands: localAgentDeps.commands,
     fetch: options.assistantFetch || (isolatedCatalog ? async () => { throw new Error('Synthetic catalog offline'); } : fetch), notify: () => notify({ kind: 'assistant_management' }) }));
   localAgentDeps.assistantManager = assistants;
+  const a2aDirectory = new A2ADirectory({
+    file: options.a2aDirectoryFile ?? (isolatedCatalog ? undefined : process.env.AGENTROOM_A2A_DIRECTORY_FILE),
+    fetch: options.integrationFetch,
+    notify: () => notify({ kind: 'assistant_management' })
+  });
   const onboarding = new AgentOnboarding(store, messenger, { execute: options.executeLocalAgent, deps: localAgentDeps, notify });
   onboarding.recover();
   const roomie = new Roomie(store, messenger, { bindingIdentity: options.roomieBindingIdentity, execute: options.executeLocalAgent, deps: localAgentDeps, notify });
@@ -1064,8 +1070,16 @@ export async function createPersonalServer(options = {}) {
       }
       if ((method === 'GET' && path === '/api/assistants') || (method === 'POST' && path === '/api/assistants/refresh')) {
         if (method === 'POST') { const body = await readJSON(request); if (Object.keys(body).length) invalid('刷新目录不接受命令、地址或凭据'); }
-        const result = assistants ? await assistants.snapshot({ refresh: method === 'POST' }) : { checkedAt: new Date().toISOString(), source: { status: 'unavailable', checkedAt: null, error: '隔离验收未连接助手目录' }, entries: [], operations: [] };
-        return json(response, 200, result);
+        const refresh = method === 'POST';
+        const [local, remote] = await Promise.all([
+          assistants?.snapshot({ refresh }) ?? { checkedAt: new Date().toISOString(), source: { status: 'unavailable', checkedAt: null }, entries: [], operations: [] },
+          a2aDirectory.snapshot({ refresh })
+        ]);
+        return json(response, 200, { ...local, remote });
+      }
+      if (method === 'GET' && (match = path.match(/^\/api\/assistants\/icons\/(acp_[a-z0-9][a-z0-9_-]{0,99})$/))) {
+        const icon = await assistants?.catalogIcon?.(match[1]);
+        return json(response, 200, { icon: icon || null });
       }
       if (method === 'POST' && path === '/api/assistants/install') {
         const body = await readJSON(request);
@@ -1105,9 +1119,10 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/integrations/preview') {
         const body = await readJSON(request, 20_000);
-        if (Object.keys(body).some(key => !['url', 'token'].includes(key)) || typeof body.url !== 'string') invalid('连接预览只接受地址和访问令牌');
+        if (Object.keys(body).some(key => !['url', 'token', 'expectedType'].includes(key)) || typeof body.url !== 'string'
+          || body.expectedType !== undefined && body.expectedType !== 'a2a') invalid('连接预览只接受地址、访问令牌和可选的 A2A 类型');
         const token = validateBearerToken(body.token);
-        const { info, previewKey } = await previews.inspect(body.url, token);
+        const { info, previewKey } = await previews.inspect(body.url, token, body.expectedType);
         const { type, name, url: endpoint, skills, requiresAuth, paymentDeclared } = info;
         const candidates = store.list('connection').filter(connection => connection.type === type && connection.url === endpoint);
         const fingerprint = token && candidates.some(connection => connection.credentialFingerprint) && store.vault.keyExists()
@@ -1583,6 +1598,7 @@ export async function createPersonalServer(options = {}) {
       await playNetwork.stop(); await playrooms.close(); await playExecutor.close(); await friendsAgentHost.close(); await agentCardHost.close();
       await sharing.close(); await remoteNodes.close(); await a2aPresence.close();
       stopProfileWatch();
+      await a2aDirectory.close();
       let assistantStopError;
       try { await assistants?.close(); } catch (error) { assistantStopError = error; }
       await providerApprovals.close(); await scheduler.close(); await worker.close(); await federatedAgentHost?.close(); await roomie.close(); await creation.close(); await mcpAccess.close(); await chatTools.close(); artifactAPI.close(); await stopped; store.close();
