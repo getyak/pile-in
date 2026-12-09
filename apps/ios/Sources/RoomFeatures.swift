@@ -1188,7 +1188,6 @@ struct RoomChatView: View {
                           load: { requestOlderHistory(context, replyID: message.id) })
                 }, pinAction: groupPinAction(for: message), grouping: grouping, showsAvatar: endsGroup && !message.isMine,
                 colorsSenderName: chat.kind == .group)
-                .accessibilityIdentifier("room-message-\(message.id)")
         if let reactions, reactions.summary.total > 0 || reactions.unconfirmed {
             reactions
                 .disabled(reactionsDisabled)
@@ -2186,6 +2185,7 @@ private struct RoomMessageBubble: View {
             // Agent replies keep their children separate, so the time has to be exposed here
             // as well or VoiceOver never reaches it.
             .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
+            .accessibilityIdentifier("room-message-\(message.id)")
             .accessibilityActions {
                 if let onReply { Button("Reply", action: onReply) }
                 if let onCopy { Button("Copy", action: onCopy) }

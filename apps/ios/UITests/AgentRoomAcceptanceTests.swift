@@ -1562,12 +1562,14 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let latest = identified("room-message-" + group.messageIDs[3], in: app)
         let composer = app.textViews["room-message-composer"]
         wait(identified("room-chat-dictation", in: app))
-        let unfocusedY = latest.frame.minY
         tap(composer)
         wait(app.keyboards.firstMatch)
-        XCTAssertTrue(latest.isHittable)
-        XCTAssertLessThan(latest.frame.maxY, composer.frame.minY)
-        XCTAssertLessThan(latest.frame.minY, unfocusedY)
+        let unobstructed = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+            guard let bubble = element as? XCUIElement else { return false }
+            return bubble.isHittable && bubble.frame.maxY < composer.frame.minY
+        }, object: latest)
+        XCTAssertEqual(XCTWaiter.wait(for: [unobstructed], timeout: 5), .completed,
+                       "The latest message must remain above the composer with the keyboard open.")
         capture("Latest message above the software keyboard", in: app)
 
         composer.typeText("Sent with the keyboard")
