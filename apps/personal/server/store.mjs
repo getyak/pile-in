@@ -11,6 +11,8 @@ export const id = (prefix) => `${prefix}_${randomUUID()}`;
 export const digest = (text) => createHash('sha256').update(text).digest('hex');
 export const matrixOwnAgentPurpose = 'matrix_dm_agent';
 export const groupTaskMissingResult = '前一步没有可见的答复，这一步没有执行。';
+// A run in one of these states has settled; anything else is still moving or waiting.
+export const terminal = ['completed', 'failed', 'cancelled', 'blocked', 'unknown'];
 export const connectionIdentity = connection => ({ connectionId: connection.id, url: connection.url,
   credentialRef: connection.credentialRef || null, credentialVersion: connection.credentialVersion || 0 });
 

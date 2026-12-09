@@ -1,5 +1,6 @@
-const handlePattern = /(^|[^\p{L}\p{N}_@])@([a-z][a-z0-9_-]{1,31})(?![\p{L}\p{N}_-])/giu;
-const leadingHandle = /^@([a-z][a-z0-9_-]{1,31})(?![\p{L}\p{N}_-])/iu;
+// A mention may run straight into the owner's own words ("@trip_helper改成三天"): only ASCII word characters continue a handle.
+const handlePattern = /(^|[^\p{L}\p{N}_@])@([a-z][a-z0-9_-]{1,31})(?![A-Za-z0-9_-])/giu;
+const leadingHandle = /^@([a-z][a-z0-9_-]{1,31})(?![A-Za-z0-9_-])/iu;
 const continuation = /^(?:(?:继续|接着说|展开说说)[。！？.!?]?|(?:请)?(?:把|将)?第[一二三四五六七八九十\d]+[点条项段](?:再)?(?:展开|说详细一点|详细说明|多说一点)|(?:请)?(?:展开|详细说明|再解释一下)第[一二三四五六七八九十\d]+[点条项段]|(?:请)?(?:刚才|上一条|上面)(?:那点|那个|那段)?(?:再说说|再解释一下|详细一点|展开一下)|(?:continue|go on|elaborate|expand on that|tell me more)(?:[.!?])?)[。！!？?]?$/iu;
 const stepSeparator = /[，,；;]\s*(再由|再让|然后由|然后让|之后由|之后让|最后由|最后让|然后|之后|最后|再(?=\s*@)|then(?: have| ask)?|finally(?: have| ask)?)\s*/iu;
 const shorthandStepSeparator = /[，,；;]\s*()(?=@)/u;
