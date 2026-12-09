@@ -14,6 +14,8 @@ import { OwnerPermissionReview, OwnerWorkReview } from "./ArtifactOwnerReview";
 import { canDraftToFriend } from "./friend-draft-handoff";
 import { RichText } from "./Markdown";
 import { DecisionView } from "./ConversationPanels";
+import { TaskCard } from "./TaskCard";
+import type { TaskCardDelivery } from "./task-card";
 import { approvalContact, approvalSender } from "./approval-identity";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
@@ -56,7 +58,7 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow }: {
+export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow }: {
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
@@ -75,6 +77,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   onEditTaskTeam?: (decision: Decision) => void;
   onDraftToFriend?: (text: string) => void;
   onTormieDraft?: (text: string) => void;
+  onReadTaskDelivery?: (delivery: TaskCardDelivery) => void;
+  onHandOffTaskDelivery?: (delivery: TaskCardDelivery) => void;
   originalAction?: (decision: Decision) => (() => void) | undefined;
 }) {
   const allRows = useMemo(() => orderedRows ?? conversationRows(thread, pending), [orderedRows, thread, pending]);
@@ -220,16 +224,18 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     {Boolean(run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">已拒绝助手的额外权限请求（{run.acpPermissionsDenied} 次）</p>}
     {runState(run, hasMessage)}
   </>;
+  // Only a temporary task team renders a card, so only its decision may hide the matching completion receipt.
+  const cardTeamIds = new Set(thread.decisions.filter(decision => decision.taskTeamDraft).map(decision => decision.result?.threadId).filter((id): id is string => Boolean(id)));
   const request = (decision: Decision) => {
     const run = thread.runs.find(item => item.id === decision.runId);
     const approval = { ...decision, contact: (decision as Approval).contact || run?.contactSnapshot || null } as Approval;
     const person = approvalContact(approval, contacts), sender = approvalSender(approval, person);
-    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}><div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
+    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
   };
   const resultArtifacts = onReadArtifact ? new Map(thread.artifacts.map(artifact => [artifact.id, artifact])) : undefined;
   const bubble = (message: Message, run?: Run, preview = false, sourceMessageId?: string) => {
-    if (message.taskTeamReceipt) return <button type="button" className="group-chat-card" data-testid="im-task-team-receipt"
-      onClick={() => onOpenGroup?.(message.taskTeamReceipt!.threadId)}><strong>{message.text}</strong><span>打开任务与成果</span></button>;
+    if (message.taskTeamReceipt) return <TaskCard receipt={message.taskTeamReceipt} contacts={contacts} refreshToken={thread.updatedAt}
+      onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />;
     if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? "邀请等你确认" : message.groupCard.state === "published" ? "公开范围已确认" : "伙伴已在群里"}</span><small>打开群聊</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
     const current = contacts.find(contact => contact.id === message.contactId);
@@ -311,6 +317,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   const renderRow = (row: ConversationRow, latestQuestion?: string) => {
     switch (row.type) {
       case "message": {
+        if (row.message.taskTeamReceipt && (!ownerControls || cardTeamIds.has(row.message.taskTeamReceipt.threadId))) return null;
         const waiting = workspaceWaiting(row.message);
         const origin = !row.message.replyTo && row.sourceMessageId !== latestQuestion ? row.sourceMessageId : undefined;
         return <>
@@ -354,6 +361,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       const run = row.type === "reply" || (row.type === "message" && row.lastInRun) ? row.run : undefined;
       const content = renderRow(row, latestQuestion);
       if (row.type === "message" && row.message.role === "user") latestQuestion = row.message.id;
+      if (content === null) return null;
       return <div key={row.key} className="im-message-group" data-timeline-key={row.key}
         data-testid={run ? `im-response-${run.id}` : undefined} data-notification-run-id={run?.id}>
         {showDate && <div className="im-date"><span>{date(row.at!)}</span></div>}

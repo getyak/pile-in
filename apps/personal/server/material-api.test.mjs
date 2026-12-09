@@ -284,3 +284,22 @@ test('revoking a fixed handoff before approval prevents a grant even without an 
   assert.equal(store.list('collaboration').length, 0);
   assert.equal(store.list('capability_grant').length, 0);
 });
+
+test('a pinned team delivery stays readable and promotable while its task is still running', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const team = thread('thr_team_live', '青海过年攻略', { kind: 'group', memberIds: ['self', 'agent_example'] });
+  const draft = savedReply(store, team, { title: '未固定的中间稿', text: 'intermediate draft', runId: 'run_first' });
+  const pinned = savedReply(store, team, { title: '初稿', text: '第一天 抵达西宁', runId: 'run_second' });
+  team.taskTeam = { sourceThreadId: 'thr_source', runIds: ['run_first', 'run_second'],
+    deliveries: [{ runId: 'run_second', step: 2, artifactId: pinned.id, messageId: 'msg_run_second', at: stamp }] };
+  store.put('thread', team);
+  const id = 'report:thr_team_live:' + pinned.id;
+  const opened = await f.api('open', { id });
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  assert.equal(opened.body.report.body, '第一天 抵达西宁');
+  assert.equal((await f.api('open', { id: 'report:thr_team_live:' + draft.id })).status, 404);
+  const promoted = await f.api('promote', { id });
+  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
+  assert.deepEqual((await f.api('promote', { id })).body, promoted.body);
+});

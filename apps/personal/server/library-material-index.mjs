@@ -35,6 +35,11 @@ export function materialPromotionVisible(store, artifact) {
   return !artifact?.materialPromotionId || store.get('library_material_promotion', artifact.materialPromotionId)?.state === 'saved';
 }
 
+// Pinned team deliveries stay readable and promotable while the task is still running.
+export function taskTeamDeliveryIds(thread) {
+  return new Set((thread?.taskTeam?.deliveries || []).map(delivery => delivery?.artifactId).filter(id => typeof id === 'string' && id));
+}
+
 export function selectedTaskReport(thread) {
   if (!thread.taskTeam?.finishedAt) return undefined;
   const completed = new Set((thread.runs || []).filter(run => run.status === 'completed').map(run => run.id));
@@ -48,7 +53,8 @@ function threadMaterials(thread) {
   if (!idPattern.test(thread.id) || !ownerMaterialThread(thread)) return [];
   const runs = new Map((thread.runs || []).map(run => [run.id, run]));
   const taskReport = selectedTaskReport(thread), materials = [];
-  const reports = new Map((thread.artifacts || []).filter(report => report.source === 'local' || report.id === taskReport)
+  const taskDeliveries = taskTeamDeliveryIds(thread);
+  const reports = new Map((thread.artifacts || []).filter(report => report.source === 'local' || report.id === taskReport || taskDeliveries.has(report.id))
     .map(report => [report.id, report]));
   for (const message of thread.messages || []) {
     const run = runs.get(message.runId);
