@@ -976,6 +976,13 @@ export class PersonalWorker {
         ...(outcome.noteStatistics ? { noteStatistics: outcome.noteStatistics } : {}),
         ...(outcome.tormieNoteSaved ? { tormieNoteSaved: outcome.tormieNoteSaved } : {}),
         ...(run.contactSnapshot ? { contactId: run.contactId, contactSnapshot: run.contactSnapshot, recipientIds: audienceForRun(thread, run), artifactReads: structuredClone(run.artifactReads || []), chatToolReads: structuredClone(run.chatToolReads || []) } : {}) });
+      // A team step pins the exact delivery it published. Later work never rewrites this record.
+      if (thread.taskTeam && run.groupTask) {
+        const deliveries = thread.taskTeam.deliveries || (thread.taskTeam.deliveries = []);
+        if (!deliveries.some(delivery => delivery.runId === run.id && delivery.artifactId === artifact.id)) {
+          deliveries.push({ runId: run.id, step: run.groupTask.step, artifactId: artifact.id, messageId, at: artifact.createdAt });
+        }
+      }
       if (!outcome.status || outcome.status === 'completed') acknowledgeInput(thread, run);
       delete run.progress; delete run.tormieNoteReview; run.status = outcome.status || 'completed'; run.finishedAt = now(); run.verificationState = outcome.verificationState || 'verified';
       run.requiresReconciliation = false;
