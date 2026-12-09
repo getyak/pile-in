@@ -662,3 +662,21 @@
 .im-attachment-content img { display: block; max-width: 100%; max-height: 62vh; object-fit: contain; }
 .im-attachment-content audio { max-width: 100%; }
 .im-attachment-content a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.im-task-card { display: grid; gap: 8px; padding: 14px 16px; margin: 0 0 12px; border: 1px solid var(--im-line); border-left: 3px solid #35627b; border-radius: 12px; background: var(--im-paper); }
+.im-task-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.im-task-card-head strong { font-size: 15px; }
+.im-task-card-head span { color: var(--im-muted); font-size: 12px; white-space: nowrap; }
+.im-task-card-steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.im-task-card-steps li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.im-task-card-steps li span:first-child { font-weight: 600; }
+.im-task-card-steps li span:last-child { color: var(--im-muted); text-align: right; }
+.im-task-card-steps li[data-state="check"] span:last-child { color: #a8541f; }
+.im-task-card-steps li[data-state="active"] span:last-child { color: #1f6f5c; }
+.im-task-card-delivery { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--im-line); }
+.im-task-card-title { justify-self: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.im-task-card-title:hover { text-decoration: underline; }
+.im-task-card-delivery p { margin: 0; color: var(--im-muted); font-size: 13px; overflow-wrap: anywhere; }
+.im-task-card-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.im-task-card-files li { padding: 2px 8px; border: 1px solid var(--im-line); border-radius: 999px; font-size: 12px; }
+.im-task-card-actions, .im-task-card-foot { display: flex; flex-wrap: wrap; gap: 12px; }
+.im-task-card-more summary { color: var(--im-muted); font-size: 12px; cursor: pointer; }
