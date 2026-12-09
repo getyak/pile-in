@@ -323,6 +323,18 @@ async function returningScreen() {
     await page.reload();
     await expect(page.getByTestId('web-agent-chat')).toBeVisible();
 
+    await page.getByTestId('web-agent-search-toggle').click();
+    const searchInput = page.getByTestId('web-agent-search');
+    const searchResults = page.getByTestId('web-agent-search-results');
+    const emojiTerm = '👍'.repeat(100);
+    await searchInput.fill(emojiTerm);
+    await expect(searchInput).toHaveValue(emojiTerm);
+    await expect(searchResults).toContainText('聊天记录中没有匹配结果。');
+    await searchInput.fill('字'.repeat(101));
+    await expect(searchResults).toContainText('搜索词不能为空，不能超过 100 个字符');
+    await searchInput.fill('\u000b');
+    await expect(searchResults).toContainText('不能包含不可见的控制字符');
+
     // A deep link that outlives its conversation says so and offers the way back.
     for (const [kind, id] of [['person', 'AR-0000-0000-0000'], ['group', 'fg_00000000-0000-4000-8000-000000000000'], ['runner', 'runner_gone']]) {
       await page.goto(service.origin + `/app?${kind}=${id}`);
