@@ -100,6 +100,8 @@ try {
       choices: [{ key: 'approve', label: '确认' }], threadId: 'thr_group', threadTitle: '合成讨论室',
       contact: contacts.find(person => person.id === id),
     })) });
+    // The Agent work view reads its own list as soon as the approvals panel opens.
+    if (path === '/agent-work') return fulfill({ tasks: [], seen: [] });
     if (path === '/friends') {
       if (body?.action === 'auth-start') return fulfill({ challengeId: 'synthetic-challenge' });
       if (body?.action === 'auth-verify') {
