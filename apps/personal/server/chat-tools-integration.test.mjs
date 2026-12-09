@@ -272,6 +272,9 @@ test('a temporary team hands an A2A result to a local Agent and closes back to i
   broken = false;
   assert.equal((await f.api(`/threads/${team.id}/reconcile`, { runId: unknown.runs[0].id, clientId: key() })).status, 200);
   await f.wait(team.id, thread => thread.runs.every(run => run.status === 'completed'));
+  const pinned = f.app.store.require('thread', team.id).taskTeam.deliveries;
+  assert.ok(pinned.length >= 1, '每个已完成的步骤都固定一次交付');
+  assert.ok(pinned.every(delivery => delivery.artifactId && delivery.messageId && Number.isInteger(delivery.step)));
   assert.equal(sent.length, 1);
   assert.equal(reads.at(-1), originalTaskId);
   assert.equal(local.length, 1);

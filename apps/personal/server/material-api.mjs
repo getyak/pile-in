@@ -3,7 +3,7 @@ import { extname } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
 import { captureChatAttachment, chatAttachmentName, readChatAttachment } from './chat-attachments.mjs';
 import { validateArtifactPath } from './artifact-store.mjs';
-import { editableText, ownerMaterialMessage, ownerMaterialThread, selectedTaskReport } from './library-material-index.mjs';
+import { editableText, ownerMaterialMessage, ownerMaterialThread, selectedTaskReport, taskTeamDeliveryIds } from './library-material-index.mjs';
 
 const maxEditableBytes = 1_048_576;
 const previewBytes = 4096;
@@ -250,7 +250,7 @@ export class MaterialAPI {
     }
     const report = this.store.get('artifact', meta.reportId);
     if (!report || report.threadId !== threadId || report.runId !== run?.id || run?.status !== 'completed' ||
-        message.artifactId !== report.id || (report.source !== 'local' && selectedTaskReport(thread) !== report.id)) missing();
+        message.artifactId !== report.id || (report.source !== 'local' && selectedTaskReport(thread) !== report.id && !taskTeamDeliveryIds(thread).has(report.id))) missing();
     if (digest(report.body) !== report.sha256 || report.sha256 !== meta.sha256) fail(500, 'artifact_corrupted', '成果哈希校验失败，无法作为已验证结果返回');
     return { report };
   }

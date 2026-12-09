@@ -183,7 +183,8 @@ export type GroupAvatar = { kind: "preset"; icon: "room" | "spark" | "code" | "c
 export type ThreadSummary = {
   conversationPreferenceKey?: string;
   conversationPreferenceReady?: boolean;
-  taskTeam?: { sourceThreadId: string; sourceMessageId: string | null; runIds: string[]; finishedAt?: string; outcome?: "completed" | "partial" };
+  taskTeam?: { sourceThreadId: string; sourceMessageId: string | null; runIds: string[]; finishedAt?: string; outcome?: "completed" | "partial";
+    deliveries?: { runId: string; step: number; artifactId: string; messageId: string; at: string }[] };
   id: string;
   title: string;
   status: Status;
