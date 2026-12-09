@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 // The composer is not rendered here, so reading the source is the only way to keep a mention pick on
 // the function the search tests cover. A pick that bypasses it would send what was typed to search.
 const messenger = readFileSync(fileURLToPath(new URL("../../personal/src/Messenger.tsx", import.meta.url)), "utf8");
-// A comment would satisfy a text search without wiring anything, so comments never count as the pick.
+// A comment would satisfy a text search without wiring anything, and a comment that merely mentions a
+// guarded word would turn the guard red, so neither a block nor a trailing line comment counts as code.
 const code = messenger
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .split("\n")
-  .filter(line => !line.trim().startsWith("//"))
+  .map(line => line.replace(/(^|\s)\/\/.*$/, ""))
   .join("\n");
 
 const at = (marker: string) => {
@@ -33,19 +34,24 @@ const block = (marker: string) => {
   return "";
 };
 
+const count = (source: string, needle: string) => source.split(needle).length - 1;
+
 it("writes the picked contact handle through the function the search tests cover", () => {
   const pick = block("function selectMention(");
   expect(pick).toContain("applyMention(composerText, person.handle)");
-  // A dead correct line beside a live wrong one would still satisfy the search above, so the display name must not appear at all.
+  // A dead correct line beside a live wrong one would satisfy the search above, so the pick may write
+  // exactly one mention and exactly one draft, and the display name may not appear at all.
+  expect(count(pick, "applyMention("), "the pick writes one mention").toBe(1);
+  expect(count(pick, "editDraft("), "the pick writes one draft").toBe(1);
   expect(pick, "the pick must never send a display name").not.toContain("person.name");
 });
 
 it("keeps the keyboard and the pointer on that one pick", () => {
-  // The Enter branch has to hand the highlighted contact to the pick, and must not write a mention itself.
+  // The Enter branch has to hand the highlighted contact to the pick. It may read the query, but it may
+  // not write a mention or the draft itself.
   const enter = block('event.key === "Enter"');
   expect(enter, "the mention Enter branch should still call the pick").toContain("selectMention(activeMentionContact)");
   expect(enter).not.toContain("applyMention(");
-  expect(enter, "the Enter branch must not write what was typed").not.toContain("mentionText");
   expect(enter, "the Enter branch must not write the draft itself").not.toContain("editDraft(");
   // The pointer path has to hand its contact to the same pick.
   const picker = code.slice(at("<AgentMentionPicker"), code.indexOf("/>", at("<AgentMentionPicker")) + 2);
