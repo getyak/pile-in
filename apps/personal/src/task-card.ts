@@ -4,8 +4,6 @@ export type TaskCardDelivery = {
   artifactId: string;
   runId: string;
   step: number;
-  messageId: string | null;
-  at: string;
   title: string;
   summary: string;
   files: string[];
@@ -46,8 +44,6 @@ function pinnedDeliveries(team: Thread): TaskCardDelivery[] {
       artifactId: pin.artifactId,
       runId: pin.runId,
       step: pin.step,
-      messageId: message?.id ?? null,
-      at: pin.at || artifact.createdAt || "",
       title: artifact.title || "交付",
       summary: clip(message?.text, 80),
       files: (message?.attachments || []).map(attachment => attachment.name).filter(Boolean).slice(0, 2),
@@ -116,8 +112,7 @@ export function taskCardState({ decision, receipt, team, contacts }: {
     : waiting.length ? `等待${waiting.map(step => step.name).join("、")}完成`
     : steps.length > 0 && steps.every(step => step.state === "done") ? "交付已就绪"
     : "进行中";
-  const current = teamRuns.find(run => ["running", "verifying", "queued"].includes(run.status));
-  const handed = current?.groupTask?.prerequisiteRunIds || [];
-  const primary = deliveries.find(delivery => handed.includes(delivery.runId))?.artifactId ?? deliveries.at(-1)?.artifactId ?? null;
+  // The card keeps leading with the first delivery it pinned. A later step or a re-run adds a delivery; it never replaces this one.
+  const primary = deliveries[0]?.artifactId ?? null;
   return { phase: check ? "needs-check" : finished ? "finished" : "running", title, status, steps, deliveries, primaryDeliveryId: primary };
 }

@@ -804,7 +804,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 - 聊天工具 `create_room` 可以附上 `taskSteps`，审批后启动已列分工。主人可通过原审批接口的 `taskTeam` 字段确认调整后的群名、摘要、附件和步骤。原私聊和源消息通过保存的审批绑定。
 - A2A 步骤发送任务摘要与本步骤指令。只有该步骤明确授权时才发送前序交付及选定的附件。临时群中补发给 A2A 的消息使用本次正文及附件。任务组队的资料及目录限已参与的聊天范围。已发送且有任务标识的运行在重启后读取原 `taskId`。无法取得任务标识或原任务无法读回时等待人工核对。主人确认原服务的任务已停止或不存在后，可向 `POST /api/chats/:id/acknowledge-task-team-stop` 提交 `{clientId,runId}`，依赖步骤随即标记为阻塞。
 - `POST /api/threads/:id/retry` 接受 `{clientId,runId}`，可继续同一临时组队中明确未发送的 A2A 步骤，每步最多两次。继续前检查成员、前序交付和原连接身份。已完成的交付与运行标识保留，依赖步骤继续等待原结果。已发送的请求通过原任务核查入口处理。
-- 每一步发布成果时在 `thread.taskTeam.deliveries` 固定该步的交付 `{runId,step,artifactId,messageId,at}`，之后的版本不会改写这些记录。已固定的交付在任务结束前即可经 `/api/library/materials/open` 按当前权限读取，并经 `/promote` 转交给别的 Agent；`promote` 返回首次导入时的 `revisionId`，所以原聊天的任务卡始终指向交付当时的那一版。原私聊里的组队确认卡按回执中的目标会话 ID 读取这些记录，显示当前步骤、负责人和交付入口。
+- 每一步发布成果时在 `thread.taskTeam.deliveries` 固定该步的交付 `{runId,step,artifactId,messageId,at}`，之后的版本不会改写这些记录。已固定的交付在任务结束前即可经 `/api/library/materials/open` 按当前权限读取，并经 `/promote` 转交给别的 Agent；`promote` 返回首次导入时的 `revisionId`，所以原聊天的任务卡始终指向交付当时的那一版。原私聊里的组队确认卡按回执中的目标会话 ID 读取这些记录，显示当前步骤、负责人和交付入口。已固定的交付同时进入素材库检索，任务进行中即可在资料库找到；未固定的中间稿仍不出现。卡片始终以第一份固定交付为主入口，后一步或同一步重跑新增的交付收在「其他交付」里，不会改写原卡指向的版本。
 - `POST /api/chats/:id/finish-task-team` 接受 `{clientId}`。运行、审批和未知结果处理完毕方可结束。群与成果保留，可经原私聊里的回执或搜索打开。任务队列不接受已结束群的新运行。临时组队沿用聊天及 MCP 工具，成员范围固定。
 
 ## 私人会话整理

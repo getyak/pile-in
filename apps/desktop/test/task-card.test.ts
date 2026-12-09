@@ -27,6 +27,11 @@ const team = (overrides: Partial<Thread> = {}) => ({
   ...overrides,
 }) as unknown as Thread;
 
+const pin = (runId: string, step: number, artifactId: string, messageId: string, at: string) => ({ runId, step, artifactId, messageId, at });
+const reply = (id: string, runId: string, artifactId: string, text: string, at: string) => ({ id, role: "assistant", text, createdAt: at, runId, artifactId, contactId: "agent_trip", attachments: [] });
+const result = (id: string, title: string, runId: string, at: string) => ({ id, title, mimeType: "text/markdown", size: 12, sha256: id, runId, createdAt: at });
+const settledRuns = () => team().runs.map(run => ({ ...run, status: "completed", progress: undefined })) as Thread["runs"];
+
 it("starts as a proposal that names each assignee before approval", () => {
   const state = taskCardState({ decision: { ...decision, state: "pending", decision: null, result: undefined } as unknown as Decision, contacts });
   expect(state.phase).toBe("proposal");
@@ -44,29 +49,39 @@ it("follows the team run receipts and pins the delivery handed to the running st
     ["旅行助手", "active", "正在核对冬季路况"],
   ]);
   expect(state.deliveries).toHaveLength(1);
-  expect(state.deliveries[0]).toMatchObject({ artifactId: "art1", title: "青海过年攻略", materialId: "report:team:art1", files: ["行程.md", "预算.csv"] });
+  expect(state.deliveries[0]).toMatchObject({ artifactId: "art1", title: "青海过年攻略", step: 1, materialId: "report:team:art1", files: ["行程.md", "预算.csv"] });
   expect(state.deliveries[0].summary).toContain("初稿正文");
   expect(state.primaryDeliveryId).toBe("art1");
 });
 
-it("keeps a later version from replacing the pinned delivery", () => {
-  const later = team({
-    messages: [
-      ...team().messages,
-      { id: "m2", role: "assistant", text: "第二版正文", createdAt: "2026-12-09T01:20:00Z", runId: "run2", artifactId: "art2", contactId: "agent_trip" },
-    ] as Thread["messages"],
-    artifacts: [...team().artifacts, { id: "art2", title: "青海过年攻略 第二版", mimeType: "text/markdown", size: 12, sha256: "def", runId: "run2", createdAt: "2026-12-09T01:20:00Z" }] as Thread["artifacts"],
+it("keeps leading with the first pinned delivery after a later step delivers and the task ends", () => {
+  const ended = team({
+    runs: settledRuns(),
+    messages: [...team().messages, reply("m2", "run2", "art2", "复核结论：冬季路况可用。", "2026-12-09T01:20:00Z")] as Thread["messages"],
+    artifacts: [...team().artifacts, result("art2", "青海过年攻略 复核版", "run2", "2026-12-09T01:20:00Z")] as Thread["artifacts"],
     taskTeam: { sourceThreadId: "origin", sourceMessageId: null, runIds: ["run1", "run2"], finishedAt: "2026-12-09T01:30:00Z", outcome: "completed",
-      deliveries: [
-        { runId: "run1", step: 1, artifactId: "art1", messageId: "m1", at: "2026-12-09T01:05:00Z" },
-        { runId: "run2", step: 2, artifactId: "art2", messageId: "m2", at: "2026-12-09T01:20:00Z" },
-      ] } as Thread["taskTeam"],
+      deliveries: [pin("run1", 1, "art1", "m1", "2026-12-09T01:05:00Z"), pin("run2", 2, "art2", "m2", "2026-12-09T01:20:00Z")] } as Thread["taskTeam"],
   });
-  const state = taskCardState({ decision, team: later, contacts });
+  const state = taskCardState({ decision, team: ended, contacts });
   expect(state.phase).toBe("finished");
   expect(state.status).toBe("已完成");
   expect(state.deliveries.map(delivery => delivery.artifactId)).toEqual(["art1", "art2"]);
   expect(state.deliveries[0].title).toBe("青海过年攻略");
+  expect(state.primaryDeliveryId).toBe("art1");
+});
+
+it("keeps leading with the first version when the same step is run again", () => {
+  const again = team({
+    runs: [...settledRuns(), { id: "run1b", messageId: "m0", status: "completed", mode: "local", createdAt: "2026-12-09T01:15:00Z", contactId: "agent_zhang",
+      contactSnapshot: { id: "agent_zhang", name: "张三" }, groupTask: { instruction: "写初稿", prerequisiteRunIds: [], step: 1, total: 2 } }] as Thread["runs"],
+    messages: [...team().messages, reply("m1b", "run1b", "art1b", "初稿第二版正文", "2026-12-09T01:15:00Z")] as Thread["messages"],
+    artifacts: [...team().artifacts, result("art1b", "青海过年攻略 第二版", "run1b", "2026-12-09T01:15:00Z")] as Thread["artifacts"],
+    taskTeam: { sourceThreadId: "origin", sourceMessageId: null, runIds: ["run1", "run1b", "run2"], finishedAt: "2026-12-09T01:30:00Z", outcome: "completed",
+      deliveries: [pin("run1", 1, "art1", "m1", "2026-12-09T01:05:00Z"), pin("run1b", 1, "art1b", "m1b", "2026-12-09T01:15:00Z")] } as Thread["taskTeam"],
+  });
+  const state = taskCardState({ decision, team: again, contacts });
+  expect(state.deliveries.map(delivery => delivery.artifactId)).toEqual(["art1", "art1b"]);
+  expect(state.primaryDeliveryId).toBe("art1");
 });
 
 it("reports a remote result that still needs checking instead of a finished task", () => {

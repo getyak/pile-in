@@ -7,6 +7,8 @@ export function useTaskTeamThread(teamId: string | undefined, refreshToken?: unk
   const [team, setTeam] = useState<Thread>();
   const [error, setError] = useState("");
   const settled = Boolean(team?.taskTeam?.finishedAt);
+  // A card whose steps all stand still only needs a slow re-read; a running step keeps the fast one.
+  const moving = Boolean(team?.runs.some(run => ["running", "verifying", "queued", "needs_input"].includes(run.status)));
   useEffect(() => {
     if (!teamId) { setTeam(undefined); setError(""); return; }
     let live = true;
@@ -25,9 +27,9 @@ export function useTaskTeamThread(teamId: string | undefined, refreshToken?: unk
     };
     void load();
     if (settled) return () => { live = false; };
-    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 5000);
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, moving ? 5000 : 30000);
     return () => { live = false; window.clearInterval(timer); };
-  }, [teamId, refreshToken, settled]);
+  }, [teamId, refreshToken, settled, moving]);
   return { team, error };
 }
 
@@ -50,6 +52,7 @@ export function TaskCard({ decision, receipt, contacts, refreshToken, onOpenTask
     data-testid="im-task-card-delivery" data-primary={delivery.artifactId === state.primaryDeliveryId || undefined}>
     <button type="button" className="im-task-card-title" data-testid="im-task-card-delivery-open" dir="auto"
       onClick={() => onReadDelivery?.(delivery)}>{delivery.title}</button>
+    {delivery.step > 0 && <small className="im-muted" data-testid="im-task-card-delivery-step">第 {delivery.step} 步</small>}
     {!finished && delivery.summary && <p dir="auto">{delivery.summary}</p>}
     {!finished && delivery.files.length > 0 && <ul className="im-task-card-files">
       {delivery.files.map(file => <li key={file} dir="auto">{file}</li>)}
