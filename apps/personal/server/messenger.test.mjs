@@ -285,6 +285,19 @@ test('group mentions target exact members, each user message is stored once and 
   assert.equal((await f.api(`/threads/${chat.id}/messages`, { text: '@pi outsider', clientId: key() })).body.runs.length, 2);
 });
 
+test('a mention the owner typed without a space still reaches that agent alone', async t => {
+  const f = await fixture(t);
+  const a = (await f.api('/contacts', { kind: 'agent', name: 'Ada', handle: 'ada', binding: { type: 'local', localAgentId: 'codex' }, clientId: key() })).body;
+  const b = (await f.api('/contacts', { kind: 'agent', name: 'Bo', handle: 'bo', binding: { type: 'local', localAgentId: 'codex' }, clientId: key() })).body;
+  const chat = await legacyGroup(f, { kind: 'group', title: '讨论', memberIds: [a.id, b.id], clientId: key() });
+  const sent = await f.api(`/threads/${chat.id}/messages`, { text: '@ada改成三天', clientId: key() });
+  assert.equal(sent.body.runs.length, 1);
+  assert.equal(sent.body.runs[0].contactId, a.id);
+  // Another agent whose handle only starts the same way is still not mentioned.
+  const other = await f.api(`/threads/${chat.id}/messages`, { text: '@adams改成三天', clientId: key() });
+  assert.equal(other.body.runs.length, 1);
+});
+
 test('new members cannot see earlier messages, identity and membership updates use versions', async t => {
   const f = await fixture(t);
   const chat = await legacyGroup(f, { kind: 'group', title: 'Privacy', memberIds: ['agent_codex'], clientId: key() });
