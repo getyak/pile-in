@@ -547,3 +547,37 @@ test('confirming a team with a stale reviewed destination cannot dispatch either
   assert.equal(f.app.store.list('thread').some(thread => thread.taskTeam), false);
   assert.equal(sent, 0);
 });
+
+test('approving a proposal the owner already built by hand does not start the same task twice', async t => {
+  let actorId, peerId, decisionId;
+  const f = await fixture(t, { execute: async request => {
+    if (!request.prompt.includes('创建一项临时任务')) return { markdown: '已交付本步结果。', identity: { agent: 'codex' } };
+    const response = await fetch(request.toolSession.endpoint, { method: 'POST',
+      headers: { authorization: `Bearer ${request.toolSession.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'create_room', callId: 'team-duplicate', arguments: {
+        name: '重复组队', text: '计划摘要', memberIds: [peerId],
+        taskSteps: [{ contactId: actorId, instruction: '整理' }, { contactId: peerId, instruction: '复核' }],
+      } }) });
+    assert.equal(response.status, 200);
+    decisionId = (await response.json()).result.decisionId;
+    return { markdown: '已提交分工。', identity: { agent: 'codex' } };
+  } });
+  actorId = f.actor.id;
+  peerId = f.peer.id;
+  await f.api(`/threads/${f.chat.id}/messages`, { text: '创建一项临时任务', clientId: key() });
+  await f.wait(f.chat.id, thread => ['completed', 'failed'].includes(thread.runs.at(-1)?.status));
+  const steps = [{ contactId: actorId, instruction: '整理' }, { contactId: peerId, instruction: '复核' }];
+  const built = await f.api(`/chats/${f.chat.id}/task-team`, { clientId: key(), title: '重复组队', text: '计划摘要', steps });
+  assert.equal(built.status, 201, JSON.stringify(built.body));
+  const blocked = await f.api(`/decisions/${decisionId}`, { version: 1, choice: 'approve', clientId: key() });
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.match(JSON.stringify(blocked.body), /同样的分工/);
+  assert.equal(f.app.store.list('thread').filter(thread => thread.title === '重复组队').length, 1);
+  // A plan the owner changed is another task and may still be approved.
+  const edited = await f.api(`/decisions/${decisionId}`, { version: 1, choice: 'approve', clientId: key(), taskTeam: {
+    title: '重复组队', text: '调整后的摘要', steps: [{ contactId: actorId, instruction: '按新的范围整理' }, { contactId: peerId, instruction: '复核' }] } });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  const teams = f.app.store.list('thread').filter(thread => thread.title === '重复组队');
+  assert.equal(teams.length, 2);
+  await f.wait(teams[1].id, thread => thread.runs.length === 2 && thread.runs.every(run => run.status === 'completed'));
+});
