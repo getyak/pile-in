@@ -67,7 +67,9 @@ import { MyProfile } from "./MyProfile";
 import { ApprovalSource } from "./ApprovalSource";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { ApprovalInboxRow, approvalEmptyText, ApprovalModes } from "./ApprovalInbox";
-import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode } from "./approval-inbox";
+import { AgentWorkPanel, useAgentWork } from "./AgentWorkPanel";
+import { agentWorkCounts, agentWorkRows, type AgentWorkRow } from "./agent-work";
+import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
 import { VoiceRecording } from "./VoiceRecording";
 import { attachmentData, attachmentPath, ChatAttachmentContent } from "./ChatAttachmentContent";
@@ -241,7 +243,10 @@ function Messenger() {
   const [mentionCaretAtEnd, setMentionCaretAtEnd] = useState(true);
   const [contactSelection, setContactSelection] = useState<{ kind: "local" | "matrix"; id: string } | null>(null);
   const [approvalKey, setApprovalKey] = useState<string | null>(null);
-  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("pending");
+  const [approvalMode, setApprovalMode] = useState<ApprovalScreenMode>("pending");
+  const agentWork = useAgentWork(data);
+  const agentWorkRowList = agentWorkRows(agentWork.tasks, contacts, agentWork.seen);
+  const agentWorkNeedsYou = agentWorkCounts(agentWorkRowList).needsYou;
   const [mobileDetail, setMobileDetail] = useState(() => Boolean(selectedId() || new URL(location.href).searchParams.get("artifact")));
   useEffect(() => {
     if (agentActivity && !currentAgentActivity) {
@@ -726,10 +731,35 @@ function Messenger() {
     persistDraft(threadId, { ...current, artifactHandoff: handoff, text: current.text ? `${current.text}\n\n${text}` : text, revision: current.revision + 1 });
     requestAnimationFrame(() => { if (currentId.current === threadId) input.current?.focus(); });
   };
+  const [workJump, setWorkJump] = useState<{ threadId: string; id: string }>();
+  useEffect(() => {
+    if (!workJump || thread?.id !== workJump.threadId || !timeline.current) return;
+    setPinJump({ id: workJump.id, threadId: workJump.threadId, timeline: timeline.current });
+    setWorkJump(undefined);
+  }, [workJump, thread?.id]);
+  const currentAgentWorkRow = async (teamId: string) => {
+    // A withdrawn or rescoped task may no longer be reachable, so read the list again before following a stale row.
+    const fresh = await agentWork.reload();
+    return fresh ? agentWorkRows(fresh.tasks, contacts, fresh.seen).find(item => item.teamId === teamId) : undefined;
+  };
+  const openAgentWork = async (row: AgentWorkRow) => {
+    cancelNotificationRouting();
+    const current = await currentAgentWorkRow(row.teamId);
+    if (!current) { setError("这个任务已经不在你的 Agent 工作里，请刷新后再试。"); return; }
+    void openThread(current.target.threadId);
+    if (current.target.decisionId) setWorkJump({ threadId: current.target.threadId, id: current.target.decisionId });
+  };
+  const readAgentWork = async (row: AgentWorkRow) => {
+    const current = await currentAgentWorkRow(row.teamId);
+    const delivery = current?.unseen[0];
+    if (!delivery) { setError("这份交付已经不在你的 Agent 工作里。"); return; }
+    await readTaskDelivery(delivery);
+  };
   const readTaskDelivery = async (delivery: TaskCardDelivery) => {
     try {
       const opened = await api<{ report?: Artifact }>("/library/materials/open", { id: delivery.materialId });
       if (!opened.report) throw new Error("这份交付暂时无法打开。");
+      void agentWork.markSeen(delivery.artifactId);
       setReading(opened.report);
     } catch (cause) { setError(errorText(cause)); }
   };
@@ -1501,7 +1531,7 @@ function Messenger() {
   const currentApprovalView = useRef(approvalView);
   currentApprovalView.current = approvalView;
   const scopedPending = approvalAgentId ? actionableApprovals.filter(item => item.agentId === approvalAgentId).length : pendingCount;
-  const shownApprovals = filterApprovalInbox(scopedInbox, approvalMode, filter, search);
+  const shownApprovals = approvalMode === "work" ? [] : filterApprovalInbox(scopedInbox, approvalMode, filter, search);
   const outgoingRequestsActor = approvalMode === "outgoing" && friendsState?.cardSentRequests ? friendsActorCode : undefined;
   const receiptItem = approvalNotice && scopedInbox.find(item => item.key === approvalNotice.key);
   const selectedInboxItem = shownApprovals.find(item => item.key === approvalKey) ??
@@ -1517,7 +1547,7 @@ function Messenger() {
     setApprovalKey(selectedInboxItem.key);
     setApprovalNotice({ message, key: selectedInboxItem.key });
   };
-  const changeApprovalMode = (mode: ApprovalMode) => {
+  const changeApprovalMode = (mode: ApprovalScreenMode) => {
     if (mode === approvalMode) return;
     clearApprovalSelection();
     setApprovalMode(mode);
@@ -1622,7 +1652,7 @@ function Messenger() {
       return false;
     }} />} />
     <aside className={`im-list-panel${screen === "contacts" ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" aria-label={screen === "chats" ? "会话列表" : screen === "contacts" ? "联系人列表" : screen === "library" ? "资料列表" : "审批列表"}>
-      {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} onChange={changeApprovalMode} />}
+      {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} work={agentWorkNeedsYou} onChange={changeApprovalMode} />}
       <ListToolbar screen={screen} search={search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
         onSearch={value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
         onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={() => screen === "contacts" ? setLocalPicker("local") : setNewChat(true)} />
@@ -1686,11 +1716,13 @@ function Messenger() {
         {screen === "contacts" && humanContacts.map(contactRow)}
         {screen === "contacts" && agentGroup("offline", "暂不可用", inactive)}
         {screen === "contacts" && agentGroup("setup", "待配置", setup)}
-        {screen === "approvals" && shownApprovals.map(item => <ApprovalInboxRow key={item.key} entry={item}
+        {screen === "approvals" && approvalMode === "work" && <AgentWorkPanel tasks={agentWork.tasks} seen={agentWork.seen} contacts={contacts}
+          loading={agentWork.loading} error={agentWork.error} onOpen={openAgentWork} onRead={readAgentWork} />}
+        {screen === "approvals" && approvalMode !== "work" && shownApprovals.map(item => <ApprovalInboxRow key={item.key} entry={item}
           selected={selectedInboxItem?.key === item.key} select={() => { clearApprovalSelection(); setApprovalKey(item.key); setMobileDetail(true); }} />)}
         {screen === "approvals" && outgoingRequestsActor &&
           <SentAgentRequests key={outgoingRequestsActor} actorCode={outgoingRequestsActor} revision={friendsState?.revision} />}
-        {!loading && screen === "approvals" && !outgoingRequestsActor && shownApprovals.length === 0 &&
+        {!loading && screen === "approvals" && approvalMode !== "work" && !outgoingRequestsActor && shownApprovals.length === 0 &&
           <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
         {!loading && screen === "contacts" && people.length + matchingMatrixContacts.length + matchedFriends.length + taggedMatrixAgents.size === 0 &&
           <div className="im-list-empty"><span>{search || hasLabelFilter ? "没有找到匹配的内容" : "还没有这类联系人"}</span>

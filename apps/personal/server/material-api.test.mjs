@@ -303,3 +303,31 @@ test('a pinned team delivery stays readable and promotable while its task is sti
   assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
   assert.deepEqual((await f.api('promote', { id })).body, promoted.body);
 });
+
+test('agent work lists each task once, keeps unseen deliveries and records a viewed one', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const team = thread('thr_work_team', '青海过年攻略', { kind: 'group', memberIds: ['self', 'agent_example'] });
+  const delivery = savedReply(store, team, { title: '初稿', text: '第一天 抵达西宁', runId: 'run_first' });
+  team.taskTeam = { sourceThreadId: 'thr_work_source', runIds: ['run_first'],
+    deliveries: [{ runId: 'run_first', step: 1, artifactId: delivery.id, messageId: 'msg_run_first', at: stamp }] };
+  store.put('thread', team);
+  const hidden = thread('thr_work_hidden', '别人的任务', { kind: 'group', memberIds: ['agent_example'] });
+  hidden.taskTeam = { sourceThreadId: 'thr_work_source', runIds: [] };
+  store.put('thread', hidden);
+  // An unpinned intermediate draft and ordinary chat stay out of the list, and cannot be marked as seen.
+  const draft = savedReply(store, team, { title: '未固定的中间稿', text: 'intermediate draft', runId: 'run_draft' });
+  team.messages.push(message('msg_plain_chat', [], { text: '普通聊天正文' }));
+  store.put('thread', team);
+  const listed = await f.request('agent-work');
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.tasks.map(task => task.team.id), ['thr_work_team']);
+  assert.deepEqual(listed.body.tasks[0].team.messages.map(item => item.id), ['msg_run_first']);
+  assert.deepEqual(listed.body.tasks[0].team.artifacts.map(item => item.id), [delivery.id]);
+  assert.equal(listed.body.tasks[0].team.messages[0].text, '第一天 抵达西宁');
+  assert.deepEqual(listed.body.seen, []);
+  assert.equal((await f.request('agent-work/seen', { artifactId: 'art_missing' })).status, 404);
+  assert.equal((await f.request('agent-work/seen', { artifactId: draft.id })).status, 404);
+  assert.equal((await f.request('agent-work/seen', { artifactId: delivery.id })).status, 200);
+  assert.deepEqual((await f.request('agent-work')).body.seen, [delivery.id]);
+});
