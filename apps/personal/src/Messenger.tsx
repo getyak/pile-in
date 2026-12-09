@@ -68,6 +68,7 @@ import { ApprovalSource } from "./ApprovalSource";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { ApprovalInboxRow, approvalEmptyText, ApprovalModes } from "./ApprovalInbox";
 import { AgentWorkPanel, useAgentWork } from "./AgentWorkPanel";
+import { appendActions, appendBlocked, appendScopeLimits, appendScopeNote, appendText, claimAppend, type AppendClaim, type AppendOptions } from "./append-options";
 import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, type AgentWorkRow } from "./agent-work";
 import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
@@ -910,6 +911,30 @@ function Messenger() {
   const mediaEnabled = Boolean(thread?.id === selected && thread?.kind && !thread.purpose &&
     (thread.kind !== "direct" || directContact) && (!externalConnectionId || externalMedia));
   const attachmentLabel = externalConnectionId ? "添加项目资料" : mediaEnabled ? "添加图片或文件" : "添加文本资料";
+  const [appendOptions, setAppendOptions] = useState<AppendOptions>();
+  const [appendChoice, setAppendChoice] = useState<"queue" | "stop-redo" | "reply">("queue");
+  const [appendBusy, setAppendBusy] = useState("");
+  const [appendInFlight, setAppendInFlight] = useState(false);
+  const appendClaim = useRef<AppendClaim | undefined>(undefined);
+  // A task that cannot receive a supplement right now falls back to replying in this chat.
+  const appendMode = appendChoice === "queue" && appendOptions && !appendOptions.queue.available ? "reply" : appendChoice;
+  const appendThreadId = thread?.id === selected ? thread.id : undefined;
+  useEffect(() => {
+    if (!appendThreadId) { setAppendOptions(undefined); return; }
+    let live = true;
+    void api<AppendOptions>(`/threads/${appendThreadId}/append-options`)
+      .then(value => { if (live) setAppendOptions(value); })
+      .catch(() => { if (live) setAppendOptions(undefined); });
+    return () => { live = false; };
+  }, [appendThreadId, thread?.updatedAt]);
+  const appendTarget = appendOptions?.target;
+  // What this draft holds that an append cannot carry to the task.
+  const appendScopeText = appendScopeNote(appendScopeLimits({
+    mediaAttachments: draft.attachments.some(attachment => attachment.media),
+    artifactHandoff: Boolean(draft.artifactHandoff),
+    workspaceFiles: Boolean(draft.workspaceFiles?.length),
+    replyTo: Boolean(draft.replyTo),
+  }, appendTarget?.threadId === selected));
   const send = async () => {
     const id = currentId.current;
     if (!id || attachmentUploads.current.has(id) || sendingRef.current || !connected || workingDirectoryPending || controlDraft || (id !== "new" && thread?.id !== id)) return;
@@ -1049,6 +1074,88 @@ function Messenger() {
       await refresh();
     }
     catch (e) { setError(errorText(e)); } finally { setBusy(""); }
+  };
+  // A supplement says what it will do before it is sent, and never reaches an executor twice.
+  const sendAppend = async () => {
+    const target = appendTarget, id = currentId.current;
+    const snapshot = draftRef.current;
+    if (!target || !id) return;
+    // One supplement waits its turn: an append already on the wire, a send in progress or an unfinished upload all stop a second one.
+    if (appendBlocked({ appendInFlight: appendClaim.current !== undefined, sending: sendingRef.current, connected,
+      uploading: attachmentUploads.current.has(id), workingDirectoryPending, controlDraft })) return;
+    if (snapshot.recoveryError) { setError(snapshot.recoveryError); return; }
+    // An unconfirmed earlier send is retried or cleared first, so the same words are never submitted twice.
+    if (snapshot.pending) { setError("上一条消息还没有确认送达。请先重试或清除原草稿，再追加到任务。"); return; }
+    if (appendMode === "queue" && !appendOptions?.queue.available) { setError(appendOptions?.queue.reason || "这个任务现在不能接收补充。"); return; }
+    // The draft's own files, handoff and reply belong to the chat they were written in; an append cannot carry them.
+    const limits = appendScopeLimits({
+      mediaAttachments: snapshot.attachments.some(attachment => attachment.media),
+      artifactHandoff: Boolean(snapshot.artifactHandoff),
+      workspaceFiles: Boolean(snapshot.workspaceFiles?.length),
+      replyTo: Boolean(snapshot.replyTo),
+    }, target.threadId === id);
+    if (limits.length) { setError(appendScopeNote(limits) || ""); return; }
+    const text = (accountDraft.enabled ? composerText : snapshot.text).trim();
+    if (!text && !snapshot.attachments.length) return;
+    // The claim is taken before anything leaves, so a second click cannot dispatch the same words twice.
+    const claim = claimAppend(appendClaim.current, { threadId: target.threadId, clientId: key() });
+    if (!claim) return;
+    appendClaim.current = claim;
+    sendingRef.current = true; setSendingScope({ threadId: id, clientId: claim.clientId }); setAppendInFlight(true);
+    setError("");
+    try {
+      if (appendMode === "stop-redo") {
+        // The round to stop is read again, so a stale chip never cancels a run that has already moved on.
+        const fresh = await api<AppendOptions>(`/threads/${target.threadId}/append-options`);
+        setAppendOptions(fresh);
+        if (!fresh.stopRedo.available || !fresh.stopRedo.runId) { setError("原轮已经不在可以停止的状态，请刷新后再试。"); return; }
+        const runId = fresh.stopRedo.runId;
+        setAppendBusy("已请求停止，正在等原轮的停止回执…");
+        await api(`/threads/${target.threadId}/cancel`, { clientId: key(), runId });
+        let settled = false;
+        for (let attempt = 0; attempt < 30 && !settled; attempt += 1) {
+          const current = await api<Thread>(`/threads/${target.threadId}`);
+          const original = current.runs.find(run => run.id === runId);
+          settled = Boolean(original && original.status === "cancelled" && !original.cancelPending && !original.stopUnconfirmed && !original.requiresReconciliation);
+          if (!settled) await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        if (!settled) { setAppendBusy(""); setError("原轮还没有收到停止回执，这句补充没有发送。可以先查看原任务。"); return; }
+      }
+      setAppendBusy("");
+      await api<Thread>(`/threads/${target.threadId}/messages`, { clientId: key(), text: appendText(text, target.handler?.handle),
+        ...(snapshot.attachments.length ? { attachments: snapshot.attachments.map(attachment => attachment.media ? { mediaId: attachment.media.id } : attachment) } : {}),
+        ...(target.threadId === id && snapshot.replyTo ? { replyTo: snapshot.replyTo } : {}) });
+      editDraft({ text: "", attachments: [], ...(target.threadId === id ? { replyTo: undefined } : {}) });
+      await refresh();
+    } catch (cause) {
+      // A definite rejection delivered nothing; anything else may have, so the draft stays and the task is checked before resending.
+      const rejected = cause instanceof RequestError && cause.status >= 400 && cause.status < 500;
+      setError(rejected ? errorText(cause) : `${errorText(cause)} 草稿已保留；如果不确定是否送达，先到任务里确认再重发。`);
+    } finally {
+      setAppendBusy("");
+      appendClaim.current = undefined; setAppendInFlight(false); sendingRef.current = false; setSendingScope(undefined);
+    }
+  };
+  const submitComposer = () => (appendTarget && appendMode !== "reply" ? sendAppend() : send());
+  const withdrawSupplement = async (messageId: string) => {
+    const target = appendTarget;
+    if (!target) return;
+    setError("");
+    try {
+      const result = await api<{ withdrawn: { text: string; replyTo: string | null; attachments: { name: string; text: string }[] } }>(
+        `/threads/${target.threadId}/withdraw`, { clientId: key(), messageId });
+      const current = draftRef.current;
+      editDraft({ text: result.withdrawn.text, replyTo: result.withdrawn.replyTo || current.replyTo,
+        attachments: [...current.attachments, ...result.withdrawn.attachments].slice(0, 5) });
+      await refresh();
+    } catch (cause) { setError(errorText(cause)); }
+  };
+  const openOriginalTask = async () => {
+    const runId = appendOptions?.original.runId, target = appendTarget;
+    if (!runId || !target) return;
+    setError("");
+    try { await api(`/threads/${target.threadId}/reconcile`, { clientId: key(), runId }); await refresh(); }
+    catch (cause) { setError(errorText(cause)); }
   };
   const decide = async (decision: Approval | Thread["decisions"][number], choice: string, onResolved?: (message: string) => void) => {
     const signature = `${decision.id}:${decision.version}:${choice}`, clientId = actionRequests.current.get(signature) || key();
@@ -1619,7 +1726,7 @@ function Messenger() {
       if (event.key === "Enter") { event.preventDefault(); if (!event.repeat && activeMentionContact) selectMention(activeMentionContact); return; }
       if (event.key === "Escape") { event.preventDefault(); dismissMentions(); return; }
     }
-    if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void send(); }
+    if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void submitComposer(); }
   };
 
   const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label="待发消息" testId="im-message">
@@ -1912,6 +2019,24 @@ function Messenger() {
             <span><strong dir="auto">{draft.artifactHandoff.title}</strong><small>交给 Agent · 版本 {draft.artifactHandoff.versionNumber}</small></span>
             <IconButton label="移除作品版本" testId="im-artifact-handoff-remove" onClick={() => editDraft({ artifactHandoff: undefined })}><X size={16} /></IconButton>
           </div>}
+          {appendTarget && <div className="im-append" data-testid="im-append">
+            <strong data-testid="im-append-target">追加到 {appendTarget.title}</strong>
+            {appendTarget.handler && <span data-testid="im-append-handler">正在追加给 {appendTarget.handler.name}</span>}
+            <span role="group" aria-label="这句补充怎么送">
+              {appendActions(appendOptions).map(action => <button key={action.kind} type="button" className="im-text-button"
+                data-testid={`im-append-action-${action.kind}`} aria-pressed={appendMode === action.kind} disabled={!action.available}
+                title={action.note} onClick={() => { if (action.kind === "original") { void openOriginalTask(); return; } setAppendChoice(action.kind); }}>{action.label}</button>)}
+            </span>
+            {!appendOptions?.amend.available && <small data-testid="im-append-amend-note">修正当前轮：{appendOptions?.amend.reason}</small>}
+            {appendOptions && !appendOptions.queue.available && <small data-testid="im-append-queue-note">{appendOptions.queue.reason}</small>}
+            {appendScopeText && <small data-testid="im-append-scope-note">{appendScopeText}</small>}
+            {appendOptions && appendOptions.withdraw.length > 0 && <div data-testid="im-append-withdraw">
+              {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
+                data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
+                onClick={() => void withdrawSupplement(item.messageId)}>取回「{item.text.slice(0, 24)}」</button>)}
+            </div>}
+            {appendBusy && <span role="status" data-testid="im-append-status">{appendBusy}</span>}
+          </div>}
           {replyMessage && <div className="im-composer-reply"><Reply size={17} /><span><strong>回复 {replyMessage.role === "user" ? "你" : replyMessage.contactSnapshot?.name || "助手"}</strong><small>{replyMessage.text.slice(0, 90)}</small></span><IconButton label="取消回复" onClick={() => editDraft({ replyTo: undefined })}><X size={16} /></IconButton></div>}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
@@ -1921,7 +2046,7 @@ function Messenger() {
             activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
             hint="↑↓ 选择 · Enter 采用 · Esc 收起" />}
           <form onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
-            onSubmit={e => { e.preventDefault(); void send(); }} data-testid="im-composer">
+            onSubmit={e => { e.preventDefault(); void submitComposer(); }} data-testid="im-composer">
             <ChatComposer tools={<>
               <label className={`im-icon im-file-button${externalConnectionId ? " im-project-attach" : ""}`} title={externalConnectionId && !mediaEnabled ? "添加项目资料（文本文件）" : attachmentLabel}>
                 <Paperclip size={18} aria-hidden="true" />{externalConnectionId && <span>{attachmentLabel}</span>}<input type="file" multiple
@@ -1944,8 +2069,8 @@ function Messenger() {
                   disabled={!connected} onClick={() => setQuickToolsThread(thread.id)}><Puzzle size={17} aria-hidden="true" /></button>}
               {workingDirectoryPath && <WorkingDirectoryPicker key={workingDirectoryPath} directory={workingDirectory} thread
                 disabled={!connected || sending || Boolean(draft.pending && !draft.pending.workingDirectoryRejected)} />}
-            </>} send={<ChatSendButton label={draft.pending?.workingDirectoryRejected ? "按当前工作目录重试" : draft.pending ? "重试发送原消息" : "发送消息"} sending={sending}
-              disabled={sending || uploadingAttachments.includes(selected || "") || !connected || workingDirectoryPending || Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || controlDraft || (!draft.pending && !composerText.trim() && !draft.attachments.length)} />}>
+            </>} send={<ChatSendButton label={draft.pending?.workingDirectoryRejected ? "按当前工作目录重试" : draft.pending ? "重试发送原消息" : appendTarget && appendMode !== "reply" ? "追加到任务" : "发送消息"} sending={sending}
+              disabled={sending || appendInFlight || uploadingAttachments.includes(selected || "") || !connected || workingDirectoryPending || Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || controlDraft || (!draft.pending && !composerText.trim() && !draft.attachments.length)} />}>
               <textarea ref={input} rows={1} maxLength={30000} value={composerText} onPaste={paste.onPaste}
                 onChange={e => { setManualMention(undefined); setMentionCaretAtEnd(e.target.selectionStart === e.target.value.length && e.target.selectionEnd === e.target.value.length); editDraft({ text: e.target.value }); }}
                 onSelect={e => setMentionCaretAtEnd(e.currentTarget.selectionStart === e.currentTarget.value.length && e.currentTarget.selectionEnd === e.currentTarget.value.length)}

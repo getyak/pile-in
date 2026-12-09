@@ -25,6 +25,10 @@
 .im-app h1, .im-app h2, .im-app h3, .im-app p { margin: 0; }
 .im-blue { color: var(--im-blue); }
 .im-muted { color: var(--im-muted); }
+.im-append { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--im-border, rgba(0, 0, 0, 0.08)); font-size: 12px; }
+.im-append [role="group"] { display: inline-flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.im-append [aria-pressed="true"] { font-weight: 600; }
+.im-append-state { margin: 2px 0 0; font-size: 11px; color: var(--im-muted); }
 .im-rail { display: flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 10px 14px; min-height: 56px; }
 .im-drag-area { display: none; }
 .im-nav-item { display: grid; place-items: center; color: var(--im-muted); width: 36px; height: 34px; border-radius: 9px; }
