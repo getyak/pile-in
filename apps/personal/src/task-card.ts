@@ -1,10 +1,19 @@
-import type { Contact, Decision, Message, Run } from "./types";
+import type { Contact, Message, Run } from "./types";
 
 // A card reads a task's shape, not its whole chat history, so the work list can project only these fields.
 export type TaskCardRun = Pick<Run, "id" | "status" | "groupTask" | "contactId" | "contactSnapshot" | "progress" | "requiresReconciliation" | "stopUnconfirmed" | "error">;
 export type TaskCardMessage = { id: string; artifactId?: string; text: string; attachments?: { name: string }[] };
 export type TaskCardArtifact = { id: string; title: string; createdAt?: string };
 export type TaskCardDecision = { id: string; state: string; title: string };
+// A proposal row in the work list carries only what a card draws; the full decision stays in its chat.
+export type TaskCardProposal = {
+  id?: string;
+  state?: string;
+  title?: string;
+  createdAt?: string;
+  decision?: { choice?: string } | null;
+  taskTeamDraft?: { title?: string; steps?: { contactId?: string; instruction?: string }[] };
+};
 export type TaskCardTeam = {
   id: string;
   title?: string;
@@ -88,7 +97,7 @@ function stepState(run: TaskCardRun, name: string, delivered: boolean): TaskCard
 }
 
 export function taskCardState({ decision, receipt, team, contacts }: {
-  decision?: Decision;
+  decision?: TaskCardProposal;
   receipt?: Message["taskTeamReceipt"];
   team?: TaskCardTeam;
   contacts: readonly Contact[];

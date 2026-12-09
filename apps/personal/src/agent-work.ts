@@ -1,8 +1,8 @@
-import { taskCardState, type TaskCardDelivery, type TaskCardTeam } from "./task-card";
-import type { Contact, Decision } from "./types";
+import { taskCardState, type TaskCardDelivery, type TaskCardProposal, type TaskCardTeam } from "./task-card";
+import type { Contact } from "./types";
 
-export type AgentWorkOrigin = { threadId: string; decisionId?: string; decisionPending?: boolean; receiptMessageId?: string };
-export type AgentWorkTask = { team: TaskCardTeam | null; decision?: Decision; origin: AgentWorkOrigin };
+export type AgentWorkOrigin = { threadId: string; decisionId?: string; decisionPending?: boolean; receiptMessageId?: string; supersededProposalId?: string };
+export type AgentWorkTask = { team: TaskCardTeam | null; decision?: TaskCardProposal; origin: AgentWorkOrigin };
 export type AgentWorkGroup = "needs-you" | "running" | "new-delivery";
 
 export type AgentWorkRow = {
@@ -12,60 +12,89 @@ export type AgentWorkRow = {
   handler: string;
   detail: string;
   action: { kind: "answer" | "open" | "read"; label: string; artifactId?: string };
-  target: { threadId: string; decisionId?: string };
+  target: { threadId: string; decisionId?: string; messageId?: string };
   unseen: TaskCardDelivery[];
   updatedAt: string;
 };
 
+export type AgentWorkLookup = { status: "found"; row: AgentWorkRow } | { status: "missing" } | { status: "unavailable" };
+
 export const agentWorkGroups: [AgentWorkGroup, string][] = [["needs-you", "待你处理"], ["running", "运行中"], ["new-delivery", "新交付"]];
 
 const clip = (text: string, max = 24) => (text.length > max ? `${text.slice(0, max)}…` : text);
+const order = new Map(agentWorkGroups.map(([group], index) => [group, index]));
+// The same task may be followed from more than one chat; the row that points at a real card wins.
+const rank = (row: AgentWorkRow) => (order.get(row.group) ?? 0) * 2 + (row.target.decisionId || row.target.messageId ? 0 : 1);
+
+function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set<string>): AgentWorkRow | null {
+  const state = taskCardState({ team: task.team ?? undefined, decision: task.decision, contacts });
+  const pending = task.team?.decisions.find(decision => decision.state === "pending");
+  const needsInput = task.team?.runs.find(run => run.status === "needs_input");
+  const superseded = task.origin.supersededProposalId;
+  const unseen = state.deliveries.filter(delivery => !seenIds.has(delivery.artifactId));
+  const group: AgentWorkGroup | null = task.origin.decisionPending || pending || needsInput || superseded || state.phase === "needs-check" ? "needs-you"
+    : state.phase === "running" ? "running"
+    : unseen.length ? "new-delivery" : null;
+  if (!group) return null;
+  const current = state.steps.find(step => step.state === "active") ?? state.steps.findLast(step => step.state === "waiting") ?? state.steps.at(-1);
+  const teamId = task.team?.id || `proposal:${task.origin.decisionId}`;
+  const originTarget = { threadId: task.origin.threadId, ...(task.origin.decisionId ? { decisionId: task.origin.decisionId } : {}),
+    ...(task.origin.receiptMessageId ? { messageId: task.origin.receiptMessageId } : {}) };
+  const teamTarget = { threadId: task.team?.id || task.origin.threadId, ...(pending ? { decisionId: pending.id } : {}) };
+  const proposalTarget = superseded ? { threadId: task.origin.threadId, decisionId: superseded } : null;
+  // A task the owner built by hand has no card in the chat it came from until it finishes.
+  const hasOriginCard = Boolean(task.origin.decisionId || task.origin.receiptMessageId);
+  const updatedAt = task.team?.updatedAt || task.decision?.createdAt || "";
+  if (group === "needs-you") {
+    const proposal = task.origin.decisionPending || !task.team;
+    const detail = proposal ? "等你确认分工"
+      : pending ? `等你决定：${clip(pending.title)}`
+      : needsInput ? "等你回答"
+      : superseded ? "聊天里还有一份组队提案待确认"
+      : "远端结果待核查";
+    // Only a question the owner answers reads as 回答; the others point at the record that has to be checked.
+    const action = proposal ? { kind: "answer" as const, label: "确认分工" }
+      : pending ? { kind: "answer" as const, label: "去决定" }
+      : needsInput ? { kind: "answer" as const, label: "回答" }
+      : superseded ? { kind: "open" as const, label: "查看提案" }
+      : { kind: "open" as const, label: hasOriginCard ? "查看原卡" : "打开任务群" };
+    return { teamId, title: state.title, group, handler: "你", detail, action,
+      target: task.team && (pending || needsInput) ? teamTarget : proposalTarget || (hasOriginCard ? originTarget : teamTarget), unseen, updatedAt };
+  }
+  if (group === "running") {
+    const working = current && (current.state === "active" || current.state === "waiting");
+    return { teamId, title: state.title, group, handler: current?.name || "助手", detail: working ? current.text : state.status,
+      action: { kind: "open", label: hasOriginCard ? "查看原卡" : "打开任务群" }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
+  }
+  const first = unseen[0];
+  if (!first) return null;
+  return { teamId, title: state.title, group, handler: current?.name || "助手", detail: `新交付：${clip(first.title)}`,
+    action: { kind: "read", label: "读交付", artifactId: first.artifactId }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
+}
 
 // One task is one row, whichever chat it is followed from. The card and this list read the same state.
 export function agentWorkRows(tasks: readonly AgentWorkTask[], contacts: readonly Contact[], seen: readonly string[]): AgentWorkRow[] {
   const seenIds = new Set(seen);
-  const rows: AgentWorkRow[] = [];
+  const rows = new Map<string, AgentWorkRow>();
   for (const task of tasks) {
-    const state = taskCardState({ team: task.team ?? undefined, decision: task.decision, contacts });
-    const pending = task.team?.decisions.find(decision => decision.state === "pending");
-    const needsInput = task.team?.runs.find(run => run.status === "needs_input");
-    const unseen = state.deliveries.filter(delivery => !seenIds.has(delivery.artifactId));
-    const group: AgentWorkGroup | null = task.origin.decisionPending || pending || needsInput || state.phase === "needs-check" ? "needs-you"
-      : state.phase === "running" ? "running"
-      : unseen.length ? "new-delivery" : null;
-    if (!group) continue;
-    const current = state.steps.find(step => step.state === "active") ?? state.steps.findLast(step => step.state === "waiting") ?? state.steps.at(-1);
-    const teamId = task.team?.id || `proposal:${task.origin.decisionId}`;
-    const originTarget = { threadId: task.origin.threadId, ...(task.origin.decisionId ? { decisionId: task.origin.decisionId } : {}) };
-    const teamTarget = { threadId: task.team?.id || task.origin.threadId, ...(pending ? { decisionId: pending.id } : {}) };
-    if (group === "needs-you") {
-      const proposal = task.origin.decisionPending || !task.team;
-      const detail = proposal ? "等你确认分工"
-        : pending ? `等你决定：${clip(pending.title)}`
-        : needsInput ? "等你回答"
-        : "远端结果待核查";
-      // Only a question the owner answers reads as 回答; the others point at the record that has to be checked.
-      const action = proposal ? { kind: "answer" as const, label: "确认分工" }
-        : pending ? { kind: "answer" as const, label: "去决定" }
-        : needsInput ? { kind: "answer" as const, label: "回答" }
-        : { kind: "open" as const, label: "查看原卡" };
-      rows.push({ teamId, title: state.title, group, handler: "你", detail, action,
-        target: task.team && (pending || needsInput) ? teamTarget : originTarget, unseen, updatedAt: task.team?.updatedAt || task.decision?.createdAt || "" });
-    } else if (group === "running") {
-      const working = current && (current.state === "active" || current.state === "waiting");
-      rows.push({ teamId, title: state.title, group, handler: current?.name || "助手", detail: working ? current.text : state.status,
-        action: { kind: "open", label: "查看原卡" }, target: task.origin.decisionId || task.origin.receiptMessageId ? originTarget : teamTarget,
-        unseen, updatedAt: task.team?.updatedAt || "" });
-    } else {
-      const first = unseen[0];
-      if (first) rows.push({ teamId, title: state.title, group, handler: current?.name || "助手", detail: `新交付：${clip(first.title)}`,
-        action: { kind: "read", label: "读交付", artifactId: first.artifactId }, target: originTarget, unseen,
-        updatedAt: task.team?.updatedAt || "" });
-    }
+    const row = workRow(task, contacts, seenIds);
+    if (!row) continue;
+    const previous = rows.get(row.teamId);
+    if (!previous || rank(row) < rank(previous)) rows.set(row.teamId, row);
   }
-  const order = new Map(agentWorkGroups.map(([group], index) => [group, index]));
-  return rows.sort((left, right) => (order.get(left.group) ?? 0) - (order.get(right.group) ?? 0) ||
+  return [...rows.values()].sort((left, right) => (order.get(left.group) ?? 0) - (order.get(right.group) ?? 0) ||
     right.updatedAt.localeCompare(left.updatedAt) || left.teamId.localeCompare(right.teamId));
+}
+
+// Following a stale row re-reads the list first: a read that failed is not the same as a task that is gone.
+export function lookupAgentWorkRow(fresh: { tasks: readonly AgentWorkTask[]; seen: readonly string[] } | null, contacts: readonly Contact[], teamId: string): AgentWorkLookup {
+  if (!fresh) return { status: "unavailable" };
+  const row = agentWorkRows(fresh.tasks, contacts, fresh.seen).find(item => item.teamId === teamId);
+  return row ? { status: "found", row } : { status: "missing" };
+}
+
+export function withSeen(seen: readonly string[], artifactId: string) {
+  return [...new Set([...seen, artifactId])];
 }
 
 export function agentWorkCounts(rows: readonly AgentWorkRow[]) {

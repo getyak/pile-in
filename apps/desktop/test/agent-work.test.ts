@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { agentWorkCounts, agentWorkRows } from "../../personal/src/agent-work";
-import type { TaskCardTeam } from "../../personal/src/task-card";
-import type { Contact, Decision } from "../../personal/src/types";
+import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, withSeen } from "../../personal/src/agent-work";
+import type { TaskCardProposal, TaskCardTeam } from "../../personal/src/task-card";
+import type { Contact } from "../../personal/src/types";
 
 const contacts = [{ id: "agent_zhang", name: "张三", kind: "agent" }, { id: "agent_trip", name: "旅行助手", kind: "agent" }] as Contact[];
 
@@ -23,14 +23,22 @@ const team = (overrides: Record<string, unknown> = {}) => ({
 }) as unknown as TaskCardTeam;
 
 it("keeps one row per task whichever chat follows it, and reads the same state as the card", () => {
-  const rows = agentWorkRows([{ team: team(), origin: { threadId: "origin", decisionId: "dec", receiptMessageId: "receipt" } }], contacts, []);
+  const rows = agentWorkRows([
+    { team: team(), origin: { threadId: "origin", decisionId: "dec", receiptMessageId: "receipt" } },
+    { team: team(), origin: { threadId: "team" } },
+  ], contacts, []);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ teamId: "team", group: "running", handler: "旅行助手", detail: "正在核对冬季路况" });
-  expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec" });
+  expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec", messageId: "receipt" });
+});
+
+it("opens a task the owner built by hand in its own chat when no card exists", () => {
+  const rows = agentWorkRows([{ team: team(), origin: { threadId: "origin" } }], contacts, []);
+  expect(rows[0]).toMatchObject({ action: { kind: "open", label: "打开任务群" }, target: { threadId: "team" } });
 });
 
 it("puts a task that needs the owner first and counts only those for the badge", () => {
-  const pending = { id: "dec2", state: "pending", title: "选择路线范围" } as unknown as Decision;
+  const pending = { id: "dec2", state: "pending", title: "选择路线范围" };
   const rows = agentWorkRows([
     { team: team(), origin: { threadId: "origin" } },
     { team: team({ id: "team2", title: "哈尔滨冰雪行程", decisions: [pending] }), origin: { threadId: "origin2" } },
@@ -65,9 +73,30 @@ it("keeps a finished task only while a delivery is unseen, and drops it once the
 });
 
 it("shows a proposal that still waits for the owner as a task needing an answer", () => {
-  const decision = { id: "dec3", state: "pending", createdAt: "2026-12-09T01:00:00Z",
-    taskTeamDraft: { title: "青海过年攻略", text: "做一份攻略", steps: [{ contactId: "agent_zhang", instruction: "写初稿" }] } } as unknown as Decision;
+  const decision: TaskCardProposal = { id: "dec3", state: "pending", createdAt: "2026-12-09T01:00:00Z",
+    taskTeamDraft: { title: "青海过年攻略", steps: [{ contactId: "agent_zhang", instruction: "写初稿" }] } };
   const rows = agentWorkRows([{ team: null, decision, origin: { threadId: "origin", decisionId: "dec3", decisionPending: true } }], contacts, []);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ teamId: "proposal:dec3", group: "needs-you", detail: "等你确认分工", action: { kind: "answer", label: "确认分工" } });
+});
+
+it("keeps a proposal the owner already built by hand on the one task it belongs to", () => {
+  const rows = agentWorkRows([{ team: team(), origin: { threadId: "origin", supersededProposalId: "dec_prop" } }], contacts, []);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ teamId: "team", group: "needs-you", handler: "你", detail: "聊天里还有一份组队提案待确认",
+    action: { kind: "open", label: "查看提案" } });
+  expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec_prop" });
+  expect(agentWorkCounts(rows)).toEqual({ needsYou: 1, running: 0, newDelivery: 0 });
+});
+
+it("tells a failed re-read apart from a task that is gone", () => {
+  const fresh = { tasks: [{ team: team(), origin: { threadId: "origin", decisionId: "dec" } }], seen: [] };
+  expect(lookupAgentWorkRow(fresh, contacts, "team")).toMatchObject({ status: "found", row: { teamId: "team" } });
+  expect(lookupAgentWorkRow(fresh, contacts, "team2")).toEqual({ status: "missing" });
+  expect(lookupAgentWorkRow(null, contacts, "team")).toEqual({ status: "unavailable" });
+});
+
+it("clears a delivery hint once, and only for that delivery", () => {
+  expect(withSeen(["a"], "b")).toEqual(["a", "b"]);
+  expect(withSeen(["a", "b"], "b")).toEqual(["a", "b"]);
 });

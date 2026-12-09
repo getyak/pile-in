@@ -339,3 +339,56 @@ test('agent work lists each task once, keeps unseen deliveries and records a vie
   assert.equal((await f.request('agent-work/seen', { artifactId: delivery.id })).status, 200);
   assert.deepEqual((await f.request('agent-work')).body.seen, [delivery.id]);
 });
+
+test('agent work keeps a proposal the owner already built on its task, and projects only what a card reads', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const plan = [{ contactId: 'agent_example', instruction: '写初稿' }, { contactId: 'agent_other', instruction: '复核' }];
+  const source = thread('thr_dup_source', '原聊天');
+  source.decisions.push({ id: 'dec_dup', kind: 'chat_action', state: 'pending', createdAt: stamp, title: '张三申请临时组队并开始',
+    taskTeamDraft: { title: '青海过年攻略', text: '做一份攻略', steps: plan }, preview: 'x'.repeat(6000), payload: { secret: true } });
+  store.put('thread', source);
+  const team = thread('thr_dup_team', '青海过年攻略', { kind: 'group' });
+  team.taskTeam = { sourceThreadId: 'thr_dup_source', runIds: ['run_a', 'run_b'] };
+  team.runs.push(
+    { id: 'run_a', status: 'completed', contactId: 'agent_example', groupTask: { instruction: '写初稿', step: 1, total: 2, prerequisiteRunIds: [] } },
+    { id: 'run_b', status: 'completed', contactId: 'agent_other', groupTask: { instruction: '复核', step: 2, total: 2, prerequisiteRunIds: ['run_a'] } });
+  team.decisions.push({ id: 'dec_team_pending', kind: 'chat_action', state: 'pending', createdAt: stamp, title: '选择路线范围', payload: { secret: true }, preview: 'y'.repeat(6000) });
+  store.put('thread', team);
+  // A team built before the proposal is another task, so that proposal keeps its own row.
+  const olderSource = thread('thr_old_source', '旧聊天');
+  const olderTeam = thread('thr_old_team', '旧攻略', { kind: 'group', createdAt: '2026-10-01T00:00:00.000Z' });
+  olderTeam.taskTeam = { sourceThreadId: 'thr_old_source', runIds: ['run_old'] };
+  olderTeam.runs.push({ id: 'run_old', status: 'completed', contactId: 'agent_example', groupTask: { instruction: '写初稿', step: 1, total: 1, prerequisiteRunIds: [] } });
+  store.put('thread', olderTeam);
+  olderSource.decisions.push({ id: 'dec_old', kind: 'chat_action', state: 'pending', createdAt: stamp, title: '张三申请临时组队并开始',
+    taskTeamDraft: { title: '旧攻略', text: '再写一份', steps: [{ contactId: 'agent_example', instruction: '写初稿' }] } });
+  store.put('thread', olderSource);
+  // A team saved before runIds existed keeps that absence, so the list filters its steps the way the card does.
+  const legacy = thread('thr_legacy_team', '老任务', { kind: 'group' });
+  legacy.taskTeam = { sourceThreadId: 'thr_dup_source' };
+  legacy.runs.push({ id: 'run_legacy', status: 'completed', contactId: 'agent_example', groupTask: { instruction: '继续', step: 1, total: 1, prerequisiteRunIds: [] } });
+  store.put('thread', legacy);
+
+  const listed = await f.request('agent-work');
+  assert.equal(listed.status, 200);
+  const key = task => task.team ? task.team.id : 'proposal:' + task.origin.decisionId;
+  assert.deepEqual(listed.body.tasks.map(key).sort(), ['proposal:dec_old', 'thr_dup_team', 'thr_legacy_team', 'thr_old_team']);
+  const merged = listed.body.tasks.find(task => task.team?.id === 'thr_dup_team');
+  assert.equal(merged.origin.supersededProposalId, 'dec_dup');
+  assert.equal(listed.body.tasks.some(task => task.team === null && task.origin.decisionId === 'dec_dup'), false);
+  assert.deepEqual(merged.team.decisions, [{ id: 'dec_team_pending', state: 'pending', title: '选择路线范围', createdAt: stamp }]);
+  const proposal = listed.body.tasks.find(task => task.team === null);
+  assert.deepEqual(proposal.decision, { id: 'dec_old', state: 'pending', title: '张三申请临时组队并开始', createdAt: stamp, decision: null,
+    taskTeamDraft: { title: '旧攻略', steps: [{ contactId: 'agent_example', instruction: '写初稿' }] } });
+  const payload = JSON.stringify(listed.body);
+  assert.equal(payload.includes('xxxx'), false);
+  assert.equal(payload.includes('secret'), false);
+  const legacyTask = listed.body.tasks.find(task => task.team?.id === 'thr_legacy_team');
+  assert.equal('runIds' in legacyTask.team.taskTeam, false);
+  // An unknown delivery is still not found; a missing, empty or unsupported field is a bad request.
+  assert.equal((await f.request('agent-work/seen', { artifactId: 'art_missing' })).status, 404);
+  assert.equal((await f.request('agent-work/seen', {})).status, 400);
+  assert.equal((await f.request('agent-work/seen', { artifactId: '' })).status, 400);
+  assert.equal((await f.request('agent-work/seen', { artifactId: 'art_missing', seen: true })).status, 400);
+});

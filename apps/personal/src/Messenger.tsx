@@ -68,7 +68,7 @@ import { ApprovalSource } from "./ApprovalSource";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { ApprovalInboxRow, approvalEmptyText, ApprovalModes } from "./ApprovalInbox";
 import { AgentWorkPanel, useAgentWork } from "./AgentWorkPanel";
-import { agentWorkCounts, agentWorkRows, type AgentWorkRow } from "./agent-work";
+import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, type AgentWorkRow } from "./agent-work";
 import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
 import { VoiceRecording } from "./VoiceRecording";
@@ -737,21 +737,21 @@ function Messenger() {
     setPinJump({ id: workJump.id, threadId: workJump.threadId, timeline: timeline.current });
     setWorkJump(undefined);
   }, [workJump, thread?.id]);
-  const currentAgentWorkRow = async (teamId: string) => {
-    // A withdrawn or rescoped task may no longer be reachable, so read the list again before following a stale row.
-    const fresh = await agentWork.reload();
-    return fresh ? agentWorkRows(fresh.tasks, contacts, fresh.seen).find(item => item.teamId === teamId) : undefined;
-  };
+  // A withdrawn or rescoped task may no longer be reachable, so read the list again before following a stale row.
+  const currentAgentWorkRow = async (teamId: string) => lookupAgentWorkRow(await agentWork.reload(), contacts, teamId);
   const openAgentWork = async (row: AgentWorkRow) => {
     cancelNotificationRouting();
-    const current = await currentAgentWorkRow(row.teamId);
-    if (!current) { setError("这个任务已经不在你的 Agent 工作里，请刷新后再试。"); return; }
+    const lookup = await currentAgentWorkRow(row.teamId);
+    if (lookup.status !== "found") { setError(lookup.status === "unavailable" ? "暂时读不到 Agent 工作，请稍后再试。" : "这个任务已经不在你的 Agent 工作里，请刷新后再试。"); return; }
+    const current = lookup.row;
     void openThread(current.target.threadId);
-    if (current.target.decisionId) setWorkJump({ threadId: current.target.threadId, id: current.target.decisionId });
+    const id = current.target.decisionId || current.target.messageId;
+    if (id) setWorkJump({ threadId: current.target.threadId, id });
   };
   const readAgentWork = async (row: AgentWorkRow) => {
-    const current = await currentAgentWorkRow(row.teamId);
-    const delivery = current?.unseen[0];
+    const lookup = await currentAgentWorkRow(row.teamId);
+    if (lookup.status !== "found") { setError(lookup.status === "unavailable" ? "暂时读不到 Agent 工作，请稍后再试。" : "这份交付已经不在你的 Agent 工作里。"); return; }
+    const delivery = lookup.row.unseen[0];
     if (!delivery) { setError("这份交付已经不在你的 Agent 工作里。"); return; }
     await readTaskDelivery(delivery);
   };
