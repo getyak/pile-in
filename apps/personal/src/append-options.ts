@@ -39,7 +39,7 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\
 // A mention the owner already typed is read the way the server reads it, so the same handle is never written twice.
 export function appendText(text: string, handle?: string) {
   if (!handle) return text;
-  const mentioned = new RegExp(`(^|[^\\p{L}\\p{N}_@])@${escapeRegExp(handle)}(?![A-Za-z0-9_-])`, "i");
+  const mentioned = new RegExp(`(^|[^\\p{L}\\p{N}_@])@${escapeRegExp(handle)}(?![A-Za-z0-9_-])`, "iu");
   if (mentioned.test(text)) return text;
   return `@${handle} ${text}`;
 }

@@ -37,6 +37,12 @@ it("keeps dispatch on the chosen handle and never repeats a mention already in t
   expect(appendText("@trip_helper改成三天", "trip_helper")).toBe("@trip_helper改成三天");
   // A longer handle that starts with the same letters is a different agent.
   expect(appendText("@trip_helperx 改成三天", "trip_helper")).toBe("@trip_helper @trip_helperx 改成三天");
+  // Words typed straight before the mention are not a mention to the server, which reads it with \p{L} and \p{N}.
+  // Without the prefix the server would find no mention at all, so the supplement would reach nobody.
+  expect(appendText("改成三天@trip_helper", "trip_helper")).toBe("@trip_helper 改成三天@trip_helper");
+  expect(appendText("请@trip_helper改成三天", "trip_helper")).toBe("@trip_helper 请@trip_helper改成三天");
+  expect(appendText("go@trip_helper", "trip_helper")).toBe("@trip_helper go@trip_helper");
+  expect(appendText("第2版@trip_helper", "trip_helper")).toBe("@trip_helper 第2版@trip_helper");
   expect(appendText("改成三天")).toBe("改成三天");
 });
 

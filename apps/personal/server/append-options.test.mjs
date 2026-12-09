@@ -22,9 +22,9 @@ function run(id, messageId, status, extra = {}) {
     phase: 'prepare', deliveryState: 'not_sent', actionState: 'not_started', participantMemberships: [], ...extra };
 }
 
-async function fixture(t) {
+async function fixture(t, overrides = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'pile-in-append-'));
-  const app = await createPersonalServer({ dataDir: dir, port: 0, autoGroupNetwork: false, discoverLocalAgents: async () => ({ agents: [] }) });
+  const app = await createPersonalServer({ dataDir: dir, port: 0, autoGroupNetwork: false, discoverLocalAgents: async () => ({ agents: [] }), ...overrides });
   await app.listen();
   t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
   const request = async (path, body) => {
@@ -204,4 +204,28 @@ test('the original task is only offered when its result can really be checked', 
   f.store.put('thread', local);
   const refused = await f.request('threads/thr_append_team/append-options');
   assert.deepEqual(refused.body.original, { available: false });
+});
+
+test('a supplement only becomes group steps when the owner names several stages', async t => {
+  const f = await fixture(t, { discoverLocalAgents: async () => ({ agents: [{ id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true } }] }) });
+  teamWith(f.store);
+  f.store.put('contact', { id: 'agent_bo', kind: 'agent', name: '复核助手', handle: 'bo', availability: 'ready', binding: { type: 'local', localAgentId: 'codex' } });
+  const team = f.store.require('thread', 'thr_append_team');
+  team.memberIds = ['self', 'agent_trip', 'agent_bo'];
+  team.members = [{ contactId: 'agent_trip', membershipId: 'm_trip' }, { contactId: 'agent_bo', membershipId: 'm_bo' }];
+  for (const item of team.runs) item.participantMemberships = team.members.filter(member => member.contactId === item.contactId);
+  f.store.put('thread', team);
+  const plain = await f.request('threads/thr_append_team/messages', { clientId: 'append-plain-0001', text: '@trip_helper 改成三天' });
+  assert.equal(plain.status, 200, JSON.stringify(plain.body).slice(0, 300));
+  assert.equal(plain.body.runs.at(-1).groupTask, undefined);
+  assert.deepEqual(plain.body.taskTeam.runIds, ['run_step1', 'run_step2']);
+  const staged = await f.request('threads/thr_append_team/messages', { clientId: 'append-plan-0001', text: '@trip_helper 再加一天，然后让 @bo 复核' });
+  assert.equal(staged.status, 200, JSON.stringify(staged.body).slice(0, 300));
+  const added = staged.body.runs.slice(-2);
+  assert.deepEqual(added.map(run => run.contactId), ['agent_trip', 'agent_bo']);
+  assert.deepEqual(added.map(run => run.groupTask?.instruction), ['再加一天', '复核']);
+  assert.deepEqual(added.map(run => run.status), ['queued', 'queued']);
+  assert.deepEqual(added[1].groupTask.prerequisiteRunIds, [added[0].id]);
+  // Named stages never join the task plan, so completion still counts only the steps the task was approved with.
+  assert.deepEqual(staged.body.taskTeam.runIds, ['run_step1', 'run_step2']);
 });
