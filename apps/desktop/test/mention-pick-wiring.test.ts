@@ -36,14 +36,35 @@ const block = (marker: string) => {
 
 const count = (source: string, needle: string) => source.split(needle).length - 1;
 
+// The text of the one call that starts at the needle, up to the parenthesis that closes it.
+const call = (source: string, needle: string) => {
+  const open = source.indexOf("(", source.indexOf(needle));
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === "(") depth += 1;
+    else if (source[index] === ")") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, index + 1);
+    }
+  }
+  return "";
+};
+
+const mention = "applyMention(composerText, person.handle)";
+
 it("writes the picked contact handle through the function the search tests cover", () => {
   const pick = block("function selectMention(");
-  expect(pick).toContain("applyMention(composerText, person.handle)");
+  expect(pick).toContain(mention);
   // A dead correct line beside a live wrong one would satisfy the search above, so the pick may write
   // exactly one mention and exactly one draft, and the display name may not appear at all.
   expect(count(pick, "applyMention("), "the pick writes one mention").toBe(1);
   expect(count(pick, "editDraft("), "the pick writes one draft").toBe(1);
   expect(pick, "the pick must never send a display name").not.toContain("person.name");
+  // Counting is still not enough: a dead mention beside a draft that writes what was typed, an empty
+  // string or anything else still has one of each, so the one draft has to be the mention the pick built.
+  const built = pick.match(/(?:const|let)\s+(\w+)\s*=\s*applyMention\(composerText, person\.handle\)/)?.[1];
+  const written = call(pick, "editDraft(").match(/\{\s*text\s*(?::\s*([^}]*?))?\s*\}/)?.[1]?.trim() ?? "text";
+  expect(written === mention || written === built, "the draft must write the mention the pick built, not " + written).toBe(true);
 });
 
 it("keeps the keyboard and the pointer on that one pick", () => {
