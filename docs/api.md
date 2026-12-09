@@ -806,6 +806,8 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 - `POST /api/threads/:id/retry` 接受 `{clientId,runId}`，可继续同一临时组队中明确未发送的 A2A 步骤，每步最多两次。继续前检查成员、前序交付和原连接身份。已完成的交付与运行标识保留，依赖步骤继续等待原结果。已发送的请求通过原任务核查入口处理。
 - 每一步发布成果时在 `thread.taskTeam.deliveries` 固定该步的交付 `{runId,step,artifactId,messageId,at}`，之后的版本不会改写这些记录。已固定的交付在任务结束前即可经 `/api/library/materials/open` 按当前权限读取，并经 `/promote` 转交给别的 Agent；`promote` 返回首次导入时的 `revisionId`，所以原聊天的任务卡始终指向交付当时的那一版。原私聊里的组队确认卡按回执中的目标会话 ID 读取这些记录，显示当前步骤、负责人和交付入口。已固定的交付同时进入素材库检索，任务进行中即可在资料库找到；未固定的中间稿仍不出现。卡片始终以第一份固定交付为主入口；后一步或同一步再次固定的新增交付在任务进行中紧随其后并以主入口标记区分，任务结束后收进「其他交付」，都不会改写原卡指向的版本。
 - `POST /api/chats/:id/finish-task-team` 接受 `{clientId}`。运行、审批和未知结果处理完毕方可结束。群与成果保留，可经原私聊里的回执或搜索打开。任务队列不接受已结束群的新运行。临时组队沿用聊天及 MCP 工具，成员范围固定。
+- `GET /api/agent-work` 返回 `{tasks:[{team,decision?,origin}],seen:[artifactId]}`：本人所属的每个临时任务群各一条，外加还没有任务群、仍在等本人确认的组队提案。`team` 只投影一张任务卡要读的字段——`{id,title,updatedAt,taskTeam:{sourceThreadId,sourceMessageId,runIds,finishedAt?,outcome?,deliveries},runs:[带 groupTask 的运行],messages:[已固定交付的消息],artifacts:[已固定的成果],decisions:[待决定]}`——不返回整段聊天记录。`origin` 为 `{threadId,decisionId?,decisionPending?,receiptMessageId?}`，列表行据此定位原卡或原审批。列表与任务卡共用同一套状态推导，同一任务只有一行；角标只计需要本人操作的条目，运行数与新交付数只在面板内。
+- `POST /api/agent-work/seen` 接受 `{artifactId}` → `{seen:true}`。只接受本人所属任务群里已固定在 `taskTeam.deliveries` 的交付，否则返回 404；未固定的中间稿不能标记为已读。客户端在打开或读取前重新读取列表，被撤回或变更范围的任务不再可达时不会跳到旧目标。
 
 ## 私人会话整理
 

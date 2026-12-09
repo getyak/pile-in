@@ -1,0 +1,73 @@
+import { expect, it } from "vitest";
+import { agentWorkCounts, agentWorkRows } from "../../personal/src/agent-work";
+import type { TaskCardTeam } from "../../personal/src/task-card";
+import type { Contact, Decision } from "../../personal/src/types";
+
+const contacts = [{ id: "agent_zhang", name: "张三", kind: "agent" }, { id: "agent_trip", name: "旅行助手", kind: "agent" }] as Contact[];
+
+const team = (overrides: Record<string, unknown> = {}) => ({
+  id: "team", title: "青海过年攻略", updatedAt: "2026-12-09T01:10:00Z",
+  messages: [{ id: "m1", artifactId: "art1", text: "初稿正文", attachments: [] }],
+  runs: [
+    { id: "run1", status: "completed", contactId: "agent_zhang", contactSnapshot: { id: "agent_zhang", name: "张三" },
+      groupTask: { instruction: "写初稿", prerequisiteRunIds: [], step: 1, total: 2 } },
+    { id: "run2", status: "running", contactId: "agent_trip", contactSnapshot: { id: "agent_trip", name: "旅行助手" },
+      progress: { phase: "thinking", text: "正在核对冬季路况", updatedAt: "2026-12-09T01:10:00Z" },
+      groupTask: { instruction: "复核路况", prerequisiteRunIds: ["run1"], step: 2, total: 2 } },
+  ],
+  artifacts: [{ id: "art1", title: "青海过年攻略", createdAt: "2026-12-09T01:05:00Z" }],
+  decisions: [],
+  taskTeam: { sourceThreadId: "origin", sourceMessageId: null, runIds: ["run1", "run2"],
+    deliveries: [{ runId: "run1", step: 1, artifactId: "art1", messageId: "m1", at: "2026-12-09T01:05:00Z" }] },
+  ...overrides,
+}) as unknown as TaskCardTeam;
+
+it("keeps one row per task whichever chat follows it, and reads the same state as the card", () => {
+  const rows = agentWorkRows([{ team: team(), origin: { threadId: "origin", decisionId: "dec", receiptMessageId: "receipt" } }], contacts, []);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ teamId: "team", group: "running", handler: "旅行助手", detail: "正在核对冬季路况" });
+  expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec" });
+});
+
+it("puts a task that needs the owner first and counts only those for the badge", () => {
+  const pending = { id: "dec2", state: "pending", title: "选择路线范围" } as unknown as Decision;
+  const rows = agentWorkRows([
+    { team: team(), origin: { threadId: "origin" } },
+    { team: team({ id: "team2", title: "哈尔滨冰雪行程", decisions: [pending] }), origin: { threadId: "origin2" } },
+  ], contacts, []);
+  expect(rows.map(row => row.group)).toEqual(["needs-you", "running"]);
+  expect(rows[0]).toMatchObject({ handler: "你", detail: "等你决定：选择路线范围", action: { kind: "answer", label: "去决定" } });
+  expect(rows[0].target).toEqual({ threadId: "team2", decisionId: "dec2" });
+  expect(agentWorkCounts(rows)).toEqual({ needsYou: 1, running: 1, newDelivery: 0 });
+});
+
+it("answers a run that waits for the owner in its own task chat", () => {
+  const rows = agentWorkRows([{ team: team({ runs: team().runs.map((run, index) => index === 1 ? { ...run, status: "needs_input", progress: undefined } : run) }),
+    origin: { threadId: "origin", decisionId: "dec" } }], contacts, []);
+  expect(rows[0]).toMatchObject({ group: "needs-you", handler: "你", detail: "等你回答", action: { kind: "answer", label: "回答" } });
+  expect(rows[0].target).toEqual({ threadId: "team" });
+});
+
+it("sends an unverified remote result back to the original card instead of offering an answer", () => {
+  const rows = agentWorkRows([{ team: team({ runs: team().runs.map((run, index) => index === 1 ? { ...run, status: "unknown", requiresReconciliation: true, progress: undefined } : run) }),
+    origin: { threadId: "origin", decisionId: "dec" } }], contacts, []);
+  expect(rows[0]).toMatchObject({ group: "needs-you", detail: "远端结果待核查", action: { kind: "open", label: "查看原卡" } });
+  expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec" });
+});
+
+it("keeps a finished task only while a delivery is unseen, and drops it once the delivery is viewed", () => {
+  const finished = team({ runs: team().runs.map(run => ({ ...run, status: "completed" })),
+    taskTeam: { ...team().taskTeam, finishedAt: "2026-12-09T02:00:00Z", outcome: "completed" } });
+  const unseen = agentWorkRows([{ team: finished, origin: { threadId: "origin" } }], contacts, []);
+  expect(unseen).toHaveLength(1);
+  expect(unseen[0]).toMatchObject({ group: "new-delivery", action: { kind: "read", artifactId: "art1" } });
+  expect(agentWorkRows([{ team: finished, origin: { threadId: "origin" } }], contacts, ["art1"])).toEqual([]);
+});
+
+it("shows a proposal that still waits for the owner as a task needing an answer", () => {
+  const decision = { id: "dec3", state: "pending", createdAt: "2026-12-09T01:00:00Z",
+    taskTeamDraft: { title: "青海过年攻略", text: "做一份攻略", steps: [{ contactId: "agent_zhang", instruction: "写初稿" }] } } as unknown as Decision;
+  const rows = agentWorkRows([{ team: null, decision, origin: { threadId: "origin", decisionId: "dec3", decisionPending: true } }], contacts, []);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ teamId: "proposal:dec3", group: "needs-you", detail: "等你确认分工", action: { kind: "answer", label: "确认分工" } });
+});
