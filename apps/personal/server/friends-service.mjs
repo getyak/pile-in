@@ -10,7 +10,7 @@ import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
 import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
-import { hasControlCharacters } from './message-control.mjs';
+import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
@@ -164,6 +164,15 @@ function validString(value, limit) {
 function profileText(value, limit) {
   if (typeof value !== 'string' || value.length > limit) throw invalid();
   return value.trim();
+}
+// A name, bio or caption a person reads back uses the shared rule, and refuses the invisible control characters
+// before the trim, so a value made only of a vertical tab or a form feed cannot arrive as an empty string.
+function typedText(value, limit, message, required = false) {
+  if (typeof value !== 'string' || value.length > limit) throw invalid();
+  if (hasControlCharacters(value)) throw failure(400, controlCharacterCode, message);
+  const text = value.trim();
+  if (required && !text) throw invalid();
+  return text;
 }
 function preferenceText(value, limit) {
   const text = profileText(value, limit);
@@ -432,7 +441,7 @@ class FriendDirectory {
   }
 
   createPerson(name, token) {
-    const normalized = validString(name, 64);
+    const normalized = typedText(name, 64, '昵称里有不可见的控制字符，请删掉后再保存。', true);
     for (let attempt = 0; attempt < 4; attempt++) {
       const code = peerCode(`AR${randomBytes(6).toString('hex')}`);
       const result = this.db.prepare('INSERT INTO people VALUES (?, ?, ?) ON CONFLICT(code) DO NOTHING').run(code, normalized, digest(token));
@@ -607,8 +616,9 @@ class FriendDirectory {
   }
 
   updateSocialProfile(owner, input) {
-    const bio = profileText(input.bio, 160);
-    const name = input.name === undefined ? undefined : validString(input.name, 64);
+    const bio = typedText(input.bio, 160, '简介里有不可见的控制字符，请删掉后再保存。');
+    const name = input.name === undefined ? undefined
+      : typedText(input.name, 64, '昵称里有不可见的控制字符，请删掉后再保存。', true);
     if (!['hidden', 'online', 'busy'].includes(input.presence) || !Array.isArray(input.agents) || input.agents.length > 3) throw invalid();
     return this.transaction(() => {
       const available = new Set(this.profileAgents(owner).map(({ id }) => id));
@@ -617,7 +627,9 @@ class FriendDirectory {
             Object.keys(agent).some(key => !['id', 'description', 'sample', 'cardToken'].includes(key))) throw invalid();
         const { id, cardToken } = agent;
         if (!available.delete(id) || (cardToken !== undefined && !this.agentCards?.profileShowcase(owner, cardToken))) throw invalid();
-        return { id, description: profileText(agent.description, 120), sample: profileText(agent.sample, 400), ...(cardToken && { cardToken }) };
+        return { id, ...(cardToken && { cardToken }),
+          description: typedText(agent.description, 120, 'Agent 介绍里有不可见的控制字符，请删掉后再保存。'),
+          sample: typedText(agent.sample, 400, 'Agent 示例里有不可见的控制字符，请删掉后再保存。') };
       });
       this.db.prepare(`INSERT INTO social_profiles VALUES (?,?,?,?,?) ON CONFLICT(owner) DO UPDATE
         SET bio=excluded.bio,presence=excluded.presence,seen_at=excluded.seen_at,agents=excluded.agents`)
@@ -643,7 +655,7 @@ class FriendDirectory {
 
   setProfileAgent(owner, { agentId, name, visible }) {
     if (typeof agentId !== 'string' || !/^[0-9a-f]{64}$/.test(agentId) || typeof visible !== 'boolean') throw invalid();
-    const label = visible ? validString(name, 80) : null;
+    const label = visible ? typedText(name, 80, 'Agent 名称里有不可见的控制字符，请删掉后再保存。', true) : null;
     return this.transaction(() => {
       const cards = this.profileAgents(owner);
       if (visible && cards.length >= 128 && !cards.some(card => card.id === agentId)) {
@@ -1435,7 +1447,8 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     if (input.replyTo !== undefined && (typeof input.replyTo !== 'string' || !messagePattern.test(input.replyTo))) throw invalid();
     receiptKey(input.clientId);
     wantsSendReceipt(input);
-    const caption = input.caption === undefined ? '' : profileText(input.caption, 3990);
+    const caption = input.caption === undefined ? ''
+      : typedText(input.caption, 3990, '图片说明里有不可见的控制字符，请删掉后再发送。');
     const data = directImageBytes(input.base64);
     if (activeImageEncodes >= 2) throw failure(429, 'friends_busy', '图片服务正忙，请稍后再试');
     let normalized;

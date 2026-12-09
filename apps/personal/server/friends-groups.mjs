@@ -4,6 +4,7 @@ import { readSharedAppearance } from './peer-avatars.mjs';
 import { FriendsDining } from './friends-dining.mjs';
 import { generatedReplyFiles } from './friends-message-media.mjs';
 import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
+import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 
 export const friendGroupActions = {
   'group-create': ['title', 'people', 'clientId'],
@@ -42,6 +43,18 @@ function leaseEnds(createdAt, claimedAt, source) {
 function clean(value, limit) {
   if (typeof value !== 'string' || value.length > limit || !value.trim()) throw invalid();
   return value.trim();
+}
+// A group title or an Agent name is read back by every member and reaches the Agent as context, so it uses the
+// shared rule and refuses the invisible control characters before the trim: a value made only of a vertical tab
+// cannot arrive as an empty string, and one in the middle cannot hide inside the room title.
+function cleanName(value, limit, label) {
+  if (typeof value !== 'string' || value.length > limit) throw invalid();
+  if (hasControlCharacters(value)) {
+    throw new APIError(400, controlCharacterCode, `${label}里有不可见的控制字符，请删掉后再保存。`);
+  }
+  const name = value.trim();
+  if (!name) throw invalid();
+  return name;
 }
 function id(value, pattern = opaque) {
   if (typeof value !== 'string' || !pattern.test(value)) throw invalid();
@@ -238,7 +251,7 @@ export class FriendGroups {
   }
 
   create(code, input) {
-    const title = clean(input.title, 80), clientId = id(input.clientId);
+    const title = cleanName(input.title, 80, '群名称'), clientId = id(input.clientId);
     if (!Array.isArray(input.people) || input.people.length < 1 || input.people.length > 7 ||
         input.people.some(peer => typeof peer !== 'string' || !friendCode.test(peer) || peer === code)) throw invalid();
     const people = [...new Set(input.people)].sort();
@@ -300,7 +313,7 @@ export class FriendGroups {
 
   agent(code, device, input, remove, authorizeSource) {
     const agentId = id(input.agentId);
-    const name = remove ? null : clean(input.name, 64);
+    const name = remove ? null : cleanName(input.name, 64, 'Agent 名称');
     let recipients = null;
     if (input.access === 'source') {
       if (!Array.isArray(input.recipients) || input.recipients.length < 1 || input.recipients.length > 7 ||
