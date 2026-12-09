@@ -98,13 +98,17 @@ function readOutbox(draftKey: string): Outbox {
 // A conversation left while its send was in flight owns a new copy of the outbox, so the receipt is merged into
 // the stored attempt by client id instead of overwriting what that copy wrote.
 function mergeStoredReceipt(draftKey: string, clientId: string, receipt: { jobId?: string; cleared?: boolean }) {
-  const { attempt, queued } = readOutbox(draftKey);
+  const key = `${draftKey}.outbox`;
+  const stored = readJSON(key) as Partial<Outbox> | null;
+  // An older build keeps its attempt and queue under separate keys, so that layout is promoted by this write.
+  const { attempt, queued } = stored ? { attempt: parseAttempt(stored.attempt), queued: stored.queued } : readOutbox(draftKey);
   // An abandoned attempt stays abandoned: the reader already chose to stop waiting for it.
-  if (!attempt || attempt.clientId !== clientId || attempt.abandoned) return;
+  if (!attempt || attempt.clientId !== clientId || attempt.abandoned) return false;
   const merged: SendAttempt = receipt.cleared
     ? { ...attempt, jobId: undefined, cleared: true }
     : typeof receipt.jobId === "string" ? { ...attempt, jobId: receipt.jobId } : attempt;
-  writeStored(`${draftKey}.outbox`, JSON.stringify({ attempt: merged, queued }));
+  // A stored queue is written back untouched, so a receipt never drops an entry this build cannot parse.
+  return writeStored(key, JSON.stringify(stored ? { ...stored, attempt: merged } : { attempt: merged, queued }));
 }
 
 function mergeTurns(first: Turn[], second: Turn[]) {
@@ -221,13 +225,24 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const diverged = Boolean(attempt?.abandoned && !matched && (draft.trim() || files.length) &&
     (attempt.text !== draft.trim() || !sameAttachments(attempt.files, files)));
 
-  const saveOutbox = (value: Outbox) => {
-    if (!writeStored(outboxKey, JSON.stringify(value))) return false;
-    liveOutbox.current = value;
-    setOutbox(value);
+  // A receipt can arrive after this conversation was left, so a write keeps the one the stored attempt already
+  // carries instead of replacing it with this copy's older snapshot. Callers that drop a receipt on purpose pass false.
+  const saveOutbox = (value: Outbox, keepStoredReceipt = true) => {
+    const current = value.attempt;
+    const stored = keepStoredReceipt && current && !current.abandoned
+      ? parseAttempt((readJSON(outboxKey) as Partial<Outbox> | null)?.attempt) : null;
+    const attempt = !stored || stored.clientId !== current?.clientId || stored.abandoned ? current
+      : stored.cleared && !current?.cleared ? { ...current, jobId: undefined, cleared: true }
+      : !current?.jobId && !current?.cleared && stored.jobId ? { ...current, jobId: stored.jobId }
+      : current;
+    const next = attempt === current ? value : { ...value, attempt };
+    if (!writeStored(outboxKey, JSON.stringify(next))) return false;
+    liveOutbox.current = next;
+    setOutbox(next);
     return true;
   };
-  const updateAttempt = (value: SendAttempt | null) => saveOutbox({ ...liveOutbox.current, attempt: value });
+  const updateAttempt = (value: SendAttempt | null, keepStoredReceipt = true) =>
+    saveOutbox({ ...liveOutbox.current, attempt: value }, keepStoredReceipt);
   const storageError = "无法在此设备保存待发消息，内容已保留。";
 
   useEffect(() => {
@@ -235,16 +250,42 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   }, [matched, sending]);
 
   // A receipt that arrived while this conversation was closed is already stored, so it is adopted instead of
-  // leaving an unconfirmed message that holds the queue.
-  useEffect(() => {
-    if (!attempt || attempt.jobId || attempt.abandoned || confirmedJob || sending) return;
+  // leaving an unconfirmed message that holds the queue. Nothing in this copy changes when that receipt lands,
+  // and one of its own writes can carry the stored receipt into this attempt, so both places are read while a
+  // send is still unconfirmed.
+  const adoptStoredReceipt = () => {
+    const current = liveOutbox.current.attempt;
+    if (!current || current.abandoned || sending || confirmedJob) return;
     const stored = parseAttempt((readJSON(outboxKey) as Partial<Outbox> | null)?.attempt);
-    if (!stored || stored.clientId !== attempt.clientId || !stored.jobId) return;
-    setConfirmedJob(stored.jobId);
-    updateAttempt({ ...attempt, jobId: stored.jobId });
+    const same = stored && stored.clientId === current.clientId && !stored.abandoned;
+    if (same && stored.cleared && !current.cleared) {
+      if (updateAttempt({ ...current, jobId: undefined, cleared: true }))
+        setActionError("这条消息的记录已被清空。可以放回输入框，再决定是否发送。");
+      return;
+    }
+    // A receipt this copy dropped on purpose stays dropped, even when the write that dropped it could not land.
+    const jobId = current.jobId ?? (same && !current.cleared ? stored.jobId : undefined);
+    if (!jobId || jobId === droppedJob.current) return;
+    setConfirmedJob(jobId);
+    if (jobId === current.jobId || updateAttempt({ ...current, jobId })) setRefresh(value => value + 1);
+    else setActionError(storageError);
+  };
+
+  useEffect(() => {
+    if (!attempt || attempt.abandoned || attempt.cleared || confirmedJob || sending) return;
+    adoptStoredReceipt();
+    const timer = window.setInterval(adoptStoredReceipt, 500);
+    window.addEventListener("online", adoptStoredReceipt);
+    document.addEventListener("visibilitychange", adoptStoredReceipt);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", adoptStoredReceipt);
+      document.removeEventListener("visibilitychange", adoptStoredReceipt);
+    };
   }, [attempt, confirmedJob, outboxKey, sending]);
 
   const missingTurn = useRef(0);
+  const droppedJob = useRef<string | undefined>(undefined);
   const readTurns = useRef<Turn[] | undefined>(undefined);
   useEffect(() => {
     if (turns === readTurns.current) return;
@@ -260,7 +301,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     // The next retry starts its own two reads, otherwise a single read would unlock it again.
     missingTurn.current = 0;
     setConfirmedJob(undefined);
-    updateAttempt({ ...attempt, jobId: undefined });
+    // This drops the receipt on purpose, so the stored one is neither kept back nor adopted again.
+    droppedJob.current = attempt.jobId ?? confirmedJob;
+    updateAttempt({ ...attempt, jobId: undefined }, false);
   }, [attempt, confirmedJob, historyError, loaded, matched, sending, turns]);
 
   const resetSearch = () => {
@@ -522,6 +565,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     try {
       const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
       // A reopened conversation owns a new copy of the outbox, so an unmounted send merges its receipt by client id.
+      // Nothing is mounted to report a failed write, so the next copy that opens has to read the receipt itself.
       if (!mounted.current) { mergeStoredReceipt(draftKey, input.clientId, result); return; }
       if (result.cleared) {
         setConfirmedJob(undefined);

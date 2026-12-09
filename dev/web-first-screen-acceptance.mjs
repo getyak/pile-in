@@ -376,6 +376,8 @@ async function hostedFirstScreen() {
     let linkedRuntime = true;
     let rotateOnSend = false;
     let holdNextTurn = false;
+    let hiddenTurn;
+    let clearNextSend = false;
     let receiptGate;
     const submitted = [];
     let hosted = { version: 'fixture-v1', providerLabel: 'DeepSeek', state: 'ready', remaining: 5, resetAt: Date.now() + 86_400_000 };
@@ -401,7 +403,8 @@ async function hostedFirstScreen() {
           seen = true;
           return response({});
         case 'chat':
-          return response({ turns: eligible ? messages : [], hasMore: false, ...(eligible && { hosted }) });
+          // A turn the reader has not caught up with yet stays out of history, so only a stored receipt can confirm it.
+          return response({ turns: eligible ? messages.filter(turn => turn.text !== hiddenTurn) : [], hasMore: false, ...(eligible && { hosted }) });
         case 'send': {
           assert.equal(body.agentId, 'pile-in-ai');
           assert.equal(body.files, undefined);
@@ -415,6 +418,8 @@ async function hostedFirstScreen() {
             return route.fulfill({ status: 409, json: { error: { code: 'pile_in_ai_processor_changed', message: '模型处理方已更新。' } } });
           }
           const id = randomUUID();
+          // A record the service already cleared answers the same client id without a new turn in history.
+          if (clearNextSend) { clearNextSend = false; return response({ jobId: id, cleared: true }); }
           messages.push({ id, text: body.text, outgoingClientId: body.clientId, status: holdNextTurn ? 'running' : 'completed',
             reply: messages.length === 0 ? '记住了纸风车。 [外部地址](https://example.test) ![外部图片](https://example.test/asset.png)' : '你刚才让我记住纸风车。',
             createdAt: new Date().toISOString() });
@@ -471,6 +476,7 @@ async function hostedFirstScreen() {
     await page.reload();
     await expect(page.getByTestId('web-agent-message')).toHaveCount(4);
     holdNextTurn = true;
+    hiddenTurn = '先等这条回复';
     let returnReceipt;
     receiptGate = new Promise(resolve => { returnReceipt = resolve; });
     const firstReceipt = page.waitForResponse(response => new URL(response.url()).pathname === '/api/web-agents' &&
@@ -497,13 +503,15 @@ async function hostedFirstScreen() {
       }
       return null;
     })).toBeTruthy();
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
+    // Nothing in this copy changes when the receipt lands, so it adopts the stored one without a reload or an event.
+    await expect(page.getByTestId('web-agent-pending-message')).toContainText('已发送，正在同步…');
+    hiddenTurn = undefined;
     await page.reload();
     const reopenedQueue = page.getByTestId('web-agent-queued-message');
     await expect(reopenedQueue).toContainText('重新打开后排队');
     await reopenedQueue.getByTestId('web-agent-queued-discard').click();
     await expect(reopenedQueue).toHaveCount(0);
+    await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
     holdNextTurn = false;
     await page.evaluate(() => {
       const setItem = Storage.prototype.setItem;
@@ -538,6 +546,65 @@ async function hostedFirstScreen() {
     await expect(input).toHaveValue('后来编辑的草稿');
     assert.deepEqual(submitted.filter(entry => entry.text === '原处理方下排队'),
       [{ text: '原处理方下排队', version: 'fixture-intermediate' }]);
+
+    // A receipt for a record the service already cleared never shows up in history, so a live copy can only adopt
+    // it from storage; without that the unconfirmed message would hold its queue for good.
+    await page.reload();
+    await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+    clearNextSend = true;
+    let returnClearedReceipt;
+    receiptGate = new Promise(resolve => { returnClearedReceipt = resolve; });
+    const clearedReceipt = page.waitForResponse(response => new URL(response.url()).pathname === '/api/web-agents' &&
+      response.request().postDataJSON()?.text === '记录已清空的那条');
+    await input.fill('记录已清空的那条');
+    await send.click();
+    await expect.poll(() => submitted.filter(entry => entry.text === '记录已清空的那条').length).toBe(1);
+    await page.getByTestId('web-chat-back').click();
+    await page.getByTestId('web-pile-in-ai-conversation').click();
+    await expect(page.getByTestId('web-agent-pending-message')).toContainText('记录已清空的那条');
+    returnClearedReceipt();
+    receiptGate = undefined;
+    await (await clearedReceipt).finished();
+    await expect(page.getByTestId('web-agent-pending-message')).toContainText('聊天记录已清空');
+    await expect(page.getByTestId('web-agent-error')).toContainText('记录已被清空');
+    await page.getByTestId('web-agent-pending-discard').click();
+    await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+
+    // A write of this copy has to keep a receipt the stored attempt already carries. The outbox is put in place
+    // here, so the receipt and the write happen in one task and no adoption can run between them.
+    const outboxKey = await page.evaluate(() => {
+      const key = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+        .find(name => name?.endsWith('.outbox'));
+      if (!key) return null;
+      sessionStorage.setItem(key, JSON.stringify({
+        attempt: { clientId: 'write-keeps-receipt', text: '写回要保留回执', processorVersion: 'fixture-intermediate' },
+        queued: [{ clientId: 'write-keeps-receipt-queue', text: '写回时取消这条排队', processorVersion: 'fixture-intermediate' }],
+      }));
+      return key;
+    });
+    assert.ok(outboxKey, 'this conversation keeps its outbox in the current tab');
+    await page.reload();
+    await expect(page.getByTestId('web-agent-pending-message')).toContainText('写回要保留回执');
+    await expect(page.getByTestId('web-agent-queued-message')).toContainText('写回时取消这条排队');
+    const keptReceipt = await page.evaluate(() => {
+      const key = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
+        .find(name => name?.endsWith('.outbox'));
+      if (!key) return null;
+      const stored = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+      sessionStorage.setItem(key, JSON.stringify({ ...stored, attempt: { ...stored.attempt, jobId: 'kept-by-a-write' } }));
+      document.querySelector('[data-testid="web-agent-queued-discard"]').click();
+      return JSON.parse(sessionStorage.getItem(key) ?? 'null')?.attempt?.jobId ?? null;
+    });
+    assert.equal(keptReceipt, 'kept-by-a-write', 'a write of this copy keeps the receipt the stored attempt carries');
+    await page.evaluate(() => {
+      // The older layout kept its attempt and queue under separate keys, so a leftover of those must not survive.
+      for (const name of Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))) {
+        if (name?.endsWith('.outbox') || name?.endsWith('.attempt') || name?.endsWith('.queue')) sessionStorage.removeItem(name);
+      }
+    });
+    await page.reload();
+    await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+    await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
 
     rotateOnSend = true;
     await input.fill('待发送的草稿');
