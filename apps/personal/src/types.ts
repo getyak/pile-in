@@ -91,6 +91,7 @@ export type Message = {
   contactId?: string;
   contactSnapshot?: Contact;
   replyTo?: string | null;
+  withdrawnAt?: string;
   deliveryState?: string;
   skippedContacts?: { id: string; name: string; reason: string }[];
 };
