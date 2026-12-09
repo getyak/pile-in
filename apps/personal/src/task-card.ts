@@ -1,4 +1,36 @@
-import type { Contact, Decision, Message, Run, Thread } from "./types";
+import type { Contact, Message, Run } from "./types";
+
+// A card reads a task's shape, not its whole chat history, so the work list can project only these fields.
+export type TaskCardRun = Pick<Run, "id" | "status" | "groupTask" | "contactId" | "contactSnapshot" | "progress" | "requiresReconciliation" | "stopUnconfirmed" | "error">;
+export type TaskCardMessage = { id: string; artifactId?: string; text: string; attachments?: { name: string }[] };
+export type TaskCardArtifact = { id: string; title: string; createdAt?: string };
+export type TaskCardDecision = { id: string; state: string; title: string; createdAt?: string };
+// A proposal row in the work list carries only what a card draws; the full decision stays in its chat.
+export type TaskCardProposal = {
+  id?: string;
+  state?: string;
+  title?: string;
+  createdAt?: string;
+  decision?: { choice?: string } | null;
+  taskTeamDraft?: { title?: string; steps?: { contactId?: string; instruction?: string }[] };
+};
+export type TaskCardTeam = {
+  id: string;
+  title?: string;
+  updatedAt?: string;
+  taskTeam?: {
+    sourceThreadId: string;
+    sourceMessageId?: string | null;
+    runIds?: string[];
+    finishedAt?: string;
+    outcome?: "completed" | "partial";
+    deliveries?: { runId: string; step: number; artifactId: string; messageId?: string | null; at: string }[];
+  };
+  runs: readonly TaskCardRun[];
+  messages: readonly TaskCardMessage[];
+  artifacts: readonly TaskCardArtifact[];
+  decisions: readonly TaskCardDecision[];
+};
 
 export type TaskCardDelivery = {
   artifactId: string;
@@ -33,7 +65,7 @@ const clip = (text: string | undefined, max = 48) => {
 };
 
 // Every step pins the immutable result it published, so a later version never rewrites this card.
-function pinnedDeliveries(team: Thread): TaskCardDelivery[] {
+function pinnedDeliveries(team: TaskCardTeam): TaskCardDelivery[] {
   const artifacts = new Map(team.artifacts.map(artifact => [artifact.id, artifact]));
   const messages = new Map(team.messages.map(message => [message.id, message]));
   return (team.taskTeam?.deliveries || []).flatMap(pin => {
@@ -52,7 +84,7 @@ function pinnedDeliveries(team: Thread): TaskCardDelivery[] {
   });
 }
 
-function stepState(run: Run, name: string, delivered: boolean): TaskCardStep {
+function stepState(run: TaskCardRun, name: string, delivered: boolean): TaskCardStep {
   const step = run.groupTask?.step ?? 0;
   const base = { runId: run.id, step, name };
   if (run.requiresReconciliation || run.stopUnconfirmed || run.status === "unknown") return { ...base, state: "check", text: "需核查" };
@@ -65,9 +97,9 @@ function stepState(run: Run, name: string, delivered: boolean): TaskCardStep {
 }
 
 export function taskCardState({ decision, receipt, team, contacts }: {
-  decision?: Decision;
+  decision?: TaskCardProposal;
   receipt?: Message["taskTeamReceipt"];
-  team?: Thread;
+  team?: TaskCardTeam;
   contacts: readonly Contact[];
 }): TaskCardState {
   const nameOf = (id?: string) => contacts.find(contact => contact.id === id)?.name;

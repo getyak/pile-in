@@ -1,3 +1,4 @@
+import { isOpenTaskTeamFor } from './task-identity.mjs';
 import { APIError, id, now, digest, connectionIdentity } from './store.mjs';
 import { canonical } from './decisions.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
@@ -355,6 +356,9 @@ export class ChatTools {
       if (action.target) { this.assertSnapshot(action.target); if (this.store.require('thread', action.target.roomId).version !== action.target.version) fail('chat_scope_changed', '目标群信息已经改变'); }
       let target;
       if (task) {
+        // The owner may already have built this same team by hand while the proposal waited; approving it now would start the work twice.
+        const twin = this.store.list('thread').find(item => isOpenTaskTeamFor(item, thread, task, decision.createdAt));
+        if (twin) fail('task_team_duplicate', `这个聊天已经有一支队伍在做同样的分工（${twin.title}）。请先确认是否重复：拒绝这项提案，或调整分工后再批准。`, 409);
         const plan = this.messenger.taskTeamPlan(thread, task);
         if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(thread.id, action.artifactReads, ['self', ...plan.memberIds])) {
           fail('artifact_not_shared', '请先将引用的作品向全部参与者共享', 403);
