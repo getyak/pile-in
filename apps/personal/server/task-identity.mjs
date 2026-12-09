@@ -10,6 +10,26 @@ function sameTaskPlan(thread, draft) {
     JSON.stringify(planKey(thread)) === JSON.stringify(draftKey(draft));
 }
 
+// The newest task still running wins: a chat can hold more than one task, and the one the owner is working on is the last one opened.
+const newestTeam = teams => teams.slice().sort((left, right) =>
+  (right.createdAt || '').localeCompare(left.createdAt || '') || (right.updatedAt || '').localeCompare(left.updatedAt || '') ||
+  (right.id || '').localeCompare(left.id || ''))[0] || null;
+
+// The task a chat is about: the chat itself when it is an open task team, otherwise the newest open task built from it.
+// A team the owner built by hand records the chat it came from, so it is found here even without an approved proposal.
+export function currentTaskTeam(store, thread) {
+  if (thread.taskTeam && !thread.taskTeam.finishedAt && thread.memberIds?.includes('self')) return thread;
+  const built = store.list('thread').filter(team => team.taskTeam && !team.taskTeam.finishedAt &&
+    team.memberIds?.includes('self') && team.taskTeam.sourceThreadId === thread.id);
+  if (built.length) return newestTeam(built);
+  // A proposal the owner approved from this chat points at the same task.
+  const approved = (thread.decisions || [])
+    .filter(decision => decision.taskTeamDraft && decision.state === 'decided' && decision.result?.threadId)
+    .map(decision => store.get('thread', decision.result.threadId))
+    .filter(team => team?.taskTeam && !team.taskTeam.finishedAt && team.memberIds?.includes('self'));
+  return newestTeam(approved);
+}
+
 // A team the owner already started for this draft: built from the same chat after the proposal, still open, and never the
 // result of an approved proposal, because that team already belongs to its own decision.
 export function isOpenTaskTeamFor(thread, source, draft, createdAfter) {
