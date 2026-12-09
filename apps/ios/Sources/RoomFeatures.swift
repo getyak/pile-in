@@ -28,7 +28,9 @@ struct RoomChatView: View {
     @State private var uncertainAgentRemoval: String?
     @State private var uncertainTextRemoval: String?
     @State private var nearBottom = true
-    @State private var timestampReveal: CGFloat = 0
+    @State private var unseenCount = 0
+    @State private var lastTailID: String?
+    @State private var incomingFeedback = 0
     @State private var composerSheet: RoomChatComposerSheet?
     @State private var opensFilesAfterPanel = false
     @State private var dictationError: String?
@@ -77,6 +79,7 @@ struct RoomChatView: View {
         let message: RoomMessage
         let previous: RoomMessage?
         let previousTime: Date?
+        var next: RoomMessage? = nil
         var pending: RoomStore.PendingFriendsText? = nil
         var waitingForAgentReceipt = false
 
@@ -215,6 +218,223 @@ struct RoomChatView: View {
         store.messages[chat.id] ?? []
     }
 
+    /// Floating control that returns to the newest message and counts what arrived meanwhile.
+    private func jumpToLatestButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label("Jump to latest message", systemImage: "arrow.down")
+                .labelStyle(.iconOnly)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(RoomTheme.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if unseenCount > 0 {
+                Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(RoomTheme.onAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(RoomTheme.actionFill, in: .capsule)
+                    .offset(x: 6, y: -6)
+                    .accessibilityHidden(true)
+            }
+        }
+        .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
+        .accessibilityIdentifier("room-chat-latest")
+        .accessibilityValue(unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
+        .padding(.trailing, 17)
+        .padding(.bottom, 8)
+    }
+
+    /// The other side is still working: its portrait with an animated typing bubble. Only a run
+    /// that is actually producing output gets typing dots. Every other live phase says what it
+    /// is doing instead, so a run that is blocked on the owner's decision never looks like it is
+    /// still writing.
+    private func peerTypingRow(phase: AgentRunPhase) -> some View {
+        HStack(alignment: .bottom, spacing: RoomBubbleMetrics.avatarSpacing) {
+            RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomBubbleMetrics.avatarSize,
+                       content: store.avatar(for: chat), store: store)
+            Group {
+                if phase == .running {
+                    RoomTypingIndicator()
+                } else {
+                    HStack(spacing: 6) {
+                        // The bubble already carries the phase as its accessibility label.
+                        Image(systemName: phase.symbol)
+                            .foregroundStyle(phase.roomTint)
+                            .accessibilityHidden(true)
+                        Text(phase.title)
+                            .foregroundStyle(RoomTheme.secondaryText)
+                    }
+                    .font(.footnote)
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 13)
+            .background {
+                RoomBubbleShape(isMine: false, grouping: .single).fill(RoomTheme.incomingBubble)
+            }
+            // The icon is hidden and the text is visible, so without this VoiceOver would read the
+            // phase twice: once from the container label and once from the text itself.
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(phase.title))
+            Spacer(minLength: 0)
+        }
+        .accessibilityIdentifier("room-chat-typing")
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    /// Timeline above the read-only banner or the composer, with the send-side tasks.
+    private func chatColumn(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
+        VStack(spacing: 0) {
+            if let access = groupPinAccess, let detail = groupDetail, let pins = detail.messagePins {
+                groupPinsBar(pins, access: access, canManage: detail.canManageMessagePins == true, scroll: scroll)
+                    .id(access)
+            }
+            timelineScroll(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: loadingOlder)
+            if let notice = store.sharedReadOnlyNotice(chat) {
+                sharedReadOnlyBanner(notice)
+            } else {
+                VStack(spacing: 0) {
+                    if draftActions.hasConflict {
+                        draftConflict
+                    }
+                    composer
+                }
+                .background(RoomTheme.page)
+            }
+        }
+        .task(id: RoomChatPhotoTaskKey(scope: photoScope, attempt: photoSend.attempt)) { await sendPhoto(scroll: scroll) }
+        .task(id: textAttachmentSendAttempt) { await sendTextAttachments(scroll: scroll) }
+        .task(id: excerptAttempt) {
+            guard let attempt = excerptAttempt else { return }
+            let submission = attempt.submission
+            defer {
+                if excerptAttempt == attempt {
+                    excerptAttempt = nil
+                    sending = false
+                }
+            }
+            let outcome = await store.sendAgentExcerpt(submission) {
+                excerptAttempt == attempt && isExcerptActive(submission.route)
+            }
+            guard !Task.isCancelled, excerptAttempt == attempt else { return }
+            excerptSubmission = outcome.pending(after: submission, previous: excerptSubmission)
+            if case .sent = outcome {
+                clearExcerpt(submission.route)
+            }
+        }
+    }
+
+    /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
+    private func timelineScroll(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
+        ScrollView {
+            timeline(scroll: scroll, tailID: tailID, loadingOlder: loadingOlder, rows: rows)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 820)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollPosition(id: $topVisibleMessageID, anchor: .top)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
+        .scrollDismissesKeyboard(.interactively)
+        .sensoryFeedback(.impact(weight: .light), trigger: incomingFeedback)
+        // onChange does not fire for the first render, so seed the baseline here; without it a
+        // chat opened with messages already in it would miss its first new message.
+        .onAppear { lastTailID = rows.last?.id }
+        .onChange(of: rows.last?.id) { _, latest in
+            guard latest != nil, let tail = rows.last else { return }
+            // Everything after the row that used to be last is new. Counting from that row
+            // instead of from a row count keeps older history that was prepended out of it,
+            // and losing the last row adds nothing.
+            let appended = lastTailID.flatMap { id in rows.firstIndex { $0.id == id } }.map { rows[($0 + 1)...] } ?? []
+            lastTailID = tail.id
+            // Only what the other side sent counts; the reader's own queued rows do not.
+            let arrived = appended.filter { !$0.message.isMine && $0.pending == nil && !$0.waitingForAgentReceipt }.count
+            if nearBottom {
+                withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+            } else {
+                unseenCount += arrived
+            }
+            // A light tap when the other side's message lands in the chat the reader is looking at.
+            if arrived > 0, isActiveChat, scenePhase == .active { incomingFeedback += 1 }
+        }
+        .onChange(of: nearBottom) { _, isNear in
+            if isNear { unseenCount = 0 }
+        }
+        .confirmationDialog("Remove this pending message?", isPresented: Binding(
+            get: { uncertainTextRemoval != nil },
+            set: { if !$0 { uncertainTextRemoval = nil } }
+        ), titleVisibility: .visible) {
+            Button("Remove from queue", role: .destructive) {
+                if let id = uncertainTextRemoval { store.removePendingFriendsText(in: chat, id: id) }
+                uncertainTextRemoval = nil
+            }
+        } message: {
+            Text("The message may already have reached the conversation. Removing it only clears this iPhone’s pending copy.")
+        }
+        .confirmationDialog("Remove this pending message?", isPresented: Binding(
+            get: { uncertainAgentRemoval != nil },
+            set: { if !$0 { uncertainAgentRemoval = nil } }
+        ), titleVisibility: .visible) {
+            Button("Remove from queue", role: .destructive) {
+                if let id = uncertainAgentRemoval { store.discardAgentMessage(in: chat, id: id) }
+                uncertainAgentRemoval = nil
+            }
+        } message: {
+            Text("The message may already have reached the conversation. Removing it only clears this iPhone’s pending copy.")
+        }
+        .accessibilityIdentifier("room-chat-detail")
+        .overlay(alignment: .bottomTrailing) {
+            if !nearBottom, tailID != nil {
+                jumpToLatestButton {
+                    withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: nearBottom)
+    }
+
+    /// Banner shown instead of the composer while a shared conversation is read-only.
+    private func sharedReadOnlyBanner(_ notice: String) -> some View {
+        let expired = store.isExpiredSharedChat(chat)
+        return VStack(alignment: .leading, spacing: 0) {
+            Label(notice, systemImage: expired ? "clock" : "lock")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(expired ? "room-shared-chat-expired" : "room-shared-chat-approval-state")
+            if let requestId = store.pendingSharedRequest(in: chat) {
+                Button {
+                    Task { await store.withdrawSharedRequest(requestId, in: chat) }
+                } label: {
+                    Text("Withdraw request").font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
+                .disabled(store.busy)
+                .accessibilityIdentifier("room-shared-chat-withdraw-request")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.bar)
+    }
+
+    /// Phase of the run the other side is still working on, when the timeline knows about one.
+    private var peerComposingPhase: AgentRunPhase? {
+        guard let last = messages.last else { return nil }
+        switch last.agentJobState {
+        case "queued": return .queued
+        case "running": return .running
+        default: break
+        }
+        if let run = last.trackableRun, let phase = run.phase, !phase.isTerminal { return phase }
+        return nil
+    }
+
     private var canReviewExcerpt: Bool {
         guard let excerptReview else { return false }
         return allowReadObservation && scenePhase == .active && store.isCurrentAgentExcerptOrigin(excerptReview.origin)
@@ -240,125 +460,9 @@ struct RoomChatView: View {
         let pickerID = textFilePickerID
         let reaction = reactionAttempt?.context == reactionAccess ? reactionAttempt : nil
         ScrollViewReader { scroll in
-            VStack(spacing: 0) {
-                if let access = groupPinAccess, let detail = groupDetail, let pins = detail.messagePins {
-                    groupPinsBar(pins, access: access, canManage: detail.canManageMessagePins == true, scroll: scroll)
-                        .id(access)
-                }
-                ScrollView {
-                    timeline(scroll: scroll, tailID: tailID, loadingOlder: olderRequest != nil, rows: rows)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: 820)
-                        .frame(maxWidth: .infinity)
-                }
-                .scrollPosition(id: $topVisibleMessageID, anchor: .top)
-                .defaultScrollAnchor(.bottom, for: .initialOffset)
-                .defaultScrollAnchor(.bottom, for: .alignment)
-                .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
-                .roomChatTimestampSwipe(reveal: $timestampReveal)
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: rows.last?.id) { _, latest in
-                    if nearBottom, latest != nil {
-                        withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
-                    }
-                }
-                .confirmationDialog("Remove this pending message?", isPresented: Binding(
-                    get: { uncertainTextRemoval != nil },
-                    set: { if !$0 { uncertainTextRemoval = nil } }
-                ), titleVisibility: .visible) {
-                    Button("Remove from queue", role: .destructive) {
-                        if let id = uncertainTextRemoval { store.removePendingFriendsText(in: chat, id: id) }
-                        uncertainTextRemoval = nil
-                    }
-                } message: {
-                    Text("The message may already have reached the conversation. Removing it only clears this iPhone’s pending copy.")
-                }
-                .confirmationDialog("Remove this pending message?", isPresented: Binding(
-                    get: { uncertainAgentRemoval != nil },
-                    set: { if !$0 { uncertainAgentRemoval = nil } }
-                ), titleVisibility: .visible) {
-                    Button("Remove from queue", role: .destructive) {
-                        if let id = uncertainAgentRemoval { store.discardAgentMessage(in: chat, id: id) }
-                        uncertainAgentRemoval = nil
-                    }
-                } message: {
-                    Text("The message may already have reached the conversation. Removing it only clears this iPhone’s pending copy.")
-                }
-                .accessibilityIdentifier("room-chat-detail")
-                .overlay(alignment: .bottomTrailing) {
-                    if !nearBottom, tailID != nil {
-                        Button {
-                            withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
-                        } label: {
-                            Label("Jump to latest message", systemImage: "arrow.down")
-                                .labelStyle(.iconOnly)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(RoomTheme.accent)
-                                .frame(width: 44, height: 44)
-                                .contentShape(.circle)
-                                .glassEffect(.regular.interactive(), in: .circle)
-                        }
-                        .buttonStyle(.plain)
-                        .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
-                        .accessibilityIdentifier("room-chat-latest")
-                        .padding(.trailing, 17)
-                        .padding(.bottom, 8)
-                    }
-                }
-                .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: nearBottom)
-                if let notice = store.sharedReadOnlyNotice(chat) {
-                    let expired = store.isExpiredSharedChat(chat)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Label(notice, systemImage: expired ? "clock" : "lock")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier(expired ? "room-shared-chat-expired" : "room-shared-chat-approval-state")
-                        if let requestId = store.pendingSharedRequest(in: chat) {
-                            Button {
-                                Task { await store.withdrawSharedRequest(requestId, in: chat) }
-                            } label: {
-                                Text("Withdraw request").font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                            }
-                            .disabled(store.busy)
-                            .accessibilityIdentifier("room-shared-chat-withdraw-request")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(.bar)
-                } else {
-                    VStack(spacing: 0) {
-                        if draftActions.hasConflict {
-                            draftConflict
-                        }
-                        composer
-                    }
-                    .background(RoomTheme.page)
-                }
-            }
-            .task(id: RoomChatPhotoTaskKey(scope: photoScope, attempt: photoSend.attempt)) { await sendPhoto(scroll: scroll) }
-            .task(id: textAttachmentSendAttempt) { await sendTextAttachments(scroll: scroll) }
-            .task(id: excerptAttempt) {
-                guard let attempt = excerptAttempt else { return }
-                let submission = attempt.submission
-                defer {
-                    if excerptAttempt == attempt {
-                        excerptAttempt = nil
-                        sending = false
-                    }
-                }
-                let outcome = await store.sendAgentExcerpt(submission) {
-                    excerptAttempt == attempt && isExcerptActive(submission.route)
-                }
-                guard !Task.isCancelled, excerptAttempt == attempt else { return }
-                excerptSubmission = outcome.pending(after: submission, previous: excerptSubmission)
-                if case .sent = outcome {
-                    clearExcerpt(submission.route)
-                }
-            }
+            chatColumn(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: olderRequest != nil)
         }
-        .background(RoomTheme.page.ignoresSafeArea())
+        .background(RoomChatBackground())
         .navigationTitle(chat.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
@@ -674,16 +778,20 @@ struct RoomChatView: View {
             if let context = historyContext { olderHistoryControl(context, loading: loadingOlder) }
             if rows.isEmpty && pending.isEmpty {
                 emptyChat
-                if let guide = store.sharedOnboarding(in: chat),
-                   guide.hasContent || guide.motion?.avatar != nil || guide.motion?.entrance != nil {
+                if showsSharedWelcome, let guide = store.sharedOnboarding(in: chat) {
                     sharedChatWelcome(guide)
                 }
             }
             ForEach(rows) { entry in
                 VStack(spacing: 5) {
-                    if let date = entry.message.time,
-                       RoomChatTimeGrouping.startsGroup(at: date, after: entry.previousTime, calendar: calendar) {
-                        RoomChatTimeDivider(date: date, previous: entry.previousTime)
+                    if let date = entry.message.time {
+                        // A new calendar day gets the day pill above its own divider, so the
+                        // divider count never depends on the wall clock at launch.
+                        let crossesDay = entry.previousTime.map { !calendar.isDate($0, inSameDayAs: date) } ?? false
+                        if crossesDay { RoomChatDateHeader(date: date) }
+                        if RoomChatTimeGrouping.startsGroup(at: date, after: entry.previousTime, calendar: calendar) {
+                            RoomChatTimeDivider(date: date, previous: entry.previousTime, hidesDate: crossesDay)
+                        }
                     }
                     if let send = entry.pending {
                         pendingTextBubble(send, row: entry.message,
@@ -712,7 +820,7 @@ struct RoomChatView: View {
                             .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     } else {
-                        messageRow(entry.message, previous: entry.previous, scroll: scroll)
+                        messageRow(entry.message, previous: entry.previous, next: entry.next, scroll: scroll)
                         if entry.message.id == tailID {
                             Color.clear.frame(height: 1)
                                 .onScrollVisibilityChange(threshold: 0.5) { visible in
@@ -725,8 +833,12 @@ struct RoomChatView: View {
                     }
                 }
                 .id(entry.id)
+                // The row is what gets inserted, so the transition has to live here: a
+                // transition on the bubble inside it never runs on its own.
                 .transition(.asymmetric(
-                    insertion: entry.message.isMine ? .offset(x: 12, y: 8).combined(with: .opacity) : .opacity,
+                    insertion: reduceMotion ? .opacity : (entry.message.isMine
+                        ? .offset(x: 12, y: 8).combined(with: .opacity)
+                        : .scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity)),
                     removal: .identity
                 ))
                 .onScrollVisibilityChange(threshold: 0.001) { visible in
@@ -735,17 +847,23 @@ struct RoomChatView: View {
                     else { visibleAgentReplies.remove(entry.message.id) }
                 }
             }
+            if let phase = peerComposingPhase {
+                peerTypingRow(phase: phase)
+            }
             pendingAttachmentAndExcerptRows
             ForEach(pending, id: \.id) { approval in
-                NavigationLink {
-                    RoomApprovalView(store: store, initialApproval: approval)
-                } label: {
-                    RoomIdentityRow(name: approval.displayTitle, detail: String(localized: "Review request"), kind: .inbox)
-                        .padding(12)
-                        .background(RoomTheme.surface, in: .rect(cornerRadius: 20))
+                VStack(alignment: .leading, spacing: 8) {
+                    NavigationLink {
+                        RoomApprovalView(store: store, initialApproval: approval)
+                    } label: {
+                        RoomChatApprovalCard(approval: approval)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("room-chat-approval-\(approval.id)")
+                    // The card still opens the full review; the common choices are one tap away.
+                    RoomChatApprovalInlineDecision(approval: approval, store: store)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("room-chat-approval-\(approval.id)")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             Color.clear.frame(height: 1)
                 .onScrollVisibilityChange(threshold: 0.5) { nearBottom = $0 }
@@ -754,6 +872,7 @@ struct RoomChatView: View {
         }
         .scrollTargetLayout()
         .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.16), value: sendFeedback)
+        .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.16), value: rows.last?.id)
     }
 
     @ViewBuilder
@@ -819,6 +938,9 @@ struct RoomChatView: View {
                 previous = message
                 previousTime = item.createdAt
             }
+        }
+        for index in rows.indices where index + 1 < rows.count {
+            rows[index].next = rows[index + 1].message
         }
         return rows
     }
@@ -951,14 +1073,37 @@ struct RoomChatView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
-        } else if chat.kind == .agent, store.sharedOnboarding(in: chat)?.hasContent != true {
+        } else if showsEmptyIdentity {
             VStack(spacing: 9) {
-                RoomAvatar(name: chat.title, kind: .agent, size: 52, content: store.avatar(for: chat), store: store)
+                RoomAvatar(name: chat.title, kind: chat.kind == .agent ? .agent : chat.avatarKind, size: 52,
+                           content: store.avatar(for: chat), store: store)
                 Text(chat.title).font(.title3.weight(.semibold))
+                if chat.kind != .agent {
+                    // A friend or group chat with nothing in it used to render as a blank timeline.
+                    Text(chat.kind == .group ? "No messages here yet. Start the conversation."
+                                             : "No messages here yet. Say hello.")
+                        .font(.subheadline)
+                        .foregroundStyle(RoomTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
             }
             .padding(.vertical, 18)
+            .padding(.horizontal, 32)
             .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("room-chat-empty")
         }
+    }
+
+    /// Whether the shared welcome card will render under an empty timeline.
+    private var showsSharedWelcome: Bool {
+        guard let guide = store.sharedOnboarding(in: chat) else { return false }
+        return guide.hasContent || guide.motion?.avatar != nil || guide.motion?.entrance != nil
+    }
+
+    /// The avatar-and-name placeholder for a chat with no messages. Agent chats keep their
+    /// existing rule; friend and group chats must not double up with the welcome card.
+    private var showsEmptyIdentity: Bool {
+        chat.kind == .agent ? store.sharedOnboarding(in: chat)?.hasContent != true : !showsSharedWelcome
     }
 
     private func clearMediaPreview() {
@@ -985,16 +1130,28 @@ struct RoomChatView: View {
         }
     }
 
+    /// Two neighbouring rows stay in one run when the same sender wrote both, neither quotes
+    /// another message, and no time divider separates them. The Matrix timeline uses the same
+    /// rule, so both paths group the same way.
+    private func continuesRun(_ later: RoomMessage?, after earlier: RoomMessage?) -> Bool {
+        guard let later, let earlier else { return false }
+        return RoomChatTimeGrouping.continuesRun(
+            sameAuthor: later.hasSameAuthor(as: earlier),
+            laterQuotes: later.replyTo != nil, earlierQuotes: earlier.replyTo != nil,
+            later: later.time, earlier: earlier.time, calendar: calendar)
+    }
+
     @ViewBuilder
-    private func messageRow(_ message: RoomMessage, previous: RoomMessage?, scroll: ScrollViewProxy) -> some View {
-        let startsGroup = previous.map { !message.hasSameAuthor(as: $0) } ?? true
+    private func messageRow(_ message: RoomMessage, previous: RoomMessage?, next: RoomMessage?, scroll: ScrollViewProxy) -> some View {
+        let startsGroup = !continuesRun(message, after: previous)
+        let endsGroup = !continuesRun(next, after: message)
+        let grouping = RoomBubbleGrouping(hasPrevious: !startsGroup, hasNext: !endsGroup)
         let quote = message.replyTo.flatMap { target in messages.first { $0.id == target } }
         let quoteHistory = quote == nil && message.replyTo != nil ? historyContext : nil
         let reactions = reactionControls(for: message)
         let request = RoomChatShareRequest(messageID: message.id, sessionID: store.accountSessionID, text: message.text)
-        RoomChatTimestampRow(date: message.time, reveal: timestampReveal) {
-            RoomMessageBubble(message: message, showsSender: startsGroup && !message.isMine, quote: quote,
-                avatar: startsGroup ? store.avatar(for: message, in: chat) : nil,
+        RoomMessageBubble(message: message, showsSender: startsGroup && !message.isMine, quote: quote,
+                avatar: endsGroup ? store.avatar(for: message, in: chat) : nil,
                 senderKind: message.isAgent || (chat.kind == .agent && !message.isMine) ? .agent : .person, store: store,
                 usesMarkdownBlocks: message.isAgent || (chat.kind == .agent && !message.isMine),
                 onJump: {
@@ -1028,9 +1185,9 @@ struct RoomChatView: View {
                     .init(isLoading: activeHistoryRequest?.replyID == message.id, isBusy: activeHistoryRequest != nil,
                           canRetry: olderHistoryError?.context == context && olderHistoryError?.replyID == message.id,
                           load: { requestOlderHistory(context, replyID: message.id) })
-                }, pinAction: groupPinAction(for: message))
+                }, pinAction: groupPinAction(for: message), grouping: grouping, showsAvatar: endsGroup && !message.isMine,
+                colorsSenderName: chat.kind == .group)
                 .accessibilityIdentifier("room-message-\(message.id)")
-        }
         if let reactions, reactions.summary.total > 0 || reactions.unconfirmed {
             reactions
                 .disabled(reactionsDisabled)
@@ -1082,6 +1239,7 @@ struct RoomChatView: View {
                                           store.hasUnconfirmedFriendReaction(message.id, in: context),
                                       isDisabled: reactionsDisabled) { choice in
             guard reactionAccess == context, reactionAttempt == nil else { return }
+            RoomHaptics.impact(.light)
             reactionAttempt = ReactionAttempt(context: context, messageID: message.id, choice: choice)
         }
     }
@@ -1666,6 +1824,8 @@ private struct RoomFriendReactionMenu: View {
     let isDisabled: Bool
     let choose: (RoomFriendReactionChoice) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var usedEmoji: [RoomFriendReactionEmoji] {
         RoomFriendReactionEmoji.allCases.filter { summary.counts[$0, default: 0] > 0 }
     }
@@ -1720,12 +1880,18 @@ private struct RoomFriendReactionMenu: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 3) {
                             ForEach(usedEmoji, id: \.self) { emoji in
-                                Text("\(emoji.rawValue) \(summary.counts[emoji, default: 0])")
-                                    .padding(.horizontal, 4)
-                                    .background(summary.ownEmoji == emoji ? RoomTheme.accent.opacity(0.16) : .clear, in: .capsule)
+                                // Only the number rolls; the emoji glyph stays put.
+                                HStack(spacing: 2) {
+                                    Text(emoji.rawValue)
+                                    Text(summary.counts[emoji, default: 0], format: .number)
+                                        .contentTransition(.numericText(value: Double(summary.counts[emoji, default: 0])))
+                                }
+                                .padding(.horizontal, 4)
+                                .background(summary.ownEmoji == emoji ? RoomTheme.accent.opacity(0.16) : .clear, in: .capsule)
                             }
                         }
                         Label(summary.total.formatted(), systemImage: summary.ownEmoji == nil ? "face.smiling" : "checkmark.circle")
+                            .contentTransition(.numericText(value: Double(summary.total)))
                     }
                 }
                 if unconfirmed { Image(systemName: "exclamationmark.circle") }
@@ -1738,10 +1904,80 @@ private struct RoomFriendReactionMenu: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.35), value: summary.counts)
         .accessibilityLabel("Message reactions")
         .accessibilityValue(Text(accessibilitySummary))
         .accessibilityIdentifier("room-friend-reactions-\(message.id)")
         .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
+    }
+}
+
+/// How a recorded approval outcome should read at a glance.
+private enum RoomApprovalFactTone {
+    case settled, active, failed, neutral
+
+    var symbol: String {
+        switch self {
+        case .settled: "checkmark.circle.fill"
+        case .active: "clock"
+        case .failed: "exclamationmark.triangle.fill"
+        case .neutral: "info.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .settled: RoomTheme.online
+        case .active: RoomTheme.attention
+        case .failed: RoomTheme.danger
+        case .neutral: RoomTheme.secondaryText
+        }
+    }
+}
+
+private extension RoomApproval {
+    var roomStateSymbol: String {
+        switch state {
+        case "accepted", "approved", "allowed", "decided": "checkmark.circle.fill"
+        case "declined", "rejected", "denied": "xmark.circle.fill"
+        case "closed", "expired", "cancelled", "canceled", "withdrawn": "minus.circle"
+        case "unknown": "exclamationmark.circle"
+        default: "questionmark.circle"
+        }
+    }
+
+    var roomStateTone: RoomApprovalFactTone {
+        switch state {
+        case "accepted", "approved", "allowed", "decided": .settled
+        case "unknown": .active
+        default: .neutral
+        }
+    }
+
+    var responseTone: RoomApprovalFactTone {
+        switch responseState {
+        case "delivered", "not_required": .settled
+        case "queued", "sending": .active
+        case "failed", "stale": .failed
+        default: .neutral
+        }
+    }
+
+    var executionTone: RoomApprovalFactTone {
+        switch executionState {
+        case "completed": .settled
+        case "queued", "running": .active
+        case "failed": .failed
+        default: .neutral
+        }
+    }
+
+    var verificationTone: RoomApprovalFactTone {
+        switch verificationState {
+        case "verified": .settled
+        case "failed": .failed
+        default: .neutral
+        }
     }
 }
 
@@ -1822,8 +2058,13 @@ private struct RoomMessageBubble: View {
     var onOpenMedia: ((RoomFriendMediaFile) -> Void)? = nil
     var quoteHistory: QuoteHistory? = nil
     var pinAction: (pinned: Bool, update: () -> Void)? = nil
+    var grouping: RoomBubbleGrouping = .single
+    var showsAvatar = false
+    var colorsSenderName = false
 
     @ScaledMetric(relativeTo: .body) private var oppositeInset = 35
+    @State private var isGrowing = false
+    @State private var growthTask: Task<Void, Never>?
 
     private var timestampAccessibilityValue: String {
         guard let timestamp = message.formattedTimestamp else { return "" }
@@ -1833,20 +2074,33 @@ private struct RoomMessageBubble: View {
     var body: some View {
         let blocks = usesMarkdownBlocks ? RoomAgentMarkdownBlock.parse(message.text) : nil
         let combinesAccessibilityChildren = message.replyTo == nil && onOpenPhoto == nil && message.friendWebLink == nil && message.friendMedia == nil && blocks == nil
-        HStack {
-            if message.isMine { Spacer(minLength: min(oppositeInset, 76)) }
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .bottom, spacing: RoomBubbleMetrics.avatarSpacing) {
+            if message.isMine {
+                Spacer(minLength: min(oppositeInset, 76))
+            } else if showsAvatar, let avatar {
+                RoomAvatar(name: message.sender, kind: senderKind,
+                           size: RoomBubbleMetrics.avatarSize, content: avatar, store: store)
+            } else {
+                Color.clear.frame(width: RoomBubbleMetrics.avatarSize, height: 1).accessibilityHidden(true)
+            }
+            VStack(alignment: message.isMine ? .trailing : .leading, spacing: 3) {
                 if showsSender, !message.sender.isEmpty {
                     HStack(spacing: 5) {
-                        if let avatar {
-                            RoomAvatar(name: message.sender, kind: senderKind,
-                                       size: 22, content: avatar, store: store)
-                        }
                         if senderKind == .agent {
                             Text(message.sender).accessibilityLabel("\(message.sender), Agent")
                                 .foregroundStyle(RoomTheme.accent)
+                            // The accessibility label already says "Agent"; the badge is the visible half.
+                            Text("Agent")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(RoomTheme.accent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(RoomTheme.accent.opacity(0.14), in: .capsule)
+                                .accessibilityHidden(true)
+                        } else if colorsSenderName {
+                            Text(message.sender).foregroundStyle(RoomTheme.sender(message.sender))
                         } else {
-                            Text(message.sender).foregroundStyle(.secondary)
+                            Text(message.sender).foregroundStyle(RoomTheme.secondaryText)
                         }
                     }
                     .font(.caption.weight(.medium))
@@ -1860,11 +2114,28 @@ private struct RoomMessageBubble: View {
                 }
                 bubbleContent(blocks: blocks)
                     .font(.body)
-                    .lineSpacing(3)
+                    .lineSpacing(2)
                     .multilineTextAlignment(.leading)
-                    .padding(.horizontal, usesMarkdownBlocks ? 15 : 13)
-                    .padding(.vertical, usesMarkdownBlocks ? 12 : 9)
-                    .roomMessageBubble(isMine: message.isMine)
+                    .roomMessageBubble(isMine: message.isMine, grouping: grouping)
+                    .overlay(alignment: .bottomTrailing) {
+                        if isGrowing {
+                            RoomStreamingCaret()
+                                .padding(.trailing, 8)
+                                .padding(.bottom, 7)
+                        }
+                    }
+                    .onChange(of: message.text) { old, new in
+                        guard !message.isMine, new.count > old.count else { return }
+                        isGrowing = true
+                        growthTask?.cancel()
+                        growthTask = Task {
+                            try? await Task.sleep(for: .seconds(1.4))
+                            guard !Task.isCancelled else { return }
+                            isGrowing = false
+                        }
+                    }
+                    .onDisappear { growthTask?.cancel() }
+                    .roomMessageReplySwipe(isEnabled: onReply != nil) { onReply?() }
                     .contextMenu {
                         if let reactions {
                             Menu("React", systemImage: "face.smiling") { reactions.actions }
@@ -1889,6 +2160,13 @@ private struct RoomMessageBubble: View {
                                 .accessibilityIdentifier("room-message-pin")
                         }
                     }
+                if grouping.showsTail, let time = message.time {
+                    Text(time, style: .time)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(RoomTheme.secondaryText)
+                        .padding(.horizontal, 3)
+                        .accessibilityHidden(true)
+                }
                 if let job = message.agentJobState {
                     groupJobLabel(job)
                 }
@@ -1899,22 +2177,16 @@ private struct RoomMessageBubble: View {
                 }
             }
             .accessibilityElement(children: combinesAccessibilityChildren ? .combine : .contain)
-            .accessibilityValue(timestampAccessibilityValue, isEnabled: combinesAccessibilityChildren && message.time != nil)
+            // Agent replies keep their children separate, so the time has to be exposed here
+            // as well or VoiceOver never reaches it.
+            .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
             .accessibilityActions {
                 if let onReply { Button("Reply", action: onReply) }
                 if let onCopy { Button("Copy", action: onCopy) }
                 if let onShare { Button("Forward or share", action: onShare) }
                 if let pinAction { Button(pinAction.pinned ? "Unpin message" : "Pin message", action: pinAction.update) }
             }
-            if message.isMine {
-                if let avatar {
-                    RoomAvatar(name: message.sender, kind: .person, size: 22, content: avatar)
-                } else {
-                    Color.clear.frame(width: 22, height: 1).accessibilityHidden(true)
-                }
-            } else {
-                Spacer(minLength: min(oppositeInset, 76))
-            }
+            if !message.isMine { Spacer(minLength: min(oppositeInset, 76)) }
         }
         .frame(maxWidth: .infinity)
     }
@@ -2001,15 +2273,14 @@ private struct RoomMessageBubble: View {
 
     @ViewBuilder
     private func groupJobLabel(_ state: String) -> some View {
-        switch state {
-        case "queued":
-            Text("Agent queued").font(.caption).foregroundStyle(.secondary)
-        case "running":
-            Text("Agent working").font(.caption).foregroundStyle(.secondary)
-        case "failed":
-            Text("Agent did not respond").font(.caption).foregroundStyle(.secondary)
-        default:
-            EmptyView()
+        let phase: AgentRunPhase? = switch state {
+        case "queued": .queued
+        case "running": .running
+        case "failed": .failed
+        default: nil
+        }
+        if let phase {
+            RoomRunPhaseChip(phase: phase)
         }
     }
 
@@ -2042,14 +2313,22 @@ private struct RoomAgentMarkdownBlockView: View {
                 content
             }
         }
-        .padding(.leading, block.isQuote ? 11 : 0)
+        .padding(.leading, block.isQuote ? 13 : 0)
+        .padding(.trailing, block.isQuote ? 9 : 0)
+        .padding(.vertical, block.isQuote ? 7 : 0)
+        .background {
+            if block.isQuote {
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(RoomTheme.secondarySurface.opacity(0.6))
+            }
+        }
         .overlay(alignment: .leading) {
             if block.isQuote {
-                Capsule().fill(RoomTheme.accent.opacity(0.45)).frame(width: 2)
+                Capsule().fill(RoomTheme.accent.opacity(0.6)).frame(width: 3)
                     .accessibilityHidden(true)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: block.style == .table ? .contain : .combine)
         .accessibilityIdentifier(blockIdentifier)
     }
 
@@ -2061,6 +2340,7 @@ private struct RoomAgentMarkdownBlockView: View {
         case .heading: return "room-agent-markdown-heading"
         case .code: return "room-agent-markdown-code"
         case .divider: return "room-agent-markdown-divider"
+        case .table: return "room-agent-markdown-table"
         }
     }
 
@@ -2072,19 +2352,91 @@ private struct RoomAgentMarkdownBlockView: View {
         case .heading(let level):
             Text(block.text)
                 .font(level <= 2 ? .title3.weight(.semibold) : .headline)
+                .padding(.top, level <= 2 ? 3 : 1)
                 .accessibilityAddTraits(.isHeader)
         case .code:
-            ScrollView(.horizontal) {
-                Text(verbatim: String(block.text.characters))
-                    .font(.system(.footnote, design: .monospaced))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(block.language ?? String(localized: "Code"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(RoomTheme.secondaryText)
+                    Spacer(minLength: 0)
+                    Button {
+                        UIPasteboard.general.string = String(block.text.characters)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(RoomTheme.accent)
+                    .accessibilityLabel("Copy code")
+                    .accessibilityIdentifier("room-agent-markdown-code-copy")
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                ScrollView(.horizontal) {
+                    Text(highlightedCode)
+                        .font(.system(.footnote, design: .monospaced))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                }
             }
-            .background(RoomTheme.secondarySurface, in: .rect(cornerRadius: 9))
+            .background(RoomTheme.secondarySurface, in: .rect(cornerRadius: 10))
         case .divider:
             Divider().accessibilityHidden(true)
+        case .table:
+            if let table = block.table {
+                ScrollView(.horizontal) {
+                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+                        GridRow {
+                            ForEach(Array(table.header.enumerated()), id: \.offset) { index, cell in
+                                tableCell(cell, alignment: table.alignments.indices.contains(index)
+                                    ? table.alignments[index] : .leading, isHeader: true)
+                            }
+                        }
+                        Divider()
+                        ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                            GridRow {
+                                ForEach(Array(table.normalizedRow(row).enumerated()), id: \.offset) { index, cell in
+                                    tableCell(cell, alignment: table.alignments.indices.contains(index)
+                                        ? table.alignments[index] : .leading, isHeader: false)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                }
+                .background(RoomTheme.secondarySurface.opacity(0.6), in: .rect(cornerRadius: 10))
+            }
         }
+    }
+
+    /// The code block with comments, strings, numbers and language keywords tinted.
+    private var highlightedCode: AttributedString {
+        var result = AttributedString()
+        for token in RoomAgentCodeHighlighter.tokens(in: String(block.text.characters), language: block.language) {
+            var piece = AttributedString(token.text)
+            switch token.kind {
+            case .plain: break
+            case .keyword: piece.foregroundColor = RoomTheme.codeKeyword
+            case .string: piece.foregroundColor = RoomTheme.codeString
+            case .number: piece.foregroundColor = RoomTheme.codeNumber
+            case .comment: piece.foregroundColor = RoomTheme.codeComment
+            case .type: piece.foregroundColor = RoomTheme.codeType
+            case .call: piece.foregroundColor = RoomTheme.codeCall
+            }
+            result.append(piece)
+        }
+        return result
+    }
+
+    private func tableCell(_ text: String, alignment: RoomAgentMarkdownTable.ColumnAlignment, isHeader: Bool) -> some View {
+        Text(text)
+            .font(isHeader ? .footnote.weight(.semibold) : .footnote)
+            .multilineTextAlignment(alignment == .center ? .center : (alignment == .trailing ? .trailing : .leading))
+            .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
 }
 
@@ -2290,9 +2642,15 @@ struct RoomApprovalView: View {
         }
         .task(id: submission?.id) {
             guard let consent = submission else { return }
+            RoomHaptics.impact(.light)
             let result = await store.decide(consent)
             guard !Task.isCancelled, submission?.id == consent.id, store.accountSessionID == openedSessionID else { return }
             if case .recorded = result, case .friend = consent.scope { recordedFriendDecision = consent.choice }
+            switch result {
+            case .recorded: RoomHaptics.notify(.success)
+            case .changed: RoomHaptics.notify(.warning)
+            case .failed: RoomHaptics.notify(.error)
+            }
             submission = nil
             if case .changed = result { markReviewChanged() }
             if case .recorded = result, case .group(let id) = consent.scope, consent.choice.id == "join",
@@ -2345,22 +2703,22 @@ struct RoomApprovalView: View {
                 approvalActions(approval)
                     .disabled(submission != nil)
             } else {
-                Label(approval.roomStateTitle, systemImage: "info.circle")
+                Label(approval.roomStateTitle, systemImage: approval.roomStateSymbol)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(approval.roomStateTone.tint)
                     .accessibilityIdentifier("room-approval-resolved-state")
             }
             if !approval.isRoomPending {
                 if let response = approval.responseTitle {
-                    LabeledContent("Response", value: response)
+                    approvalFact("Response", response, tone: approval.responseTone)
                         .accessibilityIdentifier("room-approval-response")
                 }
                 if let execution = approval.executionTitle {
-                    LabeledContent("Execution", value: execution)
+                    approvalFact("Execution", execution, tone: approval.executionTone)
                         .accessibilityIdentifier("room-approval-execution")
                 }
                 if let verification = approval.verificationTitle {
-                    LabeledContent("Verification", value: verification)
+                    approvalFact("Verification", verification, tone: approval.verificationTone)
                         .accessibilityIdentifier("room-approval-verification")
                 }
             }
@@ -2369,6 +2727,21 @@ struct RoomApprovalView: View {
         .padding(24)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
+    }
+
+    /// One recorded fact about a decided request, with a tone icon so settled, still-moving
+    /// and broken outcomes stop looking identical.
+    private func approvalFact(_ title: LocalizedStringKey, _ value: String, tone: RoomApprovalFactTone) -> some View {
+        LabeledContent {
+            Text(value).multilineTextAlignment(.trailing)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: tone.symbol)
+                    .foregroundStyle(tone.tint)
+                    .accessibilityHidden(true)
+                Text(title)
+            }
+        }
     }
 
     @ViewBuilder
