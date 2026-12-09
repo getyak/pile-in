@@ -4,7 +4,7 @@ import type { Contact, Message, Run } from "./types";
 export type TaskCardRun = Pick<Run, "id" | "status" | "groupTask" | "contactId" | "contactSnapshot" | "progress" | "requiresReconciliation" | "stopUnconfirmed" | "error">;
 export type TaskCardMessage = { id: string; artifactId?: string; text: string; attachments?: { name: string }[] };
 export type TaskCardArtifact = { id: string; title: string; createdAt?: string };
-export type TaskCardDecision = { id: string; state: string; title: string };
+export type TaskCardDecision = { id: string; state: string; title: string; createdAt?: string };
 // A proposal row in the work list carries only what a card draws; the full decision stays in its chat.
 export type TaskCardProposal = {
   id?: string;

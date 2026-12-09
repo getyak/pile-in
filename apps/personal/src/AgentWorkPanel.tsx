@@ -60,14 +60,14 @@ export function AgentWorkPanel({ tasks, seen, contacts, loading, error, onOpen, 
         {items.length === 0 ? <p className="im-agent-work-none">暂无</p> : <ul>
           {items.map(row => <li key={row.teamId}>
             <div className="im-agent-work-row" data-testid="im-agent-work-row" data-group={row.group}>
-              <button type="button" className="im-agent-work-main" data-testid="im-agent-work-open" disabled={busy === row.teamId}
+              <button type="button" className="im-agent-work-main" data-testid="im-agent-work-open" disabled={busy !== ""}
                 onClick={() => void run(row, onOpen)}>
                 <strong dir="auto">{row.title}</strong>
                 <span dir="auto">{row.handler} · {row.detail}</span>
                 {row.group !== "new-delivery" && row.unseen.length > 0 &&
                   <span className="im-agent-work-new" data-testid="im-agent-work-unseen">新交付 {row.unseen.length}</span>}
               </button>
-              <button type="button" className="im-text-button" data-testid={`im-agent-work-${row.action.kind}`} disabled={busy === row.teamId}
+              <button type="button" className="im-text-button" data-testid={`im-agent-work-${row.action.kind}`} disabled={busy !== ""}
                 onClick={() => void run(row, row.action.kind === "read" ? onRead : onOpen)}>{row.action.label}</button>
             </div>
           </li>)}
