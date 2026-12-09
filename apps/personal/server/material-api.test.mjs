@@ -392,3 +392,40 @@ test('agent work keeps a proposal the owner already built on its task, and proje
   assert.equal((await f.request('agent-work/seen', { artifactId: '' })).status, 400);
   assert.equal((await f.request('agent-work/seen', { artifactId: 'art_missing', seen: true })).status, 400);
 });
+
+test('agent work keeps a proposal apart from a team that is not the same task', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const draft = (title, instruction) => ({ title, text: '做一份攻略', steps: [{ contactId: 'agent_example', instruction }] });
+  const proposal = (id, title, instruction) => ({ id, kind: 'chat_action', state: 'pending', createdAt: stamp, title: '张三申请临时组队并开始',
+    taskTeamDraft: draft(title, instruction) });
+  const teamThread = (id, title, instruction) => {
+    const team = thread(id, title, { kind: 'group' });
+    team.taskTeam = { sourceThreadId: 'thr_neg_source', runIds: ['run_' + id] };
+    team.runs.push({ id: 'run_' + id, status: 'completed', contactId: 'agent_example', groupTask: { instruction, step: 1, total: 1, prerequisiteRunIds: [] } });
+    store.put('thread', team);
+    return team;
+  };
+  const source = thread('thr_neg_source', '原聊天');
+  // A team whose name differs, and one whose step instruction differs, are other tasks.
+  teamThread('thr_neg_name', '别的群名', '写初稿');
+  teamThread('thr_neg_step', '青海过年攻略', '按新的范围整理');
+  // A team an approved proposal created belongs to that proposal.
+  const approved = teamThread('thr_neg_approved', '已批准的任务', '写初稿');
+  source.decisions.push({ id: 'dec_neg_approved', kind: 'chat_action', state: 'decided', createdAt: stamp, title: '张三申请临时组队并开始',
+    taskTeamDraft: draft('已批准的任务', '写初稿'), result: { threadId: approved.id, title: approved.title, messageId: null, status: 'completed' } });
+  source.decisions.push(proposal('dec_neg_name', '青海过年攻略', '写初稿'), proposal('dec_neg_step', '青海过年攻略', '写初稿'),
+    proposal('dec_neg_approved2', '已批准的任务', '写初稿'));
+  // Two proposals for one team the owner built by hand: the first joins that task, the other keeps its own row.
+  teamThread('thr_neg_twin', '双提案任务', '写初稿');
+  source.decisions.push(proposal('dec_twin_a', '双提案任务', '写初稿'), proposal('dec_twin_b', '双提案任务', '写初稿'));
+  store.put('thread', source);
+
+  const listed = await f.request('agent-work');
+  assert.equal(listed.status, 200);
+  const key = task => task.team ? task.team.id : 'proposal:' + task.origin.decisionId;
+  assert.deepEqual(listed.body.tasks.map(key).sort(), ['proposal:dec_neg_approved2', 'proposal:dec_neg_name', 'proposal:dec_neg_step',
+    'proposal:dec_twin_b', 'thr_neg_approved', 'thr_neg_name', 'thr_neg_step', 'thr_neg_twin']);
+  assert.equal(listed.body.tasks.find(task => task.team?.id === 'thr_neg_twin').origin.supersededProposalId, 'dec_twin_a');
+  assert.equal(listed.body.tasks.filter(task => task.origin.supersededProposalId).length, 1);
+});
