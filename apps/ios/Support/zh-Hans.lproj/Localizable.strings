@@ -530,12 +530,13 @@
 "Reading text files…" = "正在读取文本文件…";
 "Remove %@" = "移除 %@";
 "Retry message with attachments" = "重试发送含附件的消息";
-"Choose excerpt for Agent" = "选择要转给 Agent 的摘录";
+"Send excerpt to Agent" = "转给 Agent";
 "Select text from the reply" = "选择回复中的文字";
 "Select whole reply" = "选择整条回复";
 "Choose an Agent conversation" = "选择 Agent 对话";
-"No approved Friends Agent conversations are available." = "没有可用的已获授权好友 Agent 对话。";
-"Share an Agent excerpt" = "分享 Agent 摘录";
+"Agent excerpt" = "Agent 摘录";
+"Select part of the reply" = "选取部分回复";
+"Preview reply" = "预览回复";
 "Use as draft" = "用作草稿";
 "Couldn’t use this draft. The conversation may already have a draft." = "无法放入摘录。该对话可能已有草稿。";
 "Couldn’t verify this Agent conversation. Refresh and try again." = "无法核实该 Agent 对话。请刷新后重试。";

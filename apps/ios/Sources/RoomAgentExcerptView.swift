@@ -13,32 +13,24 @@ struct RoomAgentExcerptView: View {
     let stage: (RoomAgentExcerptRoute, String) -> Bool
 
     @Environment(\.dismiss) private var dismiss
+    @State private var selectsText = false
     @State private var selection = NSRange(location: 0, length: 0)
     @State private var target: RoomAgentExcerptTarget?
     @State private var pending: RoomAgentExcerptDraft?
     @State private var error: LocalizedStringKey?
 
-    private var excerpt: String? { RoomAgentExcerptDraft.excerpt(from: review.text, selection: selection) }
+    private var wholeReply: NSRange { NSRange(location: 0, length: review.text.utf16.count) }
+    private var canUseWholeReply: Bool { wholeReply.length <= RoomAgentExcerptDraft.maximumSelectionLength }
+    private var excerpt: String? {
+        guard selectsText || canUseWholeReply else { return nil }
+        return RoomAgentExcerptDraft.excerpt(from: review.text, selection: selectsText ? selection : wholeReply)
+    }
     private var options: [RoomAgentExcerptOption] { store.agentExcerptOptions }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Select text from the reply") {
-                    SelectableReply(text: review.text, selection: $selection)
-                        .frame(minHeight: 150)
-                        .accessibilityIdentifier("room-agent-excerpt-text")
-                    if review.text.utf16.count <= RoomAgentExcerptDraft.maximumSelectionLength {
-                        Button("Select whole reply") { selection = NSRange(location: 0, length: review.text.utf16.count) }
-                            .accessibilityIdentifier("room-agent-excerpt-select-all")
-                    }
-                }
-                .disabled(pending != nil)
                 Section("Choose an Agent conversation") {
-                    if options.isEmpty {
-                        Text("No approved Friends Agent conversations are available.")
-                            .foregroundStyle(.secondary)
-                    }
                     ForEach(options) { option in
                         Button {
                             target = option.target
@@ -48,7 +40,11 @@ struct RoomAgentExcerptView: View {
                                 VStack(alignment: .leading) {
                                     Text(verbatim: option.agentName)
                                     Text(verbatim: option.ownerName).foregroundStyle(.secondary)
-                                    Text(verbatim: option.target.ownerCode).font(.caption).foregroundStyle(.secondary)
+                                    if options.contains(where: {
+                                        $0.id != option.id && $0.agentName == option.agentName && $0.ownerName == option.ownerName
+                                    }) {
+                                        Text(verbatim: option.target.ownerCode).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer()
                                 if target == option.target { Image(systemName: "checkmark").accessibilityHidden(true) }
@@ -60,9 +56,29 @@ struct RoomAgentExcerptView: View {
                     }
                 }
                 .disabled(pending != nil)
+                Section {
+                    if selectsText {
+                        SelectableReply(text: review.text, selection: $selection)
+                            .frame(height: 220)
+                            .accessibilityIdentifier("room-agent-excerpt-text")
+                        if canUseWholeReply {
+                            Button("Select whole reply") { selectsText = false }
+                                .accessibilityIdentifier("room-agent-excerpt-select-all")
+                        } else {
+                            Button("Preview reply") { selectsText = false }
+                        }
+                    } else {
+                        Button("Select part of the reply") { selectsText = true }
+                            .accessibilityIdentifier("room-agent-excerpt-select-part")
+                        replyPreview
+                    }
+                } header: {
+                    Text(selectsText ? "Select text from the reply" : "Reply")
+                }
+                .disabled(pending != nil)
                 if let error { Text(error).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Share an Agent excerpt")
+            .navigationTitle("Agent excerpt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -102,6 +118,20 @@ struct RoomAgentExcerptView: View {
                     self.error = "Couldn’t verify this Agent conversation. Refresh and try again."
                 }
             }
+        }
+    }
+    @ViewBuilder
+    private var replyPreview: some View {
+        if let blocks = RoomAgentMarkdownBlock.parse(review.text) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                    RoomAgentMarkdownBlockView(block: block, showsCopyButton: false)
+                }
+            }
+        } else {
+            let inline = try? AttributedString(markdown: review.text,
+                                               options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+            Text(inline ?? AttributedString(review.text))
         }
     }
 }
