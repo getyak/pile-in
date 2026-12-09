@@ -31,7 +31,7 @@ import { AgentOnboarding } from "./AgentOnboarding";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
 import { AgentMentionPicker } from "./AgentMentionPicker";
-import { filterMentions, MENTION_TAIL, mentionDetail, mentionQuery } from "./mention-search";
+import { applyMention, filterMentions, mentionDetail, mentionQuery } from "./mention-search";
 import { HostDiscovery } from "./HostDiscovery";
 import { Discovery } from "./Discovery";
 import { QuickChatTools } from "./QuickChatTools";
@@ -1715,9 +1715,7 @@ function Messenger() {
   const activeMentionContact = mentionCandidates[activeMention];
   useEffect(() => { setMentionIndex(0); }, [selected, mentionText, mentionCandidates.length]);
   function selectMention(person: Contact) {
-    const mention = `@${person.handle} `;
-    const separator = composerText && !/\s$/.test(composerText) ? " " : "";
-    const text = mentionText !== undefined ? composerText.replace(MENTION_TAIL, mention) : composerText + separator + mention;
+    const text = applyMention(composerText, person.handle);
     setManualMention(undefined);
     if (text.length <= 30000) editDraft({ text });
     input.current?.focus();
