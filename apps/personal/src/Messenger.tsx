@@ -31,6 +31,7 @@ import { AgentOnboarding } from "./AgentOnboarding";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
 import { AgentMentionPicker } from "./AgentMentionPicker";
+import { filterMentions, MENTION_TAIL, mentionDetail, mentionQuery } from "./mention-search";
 import { HostDiscovery } from "./HostDiscovery";
 import { Discovery } from "./Discovery";
 import { QuickChatTools } from "./QuickChatTools";
@@ -1691,12 +1692,14 @@ function Messenger() {
     setError("");
     input.current?.focus();
   };
-  const mentionMatch = composerText.match(/(?:^|\s)@([a-z0-9_-]*)$/i);
-  const mentionAtEnd = mentionMatch?.index !== undefined && mentionMatch.index + mentionMatch[0].length === composerText.length;
+  const mentionText = mentionQuery(composerText);
   const mentionKey = `${selected}:${composerText}`;
   const mentionable = thread?.kind === "group" ? contacts.filter(c => c.kind === "agent" && thread.memberIds?.includes(c.id)) : [];
-  const mentionCandidates = manualMention === mentionKey ? mentionable.sort(compareDirectoryContacts) : mentionAtEnd && mentionCaretAtEnd && dismissedMention !== mentionKey
-    ? mentionable.filter(c => c.handle.startsWith((mentionMatch[1] || "").toLowerCase())).sort(compareDirectoryContacts) : [];
+  // Two Agents can share a card name, so a row that would otherwise read the same says where it comes from.
+  const mentionSameName = new Map<string, Contact[]>();
+  for (const c of mentionable) mentionSameName.set(c.name, [...(mentionSameName.get(c.name) ?? []), c]);
+  const mentionCandidates = manualMention === mentionKey ? mentionable.sort(compareDirectoryContacts) : mentionText !== undefined && mentionCaretAtEnd && dismissedMention !== mentionKey
+    ? filterMentions(mentionable, mentionText).sort(compareDirectoryContacts) : [];
   function dismissMentions() {
     setManualMention(undefined);
     setDismissedMention(mentionKey);
@@ -1710,11 +1713,11 @@ function Messenger() {
   }
   const activeMention = Math.min(mentionIndex, mentionCandidates.length - 1);
   const activeMentionContact = mentionCandidates[activeMention];
-  useEffect(() => { setMentionIndex(0); }, [selected, mentionMatch?.[1], mentionCandidates.length]);
+  useEffect(() => { setMentionIndex(0); }, [selected, mentionText, mentionCandidates.length]);
   function selectMention(person: Contact) {
     const mention = `@${person.handle} `;
     const separator = composerText && !/\s$/.test(composerText) ? " " : "";
-    const text = mentionAtEnd ? composerText.replace(/@[a-z0-9_-]*$/i, mention) : composerText + separator + mention;
+    const text = mentionText !== undefined ? composerText.replace(MENTION_TAIL, mention) : composerText + separator + mention;
     setManualMention(undefined);
     if (text.length <= 30000) editDraft({ text });
     input.current?.focus();
@@ -2044,6 +2047,7 @@ function Messenger() {
           {draft.pending && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">上次发送尚未确认，点发送会重试原消息；新写的内容会保留。</div>}
           {mentionCandidates.length > 0 && <AgentMentionPicker id="im-mention-list" label="选择要提及的 Agent" candidates={mentionCandidates}
             activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
+            optionDetail={contact => mentionDetail(contact, mentionSameName.get(contact.name) ?? [])}
             hint="↑↓ 选择 · Enter 采用 · Esc 收起" />}
           <form onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
             onSubmit={e => { e.preventDefault(); void submitComposer(); }} data-testid="im-composer">
