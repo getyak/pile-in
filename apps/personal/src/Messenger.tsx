@@ -35,6 +35,7 @@ import { HostDiscovery } from "./HostDiscovery";
 import { Discovery } from "./Discovery";
 import { QuickChatTools } from "./QuickChatTools";
 import { ArtifactLibrary, LibraryWelcome, type LibraryMaterial } from "./ArtifactLibrary";
+import { ArtifactAgentHandoff } from "./ArtifactAgentHandoff";
 import { ArtifactWorkspace } from "./ArtifactWorkspace";
 import { CommittedMaterialActions, LibraryMaterialView } from "./LibraryMaterialView";
 import "./artifacts.css";
@@ -79,7 +80,8 @@ import { DesktopUpdateControl } from "./DesktopUpdateControl";
 import { emptyDraft, localPendingText, rejectWorkingDirectory, restoreDraft, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
 import { Avatar, availabilityText, ContactEditor, GroupEditor } from "./MessengerDialogs";
-import type { Approval, Artifact, Attachment, Bootstrap, Contact, Message, Run, Thread, ThreadSummary } from "./types";
+import type { TaskCardDelivery } from "./task-card";
+import type { Approval, Artifact, ArtifactDetail, Attachment, Bootstrap, Contact, Message, Run, Thread, ThreadSummary } from "./types";
 import type { PersonalNotificationCommand, PersonalNotificationPreferences, PersonalNotificationTarget, PersonalServiceId } from "./desktop-contract";
 import { matrixCardText } from "./matrix-card-profile";
 import { isMatrixInvitation, type MatrixRoomSummary } from "./matrix-contract";
@@ -312,6 +314,7 @@ function Messenger() {
   const [taskTeamSource, setTaskTeamSource] = useState<{ thread: Thread; proposal?: Thread["decisions"][number] } | null>(null);
   const [groupInviteFriend, setGroupInviteFriend] = useState<GroupInviteFriend>();
   const [reading, setReading] = useState<Artifact | null>(null);
+  const [taskHandoff, setTaskHandoff] = useState<{ artifactId: string; revisionId: string; versionNumber: number; title: string } | null>(null);
   const [sourcePreview, setSourcePreview] = useState<{ attachment: Attachment; materialId?: string } | null>(null);
   const source = sourcePreview?.attachment;
   const setSource = (attachment: Attachment | null, materialId?: string) => setSourcePreview(attachment ? { attachment, materialId } : null);
@@ -722,6 +725,21 @@ function Messenger() {
     if (current.artifactHandoff || current.pending) throw new Error("这个聊天已有待发送的请求。请先发送或清除原草稿。");
     persistDraft(threadId, { ...current, artifactHandoff: handoff, text: current.text ? `${current.text}\n\n${text}` : text, revision: current.revision + 1 });
     requestAnimationFrame(() => { if (currentId.current === threadId) input.current?.focus(); });
+  };
+  const readTaskDelivery = async (delivery: TaskCardDelivery) => {
+    try {
+      const opened = await api<{ report?: Artifact }>("/library/materials/open", { id: delivery.materialId });
+      if (!opened.report) throw new Error("这份交付暂时无法打开。");
+      setReading(opened.report);
+    } catch (cause) { setError(errorText(cause)); }
+  };
+  const handOffTaskDelivery = async (delivery: TaskCardDelivery) => {
+    try {
+      const promoted = await api<{ artifactId: string; revisionId: string }>("/library/materials/promote", { id: delivery.materialId });
+      const detail = await api<ArtifactDetail>(`/library/artifacts/${promoted.artifactId}`);
+      const versionNumber = Math.max(1, detail.revisions.findIndex(revision => revision.id === promoted.revisionId) + 1);
+      setTaskHandoff({ artifactId: promoted.artifactId, revisionId: promoted.revisionId, versionNumber, title: detail.artifact.title || delivery.title });
+    } catch (cause) { setError(errorText(cause)); }
   };
 
   useEffect(() => {
@@ -1845,7 +1863,7 @@ function Messenger() {
             onDraftToFriend={draftScope && directContact?.kind === "agent" ? text => {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
-            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} />}
+            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} />}
           {!orderedThread && pendingTimelineContent}
 
         </div>
@@ -2003,6 +2021,9 @@ function Messenger() {
     </Modal>}
     {discoveryOpen && <Modal title="发现本机助手" className="im-dialog" onClose={() => setDiscoveryOpen(false)}><HostDiscovery onOpenContact={async id => { const peer = contacts.find(item => item.id === id); if (peer) { await startChat(peer); setDiscoveryOpen(false); } }} onPrepareRoles={() => { setDiscoveryOpen(false); setOnboardingOpen(true); }} onConnect={() => { setDiscoveryOpen(false); setPreferences(true); }} /></Modal>}
     {onboardingOpen && <AgentOnboarding contacts={contacts} onClose={() => setOnboardingOpen(false)} onRefresh={refreshContacts} onAdopted={async () => { await refresh(); }} />}
+    {taskHandoff && <ArtifactAgentHandoff artifactId={taskHandoff.artifactId} title={taskHandoff.title} revisionId={taskHandoff.revisionId}
+      versionNumber={taskHandoff.versionNumber} contacts={contacts} threads={data?.threads || []}
+      onClose={() => setTaskHandoff(null)} onDiscuss={draftArtifactDiscussion} />}
     {taskTeamSource && <TaskTeamDialog key={taskTeamSource.proposal?.id || taskTeamSource.thread.id} source={taskTeamSource.thread} proposal={taskTeamSource.proposal} contacts={contacts} connections={data?.connections || []}
       onClose={() => setTaskTeamSource(null)} onStarted={saved => {
         setTaskTeamSource(null); openThread(saved.id); void refresh();
