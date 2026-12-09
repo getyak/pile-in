@@ -53,7 +53,7 @@ import { createPlayExecutor, sweepGuestHomes } from './play-executor.mjs';
 import { PlayNetwork } from './play-network.mjs';
 import { collectHostDiscovery } from './host-discovery.mjs';
 import { ProviderApprovals } from './provider-approvals.mjs';
-import { decisionThread, decisionView } from './decision-views.mjs';
+import { decisionThread } from './decision-views.mjs';
 import { readPiIdentity, resolveExecution, watchAgentProfiles } from './agent-profiles.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
