@@ -63,7 +63,10 @@ it("writes the picked contact handle through the function the search tests cover
   // Counting is still not enough: a dead mention beside a draft that writes what was typed, an empty
   // string or anything else still has one of each, so the one draft has to be the mention the pick built.
   const built = pick.match(/(?:const|let)\s+(\w+)\s*=\s*applyMention\(composerText, person\.handle\)/)?.[1];
-  const written = call(pick, "editDraft(").match(/\{\s*text\s*(?::\s*([^}]*?))?\s*\}/)?.[1]?.trim() ?? "text";
+  // The write also has to be a single text property, so a wrong value cannot hide behind another key.
+  const property = call(pick, "editDraft(").match(/\{\s*text\s*(?::\s*([^}]*?))?\s*\}/);
+  expect(property, "the draft has to be written from the text the pick built").not.toBeNull();
+  const written = property?.[1]?.trim() ?? "text";
   expect(written === mention || written === built, "the draft must write the mention the pick built, not " + written).toBe(true);
 });
 
