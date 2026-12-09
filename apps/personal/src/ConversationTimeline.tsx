@@ -115,6 +115,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   }
   const locate = (timeline: HTMLElement, id: string) => {
     const node = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`) ||
+      timeline.querySelector<HTMLElement>(`[data-decision-id="${CSS.escape(id)}"]`) ||
       timeline.querySelector<HTMLElement>(`[data-timeline-key="${CSS.escape(`message:${id}`)}"]`);
     if (!node) return false;
     node.tabIndex = -1;
@@ -133,7 +134,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
 
   function jumpTo(timeline: HTMLElement | null, id: string) {
     if (!timeline || locate(timeline, id)) return;
-    const index = allRows.findIndex(row => row.type === "message" && row.message.id === id);
+    const index = allRows.findIndex(row => (row.type === "message" && row.message.id === id) || (row.type === "decision" && row.decision.id === id));
     if (index === -1) { onError("无法定位这条原消息。"); return; }
     pendingJump.current = { id, threadId: thread.id, timeline };
     onMore(Math.ceil((allRows.length - index) / 2));

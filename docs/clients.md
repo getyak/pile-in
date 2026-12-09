@@ -234,6 +234,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Relationship approval rows / detail | `im-approval-relationship-people`, `im-approval-relationship-groups`, `im-approval-relationship-agents`, `im-approval-relationship-detail` |
 | Relationship actions / failure | `im-approval-accept`, `im-approval-decline`, `im-approval-withdraw`, `im-approval-error`, `im-approval-agent-identity`, `im-approval-agent-outgoing` |
 | Approval modes and count | `im-approval-modes`, `im-approval-pending`, `im-filter-outgoing`, `im-filter-history`, `im-approval-count` |
+| Agent work view | `im-approval-work` (its count holds only entries needing the owner), `im-agent-work`, `im-agent-work-group-<needs-you|running|new-delivery>`, `im-agent-work-row` (`data-group`), `im-agent-work-open`, `im-agent-work-unseen`, `im-agent-work-<answer|open|read>`, `im-agent-work-empty`, `im-agent-work-error` |
 | Approval category and empty state | `im-filter-people`, `im-filter-groups`, `im-filter-agents`, `im-filter-operations`, `im-approval-empty` |
 | Resolved incoming Matrix Agent call | `matrix-agent-approval-history`, `matrix-agent-approval-execution` |
 | Approval source / contact / original chat | `im-approval-source`, `im-approval-contact`, `im-approval-source-chat` |
