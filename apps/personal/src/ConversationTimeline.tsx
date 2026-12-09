@@ -15,6 +15,7 @@ import { canDraftToFriend } from "./friend-draft-handoff";
 import { RichText } from "./Markdown";
 import { DecisionView } from "./ConversationPanels";
 import { TaskCard } from "./TaskCard";
+import { supplementState } from "./append-options";
 import type { TaskCardDelivery } from "./task-card";
 import { approvalContact, approvalSender } from "./approval-identity";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
@@ -323,6 +324,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         const origin = !row.message.replyTo && row.sourceMessageId !== latestQuestion ? row.sourceMessageId : undefined;
         return <>
           {bubble(row.message, row.run, false, origin)}
+          {(() => { const applied = row.message.role === "user" ? supplementState(thread, row.message) : null;
+            return applied ? <p className="im-append-state" data-testid="im-message-append-state" data-state={applied.state}>{applied.label}</p> : null; })()}
           {workspaceMessages.has(row.message.id) && <div className="im-workspace-delivery">
             <MessageDeliveryReceipt status={{ state: "delivered", storedAt: row.message.createdAt }} />
           </div>}
