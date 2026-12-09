@@ -750,14 +750,19 @@ private struct RoomMatrixChatView: View {
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.displayID) { index, message in
                     let focusRequest = pending.flatMap { $0.targetID == message.id ? $0 : nil }
-                    let previous = index > 0 ? rows[index - 1].time : nil
+                    let previousRow = index > 0 ? rows[index - 1] : nil
+                    let nextRow = index + 1 < rows.count ? rows[index + 1] : nil
+                    let previous = previousRow?.time
+                    let grouping = RoomBubbleGrouping(
+                        hasPrevious: Self.continuesRun(message, after: previousRow, calendar: calendar),
+                        hasNext: Self.continuesRun(nextRow, after: message, calendar: calendar))
                     VStack(spacing: 10) {
                         if let date = message.time,
                            RoomChatTimeGrouping.startsGroup(at: date, after: previous, calendar: calendar) {
                             RoomChatTimeDivider(date: date, previous: previous)
                         }
                         messageRow(message, reference: replies.reference(for: message, canLoadEarlier: canLoadEarlier),
-                                   timelineID: timelineID, scroll: scroll)
+                                   timelineID: timelineID, scroll: scroll, grouping: grouping)
                     }
                     .id(message.displayID)
                     .task(id: focusRequest) {
@@ -806,14 +811,26 @@ private struct RoomMatrixChatView: View {
         }
     }
 
+    /// Two neighbouring rows stay in one run when the same sender wrote both, neither quotes
+    /// another message, and no time divider separates them.
+    private static func continuesRun(_ later: RoomMatrixMessage?, after earlier: RoomMatrixMessage?,
+                                     calendar: Calendar) -> Bool {
+        guard let later, let earlier else { return false }
+        return RoomChatTimeGrouping.continuesRun(
+            sameAuthor: later.isMine == earlier.isMine && later.sender == earlier.sender,
+            laterQuotes: later.replyTo != nil, earlierQuotes: earlier.replyTo != nil,
+            later: later.time, earlier: earlier.time, calendar: calendar)
+    }
+
     private func messageRow(_ message: RoomMatrixMessage, reference: RoomMatrixReplyTargets.Reference,
-                            timelineID: UUID?, scroll: ScrollViewProxy) -> some View {
+                            timelineID: UUID?, scroll: ScrollViewProxy,
+                            grouping: RoomBubbleGrouping = .single) -> some View {
         let canReply = timelineID != nil && message.supportsTextReply
         let canSelectReply = scenePhase == .active && hasCurrentReplyOwner && !composer.isSending
         let timestamp = message.time.map { $0.formatted(date: .omitted, time: .shortened) }
         return RoomChatTimestampRow(date: message.time, reveal: timestampReveal) {
             VStack(alignment: message.isMine ? .trailing : .leading, spacing: 4) {
-                if !message.isMine {
+                if !message.isMine, !grouping.hasPrevious {
                     HStack(spacing: 5) {
                         RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room, message: message, size: 20)
                         Text(verbatim: message.sender).font(.caption).foregroundStyle(.secondary)
@@ -829,8 +846,7 @@ private struct RoomMatrixChatView: View {
                         }
                         bubbleContent(message)
                     }
-                    .padding(12)
-                    .roomMessageBubble(isMine: message.isMine)
+                    .roomMessageBubble(isMine: message.isMine, grouping: grouping)
                     .contextMenu {
                         messageActions(message, timelineID: timelineID, canReply: canReply && canSelectReply)
                     }

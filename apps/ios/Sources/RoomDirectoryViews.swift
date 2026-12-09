@@ -111,20 +111,30 @@ enum RoomDirectoryPresence: String {
 }
 
 private extension View {
+    /// Presence dot scaled to the portrait it sits on, so a 72pt profile and a 43pt row
+    /// read as the same badge instead of one oversized dot and one speck.
     func roomDirectoryPresence(_ presence: RoomDirectoryPresence?) -> some View {
         overlay(alignment: .bottomTrailing) {
             if let presence {
-                Circle()
-                    .fill(RoomTheme.page)
-                    .frame(width: 13, height: 13)
-                    .overlay {
-                        if presence == .offline || presence == .disconnected {
-                            Circle().strokeBorder(.secondary, lineWidth: 1.5).frame(width: 9, height: 9)
-                        } else {
-                            Circle().fill(RoomTheme.online).frame(width: 8, height: 8)
+                GeometryReader { proxy in
+                    let side = proxy.size.width
+                    // 43pt is the directory row size, where the badge stays at its original 13/8pt.
+                    let badge = min(max(side * 0.3, 9), 22)
+                    let dot = badge * 0.62
+                    Circle()
+                        .fill(RoomTheme.page)
+                        .frame(width: badge, height: badge)
+                        .overlay {
+                            if presence == .offline || presence == .disconnected {
+                                Circle().strokeBorder(.secondary, lineWidth: max(1, badge * 0.115))
+                                    .frame(width: dot * 1.125, height: dot * 1.125)
+                            } else {
+                                Circle().fill(RoomTheme.online).frame(width: dot, height: dot)
+                            }
                         }
-                    }
-                    .accessibilityHidden(true)
+                        .frame(width: side, height: side, alignment: .bottomTrailing)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }

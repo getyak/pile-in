@@ -1,4 +1,6 @@
 "Chats" = "聊天";
+"No messages here yet. Start the conversation." = "这里还没有消息，开始聊吧。";
+"No messages here yet. Say hello." = "这里还没有消息，打个招呼吧。";
 "Touch and hold to speak, or activate to start and stop." = "按住说话，也可轻点开始或停止听写。";
 "Hold to speak" = "按住说话";
 "Checking microphone access…" = "正在检查麦克风权限…";
@@ -10,6 +12,7 @@
 "Dictation language" = "听写语言";
 "Microphone ready. Hold again to speak." = "麦克风已就绪，再按住说话。";
 "Agents" = "Agent";
+"Agent" = "Agent";
 "Inbox" = "待办";
 "Needs your attention" = "待处理";
 "You're all caught up" = "没有待处理的请求";
@@ -176,9 +179,6 @@
 "Group Agent" = "群 Agent";
 "Agent unavailable" = "Agent 暂不可用";
 "Sharing paused" = "分享已暂停";
-"Agent queued" = "Agent 排队中";
-"Agent working" = "Agent 正在处理";
-"Agent did not respond" = "Agent 未回复";
 "Sent to %@" = "发给 %@";
 "This group is no longer available." = "这个群聊已不可用。";
 "This Agent is no longer available in the group." = "这个群 Agent 已不可用。";
@@ -616,6 +616,14 @@
 "Marked as unread" = "已标记为未读";
 "Unread" = "未读";
 "%lld unread messages" = "%lld 条未读消息";
+"%lld new messages" = "%lld 条新消息";
+"Today" = "今天";
+"Yesterday" = "昨天";
+"Typing" = "正在输入";
+"Review request" = "查看请求";
+"More choices" = "更多选项";
+"Copy code" = "复制代码";
+"Code" = "代码";
 "No unread chats" = "没有未读会话";
 "Edit tags" = "编辑标签";
 "Pin contact" = "置顶联系人";

@@ -136,14 +136,16 @@ import UIKit
 struct RoomChatTimeDivider: View {
     let date: Date
     let previous: Date?
+    /// A day header above already names the day, so the divider only keeps the time.
+    var hidesDate = false
 
     @Environment(\.calendar) private var calendar
 
     var body: some View {
         let sameDay = previous.map { calendar.isDate($0, inSameDayAs: date) } ?? false
-        Text(date.formatted(date: sameDay || calendar.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))
+        Text(date.formatted(date: hidesDate || sameDay || calendar.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))
             .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(RoomTheme.secondaryText)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(RoomTheme.secondarySurface, in: .capsule)
@@ -199,22 +201,6 @@ extension View {
         modifier(RoomChatTimestampSwipe(reveal: reveal))
     }
 
-    func roomMessageBubble(isMine: Bool) -> some View {
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: 19,
-            bottomLeadingRadius: isMine ? 19 : 6,
-            bottomTrailingRadius: isMine ? 6 : 19,
-            topTrailingRadius: 19
-        )
-        return background {
-            shape.fill(isMine ? RoomTheme.outgoing : RoomTheme.surface)
-        }
-        .overlay {
-            shape.strokeBorder(isMine ? RoomTheme.outgoingOutline : RoomTheme.incomingOutline)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
 }
 
 struct RoomSendButtonStyle: ButtonStyle {
