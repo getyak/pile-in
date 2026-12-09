@@ -263,6 +263,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       message="会话列表没有加载成功。可以切换到其他页面，或重新加载。">
       <ConversationWorkspace route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
         agents={agents} people={people} rooms={state.rooms ?? []} friendInbox={state.friendInbox}
+        conversationDraftPreviews={state.conversationDraftPreviews}
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
         receivedAgentExcerpt={state.receivedAgentExcerpt} ownedAgentThreads={state.ownedAgentThreads}
         runners={runners ?? []} loadingAgents={!catalog && !error} loadingRunners={!runners && !runnerError}
@@ -340,7 +341,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 type InboxPreview = { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string };
 type InboxRow = { id: string; name: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
   readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
-  lastAt?: number; preview?: InboxPreview; turnStatus?: string };
+  lastAt?: number; preview?: InboxPreview; turnStatus?: string; draft?: string };
 // A turn that has not finished says so in its row, the way a Telegram bot row shows that it is still typing.
 const turnStateLabel: Record<string, string> = { queued: "排队中", running: "处理中", failed: "失败", cancelled: "已取消", unknown: "待核查" };
 // The list line names who spoke, so a group row reads "Mira：…" and your own message reads "你：…".
@@ -351,10 +352,12 @@ const previewLabel = (preview: InboxPreview) => {
   const author = preview.mine ? "你" : preview.name;
   return author ? `${author}：${body}` : body;
 };
-// Newest first inside a section, and a row without a message keeps the order it arrived in.
+// Newest first inside a section, a row that still holds an unsent draft goes above the rest, and a row without a
+// message keeps the order it arrived in.
 const byRecency = (rows: InboxRow[]) => rows
   .map((row, index) => ({ row, index }))
-  .sort((a, b) => (b.row.lastAt ?? 0) - (a.row.lastAt ?? 0) || a.index - b.index)
+  .sort((a, b) => Number(Boolean(b.row.draft)) - Number(Boolean(a.row.draft))
+    || (b.row.lastAt ?? 0) - (a.row.lastAt ?? 0) || a.index - b.index)
   .map(item => item.row);
 type InboxKind = Destination | "shared";
 
@@ -402,9 +405,10 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
   </section>;
 }
 
-function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, friendInbox, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
   friendInbox?: FriendsState["friendInbox"];
+  conversationDraftPreviews?: FriendsState["conversationDraftPreviews"];
   receivedConversations?: FriendsState["receivedConversations"];
   receivedAgentResume?: true;
   receivedAgentExcerpt?: true;
@@ -551,7 +555,11 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         preferenceKey: `shared/${item.conversationId}`, symbol: <Avatar contact={sharedAgentPortrait(item.agent)} size="small" /> }];
     }) },
   ];
-  const sections = listed.map(section => ({ ...section, rows: byRecency(section.rows) }));
+  // A row looks its draft up under the same key the composer writes it to, so the list shows what the reader left
+  // unsent without asking every conversation for its body.
+  const sections = listed.map(section => ({ ...section, rows: byRecency(section.rows.map(row => ({
+    ...row, draft: row.preferenceKey ? conversationDraftPreviews?.[row.preferenceKey] : undefined,
+  }))) }));
   const hasConversations = sections.some(section => section.rows.length > 0);
   const showGuideByDefault = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
   const emptyInbox = !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
@@ -614,6 +622,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     const preference = preferenceFor(row);
     const key = readKey(kind, row);
     const marked = manualUnread(kind, row);
+    // The newest message stays on the row even when the reader left words unsent: an unread row has to keep saying
+    // what arrived, so a draft adds its own line under the preview instead of replacing it.
     const second = row.preview ? previewLabel(row.preview) : row.description;
     const timeLabel = row.lastAt !== undefined ? inboxTimeLabel(row.lastAt) : "";
     const stateLabel = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
@@ -632,7 +642,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
       data-thread-id={kind === "workspace" ? row.id : undefined}
-      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}` : undefined}
+      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}${row.draft ? `，草稿：${row.draft}` : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
@@ -659,7 +669,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         {Boolean(row.unreadCount) && <span className="web-unread-badge" data-testid="web-agent-unread"
         aria-label={`${row.unreadCount} 条未读结果`}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
-        {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}</span>
+        {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}
+        {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">草稿：{row.draft}</small>}</span>
       {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
         dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={row.name}

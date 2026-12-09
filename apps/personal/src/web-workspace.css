@@ -342,6 +342,9 @@
 /* A row with a time gains a third column; every other row keeps the two it had. */
 .web-inbox-items li a:has(.web-inbox-time) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .web-inbox-body { min-width: 0; display: grid; gap: 2px; }
+/* An unsent draft adds a line of its own under the preview, so the newest message stays readable and the reader's
+   pending words still read as their own. */
+.web-inbox-items li small.web-inbox-draft { color: var(--web-accent); }
 .web-inbox-time { align-self: start; color: var(--web-muted); font-size: 12px; white-space: nowrap; }
 .web-inbox-state { flex: none; padding: 0 5px; border-radius: 6px; background: var(--web-tint); color: var(--web-muted); font-size: 11px; }
 .web-inbox-title { display: flex; align-items: center; gap: 7px; }

@@ -818,6 +818,8 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 `conversation-read` 接收 `actorCode`、`key` 和 `operation`。手动操作 `mark-unread` 和 `mark-read` 需要列表看到的 `version`，过期写入返回 409。标为已读仅确认请求提供的 `messageId` 或 `sequence` 及之前的消息。主动打开会话时，`open` 只清除请求版本对应的手动标记。自动读取 `observe` 只提交已显示的 Agent 回复序号。它与好友的 `read-position` 都可以推进位置，并保留手动标记。定向 Agent 的隔离名片窗口可通过绑定会话的 `card-observe-read` 提交同样的已读位置。
 
+签入后的 Friends 状态另以 `conversationDraftPreviews` 提供该账号每份非空草稿的 `{ 会话标识: 预览 }`：空白折叠为单个空格，最多 120 个字符且不在代理对中间截断。预览即短草稿的完整正文；超过 120 个字符的草稿只带正文头部，尾部不入快照。草稿正文仍由 `conversation-draft` 按会话读取。快照只列出作者仍有权读取的会话，失去访问权后该会话的预览与偏好一起消失。
+
 `mobile-source-publish` 返回 `threadIndexGeneration`。识别该字段的 Mac 可提交 `mobile-source-thread-index`，请求包含 `{actorCode,sourceId,generation,previous,batch,threads,complete}`。发布设备与账号须和原来源一致。`previous` 绑定上次发布的目录，首次为 `null`。从第 0 批开始，每批最多 50 行。每行含选中 Agent 的原线程 ID、Agent ID、标题和活动时间戳。声明 `threadReadSequences` 的服务也接收已保存的 Agent 回复总数及升级时的已读基线。确认最后一批后原子替换索引，上传中断时仍返回上一次完整目录。移除 Agent 或撤回来源时同步清理可见条目。
 
 浏览器 Friends 快照中的 `ownedAgentThreads` 提供已允许 Web 连接的自有工作区会话首页。用 `owned-agent-thread-index` 的 `{actorCode,before}` 续页，`before` 为上页的 `nextCursor`。每行可带来源 Agent 目录当前发布的 `appearance`，按 `sourceId` 和 `agentId` 读取，来源离线时仍保留。头像更换会更新 `snapshot`，已经保存的会话无需重新上传。照片继续通过同账号的 `mobile-source-portrait` 读取。跨设备整理和归档按 `sourceId` 与原线程 ID 保存。打开归档时经来源 Mac 读取原线程，并再次核对它属于链接中的 Agent。

@@ -102,6 +102,7 @@ export type FriendsState = {
   conversationPreferences?: ConversationPreference[];
   conversationMute?: boolean;
   conversationDrafts?: boolean;
+  conversationDraftPreviews?: Record<string, string>;
   conversationPreferenceSources?: string[];
   receivedConversations?: ReceivedAgentPage;
   receivedAgentResume?: true;

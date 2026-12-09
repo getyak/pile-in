@@ -50,6 +50,16 @@ const directImageFields = {
   'send-direct-image': ['action', 'actorCode', 'code', 'clientId', 'caption', 'replyTo', 'base64', 'receiptVersion'],
   'read-direct-image': ['action', 'actorCode', 'code', 'messageId'],
 };
+// A list row can show the author's unsent words alongside the newest message. The account snapshot carries a short
+// draft preview, and the conversation provides the full text.
+const draftPreviewLimit = 120;
+function draftPreview(text) {
+  const collapsed = text.replace(/\s+/gu, ' ').trim();
+  if (collapsed.length <= draftPreviewLimit) return collapsed;
+  // Never cut a character in half: a trailing high surrogate would reach the row as a replacement character.
+  const last = collapsed.charCodeAt(draftPreviewLimit - 1);
+  return collapsed.slice(0, last >= 0xd800 && last <= 0xdbff ? draftPreviewLimit - 1 : draftPreviewLimit);
+}
 const webAgentPath = '/api/web-agents';
 const runnerAPI = '/api/agent-runner';
 // Keep the original routes for callers that already saved them. Extensionless
@@ -1139,6 +1149,24 @@ class FriendDirectory {
     return { key, version: draft?.version ?? 0, text: draft?.text ?? '' };
   }
 
+  // A conversation the author can no longer read takes its preview out of the snapshot with its preference row, so
+  // the author's own words never outlive the access that let them write them.
+  conversationDraftPreviews(owner) {
+    const previews = {};
+    for (const { key, text } of this.db.prepare("SELECT key,text FROM friend_conversation_drafts WHERE owner=? AND text<>''").all(owner)) {
+      const preview = draftPreview(text);
+      if (!preview) continue;
+      try {
+        this.requireConversationAccess(owner, key);
+      } catch (error) {
+        if (error instanceof APIError && [403, 404].includes(error.status)) continue;
+        throw error;
+      }
+      previews[key] = preview;
+    }
+    return previews;
+  }
+
   setConversationDraft(owner, { key, version, text, editId }) {
     if (!Number.isSafeInteger(version) || version < 0 || typeof text !== 'string' ||
         !text.isWellFormed() || text.includes('\0') || text.length > 30_000 ||
@@ -1871,6 +1899,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
           conversationPreferences: directory.conversationPreferences(person.code), conversationMute: true, conversationDrafts: true,
+          conversationDraftPreviews: directory.conversationDraftPreviews(person.code),
           conversationPreferenceSources: directory.conversationPreferenceSources(person.code),
           ...(accountIdentity.browser && { boundSessionRevocation: true, receivedAgentResume: true, receivedAgentExcerpt: true }),
           ownedAgentThreads: mobileSources.readThreadIndex(person.code,

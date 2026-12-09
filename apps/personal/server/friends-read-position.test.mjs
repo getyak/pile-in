@@ -314,7 +314,9 @@ test('conversation drafts sync privately across devices and reject stale writes 
   assert.deepEqual((await read(web)).body.draft, first);
   assert.deepEqual((await read(mac)).body.draft, first);
   assert.equal(await peer.revision(), peerRevision);
-  assert.equal(JSON.stringify(await web.act()).includes('An unsent idea'), false);
+  // The snapshot carries a preview of the author's own drafts so a list row can show them; the body stays behind
+  // `conversation-draft`, and no other account's snapshot holds them.
+  assert.deepEqual((await web.act()).conversationDraftPreviews, { [key]: 'An unsent idea' });
   assert.deepEqual((await write(web, 0, first.text)).body.draft, first);
   assert.equal(await web.revision(), revision + 1);
 
@@ -349,6 +351,38 @@ test('conversation drafts sync privately across devices and reject stale writes 
   await phone.act('respond', { code: peer.code, version: relation.version, decision: 'remove' });
   assert.equal((await read(web)).status, 403);
   assert.equal((await write(mac, 8, 'No access')).status, 403);
+});
+
+test('the account snapshot previews only the author\'s own unsent drafts', async t => {
+  const login = await fixture(t);
+  const owner = await login('preview-owner'), web = await login('preview-owner', true);
+  const peer = await login('preview-peer'), stranger = await login('preview-stranger');
+  const relation = await befriend(owner, peer);
+  const key = 'direct/' + peer.code;
+  const write = (version, text) => owner.call('conversation-draft-set', { actorCode: owner.code, key, version, text });
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, {});
+  // A draft the reader left unsent reaches the snapshot as one line, whichever of the author's devices asks.
+  assert.equal((await write(0, '  第一行\n第二行  ')).status, 200);
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, { [key]: '第一行 第二行' });
+  assert.deepEqual((await web.act()).conversationDraftPreviews, { [key]: '第一行 第二行' });
+  // Nobody else reads the author's drafts.
+  assert.deepEqual((await peer.act()).conversationDraftPreviews, {});
+  assert.deepEqual((await stranger.act()).conversationDraftPreviews, {});
+  // A long draft is cut without splitting a character, so the row never shows a replacement character.
+  assert.equal((await write(1, '字'.repeat(119) + '😀' + '尾巴')).status, 200);
+  const preview = (await owner.act()).conversationDraftPreviews[key];
+  assert.equal(preview, '字'.repeat(119));
+  assert.ok(preview.isWellFormed());
+  // The preview is all the snapshot carries: the tail of the body never reaches it.
+  assert.equal(JSON.stringify(await owner.act()).includes('尾巴'), false);
+  // A draft that only holds whitespace has nothing a row could show.
+  assert.equal((await write(2, '   \n  ')).status, 200);
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, {});
+  // Losing the conversation takes its preview out of the snapshot, the way it takes its preference row out.
+  assert.equal((await write(3, 'Words kept after the friendship ended')).status, 200);
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, { [key]: 'Words kept after the friendship ended' });
+  await owner.act('respond', { code: peer.code, version: relation.version, decision: 'remove' });
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, {});
 });
 
 test('conversation preferences disappear when group, received Agent or owned workspace access is removed', async t => {
