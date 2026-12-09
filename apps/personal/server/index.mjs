@@ -14,6 +14,7 @@ import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftCh
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
 import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from './mcp-sdk.mjs';
 import { ChatTools } from './chat-tools.mjs';
+import { isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
 import { validateBearerToken } from './vault.mjs';
@@ -160,7 +161,13 @@ function connectionView(connection) {
 }
 
 // The work list projects what one task card reads, never a whole chat history: pinned deliveries, group runs and pending decisions only.
-function taskTeamWorkView(store, thread, clock) {
+// A card reads a decision's shape, not its payload: the owner already has the full record in the chat.
+const decisionCardView = decision => ({ id: decision.id, state: decision.state, title: decision.title, createdAt: decision.createdAt });
+const proposalCardView = decision => ({ ...decisionCardView(decision), decision: decision.decision ? { choice: decision.decision.choice } : null,
+  ...(decision.taskTeamDraft ? { taskTeamDraft: { title: decision.taskTeamDraft.title,
+    steps: (decision.taskTeamDraft.steps || []).map(step => ({ contactId: step.contactId, instruction: step.instruction })) } } : {}) });
+
+function taskTeamWorkView(thread) {
   const pins = thread.taskTeam.deliveries || [];
   const pinnedArtifacts = new Set(pins.map(pin => pin.artifactId));
   const pinnedMessages = new Set(pins.map(pin => pin.messageId).filter(Boolean));
@@ -168,7 +175,8 @@ function taskTeamWorkView(store, thread, clock) {
   return {
     id: thread.id, title: thread.title, updatedAt: thread.updatedAt,
     taskTeam: { sourceThreadId: thread.taskTeam.sourceThreadId, sourceMessageId: thread.taskTeam.sourceMessageId ?? null,
-      runIds: thread.taskTeam.runIds || [], ...(thread.taskTeam.finishedAt ? { finishedAt: thread.taskTeam.finishedAt } : {}),
+      // A team saved before runIds existed keeps that absence, so the list and the card filter its steps the same way.
+      ...(Array.isArray(thread.taskTeam.runIds) ? { runIds: thread.taskTeam.runIds } : {}), ...(thread.taskTeam.finishedAt ? { finishedAt: thread.taskTeam.finishedAt } : {}),
       ...(thread.taskTeam.outcome ? { outcome: thread.taskTeam.outcome } : {}),
       deliveries: pins.map(pin => ({ runId: pin.runId, step: pin.step, artifactId: pin.artifactId, messageId: pin.messageId ?? null, at: pin.at })) },
     runs: thread.runs.filter(run => run.groupTask).map(run => ({ id: run.id, status: run.status, contactId: run.contactId,
@@ -181,13 +189,13 @@ function taskTeamWorkView(store, thread, clock) {
         attachments: (message.attachments || []).map(attachment => ({ name: attachment.name })) })),
     artifacts: thread.artifacts.filter(artifact => pinnedArtifacts.has(artifact.id))
       .map(artifact => ({ id: artifact.id, title: artifact.title, createdAt: artifact.createdAt })),
-    decisions: thread.decisions.filter(decision => decision.state === 'pending').map(decision => decisionView(store, decision, clock)),
+    decisions: thread.decisions.filter(decision => decision.state === 'pending').map(decision => decisionCardView(decision)),
   };
 }
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs']) {
+  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'task-identity.mjs']) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
@@ -1078,27 +1086,35 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && path === '/api/agent-work') {
         const threads = store.list('thread');
         const teams = threads.filter(thread => thread.taskTeam && thread.memberIds?.includes('self'));
+        const byTeam = new Map();
         const tasks = teams.map(thread => {
           const source = threads.find(item => item.id === thread.taskTeam.sourceThreadId);
           // Only a temporary task team decision is this task's origin; an ordinary chat action may also point at the team thread.
           const decision = source?.decisions.find(item => item.taskTeamDraft && item.result?.threadId === thread.id);
           const receipt = source?.messages.find(message => message.taskTeamReceipt?.threadId === thread.id);
-          return { team: taskTeamWorkView(store, thread, decisions.clock), decision: decision ? decisionView(store, decision, decisions.clock) : undefined,
+          const task = { team: taskTeamWorkView(thread), decision: decision ? decisionCardView(decision) : undefined,
             origin: { threadId: thread.taskTeam.sourceThreadId, ...(decision ? { decisionId: decision.id, decisionPending: decision.state === 'pending' } : {}),
               ...(receipt ? { receiptMessageId: receipt.id } : {}) } };
+          byTeam.set(thread.id, task);
+          return task;
         });
         // A proposal that still waits for the owner has no team thread yet, but it is the same task.
         for (const thread of threads.filter(item => item.memberIds?.includes('self'))) {
           for (const decision of thread.decisions) {
             if (!decision.taskTeamDraft || decision.state !== 'pending' || decision.result?.threadId) continue;
-            tasks.push({ team: null, decision: decisionView(store, decision, decisions.clock), origin: { threadId: thread.id, decisionId: decision.id, decisionPending: true } });
+            // The owner may already have built this team by hand while the proposal waited; then it is one task, not two.
+            const twin = teams.find(team => isOpenTaskTeamFor(team, thread, decision.taskTeamDraft, decision.createdAt));
+            const task = twin && byTeam.get(twin.id);
+            if (task && !task.origin.supersededProposalId) { task.origin.supersededProposalId = decision.id; continue; }
+            tasks.push({ team: null, decision: proposalCardView(decision), origin: { threadId: thread.id, decisionId: decision.id, decisionPending: true } });
           }
         }
         return json(response, 200, { tasks, seen: store.list('agent_work_seen').map(item => item.id) });
       }
       if (method === 'POST' && path === '/api/agent-work/seen') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => key !== 'artifactId') || typeof body.artifactId !== 'string' || !body.artifactId) invalid('Agent 工作包含不支持的选项');
+        if (Object.keys(body).some(key => key !== 'artifactId')) invalid('Agent 工作只接受要标记的交付标识');
+        if (typeof body.artifactId !== 'string' || !body.artifactId) invalid('请提供要标记的交付标识');
         // Only a delivery the task pinned counts: an intermediate draft is not something the owner has been shown.
         const visible = store.list('thread').some(thread => thread.taskTeam && thread.memberIds?.includes('self') &&
           (thread.taskTeam.deliveries || []).some(pin => pin.artifactId === body.artifactId));
