@@ -34,7 +34,10 @@ const block = (marker: string) => {
 };
 
 it("writes the picked contact handle through the function the search tests cover", () => {
-  expect(block("function selectMention(")).toContain("applyMention(composerText, person.handle)");
+  const pick = block("function selectMention(");
+  expect(pick).toContain("applyMention(composerText, person.handle)");
+  // A dead correct line beside a live wrong one would still satisfy the search above, so the display name must not appear at all.
+  expect(pick, "the pick must never send a display name").not.toContain("person.name");
 });
 
 it("keeps the keyboard and the pointer on that one pick", () => {
@@ -42,6 +45,8 @@ it("keeps the keyboard and the pointer on that one pick", () => {
   const enter = block('event.key === "Enter"');
   expect(enter, "the mention Enter branch should still call the pick").toContain("selectMention(activeMentionContact)");
   expect(enter).not.toContain("applyMention(");
+  expect(enter, "the Enter branch must not write what was typed").not.toContain("mentionText");
+  expect(enter, "the Enter branch must not write the draft itself").not.toContain("editDraft(");
   // The pointer path has to hand its contact to the same pick.
   const picker = code.slice(at("<AgentMentionPicker"), code.indexOf("/>", at("<AgentMentionPicker")) + 2);
   expect(picker).toContain("onChoose={selectMention}");
