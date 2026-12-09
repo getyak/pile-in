@@ -910,7 +910,7 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 | 可发给 A2A 的资料 | `im-task-team-attachment`、`im-task-team-share-previous-<index>`、`im-task-team-share-attachments-<index>` |
 | 调整提议、确认和反馈 | `im-task-team-edit`、`im-task-team-start`、`im-task-team-error` |
 | 群内进度、继续未发送的步骤和结束 | `im-task-team-progress`、`im-task-team-retry`、`im-task-team-finish` |
-| 原聊天的任务卡：状态、步骤、固定交付与动作 | `im-task-card`、`im-task-card-status`、`im-task-card-step`、`im-task-card-delivery`、`im-task-card-delivery-open`、`im-task-card-read`、`im-task-card-handoff`、`im-task-card-more`、`im-task-card-open`、`im-task-card-error` |
+| 原聊天的任务卡：状态、步骤、固定交付与动作 | `im-task-card`、`im-task-card-status`、`im-task-card-step`、`im-task-card-delivery`（主入口带 `data-primary`）、`im-task-card-delivery-open`、`im-task-card-delivery-step`、`im-task-card-read`、`im-task-card-handoff`、`im-task-card-more`、`im-task-card-open`、`im-task-card-error` |
 | 无法读回原远端任务时的人工停止确认 | `im-task-team-check-stop`、`im-task-team-confirm-stop` |
 
 好友群的聚餐表单用 `friends-dining`，通过 `friends-dining-toggle` 展开。群主从 `friends-dining-area` 和 `friends-dining-agent` 选择公开地区和 Agent，再点 `friends-dining-start`。参与者可通过 `friends-dining-precision` 选择区域、精确定位或不提供位置，通过 `friends-dining-locate` 取当前位置，或填 `friends-dining-coordinates`。定位就绪通过 `friends-dining-location-ready` 显示。预算、饮食标签和直线距离分别通过 `friends-dining-budget`、`friends-dining-diet-<id>` 和 `friends-dining-distance` 设置。私下提交用 `friends-dining-submit`，撤回用 `friends-dining-withdraw`。

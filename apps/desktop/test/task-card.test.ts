@@ -70,18 +70,20 @@ it("keeps leading with the first pinned delivery after a later step delivers and
   expect(state.primaryDeliveryId).toBe("art1");
 });
 
-it("keeps leading with the first version when the same step is run again", () => {
+it("keeps leading with the first version when the same run pins a second delivery", () => {
+  // One run can publish more than one result; the card still leads with the version it pinned first.
   const again = team({
-    runs: [...settledRuns(), { id: "run1b", messageId: "m0", status: "completed", mode: "local", createdAt: "2026-12-09T01:15:00Z", contactId: "agent_zhang",
-      contactSnapshot: { id: "agent_zhang", name: "张三" }, groupTask: { instruction: "写初稿", prerequisiteRunIds: [], step: 1, total: 2 } }] as Thread["runs"],
-    messages: [...team().messages, reply("m1b", "run1b", "art1b", "初稿第二版正文", "2026-12-09T01:15:00Z")] as Thread["messages"],
-    artifacts: [...team().artifacts, result("art1b", "青海过年攻略 第二版", "run1b", "2026-12-09T01:15:00Z")] as Thread["artifacts"],
-    taskTeam: { sourceThreadId: "origin", sourceMessageId: null, runIds: ["run1", "run1b", "run2"], finishedAt: "2026-12-09T01:30:00Z", outcome: "completed",
-      deliveries: [pin("run1", 1, "art1", "m1", "2026-12-09T01:05:00Z"), pin("run1b", 1, "art1b", "m1b", "2026-12-09T01:15:00Z")] } as Thread["taskTeam"],
+    runs: settledRuns(),
+    messages: [...team().messages, { id: "m1b", role: "assistant", text: "初稿第二版正文", createdAt: "2026-12-09T01:15:00Z", runId: "run1",
+      artifactId: "art1b", contactId: "agent_zhang", attachments: [] }] as Thread["messages"],
+    artifacts: [...team().artifacts, result("art1b", "青海过年攻略 第二版", "run1", "2026-12-09T01:15:00Z")] as Thread["artifacts"],
+    taskTeam: { sourceThreadId: "origin", sourceMessageId: null, runIds: ["run1", "run2"], finishedAt: "2026-12-09T01:30:00Z", outcome: "completed",
+      deliveries: [pin("run1", 1, "art1", "m1", "2026-12-09T01:05:00Z"), pin("run1", 1, "art1b", "m1b", "2026-12-09T01:15:00Z")] } as Thread["taskTeam"],
   });
   const state = taskCardState({ decision, team: again, contacts });
   expect(state.deliveries.map(delivery => delivery.artifactId)).toEqual(["art1", "art1b"]);
   expect(state.primaryDeliveryId).toBe("art1");
+  expect(state.steps.map(step => step.name)).toEqual(["张三", "旅行助手"]);
 });
 
 it("reports a remote result that still needs checking instead of a finished task", () => {
