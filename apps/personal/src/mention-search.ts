@@ -13,11 +13,25 @@ export type MentionContact = {
 // Letters and digits of any script may follow the @, so a Chinese name can be typed as it is written.
 const TRIGGER = /(?:^|\s)@([\p{L}\p{N}_-]*)$/u;
 /** The same run of characters a selected mention replaces. */
-export const MENTION_TAIL = /@[\p{L}\p{N}_-]*$/u;
+const MENTION_TAIL = /@[\p{L}\p{N}_-]*$/u;
 
 /** What the composer is searching for, or undefined when the text does not end in a mention. */
 export function mentionQuery(text: string): string | undefined {
   return text.match(TRIGGER)?.[1];
+}
+
+/**
+ * The composer text once a contact is picked. What was typed to find the contact is replaced by that
+ * contact's own handle, so a message never carries the pinyin that was used to search. Text that does
+ * not end in a mention keeps all of it and gains the handle at the end.
+ */
+export function applyMention(composerText: string, handle: string): string {
+  const mention = `@${handle} `;
+  if (mentionQuery(composerText) === undefined) {
+    const separator = composerText && !/\s$/.test(composerText) ? " " : "";
+    return composerText + separator + mention;
+  }
+  return composerText.replace(MENTION_TAIL, mention);
 }
 
 type Token = { readonly readings: readonly string[] };
@@ -90,7 +104,7 @@ const SOURCES: readonly ((contact: MentionContact) => string | undefined)[] = [
 function distinguishingLabel(contact: MentionContact, sameName: readonly MentionContact[]): string {
   for (const read of SOURCES) {
     const value = clip(read(contact));
-    if (value && !sameName.some(peer => peer !== contact && clip(read(peer)) === value)) return value;
+    if (value && !sameName.some(peer => peer.handle !== contact.handle && clip(read(peer)) === value)) return value;
   }
   return "";
 }

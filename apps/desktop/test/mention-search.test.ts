@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { filterMentions, matchesMention, MENTION_TAIL, mentionDetail, mentionQuery } from "../../personal/src/mention-search";
+import { applyMention, filterMentions, matchesMention, mentionDetail, mentionQuery } from "../../personal/src/mention-search";
 
 const contacts = [
   { id: "agent_zhang", name: "张三", handle: "zhangsan" },
@@ -98,9 +98,20 @@ it("reads what follows an @ and leaves other text alone", () => {
 });
 
 it("sends the handle of the contact that was picked, never what was typed to find it", () => {
-  expect("改成三天 @zhang".replace(MENTION_TAIL, "@trip_helper ")).toBe("改成三天 @trip_helper ");
-  expect("@张".replace(MENTION_TAIL, "@zhangsan ")).toBe("@zhangsan ");
-  expect("没有提及".replace(MENTION_TAIL, "@zhangsan ")).toBe("没有提及");
+  expect(applyMention("改成三天 @zhang", "trip_helper")).toBe("改成三天 @trip_helper ");
+  expect(applyMention("@张", "zhangsan")).toBe("@zhangsan ");
+  // Pinyin was only the search; the message carries the handle of the contact that was picked.
+  expect(applyMention("@lvxing", "trip_helper")).toBe("@trip_helper ");
+  expect(applyMention("@zs", "zhangsan_fuhe")).toBe("@zhangsan_fuhe ");
+  // An address is not a mention, so it keeps its own text and the handle goes after it.
+  expect(applyMention("邮件@example.com", "zhangsan")).toBe("邮件@example.com @zhangsan ");
+  // A mention that is not at the end is left exactly as it was.
+  expect(applyMention("hello @zhang world", "trip_helper")).toBe("hello @zhang world @trip_helper ");
+  // Only the mention the composer is searching for is replaced.
+  expect(applyMention("第一行\n@zhang", "trip_helper")).toBe("第一行\n@trip_helper ");
+  expect(applyMention("没有提及", "zhangsan")).toBe("没有提及 @zhangsan ");
+  expect(applyMention("", "zhangsan")).toBe("@zhangsan ");
+  expect(applyMention("改成三天 ", "trip_helper")).toBe("改成三天 @trip_helper ");
 });
 
 it("tells two same names apart by what actually differs between them", () => {
