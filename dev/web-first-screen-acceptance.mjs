@@ -597,9 +597,10 @@ async function hostedFirstScreen() {
     });
     assert.equal(keptReceipt, 'kept-by-a-write', 'a write of this copy keeps the receipt the stored attempt carries');
     await page.evaluate(() => {
-      const key = Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))
-        .find(name => name?.endsWith('.outbox'));
-      if (key) sessionStorage.removeItem(key);
+      // The older layout kept its attempt and queue under separate keys, so a leftover of those must not survive.
+      for (const name of Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index))) {
+        if (name?.endsWith('.outbox') || name?.endsWith('.attempt') || name?.endsWith('.queue')) sessionStorage.removeItem(name);
+      }
     });
     await page.reload();
     await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
