@@ -97,8 +97,8 @@ test('distribution signing requires Hardened Runtime and a Developer ID Applicat
   const distributionEntitlements = entitlements.replace('</dict>', `<key>${microphone}</key><true/></dict>`);
   assert.throws(() => verifyMacSigning(config, developerID, entitlements, identity, true), /entitlement/i);
   assert.equal(verifyMacSigning(config, developerID, distributionEntitlements, identity, true).signed, 'certificate');
-  const options = macSigningOptions(config, true);
-  assert.ok(options.optionsForFile('/Applications/AgentRoom.app').entitlements.includes(microphone));
-  assert.ok(!options.optionsForFile('/Applications/AgentRoom.app/Contents/Frameworks/AgentRoom Helper (Renderer).app').entitlements.includes(microphone));
+  const options = macSigningOptions(config, true, 'Pile In.app');
+  assert.ok(options.optionsForFile('/Applications/Pile In.app').entitlements.includes(microphone));
+  assert.ok(!options.optionsForFile('/Applications/Pile In.app/Contents/Frameworks/Pile In Helper (Renderer).app').entitlements.includes(microphone));
   assert.throws(() => verifyMacSigning(config, developerID.replace('0x10000(runtime)', '0x0(none)'), entitlements, identity, true), /runtime/i);
 });

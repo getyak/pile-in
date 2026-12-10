@@ -1,10 +1,9 @@
 // Package the local Mac app or sign and notarize a distribution build.
 import { packager } from "@electron/packager";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
-import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
-import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -22,6 +21,9 @@ const pkg = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
 const electronVersion = pkg.devDependencies.electron;
 if (!/^\d+\.\d+\.\d+$/.test(electronVersion)) throw new Error("Pin the Electron version before packaging.");
 const out = resolve(process.env.AGENTSTUDIO_MAC_OUTPUT || join(directory, "dist"));
+const productName = "Pile In";
+const outputDirectory = join(out, `AgentRoom-darwin-${process.arch}`);
+const bundle = join(outputDirectory, "AgentRoom.app");
 const buildDir = resolve(process.env.AGENTSTUDIO_MAC_BUILD_DIR || join(directory, "out"));
 if (process.env.AGENTSTUDIO_MAC_BUILD_DIR) {
   const built = JSON.parse(await readFile(join(buildDir, "main/build-info.json"), "utf8"));
@@ -47,17 +49,21 @@ const allowed = new Set([...builtinModules, ...builtinModules.map(name => `node:
 for (const match of main.matchAll(/require\(["']([^"']+)["']\)/g)) {
   if (!match[1].startsWith(".") && !allowed.has(match[1])) throw new Error(`Unbundled main dependency: ${match[1]}`);
 }
-const stage = await mkdtemp(join(tmpdir(), "agentstudio-package-"));
+if (existsSync(outputDirectory)) throw new Error(`Package already exists: ${outputDirectory}`);
+await mkdir(out, { recursive: true });
+const stage = await mkdtemp(join(out, ".pile-in-package-"));
 try {
-  await mkdir(out, { recursive: true });
-  await cp(buildDir, join(stage, "out"), { recursive: true });
-  await writeFile(join(stage, "package.json"), JSON.stringify({
+  const app = join(stage, "app");
+  await mkdir(app);
+  await cp(buildDir, join(app, "out"), { recursive: true });
+  await writeFile(join(app, "package.json"), JSON.stringify({
     name: "agentstudio", productName: "AgentRoom", version: pkg.version,
     private: true, main: "out/main/index.js",
   }, null, 2));
   const paths = await packager({
-    dir: stage, out, platform: "darwin", arch: process.arch,
-    name: "AgentRoom", executableName: "AgentRoom",
+    // Packager gives CFBundleName and the Electron helpers the same prefix.
+    dir: app, out: stage, platform: "darwin", arch: process.arch,
+    name: productName, executableName: "AgentRoom",
     appBundleId: "com.cubxxw.agentstudio", appVersion: pkg.version,
     electronVersion, ...(zipDirectory ? { electronZipDir: zipDirectory } : {}),
     icon: join(directory, "resources/icon.icns"),
@@ -67,28 +73,30 @@ try {
     extendInfo: { AgentRoomUpdateArchitecture: process.arch, NSMicrophoneUsageDescription: "录制要发送到聊天会话的语音消息。" },
     extraResource: [resolve(directory, "../../LICENSE")],
     afterCopyExtraResources: [async ({ buildPath }) => {
-      // Packager derives the display name from the legacy executable. Apply
-      // product metadata after it writes the plist, before signing seals it.
-      const info = join(buildPath, "AgentRoom.app", "Contents", "Info.plist");
-      // Electron uses CFBundleName to locate its AgentRoom Helper bundles.
-      execFileSync("/usr/libexec/PlistBuddy", ["-c", "Set :CFBundleDisplayName Pile In", info]);
+      // Packager uses the executable name as CFBundleDisplayName.
+      const info = join(buildPath, `${productName}.app`, "Contents", "Info.plist");
+      execFileSync("/usr/libexec/PlistBuddy", ["-c", `Set :CFBundleDisplayName ${productName}`, info]);
     }],
-    osxSign: { ...macSigningOptions(signing, Boolean(notaryProfile)), ...(releaseKeychain ? { keychain: releaseKeychain } : {}) },
+    osxSign: { ...macSigningOptions(signing, Boolean(notaryProfile), `${productName}.app`), ...(releaseKeychain ? { keychain: releaseKeychain } : {}) },
     ...(notaryProfile ? {
       osxNotarize: { keychainProfile: notaryProfile, ...(releaseKeychain ? { keychain: releaseKeychain } : {}) },
     } : {}),
   });
   if (paths.length !== 1) throw new Error("Expected exactly one local application bundle.");
-  const bundle = join(paths[0], "AgentRoom.app");
-  const info = join(bundle, "Contents", "Info.plist");
-  for (const [key, expected] of [["CFBundleDisplayName", "Pile In"], ["CFBundleName", "AgentRoom"]]) {
-    if (execFileSync("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, info], { encoding: "utf8" }).trim() !== expected) {
+  const [packagedDirectory] = paths;
+  const packagedBundle = join(packagedDirectory, `${productName}.app`);
+  const info = join(packagedBundle, "Contents", "Info.plist");
+  for (const key of ["CFBundleDisplayName", "CFBundleName"]) {
+    if (execFileSync("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, info], { encoding: "utf8" }).trim() !== productName) {
       throw new Error(`Unexpected Mac display name in ${key}.`);
     }
   }
-  const signatureReceipt = await inspectMacSigning(bundle, signing, Boolean(notaryProfile));
-  if (notaryProfile) execFileSync("/usr/bin/xcrun", ["stapler", "validate", bundle], { stdio: "pipe" });
-  const ui = await readFile(join(bundle, "Contents/Resources/app/out/renderer/personal/index.html"));
+  // Older updaters expect AgentRoom.app at the root of the release archive.
+  const updateBundle = join(packagedDirectory, "AgentRoom.app");
+  await rename(packagedBundle, updateBundle);
+  const signatureReceipt = await inspectMacSigning(updateBundle, signing, Boolean(notaryProfile));
+  if (notaryProfile) execFileSync("/usr/bin/xcrun", ["stapler", "validate", updateBundle], { stdio: "pipe" });
+  const ui = await readFile(join(updateBundle, "Contents/Resources/app/out/renderer/personal/index.html"));
   const receipt = {
     bundle, electron: electronVersion, arch: process.arch,
     ...signatureReceipt, hardenedRuntime: Boolean(notaryProfile), notarized: Boolean(notaryProfile),
@@ -96,7 +104,8 @@ try {
     sourceRef: execFileSync("git", ["rev-parse", "HEAD"], { cwd: directory, encoding: "utf8" }).trim(),
     dirty: Boolean(execFileSync("git", ["status", "--porcelain"], { cwd: directory, encoding: "utf8" }).trim()),
   };
-  await writeFile(join(paths[0], "build-receipt.json"), JSON.stringify(receipt, null, 2));
+  await writeFile(join(packagedDirectory, "build-receipt.json"), JSON.stringify(receipt, null, 2));
+  await rename(packagedDirectory, outputDirectory);
   console.log(JSON.stringify(receipt));
 } finally {
   await rm(stage, { recursive: true, force: true });
