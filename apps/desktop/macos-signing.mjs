@@ -29,11 +29,11 @@ export async function loadMacSigning(env = process.env, defaultPath = join(homed
 const jitEntitlement = 'com.apple.security.cs.allow-jit';
 const microphoneEntitlement = 'com.apple.security.device.audio-input';
 
-export function macSigningOptions(signing, distribution = false) {
+export function macSigningOptions(signing, distribution = false, appBundleName = 'AgentRoom.app') {
   return {
     identity: signing.identity, identityValidation: signing.identity !== '-', continueOnError: false,
     optionsForFile: path => ({ hardenedRuntime: distribution,
-      entitlements: [jitEntitlement, ...(distribution && path.endsWith('/AgentRoom.app') ? [microphoneEntitlement] : [])],
+      entitlements: [jitEntitlement, ...(distribution && path.endsWith(`/${appBundleName}`) ? [microphoneEntitlement] : [])],
       ...(distribution ? {} : { timestamp: 'none', additionalArguments: ['--options', '0'] }) }),
     preAutoEntitlements: false, preEmbedProvisioningProfile: false, gatekeeperAssess: false,
   };
