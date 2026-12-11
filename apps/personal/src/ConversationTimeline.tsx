@@ -255,6 +255,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const taskResult = !thread.kind || run?.groupTask || run?.mode === "local";
     // Only a settled outcome of that run, saved in this chat, can be handed back to the Agent that asked for it.
     const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
+    // A truncated result says where the rest is; this opens that record.
+    const receiptAction = !preview && ownerControls && run && message.runId === run.id && run.remoteReceipt !== undefined ? () => onRun(run, "details") : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
     const fileCards = (message.attachments || []).map((source, i) => <button type="button" className="im-attachment" key={source.id || i}
       data-testid="im-message-attachment" onClick={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{source.name}</strong></button>);
@@ -304,6 +306,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{contact.name} 未参与回复：{contact.reason}</p>)}
         {continueAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-continue-with-result"
           onClick={continueAction.action}>{continueAction.label}</button></p>}
+        {receiptAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-open-receipt"
+          onClick={receiptAction}>在执行记录中查看完整响应</button></p>}
         {(incomplete || message.deliveryState === "local_only" || noDispatch) && <p className="im-message-notice" role="status">
           {incomplete ? "未完成的回复" : noDispatch
             ? message.deliveryState === "local_only" ? "已保存，未派发给 Agent" : "未派发给 Agent"

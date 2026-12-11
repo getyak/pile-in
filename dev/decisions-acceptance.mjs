@@ -104,8 +104,19 @@ try {
   await page.getByTestId('im-continue-with-result').click();
   await expect.poll(async () => (await api(`/threads/${failed.id}`)).messages.some(message => message.role === 'user' && message.text.includes('write_note') && message.text.includes('不要重复同一个调用'))).toBe(true);
   assert.equal(calls.length, 0, 'handing a failure back never calls the tool again');
+  // The saved receipt is readable without opening raw JSON, and the result
+  // message opens the record that holds the complete response.
+  await page.goto(`${base}/?thread=${failed.id}`);
+  await expect(page.getByTestId('im-open-receipt')).toHaveCount(1);
+  await page.getByTestId('im-open-receipt').click();
+  await page.getByTestId('im-execution-toggle').first().click();
+  await expect(page.getByTestId('im-receipt-summary')).toContainText('write_note');
+  await expect(page.getByTestId('im-receipt-summary')).toContainText('服务返回错误');
+  await page.getByTestId('im-receipt-raw-toggle').click();
+  await expect(page.locator('pre', { hasText: 'SYNTHETIC_ERROR' })).toBeVisible();
   await openChat();
   check('a saved failure is handed back with the tool named, without another tool call');
+  check('the execution record reads the saved receipt without raw JSON, and the result message opens it');
   await page.getByTestId('personal-decision-approve-conversation').locator('..').locator('summary').click();
   await page.getByTestId('personal-decision-approve-conversation').click();
   await expect.poll(async () => (await api(`/threads/${first.id}`)).status).toBe('completed');
