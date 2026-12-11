@@ -57,7 +57,7 @@ const service = createServer(async (request, response) => {
   if (url.pathname === '/token') {
     calls.token++;
     const form = new URLSearchParams(raw);
-    assert.equal(form.get('resource'), `${origin}/mcp`);
+    assert.ok([`${origin}/mcp`, `${origin}/mcp-two`].includes(form.get('resource')), `unexpected resource ${form.get('resource')}`);
     if (form.get('grant_type') === 'authorization_code') assert.equal(base64url(form.get('code_verifier')), challenge);
     issued++;
     const accessToken = `synthetic-access-token-${issued}`, refreshToken = `synthetic-refresh-token-${issued}`;

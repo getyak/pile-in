@@ -294,9 +294,6 @@ export class MCPOAuth {
     if (params.get('error')) { this.finish(active, 'failed', `服务拒绝了这次授权（${safeText(params.get('error'), 100) ?? 'unknown'}）`); return; }
     const code = params.get('code');
     if (!safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
-    // A service may echo the code in its own error text, so it is redacted from
-    // here on like any other credential.
-    this.store.vault.secrets.add(code);
     this.finish(active, 'exchanging');
     let verifier;
     try { verifier = this.store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1, credentialRef: flow.verifierRef }).Authorization.slice(7); }
@@ -308,7 +305,10 @@ export class MCPOAuth {
       this.record(flow.id, 'ready', null, connection.id);
     } catch (cause) {
       const unknown = cause instanceof APIError && cause.code === 'oauth_token_outcome_unknown';
-      this.record(flow.id, unknown ? 'unknown' : 'failed', cause instanceof APIError ? cause.message : '授权没有完成，请重新发起');
+      // A service may echo the code in its own error text. It is redacted for
+      // this record only: a short code must never enter the workspace-wide
+      // redaction set, where it would rewrite unrelated responses.
+      this.record(flow.id, unknown ? 'unknown' : 'failed', cause instanceof APIError ? cause.message : '授权没有完成，请重新发起', null, code);
     } finally {
       this.dropVerifier(flow);
     }
@@ -323,11 +323,11 @@ export class MCPOAuth {
     if (status !== 'exchanging') this.dropVerifier(active.flow);
   }
 
-  record(flowId, status, message = null, connectionId = null) {
+  record(flowId, status, message = null, connectionId = null, extraToken = null) {
     const flow = this.store.get('mcp_oauth_flow', flowId);
     // A service may echo a credential in its own error text, so the stored
     // record and the renderer only ever see the redacted form.
-    const text = message ? this.store.vault.redactString(message) : null;
+    const text = message ? this.store.vault.redactString(message, extraToken || undefined) : null;
     if (flow) this.store.put('mcp_oauth_flow', { ...flow, status, message: text, connectionId, settledAt: now() });
     if (!['waiting', 'exchanging'].includes(status)) { this.pruneClients(); this.onSettled?.({ flowId, status, connectionId }); }
   }
@@ -339,7 +339,9 @@ export class MCPOAuth {
     for (const flow of this.store.list('mcp_oauth_flow')) if (['waiting', 'exchanging'].includes(flow.status) && flow.clientRef) referenced.add(flow.clientRef);
     for (const client of this.store.list('mcp_oauth_client')) {
       if (referenced.has(client.id)) continue;
-      if (client.secretRef) { try { this.store.vault.remove(client.secretRef); } catch { /* a later prune retries */ } }
+      // The record is the only pointer to its encrypted secret, so it stays
+      // until the ciphertext is really gone and a later prune can retry.
+      if (client.secretRef) { try { this.store.vault.remove(client.secretRef); } catch { continue; } }
       this.store.delete('mcp_oauth_client', client.id);
     }
   }
@@ -390,7 +392,13 @@ export class MCPOAuth {
     }
     let response;
     try { response = await this.fetch(target.tokenEndpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs), headers, body: body.toString() }); }
-    catch { throw tokenUnknown(); }
+    catch (cause) {
+      // A timeout may have been processed, so its outcome stays unknown. A
+      // connection that never reached the endpoint leaves the grant as it was,
+      // and the next use can try again.
+      if (cause?.name === 'TimeoutError' || cause?.name === 'AbortError') throw tokenUnknown();
+      throw new APIError(503, 'oauth_token_endpoint_unreachable', '无法连接服务的令牌端点，授权状态没有改变，请稍后重试');
+    }
     if (response.status >= 500) { await response.body?.cancel().catch(() => {}); throw tokenUnknown(); }
     const payload = response.ok ? await readBoundedJSON(response) : null;
     if (!response.ok) {
@@ -398,14 +406,14 @@ export class MCPOAuth {
       throw new APIError(401, 'oauth_token_rejected', `服务没有签发令牌（${safeText(payload?.error, 100) ?? `HTTP ${response.status}`}）`);
     }
     if (!payload || typeof payload !== 'object') throw tokenUnknown();
-    // Register every secret before validation so redaction covers it everywhere.
-    for (const value of [payload.access_token, payload.refresh_token]) {
-      if (typeof value === 'string' && value.length <= 8000) this.store.vault.secrets.add(value);
-    }
     let accessToken = null, refreshToken = null;
     try { accessToken = validateBearerToken(payload.access_token); if (payload.refresh_token) refreshToken = validateBearerToken(payload.refresh_token); }
     catch { throw new APIError(502, 'oauth_token_rejected', '服务签发的令牌格式不受支持'); }
     if (!accessToken) throw new APIError(502, 'oauth_token_rejected', '服务没有返回访问令牌');
+    // Only a validated secret enters the workspace-wide redaction set, so a
+    // service cannot rewrite unrelated responses with a short or malformed
+    // value it chose itself.
+    for (const value of [accessToken, refreshToken]) if (value) this.store.vault.secrets.add(value);
     const expiresIn = Number(payload.expires_in);
     const expiresAt = Number.isFinite(expiresIn) && expiresIn > 0 && expiresIn <= 31_536_000 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null;
     return { accessToken, refreshToken, expiresAt };

@@ -41,6 +41,16 @@ export class MCPAccess {
     const authorization = this.store.get('mcp_oauth_connection', connectionId);
     return Boolean(authorization) && authorization.status !== 'authorized';
   }
+  /** Whether a save hands the connection to something it was not granted to before. */
+  #addsGrant(previous, next) {
+    if (next.enabled && !previous?.enabled) return true;
+    const before = { contactIds: [], threadIds: [], federatedContactIds: [], threadContactIds: {}, ...previous };
+    const adds = (values = [], existing = []) => values.some(value => !existing.includes(value));
+    if (adds(next.contactIds, before.contactIds) || adds(next.threadIds, before.threadIds) || adds(next.federatedContactIds, before.federatedContactIds)) return true;
+    const overrides = before.threadContactIds || {};
+    return Object.entries(next.threadContactIds || {}).some(([threadId, ids]) =>
+      adds(ids, Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds));
+  }
   policy(connectionId) {
     return this.store.get('mcp_access', connectionId) || {
       id: connectionId, version: 0, enabled: false, contactIds: [], threadIds: [], threadContactIds: {}, toolNames: [],
@@ -69,12 +79,14 @@ export class MCPAccess {
     }));
     if (input.enabled && (contactIds.some(id => !local(this.store.get('contact', id))) || threadIds.some(id => !['group', 'direct'].includes(this.store.get('thread', id)?.kind)))) fail('invalid_mcp_access', '请选择现有本机 Agent 和聊天', 400);
     const save = () => {
-      // A lapsed authorization can still be turned off or narrowed, but it
-      // must not be granted to anything new while its next call would fail.
-      if (input.enabled && this.#lapsed(connectionId)) fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再开启访问', 401);
       const previous = this.store.get('mcp_access', connectionId);
       if ((previous?.version || 0) !== input.version) fail('version_conflict', '工具范围已更新，请刷新后再保存');
       const federatedContactIds = strings(input.federatedContactIds ?? previous?.federatedContactIds ?? [], 200);
+      // A lapsed authorization can still be turned off or narrowed, but it
+      // must not be granted to anything new while its next call would fail.
+      if (this.#lapsed(connectionId) && this.#addsGrant(previous, { enabled: input.enabled, contactIds, threadIds, threadContactIds, federatedContactIds })) {
+        fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再开启访问', 401);
+      }
       if (input.enabled && federatedContactIds.length && (!toolNames.length || federatedContactIds.some(id => !federated(this.store.get('contact', id))))) {
         fail('invalid_mcp_access', '联邦调用需要已登记的 Codex 或 Pi 及明确的工具名称', 400);
       }
@@ -94,9 +106,9 @@ export class MCPAccess {
     }
     const save = () => {
       if (this.store.require('connection', connectionId).type !== 'mcp') fail('invalid_mcp_access', '只有 MCP 连接可以设置工具范围', 400);
-      if (input.action === 'default-allow' && this.#lapsed(connectionId)) fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再开启访问', 401);
       const policy = this.policy(connectionId), contact = this.store.get('contact', contactId);
       if (policy.version !== input.version) fail('version_conflict', '工具范围已更新，请刷新后再保存');
+      if (input.action === 'default-allow' && this.#lapsed(connectionId)) fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再开启访问', 401);
       if (contact?.kind !== 'agent' || (input.action === 'default-allow' && !local(contact))) {
         fail('invalid_mcp_access', '请选择支持本机工具的 Agent', 400);
       }

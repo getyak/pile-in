@@ -180,6 +180,21 @@ test('a structured-only tool result is shown as bounded JSON rather than an empt
   assert.deepEqual(completed.runs.find(item => item.id === f.receipt().runId).remoteReceipt.result.structuredContent, structuredContent);
 });
 
+test('a resource body appears once and shares the visible budget with text parts', async t => {
+  const marker = 'RESOURCE_MARKER_TEXT', body = `${marker} ${'长'.repeat(30_000)}`;
+  const f = await fixture(t, 'codex', { callResult: { content: [{ type: 'resource', resource: { uri: 'https://example.test/doc', name: 'doc', text: body } }] } });
+  await f.api(`/threads/${f.chat.id}/messages`, { text: '读取旅程', clientId: key() });
+  const pending = await f.wait(f.chat.id, thread => thread.decisions.some(item => item.state === 'pending'));
+  const decision = pending.decisions[0];
+  assert.equal((await f.api(`/decisions/${decision.id}`, { clientId: key(), version: decision.version, choice: 'approve' })).status, 200);
+  const completed = await f.wait(f.chat.id, thread => thread.runs.some(run => run.id === f.receipt().runId && run.status === 'completed'));
+  const message = completed.messages.find(item => item.runId === f.receipt().runId);
+  assert.equal(message.text.split(marker).length - 1, 1, 'the resource body is rendered once');
+  assert.ok(message.text.length < 20_000, `message length ${message.text.length}`);
+  assert.match(message.text, /完整响应保存在执行记录中/);
+  assert.equal(completed.runs.find(item => item.id === f.receipt().runId).remoteReceipt.result.content[0].resource.text.length, body.length);
+});
+
 test('repeated discovery cursor is rejected rather than using an incomplete catalog', async t => {
   const f = await fixture(t, 'claude', { repeatCursor: true });
   const result = await f.api(`/connections/${f.connection.id}/tools`);

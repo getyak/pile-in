@@ -10,7 +10,7 @@ import { MCPOAuth } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
-async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false } = {}) {
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, clientSecret = false } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
   let challenge = null, issued = 0, blockMcp = false;
   const server = http.createServer(async (request, response) => {
@@ -36,16 +36,16 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
     if (url.pathname === '/.well-known/oauth-authorization-server') {
       return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
         ...(registration ? { registration_endpoint: `${origin}/register` } : {}), revocation_endpoint: `${origin}/revoke`,
-        ...(pkce ? { code_challenge_methods_supported: ['S256'] } : {}), token_endpoint_auth_methods_supported: ['none'],
+        ...(pkce ? { code_challenge_methods_supported: ['S256'] } : {}), token_endpoint_auth_methods_supported: [clientSecret ? 'client_secret_basic' : 'none'],
         response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'] });
     }
     if (url.pathname === '/register') {
       calls.register++;
       const body = JSON.parse(raw);
       assert.deepEqual(body.grant_types, ['authorization_code', 'refresh_token']);
-      assert.equal(body.token_endpoint_auth_method, 'none');
+      assert.equal(body.token_endpoint_auth_method, clientSecret ? 'client_secret_basic' : 'none');
       assert.match(body.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/);
-      return json(201, { client_id: `synthetic-client-${calls.register}` });
+      return json(201, { client_id: `synthetic-client-${calls.register}`, ...(clientSecret ? { client_secret: 'synthetic-client-secret' } : {}) });
     }
     if (url.pathname === '/token') {
       calls.token++;
@@ -314,6 +314,48 @@ test('a refused code exchange keeps the code and the state out of the stored rec
   assert.ok(!stored.includes('synthetic-access-token'));
 });
 
+
+test('a one-character authorization code cannot rewrite unrelated responses', async t => {
+  const { service, store, oauth, settled } = await fixture(t, { echoCode: true });
+  const flow = await oauth.start({ url: service.url });
+  const url = new URL(flow.authorizationUrl);
+  service.rememberChallenge(url.searchParams.get('code_challenge'));
+  const redirect = new URL(url.searchParams.get('redirect_uri'));
+  redirect.search = new URLSearchParams({ code: 'a', state: url.searchParams.get('state') }).toString();
+  await fetch(redirect);
+  assert.equal((await settled(flow.id)).state, 'failed');
+  // The code is redacted where it is recorded, never added to the set that
+  // rewrites every later response.
+  assert.equal(store.vault.secrets.has('a'), false);
+  assert.equal(store.vault.redactString('a plain message'), 'a plain message');
+  assert.match(store.get('mcp_oauth_flow', flow.id).id, /flow/);
+});
+
+test('a token endpoint that cannot be reached leaves the connection authorized', { timeout: 30_000 }, async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const metadata = store.require('mcp_oauth_connection', connectionId);
+  // The request never reaches a server, so the saved grant is untouched.
+  store.put('mcp_oauth_connection', { ...metadata, tokenEndpoint: 'http://127.0.0.1:1/token', expiresAt: new Date(Date.now() - 1000).toISOString() });
+  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /令牌端点/);
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+});
+
+test('a client registration stays until its encrypted secret is really removed', async t => {
+  const { service, store, oauth } = await fixture(t, { clientSecret: true });
+  const flow = await oauth.start({ url: service.url });
+  assert.ok(store.list('mcp_oauth_client')[0].secretRef);
+  const remove = store.vault.remove;
+  store.vault.remove = () => { throw new Error('synthetic cleanup failure'); };
+  oauth.cancel(flow.id);
+  // The record is the only pointer to that ciphertext, so it must survive.
+  assert.equal(store.list('mcp_oauth_client').length, 1);
+  store.vault.remove = remove;
+  oauth.pruneClients();
+  assert.equal(store.list('mcp_oauth_client').length, 0);
+});
 test('cancelling a flow closes the callback listener and drops the verifier', async t => {
   const { service, store, oauth } = await fixture(t);
   const flow = await oauth.start({ url: service.url });

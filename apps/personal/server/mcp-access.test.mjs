@@ -46,7 +46,7 @@ test('a chat cannot attach a connection whose browser authorization has lapsed',
   assert.equal(f.access.attachThread('trip', 'chat', input()).enabled, true);
 });
 
-test('a lapsed authorization cannot be granted again, but the saved scope can still be narrowed', async t => {
+test('a lapsed authorization cannot be granted to anything new, but the saved scope can still be narrowed', async t => {
   const f = await fixture(t);
   f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
   assert.throws(() => f.enable(), { code: 'mcp_authorization_required' });
@@ -56,10 +56,17 @@ test('a lapsed authorization cannot be granted again, but the saved scope can st
   f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
   const granted = f.enable({ contactIds: ['planner', 'writer'] });
   f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
-  assert.throws(() => f.enable({ contactIds: ['planner'] }), { code: 'mcp_authorization_required' });
-  // Revoking an Agent and turning the connection off stay possible while it is lapsed.
-  const revoked = f.access.saveAgent('trip', 'writer', { version: granted.version, action: 'revoke' });
-  assert.deepEqual(revoked.contactIds, ['planner']);
+  // A stale editor is told to reload, not to authorize again.
+  assert.throws(() => f.access.save('trip', { version: granted.version - 1, enabled: true, contactIds: ['planner'], threadIds: ['chat'], toolNames: ['read_trip'] }), { code: 'version_conflict' });
+  // Narrowing the saved scope stays possible while it is lapsed, exactly as
+  // the editor and the API documentation promise.
+  const narrowed = f.enable({ contactIds: ['planner'] });
+  assert.deepEqual(narrowed.contactIds, ['planner']);
+  // Handing it to something new is not.
+  assert.throws(() => f.enable({ contactIds: ['planner', 'writer'] }), { code: 'mcp_authorization_required' });
+  // Revoking an Agent and turning the connection off stay possible too.
+  const revoked = f.access.saveAgent('trip', 'planner', { version: narrowed.version, action: 'revoke' });
+  assert.deepEqual(revoked.contactIds, []);
   const disabled = f.access.save('trip', { version: revoked.version, enabled: false, contactIds: revoked.contactIds, threadIds: revoked.threadIds, threadContactIds: revoked.threadContactIds, toolNames: revoked.toolNames });
   assert.equal(disabled.enabled, false);
 });

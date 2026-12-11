@@ -368,17 +368,22 @@ function fencedJson(value) {
 }
 function mcpResultMarkdown(result, connection, toolName) {
   const escape = (value) => String(value).replace(/[\\`*_{}[\]()<>#|]/g, '\\$&').replace(/[\r\n]+/g, ' ');
-  let body = '', cut = false;
-  // Every text part shares one budget, so a service cannot multiply the limit
-  // by splitting its answer.
-  const append = (text) => {
-    const remaining = mcpVisibleTextLimit - body.length;
+  const blocks = [];
+  let used = 0, cut = false;
+  // Every text part, resource line and resource body shares one budget, so a
+  // service cannot multiply the limit by splitting its answer or by wrapping
+  // it in resources.
+  const add = (text) => {
+    if (typeof text !== 'string' || !text) return;
+    const separator = blocks.length ? 2 : 0;
+    const remaining = mcpVisibleTextLimit - used - separator;
     if (remaining <= 0) { cut = true; return; }
-    if (text.length <= remaining) { body += `${body ? '\n\n' : ''}${text}`; return; }
-    body += `${body ? '\n\n' : ''}${text.slice(0, remaining).toWellFormed()}`;
-    cut = true;
+    const piece = text.length <= remaining ? text : text.slice(0, remaining).toWellFormed();
+    if (piece.length < text.length) cut = true;
+    used += separator + piece.length;
+    blocks.push(piece);
   };
-  for (const part of result.content) if (part?.type === 'text' && typeof part.text === 'string') append(part.text);
+  for (const part of result.content) if (part?.type === 'text' && typeof part.text === 'string') add(part.text);
   const resources = [];
   for (const part of result.content) {
     if (!part || part.type === 'text') continue;
@@ -387,16 +392,14 @@ function mcpResultMarkdown(result, connection, toolName) {
       let url;
       try { const parsed = new URL(resource.uri); if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password) url = parsed.href; } catch { /* describe non-web resources without fabricating a usable URL */ }
       resources.push(url ? `- 返回资源：[${escape(resource.name || resource.uri)}](<${url}>)` : `- 返回资源：${escape(resource.name || resource.uri || '未命名资源')}（可在执行记录查看原始内容）`);
-      if (typeof resource.text === 'string' && resource.text) {
-        const before = body; append(resource.text);
-        const added = body.slice(before.length).replace(/^\n\n/, '');
-        if (added) resources.push('', added);
-      }
+      // The resource body follows its own line once, inside the same budget.
+      if (typeof resource.text === 'string' && resource.text) resources.push('', resource.text);
     } else if (part.type === 'image' || part.type === 'audio') {
       resources.push(`- 服务返回${part.type === 'image' ? '图片' : '音频'}内容${part.mimeType ? `（${escape(part.mimeType)}）` : ''}，原始数据保存在执行记录中。`);
     } else resources.push(`- 服务返回 ${escape(part.type || '未识别类型')} 内容，原始响应保存在执行记录中。`);
   }
-  if (resources.length) body += `${body ? '\n\n' : ''}${resources.join('\n')}`;
+  add(resources.join('\n'));
+  let body = blocks.join('\n\n');
   if (cut) body += `${body ? '\n\n' : ''}> 内容较长，这里只显示前 ${mcpVisibleTextLimit.toLocaleString('en-US')} 个字符；完整响应保存在执行记录中。`;
   if (!body.trim() && result.structuredContent !== undefined && result.structuredContent !== null) {
     // A tool with an output schema may answer with structured data only. Show
