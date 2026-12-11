@@ -63,6 +63,8 @@ node dev/agentroom-acceptance.mjs --native
 
 构建 desktop 后可运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-native-acceptance.mjs`。它通过统一的隐藏窗口启动器验收实际桌面预载、后台服务、连接预览和会话打开，使用合成 Agent 名片。公开目录的连通性和任务交付分别记录，线上收费服务以用户确认后的试用为准。
 
+同样方式可运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/oauth-native-acceptance.mjs`。它用合成的授权服务器与 MCP 服务，在隐藏窗口里验收需要浏览器授权的远程 MCP：服务目录的授权/令牌/公开三种动作、发现与动态注册、PKCE 与回环回调、等待期间面板持续核对进度、取消不留连接、移除时远端撤销一次。它不连接任何真实账号。
+
 ## 项目、组队与访客回归
 
 `ROOMIE_EVIDENCE_DIR=<隔离产物目录> node dev/roomie-acceptance.mjs` 验证 Scout 的项目目录、资料链接、真实连接挑战、角色与群建议的明确采用、配置监测和重载恢复；原生加 `--native`，仍走统一隐藏窗口启动器。Scout 使用普通联系人行和默认置顶的会话。对话内的「整理项目与组队」打开扩展配置，消息框只有一个。发送目标后点击 `roomie-prepare` 才准备建议。`ROOMIE_EVIDENCE_DIR=<隔离产物目录> node dev/roo-chat-acceptance.mjs --real` 验证真实 CLI 自动选择、两轮记号回忆和旧草稿迁移；加 `--native` 验证隐藏 Electron，使用 `AGENTSTUDIO_PACKAGED_APP` 可指定已安装包。Gemini ACP 的确定性子进程回归不等同于真实 Google 账号模型验收。

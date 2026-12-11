@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launchDesktopTest } from './desktop-test-env.mjs';
+
+// A synthetic authorization server and MCP service stand in for Notion or
+// Linear, so the hidden desktop window exercises the real discovery,
+// registration, PKCE, loopback callback, cancellation and revocation paths
+// without any account.
+const requireDesktop = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
+const { _electron, expect } = requireDesktop('@playwright/test');
+const evidence = process.env.AGENTROOM_EVIDENCE_DIR || process.env.DEV_ARTIFACT_DIR;
+assert.ok(evidence && isAbsolute(evidence), 'Set an absolute evidence directory');
+await mkdir(evidence, { recursive: true });
+const profile = await mkdtemp(join(evidence, 'oauth-native-profile-'));
+const desktopRoot = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
+const base64url = value => createHash('sha256').update(value).digest('base64url');
+const tool = { name: 'synthetic_read', description: 'Read synthetic record', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } };
+
+const valid = new Set(), calls = { token: 0, register: 0, revoke: 0 };
+let challenge = null, issued = 0;
+const service = createServer(async (request, response) => {
+  const url = new URL(request.url, 'http://127.0.0.1');
+  let raw = ''; for await (const chunk of request) raw += chunk;
+  const origin = `http://127.0.0.1:${service.address().port}`;
+  const json = (status, body, headers = {}) => { response.writeHead(status, { 'content-type': 'application/json', ...headers }); response.end(JSON.stringify(body)); };
+  if (url.pathname === '/mcp') {
+    const token = (request.headers.authorization || '').slice(7);
+    if (!valid.has(token)) return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
+    const rpc = JSON.parse(raw);
+    if (rpc.method === 'notifications/initialized') { response.writeHead(202).end(); return; }
+    const result = rpc.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'synthetic-oauth' } }
+      : rpc.method === 'tools/list' ? { tools: [tool] }
+      : { content: [{ type: 'text', text: 'SYNTHETIC_OK' }] };
+    return json(200, { jsonrpc: '2.0', id: rpc.id, result });
+  }
+  if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: ['read'] });
+  if (url.pathname === '/.well-known/oauth-authorization-server') {
+    return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`,
+      revocation_endpoint: `${origin}/revoke`, code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'] });
+  }
+  if (url.pathname === '/register') { calls.register++; return json(201, { client_id: `synthetic-client-${calls.register}` }); }
+  if (url.pathname === '/token') {
+    calls.token++;
+    const form = new URLSearchParams(raw);
+    assert.equal(form.get('resource'), `${origin}/mcp`);
+    if (form.get('grant_type') === 'authorization_code') assert.equal(base64url(form.get('code_verifier')), challenge);
+    issued++;
+    const accessToken = `synthetic-access-token-${issued}`, refreshToken = `synthetic-refresh-token-${issued}`;
+    valid.add(accessToken); valid.add(refreshToken);
+    return json(200, { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: 3600 });
+  }
+  if (url.pathname === '/revoke') { calls.revoke++; response.writeHead(200).end('{}'); return; }
+  response.writeHead(404).end();
+});
+
+let application, serviceUrl;
+try {
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  serviceUrl = `http://127.0.0.1:${service.address().port}/mcp`;
+  application = await launchDesktopTest(_electron, {
+    args: [desktopRoot],
+    env: {
+      ...process.env,
+      AGENTSTUDIO_WORKSPACE: 'personal',
+      AGENTSTUDIO_USER_DATA_DIR: profile,
+      AGENTSTUDIO_MOCK_KEYCHAIN: '1',
+      AGENTSTUDIO_CODEX_BIN: join(profile, 'no-codex'),
+      AGENTSTUDIO_CLAUDE_BIN: join(profile, 'no-claude'),
+      AGENTSTUDIO_PI_BIN: join(profile, 'no-pi'),
+      AGENTSTUDIO_GEMINI_BIN: join(profile, 'no-gemini'),
+      AGENTSTUDIO_OPENCODE_BIN: join(profile, 'no-opencode'),
+    },
+    timeout: 30_000,
+  });
+  const page = await application.firstWindow();
+  await expect(page.getByTestId('im-app')).toBeVisible();
+  const request = async (path, body) => page.evaluate(({ path, body }) => window.agentStudioPersonal.request({
+    path: '/api' + path, method: body ? 'POST' : 'GET', ...(body && { body }),
+  }), { path, body });
+  const onboarding = await request('/workspace/onboarding', { action: 'complete', name: '授权验收', clientId: 'synthetic-native-oauth-onboarding' });
+  assert.equal(onboarding.status, 200, onboarding.body?.error?.code);
+
+  await page.getByTestId('im-settings').click();
+  await page.getByTestId('personal-tab-connections').click();
+  await expect(page.getByTestId('personal-preset-authorize-notion')).toBeVisible();
+  await expect(page.getByTestId('personal-preset-authorize-linear')).toBeVisible();
+  await expect(page.getByTestId('personal-preset-token-github')).toBeVisible();
+  await expect(page.getByTestId('personal-preset-connect-deepwiki')).toBeVisible();
+  console.log('PASS the service catalog offers browser authorization, a token form and public connects');
+
+  await page.getByTestId('personal-add-mcp').click();
+  await page.getByTestId('personal-connection-name').fill('合成授权服务');
+  await page.getByTestId('personal-connection-url').fill(serviceUrl);
+  await page.getByTestId('personal-mcp-authorize').click();
+  const flow = page.getByTestId('personal-oauth-flow');
+  await expect(flow).toBeVisible();
+  await flow.locator('summary').click();
+  const authorization = new URL(await page.getByTestId('personal-oauth-link').inputValue());
+  assert.equal(authorization.origin, new URL(serviceUrl).origin, 'authorization must stay on the service origin');
+  challenge = authorization.searchParams.get('code_challenge');
+  assert.ok(challenge, 'PKCE challenge is required');
+  const redirect = new URL(authorization.searchParams.get('redirect_uri'));
+  assert.equal(redirect.hostname, '127.0.0.1', 'callback must stay on loopback');
+  redirect.search = new URLSearchParams({ code: 'synthetic-code', state: authorization.searchParams.get('state') }).toString();
+  // A person needs longer than one poll interval to finish in the browser, so
+  // the panel has to keep polling while it waits.
+  await new Promise(resolve => setTimeout(resolve, 4000));
+  const callback = await fetch(redirect);
+  assert.equal(callback.status, 200);
+  assert.ok(!(await callback.text()).includes('synthetic-access-token'));
+  await expect(flow).toContainText('授权完成', { timeout: 20_000 });
+  console.log('PASS the hidden desktop window runs discovery, registration, PKCE and the loopback callback');
+
+  const connections = (await request('/connections')).body.connections;
+  const connection = connections.find(item => item.type === 'mcp');
+  assert.ok(connection, 'the authorized service is saved');
+  assert.equal(connection.auth.configured, true);
+  assert.ok(!JSON.stringify(connections).includes('synthetic-access-token'), 'no token in the public connection list');
+  assert.equal(calls.token, 1);
+  await page.screenshot({ path: join(evidence, 'oauth-native-authorized.png') });
+
+  await page.getByTestId('personal-add-mcp').click();
+  await page.getByTestId('personal-connection-name').fill('要取消的授权');
+  await page.getByTestId('personal-connection-url').fill(serviceUrl);
+  await page.getByTestId('personal-mcp-authorize').click();
+  await expect(page.getByTestId('personal-oauth-cancel')).toBeVisible();
+  await page.getByTestId('personal-oauth-cancel').click();
+  await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
+  assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
+  console.log('PASS cancelling a flow leaves no second connection');
+
+  await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
+  await expect.poll(async () => (await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, { timeout: 15_000 }).toBe(0);
+  assert.equal(calls.revoke, 1, 'the remote grant is revoked once');
+  console.log('PASS removing the connection revokes the remote grant');
+} finally {
+  await application?.close();
+  service.closeAllConnections();
+  if (service.listening) await new Promise(resolve => service.close(resolve));
+  await rm(profile, { recursive: true, force: true });
+}
