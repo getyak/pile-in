@@ -163,7 +163,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       <details className="credential-details">
         <summary data-testid={`${prefix}-tools-toggle`}>限制可用工具</summary>
         <div className="mcp-access-tool-catalog">
-          <button type="button" className="text-button" data-testid={`${prefix}-tools-load`} disabled={saving || toolsBusy} onClick={() => void loadTools()}>
+          <button type="button" className="secondary-button" data-testid={`${prefix}-tools-load`} disabled={saving || toolsBusy} onClick={() => void loadTools()}>
             {toolsBusy ? "正在读取…" : serviceTools ? "重新读取服务提供的工具" : "读取这个服务提供的工具"}
           </button>
           {toolsError && <p className="error-text" role="alert" data-testid={`${prefix}-tools-error`}>{toolsError}</p>}

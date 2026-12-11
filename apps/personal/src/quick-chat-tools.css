@@ -1,6 +1,7 @@
 .im-quick-chat-tools { gap: 10px; }
 .im-quick-chat-tools :is(.field-help, .integration-notice, .error-text) { margin: 0; }
-.im-quick-chat-tools > .integration-button { align-self: flex-start; }
+.im-quick-chat-tools > .integration-button,
+.im-quick-chat-tools > .secondary-button { align-self: flex-start; }
 .im-quick-chat-tools .im-quick-tool-heading h3 { font-size: 14px; }
 .im-quick-tool-list { list-style: none; margin: 0; padding: 0; }
 .im-quick-tool-row + .im-quick-tool-row { border-top: 1px solid var(--im-line); }

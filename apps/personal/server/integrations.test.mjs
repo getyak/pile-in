@@ -952,3 +952,21 @@ test('unconfirmed local stop stays unknown after cancel and cannot replay or ove
   assert.equal(executionCalls, 1);
   app.store.recover(); assert.equal(app.store.require('thread', first.id).runs[0].stopUnconfirmed, true);
 });
+
+test('a hand-added MCP address that refuses the handshake asks for a grant instead of an unconfirmed result', async t => {
+  const base = await provider(t, (_req, res) => { res.writeHead(401).end(); });
+  const { app, request } = await fixture(t);
+  const url = base + '/mcp';
+  const refused = await request('/connections', { name: 'Protected tools', type: 'mcp', url });
+  assert.equal(refused.status, 401);
+  assert.equal(refused.body.error.code, 'integration_auth_required');
+  assert.match(refused.body.error.message, /浏览器授权/);
+  const preview = await request('/integrations/preview', { url });
+  assert.equal(preview.body.error.code, 'integration_auth_required');
+  assert.match(preview.body.error.message, /浏览器授权/);
+  const rejected = await request('/connections', { name: 'Protected tools', type: 'mcp', url, token: 'synthetic-refused-token' });
+  assert.equal(rejected.body.error.code, 'integration_auth_rejected');
+  assert.match(rejected.body.error.message, /没有接受这个访问令牌/);
+  assert.equal(app.store.list('connection').length, 0);
+  assert.equal(app.store.vault.recordNames().length, 0);
+});

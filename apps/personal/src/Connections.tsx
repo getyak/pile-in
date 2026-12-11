@@ -4,7 +4,7 @@ import grokIcon from "@agentstudio/brand/assets/grokbot.png";
 import museIcon from "@agentstudio/brand/assets/muse-mark.png";
 import chatgptIcon from "@agentstudio/brand/assets/chatgpt.png";
 import cueIcon from "@agentstudio/brand/assets/cue.png";
-import { api, key } from "./api";
+import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { Avatar } from "./ContactAvatar";
 import { localIntegrationGroup } from "./local-agent-choices.mjs";
@@ -95,6 +95,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
   const [flowError, setFlowError] = useState("");
   const [notice, setNotice] = useState("");
   const [removalWarnings, setRemovalWarnings] = useState<{ id: string; name: string }[]>([]);
@@ -240,9 +241,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   useEffect(() => { if (flow?.progress.state === "input") loginInput.current?.focus(); }, [flow?.flowId, flow?.progress.state]);
   const perform = async (id: string, work: () => Promise<unknown>, reloadAfter = true) => {
     if (busyRef.current) return;
-    busyRef.current = true; setBusy(id); setError(""); setNotice("");
+    busyRef.current = true; setBusy(id); setError(""); setErrorCode(""); setNotice("");
     try { await work(); if (reloadAfter && mounted.current) await refresh(); }
-    catch (e) { if (mounted.current) setError(message(e)); }
+    catch (e) { if (mounted.current) { setError(message(e)); setErrorCode(e instanceof RequestError ? e.code : ""); } }
     finally { busyRef.current = false; if (mounted.current) setBusy(""); }
   };
   const removeConnection = async (connection: { id: string; name: string }) => {
@@ -266,16 +267,17 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
       setInputValue(""); await applyProgress(await native({ kind: "local-login", agentId }), { scope: "local", title: `${agent.name} 登录` });
     }, false);
   };
-  const closeAddress = () => { setToken(""); setError(""); setManual(null); };
+  const closeAddress = () => { setToken(""); setError(""); setErrorCode(""); setManual(null); };
   const toggleAddress = (mode: AddressMode, trigger: HTMLElement) => {
     if (busyRef.current) return;
     if (manual === mode) { closeAddress(); return; }
     if (lastAddressMode.current !== mode) { setName(""); setUrl(""); }
     lastAddressMode.current = mode;
     manualTrigger.current = trigger;
-    setToken(""); setError(""); setManual(mode);
+    setToken(""); setError(""); setErrorCode(""); setManual(mode);
   };
   const addressType = manual === "advanced" ? type : manual;
+  const offerAuthorization = addressType === "mcp" && ["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && Boolean(url.trim());
   const detectAgent = manual === "a2a";
   const addressForm = addressType && <form id="personal-address-form" className="connection-form integration-address-form" onSubmit={event => {
     event.preventDefault();
@@ -293,6 +295,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
     <label>{manual === "advanced" ? "服务地址" : addressType === "a2a" ? "A2A 地址" : "MCP 地址"}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://…" data-testid="personal-connection-url" /></label>
     <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">连接需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => setToken(event.target.value)} data-testid="personal-connection-token" /></label><p className="field-help">本机仅用凭据向该地址认证。</p></details>
     {error && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
+    {/* A refused handshake is the moment the browser route stops being a hint. */}
+    {offerAuthorization && <button type="button" className="secondary-button" data-testid="personal-mcp-authorize-error" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")}
+      onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || "这个 MCP 服务")}>改为浏览器授权</button>}
     <div className="form-actions"><button className="text-button" type="button" data-testid="personal-connection-cancel" disabled={Boolean(busy)} onClick={closeAddress}>取消</button><button className="primary-button" disabled={Boolean(busy)} data-testid="personal-connection-save">{busy === "manual" ? "正在添加…" : manual === "advanced" ? "添加连接地址" : addressType === "a2a" ? "添加 Agent" : "添加 MCP 工具"}</button></div>
   </form>;
   const activeFlow = Boolean(flow && !terminal(flow.progress.state));
@@ -416,7 +421,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
       <p className="integration-intro">连接工具后，选择可使用它的 Agent、私聊或群聊。</p>
       <button type="button" className="text-button integration-own-toggle" data-testid="personal-add-mcp" aria-expanded={manual === "mcp"} disabled={Boolean(busy)} onClick={event => toggleAddress("mcp", event.currentTarget)}><Plus size={15} aria-hidden="true" />添加 MCP 地址</button>
       {manual === "mcp" && addressForm}
-      {manual === "mcp" && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || "这个 MCP 服务")}>这个服务需要浏览器授权？改为授权连接</button>}
+      {manual === "mcp" && !offerAuthorization && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || "这个 MCP 服务")}>这个服务需要浏览器授权？改为授权连接</button>}
       <NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />
       {(integrations?.presets || []).map(preset => {
         const authorized = preset.auth === "oauth";

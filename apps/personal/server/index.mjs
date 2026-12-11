@@ -529,11 +529,21 @@ export async function createPersonalServer(options = {}) {
       if (!existing && token) candidate = { ...candidate, credentialRef: store.vault.create(token, candidate), credentialFingerprint: fingerprint };
       if (candidate.type === 'mcp') {
         if (mcpSession) candidate = { ...candidate, ...mcpSession };
-        else if (verifyTools) {
-          const checked = await readMCPCatalog(store, candidate, undefined, false);
-          candidate = checked.connection;
-          checkedAt = now();
-        } else candidate = await initializeMCP(store, candidate, undefined, false);
+        else {
+          try {
+            if (verifyTools) candidate = (await readMCPCatalog(store, candidate, undefined, false)).connection;
+            else candidate = await initializeMCP(store, candidate, undefined, false);
+          } catch (error) {
+            // A handshake the service refuses is not an unconfirmed result:
+            // nothing was executed, and the owner can still authorize in a
+            // browser instead of hunting for a token.
+            if (![401, 403].includes(error?.upstreamStatus)) throw error;
+            throw new APIError(401, token ? 'integration_auth_rejected' : 'integration_auth_required', token
+              ? '服务没有接受这个访问令牌，请核对后重试，或改为浏览器授权'
+              : '这个服务需要授权：填写它签发的访问令牌后重试，或改为浏览器授权');
+          }
+          if (verifyTools) checkedAt = now();
+        }
       }
       const make = () => {
         const current = matching();

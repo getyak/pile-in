@@ -269,7 +269,13 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
     try { inspected = await inspectMCP(url, token, signal); }
     catch (error) {
       if (signal.aborted) throw new APIError(502, 'remote_timeout', '服务未在时限内返回连接信息，请稍后重新预览');
-      throw discoveryChallenge(error.upstreamStatus, token) ?? error;
+      const challenge = discoveryChallenge(error.upstreamStatus, token);
+      // Only an MCP service can be authorized in a browser, so only its
+      // message offers that second way in.
+      if (challenge?.code === 'integration_auth_required') {
+        throw new APIError(401, 'integration_auth_required', '这个服务需要授权：填写它签发的访问令牌后重新预览，或改为浏览器授权');
+      }
+      throw challenge ?? error;
     }
     const host = new URL(url).hostname;
     return { type: 'mcp', url, name: cardText(inspected.name, 100, token) || (host === 'localhost' ? '本机工具' : `${host} 的工具`).slice(0, 100),
