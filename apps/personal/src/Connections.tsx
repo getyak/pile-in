@@ -167,7 +167,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   }, [native, nativeAvailable]);
   const refresh = useCallback(async (force = false) => { await onRefresh(); await reload(force); }, [onRefresh, reload]);
   const beginOAuth = (input: { presetId?: string; url?: string; name?: string; connectionId?: string }, title: string) => perform("oauth", async () => {
-    const started = await api<OAuthProgress>("/integrations/oauth/start", bodyFor(`oauth-${input.presetId ?? input.connectionId ?? input.url ?? "custom"}`, input));
+    // Every authorization needs its own callback listener, so this request is
+    // deliberately not replayed by client identifier.
+    const started = await api<OAuthProgress>("/integrations/oauth/start", input);
     if (!mounted.current) return;
     setOAuth({ flowId: started.id, title, progress: started });
     // The authorization panel replaces the address form it was started from.
@@ -183,15 +185,21 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   }, false);
   useEffect(() => {
     if (!oauth || !oauthActive(oauth.progress.state)) return;
-    let stopped = false;
-    const timer = setTimeout(async () => {
+    // A browser authorization takes longer than one interval, so the poll
+    // renews itself until the flow settles.
+    let stopped = false; let timer: ReturnType<typeof setTimeout>;
+    const flowId = oauth.flowId, title = oauth.title;
+    const poll = async () => {
+      if (stopped) return;
       try {
-        const latest = await api<OAuthProgress>(`/integrations/oauth/flows/${encodeURIComponent(oauth.flowId)}`);
+        const latest = await api<OAuthProgress>(`/integrations/oauth/flows/${encodeURIComponent(flowId)}`);
         if (stopped || !mounted.current) return;
         setOAuth(current => current && current.flowId === latest.id ? { ...current, progress: latest } : current);
-        if (latest.state === "ready") { setNotice(`${oauth.title} 已授权并连接。`); await refresh(); }
+        if (latest.state === "ready") { setNotice(`${title} 已授权并连接。`); await refresh(); }
       } catch { /* the next poll reports a settled flow */ }
-    }, 1500);
+      if (!stopped) timer = setTimeout(poll, 1500);
+    };
+    timer = setTimeout(poll, 1500);
     return () => { stopped = true; clearTimeout(timer); };
   }, [oauth?.flowId, oauth?.progress.state, oauth?.title, refresh]);
   // A service may run its own authorization server on this machine, so the

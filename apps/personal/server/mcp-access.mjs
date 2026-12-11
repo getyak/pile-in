@@ -133,6 +133,10 @@ export class MCPAccess {
     const attach = () => {
       const connection = this.store.require('connection', connectionId);
       if (connection.type !== 'mcp') fail('invalid_mcp_access', '只有 MCP 连接可以用于聊天', 400);
+      // A lapsed browser authorization is reported everywhere it is offered, so
+      // a chat cannot be given a connection whose next call would fail.
+      const authorization = this.store.get('mcp_oauth_connection', connectionId);
+      if (authorization && authorization.status !== 'authorized') fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再用于聊天', 401);
       if (quickMCPBinding(connection) !== input.quickBinding) fail('mcp_connection_changed', '工具地址或凭据已更新，请重新核对后再保存');
       const policy = this.policy(connectionId);
       if (policy.version !== input.version) fail('version_conflict', '工具范围已更新，请刷新后再保存');

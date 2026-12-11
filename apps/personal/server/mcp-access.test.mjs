@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PersonalStore } from './store.mjs';
-import { MCPAccess } from './mcp-access.mjs';
+import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { Decisions } from './decisions.mjs';
 import { connectionBinding } from './decisions.mjs';
 
@@ -35,6 +35,16 @@ async function fixture(t) {
   };
   return { store, access, enable, context, search, request, discoveries: () => discoveries };
 }
+
+test('a chat cannot attach a connection whose browser authorization has lapsed', async t => {
+  const f = await fixture(t);
+  const input = () => ({ version: f.store.get('mcp_access', 'trip')?.version || 0, contactIds: ['planner'], quickBinding: quickMCPBinding(f.store.require('connection', 'trip')) });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  assert.throws(() => f.access.attachThread('trip', 'chat', input()), { code: 'mcp_authorization_required' });
+  assert.equal(f.store.get('mcp_access', 'trip'), null);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  assert.equal(f.access.attachThread('trip', 'chat', input()).enabled, true);
+});
 
 test('MCP discovery is disabled by default and filters both agent/chat/tool scopes', async t => {
   const f = await fixture(t);

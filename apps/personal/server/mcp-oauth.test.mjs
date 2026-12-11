@@ -231,6 +231,13 @@ test('a rejected credential marks the connection and the next use renews it', { 
   assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorization_uncertain');
 });
 
+test('removing a connection this module does not own reports nothing of its own', async t => {
+  const { store, oauth } = await fixture(t);
+  store.put('connection', { id: 'plain', name: 'Plain tools', type: 'mcp', url: 'https://tools.example/mcp' });
+  // Another credential owner keeps the revocation field for its own answer.
+  assert.deepEqual(await oauth.disconnect('plain'), {});
+});
+
 test('reports the remote revocation separately from local removal', async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });

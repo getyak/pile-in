@@ -245,3 +245,50 @@ test('a token preset connects only with its own access token', async t => {
   assert.equal(tools.status, 200);
   assert.ok(tools.body.tools.some(item => item.name === 'synthetic_read'));
 });
+test('reauthorizing a lapsed connection keeps the connection and its approvals scope', { timeout: 30_000 }, async t => {
+  const service = await syntheticService(t);
+  const dataDir = await mkdtemp(join(tmpdir(), 'mcp-oauth-reauth-'));
+  const app = await createPersonalServer({ dataDir, port: 0, codexCommand: '/synthetic/no-real-cli', discoverLocalAgents: async () => ({ agents: [] }) });
+  await app.listen();
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const api = async (path, body, method) => {
+    const response = await fetch(`http://127.0.0.1:${app.address().port}/api${path}`,
+      body === undefined && !method ? {} : { method: method ?? 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() };
+  };
+  const authorize = async started => {
+    const authorization = new URL(started.body.authorizationUrl);
+    service.rememberChallenge(authorization.searchParams.get('code_challenge'));
+    const redirect = new URL(authorization.searchParams.get('redirect_uri'));
+    redirect.search = new URLSearchParams({ code: 'synthetic-code', state: authorization.searchParams.get('state') }).toString();
+    assert.equal((await fetch(redirect)).status, 200);
+    let settled = null;
+    for (let attempt = 0; attempt < 100 && !settled; attempt++) {
+      const status = await api(`/integrations/oauth/flows/${started.body.id}`);
+      if (!['waiting', 'exchanging'].includes(status.body.state)) settled = status.body;
+      else await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.equal(settled?.state, 'ready', settled?.message);
+    return settled;
+  };
+
+  const first = await authorize(await api('/integrations/oauth/start', { url: service.url, name: 'Reauthorized' }));
+  const connectionId = first.connectionId;
+  const before = (await api('/connections')).body.connections.find(item => item.id === connectionId);
+
+  service.valid.delete('synthetic-access-token-1');
+  assert.equal((await api(`/connections/${connectionId}/tools`)).status, 401);
+  assert.equal((await api('/mcp/access')).body.connections.find(item => item.id === connectionId).authorization, 'reauthorization_required');
+
+  // The owner authorizes again from the settings row; the address comes from
+  // the saved connection, never from the renderer.
+  const again = await api('/integrations/oauth/start', { connectionId });
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  const renewed = await authorize(again);
+  assert.equal(renewed.connectionId, connectionId);
+  assert.equal((await api('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
+  assert.equal((await api('/mcp/access')).body.connections.find(item => item.id === connectionId).authorization, undefined);
+  const tools = await api(`/connections/${connectionId}/tools`);
+  assert.equal(tools.status, 200, JSON.stringify(tools.body));
+  assert.ok(!JSON.stringify(before).includes('synthetic-access-token'));
+});

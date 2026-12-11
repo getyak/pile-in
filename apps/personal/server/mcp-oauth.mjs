@@ -205,8 +205,7 @@ export class MCPOAuth {
 
   async start(input = {}, signal) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalidInput();
-    if (Object.keys(input).some(key => !['presetId', 'url', 'name', 'connectionId', 'clientId'].includes(key))) throw invalidInput();
-    if (input.clientId !== undefined && (typeof input.clientId !== 'string' || input.clientId.length < 8 || input.clientId.length > 160)) throw invalidInput();
+    if (Object.keys(input).some(key => !['presetId', 'url', 'name', 'connectionId'].includes(key))) throw invalidInput();
     let url = input.url, name = input.name, presetId;
     if (input.presetId) {
       const preset = this.preset?.(input.presetId);
@@ -508,7 +507,9 @@ export class MCPOAuth {
 
   async disconnect(connectionId) {
     const metadata = this.store.get('mcp_oauth_connection', connectionId);
-    if (!metadata) return { remoteRevocation: 'not_configured' };
+    // Without an OAuth grant there is nothing of ours to revoke, and no result
+    // to report: another credential owner keeps the field for its own answer.
+    if (!metadata) return {};
     if (this.activeConnections.has(connectionId) || this.refreshing.has(connectionId)) {
       throw new APIError(409, 'oauth_connection_busy', '这个连接的授权正在更新，请稍后核对');
     }
