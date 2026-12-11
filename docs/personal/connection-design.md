@@ -46,7 +46,7 @@ GET-479 · 2026-11-10。沿用现有 macOS 个人工作间，把协议、地址�
 
 **你的个人 Agent** 固定 Grok Bot、Muse、ChatGPT Dots、Cue。Muse/Dots 通过服务网页会话工作，Grok Bot/Cue 使用原连接器的专属授权与 API 适配；不是通用 OAuth。个人模式使用独立 `personal-services` 存储和 `persist:agentstudio-personal-services-*` 分区，不迁移旧 Matrix 或其它浏览器 profile。等待、选择、输入、取消和恢复都经固定 `nativeIntegration`；主进程登记后才 ready，`canOpen: false` 显示去原 App 确认。服务内部工具和决定仍由原服务处理，不自动批准。
 
-**常用能力** 提供 DeepWiki/Exa 固定公开 MCP 预设，点击后做真实握手与工具发现，成功才显示已连接，已有连接禁重复。自己的服务只需 URL，可选 Bearer：尝试同源标准 Agent Card，识别 A2A 名称/端点，否则尝试 MCP 初始化。失败保留输入；高级表单保留旧 testids。不会扫描端口段或支持 stdio MCP；URL 不含账号、查询参数或片段，远端要求 HTTPS，HTTP 仅限回环。连接不代替后续精确内容、参数与读回范围批准。
+**常用能力** 提供固定 MCP 预设目录：DeepWiki/Exa 是公开服务，点击后做真实握手与工具发现，成功才显示已连接，已有连接禁重复；Notion、Linear、GitLab、Sentry、Supabase 在浏览器里授权后连接；GitHub 只接受它自己的访问令牌。目录条目按服务自己声明的 scope 申请授权，其中可能含写权限；工具层面的收窄在范围编辑器里做。自己的服务只需 URL，可选 Bearer：尝试同源标准 Agent Card，识别 A2A 名称/端点，否则尝试 MCP 初始化。失败保留输入；高级表单保留旧 testids。不会扫描端口段或支持 stdio MCP；URL 不含账号、查询参数或片段，远端要求 HTTPS，HTTP 仅限回环。连接不代替后续精确内容、参数与读回范围批准。
 
 ## 凭据与界面的准确边界
 

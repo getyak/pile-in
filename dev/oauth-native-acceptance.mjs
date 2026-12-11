@@ -110,6 +110,9 @@ try {
   await page.getByTestId('personal-tab-connections').click();
   await expect(page.getByTestId('personal-preset-authorize-notion')).toBeVisible();
   await expect(page.getByTestId('personal-preset-authorize-linear')).toBeVisible();
+  await expect(page.getByTestId('personal-preset-authorize-gitlab')).toBeVisible();
+  await expect(page.getByTestId('personal-preset-authorize-sentry')).toBeVisible();
+  await expect(page.getByTestId('personal-preset-authorize-supabase')).toBeVisible();
   await expect(page.getByTestId('personal-preset-token-github')).toBeVisible();
   await expect(page.getByTestId('personal-preset-connect-deepwiki')).toBeVisible();
   console.log('PASS the service catalog offers browser authorization, a token form and public connects');

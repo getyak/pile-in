@@ -10,6 +10,9 @@ export const TOOL_PRESETS = Object.freeze([
   { id: 'exa', name: 'Exa 搜索', description: '搜索公开网页与技术资料', type: 'mcp', url: 'https://mcp.exa.ai/mcp', account: '公开入口，无需填写密钥', auth: 'none', website: 'https://exa.ai/mcp' },
   { id: 'notion', name: 'Notion', description: '读取与更新你的 Notion 页面和数据库', type: 'mcp', url: 'https://mcp.notion.com/mcp', account: '在浏览器中授权你的 Notion 账号', auth: 'oauth', website: 'https://developers.notion.com/guides/mcp/get-started-with-mcp' },
   { id: 'linear', name: 'Linear', description: '查看与更新你的 Linear 议题和项目', type: 'mcp', url: 'https://mcp.linear.app/mcp', account: '在浏览器中授权你的 Linear 账号', auth: 'oauth', website: 'https://linear.app/docs/mcp' },
+  { id: 'gitlab', name: 'GitLab', description: '读取与更新你的 GitLab 项目、议题与合并请求', type: 'mcp', url: 'https://gitlab.com/api/v4/mcp', account: '在浏览器中授权你的 GitLab 账号（需先在 GitLab 里允许访问 MCP 服务器）', auth: 'oauth', website: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/' },
+  { id: 'sentry', name: 'Sentry', description: '查看与更新你的 Sentry 报错和议题', type: 'mcp', url: 'https://mcp.sentry.dev/mcp', account: '在浏览器中授权你的 Sentry 账号', auth: 'oauth', website: 'https://docs.sentry.io/product/sentry-mcp/' },
+  { id: 'supabase', name: 'Supabase', description: '读取与更新你的 Supabase 项目和数据库', type: 'mcp', url: 'https://mcp.supabase.com/mcp', account: '在浏览器中授权你的 Supabase 账号', auth: 'oauth', website: 'https://supabase.com/docs/guides/ai-tools/mcp' },
   { id: 'github', name: 'GitHub', description: '读取仓库、议题与拉取请求', type: 'mcp', url: 'https://api.githubcopilot.com/mcp/', account: '需要你的 GitHub 访问令牌', auth: 'token', website: 'https://github.com/github/github-mcp-server' },
 ]);
 

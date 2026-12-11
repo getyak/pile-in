@@ -273,7 +273,11 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   };
   const removeConnection = async (connection: { id: string; name: string }) => {
     const receipt = await api<{ remoteRevocation?: string }>(`/connections/${encodeURIComponent(connection.id)}`, undefined, "DELETE");
-    if (receipt.remoteRevocation === "unconfirmed") {
+    // Only a confirmed revocation is silent. A service that refused the
+    // request, or that has no revocation endpoint at all, may still hold a
+    // live grant. A connection neither module owns reports "not_configured",
+    // which says nothing about a remote grant and stays quiet.
+    if (receipt.remoteRevocation === "unconfirmed" || receipt.remoteRevocation === "not_supported") {
       setRemovalWarnings(previous => [...previous.filter(item => item.id !== connection.id), { id: connection.id, name: connection.name }]);
     }
   };
@@ -489,7 +493,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       </div>}
       {customRows("mcp")}
       {removalWarnings.map(connection => <p className="nango-receipt-warning" role="status" key={connection.id} data-testid={`personal-nango-removal-receipt-${connection.id}`}>
-        {connection.name} 已从本机移除。Nango 远端会话撤销尚未确认，可能保持有效至原会话过期；请到 Nango 核对。
+        {connection.name} 已从本机移除。远端会话撤销尚未确认，可能保持有效至原会话过期；请到 {connection.name} 核对。
       </p>)}
     </section>
 

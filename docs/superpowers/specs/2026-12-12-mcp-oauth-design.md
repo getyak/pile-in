@@ -55,7 +55,7 @@
 - 只有授予本身被拒绝（`invalid_grant` 一类）才把连接记为失效；连接建立阶段就失败（`ECONNREFUSED`、DNS 解析失败，`oauth_token_endpoint_unreachable`）或候选凭据无法通过真实工具发现时保留原状态并原样报错，连接不会被误报成需要重新授权。请求可能已被处理（超时、5xx、服务在请求途中重置连接）仍按结果未知处理，因为刷新令牌可能已被轮换。
 - 失效连接不能再被开启、授权给 Agent 或挂到聊天（均返回 `mcp_authorization_required`），也不能把范围交给任何新的 Agent 或聊天；但已保存的范围仍可收窄或关闭。版本过期的保存先报 `version_conflict`，不会误导用户去重新授权。手工添加的授权连接在自己的行上显示失效状态并提供「重新授权」。
 - 令牌交换或刷新结果未知时不自动重试，连接记为 `authorization_uncertain`，只能由用户重新授权。
-- 移除连接时按 RFC 7009 尝试撤销，并像 Nango 一样单独报告 `remoteRevocation: revoked | already_absent | unconfirmed`；本地删除不因远端未确认而阻塞。
+- 移除连接时按 RFC 7009 尝试撤销，并像 Nango 一样单独报告 `remoteRevocation`：浏览器授权的连接为 `revoked | unconfirmed | not_supported`，Nango 连接为 `revoked | already_absent | unconfirmed`；本地删除不因远端未确认而阻塞。
 
 ## 界面
 
