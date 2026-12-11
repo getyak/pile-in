@@ -12,7 +12,7 @@ const base64url = value => createHash('sha256').update(value).digest('base64url'
 
 async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, clientSecret = false } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
-  let challenge = null, issued = 0, blockMcp = false;
+  let challenge = null, issued = 0, blockMcp = false, reset = false;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     let raw = ''; for await (const chunk of request) raw += chunk;
@@ -49,6 +49,9 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
     }
     if (url.pathname === '/token') {
       calls.token++;
+      // Drop the socket under the client, so it fails at once instead of
+      // waiting for its own timeout.
+      if (reset) { request.socket.destroy(); return; }
       if (tokenStatus !== 200) { response.writeHead(tokenStatus).end('synthetic upstream failure'); return; }
       const form = new URLSearchParams(raw);
       assert.equal(form.get('resource'), `${origin}/mcp`);
@@ -71,7 +74,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   return { origin: `http://127.0.0.1:${server.address().port}`, url: `http://127.0.0.1:${server.address().port}/mcp`, calls, valid,
-    rememberChallenge: value => { challenge = value; }, blockMcp: value => { blockMcp = value; } };
+    rememberChallenge: value => { challenge = value; }, blockMcp: value => { blockMcp = value; }, resetToken: value => { reset = value; } };
 }
 
 async function fixture(t, serviceOptions) {
@@ -329,6 +332,9 @@ test('a one-character authorization code cannot rewrite unrelated responses', as
   assert.equal(store.vault.secrets.has('a'), false);
   assert.equal(store.vault.redactString('a plain message'), 'a plain message');
   assert.match(store.get('mcp_oauth_flow', flow.id).id, /flow/);
+  // Redacting a one-character code would rewrite the record, so the record
+  // keeps our own words instead of the service's text.
+  assert.equal(store.get('mcp_oauth_flow', flow.id).message, '授权没有完成，请重新发起');
 });
 
 test('a token endpoint that cannot be reached leaves the connection authorized', { timeout: 30_000 }, async t => {
@@ -341,6 +347,26 @@ test('a token endpoint that cannot be reached leaves the connection authorized',
   store.put('mcp_oauth_connection', { ...metadata, tokenEndpoint: 'http://127.0.0.1:1/token', expiresAt: new Date(Date.now() - 1000).toISOString() });
   await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /令牌端点/);
   assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+});
+
+test('a token endpoint that resets the connection after receiving the request leaves the outcome unknown', { timeout: 30_000 }, async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const metadata = store.require('mcp_oauth_connection', connectionId);
+  // The service received the request and dropped the connection, so its
+  // refresh token may already have been rotated.
+  service.resetToken(true);
+  store.put('mcp_oauth_connection', { ...metadata, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  const startedAt = Date.now();
+  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /重新授权/);
+  // The stored status, not the message, tells a lapsed grant from an
+  // unconfirmed one. It must be unconfirmed, and it must come from the reset
+  // rather than from the request timing out.
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorization_uncertain');
+  assert.equal(service.calls.token, 2);
+  assert.ok(Date.now() - startedAt < 5_000, 'the reset was not read as a timeout');
 });
 
 test('a client registration stays until its encrypted secret is really removed', async t => {

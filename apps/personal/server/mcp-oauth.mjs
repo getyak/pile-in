@@ -305,10 +305,14 @@ export class MCPOAuth {
       this.record(flow.id, 'ready', null, connection.id);
     } catch (cause) {
       const unknown = cause instanceof APIError && cause.code === 'oauth_token_outcome_unknown';
-      // A service may echo the code in its own error text. It is redacted for
-      // this record only: a short code must never enter the workspace-wide
-      // redaction set, where it would rewrite unrelated responses.
-      this.record(flow.id, unknown ? 'unknown' : 'failed', cause instanceof APIError ? cause.message : '授权没有完成，请重新发起', null, code);
+      // A service may echo the code in its own error text. A long code is
+      // redacted for this record only, so it never enters the workspace-wide
+      // set. A short one would rewrite every matching character of the record,
+      // so that record keeps our own words and no service text at all.
+      const short = code.length < 8;
+      const message = short ? (unknown ? tokenUnknown().message : '授权没有完成，请重新发起')
+        : (cause instanceof APIError ? cause.message : '授权没有完成，请重新发起');
+      this.record(flow.id, unknown ? 'unknown' : 'failed', message, null, short ? null : code);
     } finally {
       this.dropVerifier(flow);
     }
@@ -393,10 +397,11 @@ export class MCPOAuth {
     let response;
     try { response = await this.fetch(target.tokenEndpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs), headers, body: body.toString() }); }
     catch (cause) {
-      // A timeout may have been processed, so its outcome stays unknown. A
-      // connection that never reached the endpoint leaves the grant as it was,
+      // A timeout may have been processed, and so may a connection the
+      // service reset after it received the request. Both stay unknown. A
+      // request that never reached the endpoint leaves the grant as it was,
       // and the next use can try again.
-      if (cause?.name === 'TimeoutError' || cause?.name === 'AbortError') throw tokenUnknown();
+      if (cause?.name === 'TimeoutError' || cause?.name === 'AbortError' || ['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE'].includes(cause?.cause?.code)) throw tokenUnknown();
       throw new APIError(503, 'oauth_token_endpoint_unreachable', '无法连接服务的令牌端点，授权状态没有改变，请稍后重试');
     }
     if (response.status >= 500) { await response.body?.cancel().catch(() => {}); throw tokenUnknown(); }

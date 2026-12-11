@@ -115,7 +115,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       <span>{dirty ? "尚未保存" : connection.access.enabled && (!threadId || connection.access.threadIds.includes(threadId)) ? "已开启范围" : "未开启"}{connection.authorization && " · 需要重新授权"}</span>
     </summary>
     <form className="mcp-access-form" data-testid={`${prefix}-form`} onSubmit={event => { event.preventDefault(); void save(); }}>
-      {connection.authorization && <p className="field-help" role="status" data-testid={`${prefix}-stale`}>这个连接的浏览器授权已失效。范围可以先保存，重新授权后才会恢复调用。</p>}
+      {connection.authorization && <p className="field-help" role="status" data-testid={`${prefix}-stale`}>这个连接的浏览器授权已失效。范围可以收窄或关闭；扩大范围需要先重新授权。</p>}
       <label className="mcp-access-check">
         <input type="checkbox" data-testid={`${prefix}-enabled`} checked={draft.enabled} disabled={saving} onChange={event => update({ enabled: event.target.checked })} />
         <span>开启此连接的 Agent 访问{threadId && <small>适用于该连接已选中的所有聊天</small>}</span>

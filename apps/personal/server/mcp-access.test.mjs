@@ -71,6 +71,22 @@ test('a lapsed authorization cannot be granted to anything new, but the saved sc
   assert.equal(disabled.enabled, false);
 });
 
+test('a lapsed authorization is refused when dropping a chat override widens that chat, and closing it is always allowed', async t => {
+  const f = await fixture(t);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  // This chat allows nobody while the default list holds an Agent.
+  const granted = f.enable({ contactIds: ['planner'], threadContactIds: { chat: [] } });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  // Dropping the override hands the default list to that chat.
+  assert.throws(() => f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] }), { code: 'mcp_authorization_required' });
+  // Keeping it is still allowed.
+  const kept = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: { chat: [] }, toolNames: ['read_trip'] });
+  assert.deepEqual(kept.threadContactIds, { chat: [] });
+  // Turning the connection off is allowed even when the saved lists grow.
+  const closed = f.access.save('trip', { version: kept.version, enabled: false, contactIds: ['planner', 'writer'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] });
+  assert.equal(closed.enabled, false);
+});
+
 test('MCP discovery is disabled by default and filters both agent/chat/tool scopes', async t => {
   const f = await fixture(t);
   assert.deepEqual((await f.search()).tools, []); assert.equal(f.discoveries(), 0);

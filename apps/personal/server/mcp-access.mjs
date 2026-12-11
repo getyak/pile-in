@@ -43,13 +43,22 @@ export class MCPAccess {
   }
   /** Whether a save hands the connection to something it was not granted to before. */
   #addsGrant(previous, next) {
-    if (next.enabled && !previous?.enabled) return true;
+    // Nothing is granted while the connection is off, so a save that turns it
+    // off is never refused for a lapsed grant.
+    if (!next.enabled) return false;
+    if (!previous?.enabled) return true;
     const before = { contactIds: [], threadIds: [], federatedContactIds: [], threadContactIds: {}, ...previous };
     const adds = (values = [], existing = []) => values.some(value => !existing.includes(value));
     if (adds(next.contactIds, before.contactIds) || adds(next.threadIds, before.threadIds) || adds(next.federatedContactIds, before.federatedContactIds)) return true;
-    const overrides = before.threadContactIds || {};
-    return Object.entries(next.threadContactIds || {}).some(([threadId, ids]) =>
-      adds(ids, Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds));
+    // A chat without an override uses the default list, so removing an
+    // override widens that chat exactly as adding one would.
+    const overrides = before.threadContactIds || {}, nextOverrides = next.threadContactIds || {};
+    for (const threadId of new Set([...Object.keys(overrides), ...Object.keys(nextOverrides)])) {
+      const was = Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds;
+      const now = Object.hasOwn(nextOverrides, threadId) ? nextOverrides[threadId] : next.contactIds;
+      if (adds(now, was)) return true;
+    }
+    return false;
   }
   policy(connectionId) {
     return this.store.get('mcp_access', connectionId) || {
