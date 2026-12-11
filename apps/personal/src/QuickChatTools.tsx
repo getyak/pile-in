@@ -4,6 +4,7 @@ import { api, key, RequestError } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { Access, AccessConnection, Catalog } from "./MCPAccess";
 import { containsConnectionSecret, parseDiscoveryInput } from "./quick-discovery";
+import { announceAccessChanged } from "./access-events";
 import type { Connection } from "./types";
 import "./quick-chat-tools.css";
 
@@ -169,6 +170,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
       if (preview.type === "mcp") setToken("");
       setNotice(`${saved.name} 已连接，正在保存聊天范围…`);
       onSaved?.();
+      announceAccessChanged();
     }
     const latest = await api<Catalog>("/mcp/access");
     if (!mounted.current) return;
@@ -207,6 +209,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     }));
     setNotice(`${connection.name} 已用于当前聊天。`);
     onSaved?.();
+    announceAccessChanged();
   }
 
   const updateAddress = (value: string) => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
+import { ACCESS_CHANGED, announceAccessChanged } from "./access-events";
 import type { Integrations } from "./types";
 
 export type Access = {
@@ -85,6 +86,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       setDraft(draftFor(saved)); setDirty(false); pending.current = null; setConflict(false);
       setNotice("范围已保存；实际调用仍需逐次审批。");
       await onSaved();
+      announceAccessChanged();
     } catch (error) {
       setError(errorText(error));
       if (error instanceof RequestError && error.status === 409) setConflict(true);
@@ -210,6 +212,12 @@ export function MCPAccess({ threadId, refreshToken }: { threadId?: string; refre
     void refresh();
     return () => { epoch.current++; };
   }, [refresh, refreshToken]);
+  // Another editor or the chat tool panel saved a scope while this one was open.
+  useEffect(() => {
+    const reload = () => { void refresh(); };
+    window.addEventListener(ACCESS_CHANGED, reload);
+    return () => window.removeEventListener(ACCESS_CHANGED, reload);
+  }, [refresh]);
   return <section className="integration-section mcp-access" data-testid={threadId ? "personal-chat-mcp-access" : "personal-mcp-access"}>
     <div className="integration-section-heading">
       <h3>MCP 访问范围</h3>
