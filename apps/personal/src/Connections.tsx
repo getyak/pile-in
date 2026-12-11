@@ -30,7 +30,7 @@ const platformLabel: Partial<Record<string, string>> = { darwin: "macOS", linux:
 const FLOW_KEY = "agentstudio.personal.native-connection-flow";
 const terminal = (state: string) => ["ready", "failed", "cancelled"].includes(state);
 type Flow = { flowId: string; scope: "local" | "service"; title: string; progress: NativeIntegrationReply };
-type OAuthProgress = { id: string; state: string; expiresAt?: string; authorizationUrl?: string; connectionId?: string; message?: string; errorCode?: string };
+type OAuthProgress = { id: string; state: string; expiresAt?: string; authorizationUrl?: string; connectionId?: string; message?: string; errorCode?: string; retryable?: boolean };
 type OAuthFlow = { flowId: string; title: string; progress: OAuthProgress };
 const oauthActive = (state: string) => state === "waiting" || state === "exchanging";
 // A settled attempt that is not ready must not wear the ready styling: a
@@ -39,8 +39,9 @@ const oauthActive = (state: string) => state === "waiting" || state === "exchang
 // a state this app does not know is never shown as calm.
 const oauthTone = (state: string) => oauthActive(state) ? "waiting" : state === "ready" ? "ready" : state === "cancelled" ? "cancelled" : "failed";
 // A request this app built wrongly is refused the same way every time, so
-// offering to start it again would only repeat the refusal.
-const oauthRetryable = (progress: OAuthProgress) => !["invalid_scope", "unsupported_response_type", "unauthorized_client", "invalid_request"].includes(progress.errorCode ?? "");
+// offering to start it again would only repeat the refusal. The server owns
+// that list and says so here; this side keeps no copy of it.
+const oauthRetryable = (progress: OAuthProgress) => progress.retryable !== false;
 type AddressMode = Connection["type"] | "advanced";
 const RUN_STATES: Record<Run["status"], string> = {
   queued: "已排队", running: "运行中", needs_input: "等待决定", blocked: "受阻", verifying: "核验中",
@@ -503,6 +504,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {oauth && <div ref={oauthPanel} className={`integration-flow flow-${oauthTone(oauth.progress.state)}`} data-testid="personal-oauth-flow" aria-label={`${oauth.title} 浏览器授权`}>
         <div className="integration-flow-heading"><strong>{oauth.title} · 浏览器授权</strong><button className="icon-button" aria-label="关闭授权进度" onClick={() => { oauthInput.current = null; setOAuth(null); }}><X size={16} /></button></div>
         <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? "授权完成，连接已建立。" : oauth.progress.state === "exchanging" ? "已收到授权，正在核对连接…" : oauthActive(oauth.progress.state) ? "请在打开的浏览器页面完成授权；这里会继续核对进度。" : "这次授权没有完成，可以重新发起。")}</p>
+        {!oauthActive(oauth.progress.state) && oauth.progress.errorCode && <p className="field-help" data-testid="personal-oauth-error-code">服务返回的错误码：{oauth.progress.errorCode}</p>}
         {oauthActive(oauth.progress.state) && authorizationLink && (browserNote
           ? <div className="integration-flow-input"><p className="field-help" role="status" data-testid="personal-oauth-browser-note">{browserNote}</p><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
           : <details className="integration-details integration-login-link"><summary>改用其他浏览器打开</summary>

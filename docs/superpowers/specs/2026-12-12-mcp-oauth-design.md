@@ -36,7 +36,7 @@
    同一个地址已有浏览器授权的连接时，不再发起第二次授权（`oauth_connection_exists`），由该连接自己的「重新授权」入口续期，避免留下两个只差凭据的连接。
 6. 生成 PKCE（`S256`）与 `state`，在 `127.0.0.1` 随机端口启动只接受一次请求的回调监听（固定路径 `/oauth/callback`，十分钟过期）。流程记录落库，PKCE 校验器与客户端密钥入 vault。
 7. 返回 `{flowId, authorizationUrl, expiresAt}`。界面通过个人专用的固定 IPC 打开浏览器；没有桌面桥接时只显示可复制的链接。
-8. 回调到达时核对 `state` 与未过期、未使用的流程，向令牌端点交换授权码（带 `code_verifier`、`redirect_uri` 与 RFC 8707 的 `resource`）。成功后用现有连接保存路径建立 MCP 连接并做真实工具发现；浏览器只收到不含任何令牌的完成页。回调带 `error`（含空值）时不交换令牌，流程记为 `failed`，监听随即关闭，PKCE 校验器与本机的客户端注册记录及密钥一并清除（服务端的动态注册本身不撤销）；提示只用本应用自己的措辞，服务给的 `error_description` 文本既不记录也不显示，`error` 码若是受限 token 则单独存为 `errorCode` 供诊断，并据此分流：`access_denied` 说明这次授权被拒绝，`invalid_scope`、`unsupported_response_type`、`unauthorized_client`、`invalid_request` 说明重新发起也会得到同样的结果。
+8. 回调到达时核对 `state` 与未过期、未使用的流程，向令牌端点交换授权码（带 `code_verifier`、`redirect_uri` 与 RFC 8707 的 `resource`）。成功后用现有连接保存路径建立 MCP 连接并做真实工具发现；浏览器只收到不含任何令牌的完成页。回调带 `error`（含空值）时不交换令牌，流程记为 `failed`，监听随即关闭，PKCE 校验器与本机的客户端注册记录及密钥一并清除（服务端的动态注册本身不撤销）；提示只用本应用自己的措辞，服务给的 `error_description` 文本既不记录也不显示，`error` 码若是受限 token 则单独存为 `errorCode` 供诊断，并据此分流：`access_denied` 说明这次授权被拒绝，`invalid_scope`、`unsupported_response_type`、`unauthorized_client`、`invalid_request` 说明重新发起也会得到同样的结果，并由服务端在流程状态里给出 `retryable: false`，渲染进程不自己维护这份码表；`temporarily_unavailable` 说明服务这次没能完成、可以稍后再试。
 9. `GET /api/integrations/oauth/flows/:id` 供界面轮询；`POST /api/integrations/oauth/flows/:id/cancel` 关闭监听并作废流程。
 
 ## 凭据与存储

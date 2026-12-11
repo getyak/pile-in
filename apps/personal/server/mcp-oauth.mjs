@@ -397,7 +397,9 @@ export class MCPOAuth {
   publicFlow(flow) {
     return { id: flow.id, state: flow.status, expiresAt: flow.expiresAt, ...(flow.authorizationUrl ? { authorizationUrl: flow.authorizationUrl } : {}),
       ...(flow.connectionId ? { connectionId: flow.connectionId } : {}), ...(flow.message ? { message: flow.message } : {}),
-      ...(flow.errorCode ? { errorCode: flow.errorCode } : {}) };
+      // The renderer must not keep its own copy of which refusals cannot
+      // succeed again, so this module says whether starting again can help.
+      ...(flow.errorCode ? { errorCode: flow.errorCode, retryable: !unretryableRefusals.has(flow.errorCode) } : {}) };
   }
 
   // ---- tokens ----------------------------------------------------------

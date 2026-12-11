@@ -308,6 +308,7 @@ try {
   assert.equal(await inView(), false, 'the waiting panel starts out of view');
   assert.equal((await fetch(deniedRedirect)).status, 200);
   await expect(flow).toContainText('这次授权被拒绝了', { timeout: 20_000 });
+  await expect(page.getByTestId('personal-oauth-error-code')).toContainText('access_denied');
   await expect(flow).not.toContainText('synthetic-service-words');
   assert.ok(await flow.evaluate(node => node.classList.contains('flow-failed')), 'a refused attempt is not styled as ready');
   await expect(page.getByTestId('personal-oauth-retry')).toBeVisible();
@@ -336,6 +337,7 @@ try {
   refusedRedirect.search = new URLSearchParams({ error: 'invalid_scope', state: refused.searchParams.get('state') }).toString();
   assert.equal((await fetch(refusedRedirect)).status, 200);
   await expect(flow).toContainText('重新发起也会得到同样的结果', { timeout: 20_000 });
+  await expect(page.getByTestId('personal-oauth-error-code')).toContainText('invalid_scope');
   await expect(page.getByTestId('personal-oauth-retry')).toHaveCount(0);
   assert.equal(calls.token, tokensBeforeDenial, 'a refusal exchanges nothing');
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);

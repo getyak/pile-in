@@ -190,6 +190,7 @@ test('a refusal in the browser settles without a token exchange and keeps the se
     // Our own words, never the text the service chose for this callback.
     assert.equal(status.message, expected);
     assert.equal(status.errorCode, code, 'the bounded code is kept for diagnosis');
+    assert.equal(status.retryable, code ? code !== 'invalid_scope' : undefined, 'the server says whether starting again can help');
     assert.equal(service.calls.token, 0, 'nothing was exchanged');
     assert.equal(store.list('connection').length, 0, 'no connection was saved');
     // The registration and the verifier belong to no live flow any more.
