@@ -201,3 +201,47 @@ test('a service that rejects a fresh credential is reported and recovers on the 
   const renewed = await api('/mcp/access');
   assert.equal(renewed.body.connections.find(item => item.id === connectionId).authorization, undefined);
 });
+test('a token preset connects only with its own access token', async t => {
+  const expected = 'synthetic-preset-token';
+  const server = http.createServer(async (request, response) => {
+    let raw = ''; for await (const chunk of request) raw += chunk;
+    const json = (status, body) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
+    if ((request.headers.authorization || '').slice(7) !== expected) return json(401, { error: 'unauthorized' });
+    const rpc = JSON.parse(raw);
+    if (rpc.method === 'notifications/initialized') { response.writeHead(202).end(); return; }
+    const result = rpc.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'synthetic-token' } }
+      : rpc.method === 'tools/list' ? { tools: [tool] }
+      : { content: [{ type: 'text', text: 'SYNTHETIC_OK' }] };
+    return json(200, { jsonrpc: '2.0', id: rpc.id, result });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const dataDir = await mkdtemp(join(tmpdir(), 'mcp-token-preset-'));
+  const toolPresets = [{ id: 'synthetic-token', name: 'Synthetic Token', description: '合成令牌服务', type: 'mcp',
+    url: `http://127.0.0.1:${server.address().port}/mcp`, account: '需要访问令牌', auth: 'token' }];
+  const app = await createPersonalServer({ dataDir, port: 0, codexCommand: '/synthetic/no-real-cli', toolPresets, discoverLocalAgents: async () => ({ agents: [] }) });
+  await app.listen();
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const api = async (path, body, method) => {
+    const response = await fetch(`http://127.0.0.1:${app.address().port}/api${path}`,
+      body === undefined && !method ? {} : { method: method ?? 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() };
+  };
+
+  const missing = await api('/integrations/connect', { presetId: 'synthetic-token' });
+  assert.equal(missing.status, 401);
+  assert.equal(missing.body.error.code, 'integration_auth_required');
+
+  const wrong = await api('/integrations/connect', { presetId: 'synthetic-token', token: 'synthetic-wrong-token' });
+  assert.ok(wrong.status >= 400, 'a rejected token must not create a connection');
+  assert.equal((await api('/connections')).body.connections.length, 0);
+
+  const connected = await api('/integrations/connect', { presetId: 'synthetic-token', token: expected, clientId: 'synthetic-token-preset-1' });
+  assert.equal(connected.status, 201, JSON.stringify(connected.body));
+  assert.ok(!JSON.stringify(connected.body).includes(expected), 'the token is not echoed');
+  const catalog = await api('/mcp/access');
+  assert.equal(catalog.body.presets.find(item => item.id === 'synthetic-token').connectionId, connected.body.id);
+  const tools = await api(`/connections/${connected.body.id}/tools`);
+  assert.equal(tools.status, 200);
+  assert.ok(tools.body.tools.some(item => item.name === 'synthetic_read'));
+});
