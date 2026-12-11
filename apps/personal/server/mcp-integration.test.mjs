@@ -14,7 +14,7 @@ const tool = { name: 'read_trip', description: 'Read synthetic trip', inputSchem
 let serial = 0;
 const key = () => `mcp-integration-${++serial}`;
 
-async function fixture(t, agentId, { repeatCursor = false, afterRequest, failCall = false, callStatus } = {}) {
+async function fixture(t, agentId, { repeatCursor = false, afterRequest, failCall = false, callStatus, callText } = {}) {
   let writes = 0, receipt, requestCount = 0;
   const writeIds = [];
   const changes = new EventEmitter(), dataDir = await mkdtemp(join(tmpdir(), 'agentroom-mcp-flow-'));
@@ -29,7 +29,7 @@ async function fixture(t, agentId, { repeatCursor = false, afterRequest, failCal
       writes++; writeIds.push(rpc.id);
       if (failCall) return response.destroy();
       if (callStatus) return response.writeHead(callStatus).end('Untrusted upstream response');
-      result = { content: [{ type: 'text', text: 'SYNTHETIC_TRIP_OK' }] };
+      result = { content: [{ type: 'text', text: callText ?? 'SYNTHETIC_TRIP_OK' }] };
     }
     else return response.writeHead(400).end();
     response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
@@ -148,6 +148,21 @@ for (const callStatus of [401, 404]) test(`MCP HTTP ${callStatus} after claim re
   const unknown = await f.wait(f.chat.id, thread => thread.runs.some(run => run.id === f.receipt().runId && run.status === 'unknown'));
   assert.doesNotMatch(unknown.runs.find(run => run.id === f.receipt().runId).error, /Untrusted upstream response/);
   assert.deepEqual(f.writeIds, [f.receipt().runId]);
+});
+
+test('a very long tool result is bounded in the chat message and kept whole in the execution record', async t => {
+  const callText = '长'.repeat(60_000);
+  const f = await fixture(t, 'codex', { callText });
+  await f.api(`/threads/${f.chat.id}/messages`, { text: '读取旅程', clientId: key() });
+  const pending = await f.wait(f.chat.id, thread => thread.decisions.some(item => item.state === 'pending'));
+  const decision = pending.decisions[0];
+  assert.equal((await f.api(`/decisions/${decision.id}`, { clientId: key(), version: decision.version, choice: 'approve' })).status, 200);
+  const completed = await f.wait(f.chat.id, thread => thread.runs.some(run => run.id === f.receipt().runId && run.status === 'completed'));
+  const message = completed.messages.find(item => item.runId === f.receipt().runId);
+  assert.ok(message.text.length < 20_000, `message length ${message.text.length}`);
+  assert.match(message.text, /完整响应保存在执行记录中/);
+  const run = completed.runs.find(item => item.id === f.receipt().runId);
+  assert.equal(run.remoteReceipt.result.content[0].text.length, callText.length);
 });
 
 test('repeated discovery cursor is rejected rather than using an incomplete catalog', async t => {

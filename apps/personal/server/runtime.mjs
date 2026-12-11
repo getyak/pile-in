@@ -356,10 +356,22 @@ function assertDecisionIdentity(store, decision, connection, kind = 'decision_id
   }
 }
 
+// A service may answer with megabytes of text. The chat message and the saved
+// artifact stay readable; the complete response remains in the execution record.
+const mcpVisibleTextLimit = 12_000;
 function mcpResultMarkdown(result, connection, toolName) {
   const escape = (value) => String(value).replace(/[\\`*_{}[\]()<>#|]/g, '\\$&').replace(/[\r\n]+/g, ' ');
-  const texts = result.content.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text);
-  let body = texts.join('\n\n');
+  let body = '', cut = false;
+  // Every text part shares one budget, so a service cannot multiply the limit
+  // by splitting its answer.
+  const append = (text) => {
+    const remaining = mcpVisibleTextLimit - body.length;
+    if (remaining <= 0) { cut = true; return; }
+    if (text.length <= remaining) { body += `${body ? '\n\n' : ''}${text}`; return; }
+    body += `${body ? '\n\n' : ''}${text.slice(0, remaining).toWellFormed()}`;
+    cut = true;
+  };
+  for (const part of result.content) if (part?.type === 'text' && typeof part.text === 'string') append(part.text);
   const resources = [];
   for (const part of result.content) {
     if (!part || part.type === 'text') continue;
@@ -368,12 +380,17 @@ function mcpResultMarkdown(result, connection, toolName) {
       let url;
       try { const parsed = new URL(resource.uri); if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password) url = parsed.href; } catch { /* describe non-web resources without fabricating a usable URL */ }
       resources.push(url ? `- 返回资源：[${escape(resource.name || resource.uri)}](<${url}>)` : `- 返回资源：${escape(resource.name || resource.uri || '未命名资源')}（可在执行记录查看原始内容）`);
-      if (typeof resource.text === 'string' && resource.text) resources.push('', resource.text);
+      if (typeof resource.text === 'string' && resource.text) {
+        const before = body; append(resource.text);
+        const added = body.slice(before.length).replace(/^\n\n/, '');
+        if (added) resources.push('', added);
+      }
     } else if (part.type === 'image' || part.type === 'audio') {
       resources.push(`- 服务返回${part.type === 'image' ? '图片' : '音频'}内容${part.mimeType ? `（${escape(part.mimeType)}）` : ''}，原始数据保存在执行记录中。`);
     } else resources.push(`- 服务返回 ${escape(part.type || '未识别类型')} 内容，原始响应保存在执行记录中。`);
   }
   if (resources.length) body += `${body ? '\n\n' : ''}${resources.join('\n')}`;
+  if (cut) body += `${body ? '\n\n' : ''}> 内容较长，这里只显示前 ${mcpVisibleTextLimit.toLocaleString('en-US')} 个字符；完整响应保存在执行记录中。`;
   if (!body.trim()) body = result.structuredContent ? '服务返回了结构化数据，没有可直接阅读的文本。可在执行记录中展开查看完整响应。' : '服务未返回文本或资源内容。调用响应已记录；没有生成或推断目录、文档或外部执行结果。';
   return `${body}\n\n---\n\n来源：[${escape(connection.name)}](<${connection.url}>) · 工具：${escape(toolName)}\n\n核验范围：已收到服务响应，并保存本机成果；这不代表外部写入已经独立验收。`;
 }
