@@ -277,6 +277,18 @@ test('a service without a revocation endpoint says it was not asked, and is stil
   assert.ok(!store.get('mcp_oauth_connection', connectionId));
 });
 
+test('a grant whose token can no longer be read says it was not asked, and is still removed locally', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  store.vault.remove(store.require('mcp_oauth_connection', connectionId).refreshRef);
+  const receipt = await oauth.disconnect(connectionId);
+  assert.equal(receipt.remoteRevocation, 'not_supported');
+  assert.equal(service.calls.revoke, 0);
+  assert.ok(!store.get('mcp_oauth_connection', connectionId));
+});
+
 test('a renewal whose new credential cannot be verified leaves the working grant in place', { timeout: 30_000 }, async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
