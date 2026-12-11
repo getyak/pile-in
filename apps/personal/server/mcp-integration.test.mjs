@@ -14,7 +14,7 @@ const tool = { name: 'read_trip', description: 'Read synthetic trip', inputSchem
 let serial = 0;
 const key = () => `mcp-integration-${++serial}`;
 
-async function fixture(t, agentId, { repeatCursor = false, afterRequest, failCall = false, callStatus, callText } = {}) {
+async function fixture(t, agentId, { repeatCursor = false, afterRequest, failCall = false, callStatus, callText, callResult } = {}) {
   let writes = 0, receipt, requestCount = 0;
   const writeIds = [];
   const changes = new EventEmitter(), dataDir = await mkdtemp(join(tmpdir(), 'agentroom-mcp-flow-'));
@@ -29,7 +29,7 @@ async function fixture(t, agentId, { repeatCursor = false, afterRequest, failCal
       writes++; writeIds.push(rpc.id);
       if (failCall) return response.destroy();
       if (callStatus) return response.writeHead(callStatus).end('Untrusted upstream response');
-      result = { content: [{ type: 'text', text: callText ?? 'SYNTHETIC_TRIP_OK' }] };
+      result = callResult ?? { content: [{ type: 'text', text: callText ?? 'SYNTHETIC_TRIP_OK' }] };
     }
     else return response.writeHead(400).end();
     response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
@@ -163,6 +163,21 @@ test('a very long tool result is bounded in the chat message and kept whole in t
   assert.match(message.text, /完整响应保存在执行记录中/);
   const run = completed.runs.find(item => item.id === f.receipt().runId);
   assert.equal(run.remoteReceipt.result.content[0].text.length, callText.length);
+});
+
+test('a structured-only tool result is shown as bounded JSON rather than an empty message', async t => {
+  const structuredContent = { trip: { id: 'synthetic-trip', stops: ['甲', '乙'], note: '``` 内部反引号 ```' } };
+  const f = await fixture(t, 'codex', { callResult: { content: [], structuredContent } });
+  await f.api(`/threads/${f.chat.id}/messages`, { text: '读取旅程', clientId: key() });
+  const pending = await f.wait(f.chat.id, thread => thread.decisions.some(item => item.state === 'pending'));
+  const decision = pending.decisions[0];
+  assert.equal((await f.api(`/decisions/${decision.id}`, { clientId: key(), version: decision.version, choice: 'approve' })).status, 200);
+  const completed = await f.wait(f.chat.id, thread => thread.runs.some(run => run.id === f.receipt().runId && run.status === 'completed'));
+  const message = completed.messages.find(item => item.runId === f.receipt().runId);
+  assert.match(message.text, /"stops"/);
+  assert.match(message.text, /````json/, 'the fence must outlast backticks inside the untrusted data');
+  assert.doesNotMatch(message.text, /没有可直接阅读的文本/);
+  assert.deepEqual(completed.runs.find(item => item.id === f.receipt().runId).remoteReceipt.result.structuredContent, structuredContent);
 });
 
 test('repeated discovery cursor is rejected rather than using an incomplete catalog', async t => {

@@ -490,6 +490,7 @@ export function DecisionView({
   let readable: {
     endpoint?: string;
     params?: { name?: string; arguments?: Record<string, unknown> };
+    readback?: { toolName?: string; arguments?: Record<string, unknown>; expected?: { path?: string; equals?: unknown } };
     content?: { request?: string; sources?: { name: string }[] };
   } | null = null;
   try {
@@ -565,6 +566,12 @@ export function DecisionView({
               <dd>{localService ? `${decision.identity?.label || "个人 Agent"} · 通过这台 Mac 连接` : readable.endpoint}</dd>
             </div>
           )}
+          {readable.params?.name && (
+            <div data-testid="personal-decision-tool">
+              <dt>调用工具</dt>
+              <dd>{readable.params.name}</dd>
+            </div>
+          )}
           {Object.entries(readable.params?.arguments ?? {}).map(
             ([name, value]) => (
               <div key={name}>
@@ -574,6 +581,29 @@ export function DecisionView({
                 </dd>
               </div>
             ),
+          )}
+          {readable.readback && (
+            <>
+              <div data-testid="personal-decision-readback">
+                <dt>读回核验</dt>
+                <dd>
+                  {readable.readback.toolName || "未指定读回工具"}；
+                  {readable.readback.expected?.path === undefined
+                    ? "未提供预期对照，执行后只保存读回回执"
+                    : `核对 ${readable.readback.expected.path} 等于 ${JSON.stringify(readable.readback.expected.equals)}`}
+                </dd>
+              </div>
+              {Object.entries(readable.readback.arguments ?? {}).map(
+                ([name, value]) => (
+                  <div key={`readback-${name}`}>
+                    <dt>{`读回 ${labels[name] ?? name}`}</dt>
+                    <dd>
+                      {typeof value === "string" ? value : JSON.stringify(value)}
+                    </dd>
+                  </div>
+                ),
+              )}
+            </>
           )}
           {readable.content?.request && (
             <div>

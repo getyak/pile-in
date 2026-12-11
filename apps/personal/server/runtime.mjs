@@ -359,6 +359,13 @@ function assertDecisionIdentity(store, decision, connection, kind = 'decision_id
 // A service may answer with megabytes of text. The chat message and the saved
 // artifact stay readable; the complete response remains in the execution record.
 const mcpVisibleTextLimit = 12_000;
+// A fenced block keeps untrusted JSON from closing its own fence.
+function fencedJson(value) {
+  const text = JSON.stringify(value, null, 2);
+  const longest = (text.match(/`+/g) || []).reduce((most, run) => Math.max(most, run.length), 0);
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `${fence}json\n${text}\n${fence}`;
+}
 function mcpResultMarkdown(result, connection, toolName) {
   const escape = (value) => String(value).replace(/[\\`*_{}[\]()<>#|]/g, '\\$&').replace(/[\r\n]+/g, ' ');
   let body = '', cut = false;
@@ -391,7 +398,14 @@ function mcpResultMarkdown(result, connection, toolName) {
   }
   if (resources.length) body += `${body ? '\n\n' : ''}${resources.join('\n')}`;
   if (cut) body += `${body ? '\n\n' : ''}> 内容较长，这里只显示前 ${mcpVisibleTextLimit.toLocaleString('en-US')} 个字符；完整响应保存在执行记录中。`;
-  if (!body.trim()) body = result.structuredContent ? '服务返回了结构化数据，没有可直接阅读的文本。可在执行记录中展开查看完整响应。' : '服务未返回文本或资源内容。调用响应已记录；没有生成或推断目录、文档或外部执行结果。';
+  if (!body.trim() && result.structuredContent !== undefined && result.structuredContent !== null) {
+    // A tool with an output schema may answer with structured data only. Show
+    // it as a bounded code block rather than telling the owner there is nothing
+    // to read; the complete object stays in the execution record.
+    const json = fencedJson(result.structuredContent);
+    body = json.length <= mcpVisibleTextLimit ? json : '服务返回了较大的结构化数据，这里不展开；完整响应保存在执行记录中。';
+  }
+  if (!body.trim()) body = '服务未返回文本或资源内容。调用响应已记录；没有生成或推断目录、文档或外部执行结果。';
   return `${body}\n\n---\n\n来源：[${escape(connection.name)}](<${connection.url}>) · 工具：${escape(toolName)}\n\n核验范围：已收到服务响应，并保存本机成果；这不代表外部写入已经独立验收。`;
 }
 

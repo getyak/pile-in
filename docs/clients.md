@@ -308,6 +308,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 |---|---|
 | Decision / approve / reject | `personal-decision`, `personal-decision-approve`, `personal-decision-reject` |
 | Exact tool or message preview | `personal-decision-preview-open`, `personal-decision-preview` |
+| Readable MCP tool name / readback plan | `personal-decision-tool`, `personal-decision-readback` |
 | Inline decision (same `data-decision-id` as inbox) | `im-inline-decision` |
 | Exact conversation authorization / status / revoke | `personal-decision-approve-conversation`, `personal-decision-grant`, `personal-decision-revoke` |
 | Original application instruction / real native opener when available | `personal-decision-original`, `personal-decision-open-original` |
