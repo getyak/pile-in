@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -255,12 +257,30 @@ try {
   const lapsedAgain = await request(`/connections/${connection.id}/tools`);
   assert.equal(lapsedAgain.status, 401, lapsedAgain.body?.error?.code);
   const scopeEditor = `personal-mcp-access-${connection.id}`;
-  await page.getByTestId(`${scopeEditor}-toggle`).click();
+  // The editor is a disclosure the scope step above left open, so opening it
+  // again would close it.
+  if (!(await page.getByTestId(`${scopeEditor}-form`).isVisible())) await page.getByTestId(`${scopeEditor}-toggle`).click();
   await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible({ timeout: 15_000 });
-  const started = page.waitForResponse(response => response.url().endsWith('/api/integrations/oauth/start') && response.request().method() === 'POST');
+  // The renderer reaches the workspace through the preload bridge, so a new
+  // flow is found in the workspace's own store instead of on the wire.
+  const storePath = join(profile, 'personal', 'personal.sqlite');
+  assert.ok(existsSync(storePath), `a new flow is recorded in the workspace store: ${storePath}`);
+  const waitingFlow = () => {
+    try {
+      const db = new DatabaseSync(storePath, { readOnly: true });
+      try {
+        return db.prepare("SELECT body FROM documents WHERE kind='mcp_oauth_flow'").all()
+          .map(row => JSON.parse(row.body)).filter(flow => flow.status === 'waiting' && flow.replaces === connection.id).at(-1) ?? null;
+      } finally { db.close(); }
+    } catch { return null; }
+  };
   await page.getByTestId(`${scopeEditor}-reauthorize`).click();
-  const renewed = new URL((await (await started).json()).authorizationUrl);
+  await expect(page.getByTestId(`${scopeEditor}-reauthorize`)).toHaveText('正在等待浏览器授权…');
+  await expect.poll(waitingFlow, { timeout: 15_000 }).toBeTruthy();
+  const started = waitingFlow();
+  const renewed = new URL((await request(`/integrations/oauth/flows/${started.id}`)).body.authorizationUrl);
   assert.equal(renewed.origin, new URL(serviceUrl).origin, 'authorization must stay on the service origin');
+  challenge = renewed.searchParams.get('code_challenge');
   const renewedCallback = new URL(renewed.searchParams.get('redirect_uri'));
   renewedCallback.search = new URLSearchParams({ code: 'synthetic-code', state: renewed.searchParams.get('state') }).toString();
   assert.equal((await fetch(renewedCallback)).status, 200);
