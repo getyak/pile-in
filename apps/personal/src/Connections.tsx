@@ -504,7 +504,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         <details className="credential-details"><summary>需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={ownToken} onChange={event => setOwnToken(event.target.value)} data-testid="personal-own-service-token" /></label><p className="field-help">凭据只用于这个连接，不交给模型。</p></details>
         {offersBrowserAuthorization(error, errorCode) && ownUrl.trim() && <button type="button" className="secondary-button" data-testid="personal-own-service-authorize" disabled={Boolean(busy)} onClick={() => {
           // Only the typed MCP form can authorize in a browser, so the address
-          // moves there instead of being typed a second time.
+          // moves there instead of being typed a second time. The address was
+          // checked when it was submitted, and an edited one is checked again.
+          if (containsConnectionSecret(ownUrl)) { setError("连接地址不能包含密码、查询参数或设备邀请。访问令牌请单独填写。"); setErrorCode(""); return; }
           lastAddressMode.current = "mcp"; setManual("mcp"); setUrl(ownUrl); setName(""); setToken(""); setError(""); setErrorCode(""); setOwnToken(""); setOwnOpen(false);
         }}>改用「添加 MCP 地址」授权</button>}
         <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => { setOwnToken(""); setOwnOpen(false); }}>取消</button><button className="integration-button" disabled={Boolean(busy)} data-testid="personal-own-service-save">{busy === "own-service" ? "正在识别…" : "连接"}</button></div>

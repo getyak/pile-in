@@ -1070,17 +1070,25 @@ function Messenger() {
     const contact = contacts.find(item => item.id === run.contactId);
     if (connection?.type !== "mcp" || contact?.kind !== "agent" || contact.binding?.type !== "local") return undefined;
     const receipt = run.remoteReceipt as { toolName?: unknown } | undefined;
-    const tool = typeof receipt?.toolName === "string" && receipt.toolName ? `（${receipt.toolName.slice(0, 80)}）` : "";
+    const tool = typeof receipt?.toolName === "string" && receipt.toolName ? `（「${receipt.toolName.slice(0, 80)}」）` : "";
     const settled = run.status === "completed";
+    // A blocked call with a receipt did run. Its readback either failed, or was
+    // never sent because the scope changed in between.
+    const blocked = run.status === "blocked" && Boolean(receipt);
+    const readbackUnsent = blocked && run.phase === "readback_blocked";
     return {
-      label: `让 ${contact.name} ${settled ? "用这条结果继续" : "根据这条失败继续"}`,
+      label: `让 ${contact.name} ${settled ? "用这条结果继续" : readbackUnsent ? "根据这次未读回继续" : blocked ? "根据这次核验失败继续" : "根据这条失败继续"}`,
       action: () => void (async () => {
         const id = thread.id;
         if (sendingRef.current) return;
         try {
           await api<Thread>(`/threads/${id}/messages`, { clientId: key(), text: settled
             ? `请根据上面刚返回的工具结果${tool}，继续完成我原来的请求。`
-            : `上面那次工具调用没有成功${tool}。请根据聊天里的错误记录决定下一步，不要重复同一个调用。` });
+            : readbackUnsent
+              ? `上面那次工具调用${tool}已经执行，但后续读回没有发送。请根据聊天里的记录决定下一步，不要重复同一个调用。`
+              : blocked
+                ? `上面那次工具调用${tool}已经执行，但读回核验没有通过。请根据聊天里的核验记录决定下一步，不要重复同一个调用。`
+              : `上面那次工具调用没有成功${tool}。请根据聊天里的错误记录决定下一步，不要重复同一个调用。` });
           await refresh();
         } catch (cause) { setError(errorText(cause)); }
       })(),

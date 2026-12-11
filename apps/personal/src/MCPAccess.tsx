@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { ACCESS_CHANGED, announceAccessChanged } from "./access-events";
@@ -42,13 +42,19 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const [conflict, setConflict] = useState(false);
   // A save that widened the scope was refused while the grant is lapsed.
   const [refused, setRefused] = useState(false);
-  const [grant, setGrant] = useState<{ active: boolean; url: string | null; message: string } | null>(null);
+  const [grant, setGrant] = useState<{ active: boolean; flowId: string | null; url: string | null; message: string } | null>(null);
   const grantTimer = useRef<number | undefined>(undefined);
+  const grantFlow = useRef<string | null>(null);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; if (grantTimer.current) window.clearTimeout(grantTimer.current); }, []);
+  // A development build mounts, cleans up and mounts again, so the flag is set
+  // in the effect itself.
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; if (grantTimer.current) window.clearTimeout(grantTimer.current); }; }, []);
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const pending = useRef<{ signature: string; clientId: string } | null>(null);
   const savingRef = useRef(false);
   const [serviceTools, setServiceTools] = useState<{ name: string; description: string }[] | null>(null);
+  const [toolFilter, setToolFilter] = useState("");
   const [toolsBusy, setToolsBusy] = useState(false);
   const [toolsError, setToolsError] = useState("");
   const currentThread = catalog.threads.find(thread => thread.id === threadId);
@@ -104,7 +110,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   // The editor is where a lapsed grant is noticed, so it is also where a new
   // one can be started. Nothing runs until the owner clicks.
   const reauthorize = async () => {
-    if (grant?.active) return;
+    // The start request has not returned yet, so the button alone cannot keep a
+    // second click from opening a second flow.
+    if (grant?.active || startingRef.current) return;
+    startingRef.current = true; setStarting(true);
     setError(""); setNotice("");
     try {
       const started = await api<{ id: string; state: string; authorizationUrl?: string }>("/integrations/oauth/start", { connectionId: id });
@@ -113,21 +122,45 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       const desktop = desktopBridge();
       const opened = link && desktop?.openExternal ? await desktop.openExternal(link).then(() => true, () => false) : false;
       if (!mounted.current) return;
-      setGrant({ active: true, url: opened ? null : link, message: "" });
+      grantFlow.current = started.id;
+      setGrant({ active: true, flowId: started.id, url: opened ? null : link, message: "" });
       const poll = async () => {
+        if (!mounted.current || grantFlow.current !== started.id) return;
         try {
           const latest = await api<{ id: string; state: string; message?: string }>(`/integrations/oauth/flows/${encodeURIComponent(started.id)}`);
-          if (!mounted.current) return;
-          if (latest.state === "ready") { setGrant(null); setRefused(false); setNotice("已重新授权，可以保存范围了。"); await onSaved(); return; }
+          if (!mounted.current || grantFlow.current !== started.id) return;
+          if (latest.state === "ready") {
+            grantFlow.current = null;
+            setGrant(null); setRefused(false); setNotice("已重新授权，可以保存范围了。");
+            await onSaved();
+            // Another panel may be showing the same lapsed grant.
+            announceAccessChanged();
+            return;
+          }
           if (!["waiting", "exchanging"].includes(latest.state)) {
-            setGrant({ active: false, url: null, message: latest.message || "这次授权没有完成，请重新发起。" });
+            grantFlow.current = null;
+            setGrant({ active: false, flowId: null, url: null, message: latest.message || "这次授权没有完成，请重新发起。" });
             return;
           }
         } catch { /* the next poll reports a settled flow */ }
-        if (mounted.current) grantTimer.current = window.setTimeout(poll, 1500);
+        if (mounted.current && grantFlow.current === started.id) grantTimer.current = window.setTimeout(poll, 1500);
       };
       grantTimer.current = window.setTimeout(poll, 1500);
     } catch (error) { if (mounted.current) setError(errorText(error)); }
+    finally { startingRef.current = false; if (mounted.current) setStarting(false); }
+  };
+  // A flow started here keeps its loopback listener open until it settles, so
+  // the owner can end it without leaving the editor.
+  const cancelGrant = async () => {
+    const flowId = grant?.flowId;
+    if (!grant?.active || !flowId) return;
+    grantFlow.current = null;
+    if (grantTimer.current) window.clearTimeout(grantTimer.current);
+    setGrant(null); setNotice("已停止等待这次授权；范围没有变化。");
+    try { await api(`/integrations/oauth/flows/${encodeURIComponent(flowId)}/cancel`, {}); }
+    catch { /* A flow that already settled needs no cancellation. */ }
+    // The flow may have completed while the owner was deciding.
+    await onSaved();
   };
   const selectedHere = !threadId || draft.threadIds.includes(threadId);
   // Typing tool names blind is impractical for services with dozens of tools,
@@ -147,7 +180,11 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
     } catch (error) { setToolsError(errorText(error)); }
     finally { setToolsBusy(false); }
   };
-  const listedTools = serviceTools?.slice(0, 200) ?? [];
+  // A service can offer dozens of tools, and the list is untrusted data that
+  // is only ever rendered as text.
+  const trimmedFilter = toolFilter.trim().toLowerCase();
+  const matchingTools = useMemo(() => (serviceTools ?? []).filter(tool => !trimmedFilter || `${tool.name} ${tool.description}`.toLowerCase().includes(trimmedFilter)), [serviceTools, trimmedFilter]);
+  const listedTools = matchingTools.slice(0, 200);
   return <details className="mcp-access-item" data-testid={prefix}>
     <summary data-testid={`${prefix}-toggle`}>
       <strong>{connection.name}</strong>
@@ -156,9 +193,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
     <form className="mcp-access-form" data-testid={`${prefix}-form`} onSubmit={event => { event.preventDefault(); void save(); }}>
       {connection.authorization && <div className="field-help" data-testid={`${prefix}-stale`}>
         <p role="status">这个连接的浏览器授权已失效。范围可以收窄或关闭；扩大范围需要先重新授权。</p>
-        <button type="button" className="secondary-button" data-testid={`${prefix}-reauthorize`} disabled={saving || Boolean(grant?.active)} onClick={() => void reauthorize()}>{grant?.active ? "正在等待浏览器授权…" : "重新授权"}</button>
+        <button type="button" className="secondary-button" data-testid={`${prefix}-reauthorize`} disabled={saving || Boolean(grant?.active) || starting} onClick={() => void reauthorize()}>{grant?.active ? "正在等待浏览器授权…" : "重新授权"}</button>
         {grant?.active && grant.url && <label>本次授权链接<input readOnly value={grant.url} data-testid={`${prefix}-authorize-link`} onFocus={event => event.currentTarget.select()} /></label>}
         {grant && !grant.active && grant.message && <p className="error-text" role="alert" data-testid={`${prefix}-reauthorize-error`}>{grant.message}</p>}
+        {grant?.active && <button type="button" className="text-button" data-testid={`${prefix}-reauthorize-cancel`} onClick={() => void cancelGrant()}>取消这次授权</button>}
       </div>}
       <label className="mcp-access-check">
         <input type="checkbox" data-testid={`${prefix}-enabled`} checked={draft.enabled} disabled={saving} onChange={event => update({ enabled: event.target.checked })} />
@@ -211,12 +249,14 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
             {toolsBusy ? "正在读取…" : serviceTools ? "重新读取服务提供的工具" : "读取这个服务提供的工具"}
           </button>
           {toolsError && <p className="error-text" role="alert" data-testid={`${prefix}-tools-error`}>{toolsError}</p>}
+          {serviceTools && serviceTools.length > 3 && <label>筛选工具<input type="search" value={toolFilter} onChange={event => setToolFilter(event.target.value)} placeholder="按名称或说明筛选" data-testid={`${prefix}-tools-filter`} /></label>}
           {serviceTools && !serviceTools.length && <p className="field-help">这个服务没有返回任何工具。</p>}
+          {serviceTools && serviceTools.length > 0 && !matchingTools.length && <p className="field-help">没有匹配这个筛选条件的工具。</p>}
           {listedTools.map(tool => <label className="mcp-access-check" key={tool.name}>
             <input type="checkbox" data-testid={`${prefix}-tool-${tool.name}`} checked={toolNames().includes(tool.name)} disabled={saving} onChange={() => toggleTool(tool.name)} />
             <span>{tool.name}{tool.description && <small>{tool.description.slice(0, 160)}</small>}</span>
           </label>)}
-          {serviceTools && serviceTools.length > listedTools.length && <p className="field-help">这里只列出前 {listedTools.length} 个工具；其余名称可在下方填写。</p>}
+          {matchingTools.length > listedTools.length && <p className="field-help">这里只列出前 {listedTools.length} 个工具；其余名称可在下方填写。</p>}
           {serviceTools && <p className="field-help">工具名称与说明来自服务，是不可信数据。勾选只会把名称填入下方文本框，保存后才会生效。</p>}
         </div>
         <label>工具名称（每行一个，留空允许此连接的全部工具）
