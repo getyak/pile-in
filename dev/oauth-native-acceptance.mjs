@@ -235,7 +235,12 @@ try {
   await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('synthetic_write');
   await page.getByTestId(`${editor}-tool-synthetic_write`).uncheck();
   await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('');
-  // An empty list allows every tool, so the editor says so when it happens.
+  // An empty list allows every tool, so the editor says so when it happens,
+  // and stops saying so once a tool is ticked again.
+  await expect(page.getByTestId(`${editor}-tools-emptied`)).toBeVisible();
+  await page.getByTestId(`${editor}-tool-synthetic_write`).check();
+  await expect(page.getByTestId(`${editor}-tools-emptied`)).toHaveCount(0);
+  await page.getByTestId(`${editor}-tool-synthetic_write`).uncheck();
   await expect(page.getByTestId(`${editor}-tools-emptied`)).toBeVisible();
   await page.getByTestId(`${editor}-tools-filter`).fill('');
   await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible();

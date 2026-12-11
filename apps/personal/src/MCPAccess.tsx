@@ -280,7 +280,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
         <label>工具名称（每行一个，留空允许此连接的全部工具）
           <textarea rows={3} maxLength={16000} data-testid={`${prefix}-tools`} disabled={saving} value={draft.tools} onChange={event => { setEmptied(false); update({ tools: event.target.value }); }} />
         </label>
-        {emptied && !draft.tools.trim() && <p className="field-help" role="status" data-testid={`${prefix}-tools-emptied`}>工具名称已留空：留空等于允许此连接的全部工具。</p>}
+        {emptied && toolNames().length === 0 && <p className="field-help" role="status" data-testid={`${prefix}-tools-emptied`}>工具名称已留空：留空等于允许此连接的全部工具。</p>}
         {threadId && <p className="field-help">工具限制适用于此连接的所有聊天。</p>}
       </details>
       {versionChanged && <p className="field-help" role="status" data-testid={`${prefix}-version-changed`}>设置已在别处更新，当前草稿已保留。请先载入最新设置后重新选择。</p>}
