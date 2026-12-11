@@ -239,8 +239,15 @@ export async function createPersonalServer(options = {}) {
       otherProfileAgents: profileAgents.filter(agent => !local.has(agent.id)) };
   };
   const friendWatch = new AbortController();
-  const publicConnection = connection => ({ ...connectionView({ ...connection, nango: store.get('nango_connection', connection.id) }),
-    ...(nativeSource(store, connection) ? { nativeService: true } : {}) });
+  const publicConnection = connection => {
+    const authorization = store.get('mcp_oauth_connection', connection.id);
+    return { ...connectionView({ ...connection, nango: store.get('nango_connection', connection.id) }),
+      ...(nativeSource(store, connection) ? { nativeService: true } : {}),
+      // A hand-added connection has no catalog row, so its own row is the only
+      // place that can offer to authorize it again.
+      ...(authorization ? { oauth: true } : {}),
+      ...(authorization && authorization.status !== 'authorized' ? { authorization: authorization.status } : {}) };
+  };
   const unread = new UnreadMessages(store);
   store.recover();
   try { await sweepGuestHomes(join(dataDir, 'workspaces'), /^run_[A-Za-z0-9_-]+$/); } catch (error) { store.close(); throw error; }
@@ -1274,6 +1281,7 @@ export async function createPersonalServer(options = {}) {
             if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', '这个服务需要在浏览器中授权，请点击「授权连接」');
             if (preset.auth === 'token' && !token) throw new APIError(401, 'integration_auth_required', '请先填写这个服务的访问令牌');
             if (preset.auth !== 'token' && (body.url || body.token)) invalid('预设连接不接受另外的地址或凭据');
+            if (preset.auth === 'token' && body.url !== undefined) invalid('令牌预设只接受它自己的访问令牌，不接受另外的地址');
             connection = await saveConnection({ ...preset, ...(token ? { token } : {}) }, { verifyTools: true, presetId: preset.presetId });
           } else {
             const urlValue = integrationURL(body.url);

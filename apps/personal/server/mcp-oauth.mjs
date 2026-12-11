@@ -9,6 +9,8 @@ import { integrationURL } from './integrations.mjs';
 // The renderer only receives a flow id and the authorization address.
 const callbackPath = '/oauth/callback';
 const flowLifetimeMs = 10 * 60_000;
+// A settled flow only has to stay readable long enough for its last poll.
+const flowRetentionMs = 24 * 60 * 60_000;
 const refreshWindowMs = 120_000;
 const maxMetadataBytes = 64_000;
 const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'];
@@ -166,6 +168,11 @@ export class MCPOAuth {
 
   // ---- dynamic client registration -------------------------------------
 
+  /**
+   * Every authorization registers its own client, because the loopback redirect
+   * URI carries an ephemeral port. A registration only lives as long as the
+   * connection or the unsettled flow that owns it; see pruneClients.
+   */
   async registerClient(discovery, redirectUri, signal) {
     const body = { client_name: 'Pile In', redirect_uris: [redirectUri], grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'], token_endpoint_auth_method: discovery.authMethod, ...(discovery.scope ? { scope: discovery.scope } : {}) };
@@ -222,6 +229,14 @@ export class MCPOAuth {
       else if (replaced.url !== integrationURL(url)) throw new APIError(409, 'oauth_connection_mismatch', '要重新授权的连接与这个地址不一致');
     }
     if (typeof url !== 'string' || !url) throw invalidInput();
+    // Two grants for one address leave two connections that only differ by
+    // credential, and every surface then points at the newest one. The saved
+    // connection is renewed through its own reauthorization entry instead.
+    if (!replaced) {
+      const endpoint = integrationURL(url);
+      const existing = this.store.list('connection').some(item => item.type === 'mcp' && item.url === endpoint && this.store.get('mcp_oauth_connection', item.id));
+      if (existing) throw new APIError(409, 'oauth_connection_exists', '这个地址已有浏览器授权的连接，请对它点「重新授权」而不是再授权一次');
+    }
     const discovery = await this.discover(url, signal);
     const listener = await this.openListener();
     try {
@@ -279,6 +294,9 @@ export class MCPOAuth {
     if (params.get('error')) { this.finish(active, 'failed', `服务拒绝了这次授权（${safeText(params.get('error'), 100) ?? 'unknown'}）`); return; }
     const code = params.get('code');
     if (!safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
+    // A service may echo the code in its own error text, so it is redacted from
+    // here on like any other credential.
+    this.store.vault.secrets.add(code);
     this.finish(active, 'exchanging');
     let verifier;
     try { verifier = this.store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1, credentialRef: flow.verifierRef }).Authorization.slice(7); }
@@ -307,8 +325,23 @@ export class MCPOAuth {
 
   record(flowId, status, message = null, connectionId = null) {
     const flow = this.store.get('mcp_oauth_flow', flowId);
-    if (flow) this.store.put('mcp_oauth_flow', { ...flow, status, message, connectionId, settledAt: now() });
-    if (!['waiting', 'exchanging'].includes(status)) this.onSettled?.({ flowId, status, connectionId });
+    // A service may echo a credential in its own error text, so the stored
+    // record and the renderer only ever see the redacted form.
+    const text = message ? this.store.vault.redactString(message) : null;
+    if (flow) this.store.put('mcp_oauth_flow', { ...flow, status, message: text, connectionId, settledAt: now() });
+    if (!['waiting', 'exchanging'].includes(status)) { this.pruneClients(); this.onSettled?.({ flowId, status, connectionId }); }
+  }
+
+  /** A client registration belongs to a live connection or an unsettled flow. */
+  pruneClients() {
+    const referenced = new Set();
+    for (const metadata of this.store.list('mcp_oauth_connection')) if (metadata.clientRef) referenced.add(metadata.clientRef);
+    for (const flow of this.store.list('mcp_oauth_flow')) if (['waiting', 'exchanging'].includes(flow.status) && flow.clientRef) referenced.add(flow.clientRef);
+    for (const client of this.store.list('mcp_oauth_client')) {
+      if (referenced.has(client.id)) continue;
+      if (client.secretRef) { try { this.store.vault.remove(client.secretRef); } catch { /* a later prune retries */ } }
+      this.store.delete('mcp_oauth_client', client.id);
+    }
   }
 
   dropVerifier(flow) {
@@ -481,10 +514,16 @@ export class MCPOAuth {
       const tokens = await this.requestTokens({ ...metadata, url: connection.url }, client, { grant_type: 'refresh_token', refresh_token: refreshToken });
       return await this.rotate(connectionId, { ...metadata, url: connection.url }, client, tokens, metadata);
     } catch (error) {
-      const unknown = error instanceof APIError && error.code === 'oauth_token_outcome_unknown';
+      const code = error instanceof APIError ? error.code : null;
+      const refused = code === 'oauth_token_rejected' || code === 'mcp_authorization_required';
+      const unknown = code === 'oauth_token_outcome_unknown';
+      // Only a refusal of the grant itself makes the connection lapsed. A
+      // transport or verification failure leaves the saved state alone, so the
+      // connection is not reported as needing a new authorization while its
+      // grant still works and the next use can try again.
       const current = this.store.get('mcp_oauth_connection', connectionId);
-      if (current) this.store.put('mcp_oauth_connection', { ...current, status: unknown ? 'authorization_uncertain' : 'reauthorization_required', updatedAt: now() });
-      if (error instanceof APIError && ['oauth_token_rejected', 'mcp_authorization_required', 'oauth_token_outcome_unknown'].includes(error.code)) throw reauthorizationRequired();
+      if (current && (refused || unknown)) this.store.put('mcp_oauth_connection', { ...current, status: unknown ? 'authorization_uncertain' : 'reauthorization_required', updatedAt: now() });
+      if (refused || unknown) throw reauthorizationRequired();
       throw error;
     } finally { this.activeConnections.delete(connectionId); }
   }
@@ -522,6 +561,7 @@ export class MCPOAuth {
     const remoteRevocation = connection ? await this.revoke(metadata, connection, token) : 'unconfirmed';
     this.store.delete('mcp_oauth_connection', connectionId);
     if (metadata.refreshRef) { try { this.store.vault.remove(metadata.refreshRef); } catch { /* connection cleanup retries */ } }
+    this.pruneClients();
     return { remoteRevocation };
   }
 
@@ -531,8 +571,12 @@ export class MCPOAuth {
         this.store.put('mcp_oauth_flow', { ...flow, status: flow.status === 'exchanging' ? 'unknown' : 'expired',
           message: flow.status === 'exchanging' ? '授权在令牌交换期间中断，结果尚未确认；请重新发起授权' : '这次授权已超时，请重新发起', settledAt: now() });
         this.dropVerifier(flow);
+      } else if (flow.settledAt && Date.parse(flow.settledAt) + flowRetentionMs < Date.now()) {
+        // Authorization endpoints of an old attempt no longer need to stay here.
+        this.store.delete('mcp_oauth_flow', flow.id);
       }
     }
+    this.pruneClients();
   }
 
   async close() {

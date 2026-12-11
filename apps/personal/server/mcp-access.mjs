@@ -36,6 +36,11 @@ export class MCPAccess {
     // Discovery capabilities belong to a live parent, never a later process.
     for (const catalog of store.list('mcp_catalog')) store.delete('mcp_catalog', catalog.id);
   }
+  /** A saved browser authorization that no longer works. */
+  #lapsed(connectionId) {
+    const authorization = this.store.get('mcp_oauth_connection', connectionId);
+    return Boolean(authorization) && authorization.status !== 'authorized';
+  }
   policy(connectionId) {
     return this.store.get('mcp_access', connectionId) || {
       id: connectionId, version: 0, enabled: false, contactIds: [], threadIds: [], threadContactIds: {}, toolNames: [],
@@ -64,6 +69,9 @@ export class MCPAccess {
     }));
     if (input.enabled && (contactIds.some(id => !local(this.store.get('contact', id))) || threadIds.some(id => !['group', 'direct'].includes(this.store.get('thread', id)?.kind)))) fail('invalid_mcp_access', '请选择现有本机 Agent 和聊天', 400);
     const save = () => {
+      // A lapsed authorization can still be turned off or narrowed, but it
+      // must not be granted to anything new while its next call would fail.
+      if (input.enabled && this.#lapsed(connectionId)) fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再开启访问', 401);
       const previous = this.store.get('mcp_access', connectionId);
       if ((previous?.version || 0) !== input.version) fail('version_conflict', '工具范围已更新，请刷新后再保存');
       const federatedContactIds = strings(input.federatedContactIds ?? previous?.federatedContactIds ?? [], 200);
@@ -86,6 +94,7 @@ export class MCPAccess {
     }
     const save = () => {
       if (this.store.require('connection', connectionId).type !== 'mcp') fail('invalid_mcp_access', '只有 MCP 连接可以设置工具范围', 400);
+      if (input.action === 'default-allow' && this.#lapsed(connectionId)) fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再开启访问', 401);
       const policy = this.policy(connectionId), contact = this.store.get('contact', contactId);
       if (policy.version !== input.version) fail('version_conflict', '工具范围已更新，请刷新后再保存');
       if (contact?.kind !== 'agent' || (input.action === 'default-allow' && !local(contact))) {
@@ -135,8 +144,7 @@ export class MCPAccess {
       if (connection.type !== 'mcp') fail('invalid_mcp_access', '只有 MCP 连接可以用于聊天', 400);
       // A lapsed browser authorization is reported everywhere it is offered, so
       // a chat cannot be given a connection whose next call would fail.
-      const authorization = this.store.get('mcp_oauth_connection', connectionId);
-      if (authorization && authorization.status !== 'authorized') fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再用于聊天', 401);
+      if (this.#lapsed(connectionId)) fail('mcp_authorization_required', '这个连接的浏览器授权已失效，请先重新授权后再用于聊天', 401);
       if (quickMCPBinding(connection) !== input.quickBinding) fail('mcp_connection_changed', '工具地址或凭据已更新，请重新核对后再保存');
       const policy = this.policy(connectionId);
       if (policy.version !== input.version) fail('version_conflict', '工具范围已更新，请刷新后再保存');

@@ -29,9 +29,12 @@ const service = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk;
   const origin = `http://127.0.0.1:${service.address().port}`;
   const json = (status, body, headers = {}) => { response.writeHead(status, { 'content-type': 'application/json', ...headers }); response.end(JSON.stringify(body)); };
-  if (url.pathname === '/mcp') {
+  // Two endpoints share one authorization server, so a second address can
+  // start its own flow while the first connection stays saved.
+  const endpoint = ['/mcp', '/mcp-two'].includes(url.pathname) ? url.pathname : null;
+  if (endpoint) {
     const token = (request.headers.authorization || '').slice(7);
-    if (!valid.has(token)) return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
+    if (!valid.has(token)) return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${endpoint}"` });
     const rpc = JSON.parse(raw);
     if (rpc.method === 'notifications/initialized') { response.writeHead(202).end(); return; }
     const result = rpc.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'synthetic-oauth' } }
@@ -39,7 +42,8 @@ const service = createServer(async (request, response) => {
       : { content: [{ type: 'text', text: 'SYNTHETIC_OK' }] };
     return json(200, { jsonrpc: '2.0', id: rpc.id, result });
   }
-  if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: ['read'] });
+  const resource = url.pathname.startsWith('/.well-known/oauth-protected-resource') ? url.pathname.slice('/.well-known/oauth-protected-resource'.length) : null;
+  if (['/mcp', '/mcp-two'].includes(resource)) return json(200, { resource: `${origin}${resource}`, authorization_servers: [origin], scopes_supported: ['read'] });
   if (url.pathname === '/.well-known/oauth-authorization-server') {
     return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`,
       revocation_endpoint: `${origin}/revoke`, code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'] });
@@ -59,11 +63,12 @@ const service = createServer(async (request, response) => {
   response.writeHead(404).end();
 });
 
-let application, serviceUrl;
+let application, serviceUrl, secondServiceUrl;
 try {
   service.listen(0, '127.0.0.1');
   await once(service, 'listening');
   serviceUrl = `http://127.0.0.1:${service.address().port}/mcp`;
+  secondServiceUrl = `http://127.0.0.1:${service.address().port}/mcp-two`;
   application = await launchDesktopTest(_electron, {
     args: [desktopRoot],
     env: {
@@ -95,40 +100,71 @@ try {
   await expect(page.getByTestId('personal-preset-connect-deepwiki')).toBeVisible();
   console.log('PASS the service catalog offers browser authorization, a token form and public connects');
 
+  const flow = page.getByTestId('personal-oauth-flow');
+  const authorize = async ({ settleWaitMs = 0 } = {}) => {
+    await expect(flow).toBeVisible();
+    await flow.locator('summary').click();
+    const authorization = new URL(await page.getByTestId('personal-oauth-link').inputValue());
+    assert.equal(authorization.origin, new URL(serviceUrl).origin, 'authorization must stay on the service origin');
+    challenge = authorization.searchParams.get('code_challenge');
+    assert.ok(challenge, 'PKCE challenge is required');
+    const redirect = new URL(authorization.searchParams.get('redirect_uri'));
+    assert.equal(redirect.hostname, '127.0.0.1', 'callback must stay on loopback');
+    redirect.search = new URLSearchParams({ code: 'synthetic-code', state: authorization.searchParams.get('state') }).toString();
+    if (settleWaitMs) await new Promise(resolve => setTimeout(resolve, settleWaitMs));
+    const callback = await fetch(redirect);
+    assert.equal(callback.status, 200);
+    assert.ok(!(await callback.text()).includes('synthetic-access-token'));
+    await expect(flow).toContainText('授权完成', { timeout: 20_000 });
+  };
+
   await page.getByTestId('personal-add-mcp').click();
   await page.getByTestId('personal-connection-name').fill('合成授权服务');
   await page.getByTestId('personal-connection-url').fill(serviceUrl);
   await page.getByTestId('personal-mcp-authorize').click();
-  const flow = page.getByTestId('personal-oauth-flow');
-  await expect(flow).toBeVisible();
-  await flow.locator('summary').click();
-  const authorization = new URL(await page.getByTestId('personal-oauth-link').inputValue());
-  assert.equal(authorization.origin, new URL(serviceUrl).origin, 'authorization must stay on the service origin');
-  challenge = authorization.searchParams.get('code_challenge');
-  assert.ok(challenge, 'PKCE challenge is required');
-  const redirect = new URL(authorization.searchParams.get('redirect_uri'));
-  assert.equal(redirect.hostname, '127.0.0.1', 'callback must stay on loopback');
-  redirect.search = new URLSearchParams({ code: 'synthetic-code', state: authorization.searchParams.get('state') }).toString();
   // A person needs longer than one poll interval to finish in the browser, so
   // the panel has to keep polling while it waits.
-  await new Promise(resolve => setTimeout(resolve, 4000));
-  const callback = await fetch(redirect);
-  assert.equal(callback.status, 200);
-  assert.ok(!(await callback.text()).includes('synthetic-access-token'));
-  await expect(flow).toContainText('授权完成', { timeout: 20_000 });
+  await authorize({ settleWaitMs: 4000 });
   console.log('PASS the hidden desktop window runs discovery, registration, PKCE and the loopback callback');
 
   const connections = (await request('/connections')).body.connections;
   const connection = connections.find(item => item.type === 'mcp');
   assert.ok(connection, 'the authorized service is saved');
   assert.equal(connection.auth.configured, true);
+  assert.equal(connection.oauth, true);
   assert.ok(!JSON.stringify(connections).includes('synthetic-access-token'), 'no token in the public connection list');
   assert.equal(calls.token, 1);
+  await expect(page.getByTestId(`personal-connection-reauthorize-${connection.id}`)).toBeVisible();
   await page.screenshot({ path: join(evidence, 'oauth-native-authorized.png') });
 
+  // The owner revokes the grant on the service side. A hand-added connection
+  // has no catalog row, so its own row has to report the state and offer to
+  // authorize again.
+  valid.delete('synthetic-access-token-1');
+  const lapsed = await request(`/connections/${connection.id}/tools`);
+  assert.equal(lapsed.status, 401, lapsed.body?.error?.code);
+  await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: join(evidence, 'oauth-native-lapsed.png') });
+  await page.getByTestId(`personal-connection-reauthorize-${connection.id}`).click();
+  await authorize();
+  await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeHidden({ timeout: 15_000 });
+  assert.equal(calls.token, 2);
+  assert.equal(calls.register, 2);
+  assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
+  console.log('PASS a lapsed hand-added connection reports its state and is authorized again from its own row');
+
+  // A second authorization of the same address would leave two connections
+  // that differ only by credential.
   await page.getByTestId('personal-add-mcp').click();
-  await page.getByTestId('personal-connection-name').fill('要取消的授权');
   await page.getByTestId('personal-connection-url').fill(serviceUrl);
+  await page.getByTestId('personal-mcp-authorize').click();
+  await expect(page.getByTestId('personal-integrations-error')).toContainText('已有浏览器授权的连接');
+  assert.equal(calls.register, 2, 'a refused start registers nothing');
+  assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
+  console.log('PASS a second authorization of the same address is refused');
+
+  await page.getByTestId('personal-connection-name').fill('要取消的授权');
+  await page.getByTestId('personal-connection-url').fill(secondServiceUrl);
   await page.getByTestId('personal-mcp-authorize').click();
   await expect(page.getByTestId('personal-oauth-cancel')).toBeVisible();
   await page.getByTestId('personal-oauth-cancel').click();

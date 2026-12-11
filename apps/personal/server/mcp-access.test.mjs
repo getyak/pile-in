@@ -46,6 +46,24 @@ test('a chat cannot attach a connection whose browser authorization has lapsed',
   assert.equal(f.access.attachThread('trip', 'chat', input()).enabled, true);
 });
 
+test('a lapsed authorization cannot be granted again, but the saved scope can still be narrowed', async t => {
+  const f = await fixture(t);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  assert.throws(() => f.enable(), { code: 'mcp_authorization_required' });
+  assert.throws(() => f.access.saveAgent('trip', 'planner', { version: 0, action: 'default-allow' }), { code: 'mcp_authorization_required' });
+  assert.equal(f.store.get('mcp_access', 'trip'), null);
+
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  const granted = f.enable({ contactIds: ['planner', 'writer'] });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  assert.throws(() => f.enable({ contactIds: ['planner'] }), { code: 'mcp_authorization_required' });
+  // Revoking an Agent and turning the connection off stay possible while it is lapsed.
+  const revoked = f.access.saveAgent('trip', 'writer', { version: granted.version, action: 'revoke' });
+  assert.deepEqual(revoked.contactIds, ['planner']);
+  const disabled = f.access.save('trip', { version: revoked.version, enabled: false, contactIds: revoked.contactIds, threadIds: revoked.threadIds, threadContactIds: revoked.threadContactIds, toolNames: revoked.toolNames });
+  assert.equal(disabled.enabled, false);
+});
+
 test('MCP discovery is disabled by default and filters both agent/chat/tool scopes', async t => {
   const f = await fixture(t);
   assert.deepEqual((await f.search()).tools, []); assert.equal(f.discoveries(), 0);

@@ -10,9 +10,9 @@ import { MCPOAuth } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
-async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp' } = {}) {
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
-  let challenge = null, issued = 0;
+  let challenge = null, issued = 0, blockMcp = false;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     let raw = ''; for await (const chunk of request) raw += chunk;
@@ -21,7 +21,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
     if (url.pathname === '/mcp') {
       calls.mcp++;
       const token = (request.headers.authorization || '').slice(7);
-      if (!valid.has(token)) {
+      if (blockMcp || !valid.has(token)) {
         const resource = challengeOrigin ?? `${origin}${metadataPath}`;
         return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer error="invalid_request", resource_metadata="${resource}"` });
       }
@@ -52,6 +52,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       if (tokenStatus !== 200) { response.writeHead(tokenStatus).end('synthetic upstream failure'); return; }
       const form = new URLSearchParams(raw);
       assert.equal(form.get('resource'), `${origin}/mcp`);
+      if (echoCode) return json(400, { error: `rejected ${form.get('code')}` });
       if (form.get('grant_type') === 'authorization_code') {
         assert.equal(form.get('code'), 'synthetic-code');
         if (challenge) assert.equal(base64url(form.get('code_verifier')), challenge);
@@ -70,7 +71,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   return { origin: `http://127.0.0.1:${server.address().port}`, url: `http://127.0.0.1:${server.address().port}/mcp`, calls, valid,
-    rememberChallenge: value => { challenge = value; } };
+    rememberChallenge: value => { challenge = value; }, blockMcp: value => { blockMcp = value; } };
 }
 
 async function fixture(t, serviceOptions) {
@@ -247,6 +248,70 @@ test('reports the remote revocation separately from local removal', async t => {
   assert.equal(receipt.remoteRevocation, 'revoked');
   assert.equal(service.calls.revoke, 1);
   assert.ok(!store.get('mcp_oauth_connection', connectionId));
+});
+
+test('a renewal whose new credential cannot be verified leaves the working grant in place', { timeout: 30_000 }, async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const before = store.require('connection', connectionId);
+  const metadata = store.require('mcp_oauth_connection', connectionId);
+  store.put('mcp_oauth_connection', { ...metadata, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  // The service issues a new credential but stops answering tool discovery, so
+  // the candidate cannot be proven. Nothing replaces the working credential
+  // and the connection must not be reported as needing a new authorization.
+  service.blockMcp(true);
+  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /verification failed/);
+  assert.equal(service.calls.token, 2);
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+  assert.equal(store.require('connection', connectionId).credentialRef, before.credentialRef);
+});
+
+test('a client registration lives only as long as its connection or its unsettled flow', { timeout: 30_000 }, async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const cancelled = await oauth.start({ url: service.url });
+  oauth.cancel(cancelled.id);
+  assert.equal(store.list('mcp_oauth_client').length, 0);
+
+  const flow = await oauth.start({ url: service.url });
+  assert.equal(store.list('mcp_oauth_client').length, 1);
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  assert.equal(store.list('mcp_oauth_client').length, 1);
+
+  await oauth.disconnect(connectionId);
+  assert.equal(store.list('mcp_oauth_client').length, 0);
+  assert.equal(service.calls.register, 2);
+});
+
+test('a settled flow is forgotten after a day and takes its registration with it', async t => {
+  const { service, store } = await fixture(t);
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+  store.put('mcp_oauth_client', { id: 'old-client', issuer: `${service.origin}`, scope: '', authMethod: 'none', clientId: 'old', redirectUri: 'http://127.0.0.1:1/oauth/callback', createdAt: twoDaysAgo });
+  store.put('mcp_oauth_flow', { id: 'old-flow', url: service.url, status: 'cancelled', clientRef: 'old-client', settledAt: twoDaysAgo });
+  store.put('mcp_oauth_flow', { id: 'recent-flow', url: service.url, status: 'cancelled', settledAt: new Date().toISOString() });
+
+  const revived = new MCPOAuth(store, { saveConnection: async () => {}, verify: async connection => connection, preset: () => null });
+  t.after(() => revived.close());
+  assert.equal(store.get('mcp_oauth_flow', 'old-flow'), null);
+  assert.ok(store.get('mcp_oauth_flow', 'recent-flow'));
+  assert.equal(store.get('mcp_oauth_client', 'old-client'), null);
+});
+
+test('a refused code exchange keeps the code and the state out of the stored record', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t, { echoCode: true });
+  const flow = await oauth.start({ url: service.url });
+  const state = await authorize(flow);
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'failed');
+  // The service's own error text is not echoed, and nothing it could carry
+  // reaches the record or the renderer.
+  assert.equal(status.message, '服务没有签发令牌（HTTP 400）');
+  const stored = JSON.stringify(store.get('mcp_oauth_flow', flow.id));
+  assert.ok(!stored.includes('synthetic-code'));
+  assert.ok(!stored.includes(state.state));
+  assert.ok(!stored.includes('synthetic-access-token'));
 });
 
 test('cancelling a flow closes the callback listener and drops the verifier', async t => {

@@ -32,7 +32,8 @@
 2. 后台向目标 MCP 端点发一次不带凭据的 `initialize` 探测（`redirect: 'error'`、限时）。收到 401 时读取 `WWW-Authenticate` 的 `resource_metadata`；该地址必须是 HTTPS、与 MCP 端点同源、不含凭据、查询或片段。
 3. 读取受保护资源元数据（上限 64 KB），取第一个 `authorization_servers`；再按 RFC 8414 两种拼接与 OIDC 回退读取授权服务器元数据，核对 `issuer` 与请求的授权服务器一致。
 4. 必须同时具备 `authorization_endpoint`、`token_endpoint`、`registration_endpoint`，且都满足与第 2 步相同的地址约束；缺注册端点时返回 `oauth_registration_unavailable`，界面引导改用访问令牌。
-5. 动态注册：同一授权服务器与 scope 复用已保存的客户端；首次注册时提交 `client_name`、回环 `redirect_uris`、`authorization_code` 与 `refresh_token`、`token_endpoint_auth_method: none`。若服务端仍返回 `client_secret`，单独存入 vault 并按声明的方式使用。
+5. 动态注册：每次授权都注册一个客户端，因为回环 `redirect_uris` 带随机端口，已保存的客户端不能换端口复用。注册时提交 `client_name`、回环 `redirect_uris`、`authorization_code` 与 `refresh_token`、`token_endpoint_auth_method: none`；若服务端仍返回 `client_secret`，单独存入 vault 并按声明的方式使用。注册只在所属连接或未结算流程存在期间保留，连接移除、流程失败或流程结算后即连同客户端密钥一起删除。
+   同一个地址已有浏览器授权的连接时，不再发起第二次授权（`oauth_connection_exists`），由该连接自己的「重新授权」入口续期，避免留下两个只差凭据的连接。
 6. 生成 PKCE（`S256`）与 `state`，在 `127.0.0.1` 随机端口启动只接受一次请求的回调监听（固定路径 `/oauth/callback`，十分钟过期）。流程记录落库，PKCE 校验器与客户端密钥入 vault。
 7. 返回 `{flowId, authorizationUrl, expiresAt}`。界面通过个人专用的固定 IPC 打开浏览器；没有桌面桥接时只显示可复制的链接。
 8. 回调到达时核对 `state` 与未过期、未使用的流程，向令牌端点交换授权码（带 `code_verifier`、`redirect_uri` 与 RFC 8707 的 `resource`）。成功后用现有连接保存路径建立 MCP 连接并做真实工具发现；浏览器只收到不含任何令牌的完成页。
@@ -51,6 +52,8 @@
 - 轮换会写入新的 vault 记录并更新连接身份，旧的 vault 记录随即移除。触发这次续期的请求改用轮换后的记录，所以发现与读取工具目录不会因为续期而失败；已批准的调用仍按原审批核对凭据身份，身份变化使尚未派发的旧审批失效（与 Nango 续期一致），不会重放任何未知结果。
 - 验证候选凭据时不会再进入刷新钩子：钩子只认已保存的那条记录，候选记录直接使用。
 - 服务在凭据尚未到期时返回 401，说明对方已撤销或作废授权：连接标记为 `reauthorization_required`，本次请求返回 `mcp_authorization_required`（401），**不自动重试**；下一次使用会先续期，续期成功即恢复，失败则保持需要重新授权。界面提供「重新授权」与「移除」。
+- 只有授予本身被拒绝（`invalid_grant` 一类）才把连接记为失效；令牌端点不可达或候选凭据无法通过真实工具发现时保留原状态并原样报错，连接不会被误报成需要重新授权。
+- 失效连接不能再被开启、授权给 Agent 或挂到聊天（均返回 `mcp_authorization_required`），但已保存的范围仍可收窄或关闭。手工添加的授权连接在自己的行上显示失效状态并提供「重新授权」。
 - 令牌交换或刷新结果未知时不自动重试，连接记为 `authorization_uncertain`，只能由用户重新授权。
 - 移除连接时按 RFC 7009 尝试撤销，并像 Nango 一样单独报告 `remoteRevocation: revoked | already_absent | unconfirmed`；本地删除不因远端未确认而阻塞。
 
@@ -63,7 +66,7 @@
 
 ## 验收
 
-- 合成授权服务器 + 合成 MCP 服务覆盖：元数据发现（含 `WWW-Authenticate` 指向的带路径元数据、OIDC 回退）、动态注册复用、PKCE 与 `state` 校验、授权码交换、`resource` 参数、令牌入 vault 且不出现在响应与数据库明文、过期后单飞刷新且轮换后的请求使用新凭据、服务侧作废凭据后的 401 标记与下次续期恢复、撤销回执、回调监听只接受一次请求且在取消/过期后关闭。
+- 合成授权服务器 + 合成 MCP 服务覆盖：元数据发现（含 `WWW-Authenticate` 指向的带路径元数据、OIDC 回退）、动态注册与注册清理、PKCE 与 `state` 校验、授权码交换、`resource` 参数、令牌入 vault 且不出现在响应与数据库明文、过期后单飞刷新且轮换后的请求使用新凭据、服务侧作废凭据后的 401 标记与下次续期恢复、撤销回执、回调监听只接受一次请求且在取消/过期后关闭。
 - 拒绝路径：跨源元数据、非 HTTPS 端点、缺少注册端点、`state` 不匹配、过期流程、重复回调、未知令牌结果。
 - 运行 personal 后端测试、类型检查与构建；桌面个人模式在隐藏窗口里用同一套合成服务走通目录、授权、取消与移除（`AGENTROOM_EVIDENCE_DIR` 下的隔离资料）。
 - 真实 Notion / Linear / GitHub 账号的授权与工具效果**不在本轮验收范围**，需要用户在自己的浏览器里完成。

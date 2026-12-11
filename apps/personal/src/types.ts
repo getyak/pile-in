@@ -232,6 +232,8 @@ export type Connection = {
   status?: string;
   capabilities?: unknown;
   nango?: { integrationId: string; expiresAt: string };
+  oauth?: boolean;
+  authorization?: string;
   error?: string;
   auth?: {
     type: "none" | "bearer";
