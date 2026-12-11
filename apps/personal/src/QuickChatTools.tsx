@@ -274,8 +274,10 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
           })}</ul>
           <div className="im-quick-tool-heading integration-section-heading"><h3>已连接的工具</h3></div>
         </>}
-        {hidden.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-authorize-hint">{hidden.map(item => item.name).join("、")} 需要先在「连接」设置中授权或填写访问令牌。{openSettings}</p>}
-        {stale.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-stale-hint">{stale.map(item => item.name).join("、")} 的授权已失效，请到「连接」设置中重新授权后再用于聊天。{openSettings}</p>}
+        {hidden.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-authorize-hint">{hidden.map(item => item.name).join("、")} 需要先在「连接」设置中授权或填写访问令牌。</p>}
+        {stale.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-stale-hint">{stale.map(item => item.name).join("、")} 的授权已失效，请到「连接」设置中重新授权后再用于聊天。</p>}
+        {/* One way out is enough, however many reasons there are to leave. */}
+        {(hidden.length > 0 || stale.length > 0) && <p className="field-help">{openSettings}</p>}
         {orderedConnections.length
           ? <ul className="im-quick-tool-list">{orderedConnections.map(connection => <ChatToolRow connection={connection} agents={agents}
             threadId={threadId} key={connection.id} busy={locked} saving={busy === connection.id}

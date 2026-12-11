@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -18,6 +18,11 @@ const evidence = process.env.AGENTROOM_EVIDENCE_DIR || process.env.DEV_ARTIFACT_
 assert.ok(evidence && isAbsolute(evidence), 'Set an absolute evidence directory');
 await mkdir(evidence, { recursive: true });
 const profile = await mkdtemp(join(evidence, 'oauth-native-profile-'));
+// The chat tools panel only opens for a chat with a local Agent. This stub
+// answers the same discovery probes as the real CLI; no turn is ever run.
+const codexStub = join(profile, 'codex');
+await writeFile(codexStub, '#!/bin/sh\ncase "$1" in\n  --version) echo "codex-cli 0.163.0"; exit 0;;\n  login) exit 0;;\n  *) exit 1;;\nesac\n');
+await chmod(codexStub, 0o755);
 const desktopRoot = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 const tool = { name: 'synthetic_read', description: 'Read synthetic record', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } };
@@ -76,7 +81,7 @@ try {
       AGENTSTUDIO_WORKSPACE: 'personal',
       AGENTSTUDIO_USER_DATA_DIR: profile,
       AGENTSTUDIO_MOCK_KEYCHAIN: '1',
-      AGENTSTUDIO_CODEX_BIN: join(profile, 'no-codex'),
+      AGENTSTUDIO_CODEX_BIN: codexStub,
       AGENTSTUDIO_CLAUDE_BIN: join(profile, 'no-claude'),
       AGENTSTUDIO_PI_BIN: join(profile, 'no-pi'),
       AGENTSTUDIO_GEMINI_BIN: join(profile, 'no-gemini'),
@@ -145,6 +150,25 @@ try {
   assert.equal(lapsed.status, 401, lapsed.body?.error?.code);
   await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: join(evidence, 'oauth-native-lapsed.png') });
+
+  // The chat tools panel is the other place a connection is offered, and it
+  // needs a chat with a local Agent.
+  const added = await request('/contacts/local', { agentIds: ['codex'], clientId: 'synthetic-native-oauth-agent' });
+  assert.equal(added.status, 200, added.body?.error?.code);
+  const chat = await request('/chats', { kind: 'direct', memberIds: ['agent_codex'], clientId: 'synthetic-native-oauth-chat' });
+  assert.equal(chat.status, 201, chat.body?.error?.code);
+  await page.keyboard.press('Escape');
+  await page.locator('button.im-chat-row', { hasText: chat.body.title }).first().click();
+  await page.getByTestId('im-open-quick-chat-tools').click();
+  await expect(page.getByTestId('im-quick-chat-tools')).toBeVisible();
+  await expect(page.getByTestId('im-quick-chat-tool-stale-hint')).toContainText(connection.name);
+  await expect(page.getByTestId(`im-quick-chat-tool-stale-${connection.id}`)).toBeVisible();
+  await page.screenshot({ path: join(evidence, 'oauth-native-chat-tools-lapsed.png') });
+  await page.getByTestId('im-quick-chat-tool-open-connections').click();
+  await page.getByTestId('personal-tab-connections').click();
+  await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeVisible();
+  console.log('PASS the chat tools panel reports the lapsed authorization and opens connection settings');
+
   await page.getByTestId(`personal-connection-reauthorize-${connection.id}`).click();
   await authorize();
   await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeHidden({ timeout: 15_000 });
@@ -152,6 +176,18 @@ try {
   assert.equal(calls.register, 2);
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
   console.log('PASS a lapsed hand-added connection reports its state and is authorized again from its own row');
+
+  // With the grant renewed, the same panel attaches the connection to the chat.
+  await page.keyboard.press('Escape');
+  await page.locator('button.im-chat-row', { hasText: chat.body.title }).first().click();
+  await page.getByTestId('im-open-quick-chat-tools').click();
+  await page.getByTestId(`im-quick-chat-tool-attach-${connection.id}`).click();
+  await expect(page.getByTestId(`im-quick-chat-tool-enabled-${connection.id}`)).toBeVisible();
+  await page.screenshot({ path: join(evidence, 'oauth-native-chat-tools-attached.png') });
+  console.log('PASS the chat tools panel attaches the reauthorized connection to this chat');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('im-settings').click();
+  await page.getByTestId('personal-tab-connections').click();
 
   // A second authorization of the same address would leave two connections
   // that differ only by credential.
