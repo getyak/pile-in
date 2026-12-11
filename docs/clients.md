@@ -99,7 +99,7 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 | Explicit session renewal | `personal-nango-session-ID`, `personal-nango-expiry-ID`, `personal-nango-renew-ID`, `personal-nango-renew-error-ID`, `personal-nango-renew-new-attempt-ID`, `personal-nango-renew-receipt-ID`, `personal-nango-removal-receipt-ID` |
 | Recovery readback / explicit local retirement | `personal-nango-recovery`, `personal-nango-recovery-refresh`, `personal-nango-recovery-retire-ID`, `personal-nango-recovery-cleanup-pending` |
 | Service catalog actions | `personal-preset-connect-ID` (public), `personal-preset-authorize-ID` (browser authorization), `personal-preset-connected-ID`, `personal-preset-stale-ID`, `personal-preset-token-ID`, `personal-preset-token-save-ID`, `personal-preset-website-ID` |
-| Browser authorization progress | `personal-oauth-flow`, `personal-oauth-link`, `personal-oauth-cancel`, `personal-mcp-authorize` (the quiet hint, hidden while `personal-mcp-authorize-error` is shown) |
+| Browser authorization progress | `personal-oauth-flow`, `personal-oauth-link`, `personal-oauth-cancel`, `personal-oauth-browser-note` (the browser could not be opened; the link is then shown in the open), `personal-mcp-authorize` (the quiet hint, hidden while `personal-mcp-authorize-error` is shown) |
 | Hand-added connection rows | `personal-connection-remove-ID`, `personal-connection-reauthorize-ID` (a saved browser authorization), `personal-connection-stale-ID` |
 | Hand-added MCP address that needs a grant | `personal-integrations-error`, `personal-mcp-authorize-error` (offered beside the error after a refused handshake) |
 | Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `im-quick-chat-tool-open-connections`, `im-quick-chat-tool-authorize-settings` (a pasted address that needs a grant), `personal-mcp-access-ID-stale` |
@@ -223,7 +223,8 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Group motif / color | `im-group-motif-<room\|spark\|code\|compass\|leaf\|coffee>`, `im-group-color-<teal\|blue\|violet\|orange\|rose>` |
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
 | Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
-| Hand a saved MCP result back to the Agent that requested it | `im-continue-with-result` under the result message of a completed MCP run in a direct chat with that local Agent |
+| Hand a saved MCP outcome back to the Agent that requested it | `im-continue-with-result` under the result message of a settled MCP run (completed, failed or blocked) in a direct chat with that local Agent; the label differs for a failure, and the message names the tool |
+| Open the complete response of a tool result | `im-open-receipt` under the result message of a run that saved a remote receipt; `im-receipt-summary` and `im-receipt-raw-toggle` inside its `im-execution-toggle` |
 | Group task stage evidence | `im-group-task-stage` beside the attributed completed message |
 | Group task actions | `im-group-task-cancel`, `im-group-task-reconcile`, `im-group-task-details` inside `im-response-<runId>` |
 | Original quoted message / unavailable | `im-reply-quote`, `im-reply-quote-unavailable` |
