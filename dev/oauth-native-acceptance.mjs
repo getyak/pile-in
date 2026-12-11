@@ -28,6 +28,10 @@ await chmod(codexStub, 0o755);
 const desktopRoot = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 const tool = { name: 'synthetic_read', description: 'Read synthetic record', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } };
+const tools = [tool,
+  { name: 'synthetic_write', description: 'Write synthetic record', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } },
+  { name: 'synthetic_search', description: 'Search synthetic records', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, additionalProperties: false } },
+  { name: 'synthetic_list', description: 'List synthetic records', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }];
 
 const valid = new Set(), calls = { token: 0, register: 0, revoke: 0 };
 let challenge = null, issued = 0, agentCardChallenge = false;
@@ -45,7 +49,7 @@ const service = createServer(async (request, response) => {
     const rpc = JSON.parse(raw);
     if (rpc.method === 'notifications/initialized') { response.writeHead(202).end(); return; }
     const result = rpc.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'synthetic-oauth' } }
-      : rpc.method === 'tools/list' ? { tools: [tool] }
+      : rpc.method === 'tools/list' ? { tools }
       : { content: [{ type: 'text', text: 'SYNTHETIC_OK' }] };
     return json(200, { jsonrpc: '2.0', id: rpc.id, result });
   }
@@ -219,6 +223,12 @@ try {
   await page.getByTestId(`${editor}-tools-toggle`).click();
   await page.getByTestId(`${editor}-tools-load`).click();
   await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible({ timeout: 15_000 });
+  // A service with more than a few tools can be narrowed by name or description.
+  await page.getByTestId(`${editor}-tools-filter`).fill('write');
+  await expect(page.getByTestId(`${editor}-tool-synthetic_write`)).toBeVisible();
+  await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeHidden();
+  await page.getByTestId(`${editor}-tools-filter`).fill('');
+  await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible();
   await page.getByTestId(`${editor}-tool-synthetic_read`).check();
   await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('synthetic_read');
   await page.getByTestId(`${editor}-save`).click();
@@ -323,6 +333,20 @@ try {
   assert.equal((await fetch(renewedCallback)).status, 200);
   await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeHidden({ timeout: 20_000 });
   console.log('PASS the scope editor offers to authorize a lapsed grant again, not only the warning');
+
+  // A flow started in the editor keeps its loopback listener open until it
+  // settles, so it can be ended there too.
+  valid.delete(`synthetic-access-token-${issued}`);
+  const lapsedTwice = await request(`/connections/${connection.id}/tools`);
+  assert.equal(lapsedTwice.status, 401, lapsedTwice.body?.error?.code);
+  await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId(`${scopeEditor}-reauthorize`).click();
+  await expect(page.getByTestId(`${scopeEditor}-reauthorize`)).toHaveText('正在等待浏览器授权…');
+  await page.getByTestId(`${scopeEditor}-reauthorize-cancel`).click();
+  await expect(page.getByTestId(`${scopeEditor}-reauthorize`)).toHaveText('重新授权');
+  await expect.poll(waitingFlow, { timeout: 15_000 }).toBeNull();
+  await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible();
+  console.log('PASS the scope editor can end the authorization it started');
   await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
   await expect.poll(async () => (await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, { timeout: 15_000 }).toBe(0);
   assert.equal(calls.revoke, 1, 'the remote grant is revoked once');
