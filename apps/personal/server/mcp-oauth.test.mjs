@@ -10,7 +10,7 @@ import { MCPOAuth } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
-async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, clientSecret = false } = {}) {
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, clientSecret = false, revocation = true, revokeStatus = 200 } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
   let challenge = null, issued = 0, blockMcp = false, reset = false;
   const server = http.createServer(async (request, response) => {
@@ -35,7 +35,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
     if (url.pathname === metadataPath) return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: ['read', 'write'] });
     if (url.pathname === '/.well-known/oauth-authorization-server') {
       return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
-        ...(registration ? { registration_endpoint: `${origin}/register` } : {}), revocation_endpoint: `${origin}/revoke`,
+        ...(registration ? { registration_endpoint: `${origin}/register` } : {}), ...(revocation ? { revocation_endpoint: `${origin}/revoke` } : {}),
         ...(pkce ? { code_challenge_methods_supported: ['S256'] } : {}), token_endpoint_auth_methods_supported: [clientSecret ? 'client_secret_basic' : 'none'],
         response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'] });
     }
@@ -68,7 +68,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       valid.add(accessToken); valid.add(refreshToken);
       return json(200, { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: 3600, scope: 'read write' });
     }
-    if (url.pathname === '/revoke') { calls.revoke++; response.writeHead(200).end('{}'); return; }
+    if (url.pathname === '/revoke') { calls.revoke++; response.writeHead(revokeStatus).end('{}'); return; }
     response.writeHead(404).end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -250,6 +250,30 @@ test('reports the remote revocation separately from local removal', async t => {
   const receipt = await oauth.disconnect(connectionId);
   assert.equal(receipt.remoteRevocation, 'revoked');
   assert.equal(service.calls.revoke, 1);
+  assert.ok(!store.get('mcp_oauth_connection', connectionId));
+});
+
+test('a refused revocation stays unconfirmed instead of claiming the grant is gone', async t => {
+  for (const revokeStatus of [400, 404, 503]) {
+    const { service, store, oauth, authorize, settled } = await fixture(t, { revokeStatus });
+    const flow = await oauth.start({ url: service.url });
+    await authorize(flow);
+    const connectionId = (await settled(flow.id)).connectionId;
+    const receipt = await oauth.disconnect(connectionId);
+    assert.equal(receipt.remoteRevocation, 'unconfirmed', `revocation answered ${revokeStatus}`);
+    assert.equal(service.calls.revoke, 1);
+    assert.ok(!store.get('mcp_oauth_connection', connectionId));
+  }
+});
+
+test('a service without a revocation endpoint says it was not asked, and is still removed locally', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t, { revocation: false });
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const receipt = await oauth.disconnect(connectionId);
+  assert.equal(receipt.remoteRevocation, 'not_supported');
+  assert.equal(service.calls.revoke, 0);
   assert.ok(!store.get('mcp_oauth_connection', connectionId));
 });
 

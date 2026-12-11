@@ -557,7 +557,10 @@ export class MCPOAuth {
     try {
       const response = await this.fetch(metadata.revocationEndpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs), headers, body: body.toString() });
       await response.body?.cancel().catch(() => {});
-      return response.ok ? 'revoked' : [400, 404].includes(response.status) ? 'already_absent' : 'unconfirmed';
+      // RFC 7009 answers 200 both for a token it revoked and for one it does
+      // not know. Every other status means the request was refused, not that
+      // the grant is gone, so it stays unconfirmed.
+      return response.ok ? 'revoked' : 'unconfirmed';
     } catch { return 'unconfirmed'; }
   }
 
