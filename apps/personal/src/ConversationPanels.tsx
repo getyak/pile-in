@@ -464,6 +464,37 @@ export function Preferences({
   );
 }
 
+// A long argument used to fill a scroll box that looked finished. The card
+// now shows where the value stops and how much is hidden behind the toggle.
+const longValueLimit = 240;
+function DecisionValue({ value }: { value: unknown }) {
+  const [open, setOpen] = useState(false);
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+  if (text.length <= longValueLimit) return <dd>{text}</dd>;
+  const head = text.slice(0, longValueLimit).replace(/[\uD800-\uDBFF]$/, "");
+  const toggle = (
+    <button
+      type="button"
+      className="decision-value-toggle"
+      aria-expanded={open}
+      data-testid={`personal-decision-value-${open ? "collapse" : "expand"}`}
+      onClick={() => setOpen(current => !current)}
+    >
+      {open ? "收起" : "展开全部"}
+    </button>
+  );
+  // A collapsed value never scrolls, so its count and toggle cannot hide
+  // below a fold. Once open, the toggle sticks to the top of the scroll box
+  // while the owner reads the rest of the value.
+  return (
+    <dd className={open ? "decision-value-open" : "decision-value-collapsed"}>
+      {open && toggle}
+      {open ? text : `${head}…（共 ${text.length.toLocaleString("en-US")} 个字符）`}
+      {!open && toggle}
+    </dd>
+  );
+}
+
 export function DecisionView({
   decision,
   onDecide,
@@ -552,7 +583,7 @@ export function DecisionView({
       {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">已完成：{decision.result.title}。{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>打开聊天</button>}</p>}
       {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? "已在 Grok Bot 处理，状态已同步" : "从 Pile In 回传给 Grok Bot"}</p>}
       {readable && (
-        <dl className="decision-scope">
+        <dl className="decision-scope" data-testid="personal-decision-scope">
           {decision.identity && (
             <div>
               <dt>使用身份</dt>
@@ -580,9 +611,7 @@ export function DecisionView({
             ([name, value]) => (
               <div key={name}>
                 <dt>{labels[name] ?? name}</dt>
-                <dd>
-                  {typeof value === "string" ? value : JSON.stringify(value)}
-                </dd>
+                <DecisionValue value={value} />
               </div>
             ),
           )}
@@ -601,9 +630,7 @@ export function DecisionView({
                 ([name, value]) => (
                   <div key={`readback-${name}`}>
                     <dt>{`读回 ${labels[name] ?? name}`}</dt>
-                    <dd>
-                      {typeof value === "string" ? value : JSON.stringify(value)}
-                    </dd>
+                    <DecisionValue value={value} />
                   </div>
                 ),
               )}
@@ -612,7 +639,7 @@ export function DecisionView({
           {readable.content?.request && (
             <div>
               <dt>这次要求</dt>
-              <dd>{readable.content.request}</dd>
+              <DecisionValue value={readable.content.request} />
             </div>
           )}
           {readable.content?.sources && readable.content.sources.length > 0 && (

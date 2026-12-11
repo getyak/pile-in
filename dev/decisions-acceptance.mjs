@@ -66,7 +66,26 @@ try {
   await page.getByTestId('personal-decision-reject').click();
   await expect.poll(async () => (await api(`/threads/${readback.id}`)).decisions[0].state).not.toBe('pending');
   assert.equal(calls.length, 0);
+  // A long argument must say how much is hidden, not look finished where the
+  // visible part ends.
+  const longText = `开头标记 ${'长'.repeat(2000)} 结尾标记`;
+  const long = await api('/threads', { text: '合成验收：保存一份很长的内容。', mode: 'connection', connectionId: 'synthetic_tools', action: { toolName: 'write_note', arguments: { text: longText } }, clientId: randomUUID() });
+  await expect.poll(async () => (await api(`/threads/${long.id}`)).status).toBe('needs_input');
+  await page.goto(`${base}/?thread=${long.id}`);
+  const longScope = page.getByTestId('personal-decision-scope');
+  await expect(longScope).toContainText(`共 ${longText.length.toLocaleString('en-US')} 个字符`);
+  await expect(longScope).not.toContainText('结尾标记');
+  await page.screenshot({ path: join(output, 'long-argument-collapsed.png') });
+  await longScope.getByTestId('personal-decision-value-expand').click();
+  await expect(longScope).toContainText('结尾标记');
+  await page.screenshot({ path: join(output, 'long-argument-expanded.png') });
+  await longScope.getByTestId('personal-decision-value-collapse').click();
+  await expect(longScope).not.toContainText('结尾标记');
+  await page.getByTestId('personal-decision-reject').click();
+  await expect.poll(async () => (await api(`/threads/${long.id}`)).decisions[0].state).not.toBe('pending');
+  assert.equal(calls.length, 0);
   await openChat();
+  check('a long argument states how much is hidden and can be read in full before approval');
   check('the readable approval card names the tool and the exact readback plan before any dispatch');
   // A tool result is handed back only when the owner asks for it: the saved
   // result of a completed MCP run in a chat with the Agent that requested it.
