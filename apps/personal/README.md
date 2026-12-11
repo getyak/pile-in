@@ -10,7 +10,7 @@
 
 1. **这台 Mac** 检查 Codex、Claude Code、Pi、Gemini CLI、OpenCode。仅 Codex/Claude 有执行 adapter；检测到本机登录配置时点“使用”，决定之后任务的默认执行者。其它只作发现/安装提示。安装、配置、支持执行、任务成功分别记账；Claude 本轮真实任务仍未成功，见[验收账本](../../docs/personal/connection-acceptance.md)。
 2. **你的个人 Agent** 连接 Grok Bot、Muse、ChatGPT Dots 或 Cue。按原生登录流程授权/选择，主进程登记后才就绪。使用原有对话，不导入历史，不迁移旧 Matrix 或其它浏览器的登录态。服务需要你决定时，到原服务核对，本产品不自动批准。
-3. **常用能力** 点击 DeepWiki/Exa 完成实际公开 MCP 握手与工具发现。自己的服务先粘贴 URL，可选 Bearer，尝试标准 Agent Card 或 MCP 识别。仅在服务方要求时展开“高级连接”，填写名称、A2A/MCP 和地址。
+3. **常用能力** 目录里 DeepWiki/Exa 点击即完成实际公开 MCP 握手与工具发现；Notion、Linear、GitLab、Sentry、Supabase 在浏览器里授权后连接；GitHub 填写它自己的访问令牌。自己的服务先粘贴 URL，可选 Bearer，尝试标准 Agent Card 或 MCP 识别。仅在服务方要求时展开“高级连接”，填写名称、A2A/MCP 和地址。
 
 发现不会触发登录、发送测试正文、调用模型、安装插件或改提供方。不读取 auth 文件、配置 token、私人历史或 shellrc；探针有超时、输出上限、缓存与并发限制。未登录时明确按钮才运行固定厂商登录，返回后重新检查。`configured` 只说明本机配置，不保证账号归属、额度或网络可用。
 

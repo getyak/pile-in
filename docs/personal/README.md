@@ -56,7 +56,7 @@ Mac 菜单注册 `⌘N` 发起新聊天、`⌘K` 搜索、`⌘,` 偏好设置。
 
 ## 连接与凭据
 
-在“连接与偏好”选择自动发现的本机 Codex / Claude Code / Pi；安装、登录配置和实际执行分开显示。个人 Agent 的 Grok Bot、Muse、ChatGPT Dots、Cue 提供原生登录，常用 DeepWiki / Exa 直接点击连接。自己的服务只需粘贴地址，系统尝试同源 Agent Card 或 MCP；手工协议表单收在高级连接。登录已保存而登记回执丢失时，可点“继续连接”，无需再登录。详见[连接设计](connection-design.md)和[本轮验收](connection-acceptance.md)。
+在“连接与偏好”选择自动发现的本机 Codex / Claude Code / Pi；安装、登录配置和实际执行分开显示。个人 Agent 的 Grok Bot、Muse、ChatGPT Dots、Cue 提供原生登录，常用服务目录里 DeepWiki / Exa 直接点击连接，Notion、Linear、GitLab、Sentry、Supabase 在浏览器授权后连接，GitHub 填写它自己的访问令牌。自己的服务只需粘贴地址，系统尝试同源 Agent Card 或 MCP；手工协议表单收在高级连接。登录已保存而登记回执丢失时，可点“继续连接”，无需再登录。详见[连接设计](connection-design.md)和[本轮验收](connection-acceptance.md)。
 
 A2A 联系人聊天在用户发送时直接调用 `message/send`，原有任务转发仍需批准；两者均用原 taskId 的 `tasks/get` 核查未知结果。MCP 支持 2025 协议握手、工具发现、批准后的精确调用及预览中列出的读回。通用调度使用任务接受时选定的本机助手，之后切换不改写旧任务。连接存在不等于授权任意外发。MCP 正文保存为可读报告，去敏后的原始返回可在执行记录展开。
 
