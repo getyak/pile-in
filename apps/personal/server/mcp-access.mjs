@@ -49,13 +49,15 @@ export class MCPAccess {
     if (!previous?.enabled) return true;
     const before = { contactIds: [], threadIds: [], federatedContactIds: [], threadContactIds: {}, ...previous };
     const adds = (values = [], existing = []) => values.some(value => !existing.includes(value));
-    if (adds(next.contactIds, before.contactIds) || adds(next.threadIds, before.threadIds) || adds(next.federatedContactIds, before.federatedContactIds)) return true;
-    // A chat without an override uses the default list, so removing an
-    // override widens that chat exactly as adding one would.
+    if (adds(next.federatedContactIds, before.federatedContactIds)) return true;
+    // A chat can use exactly what its own override lists, or the default list
+    // when it has none, and only while the chat itself is selected. Comparing
+    // that per chat judges a removed override by what the chat gains, and
+    // leaves a default list that no chat falls back to out of the question.
     const overrides = before.threadContactIds || {}, nextOverrides = next.threadContactIds || {};
-    for (const threadId of new Set([...Object.keys(overrides), ...Object.keys(nextOverrides)])) {
-      const was = Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds;
-      const now = Object.hasOwn(nextOverrides, threadId) ? nextOverrides[threadId] : next.contactIds;
+    for (const threadId of new Set([...before.threadIds, ...next.threadIds])) {
+      const was = before.threadIds.includes(threadId) ? (Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds) : [];
+      const now = next.threadIds.includes(threadId) ? (Object.hasOwn(nextOverrides, threadId) ? nextOverrides[threadId] : next.contactIds) : [];
       if (adds(now, was)) return true;
     }
     return false;
