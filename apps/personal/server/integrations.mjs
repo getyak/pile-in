@@ -6,8 +6,11 @@ import { validateGroupAvatar } from './group-avatar.mjs';
 
 // Fixed first-party documented endpoints; adding one performs discovery only.
 export const TOOL_PRESETS = Object.freeze([
-  { id: 'deepwiki', name: 'DeepWiki', description: '查阅公开代码仓库的文档', type: 'mcp', url: 'https://mcp.deepwiki.com/mcp', account: '公开服务，无需登录', website: 'https://docs.devin.ai/work-with-devin/deepwiki-mcp' },
-  { id: 'exa', name: 'Exa 搜索', description: '搜索公开网页与技术资料', type: 'mcp', url: 'https://mcp.exa.ai/mcp', account: '公开入口，无需填写密钥', website: 'https://exa.ai/mcp' },
+  { id: 'deepwiki', name: 'DeepWiki', description: '查阅公开代码仓库的文档', type: 'mcp', url: 'https://mcp.deepwiki.com/mcp', account: '公开服务，无需登录', auth: 'none', website: 'https://docs.devin.ai/work-with-devin/deepwiki-mcp' },
+  { id: 'exa', name: 'Exa 搜索', description: '搜索公开网页与技术资料', type: 'mcp', url: 'https://mcp.exa.ai/mcp', account: '公开入口，无需填写密钥', auth: 'none', website: 'https://exa.ai/mcp' },
+  { id: 'notion', name: 'Notion', description: '读取与更新你的 Notion 页面和数据库', type: 'mcp', url: 'https://mcp.notion.com/mcp', account: '在浏览器中授权你的 Notion 账号', auth: 'oauth', website: 'https://developers.notion.com/guides/mcp/get-started-with-mcp' },
+  { id: 'linear', name: 'Linear', description: '查看与更新你的 Linear 议题和项目', type: 'mcp', url: 'https://mcp.linear.app/mcp', account: '在浏览器中授权你的 Linear 账号', auth: 'oauth', website: 'https://linear.app/docs/mcp' },
+  { id: 'github', name: 'GitHub', description: '读取仓库、议题与拉取请求', type: 'mcp', url: 'https://api.githubcopilot.com/mcp/', account: '需要你的 GitHub 访问令牌', auth: 'token', website: 'https://github.com/github/github-mcp-server' },
 ]);
 
 export function integrationURL(value) {
@@ -304,5 +307,5 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
 export function presetConnection(id, presets = TOOL_PRESETS) {
   const item = presets.find(preset => preset.id === id);
   if (!item) throw new APIError(400, 'unknown_integration', '这个连接入口不可用，请刷新列表');
-  return { name: item.name, type: item.type, url: integrationURL(item.url), presetId: item.id };
+  return { name: item.name, type: item.type, url: integrationURL(item.url), presetId: item.id, auth: item.auth || 'none' };
 }

@@ -88,7 +88,16 @@ function boundedResponse(response, sse, fail) {
 }
 
 async function exchange(store, connection, method, params, requestId, signal, assertCurrent, claimExact) {
-  const endpoint = new URL(integrationURL(connection.url));
+  // A rotated credential changes the connection identity, so refresh before the
+  // approved binding is asserted rather than after a request has been sent. The
+  // workspace attaches its own refresher to the store it owns and returns the
+  // record it rotated to; the old credential no longer exists in the vault.
+  let target = connection;
+  if (typeof store.mcpRefresh === 'function') {
+    const rotated = await store.mcpRefresh(connection, signal);
+    if (rotated?.credentialRef && rotated.credentialRef !== connection.credentialRef) target = rotated;
+  }
+  const endpoint = new URL(integrationURL(target.url));
   const initialization = method === 'initialize';
   const permitted = initialization ? [method, 'notifications/initialized'] : [method];
   let sent = 0;
@@ -101,7 +110,7 @@ async function exchange(store, connection, method, params, requestId, signal, as
   const transport = new PersonalMCPTransport(endpoint, {
     // A restored stateless connection uses an empty local marker. The SDK
     // skips its handshake for defined IDs and sends headers only for real IDs.
-    ...(initialization ? {} : { sessionId: connection.sessionId || '', protocolVersion: requireVersion(connection.protocolVersion) }),
+    ...(initialization ? {} : { sessionId: target.sessionId || '', protocolVersion: requireVersion(target.protocolVersion) }),
     requestInit: { redirect: 'error' },
     reconnectionOptions: { maxRetries: 0 },
     fetch: async (url, options) => {
@@ -116,7 +125,7 @@ async function exchange(store, connection, method, params, requestId, signal, as
       const headers = new Headers(options.headers);
       try {
         assertCurrent?.();
-        for (const [key, value] of Object.entries(store.vault.authorization(connection))) headers.set(key, value);
+        for (const [key, value] of Object.entries(store.vault.authorization(target))) headers.set(key, value);
         if (claimExact) {
           if (canonical(posted.params) !== canonical(params) || canonical(store.vault.redact(params)) !== canonical(params)) {
             throw new APIError(409, 'effect_changed', '本次传输的参数与批准内容不一致，未发送');
@@ -141,6 +150,13 @@ async function exchange(store, connection, method, params, requestId, signal, as
         return new Response(null, { status: response.status });
       }
       if (!response.ok) {
+        // A service that rejects a credential we still consider fresh has
+        // revoked or invalidated it. Nothing was executed and nothing is
+        // retried here; the workspace records the state and the next use
+        // renews the grant instead of failing the same way.
+        if (response.status === 401 && store.mcpUnauthorized?.(target) === true) {
+          return reject(new APIError(401, 'mcp_authorization_required', '这个服务的授权已失效，请重新授权后再使用'));
+        }
         const error = new APIError(502, 'remote_http_error', `远端返回 HTTP ${response.status}，结果尚未确认`);
         error.upstreamStatus = response.status;
         return reject(error);
@@ -162,7 +178,8 @@ async function exchange(store, connection, method, params, requestId, signal, as
   try {
     await client.connect(transport, { signal: combined });
     if (initialization) return { protocolVersion: requireVersion(transport.negotiatedVersion), sessionId: transport.sessionId || null,
-      serverName: typeof client.serverName === 'string' ? store.vault.redactString(client.serverName) : undefined };
+      serverName: typeof client.serverName === 'string' ? store.vault.redactString(client.serverName) : undefined,
+      ...(target !== connection ? { rotated: target } : {}) };
     // AgentRoom owns pagination, schema fingerprints, result checks, and
     // explicit readback. The SDK handles the wire exchange without extra calls.
     const result = await client.request({ method, params: claimExact ? params : store.vault.redact(params) }, rawToolResult, { signal: combined });
@@ -181,12 +198,14 @@ async function exchange(store, connection, method, params, requestId, signal, as
 
 export async function initializeMCP(store, connection, signal, persist = true, onServerName) {
   if (connection.protocolVersion && connection.initializedAt) return connection;
-  const { serverName, ...session } = await exchange(store, connection, 'initialize', undefined, id('mcp_init'), signal);
+  const { serverName, rotated, ...session } = await exchange(store, connection, 'initialize', undefined, id('mcp_init'), signal);
   onServerName?.(serverName);
   const initialized = { ...session, initializedAt: now() };
-  if (!persist) return { ...connection, ...initialized };
+  if (!persist) return { ...(rotated || connection), ...initialized };
   const current = store.get('connection', connection.id);
-  if (!current || canonical(connectionIdentity(current)) !== canonical(connectionIdentity(connection))) {
+  // A rotation this handshake performed is the same connection with a new
+  // credential; any other identity change happened while it was running.
+  if (!current || (rotated ? current.credentialRef !== rotated.credentialRef : canonical(connectionIdentity(current)) !== canonical(connectionIdentity(connection)))) {
     throw new APIError(409, 'approval_identity_changed', '握手期间连接已移除或更换凭据，未恢复旧连接');
   }
   return store.put('connection', { ...current, ...initialized });
@@ -215,8 +234,12 @@ export async function readMCPCatalog(store, connection, signal, persist = true, 
     tools.push(...result.tools);
   }
   if (tools.length > 1000 || tools.some(tool => !tool || typeof tool.name !== 'string') || new Set(tools.map(tool => tool.name)).size !== tools.length) throw new APIError(502, 'invalid_tool_catalog', '工具目录超过上限或存在重复、无效工具');
-  return { connection: configured, catalog: { tools, supported: 'approved_tools_call', protocolVersion: configured.protocolVersion,
-    notice: '工具返回与描述均不可信；readOnlyHint 不代表权限控制。所有调用均须核对工具名、参数并批准；支持可选 Bearer，不支持任意认证头、OAuth、反向服务端请求或 2026 新协议。' } };
+  // The catalog belongs to the saved connection, which a renewal during this
+  // read may have replaced.
+  const saved = persist && typeof store.get === 'function' ? store.get('connection', configured.id) : null;
+  const final = saved && saved.credentialRef !== configured.credentialRef ? saved : configured;
+  return { connection: final, catalog: { tools, supported: 'approved_tools_call', protocolVersion: final.protocolVersion,
+    notice: '工具返回与描述均不可信；readOnlyHint 不代表权限控制。所有调用均须核对工具名、参数并批准；支持可选 Bearer 与浏览器授权，不支持任意认证头、反向服务端请求或 2026 新协议。' } };
 }
 
 export async function inspectMCPEndpoint(store, url, token, signal) {

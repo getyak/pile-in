@@ -98,8 +98,13 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 | Nango filter / submission | `personal-nango-tools-toggle`, `personal-nango-tools`, `personal-nango-save`, `personal-nango-cancel`, `personal-nango-error`, `personal-nango-new-attempt` |
 | Explicit session renewal | `personal-nango-session-ID`, `personal-nango-expiry-ID`, `personal-nango-renew-ID`, `personal-nango-renew-error-ID`, `personal-nango-renew-new-attempt-ID`, `personal-nango-renew-receipt-ID`, `personal-nango-removal-receipt-ID` |
 | Recovery readback / explicit local retirement | `personal-nango-recovery`, `personal-nango-recovery-refresh`, `personal-nango-recovery-retire-ID`, `personal-nango-recovery-cleanup-pending` |
+| Service catalog actions | `personal-preset-connect-ID` (public), `personal-preset-authorize-ID` (browser authorization), `personal-preset-connected-ID`, `personal-preset-stale-ID`, `personal-preset-token-ID`, `personal-preset-token-save-ID`, `personal-preset-website-ID` |
+| Browser authorization progress | `personal-oauth-flow`, `personal-oauth-link`, `personal-oauth-cancel`, `personal-mcp-authorize` |
+| Hand-added connection rows | `personal-connection-remove-ID`, `personal-connection-reauthorize-ID` (a saved browser authorization), `personal-connection-stale-ID` |
+| Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `im-quick-chat-tool-open-connections`, `personal-mcp-access-ID-stale` |
 | Global / current-chat access | `personal-mcp-access`, `personal-chat-mcp-access`, `personal-mcp-access-refresh`, `personal-mcp-access-error` |
 | Connection editor | `personal-mcp-access-ID-toggle`, `personal-mcp-access-ID-enabled`, `personal-mcp-access-ID-contact-CONTACT`, `personal-mcp-access-ID-thread-THREAD` |
+| Service tool catalog in the editor | `personal-mcp-access-ID-tools-toggle`, `personal-mcp-access-ID-tools-load`, `personal-mcp-access-ID-tool-NAME`, `personal-mcp-access-ID-tools-error`, `personal-mcp-access-ID-tools` |
 | Save / recovery / override | `personal-mcp-access-ID-save`, `personal-mcp-access-ID-reload`, `personal-mcp-access-ID-error`, `personal-mcp-access-ID-notice`, `personal-mcp-access-ID-version-changed`, `personal-mcp-access-ID-use-default-contacts` |
 
 `dev/mcp-access-acceptance.mjs` uses a synthetic Nango server and isolated workspace to exercise real form submission, token isolation, scope persistence, conflict recovery, renewal, per-chat overrides and 390px layout. `dev/mcp-native-acceptance.mjs` runs the Nango create/read/scope/renew/delete journey through the real fixed Electron IPC with a hidden window and isolated profile. Provider account acceptance is separate.
@@ -217,6 +222,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Group motif / color | `im-group-motif-<room\|spark\|code\|compass\|leaf\|coffee>`, `im-group-color-<teal\|blue\|violet\|orange\|rose>` |
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
 | Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
+| Hand a saved MCP result back to the Agent that requested it | `im-continue-with-result` under the result message of a completed MCP run in a direct chat with that local Agent |
 | Group task stage evidence | `im-group-task-stage` beside the attributed completed message |
 | Group task actions | `im-group-task-cancel`, `im-group-task-reconcile`, `im-group-task-details` inside `im-response-<runId>` |
 | Original quoted message / unavailable | `im-reply-quote`, `im-reply-quote-unavailable` |
@@ -304,6 +310,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 |---|---|
 | Decision / approve / reject | `personal-decision`, `personal-decision-approve`, `personal-decision-reject` |
 | Exact tool or message preview | `personal-decision-preview-open`, `personal-decision-preview` |
+| Readable MCP tool name / readback plan | `personal-decision-tool`, `personal-decision-readback` |
 | Inline decision (same `data-decision-id` as inbox) | `im-inline-decision` |
 | Exact conversation authorization / status / revoke | `personal-decision-approve-conversation`, `personal-decision-grant`, `personal-decision-revoke` |
 | Original application instruction / real native opener when available | `personal-decision-original`, `personal-decision-open-original` |

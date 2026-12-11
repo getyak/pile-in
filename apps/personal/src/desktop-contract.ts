@@ -87,4 +87,5 @@ export interface PersonalDesktopBridge extends Partial<MatrixBridge> {
   artifactAction?(input: { kind: "reveal" | "export"; artifactId: string; revisionId?: string }): Promise<{ cancelled: boolean; path?: string }>;
   restart(): Promise<void>;
   nativeIntegration?(request: NativeIntegrationRequest): Promise<NativeIntegrationReply>;
+  openExternal?(url: string): Promise<void>;
 }

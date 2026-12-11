@@ -56,6 +56,35 @@ try {
   await expect(page.getByTestId('personal-decision')).toHaveAttribute('data-decision-id', firstId);
   await page.getByTestId('im-approval-open-chat').click();
   check('chat and inbox expose the same durable request before any dispatch');
+  await expect(page.getByTestId('personal-decision-tool')).toContainText('write_note');
+  const readback = await api('/threads', { text: '合成验收：保存并读回这一份明确内容。', mode: 'connection', connectionId: 'synthetic_tools', clientId: randomUUID(),
+    action: { ...action, verification: { toolName: 'write_note', arguments: { text: 'Exact synthetic content' }, expected: { path: '/content/0/text', equals: 'Synthetic result saved by the local fixture.' } } } });
+  await expect.poll(async () => (await api(`/threads/${readback.id}`)).status).toBe('needs_input');
+  await page.goto(`${base}/?thread=${readback.id}`);
+  await expect(page.getByTestId('personal-decision-readback')).toContainText('write_note');
+  await expect(page.getByTestId('personal-decision-readback')).toContainText('/content/0/text');
+  await page.getByTestId('personal-decision-reject').click();
+  await expect.poll(async () => (await api(`/threads/${readback.id}`)).decisions[0].state).not.toBe('pending');
+  assert.equal(calls.length, 0);
+  await openChat();
+  check('the readable approval card names the tool and the exact readback plan before any dispatch');
+  // A tool result is handed back only when the owner asks for it: the saved
+  // result of a completed MCP run in a chat with the Agent that requested it.
+  app.store.put('contact', { id: 'agent_codex', kind: 'agent', name: '合成 Codex', handle: 'codex', binding: { type: 'local', localAgentId: 'codex' }, availability: 'ready', added: true, discovered: true, version: 1 });
+  const handback = await api('/chats', { kind: 'direct', memberIds: ['agent_codex'], clientId: randomUUID() });
+  app.store.updateThread(handback.id, thread => {
+    const at = new Date().toISOString(), snapshot = { id: 'agent_codex', name: '合成 Codex', kind: 'agent' };
+    thread.runs.push({ id: 'synthetic_handback_run', messageId: 'synthetic_handback_message', mode: 'connection', connectionId: 'synthetic_tools', status: 'completed',
+      contactId: 'agent_codex', contactSnapshot: snapshot, action, deliveryState: 'delivered', actionState: 'completed', verificationState: 'not_provided', createdAt: at, finishedAt: at });
+    thread.messages.push({ id: 'synthetic_handback_message', runId: 'synthetic_handback_run', role: 'assistant', contactId: 'agent_codex', contactSnapshot: snapshot, text: 'SYNTHETIC_RESULT', createdAt: at });
+  });
+  await page.goto(`${base}/?thread=${handback.id}`);
+  await expect(page.getByTestId('im-continue-with-result')).toHaveCount(1);
+  await page.getByTestId('im-continue-with-result').click();
+  await expect.poll(async () => (await api(`/threads/${handback.id}`)).messages.some(message => message.role === 'user' && message.text.includes('继续完成我原来的请求'))).toBe(true);
+  assert.equal(calls.length, 0, 'handing a result back never calls the tool again');
+  await openChat();
+  check('the owner hands a saved tool result back to the Agent that asked for it, without another tool call');
   await page.getByTestId('personal-decision-approve-conversation').locator('..').locator('summary').click();
   await page.getByTestId('personal-decision-approve-conversation').click();
   await expect.poll(async () => (await api(`/threads/${first.id}`)).status).toBe('completed');

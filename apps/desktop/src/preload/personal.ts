@@ -55,6 +55,7 @@ const api: AgentStudioPersonal = {
   copyPlayInvitation: input => ipcRenderer.invoke(PERSONAL_IPC.copyPlayInvitation, input),
   restart: () => ipcRenderer.invoke(PERSONAL_IPC.restart),
   nativeIntegration: (request) => ipcRenderer.invoke(PERSONAL_IPC.integration, request),
+  openExternal: (url) => ipcRenderer.invoke(PERSONAL_IPC.openExternal, url),
   onChanged: (callback) => {
     const listener = (_event: unknown, change?: { agentCardInbox?: boolean; friendsAccountChanged?: boolean; openAgentCardApprovals?: boolean }) => callback(change && {
       agentCardInbox: change.agentCardInbox === true, friendsAccountChanged: change.friendsAccountChanged === true, openAgentCardApprovals: change.openAgentCardApprovals === true,

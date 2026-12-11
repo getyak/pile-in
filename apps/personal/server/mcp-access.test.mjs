@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PersonalStore } from './store.mjs';
-import { MCPAccess } from './mcp-access.mjs';
+import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { Decisions } from './decisions.mjs';
 import { connectionBinding } from './decisions.mjs';
 
@@ -35,6 +35,57 @@ async function fixture(t) {
   };
   return { store, access, enable, context, search, request, discoveries: () => discoveries };
 }
+
+test('a chat cannot attach a connection whose browser authorization has lapsed', async t => {
+  const f = await fixture(t);
+  const input = () => ({ version: f.store.get('mcp_access', 'trip')?.version || 0, contactIds: ['planner'], quickBinding: quickMCPBinding(f.store.require('connection', 'trip')) });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  assert.throws(() => f.access.attachThread('trip', 'chat', input()), { code: 'mcp_authorization_required' });
+  assert.equal(f.store.get('mcp_access', 'trip'), null);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  assert.equal(f.access.attachThread('trip', 'chat', input()).enabled, true);
+});
+
+test('a lapsed authorization cannot be granted to anything new, but the saved scope can still be narrowed', async t => {
+  const f = await fixture(t);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  assert.throws(() => f.enable(), { code: 'mcp_authorization_required' });
+  assert.throws(() => f.access.saveAgent('trip', 'planner', { version: 0, action: 'default-allow' }), { code: 'mcp_authorization_required' });
+  assert.equal(f.store.get('mcp_access', 'trip'), null);
+
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  const granted = f.enable({ contactIds: ['planner', 'writer'] });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  // A stale editor is told to reload, not to authorize again.
+  assert.throws(() => f.access.save('trip', { version: granted.version - 1, enabled: true, contactIds: ['planner'], threadIds: ['chat'], toolNames: ['read_trip'] }), { code: 'version_conflict' });
+  // Narrowing the saved scope stays possible while it is lapsed, exactly as
+  // the editor and the API documentation promise.
+  const narrowed = f.enable({ contactIds: ['planner'] });
+  assert.deepEqual(narrowed.contactIds, ['planner']);
+  // Handing it to something new is not.
+  assert.throws(() => f.enable({ contactIds: ['planner', 'writer'] }), { code: 'mcp_authorization_required' });
+  // Revoking an Agent and turning the connection off stay possible too.
+  const revoked = f.access.saveAgent('trip', 'planner', { version: narrowed.version, action: 'revoke' });
+  assert.deepEqual(revoked.contactIds, []);
+  const disabled = f.access.save('trip', { version: revoked.version, enabled: false, contactIds: revoked.contactIds, threadIds: revoked.threadIds, threadContactIds: revoked.threadContactIds, toolNames: revoked.toolNames });
+  assert.equal(disabled.enabled, false);
+});
+
+test('a lapsed authorization is refused when dropping a chat override widens that chat, and closing it is always allowed', async t => {
+  const f = await fixture(t);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  // This chat allows nobody while the default list holds an Agent.
+  const granted = f.enable({ contactIds: ['planner'], threadContactIds: { chat: [] } });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  // Dropping the override hands the default list to that chat.
+  assert.throws(() => f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] }), { code: 'mcp_authorization_required' });
+  // Keeping it is still allowed.
+  const kept = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: { chat: [] }, toolNames: ['read_trip'] });
+  assert.deepEqual(kept.threadContactIds, { chat: [] });
+  // Turning the connection off is allowed even when the saved lists grow.
+  const closed = f.access.save('trip', { version: kept.version, enabled: false, contactIds: ['planner', 'writer'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] });
+  assert.equal(closed.enabled, false);
+});
 
 test('MCP discovery is disabled by default and filters both agent/chat/tool scopes', async t => {
   const f = await fixture(t);
