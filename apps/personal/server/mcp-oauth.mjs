@@ -33,6 +33,13 @@ const sameOrigin = (left, right) => left.origin === right.origin;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const safeText = (value, limit = 300) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
 const matches = (left, right) => left.length === right.length && timingSafeEqual(Buffer.from(left), Buffer.from(right));
+// A callback that carries `error` is the service's own text, so none of it is
+// echoed into our record or the renderer. A refusal the owner made in the
+// browser is told apart from one the service raised itself, because the two
+// need different next steps.
+const denialMessage = error => error === 'access_denied'
+  ? '你在授权页面拒绝了这个连接；需要时可以重新发起授权'
+  : '服务没有完成这次授权，请重新发起';
 
 async function readBoundedJSON(response, limit = maxMetadataBytes) {
   const reader = response.body?.getReader();
@@ -291,7 +298,7 @@ export class MCPOAuth {
     const { flow } = active;
     const state = params.get('state') ?? '';
     if (!state || !matches(sha256(state), flow.stateHash)) { this.finish(active, 'failed', '授权回调的校验标识不匹配，已拒绝'); return; }
-    if (params.get('error')) { this.finish(active, 'failed', `服务拒绝了这次授权（${safeText(params.get('error'), 100) ?? 'unknown'}）`); return; }
+    if (params.get('error')) { this.finish(active, 'failed', denialMessage(params.get('error'))); return; }
     const code = params.get('code');
     if (!safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
     this.finish(active, 'exchanging');

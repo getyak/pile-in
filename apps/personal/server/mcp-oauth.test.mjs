@@ -164,6 +164,40 @@ test('rejects a callback whose state does not match and never exchanges a token'
   assert.equal(service.calls.token, 0);
 });
 
+test('a refusal in the browser settles without a token exchange and keeps the service text out of the record', async t => {
+  for (const [error, expected] of [['access_denied', '你在授权页面拒绝了这个连接；需要时可以重新发起授权'], ['server_error', '服务没有完成这次授权，请重新发起']]) {
+    const { service, store, oauth, settled } = await fixture(t);
+    const flow = await oauth.start({ url: service.url });
+    const authorization = new URL(flow.authorizationUrl);
+    const state = authorization.searchParams.get('state');
+    const redirect = new URL(authorization.searchParams.get('redirect_uri'));
+    const verifierRef = store.list('mcp_oauth_flow')[0].verifierRef;
+    redirect.search = new URLSearchParams({ error, error_description: 'synthetic-service-words 请联系 synthetic-support', state }).toString();
+    const response = await fetch(redirect);
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes('这次授权没有完成'), 'the browser is told the attempt did not complete');
+    const status = await settled(flow.id);
+    assert.equal(status.state, 'failed');
+    // Our own words, never the text the service chose for this callback.
+    assert.equal(status.message, expected);
+    assert.equal(service.calls.token, 0, 'nothing was exchanged');
+    assert.equal(store.list('connection').length, 0, 'no connection was saved');
+    // The registration and the verifier belong to no live flow any more.
+    assert.equal(store.list('mcp_oauth_client').length, 0);
+    assert.throws(() => store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: service.url, credentialVersion: 1, credentialRef: verifierRef }), /凭据/);
+    const stored = JSON.stringify(store.get('mcp_oauth_flow', flow.id));
+    assert.ok(!stored.includes('synthetic-service-words'));
+    assert.ok(!stored.includes(state));
+    // The callback listener is gone, so a later visit cannot reach this flow.
+    let reachable = true;
+    for (let attempt = 0; attempt < 40 && reachable; attempt++) {
+      try { await fetch(redirect); } catch { reachable = false; break; }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.equal(reachable, false, 'the loopback listener was closed');
+  }
+});
+
 test('refuses services without dynamic registration, without declared PKCE or with cross-origin metadata', async t => {
   const withoutRegistration = await fixture(t, { registration: false });
   await assert.rejects(() => withoutRegistration.oauth.start({ url: withoutRegistration.service.url }), /自动注册/);
