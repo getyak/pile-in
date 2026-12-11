@@ -1059,6 +1059,22 @@ function Messenger() {
       setPinBusy(false);
     }
   };
+  // An approved tool call answers in the chat, but the Agent that asked for it stops there.
+  // The owner decides when that result is handed back, so nothing runs without a click.
+  const continueWithResult = (run: Run) => {
+    if (thread?.kind !== "direct" || run.mode !== "connection" || run.status !== "completed") return undefined;
+    const connection = data?.connections.find(item => item.id === run.connectionId);
+    const contact = contacts.find(item => item.id === run.contactId);
+    if (connection?.type !== "mcp" || contact?.kind !== "agent" || contact.binding?.type !== "local") return undefined;
+    return () => void (async () => {
+      const id = thread.id;
+      if (sendingRef.current) return;
+      try {
+        await api<Thread>(`/threads/${id}/messages`, { clientId: key(), text: "请根据上面刚返回的工具结果，继续完成我原来的请求。" });
+        await refresh();
+      } catch (cause) { setError(errorText(cause)); }
+    })();
+  };
   const mutateRun = async (run: Run, action: string) => {
     if (action === "connection") { setPreferences(true); return; }
     if (action === "details") { setDetails(true); return; }
@@ -2003,7 +2019,7 @@ function Messenger() {
             onDraftToFriend={draftScope && directContact?.kind === "agent" ? text => {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
-            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} />}
+            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
           {!orderedThread && pendingTimelineContent}
 
         </div>

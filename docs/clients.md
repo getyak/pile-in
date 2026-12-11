@@ -221,6 +221,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Group motif / color | `im-group-motif-<room\|spark\|code\|compass\|leaf\|coffee>`, `im-group-color-<teal\|blue\|violet\|orange\|rose>` |
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
 | Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
+| Hand a saved MCP result back to the Agent that requested it | `im-continue-with-result` under the result message of a completed MCP run in a direct chat with that local Agent |
 | Group task stage evidence | `im-group-task-stage` beside the attributed completed message |
 | Group task actions | `im-group-task-cancel`, `im-group-task-reconcile`, `im-group-task-details` inside `im-response-<runId>` |
 | Original quoted message / unavailable | `im-reply-quote`, `im-reply-quote-unavailable` |

@@ -59,7 +59,7 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow }: {
+export function ConversationTimeline({ thread, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
@@ -81,6 +81,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   onReadTaskDelivery?: (delivery: TaskCardDelivery) => void;
   onHandOffTaskDelivery?: (delivery: TaskCardDelivery) => void;
   originalAction?: (decision: Decision) => (() => void) | undefined;
+  continueWithResult?: (run: Run) => (() => void) | undefined;
 }) {
   const allRows = useMemo(() => orderedRows ?? conversationRows(thread, pending), [orderedRows, thread, pending]);
   const windowStart = useRef<{ threadId: string; key: string } | undefined>(undefined);
@@ -252,6 +253,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const selected = (emoji: string) => reactions.some(reaction => reaction.contactId === viewerId && reaction.emoji === emoji);
     const chooseReaction = (emoji: string, active: boolean) => onReaction(message, emoji, active);
     const taskResult = !thread.kind || run?.groupTask || run?.mode === "local";
+    // Only the saved result of a completed run can be handed back to the Agent that asked for it.
+    const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
     const fileCards = (message.attachments || []).map((source, i) => <button type="button" className="im-attachment" key={source.id || i}
       data-testid="im-message-attachment" onClick={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{source.name}</strong></button>);
@@ -299,6 +302,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
           </div>}
         {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">主动建议 · 采样于 {new Date(message.roomieObservation.sampledAt).toLocaleString("zh-CN")}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>本机环境与配置 · {new Date(source.sampledAt).toLocaleString("zh-CN")}</p> : <button className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || "来源群聊"} · {source.messageId?.slice(-8)}</button>)}</details>}
         {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{contact.name} 未参与回复：{contact.reason}</p>)}
+        {continueAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-continue-with-result"
+          onClick={continueAction}>让 {sender?.name || "Agent"} 用这条结果继续</button></p>}
         {(incomplete || message.deliveryState === "local_only" || noDispatch) && <p className="im-message-notice" role="status">
           {incomplete ? "未完成的回复" : noDispatch
             ? message.deliveryState === "local_only" ? "已保存，未派发给 Agent" : "未派发给 Agent"
