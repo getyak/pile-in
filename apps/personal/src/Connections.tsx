@@ -30,12 +30,17 @@ const platformLabel: Partial<Record<string, string>> = { darwin: "macOS", linux:
 const FLOW_KEY = "agentstudio.personal.native-connection-flow";
 const terminal = (state: string) => ["ready", "failed", "cancelled"].includes(state);
 type Flow = { flowId: string; scope: "local" | "service"; title: string; progress: NativeIntegrationReply };
-type OAuthProgress = { id: string; state: string; expiresAt?: string; authorizationUrl?: string; connectionId?: string; message?: string };
+type OAuthProgress = { id: string; state: string; expiresAt?: string; authorizationUrl?: string; connectionId?: string; message?: string; errorCode?: string };
 type OAuthFlow = { flowId: string; title: string; progress: OAuthProgress };
 const oauthActive = (state: string) => state === "waiting" || state === "exchanging";
 // A settled attempt that is not ready must not wear the ready styling: a
-// refusal in the browser, a failure and a timeout all need to read as such.
-const oauthTone = (state: string) => oauthActive(state) ? "waiting" : state === "ready" ? "ready" : state === "failed" || state === "unknown" ? "failed" : "cancelled";
+// refusal in the browser, a failure, an unconfirmed outcome and a timeout all
+// need to read as such. Only a cancellation the owner chose stays neutral, and
+// a state this app does not know is never shown as calm.
+const oauthTone = (state: string) => oauthActive(state) ? "waiting" : state === "ready" ? "ready" : state === "cancelled" ? "cancelled" : "failed";
+// A request this app built wrongly is refused the same way every time, so
+// offering to start it again would only repeat the refusal.
+const oauthRetryable = (progress: OAuthProgress) => !["invalid_scope", "unsupported_response_type", "unauthorized_client", "invalid_request"].includes(progress.errorCode ?? "");
 type AddressMode = Connection["type"] | "advanced";
 const RUN_STATES: Record<Run["status"], string> = {
   queued: "已排队", running: "运行中", needs_input: "等待决定", blocked: "受阻", verifying: "核验中",
@@ -504,7 +509,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
             <div className="integration-flow-input"><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
           </details>)}
         {oauthActive(oauth.progress.state) && <button className="text-button" data-testid="personal-oauth-cancel" disabled={Boolean(busy)} onClick={() => void cancelOAuth()}>取消这次授权</button>}
-        {!oauthActive(oauth.progress.state) && oauth.progress.state !== "ready" && oauthInput.current && <button className="text-button" data-testid="personal-oauth-retry" disabled={Boolean(busy)} onClick={() => { const saved = oauthInput.current; if (saved) void beginOAuth(saved.input, saved.title); }}>重新发起授权</button>}
+        {!oauthActive(oauth.progress.state) && oauth.progress.state !== "ready" && oauthInput.current && oauthRetryable(oauth.progress) && <button className="text-button" data-testid="personal-oauth-retry" disabled={Boolean(busy)} onClick={() => { const saved = oauthInput.current; if (saved) void beginOAuth(saved.input, saved.title); }}>重新发起授权</button>}
       </div>}
       {customRows("mcp")}
       {removalWarnings.map(connection => <p className="nango-receipt-warning" role="status" key={connection.id} data-testid={`personal-nango-removal-receipt-${connection.id}`}>
