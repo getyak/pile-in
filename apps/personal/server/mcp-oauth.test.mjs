@@ -178,7 +178,7 @@ test('keeps an unknown token outcome without retrying', async t => {
   assert.equal(service.calls.token, 1);
 });
 
-test('refreshes an expired access token once and rotates the stored credential', async t => {
+test('refreshes an expired access token once and rotates the stored credential', { timeout: 30_000 }, async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
   await authorize(flow);
@@ -208,7 +208,7 @@ test('requires reauthorization when no refresh token exists', async t => {
   assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'reauthorization_required');
 });
 
-test('a rejected credential marks the connection and the next use renews it', async t => {
+test('a rejected credential marks the connection and the next use renews it', { timeout: 30_000 }, async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
   await authorize(flow);

@@ -55,7 +55,7 @@ async function syntheticService(t, { expiresIn = 3600, rejectRefresh = false } =
   return { url: `http://127.0.0.1:${server.address().port}/mcp`, calls, valid, rememberChallenge: value => { challenge = value; } };
 }
 
-test('the workspace API authorizes a remote MCP service end to end and revokes it on removal', async t => {
+test('the workspace API authorizes a remote MCP service end to end and revokes it on removal', { timeout: 30_000 }, async t => {
   const service = await syntheticService(t);
   const dataDir = await mkdtemp(join(tmpdir(), 'mcp-oauth-api-'));
   const app = await createPersonalServer({ dataDir, port: 0, codexCommand: '/synthetic/no-real-cli', discoverLocalAgents: async () => ({ agents: [] }) });
@@ -109,7 +109,7 @@ test('the workspace API authorizes a remote MCP service end to end and revokes i
   assert.equal(service.calls.revoke, 1);
   assert.ok(!(await api('/connections')).body.connections.some(item => item.id === connection.id));
 });
-test('a lapsed authorization is reported on the catalog instead of being offered for chats', async t => {
+test('a lapsed authorization is reported on the catalog instead of being offered for chats', { timeout: 30_000 }, async t => {
   const service = await syntheticService(t, { expiresIn: 1, rejectRefresh: true });
   const dataDir = await mkdtemp(join(tmpdir(), 'mcp-oauth-stale-'));
   const toolPresets = [{ id: 'synthetic', name: 'Synthetic OAuth', description: '合成服务', type: 'mcp', url: service.url, account: '需要浏览器授权', auth: 'oauth' }];
@@ -158,7 +158,7 @@ test('a lapsed authorization is reported on the catalog instead of being offered
   assert.equal(integrations.body.presets.find(item => item.id === 'synthetic').authorization, 'reauthorization_required');
   assert.ok(!JSON.stringify(lapsed.body).includes('synthetic-access-token'));
 });
-test('a service that rejects a fresh credential is reported and recovers on the next use', async t => {
+test('a service that rejects a fresh credential is reported and recovers on the next use', { timeout: 30_000 }, async t => {
   const service = await syntheticService(t);
   const dataDir = await mkdtemp(join(tmpdir(), 'mcp-oauth-rejected-'));
   const app = await createPersonalServer({ dataDir, port: 0, codexCommand: '/synthetic/no-real-cli', discoverLocalAgents: async () => ({ agents: [] }) });
