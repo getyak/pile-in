@@ -57,6 +57,9 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const [toolFilter, setToolFilter] = useState("");
   const [toolsBusy, setToolsBusy] = useState(false);
   const [toolsError, setToolsError] = useState("");
+  // Unchecking the last tool leaves an empty list, and an empty list allows
+  // every tool the service offers, so the editor says so when it happens.
+  const [emptied, setEmptied] = useState(false);
   const currentThread = catalog.threads.find(thread => thread.id === threadId);
   const contacts = catalog.contacts.filter(contact => !threadId || currentThread?.memberIds.includes(contact.id));
   const id = connection.id;
@@ -169,7 +172,9 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const toolNames = () => [...new Set(draft.tools.split(/[\n,，]/).map(value => value.trim()).filter(Boolean))];
   const toggleTool = (name: string) => {
     const names = toolNames();
-    update({ tools: (names.includes(name) ? names.filter(value => value !== name) : [...names, name]).join("\n") });
+    const next = names.includes(name) ? names.filter(value => value !== name) : [...names, name];
+    update({ tools: next.join("\n") });
+    setEmptied(next.length === 0);
   };
   const loadTools = async () => {
     if (toolsBusy) return;
@@ -265,16 +270,17 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
           </label>)}
           {matchingTools.length > listedTools.length && <p className="field-help">这里只列出前 {listedTools.length} 个工具；其余名称可在下方填写。</p>}
           {unlistedNames.length > 0 && <p className="field-help" data-testid={`${prefix}-tools-unlisted`}>
-            已填写但这次读取到的工具里没有这些名称：{unlistedNames.join("、")}。按现在读到的目录，这些名字不会生效。
+            已填写但按这次读取到的目录匹配不到这些名称：{unlistedNames.join("、")}。按现在读到的目录，这些名字不会生效。
             {removalWidens
-              ? <span data-testid={`${prefix}-tools-unlisted-all`}>这些名称全部未提供，清空列表等于允许此连接的全部工具。请直接在下方文本框里改成服务提供的名称。</span>
+              ? <span data-testid={`${prefix}-tools-unlisted-all`}>这些名称按当前目录都不匹配（名称区分大小写），清空列表等于允许此连接的全部工具。请直接在下方文本框里改成服务提供的名称。</span>
               : <button type="button" className="text-button" data-testid={`${prefix}-tools-unlisted-remove`} disabled={saving} onClick={() => update({ tools: toolNames().filter(name => offeredNames.has(name)).join("\n") })}>移除这些名称</button>}
           </p>}
           {serviceTools && <p className="field-help">工具名称与说明来自服务，是不可信数据。勾选只会把名称填入下方文本框，保存后才会生效。</p>}
         </div>
         <label>工具名称（每行一个，留空允许此连接的全部工具）
-          <textarea rows={3} maxLength={16000} data-testid={`${prefix}-tools`} disabled={saving} value={draft.tools} onChange={event => update({ tools: event.target.value })} />
+          <textarea rows={3} maxLength={16000} data-testid={`${prefix}-tools`} disabled={saving} value={draft.tools} onChange={event => { setEmptied(false); update({ tools: event.target.value }); }} />
         </label>
+        {emptied && !draft.tools.trim() && <p className="field-help" role="status" data-testid={`${prefix}-tools-emptied`}>工具名称已留空：留空等于允许此连接的全部工具。</p>}
         {threadId && <p className="field-help">工具限制适用于此连接的所有聊天。</p>}
       </details>
       {versionChanged && <p className="field-help" role="status" data-testid={`${prefix}-version-changed`}>设置已在别处更新，当前草稿已保留。请先载入最新设置后重新选择。</p>}
