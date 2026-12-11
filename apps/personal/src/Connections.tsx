@@ -170,7 +170,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
     const started = await api<OAuthProgress>("/integrations/oauth/start", bodyFor(`oauth-${input.presetId ?? input.connectionId ?? input.url ?? "custom"}`, input));
     if (!mounted.current) return;
     setOAuth({ flowId: started.id, title, progress: started });
-    const link = webLink(started.authorizationUrl);
+    // The authorization panel replaces the address form it was started from.
+    setName(""); setUrl(""); closeAddress();
+    const link = webLink(started.authorizationUrl, { allowLoopback: true });
     // A missing desktop bridge leaves the copyable link below as the only route.
     if (link && desktop?.openExternal) await desktop.openExternal(link).catch(() => {});
   }, false);
@@ -192,6 +194,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
     }, 1500);
     return () => { stopped = true; clearTimeout(timer); };
   }, [oauth?.flowId, oauth?.progress.state, oauth?.title, refresh]);
+  // A service may run its own authorization server on this machine, so the
+  // loopback link is offered the same way the server already accepts it.
+  const authorizationLink = oauth ? webLink(oauth.progress.authorizationUrl, { allowLoopback: true }) : null;
   const applyProgress = useCallback(async (reply: NativeIntegrationReply, context: Pick<Flow, "scope" | "title"> & { flowId?: string }) => {
     if (reply.state === "catalog") { if (mounted.current) setCatalog(reply); return; }
     const flowId = reply.flowId || context.flowId;
@@ -400,7 +405,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
       <p className="integration-intro">连接工具后，选择可使用它的 Agent、私聊或群聊。</p>
       <button type="button" className="text-button integration-own-toggle" data-testid="personal-add-mcp" aria-expanded={manual === "mcp"} disabled={Boolean(busy)} onClick={event => toggleAddress("mcp", event.currentTarget)}><Plus size={15} aria-hidden="true" />添加 MCP 地址</button>
       {manual === "mcp" && addressForm}
-      {manual === "mcp" && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || Boolean(oauth) || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || "这个 MCP 服务")}>这个服务需要浏览器授权？改为授权连接</button>}
+      {manual === "mcp" && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || "这个 MCP 服务")}>这个服务需要浏览器授权？改为授权连接</button>}
       <NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />
       {(integrations?.presets || []).map(preset => {
         const authorized = preset.auth === "oauth";
@@ -411,7 +416,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
         return <Row key={preset.id} icon={authorized || tokenPreset ? <KeyRound size={19} /> : <Search size={19} />} name={preset.name}
           description={<>{preset.description}<span className="integration-account">{preset.account}</span>{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>授权已失效，需要重新授权</span>}</>}
           action={<>{connected ? <span className="integration-state" data-testid={`personal-preset-connected-${preset.id}`}><Check size={14} />已连接</span>
-            : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || Boolean(oauth)} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? "重新授权" : busy === "oauth" ? "正在准备…" : "授权连接"}</button>
+            : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? "重新授权" : busy === "oauth" ? "正在准备…" : "授权连接"}</button>
             : tokenPreset ? null
             : <button className="integration-button" data-testid={`personal-preset-connect-${preset.id}`} disabled={Boolean(busy)} onClick={() => void perform(`preset-${preset.id}`, async () => { await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id })); requestBodies.current.delete(`preset-${preset.id}`); })}>{busy === `preset-${preset.id}` ? "正在核对…" : "连接"}</button>}
             {preset.connectionId && <button className="icon-button" aria-label={`断开 ${preset.name}`} disabled={Boolean(busy)} onClick={() => void perform(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))}><Unplug size={15} /></button>}</>}>
@@ -434,8 +439,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
       {oauth && <div className={`integration-flow flow-${oauthActive(oauth.progress.state) ? "waiting" : "ready"}`} data-testid="personal-oauth-flow" aria-label={`${oauth.title} 浏览器授权`}>
         <div className="integration-flow-heading"><strong>{oauth.title} · 浏览器授权</strong><button className="icon-button" aria-label="关闭授权进度" onClick={() => setOAuth(null)}><X size={16} /></button></div>
         <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? "授权完成，连接已建立。" : oauth.progress.state === "exchanging" ? "已收到授权，正在核对连接…" : "请在打开的浏览器页面完成授权；这里会继续核对进度。")}</p>
-        {oauthActive(oauth.progress.state) && webLink(oauth.progress.authorizationUrl) && <details className="integration-details integration-login-link"><summary>改用其他浏览器打开</summary>
-          <div className="integration-flow-input"><label>本次授权链接<input readOnly value={webLink(oauth.progress.authorizationUrl)!} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
+        {oauthActive(oauth.progress.state) && authorizationLink && <details className="integration-details integration-login-link"><summary>改用其他浏览器打开</summary>
+          <div className="integration-flow-input"><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
         </details>}
         {oauthActive(oauth.progress.state) && <button className="text-button" data-testid="personal-oauth-cancel" disabled={Boolean(busy)} onClick={() => void cancelOAuth()}>取消这次授权</button>}
       </div>}
