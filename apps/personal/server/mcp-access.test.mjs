@@ -99,6 +99,37 @@ test('a default list that no chat falls back to is not a new grant on a lapsed c
   assert.throws(() => f.access.save('trip', { version: saved.version, enabled: true, contactIds: ['planner', 'writer'], threadIds: ['chat'], threadContactIds: { chat: ['writer', 'planner'] }, toolNames: ['read_trip'] }), { code: 'mcp_authorization_required' });
 });
 
+test('a lapsed connection is refused when a dropped chat override would widen a shared Agent chat', async t => {
+  const f = await fixture(t);
+  f.store.put('thread', { id: 'shared', kind: 'direct', title: '共享 Agent 聊天', sharedAgent: true, memberIds: ['self', 'planner'],
+    members: [{ contactId: 'self', membershipId: 'self-1' }, { contactId: 'planner', membershipId: 'planner-1' }],
+    messages: [], runs: [], decisions: [], events: [], artifacts: [], memoryIds: [] });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  // The only selected chat keeps a list of its own, so no shared Agent chat reads from it.
+  const granted = f.enable({ contactIds: ['planner'], threadIds: ['chat'], threadContactIds: { chat: ['planner'] } });
+  assert.equal(f.access.allowed('trip', 'shared', 'planner'), null);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  // Dropping that override grants the chat nothing new, but it turns the chat
+  // into a source every shared Agent chat reads from.
+  assert.throws(() => f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] }), { code: 'mcp_authorization_required' });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  const widened = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] });
+  assert.equal(widened.version, granted.version + 1);
+  assert.ok(f.access.allowed('trip', 'shared', 'planner'));
+});
+
+test('a lapsed connection is refused when the tool name list would widen', async t => {
+  const f = await fixture(t);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  const granted = f.enable({ toolNames: ['read_trip'] });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  assert.throws(() => f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip', 'write_trip'] }), { code: 'mcp_authorization_required' });
+  // An empty list allows every tool the service offers.
+  assert.throws(() => f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: [] }), { code: 'mcp_authorization_required' });
+  const narrowed = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] });
+  assert.deepEqual(narrowed.toolNames, ['read_trip']);
+});
+
 test('MCP discovery is disabled by default and filters both agent/chat/tool scopes', async t => {
   const f = await fixture(t);
   assert.deepEqual((await f.search()).tools, []); assert.equal(f.discoveries(), 0);

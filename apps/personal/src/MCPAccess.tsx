@@ -46,7 +46,11 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const grantTimer = useRef<number | undefined>(undefined);
   const grantFlow = useRef<string | null>(null);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; if (grantTimer.current) window.clearTimeout(grantTimer.current); }, []);
+  // A development build mounts, cleans up and mounts again, so the flag is set
+  // in the effect itself.
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; if (grantTimer.current) window.clearTimeout(grantTimer.current); }; }, []);
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const pending = useRef<{ signature: string; clientId: string } | null>(null);
   const savingRef = useRef(false);
   const [serviceTools, setServiceTools] = useState<{ name: string; description: string }[] | null>(null);
@@ -106,7 +110,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   // The editor is where a lapsed grant is noticed, so it is also where a new
   // one can be started. Nothing runs until the owner clicks.
   const reauthorize = async () => {
-    if (grant?.active) return;
+    // The start request has not returned yet, so the button alone cannot keep a
+    // second click from opening a second flow.
+    if (grant?.active || startingRef.current) return;
+    startingRef.current = true; setStarting(true);
     setError(""); setNotice("");
     try {
       const started = await api<{ id: string; state: string; authorizationUrl?: string }>("/integrations/oauth/start", { connectionId: id });
@@ -140,6 +147,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       };
       grantTimer.current = window.setTimeout(poll, 1500);
     } catch (error) { if (mounted.current) setError(errorText(error)); }
+    finally { startingRef.current = false; if (mounted.current) setStarting(false); }
   };
   // A flow started here keeps its loopback listener open until it settles, so
   // the owner can end it without leaving the editor.
@@ -185,7 +193,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
     <form className="mcp-access-form" data-testid={`${prefix}-form`} onSubmit={event => { event.preventDefault(); void save(); }}>
       {connection.authorization && <div className="field-help" data-testid={`${prefix}-stale`}>
         <p role="status">这个连接的浏览器授权已失效。范围可以收窄或关闭；扩大范围需要先重新授权。</p>
-        <button type="button" className="secondary-button" data-testid={`${prefix}-reauthorize`} disabled={saving || Boolean(grant?.active)} onClick={() => void reauthorize()}>{grant?.active ? "正在等待浏览器授权…" : "重新授权"}</button>
+        <button type="button" className="secondary-button" data-testid={`${prefix}-reauthorize`} disabled={saving || Boolean(grant?.active) || starting} onClick={() => void reauthorize()}>{grant?.active ? "正在等待浏览器授权…" : "重新授权"}</button>
         {grant?.active && grant.url && <label>本次授权链接<input readOnly value={grant.url} data-testid={`${prefix}-authorize-link`} onFocus={event => event.currentTarget.select()} /></label>}
         {grant && !grant.active && grant.message && <p className="error-text" role="alert" data-testid={`${prefix}-reauthorize-error`}>{grant.message}</p>}
         {grant?.active && <button type="button" className="text-button" data-testid={`${prefix}-reauthorize-cancel`} onClick={() => void cancelGrant()}>取消这次授权</button>}
