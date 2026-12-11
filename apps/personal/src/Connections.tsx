@@ -14,6 +14,7 @@ import { MCPAccess } from "./MCPAccess";
 import { NangoConnect, NangoSession } from "./NangoConnect";
 import { CcSwitchInventory } from "./CcSwitchInventory";
 import { containsConnectionSecret } from "./quick-discovery";
+import { webLink } from "./web-links";
 import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId } from "./desktop-contract";
 import type { AgentPickerTab } from "./LocalAgentPicker";
 import type { Bootstrap, Connection, Integrations, LocalAgent, Run } from "./types";
@@ -55,13 +56,6 @@ function jumpTo(source: HTMLElement, headingId: string) {
   heading.focus({ preventScroll: true });
 }
 const message = (error: unknown) => error instanceof Error ? error.message : "暂时无法完成，请稍后重试。";
-const webLink = (value?: string | null, { allowLoopback = false } = {}) => {
-  try {
-    const url = new URL(value || "");
-    const loopback = allowLoopback && url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-    return (url.protocol === "https:" || loopback) && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
-};
 function restoreFlow(): Flow | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(FLOW_KEY) || "null");
@@ -355,7 +349,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const connectionRunFact = (id: string) => <RunFact run={runs?.findLast(run => run.connectionId === id)} />;
   const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(connection => <Row key={connection.id} icon={<Unplug size={18} />} name={connection.name} description={<>{connection.error || "已保存连接"}{connection.authorization && <span className="integration-account" data-testid={`personal-connection-stale-${connection.id}`}>授权已失效，需要重新授权</span>}</>} action={<>
     {/* A hand-added connection has no catalog row, so this is where its grant is renewed. */}
-    {connection.oauth && <button className="integration-button" data-testid={`personal-connection-reauthorize-${connection.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth({ connectionId: connection.id, name: connection.name }, connection.name)}>{busy === "oauth" ? "正在准备…" : "重新授权"}</button>}
+    {(connection.oauth || connection.authorization) && <button className="integration-button" data-testid={`personal-connection-reauthorize-${connection.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth({ connectionId: connection.id, name: connection.name }, connection.name)}>{busy === "oauth" ? "正在准备…" : "重新授权"}</button>}
     <button className="icon-button" data-testid={`personal-connection-remove-${connection.id}`} aria-label={`移除 ${connection.name}`} disabled={Boolean(busy)} onClick={() => void perform(`delete-${connection.id}`, () => removeConnection(connection))}><Trash2 size={16} /></button></>}>
     {connectionRunFact(connection.id)}
     {connection.nango && <NangoSession connection={connection} onRenewed={() => refresh()} />}

@@ -248,6 +248,24 @@ try {
   await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
   console.log('PASS a refused handshake offers browser authorization instead of an unconfirmed result');
+
+  // The scope editor is the other place a lapsed grant shows up. A warning
+  // without a way out leaves the owner to guess where the button is.
+  valid.delete('synthetic-access-token-2');
+  const lapsedAgain = await request(`/connections/${connection.id}/tools`);
+  assert.equal(lapsedAgain.status, 401, lapsedAgain.body?.error?.code);
+  const scopeEditor = `personal-mcp-access-${connection.id}`;
+  await page.getByTestId(`${scopeEditor}-toggle`).click();
+  await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible({ timeout: 15_000 });
+  const started = page.waitForResponse(response => response.url().endsWith('/api/integrations/oauth/start') && response.request().method() === 'POST');
+  await page.getByTestId(`${scopeEditor}-reauthorize`).click();
+  const renewed = new URL((await (await started).json()).authorizationUrl);
+  assert.equal(renewed.origin, new URL(serviceUrl).origin, 'authorization must stay on the service origin');
+  const renewedCallback = new URL(renewed.searchParams.get('redirect_uri'));
+  renewedCallback.search = new URLSearchParams({ code: 'synthetic-code', state: renewed.searchParams.get('state') }).toString();
+  assert.equal((await fetch(renewedCallback)).status, 200);
+  await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeHidden({ timeout: 20_000 });
+  console.log('PASS the scope editor offers to authorize a lapsed grant again, not only the warning');
   await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
   await expect.poll(async () => (await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, { timeout: 15_000 }).toBe(0);
   assert.equal(calls.revoke, 1, 'the remote grant is revoked once');
