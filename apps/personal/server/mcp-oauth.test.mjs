@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PersonalStore, id } from './store.mjs';
+import { APIError, PersonalStore, id } from './store.mjs';
 import { MCPOAuth } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
@@ -77,18 +77,18 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
     rememberChallenge: value => { challenge = value; }, blockMcp: value => { blockMcp = value; }, resetToken: value => { reset = value; } };
 }
 
-async function fixture(t, serviceOptions) {
+async function fixture(t, serviceOptions, overrides = {}) {
   const service = await syntheticService(t, serviceOptions);
   const directory = await mkdtemp(join(tmpdir(), 'mcp-oauth-'));
   const store = new PersonalStore(directory);
   t.after(async () => { store.close(); await rm(directory, { recursive: true, force: true }); });
-  const saveConnection = async body => {
+  const saveConnection = overrides.saveConnection ?? (async body => {
     const connection = { id: id('con'), name: body.name, type: 'mcp', url: body.url, createdAt: new Date().toISOString(), credentialVersion: 1 };
     connection.credentialRef = store.vault.create(body.token, connection);
     connection.credentialFingerprint = store.vault.fingerprint(body.token, connection.type, connection.url);
     store.put('connection', connection);
     return connection;
-  };
+  });
   const verify = async connection => {
     const response = await fetch(connection.url, { method: 'POST', headers: { 'content-type': 'application/json',
       authorization: store.vault.authorization(connection).Authorization }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) });
@@ -391,4 +391,16 @@ test('cancelling a flow closes the callback listener and drops the verifier', as
   await assert.rejects(async () => { await fetch(redirect); }, /fetch failed|ECONNREFUSED/);
   assert.equal(oauth.status(flow.id).state, 'cancelled');
   assert.throws(() => store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: service.url, credentialVersion: 1, credentialRef: verifierRef }), /凭据/);
+});
+test('a service that refuses the credential this flow issued reports its own words', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t, {}, {
+    saveConnection: async () => { throw new APIError(401, 'integration_auth_rejected', '服务没有接受这个访问令牌，请核对后重试，或改为浏览器授权'); },
+  });
+  const flow = await oauth.start({ url: service.url, name: 'Refused' });
+  await authorize(flow);
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'failed');
+  // The owner is already in the browser route, so offering it again is noise.
+  assert.equal(status.message, '服务没有接受这次授权签发的令牌，请重新授权');
+  assert.equal(store.list('connection').length, 0);
 });

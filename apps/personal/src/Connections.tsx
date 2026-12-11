@@ -15,6 +15,7 @@ import { NangoConnect, NangoSession } from "./NangoConnect";
 import { CcSwitchInventory } from "./CcSwitchInventory";
 import { containsConnectionSecret } from "./quick-discovery";
 import { webLink } from "./web-links";
+import { offersBrowserAuthorization } from "./integration-errors";
 import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId } from "./desktop-contract";
 import type { AgentPickerTab } from "./LocalAgentPicker";
 import type { Bootstrap, Connection, Integrations, LocalAgent, Run } from "./types";
@@ -155,11 +156,11 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     // not hold local discovery, server nodes or a completed enrollment hostage.
     if (nativeAvailable) void native({ kind: "services" }).then(value => {
       if (current()) setCatalog(value);
-    }).catch(error => { if (current()) setError(message(error)); });
+    }).catch(error => { if (current()) { setError(message(error)); setErrorCode(""); } });
     try {
       const value = await api<Integrations>(force ? "/integrations/refresh" : "/integrations", force ? {} : undefined);
       if (current()) setIntegrations(value);
-    } catch (error) { if (current()) setError(message(error)); }
+    } catch (error) { if (current()) { setError(message(error)); setErrorCode(""); } }
     finally { if (current()) setLoading(false); }
   }, [native, nativeAvailable]);
   useEffect(() => {
@@ -316,8 +317,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   }}>
     <label>{detectAgent ? "名称（可选）" : "名称"}<input required={!detectAgent} autoFocus={!detectAgent} disabled={Boolean(busy)} value={name} onChange={event => setName(event.target.value)} placeholder={detectAgent ? "使用 Agent 提供的名称" : addressType === "a2a" ? "例如：研究助手" : "例如：资料查询"} data-testid="personal-connection-name" /></label>
     {manual === "advanced" && <label>连接方式<select disabled={Boolean(busy)} value={type} onChange={event => setType(event.target.value as Connection["type"])} data-testid="personal-connection-type"><option value="a2a">远端 Agent（A2A）</option><option value="mcp">工具服务（MCP）</option></select></label>}
-    <label>{manual === "advanced" ? "服务地址" : addressType === "a2a" ? "A2A 地址" : "MCP 地址"}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://…" data-testid="personal-connection-url" /></label>
-    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">连接需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => setToken(event.target.value)} data-testid="personal-connection-token" /></label><p className="field-help">本机仅用凭据向该地址认证。</p></details>
+    <label>{manual === "advanced" ? "服务地址" : addressType === "a2a" ? "A2A 地址" : "MCP 地址"}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => { setUrl(event.target.value); setError(""); setErrorCode(""); }} placeholder="https://…" data-testid="personal-connection-url" /></label>
+    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">连接需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => { setToken(event.target.value); setError(""); setErrorCode(""); }} data-testid="personal-connection-token" /></label><p className="field-help">本机仅用凭据向该地址认证。</p></details>
     {error && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
     {/* A refused handshake is the moment the browser route stops being a hint. */}
     {offerAuthorization && <button type="button" className="secondary-button" data-testid="personal-mcp-authorize-error" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")}
@@ -501,6 +502,11 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {ownOpen && <form className="integration-url-form" onSubmit={event => { event.preventDefault(); void perform("own-service", async () => { if (containsConnectionSecret(ownUrl)) throw new Error("连接地址不能包含密码、查询参数或设备邀请。访问令牌请填进下面的令牌框。"); await api("/integrations/connect", bodyFor("own-service", { url: ownUrl, ...(ownToken ? { token: ownToken } : {}) })); requestBodies.current.delete("own-service"); if (mounted.current) { setOwnUrl(""); setOwnToken(""); setOwnOpen(false); } }); }}>
         <label>服务地址<input type="url" required placeholder="粘贴服务提供的连接地址" data-testid="personal-own-service-url" disabled={Boolean(busy)} value={ownUrl} onChange={event => setOwnUrl(event.target.value)} /></label>
         <details className="credential-details"><summary>需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={ownToken} onChange={event => setOwnToken(event.target.value)} data-testid="personal-own-service-token" /></label><p className="field-help">凭据只用于这个连接，不交给模型。</p></details>
+        {offersBrowserAuthorization(error, errorCode) && ownUrl.trim() && <button type="button" className="secondary-button" data-testid="personal-own-service-authorize" disabled={Boolean(busy)} onClick={() => {
+          // Only the typed MCP form can authorize in a browser, so the address
+          // moves there instead of being typed a second time.
+          lastAddressMode.current = "mcp"; setManual("mcp"); setUrl(ownUrl); setName(""); setToken(""); setError(""); setErrorCode(""); setOwnToken(""); setOwnOpen(false);
+        }}>改用「添加 MCP 地址」授权</button>}
         <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => { setOwnToken(""); setOwnOpen(false); }}>取消</button><button className="integration-button" disabled={Boolean(busy)} data-testid="personal-own-service-save">{busy === "own-service" ? "正在识别…" : "连接"}</button></div>
       </form>}
       <details className="integration-advanced" open={manual === "advanced"}>

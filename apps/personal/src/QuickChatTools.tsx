@@ -5,6 +5,7 @@ import { Modal } from "./ConversationPanels";
 import type { Access, AccessConnection, Catalog } from "./MCPAccess";
 import { containsConnectionSecret, parseDiscoveryInput } from "./quick-discovery";
 import { announceAccessChanged } from "./access-events";
+import { offersBrowserAuthorization } from "./integration-errors";
 import type { Connection } from "./types";
 import "./quick-chat-tools.css";
 
@@ -218,6 +219,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     const sensitive = containsConnectionSecret(value);
     setAddress(sensitive ? "" : value);
     setPreview(null);
+    setErrorCode("");
     setError(sensitive ? "连接地址不能包含凭据或设备邀请。访问令牌请单独填写。" : "");
   };
   const previewPastedAddress = (value: string) => {
@@ -230,7 +232,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   // A preview is bound to the token it was made with, so it cannot be kept.
   // Re-inspecting after a pause keeps the address the user already pasted.
   const updateToken = (value: string) => {
-    setToken(value); setPreview(null); setError("");
+    setToken(value); setPreview(null); setError(""); setErrorCode("");
     if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
     if (!value.trim() || !address.trim()) return;
     tokenTimer.current = window.setTimeout(() => {
@@ -262,7 +264,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     <section className="im-quick-chat-tools im-form" data-testid="im-quick-chat-tools" aria-busy={locked || (!catalog && !error)}>
       {error && <p role="alert" className="error-text" data-testid="im-quick-chat-tool-error">{error}</p>}
       {/* A pasted address that needs a grant has no other way out of this panel. */}
-      {["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={() => onOpenConnections(pastedAddress())}>到「连接」设置中授权</button>}
+      {offersBrowserAuthorization(error, errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={() => onOpenConnections(pastedAddress())}>到「连接」设置中授权</button>}
       {notice && <p role="status" className="integration-notice" data-testid="im-quick-chat-tool-notice">{notice}</p>}
       {!catalog && !error && <p role="status" className="field-help">正在读取聊天工具…</p>}
       {!catalog && error && <button type="button" className="integration-button" disabled={locked}

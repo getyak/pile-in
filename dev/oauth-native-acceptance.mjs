@@ -30,7 +30,7 @@ const base64url = value => createHash('sha256').update(value).digest('base64url'
 const tool = { name: 'synthetic_read', description: 'Read synthetic record', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } };
 
 const valid = new Set(), calls = { token: 0, register: 0, revoke: 0 };
-let challenge = null, issued = 0;
+let challenge = null, issued = 0, agentCardChallenge = false;
 const service = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   let raw = ''; for await (const chunk of request) raw += chunk;
@@ -67,6 +67,9 @@ const service = createServer(async (request, response) => {
     return json(200, { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: 3600 });
   }
   if (url.pathname === '/revoke') { calls.revoke++; response.writeHead(200).end('{}'); return; }
+  // An Agent Card that demands a token shares the refusal code with an MCP
+  // handshake, but has no browser route.
+  if (agentCardChallenge && url.pathname.startsWith('/.well-known/agent')) return json(401, { error: 'unauthorized' });
   response.writeHead(404).end();
 });
 
@@ -195,6 +198,16 @@ try {
   await expect(page.getByTestId(`im-quick-chat-tool-enabled-${connection.id}`)).toBeVisible();
   await page.screenshot({ path: join(evidence, 'oauth-native-chat-tools-attached.png') });
   console.log('PASS the chat tools panel attaches the reauthorized connection to this chat');
+
+  // An Agent Card that demands a token answers with the same refusal code as an
+  // MCP handshake, and only the MCP one can be authorized in a browser.
+  agentCardChallenge = true;
+  await page.getByTestId('im-quick-chat-tool-address').fill(`${new URL(serviceUrl).origin}/agent`);
+  await page.getByTestId('im-quick-chat-tool-preview').click();
+  await expect(page.getByTestId('im-quick-chat-tool-error')).toContainText('访问令牌');
+  await expect(page.getByTestId('im-quick-chat-tool-authorize-settings')).toBeHidden();
+  agentCardChallenge = false;
+  console.log('PASS an Agent Card that demands a token is not offered browser authorization');
   await page.keyboard.press('Escape');
   await page.getByTestId('im-settings').click();
   await page.getByTestId('personal-tab-connections').click();
@@ -250,6 +263,30 @@ try {
   await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
   console.log('PASS a refused handshake offers browser authorization instead of an unconfirmed result');
+
+  // Editing the address must not leave the browser route offered for the old one.
+  await page.getByTestId('personal-connection-name').fill('再次被拒的服务');
+  await page.getByTestId('personal-connection-save').click();
+  await expect(page.getByTestId('personal-mcp-authorize-error')).toBeVisible();
+  await page.getByTestId('personal-connection-url').fill(serviceUrl);
+  await expect(page.getByTestId('personal-mcp-authorize-error')).toBeHidden();
+  await expect(page.getByTestId('personal-integrations-error')).toBeHidden();
+  await expect(page.getByTestId('personal-mcp-authorize')).toBeVisible();
+  await page.getByTestId('personal-connection-cancel').click();
+  console.log('PASS editing the address clears the refusal and the route it offered');
+
+  // The automatic form cannot authorize in a browser, so it hands the address
+  // to the typed form instead of promising a route it does not have.
+  await page.getByTestId('personal-own-service').click();
+  await page.getByTestId('personal-own-service-url').fill(secondServiceUrl);
+  await page.getByTestId('personal-own-service-save').click();
+  await expect(page.getByTestId('personal-integrations-error')).toContainText('浏览器授权');
+  await expect(page.getByTestId('personal-own-service-authorize')).toBeVisible();
+  await page.getByTestId('personal-own-service-authorize').click();
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
+  await expect(page.getByTestId('personal-mcp-authorize')).toBeVisible();
+  await page.getByTestId('personal-connection-cancel').click();
+  console.log('PASS the automatic form hands a browser-authorized address to the typed MCP form');
 
   // The scope editor is the other place a lapsed grant shows up. A warning
   // without a way out leaves the owner to guess where the button is.

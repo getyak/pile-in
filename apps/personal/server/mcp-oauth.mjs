@@ -305,13 +305,17 @@ export class MCPOAuth {
       this.record(flow.id, 'ready', null, connection.id);
     } catch (cause) {
       const unknown = cause instanceof APIError && cause.code === 'oauth_token_outcome_unknown';
+      // The service refused the credential this flow just issued. The handshake
+      // message offers a browser route the owner is already taking, so this
+      // flow reports its own words.
+      const refused = cause instanceof APIError && ['integration_auth_required', 'integration_auth_rejected'].includes(cause.code);
       // A service may echo the code in its own error text. A long code is
       // redacted for this record only, so it never enters the workspace-wide
       // set. A short one would rewrite every matching character of the record,
       // so that record keeps our own words and no service text at all.
       const short = code.length < 8;
-      const message = short ? (unknown ? tokenUnknown().message : '授权没有完成，请重新发起')
-        : (cause instanceof APIError ? cause.message : '授权没有完成，请重新发起');
+      const own = unknown ? tokenUnknown().message : refused ? '服务没有接受这次授权签发的令牌，请重新授权' : '授权没有完成，请重新发起';
+      const message = short || refused ? own : (cause instanceof APIError ? cause.message : '授权没有完成，请重新发起');
       this.record(flow.id, unknown ? 'unknown' : 'failed', message, null, short ? null : code);
     } finally {
       this.dropVerifier(flow);
