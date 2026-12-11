@@ -609,6 +609,11 @@ function registerPersonalIpc() {
       }, () => !switchingWorkspace && host === personalHost && window === mainWindow && fromPersonal(event));
     } finally { nativeOperations--; }
   });
+  ipcMain.handle(PERSONAL_IPC.openExternal, async (event, url: unknown) => {
+    if (!fromPersonal(event) || typeof url !== "string" || !isExternalUrlAllowed(url)) throw new Error("forbidden");
+    if (automation.visible) await shell.openExternal(url);
+  });
+
   ipcMain.on(PERSONAL_IPC.info, (event) => {
     event.returnValue = fromPersonal(event) ? { platform: process.platform, version: __APP_VERSION__, testMode: workspaceProfile.testMode } : null;
   });

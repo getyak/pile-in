@@ -17,6 +17,7 @@ import { ChatTools } from './chat-tools.mjs';
 import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
+import { MCPOAuth } from './mcp-oauth.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { discoverLocalAgents, readLocalCodexUsage } from './local-agents.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
@@ -195,7 +196,7 @@ function taskTeamWorkView(thread) {
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'append-options.mjs', 'task-identity.mjs']) {
+  for (const filename of ['index.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'mcp-oauth.mjs', 'append-options.mjs', 'task-identity.mjs']) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
@@ -455,14 +456,39 @@ export async function createPersonalServer(options = {}) {
   };
   const stopProfileWatch = options.discoverLocalAgents ? () => {} : watchAgentProfiles(() => notify({ kind: 'agent_configuration' }), localAgentDeps);
   const presets = options.toolPresets || TOOL_PRESETS;
+  // A connection whose browser authorization needs to be renewed is still
+  // present, so every surface that offers it reports the state instead of
+  // letting a chat attach it and fail at call time.
+  const authorizationState = connection => {
+    const authorization = connection ? store.get('mcp_oauth_connection', connection.id) : null;
+    return authorization && authorization.status !== 'authorized' ? authorization.status : null;
+  };
+  const withAuthorization = connection => {
+    const authorization = authorizationState(connection);
+    return authorization ? { ...connection, authorization } : connection;
+  };
   const readToolPresets = () => {
-    const connections = store.list('connection').filter(item => item.type === 'mcp' && !item.credentialRef);
-    return presets.map(({ id, name, description, account, url }) => ({
-      id, name, description, account,
-      connectionId: connections.find(item => item.url === url)?.id ?? null,
-    }));
+    const connections = store.list('connection').filter(item => item.type === 'mcp');
+    return presets.map(({ id, name, description, account, url, auth = 'none', website }) => {
+      const connected = connections.find(item => item.url === url);
+      const authorization = authorizationState(connected);
+      return { id, name, description, account, auth, ...(website ? { website } : {}),
+        connectionId: connected?.id ?? null,
+        ...(authorization ? { authorization } : {}) };
+    });
   };
   const previews = connectionPreview({ fetch: options.integrationFetch, inspectMCP: (url, token, signal) => inspectMCPEndpoint(store, url, token, signal) });
+  const mcpOAuth = new MCPOAuth(store, {
+    saveConnection,
+    verify: async connection => (await readMCPCatalog(store, connection, undefined, false)).connection,
+    preset: presetId => {
+      const preset = presets.find(item => item.id === presetId);
+      return preset ? { url: preset.url, name: preset.name, presetId: preset.id } : null;
+    },
+    onSettled: () => notify(),
+    ...(options.oauthFetch ? { fetch: options.oauthFetch } : {}),
+  });
+  store.mcpRefresh = (connection, signal) => mcpOAuth.ensureFresh(connection, signal);
   const integrationRequests = new Map();
   const agentInfoRequests = new Map();
   const usageRequests = new Map();
@@ -1239,9 +1265,11 @@ export async function createPersonalServer(options = {}) {
             connection = info.type === 'a2a' ? await saveDiscoveredAgent(info, url, credentials)
               : await saveConnection({ name: info.name, type: 'mcp', url: info.url, ...credentials }, { checkedAt: now(), mcpSession: info.session });
           } else if (body.presetId) {
-            if (body.url || body.token) invalid('预设连接不接受另外的地址或凭据');
             const preset = presetConnection(body.presetId, presets);
-            connection = await saveConnection(preset, { verifyTools: true, presetId: preset.presetId });
+            if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', '这个服务需要在浏览器中授权，请点击「授权连接」');
+            if (preset.auth === 'token' && !token) throw new APIError(401, 'integration_auth_required', '请先填写这个服务的访问令牌');
+            if (preset.auth !== 'token' && (body.url || body.token)) invalid('预设连接不接受另外的地址或凭据');
+            connection = await saveConnection({ ...preset, ...(token ? { token } : {}) }, { verifyTools: true, presetId: preset.presetId });
           } else {
             const urlValue = integrationURL(body.url);
             const card = await inspectAgentCard(urlValue, { token, ...(options.integrationFetch ? { fetch: options.integrationFetch } : {}) });
@@ -1504,7 +1532,10 @@ export async function createPersonalServer(options = {}) {
       if (method === 'DELETE' && (match = path.match(/^\/api\/memories\/([^/]+)$/))) {
         store.delete('memory', match[1]); notify(); return json(response, 200, { ok: true });
       }
-      if (method === 'GET' && path === '/api/mcp/access') return json(response, 200, { ...mcpAccess.read(), presets: readToolPresets() });
+      if (method === 'GET' && path === '/api/mcp/access') {
+        const catalog = mcpAccess.read();
+        return json(response, 200, { ...catalog, connections: catalog.connections.map(withAuthorization), presets: readToolPresets() });
+      }
       if (method === 'GET' && path === '/api/integrations/nango/recovery') return json(response, 200, { records: nango.readRecovery() });
       if (method === 'POST' && (match = path.match(/^\/api\/integrations\/nango\/recovery\/([^/]+)\/retire$/))) {
         const result = await nango.retireRecovery(match[1], await readJSON(request)); notify(); return json(response, 200, result);
@@ -1526,6 +1557,9 @@ export async function createPersonalServer(options = {}) {
       if (method === 'POST' && (match = path.match(/^\/api\/integrations\/nango\/([^/]+)\/renew$/))) {
         const result = await nango.renew(match[1], await readJSON(request)); notify(); return json(response, 200, result);
       }
+      if (method === 'POST' && path === '/api/integrations/oauth/start') return json(response, 201, await mcpOAuth.start(await readJSON(request)));
+      if (method === 'GET' && (match = path.match(/^\/api\/integrations\/oauth\/flows\/([A-Za-z0-9_-]+)$/))) return json(response, 200, mcpOAuth.status(match[1]));
+      if (method === 'POST' && (match = path.match(/^\/api\/integrations\/oauth\/flows\/([A-Za-z0-9_-]+)\/cancel$/))) return json(response, 200, mcpOAuth.cancel(match[1]));
       if (method === 'GET' && path === '/api/connections') return json(response, 200, { connections: store.list('connection').map(publicConnection) });
       if (method === 'POST' && path === '/api/connections') return json(response, 201, await saveConnection(await readJSON(request)));
       if (method === 'DELETE' && (match = path.match(/^\/api\/connections\/([^/]+)$/))) {
@@ -1537,11 +1571,14 @@ export async function createPersonalServer(options = {}) {
         }
         remoteNodes.suppress(store.get('connection', connectionId));
         if (nango.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', 'Nango 连接正在更新，请稍后核对');
+        // Revocation runs while the saved credential still exists; the local
+        // removal never waits for an unconfirmed remote answer.
+        const oauthResult = await mcpOAuth.disconnect(connectionId);
         store.delete('connection', connectionId);
         const nangoResult = await nango.disconnect(connectionId);
         store.delete('mcp_access', connectionId);
         store.vault.removeForConnection(connectionId);
-        notify(); return json(response, 200, { ok: true, ...nangoResult });
+        notify(); return json(response, 200, { ok: true, ...nangoResult, ...oauthResult });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/connections\/([^/]+)\/tools$/))) {
         const connection = store.require('connection', match[1]);
@@ -1694,7 +1731,7 @@ export async function createPersonalServer(options = {}) {
       await a2aDirectory.close();
       let assistantStopError;
       try { await assistants?.close(); } catch (error) { assistantStopError = error; }
-      await providerApprovals.close(); await scheduler.close(); await worker.close(); await federatedAgentHost?.close(); await roomie.close(); await creation.close(); await mcpAccess.close(); await chatTools.close(); artifactAPI.close(); await stopped; store.close();
+      await providerApprovals.close(); await scheduler.close(); await worker.close(); await federatedAgentHost?.close(); await roomie.close(); await creation.close(); await mcpAccess.close(); await chatTools.close(); await mcpOAuth.close(); artifactAPI.close(); await stopped; store.close();
       if (assistantStopError) throw assistantStopError;
     },
   };

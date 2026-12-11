@@ -1,0 +1,231 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PersonalStore, id } from './store.mjs';
+import { MCPOAuth } from './mcp-oauth.mjs';
+
+const base64url = value => createHash('sha256').update(value).digest('base64url');
+
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp' } = {}) {
+  const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
+  let challenge = null, issued = 0;
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    let raw = ''; for await (const chunk of request) raw += chunk;
+    const json = (status, body, headers = {}) => { response.writeHead(status, { 'content-type': 'application/json', ...headers }); response.end(JSON.stringify(body)); };
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    if (url.pathname === '/mcp') {
+      calls.mcp++;
+      const token = (request.headers.authorization || '').slice(7);
+      if (!valid.has(token)) {
+        const resource = challengeOrigin ?? `${origin}${metadataPath}`;
+        return json(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer error="invalid_request", resource_metadata="${resource}"` });
+      }
+      const rpc = JSON.parse(raw);
+      if (rpc.method === 'notifications/initialized') { response.writeHead(202).end(); return; }
+      const result = rpc.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'synthetic' } }
+        : rpc.method === 'tools/list' ? { tools: [{ name: 'synthetic_read', inputSchema: { type: 'object' } }] }
+        : { content: [{ type: 'text', text: 'SYNTHETIC_OK' }] };
+      return json(200, { jsonrpc: '2.0', id: rpc.id, result });
+    }
+    if (url.pathname === metadataPath) return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: ['read', 'write'] });
+    if (url.pathname === '/.well-known/oauth-authorization-server') {
+      return json(200, { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
+        ...(registration ? { registration_endpoint: `${origin}/register` } : {}), revocation_endpoint: `${origin}/revoke`,
+        ...(pkce ? { code_challenge_methods_supported: ['S256'] } : {}), token_endpoint_auth_methods_supported: ['none'],
+        response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'] });
+    }
+    if (url.pathname === '/register') {
+      calls.register++;
+      const body = JSON.parse(raw);
+      assert.deepEqual(body.grant_types, ['authorization_code', 'refresh_token']);
+      assert.equal(body.token_endpoint_auth_method, 'none');
+      assert.match(body.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/);
+      return json(201, { client_id: `synthetic-client-${calls.register}` });
+    }
+    if (url.pathname === '/token') {
+      calls.token++;
+      if (tokenStatus !== 200) { response.writeHead(tokenStatus).end('synthetic upstream failure'); return; }
+      const form = new URLSearchParams(raw);
+      assert.equal(form.get('resource'), `${origin}/mcp`);
+      if (form.get('grant_type') === 'authorization_code') {
+        assert.equal(form.get('code'), 'synthetic-code');
+        if (challenge) assert.equal(base64url(form.get('code_verifier')), challenge);
+      } else {
+        assert.equal(form.get('grant_type'), 'refresh_token');
+        assert.ok(valid.has(form.get('refresh_token')));
+      }
+      issued++;
+      const accessToken = `synthetic-access-token-${issued}`, refreshToken = `synthetic-refresh-token-${issued}`;
+      valid.add(accessToken); valid.add(refreshToken);
+      return json(200, { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: 3600, scope: 'read write' });
+    }
+    if (url.pathname === '/revoke') { calls.revoke++; response.writeHead(200).end('{}'); return; }
+    response.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return { origin: `http://127.0.0.1:${server.address().port}`, url: `http://127.0.0.1:${server.address().port}/mcp`, calls, valid,
+    rememberChallenge: value => { challenge = value; } };
+}
+
+async function fixture(t, serviceOptions) {
+  const service = await syntheticService(t, serviceOptions);
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-oauth-'));
+  const store = new PersonalStore(directory);
+  t.after(async () => { store.close(); await rm(directory, { recursive: true, force: true }); });
+  const saveConnection = async body => {
+    const connection = { id: id('con'), name: body.name, type: 'mcp', url: body.url, createdAt: new Date().toISOString(), credentialVersion: 1 };
+    connection.credentialRef = store.vault.create(body.token, connection);
+    connection.credentialFingerprint = store.vault.fingerprint(body.token, connection.type, connection.url);
+    store.put('connection', connection);
+    return connection;
+  };
+  const verify = async connection => {
+    const response = await fetch(connection.url, { method: 'POST', headers: { 'content-type': 'application/json',
+      authorization: store.vault.authorization(connection).Authorization }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) });
+    await response.body?.cancel().catch(() => {});
+    if (!response.ok) throw new Error('synthetic verification failed');
+    return { ...connection, protocolVersion: '2025-06-18', sessionId: null, initializedAt: new Date().toISOString() };
+  };
+  const oauth = new MCPOAuth(store, { saveConnection, verify, preset: () => null });
+  t.after(() => oauth.close());
+  const authorize = async flow => {
+    const url = new URL(flow.authorizationUrl);
+    service.rememberChallenge(url.searchParams.get('code_challenge'));
+    const redirect = new URL(url.searchParams.get('redirect_uri'));
+    redirect.search = new URLSearchParams({ code: 'synthetic-code', state: url.searchParams.get('state') }).toString();
+    const response = await fetch(redirect);
+    const page = await response.text();
+    return { status: response.status, page, state: url.searchParams.get('state') };
+  };
+  const settled = async (flowId, attempts = 60) => {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const status = oauth.status(flowId);
+      if (!['waiting', 'exchanging'].includes(status.state)) return status;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('flow did not settle');
+  };
+  const secrets = async () => {
+    const documents = store.db.prepare('SELECT body FROM documents').all();
+    const receipts = store.db.prepare('SELECT body FROM idempotency').all();
+    const files = [];
+    for (const name of await readdir(join(directory, 'vault', 'credentials'))) files.push(await readFile(join(directory, 'vault', 'credentials', name), 'utf8'));
+    return JSON.stringify({ documents, receipts, files });
+  };
+  return { service, store, oauth, authorize, settled, secrets };
+}
+
+test('discovers metadata, registers a client, completes PKCE authorization and keeps tokens out of stored records', async t => {
+  const { service, store, oauth, authorize, settled, secrets } = await fixture(t);
+  const flow = await oauth.start({ url: service.url, name: 'Synthetic' });
+  const url = new URL(flow.authorizationUrl);
+  assert.equal(url.searchParams.get('response_type'), 'code');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('resource'), `${service.origin}/mcp`);
+  assert.equal(url.searchParams.get('scope'), 'read write');
+  assert.equal(service.calls.register, 1);
+  const callback = await authorize(flow);
+  assert.equal(callback.status, 200);
+  assert.ok(!callback.page.includes('synthetic-access-token'));
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'ready', status.message);
+  const connection = store.require('connection', status.connectionId);
+  assert.equal(store.vault.authorization(connection).Authorization, 'Bearer synthetic-access-token-1');
+  const metadata = store.require('mcp_oauth_connection', connection.id);
+  assert.equal(metadata.status, 'authorized');
+  assert.ok(metadata.expiresAt);
+  const serialized = await secrets();
+  assert.ok(!serialized.includes('synthetic-access-token-1'));
+  assert.ok(!serialized.includes('synthetic-refresh-token-1'));
+  const stored = JSON.stringify(store.get('mcp_oauth_flow', flow.id));
+  assert.ok(!stored.includes('code_challenge'));
+  assert.ok(!stored.includes(callback.state));
+});
+
+test('rejects a callback whose state does not match and never exchanges a token', async t => {
+  const { service, oauth, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  const redirect = new URL(new URL(flow.authorizationUrl).searchParams.get('redirect_uri'));
+  redirect.search = new URLSearchParams({ code: 'synthetic-code', state: 'forged-state' }).toString();
+  const response = await fetch(redirect);
+  assert.equal(response.status, 200);
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'failed');
+  assert.equal(service.calls.token, 0);
+});
+
+test('refuses services without dynamic registration, without declared PKCE or with cross-origin metadata', async t => {
+  const withoutRegistration = await fixture(t, { registration: false });
+  await assert.rejects(() => withoutRegistration.oauth.start({ url: withoutRegistration.service.url }), /自动注册/);
+  const withoutPkce = await fixture(t, { pkce: false });
+  await assert.rejects(() => withoutPkce.oauth.start({ url: withoutPkce.service.url }), /PKCE/);
+  const crossOrigin = await fixture(t, { challengeOrigin: 'https://attacker.example/.well-known/oauth-protected-resource' });
+  await assert.rejects(() => crossOrigin.oauth.start({ url: crossOrigin.service.url }), /同一站点/);
+});
+
+test('keeps an unknown token outcome without retrying', async t => {
+  const { service, oauth, authorize, settled } = await fixture(t, { tokenStatus: 503 });
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'unknown');
+  assert.equal(service.calls.token, 1);
+});
+
+test('refreshes an expired access token once and rotates the stored credential', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const status = await settled(flow.id);
+  const connectionId = status.connectionId;
+  const before = store.require('connection', connectionId);
+  const metadata = store.require('mcp_oauth_connection', connectionId);
+  store.put('mcp_oauth_connection', { ...metadata, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  await Promise.all([oauth.ensureFresh(store.require('connection', connectionId)), oauth.ensureFresh(store.require('connection', connectionId))]);
+  assert.equal(service.calls.token, 2);
+  const after = store.require('connection', connectionId);
+  assert.notEqual(after.credentialRef, before.credentialRef);
+  assert.equal(store.vault.authorization(after).Authorization, 'Bearer synthetic-access-token-2');
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+  assert.throws(() => store.vault.authorization(before), /凭据/);
+});
+
+test('requires reauthorization when no refresh token exists', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const metadata = store.require('mcp_oauth_connection', connectionId);
+  store.vault.remove(metadata.refreshRef);
+  store.put('mcp_oauth_connection', { ...metadata, refreshRef: null, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /重新授权/);
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'reauthorization_required');
+});
+
+test('reports the remote revocation separately from local removal', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const receipt = await oauth.disconnect(connectionId);
+  assert.equal(receipt.remoteRevocation, 'revoked');
+  assert.equal(service.calls.revoke, 1);
+  assert.ok(!store.get('mcp_oauth_connection', connectionId));
+});
+
+test('cancelling a flow closes the callback listener and drops the verifier', async t => {
+  const { service, store, oauth } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  const redirect = new URL(new URL(flow.authorizationUrl).searchParams.get('redirect_uri'));
+  const verifierRef = store.list('mcp_oauth_flow')[0].verifierRef;
+  oauth.cancel(flow.id);
+  await assert.rejects(async () => { await fetch(redirect); }, /fetch failed|ECONNREFUSED/);
+  assert.equal(oauth.status(flow.id).state, 'cancelled');
+  assert.throws(() => store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: service.url, credentialVersion: 1, credentialRef: verifierRef }), /凭据/);
+});

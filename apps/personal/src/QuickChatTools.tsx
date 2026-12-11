@@ -43,10 +43,11 @@ function ChatToolRow({ connection, agents, threadId, busy, saving, onAttach }: {
       <div className="integration-copy">
         <strong>{name}</strong>
         {!!connection.quickAddress && <small className="field-help">{connection.quickAddress}</small>}
-        {activeNames ? <p>{activeNames}</p> : locked ? <p>连接已关闭且设有其他访问范围，请在设置中管理。</p> : agents.length === 1 && <p>{agents[0]?.name}</p>}
+        {activeNames ? <p>{activeNames}</p> : connection.authorization ? <p>授权已失效，请在「连接」设置中重新授权。</p> : locked ? <p>连接已关闭且设有其他访问范围，请在设置中管理。</p> : agents.length === 1 && <p>{agents[0]?.name}</p>}
       </div>
       {active.length > 0
         ? <span className="im-quick-tool-enabled" data-testid={`im-quick-chat-tool-enabled-${id}`}><Check size={14} aria-hidden="true" />已用于当前聊天</span>
+        : connection.authorization ? <span className="field-help" data-testid={`im-quick-chat-tool-stale-${id}`}>需要重新授权</span>
         : !locked && <button type="button" className="integration-button" data-testid={`im-quick-chat-tool-attach-${id}`}
           disabled={busy || !contactIds.length} onClick={() => onAttach(contactIds)}>{saving ? "正在保存…" : "用于当前聊天"}</button>}
     </div>
@@ -97,8 +98,12 @@ export function QuickChatTools({ threadId, onClose, onSaved }: {
   const agents = thread?.quickAttach ? catalog?.contacts.filter(agent => thread.memberIds.includes(agent.id)) ?? [] : [];
   const connections = catalog?.connections ?? [];
   const selectedPreset = preview?.type === "preset" ? preview.presetId : null;
-  const presets = (catalog?.presets ?? []).filter(item => !item.connectionId || item.id === selectedPreset);
-  const preferred = connections.find(connection => connection.id === recent);
+  // Browser-authorized and token services are connected in Settings; only
+  // public presets and already connected services can be attached here.
+  const hidden = (catalog?.presets ?? []).filter(item => item.authorization || (!item.connectionId && item.auth !== "none"));
+  const presets = (catalog?.presets ?? []).filter(item => !item.authorization && (item.connectionId || item.auth === "none") && (!item.connectionId || item.id === selectedPreset));
+  const stale = connections.filter(connection => connection.authorization);
+  const preferred = connections.find(connection => connection.id === recent && !connection.authorization);
   const orderedConnections = preferred ? [preferred, ...connections.filter(connection => connection !== preferred)] : connections;
   const locked = Boolean(busy);
   const requestedAgents = agents.filter(agent => agents.length === 1 || previewAgentIds.includes(agent.id)).map(agent => agent.id);
@@ -267,6 +272,8 @@ export function QuickChatTools({ threadId, onClose, onSaved }: {
           })}</ul>
           <div className="im-quick-tool-heading integration-section-heading"><h3>已连接的工具</h3></div>
         </>}
+        {hidden.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-authorize-hint">{hidden.map(item => item.name).join("、")} 需要先在「连接」设置中授权或填写访问令牌。</p>}
+        {stale.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-stale-hint">{stale.map(item => item.name).join("、")} 的授权已失效，请到「连接」设置中重新授权后再用于聊天。</p>}
         {orderedConnections.length
           ? <ul className="im-quick-tool-list">{orderedConnections.map(connection => <ChatToolRow connection={connection} agents={agents}
             threadId={threadId} key={connection.id} busy={locked} saving={busy === connection.id}

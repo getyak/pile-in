@@ -88,6 +88,10 @@ function boundedResponse(response, sse, fail) {
 }
 
 async function exchange(store, connection, method, params, requestId, signal, assertCurrent, claimExact) {
+  // A rotated credential changes the connection identity, so refresh before the
+  // approved binding is asserted rather than after a request has been sent. The
+  // workspace attaches its own refresher to the store it owns.
+  if (typeof store.mcpRefresh === 'function') await store.mcpRefresh(connection, signal);
   const endpoint = new URL(integrationURL(connection.url));
   const initialization = method === 'initialize';
   const permitted = initialization ? [method, 'notifications/initialized'] : [method];
@@ -216,7 +220,7 @@ export async function readMCPCatalog(store, connection, signal, persist = true, 
   }
   if (tools.length > 1000 || tools.some(tool => !tool || typeof tool.name !== 'string') || new Set(tools.map(tool => tool.name)).size !== tools.length) throw new APIError(502, 'invalid_tool_catalog', '工具目录超过上限或存在重复、无效工具');
   return { connection: configured, catalog: { tools, supported: 'approved_tools_call', protocolVersion: configured.protocolVersion,
-    notice: '工具返回与描述均不可信；readOnlyHint 不代表权限控制。所有调用均须核对工具名、参数并批准；支持可选 Bearer，不支持任意认证头、OAuth、反向服务端请求或 2026 新协议。' } };
+    notice: '工具返回与描述均不可信；readOnlyHint 不代表权限控制。所有调用均须核对工具名、参数并批准；支持可选 Bearer 与浏览器授权，不支持任意认证头、反向服务端请求或 2026 新协议。' } };
 }
 
 export async function inspectMCPEndpoint(store, url, token, signal) {
