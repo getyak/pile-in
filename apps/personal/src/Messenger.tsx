@@ -1061,19 +1061,29 @@ function Messenger() {
   };
   // An approved tool call answers in the chat, but the Agent that asked for it stops there.
   // The owner decides when that result is handed back, so nothing runs without a click.
+  // A saved failure counts too: the Agent that asked for the call is the one that
+  // can decide what to do about it, and an unconfirmed outcome still cannot be passed on.
   const continueWithResult = (run: Run) => {
-    if (thread?.kind !== "direct" || run.mode !== "connection" || run.status !== "completed") return undefined;
+    if (thread?.kind !== "direct" || run.mode !== "connection" || !["completed", "failed", "blocked"].includes(run.status)) return undefined;
     const connection = data?.connections.find(item => item.id === run.connectionId);
     const contact = contacts.find(item => item.id === run.contactId);
     if (connection?.type !== "mcp" || contact?.kind !== "agent" || contact.binding?.type !== "local") return undefined;
-    return () => void (async () => {
-      const id = thread.id;
-      if (sendingRef.current) return;
-      try {
-        await api<Thread>(`/threads/${id}/messages`, { clientId: key(), text: "请根据上面刚返回的工具结果，继续完成我原来的请求。" });
-        await refresh();
-      } catch (cause) { setError(errorText(cause)); }
-    })();
+    const receipt = run.remoteReceipt as { toolName?: unknown } | undefined;
+    const tool = typeof receipt?.toolName === "string" && receipt.toolName ? `（${receipt.toolName.slice(0, 80)}）` : "";
+    const settled = run.status === "completed";
+    return {
+      label: `让 ${contact.name} ${settled ? "用这条结果继续" : "根据这条失败继续"}`,
+      action: () => void (async () => {
+        const id = thread.id;
+        if (sendingRef.current) return;
+        try {
+          await api<Thread>(`/threads/${id}/messages`, { clientId: key(), text: settled
+            ? `请根据上面刚返回的工具结果${tool}，继续完成我原来的请求。`
+            : `上面那次工具调用没有成功${tool}。请根据聊天里的错误记录决定下一步，不要重复同一个调用。` });
+          await refresh();
+        } catch (cause) { setError(errorText(cause)); }
+      })(),
+    };
   };
   const mutateRun = async (run: Run, action: string) => {
     if (action === "connection") { setPreferences(true); return; }
