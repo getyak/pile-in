@@ -185,6 +185,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const trimmedFilter = toolFilter.trim().toLowerCase();
   const matchingTools = useMemo(() => (serviceTools ?? []).filter(tool => !trimmedFilter || `${tool.name} ${tool.description}`.toLowerCase().includes(trimmedFilter)), [serviceTools, trimmedFilter]);
   const listedTools = matchingTools.slice(0, 200);
+  // A name the service does not offer never matches a tool, so it looks
+  // ticked nowhere and silently permits nothing.
+  const offeredNames = new Set((serviceTools ?? []).map(tool => tool.name));
+  const unlistedNames = serviceTools ? toolNames().filter(name => !offeredNames.has(name)) : [];
   return <details className="mcp-access-item" data-testid={prefix}>
     <summary data-testid={`${prefix}-toggle`}>
       <strong>{connection.name}</strong>
@@ -257,6 +261,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
             <span>{tool.name}{tool.description && <small>{tool.description.slice(0, 160)}</small>}</span>
           </label>)}
           {matchingTools.length > listedTools.length && <p className="field-help">这里只列出前 {listedTools.length} 个工具；其余名称可在下方填写。</p>}
+          {unlistedNames.length > 0 && <p className="field-help" data-testid={`${prefix}-tools-unlisted`}>
+            已填写但这次读取到的工具里没有这些名称：{unlistedNames.join("、")}。保存后它们不会生效。
+            <button type="button" className="text-button" data-testid={`${prefix}-tools-unlisted-remove`} disabled={saving} onClick={() => update({ tools: toolNames().filter(name => offeredNames.has(name)).join("\n") })}>移除这些名称</button>
+          </p>}
           {serviceTools && <p className="field-help">工具名称与说明来自服务，是不可信数据。勾选只会把名称填入下方文本框，保存后才会生效。</p>}
         </div>
         <label>工具名称（每行一个，留空允许此连接的全部工具）
@@ -272,7 +280,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
         <button className="integration-button" data-testid={`${prefix}-save`} disabled={saving || conflict || versionChanged || !dirty || refused}>{saving ? "正在保存…" : "保存范围"}</button>
       </div>
       {conflict && <p className="field-help">设置已在别处更改，当前选择仍在。载入最新设置后再保存。</p>}
-      {refused && <p className="field-help" role="status" data-testid={`${prefix}-refused`}>这次保存扩大了范围，被拒绝。请先重新授权，或把范围改回不超过原来的范围。</p>}
+      {refused && <p className="field-help" role="status" data-testid={`${prefix}-refused`}>授权失效期间只接受收窄或关闭范围，这次保存被拒绝。可以先重新授权，或把范围改回不超过原来的范围后再保存。</p>}
     </form>
   </details>;
 }

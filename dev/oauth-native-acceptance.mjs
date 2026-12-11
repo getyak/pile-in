@@ -234,10 +234,19 @@ try {
   await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('');
   await page.getByTestId(`${editor}-tools-filter`).fill('');
   await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible();
+  // A name the service does not offer is ticked nowhere and permits nothing.
+  await page.getByTestId(`${editor}-tools`).fill('synthetic_read\nnot_offered');
+  await expect(page.getByTestId(`${editor}-tools-unlisted`)).toContainText('not_offered');
+  await page.getByTestId(`${editor}-tools-unlisted-remove`).click();
+  await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('synthetic_read');
+  await expect(page.getByTestId(`${editor}-tools-unlisted`)).toHaveCount(0);
+  // Every panel that shows the same scope has to hear about a save.
+  await page.evaluate(() => { window.syntheticAccessChanged = 0; window.addEventListener('agentroom:mcp-access-changed', () => { window.syntheticAccessChanged++; }); });
   await page.getByTestId(`${editor}-tool-synthetic_read`).check();
   await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('synthetic_read');
   await page.getByTestId(`${editor}-save`).click();
   await expect.poll(async () => (await request('/mcp/access')).body.connections.find(item => item.id === connection.id)?.access.toolNames, { timeout: 15_000 }).toEqual(['synthetic_read']);
+  await expect.poll(() => page.evaluate(() => window.syntheticAccessChanged)).toBe(1);
   await page.screenshot({ path: join(evidence, 'oauth-native-tool-scope.png') });
   console.log('PASS the scope editor reads the service catalog and narrows the allowed tools by name');
 
@@ -337,6 +346,7 @@ try {
   renewedCallback.search = new URLSearchParams({ code: 'synthetic-code', state: renewed.searchParams.get('state') }).toString();
   assert.equal((await fetch(renewedCallback)).status, 200);
   await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeHidden({ timeout: 20_000 });
+  await expect.poll(() => page.evaluate(() => window.syntheticAccessChanged)).toBe(2);
   console.log('PASS the scope editor offers to authorize a lapsed grant again, not only the warning');
 
   // A flow started in the editor keeps its loopback listener open until it

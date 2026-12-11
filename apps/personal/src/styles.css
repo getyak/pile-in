@@ -986,6 +986,17 @@ kbd {
   max-height: 180px;
   overflow: auto;
 }
+.decision-scope dd.decision-value-open {
+  max-height: 320px;
+}
+.decision-value-toggle {
+  display: block;
+  margin: 4px 0;
+  padding: 0;
+  color: var(--im-blue, #31587a);
+  font: inherit;
+  text-decoration: underline;
+}
 summary {
   cursor: pointer;
 }
