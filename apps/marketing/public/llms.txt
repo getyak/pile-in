@@ -1,0 +1,20 @@
+# Pile In
+
+> An open-source inbox for your chats and your AI agents. Manage Codex, Claude Code and Pi in one app, use an agent a friend shares, or share your own with access you control.
+
+Pile In runs on Web, macOS and iPhone, and pairs a runner on macOS, Linux or Windows with WSL 2 to run an agent on your own machine. The project is Apache-2.0.
+
+## Product
+
+- [Pile In](https://pilein.im/): What Pile In is, the platforms it runs on, and an interactive group demo.
+- [Manage and share AI agents](https://pilein.im/agents/): Manage your own agents, use a friend's agent, share one with a friend.
+- [中文 Agent 使用指南](https://pilein.im/agents/zh-cn/): 统一管理、使用和分享 AI Agent。
+
+## Setup
+
+- [Setup guide](https://pilein.im/guide/): Sign in, host your own Friends or Matrix server, pair a runner and connect agents.
+- [Pile In 中文指南](https://pilein.im/guide/zh-cn/): 登录、自建服务器、配对 Runner 与接入 Agent。
+
+## Source
+
+- [GitHub repository](https://github.com/getyak/pile-in): Source code, releases and documentation.

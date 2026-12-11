@@ -1,8 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { defineConfig } from "vite";
+import { lastChanged, origin, routes } from "./sitemap.mjs";
 
 const fromSite = (path) => fileURLToPath(new URL(path, import.meta.url));
 const home = fromSite("./index.html");
@@ -28,6 +29,18 @@ export default defineConfig({
       const markdown = await readFile(source, "utf8");
       const content = micromark(markdown, { extensions: [gfm()], htmlExtensions: [gfmHtml()] });
       return html.replace("<!-- GUIDE_CONTENT -->", () => content);
+    },
+  }, {
+    name: "pile-in-sitemap-dates",
+    async closeBundle() {
+      const dates = routes.map(lastChanged);
+      if (dates.includes(null)) return;
+      const byUrl = new Map(routes.map((route, index) => [`${origin}/${route.path}`, dates[index]]));
+      const file = fromSite("./dist/sitemap.xml");
+      const xml = await readFile(file, "utf8");
+      await writeFile(file, xml.replace(/<loc>([^<]+)<\/loc>/g, (loc, url) => (
+        byUrl.has(url) ? `${loc}\n    <lastmod>${byUrl.get(url)}</lastmod>` : loc
+      )));
     },
   }],
 });

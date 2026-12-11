@@ -22,10 +22,32 @@ share one with a friend. Keep their platform and approval details aligned
 with `docs/getting-started*.md` and `docs/personal/friends.md`.
 
 The homepage and guides declare canonical URLs on `https://pilein.im`.
-When adding an indexable page, update `public/sitemap.xml` and the build
-checks in `seo.test.mjs`. After building, run
+`sitemap.mjs` lists every indexable page with the sources that carry its
+content: the page template and, for the guides, the Markdown it renders.
+Shared CSS and scripts are not listed, so restyling the site does not move a
+date. When adding an indexable page, update it, `public/sitemap.xml` and the
+build checks in `seo.test.mjs` together.
+
+The build adds each page's `lastmod` from the last commit that changed those
+sources, so a date is never hand-written and never goes stale. A shallow
+clone or an export cannot date a page; the build then ships the sitemap
+undated, because a date that does not move when the page changes teaches
+Google to ignore the field. After building, run
 `node --test apps/marketing/seo.test.mjs` to verify the published HTML and
-crawl files. The share image is a 1200 × 630 crop of
+crawl files.
+
+`public/llms.txt` is the curated overview for language models: one summary
+and a link to each canonical page. Keep it in step with the sitemap.
+
+The homepage declares `WebSite` and `Organization` as JSON-LD. Its
+`logo` is `public/pile-in-logo.png`, a 256 × 256 copy of
+`packages/brand/assets/pile-in.png`; Google asks for at least 112 × 112,
+which the 72 × 72 favicon does not meet. The homepage does not declare
+`SoftwareApplication` or `FAQPage`: the first needs a price and a real
+rating or review before it can earn a rich result, and the second is limited
+to authoritative sites. Add them only with those facts in hand.
+
+The share image is a 1200 × 630 crop of
 `docs/media/readme-hero.webp`. The installation dialog uses a 144 px WebP
 derived from `packages/brand/assets/agentstudio.png`.
 
