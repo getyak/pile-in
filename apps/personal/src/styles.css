@@ -989,10 +989,20 @@ kbd {
 .decision-scope dd.decision-value-open {
   max-height: 320px;
 }
+/* A collapsed value must never look like a complete one, so nothing in it may
+   hide below a fold: only an expanded value scrolls. */
+.decision-scope dd.decision-value-collapsed {
+  max-height: none;
+  overflow: visible;
+}
 .decision-value-toggle {
   display: block;
+  position: sticky;
+  top: 0;
+  z-index: 1;
   margin: 4px 0;
   padding: 0;
+  background: var(--im-paper, #fdfefd);
   color: var(--im-blue, #31587a);
   font: inherit;
   text-decoration: underline;

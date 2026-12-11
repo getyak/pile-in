@@ -235,6 +235,11 @@ try {
   await page.getByTestId(`${editor}-tools-filter`).fill('');
   await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible();
   // A name the service does not offer is ticked nowhere and permits nothing.
+  // Removing the only names in the list would allow every tool instead, so
+  // that one click is not offered.
+  await page.getByTestId(`${editor}-tools`).fill('not_offered');
+  await expect(page.getByTestId(`${editor}-tools-unlisted-all`)).toBeVisible();
+  await expect(page.getByTestId(`${editor}-tools-unlisted-remove`)).toHaveCount(0);
   await page.getByTestId(`${editor}-tools`).fill('synthetic_read\nnot_offered');
   await expect(page.getByTestId(`${editor}-tools-unlisted`)).toContainText('not_offered');
   await page.getByTestId(`${editor}-tools-unlisted-remove`).click();

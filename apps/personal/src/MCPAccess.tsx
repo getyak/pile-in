@@ -104,7 +104,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
     } catch (error) {
       setError(errorText(error));
       if (error instanceof RequestError && error.status === 409) setConflict(true);
-      if (error instanceof RequestError && error.status === 401) setRefused(true);
+      if (error instanceof RequestError && error.status === 401 && error.code === "mcp_authorization_required") setRefused(true);
     } finally { savingRef.current = false; setSaving(false); }
   };
   // The editor is where a lapsed grant is noticed, so it is also where a new
@@ -189,6 +189,9 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   // ticked nowhere and silently permits nothing.
   const offeredNames = new Set((serviceTools ?? []).map(tool => tool.name));
   const unlistedNames = serviceTools ? toolNames().filter(name => !offeredNames.has(name)) : [];
+  // An empty list allows every tool the service offers, so removing the only
+  // names in it would widen the scope with a single click.
+  const removalWidens = unlistedNames.length > 0 && !toolNames().some(name => offeredNames.has(name));
   return <details className="mcp-access-item" data-testid={prefix}>
     <summary data-testid={`${prefix}-toggle`}>
       <strong>{connection.name}</strong>
@@ -262,8 +265,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
           </label>)}
           {matchingTools.length > listedTools.length && <p className="field-help">这里只列出前 {listedTools.length} 个工具；其余名称可在下方填写。</p>}
           {unlistedNames.length > 0 && <p className="field-help" data-testid={`${prefix}-tools-unlisted`}>
-            已填写但这次读取到的工具里没有这些名称：{unlistedNames.join("、")}。保存后它们不会生效。
-            <button type="button" className="text-button" data-testid={`${prefix}-tools-unlisted-remove`} disabled={saving} onClick={() => update({ tools: toolNames().filter(name => offeredNames.has(name)).join("\n") })}>移除这些名称</button>
+            已填写但这次读取到的工具里没有这些名称：{unlistedNames.join("、")}。按现在读到的目录，这些名字不会生效。
+            {removalWidens
+              ? <span data-testid={`${prefix}-tools-unlisted-all`}>这些名称全部未提供，清空列表等于允许此连接的全部工具。请直接在下方文本框里改成服务提供的名称。</span>
+              : <button type="button" className="text-button" data-testid={`${prefix}-tools-unlisted-remove`} disabled={saving} onClick={() => update({ tools: toolNames().filter(name => offeredNames.has(name)).join("\n") })}>移除这些名称</button>}
           </p>}
           {serviceTools && <p className="field-help">工具名称与说明来自服务，是不可信数据。勾选只会把名称填入下方文本框，保存后才会生效。</p>}
         </div>

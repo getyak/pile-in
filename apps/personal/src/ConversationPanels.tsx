@@ -483,10 +483,11 @@ function DecisionValue({ value }: { value: unknown }) {
       {open ? "收起" : "展开全部"}
     </button>
   );
-  // The toggle sits above the text once open, so it stays in view while the
-  // owner scrolls through the rest of the value.
+  // A collapsed value never scrolls, so its count and toggle cannot hide
+  // below a fold. Once open, the toggle sticks to the top of the scroll box
+  // while the owner reads the rest of the value.
   return (
-    <dd className={open ? "decision-value-open" : undefined}>
+    <dd className={open ? "decision-value-open" : "decision-value-collapsed"}>
       {open && toggle}
       {open ? text : `${head}…（共 ${text.length.toLocaleString("en-US")} 个字符）`}
       {!open && toggle}
