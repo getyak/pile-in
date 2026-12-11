@@ -85,6 +85,8 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   const connectClientId = useRef("");
   const pendingAttach = useRef<{ signature: string; clientId: string } | null>(null);
   const tokenTimer = useRef<number | undefined>(undefined);
+  const addressRef = useRef("");
+  addressRef.current = address;
   useEffect(() => () => { if (tokenTimer.current) window.clearTimeout(tokenTimer.current); }, []);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -232,7 +234,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
     if (!value.trim() || !address.trim()) return;
     tokenTimer.current = window.setTimeout(() => {
-      if (mounted.current && !busyRef.current) void perform("preview", inspectAddress);
+      if (mounted.current && !busyRef.current) void perform("preview", () => inspectAddress(addressRef.current));
     }, 600);
   };
   const pastedAddress = () => { const input = parseDiscoveryInput(address); return input.kind === "url" ? input.url : undefined; };
