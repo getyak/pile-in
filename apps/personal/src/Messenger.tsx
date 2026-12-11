@@ -2115,6 +2115,7 @@ function Messenger() {
       onApprovals={() => { setMeOpen(false); switchScreen("approvals"); }} />}
     {quickToolsThread && localChatId === quickToolsThread && <QuickChatTools key={quickToolsThread} threadId={quickToolsThread}
       onClose={() => { setQuickToolsThread(undefined); requestAnimationFrame(() => input.current?.focus()); }}
+      onOpenConnections={() => { setQuickToolsThread(undefined); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? "添加 Agent" : "添加联系人"} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
       <LocalAgentPicker initialTab={localPicker}

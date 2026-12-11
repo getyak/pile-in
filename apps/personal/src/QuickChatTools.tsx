@@ -62,10 +62,11 @@ function ChatToolRow({ connection, agents, threadId, busy, saving, onAttach }: {
   </li>;
 }
 
-export function QuickChatTools({ threadId, onClose, onSaved }: {
+export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }: {
   threadId: string;
   onClose: () => void;
   onSaved?: () => void;
+  onOpenConnections?: () => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [address, setAddress] = useState("");
@@ -216,6 +217,7 @@ export function QuickChatTools({ threadId, onClose, onSaved }: {
     return true;
   };
   const updateToken = (value: string) => { setToken(value); setPreview(null); setError(""); };
+  const openSettings = onOpenConnections && <button type="button" className="text-button" data-testid="im-quick-chat-tool-open-connections" onClick={onOpenConnections}>打开连接设置</button>;
   const confirmation = preview && preview.type !== "a2a" && <div className="im-quick-tool-preview" data-testid="im-quick-chat-tool-preview-result">
     {preview.type === "mcp" && <>
       <strong>{preview.name}</strong>
@@ -272,8 +274,8 @@ export function QuickChatTools({ threadId, onClose, onSaved }: {
           })}</ul>
           <div className="im-quick-tool-heading integration-section-heading"><h3>已连接的工具</h3></div>
         </>}
-        {hidden.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-authorize-hint">{hidden.map(item => item.name).join("、")} 需要先在「连接」设置中授权或填写访问令牌。</p>}
-        {stale.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-stale-hint">{stale.map(item => item.name).join("、")} 的授权已失效，请到「连接」设置中重新授权后再用于聊天。</p>}
+        {hidden.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-authorize-hint">{hidden.map(item => item.name).join("、")} 需要先在「连接」设置中授权或填写访问令牌。{openSettings}</p>}
+        {stale.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-stale-hint">{stale.map(item => item.name).join("、")} 的授权已失效，请到「连接」设置中重新授权后再用于聊天。{openSettings}</p>}
         {orderedConnections.length
           ? <ul className="im-quick-tool-list">{orderedConnections.map(connection => <ChatToolRow connection={connection} agents={agents}
             threadId={threadId} key={connection.id} busy={locked} saving={busy === connection.id}

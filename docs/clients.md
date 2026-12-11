@@ -100,7 +100,7 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 | Recovery readback / explicit local retirement | `personal-nango-recovery`, `personal-nango-recovery-refresh`, `personal-nango-recovery-retire-ID`, `personal-nango-recovery-cleanup-pending` |
 | Service catalog actions | `personal-preset-connect-ID` (public), `personal-preset-authorize-ID` (browser authorization), `personal-preset-connected-ID`, `personal-preset-stale-ID`, `personal-preset-token-ID`, `personal-preset-token-save-ID`, `personal-preset-website-ID` |
 | Browser authorization progress | `personal-oauth-flow`, `personal-oauth-link`, `personal-oauth-cancel`, `personal-mcp-authorize` |
-| Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `personal-mcp-access-ID-stale` |
+| Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `im-quick-chat-tool-open-connections`, `personal-mcp-access-ID-stale` |
 | Global / current-chat access | `personal-mcp-access`, `personal-chat-mcp-access`, `personal-mcp-access-refresh`, `personal-mcp-access-error` |
 | Connection editor | `personal-mcp-access-ID-toggle`, `personal-mcp-access-ID-enabled`, `personal-mcp-access-ID-contact-CONTACT`, `personal-mcp-access-ID-thread-THREAD` |
 | Save / recovery / override | `personal-mcp-access-ID-save`, `personal-mcp-access-ID-reload`, `personal-mcp-access-ID-error`, `personal-mcp-access-ID-notice`, `personal-mcp-access-ID-version-changed`, `personal-mcp-access-ID-use-default-contacts` |
