@@ -240,6 +240,7 @@ function Messenger() {
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const discoveryInput = useRef<HTMLInputElement>(null);
   const [quickToolsThread, setQuickToolsThread] = useState<string>();
+  const [pendingMCPAddress, setPendingMCPAddress] = useState("");
   const [mentionIndex, setMentionIndex] = useState(0), [dismissedMention, setDismissedMention] = useState("");
   const [manualMention, setManualMention] = useState<string>();
   const [mentionCaretAtEnd, setMentionCaretAtEnd] = useState(true);
@@ -2141,7 +2142,7 @@ function Messenger() {
       onApprovals={() => { setMeOpen(false); switchScreen("approvals"); }} />}
     {quickToolsThread && localChatId === quickToolsThread && <QuickChatTools key={quickToolsThread} threadId={quickToolsThread}
       onClose={() => { setQuickToolsThread(undefined); requestAnimationFrame(() => input.current?.focus()); }}
-      onOpenConnections={() => { setQuickToolsThread(undefined); setPreferences(true); }}
+      onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? "添加 Agent" : "添加联系人"} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
       <LocalAgentPicker initialTab={localPicker}
@@ -2236,6 +2237,7 @@ function Messenger() {
       inviteFriend={groupEditor !== "new" && groupEditor?.id === thread.id ? groupInviteFriend : undefined}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setGroupInviteFriend(undefined); }} />}
     {preferences && data && <Preferences initialTab={preferences === "account" ? "account" : undefined} data={data} runs={screen === "chats" && thread?.id === selected ? thread.runs : undefined} onRefresh={refresh} onOpenAgentPicker={setLocalPicker}
+      pendingAddress={pendingMCPAddress} onPendingAddressUsed={() => setPendingMCPAddress("")}
       notificationSettings={notificationPrefs && <NotificationSettings preferences={notificationPrefs} change={changeNotificationSettings} />}
       matrixSettings={matrix.enabled && <MatrixConnectionSettings snapshot={matrix.snapshot} act={command => {
         if (command.action === "logout") managedMatrix.pauseAutoConnect();

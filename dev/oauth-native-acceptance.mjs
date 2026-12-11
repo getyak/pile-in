@@ -170,10 +170,12 @@ try {
   await page.getByTestId('im-quick-chat-tool-preview').click();
   await expect(page.getByTestId('im-quick-chat-tool-error')).toContainText('浏览器授权');
   await expect(page.getByTestId('im-quick-chat-tool-authorize-settings')).toBeVisible();
-  await page.getByTestId('im-quick-chat-tool-open-connections').click();
+  // The address travels with the hand-off, so Settings does not ask for it twice.
+  await page.getByTestId('im-quick-chat-tool-authorize-settings').click();
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
   await page.getByTestId('personal-tab-connections').click();
   await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeVisible();
-  console.log('PASS the chat tools panel reports the lapsed authorization and opens connection settings');
+  console.log('PASS the chat tools panel reports the lapsed authorization and carries the pasted address into settings');
 
   await page.getByTestId(`personal-connection-reauthorize-${connection.id}`).click();
   await authorize();
@@ -225,13 +227,14 @@ try {
   await expect(page.getByTestId('personal-oauth-cancel')).toBeVisible();
   await page.getByTestId('personal-oauth-cancel').click();
   await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
+  // A cancelled attempt must not cost the address the user pasted.
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
-  console.log('PASS cancelling a flow leaves no second connection');
+  console.log('PASS cancelling a flow leaves no second connection and keeps the address');
 
 
   // A pasted address that refuses the handshake has to say what is missing and
   // offer the browser route, instead of reporting an unconfirmed result.
-  await page.getByTestId('personal-add-mcp').click();
   await page.getByTestId('personal-connection-name').fill('需要授权的服务');
   await page.getByTestId('personal-connection-url').fill(secondServiceUrl);
   await page.getByTestId('personal-connection-save').click();

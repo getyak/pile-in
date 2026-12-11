@@ -276,6 +276,8 @@ export function Preferences({
   runs,
   matrixSettings,
   notificationSettings,
+  pendingAddress,
+  onPendingAddressUsed,
 }: {
   data: Bootstrap;
   onRefresh: () => Promise<void>;
@@ -286,6 +288,8 @@ export function Preferences({
   runs?: readonly Run[];
   matrixSettings?: ReactNode;
   notificationSettings?: ReactNode;
+  pendingAddress?: string;
+  onPendingAddressUsed?: () => void;
 }) {
   const [tab, setTab] = useState<"connections" | "account" | "im" | "notifications" | "memory" | "about" | "testing">(
     initialTab,
@@ -360,7 +364,7 @@ export function Preferences({
         {tab === "account" && <><Friends accountOnly />{matrixSettings}</>}
         {tab === "testing" && <WorkspaceTools onRefresh={onRefresh} onWelcome={onWelcome} />}
         {tab === "connections" && (
-          <Connections data={data} runs={runs} onRefresh={onRefresh} onOpenAgentPicker={onOpenAgentPicker} />
+          <Connections data={data} runs={runs} onRefresh={onRefresh} onOpenAgentPicker={onOpenAgentPicker} pendingAddress={pendingAddress} onPendingAddressUsed={onPendingAddressUsed} />
         )}
         {tab === "memory" && (
           <>
