@@ -5,9 +5,23 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPersonalServer } from './index.mjs';
+import { TOOL_PRESETS, integrationURL, presetConnection } from './integrations.mjs';
 
 const agents = ['codex', 'claude'].map(id => ({ id, name: id, installed: true, version: '1.2.3', auth: { status: 'configured' }, execution: { supported: true },
   profile: { agentId: id, defaults: { provider: 'synthetic', model: 'synthetic-model', thinking: 'high' }, models: [], providers: ['synthetic'], thinkingLevels: ['high'], version: 'synthetic-profile' } }));
+test('the shipped catalog is a pinned list of credential-free HTTPS entries the connection form accepts', () => {
+  assert.deepEqual(TOOL_PRESETS.map(({ id }) => id), ['deepwiki', 'exa', 'notion', 'linear', 'gitlab', 'sentry', 'supabase', 'github']);
+  for (const preset of TOOL_PRESETS) {
+    assert.equal(preset.type, 'mcp');
+    assert.equal(integrationURL(preset.url), preset.url, `${preset.id} must be an address the connection form accepts as written`);
+    assert.ok(['none', 'oauth', 'token'].includes(preset.auth), `${preset.id} declares a supported way in`);
+    assert.ok(preset.name && preset.description && preset.account, `${preset.id} explains itself in the catalog`);
+    if (preset.website) assert.match(preset.website, /^https:\/\/[^\s/]+\//, `${preset.id} links to an HTTPS page`);
+    assert.deepEqual(presetConnection(preset.id), { name: preset.name, type: 'mcp', url: preset.url, presetId: preset.id, auth: preset.auth });
+  }
+  assert.throws(() => presetConnection('gitlab', TOOL_PRESETS.filter(item => item.id !== 'gitlab')), { code: 'unknown_integration' });
+});
+
 test('CC Switch metadata refreshes independently and synthetic discovery excludes the real home', async t => {
   const isolated = await fixture(t);
   assert.deepEqual((await isolated.request('/integrations')).body.ccSwitch, { status: 'not_found', clients: [], profiles: null });
