@@ -76,6 +76,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   const [recent, setRecent] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
   const [notice, setNotice] = useState("");
   const mounted = useRef(false);
   const busyRef = useRef(false);
@@ -114,12 +115,14 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     busyRef.current = true;
     setBusy(operation);
     setError("");
+    setErrorCode("");
     setNotice("");
     try {
       await task();
     } catch (cause) {
       if (!mounted.current) return;
       setError(describeError(cause));
+      setErrorCode(cause instanceof RequestError ? cause.code : "");
       if (cause instanceof RequestError && cause.code === "integration_preview_changed") setPreview(null);
       if (cause instanceof RequestError && ["version_conflict", "mcp_chat_already_enabled", "mcp_connection_changed", "not_found"].includes(cause.code)) {
         if (["mcp_connection_changed", "not_found"].includes(cause.code)) setPreview(null);
@@ -217,7 +220,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     return true;
   };
   const updateToken = (value: string) => { setToken(value); setPreview(null); setError(""); };
-  const openSettings = onOpenConnections && <button type="button" className="text-button" data-testid="im-quick-chat-tool-open-connections" onClick={onOpenConnections}>打开连接设置</button>;
+  const openSettings = onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-open-connections" onClick={onOpenConnections}>打开连接设置</button>;
   const confirmation = preview && preview.type !== "a2a" && <div className="im-quick-tool-preview" data-testid="im-quick-chat-tool-preview-result">
     {preview.type === "mcp" && <>
       <strong>{preview.name}</strong>
@@ -240,6 +243,8 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   return <Modal title="聊天工具" className="im-dialog" onClose={onClose}>
     <section className="im-quick-chat-tools im-form" data-testid="im-quick-chat-tools" aria-busy={locked || (!catalog && !error)}>
       {error && <p role="alert" className="error-text" data-testid="im-quick-chat-tool-error">{error}</p>}
+      {/* A pasted address that needs a grant has no other way out of this panel. */}
+      {["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={onOpenConnections}>到「连接」设置中授权</button>}
       {notice && <p role="status" className="integration-notice" data-testid="im-quick-chat-tool-notice">{notice}</p>}
       {!catalog && !error && <p role="status" className="field-help">正在读取聊天工具…</p>}
       {!catalog && error && <button type="button" className="integration-button" disabled={locked}

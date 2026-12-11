@@ -177,7 +177,7 @@ test('failed connection creation removes only the new credential, preserves exis
   const existing = await f.api('/api/connections', { name: 'Existing A', type: 'a2a', url: r.url, token: TOKEN_A, clientId: key() });
   const before = await readdir(join(f.directory, 'vault/credentials'));
   const failed = await f.api('/api/connections', { name: 'Rejected B', type: 'mcp', url: r.url, token: TOKEN_B, clientId: key() });
-  assert.equal(failed.status, 502); assertNoSecrets(failed.body);
+  assert.equal(failed.status, 401); assert.equal(failed.body.error.code, 'integration_auth_rejected'); assertNoSecrets(failed.body);
   assert.deepEqual(await readdir(join(f.directory, 'vault/credentials')), before);
   assert.deepEqual((await f.api('/api/connections')).body.connections.map((connection) => connection.id), [existing.body.id]);
   for (const token of ['short', 'synthetic\r\nheader', 'with whitespace token', 'x'.repeat(8001)]) {
