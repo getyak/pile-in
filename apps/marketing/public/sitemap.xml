@@ -2,22 +2,17 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://pilein.im/</loc>
-    <lastmod>2026-12-11</lastmod>
   </url>
   <url>
     <loc>https://pilein.im/guide/</loc>
-    <lastmod>2026-12-08</lastmod>
   </url>
   <url>
     <loc>https://pilein.im/guide/zh-cn/</loc>
-    <lastmod>2026-12-08</lastmod>
   </url>
   <url>
     <loc>https://pilein.im/agents/</loc>
-    <lastmod>2026-12-07</lastmod>
   </url>
   <url>
     <loc>https://pilein.im/agents/zh-cn/</loc>
-    <lastmod>2026-12-07</lastmod>
   </url>
 </urlset>
