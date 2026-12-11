@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -28,7 +30,7 @@ const base64url = value => createHash('sha256').update(value).digest('base64url'
 const tool = { name: 'synthetic_read', description: 'Read synthetic record', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } };
 
 const valid = new Set(), calls = { token: 0, register: 0, revoke: 0 };
-let challenge = null, issued = 0;
+let challenge = null, issued = 0, agentCardChallenge = false;
 const service = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
   let raw = ''; for await (const chunk of request) raw += chunk;
@@ -65,6 +67,9 @@ const service = createServer(async (request, response) => {
     return json(200, { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: 3600 });
   }
   if (url.pathname === '/revoke') { calls.revoke++; response.writeHead(200).end('{}'); return; }
+  // An Agent Card that demands a token shares the refusal code with an MCP
+  // handshake, but has no browser route.
+  if (agentCardChallenge && url.pathname.startsWith('/.well-known/agent')) return json(401, { error: 'unauthorized' });
   response.writeHead(404).end();
 });
 
@@ -170,10 +175,12 @@ try {
   await page.getByTestId('im-quick-chat-tool-preview').click();
   await expect(page.getByTestId('im-quick-chat-tool-error')).toContainText('浏览器授权');
   await expect(page.getByTestId('im-quick-chat-tool-authorize-settings')).toBeVisible();
-  await page.getByTestId('im-quick-chat-tool-open-connections').click();
+  // The address travels with the hand-off, so Settings does not ask for it twice.
+  await page.getByTestId('im-quick-chat-tool-authorize-settings').click();
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
   await page.getByTestId('personal-tab-connections').click();
   await expect(page.getByTestId(`personal-connection-stale-${connection.id}`)).toBeVisible();
-  console.log('PASS the chat tools panel reports the lapsed authorization and opens connection settings');
+  console.log('PASS the chat tools panel reports the lapsed authorization and carries the pasted address into settings');
 
   await page.getByTestId(`personal-connection-reauthorize-${connection.id}`).click();
   await authorize();
@@ -191,6 +198,16 @@ try {
   await expect(page.getByTestId(`im-quick-chat-tool-enabled-${connection.id}`)).toBeVisible();
   await page.screenshot({ path: join(evidence, 'oauth-native-chat-tools-attached.png') });
   console.log('PASS the chat tools panel attaches the reauthorized connection to this chat');
+
+  // An Agent Card that demands a token answers with the same refusal code as an
+  // MCP handshake, and only the MCP one can be authorized in a browser.
+  agentCardChallenge = true;
+  await page.getByTestId('im-quick-chat-tool-address').fill(`${new URL(serviceUrl).origin}/agent`);
+  await page.getByTestId('im-quick-chat-tool-preview').click();
+  await expect(page.getByTestId('im-quick-chat-tool-error')).toContainText('访问令牌');
+  await expect(page.getByTestId('im-quick-chat-tool-authorize-settings')).toBeHidden();
+  agentCardChallenge = false;
+  console.log('PASS an Agent Card that demands a token is not offered browser authorization');
   await page.keyboard.press('Escape');
   await page.getByTestId('im-settings').click();
   await page.getByTestId('personal-tab-connections').click();
@@ -225,13 +242,14 @@ try {
   await expect(page.getByTestId('personal-oauth-cancel')).toBeVisible();
   await page.getByTestId('personal-oauth-cancel').click();
   await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
+  // A cancelled attempt must not cost the address the user pasted.
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
-  console.log('PASS cancelling a flow leaves no second connection');
+  console.log('PASS cancelling a flow leaves no second connection and keeps the address');
 
 
   // A pasted address that refuses the handshake has to say what is missing and
   // offer the browser route, instead of reporting an unconfirmed result.
-  await page.getByTestId('personal-add-mcp').click();
   await page.getByTestId('personal-connection-name').fill('需要授权的服务');
   await page.getByTestId('personal-connection-url').fill(secondServiceUrl);
   await page.getByTestId('personal-connection-save').click();
@@ -245,6 +263,66 @@ try {
   await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
   console.log('PASS a refused handshake offers browser authorization instead of an unconfirmed result');
+
+  // Editing the address must not leave the browser route offered for the old one.
+  await page.getByTestId('personal-connection-name').fill('再次被拒的服务');
+  await page.getByTestId('personal-connection-save').click();
+  await expect(page.getByTestId('personal-mcp-authorize-error')).toBeVisible();
+  await page.getByTestId('personal-connection-url').fill(serviceUrl);
+  await expect(page.getByTestId('personal-mcp-authorize-error')).toBeHidden();
+  await expect(page.getByTestId('personal-integrations-error')).toBeHidden();
+  await expect(page.getByTestId('personal-mcp-authorize')).toBeVisible();
+  await page.getByTestId('personal-connection-cancel').click();
+  console.log('PASS editing the address clears the refusal and the route it offered');
+
+  // The automatic form cannot authorize in a browser, so it hands the address
+  // to the typed form instead of promising a route it does not have.
+  await page.getByTestId('personal-own-service').click();
+  await page.getByTestId('personal-own-service-url').fill(secondServiceUrl);
+  await page.getByTestId('personal-own-service-save').click();
+  await expect(page.getByTestId('personal-integrations-error')).toContainText('浏览器授权');
+  await expect(page.getByTestId('personal-own-service-authorize')).toBeVisible();
+  await page.getByTestId('personal-own-service-authorize').click();
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
+  await expect(page.getByTestId('personal-mcp-authorize')).toBeVisible();
+  await page.getByTestId('personal-connection-cancel').click();
+  console.log('PASS the automatic form hands a browser-authorized address to the typed MCP form');
+
+  // The scope editor is the other place a lapsed grant shows up. A warning
+  // without a way out leaves the owner to guess where the button is.
+  valid.delete('synthetic-access-token-2');
+  const lapsedAgain = await request(`/connections/${connection.id}/tools`);
+  assert.equal(lapsedAgain.status, 401, lapsedAgain.body?.error?.code);
+  const scopeEditor = `personal-mcp-access-${connection.id}`;
+  // The editor is a disclosure the scope step above left open, so opening it
+  // again would close it.
+  if (!(await page.getByTestId(`${scopeEditor}-form`).isVisible())) await page.getByTestId(`${scopeEditor}-toggle`).click();
+  await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible({ timeout: 15_000 });
+  // The renderer reaches the workspace through the preload bridge, so a new
+  // flow is found in the workspace's own store instead of on the wire.
+  const storePath = join(profile, 'personal', 'personal.sqlite');
+  assert.ok(existsSync(storePath), `a new flow is recorded in the workspace store: ${storePath}`);
+  const waitingFlow = () => {
+    try {
+      const db = new DatabaseSync(storePath, { readOnly: true });
+      try {
+        return db.prepare("SELECT body FROM documents WHERE kind='mcp_oauth_flow'").all()
+          .map(row => JSON.parse(row.body)).filter(flow => flow.status === 'waiting' && flow.replaces === connection.id).at(-1) ?? null;
+      } finally { db.close(); }
+    } catch { return null; }
+  };
+  await page.getByTestId(`${scopeEditor}-reauthorize`).click();
+  await expect(page.getByTestId(`${scopeEditor}-reauthorize`)).toHaveText('正在等待浏览器授权…');
+  await expect.poll(waitingFlow, { timeout: 15_000 }).toBeTruthy();
+  const started = waitingFlow();
+  const renewed = new URL((await request(`/integrations/oauth/flows/${started.id}`)).body.authorizationUrl);
+  assert.equal(renewed.origin, new URL(serviceUrl).origin, 'authorization must stay on the service origin');
+  challenge = renewed.searchParams.get('code_challenge');
+  const renewedCallback = new URL(renewed.searchParams.get('redirect_uri'));
+  renewedCallback.search = new URLSearchParams({ code: 'synthetic-code', state: renewed.searchParams.get('state') }).toString();
+  assert.equal((await fetch(renewedCallback)).status, 200);
+  await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeHidden({ timeout: 20_000 });
+  console.log('PASS the scope editor offers to authorize a lapsed grant again, not only the warning');
   await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
   await expect.poll(async () => (await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, { timeout: 15_000 }).toBe(0);
   assert.equal(calls.revoke, 1, 'the remote grant is revoked once');

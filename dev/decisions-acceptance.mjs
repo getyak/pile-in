@@ -75,16 +75,48 @@ try {
   app.store.updateThread(handback.id, thread => {
     const at = new Date().toISOString(), snapshot = { id: 'agent_codex', name: '合成 Codex', kind: 'agent' };
     thread.runs.push({ id: 'synthetic_handback_run', messageId: 'synthetic_handback_message', mode: 'connection', connectionId: 'synthetic_tools', status: 'completed',
-      contactId: 'agent_codex', contactSnapshot: snapshot, action, deliveryState: 'delivered', actionState: 'completed', verificationState: 'not_provided', createdAt: at, finishedAt: at });
+      contactId: 'agent_codex', contactSnapshot: snapshot, action, deliveryState: 'delivered', actionState: 'completed', verificationState: 'not_provided', createdAt: at, finishedAt: at,
+      remoteReceipt: { receivedAt: at, protocol: 'mcp', requestId: 'synthetic_handback_run', toolName: 'write_note', isError: false, result: { content: [{ type: 'text', text: 'SYNTHETIC_RESULT' }] } } });
     thread.messages.push({ id: 'synthetic_handback_message', runId: 'synthetic_handback_run', role: 'assistant', contactId: 'agent_codex', contactSnapshot: snapshot, text: 'SYNTHETIC_RESULT', createdAt: at });
   });
   await page.goto(`${base}/?thread=${handback.id}`);
   await expect(page.getByTestId('im-continue-with-result')).toHaveCount(1);
   await page.getByTestId('im-continue-with-result').click();
-  await expect.poll(async () => (await api(`/threads/${handback.id}`)).messages.some(message => message.role === 'user' && message.text.includes('继续完成我原来的请求'))).toBe(true);
+  await expect.poll(async () => (await api(`/threads/${handback.id}`)).messages.some(message => message.role === 'user' && message.text.includes('write_note') && message.text.includes('继续完成我原来的请求'))).toBe(true);
   assert.equal(calls.length, 0, 'handing a result back never calls the tool again');
   await openChat();
-  check('the owner hands a saved tool result back to the Agent that asked for it, without another tool call');
+  check('the owner hands a saved tool result back to the Agent that asked for it, naming the tool, without another tool call');
+  // A saved failure is handed back the same way, so the Agent that asked for the
+  // call can decide what to do about it instead of waiting for a word it never gets.
+  // A direct chat is reused per contact, so the failure needs its own Agent.
+  app.store.put('contact', { id: 'agent_pi', kind: 'agent', name: '合成 Pi', handle: 'pi', binding: { type: 'local', localAgentId: 'pi' }, availability: 'ready', added: true, discovered: true, version: 1 });
+  const failed = await api('/chats', { kind: 'direct', memberIds: ['agent_pi'], clientId: randomUUID() });
+  app.store.updateThread(failed.id, thread => {
+    const at = new Date().toISOString(), snapshot = { id: 'agent_pi', name: '合成 Pi', kind: 'agent' };
+    thread.runs.push({ id: 'synthetic_failed_run', messageId: 'synthetic_failed_message', mode: 'connection', connectionId: 'synthetic_tools', status: 'failed',
+      contactId: 'agent_pi', contactSnapshot: snapshot, action, deliveryState: 'delivered', actionState: 'failed', verificationState: 'failed', createdAt: at, finishedAt: at,
+      remoteReceipt: { receivedAt: at, protocol: 'mcp', requestId: 'synthetic_failed_run', toolName: 'write_note', isError: true, result: { content: [{ type: 'text', text: 'SYNTHETIC_ERROR' }] } } });
+    thread.messages.push({ id: 'synthetic_failed_message', runId: 'synthetic_failed_run', role: 'assistant', contactId: 'agent_pi', contactSnapshot: snapshot, text: 'SYNTHETIC_ERROR', createdAt: at });
+  });
+  await page.goto(`${base}/?thread=${failed.id}`);
+  await expect(page.getByTestId('im-continue-with-result')).toHaveCount(1);
+  await expect(page.getByTestId('im-continue-with-result')).toContainText('根据这条失败继续');
+  await page.getByTestId('im-continue-with-result').click();
+  await expect.poll(async () => (await api(`/threads/${failed.id}`)).messages.some(message => message.role === 'user' && message.text.includes('write_note') && message.text.includes('不要重复同一个调用'))).toBe(true);
+  assert.equal(calls.length, 0, 'handing a failure back never calls the tool again');
+  // The saved receipt is readable without opening raw JSON, and the result
+  // message opens the record that holds the complete response.
+  await page.goto(`${base}/?thread=${failed.id}`);
+  await expect(page.getByTestId('im-open-receipt')).toHaveCount(1);
+  await page.getByTestId('im-open-receipt').click();
+  await page.getByTestId('im-execution-toggle').first().click();
+  await expect(page.getByTestId('im-receipt-summary')).toContainText('write_note');
+  await expect(page.getByTestId('im-receipt-summary')).toContainText('服务返回错误');
+  await page.getByTestId('im-receipt-raw-toggle').click();
+  await expect(page.locator('pre', { hasText: 'SYNTHETIC_ERROR' })).toBeVisible();
+  await openChat();
+  check('a saved failure is handed back with the tool named, without another tool call');
+  check('the execution record reads the saved receipt without raw JSON, and the result message opens it');
   await page.getByTestId('personal-decision-approve-conversation').locator('..').locator('summary').click();
   await page.getByTestId('personal-decision-approve-conversation').click();
   await expect.poll(async () => (await api(`/threads/${first.id}`)).status).toBe('completed');

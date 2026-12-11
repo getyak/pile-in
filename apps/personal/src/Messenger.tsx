@@ -240,6 +240,7 @@ function Messenger() {
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const discoveryInput = useRef<HTMLInputElement>(null);
   const [quickToolsThread, setQuickToolsThread] = useState<string>();
+  const [pendingMCPAddress, setPendingMCPAddress] = useState("");
   const [mentionIndex, setMentionIndex] = useState(0), [dismissedMention, setDismissedMention] = useState("");
   const [manualMention, setManualMention] = useState<string>();
   const [mentionCaretAtEnd, setMentionCaretAtEnd] = useState(true);
@@ -1061,19 +1062,29 @@ function Messenger() {
   };
   // An approved tool call answers in the chat, but the Agent that asked for it stops there.
   // The owner decides when that result is handed back, so nothing runs without a click.
+  // A saved failure counts too: the Agent that asked for the call is the one that
+  // can decide what to do about it, and an unconfirmed outcome still cannot be passed on.
   const continueWithResult = (run: Run) => {
-    if (thread?.kind !== "direct" || run.mode !== "connection" || run.status !== "completed") return undefined;
+    if (thread?.kind !== "direct" || run.mode !== "connection" || !["completed", "failed", "blocked"].includes(run.status)) return undefined;
     const connection = data?.connections.find(item => item.id === run.connectionId);
     const contact = contacts.find(item => item.id === run.contactId);
     if (connection?.type !== "mcp" || contact?.kind !== "agent" || contact.binding?.type !== "local") return undefined;
-    return () => void (async () => {
-      const id = thread.id;
-      if (sendingRef.current) return;
-      try {
-        await api<Thread>(`/threads/${id}/messages`, { clientId: key(), text: "请根据上面刚返回的工具结果，继续完成我原来的请求。" });
-        await refresh();
-      } catch (cause) { setError(errorText(cause)); }
-    })();
+    const receipt = run.remoteReceipt as { toolName?: unknown } | undefined;
+    const tool = typeof receipt?.toolName === "string" && receipt.toolName ? `（${receipt.toolName.slice(0, 80)}）` : "";
+    const settled = run.status === "completed";
+    return {
+      label: `让 ${contact.name} ${settled ? "用这条结果继续" : "根据这条失败继续"}`,
+      action: () => void (async () => {
+        const id = thread.id;
+        if (sendingRef.current) return;
+        try {
+          await api<Thread>(`/threads/${id}/messages`, { clientId: key(), text: settled
+            ? `请根据上面刚返回的工具结果${tool}，继续完成我原来的请求。`
+            : `上面那次工具调用没有成功${tool}。请根据聊天里的错误记录决定下一步，不要重复同一个调用。` });
+          await refresh();
+        } catch (cause) { setError(errorText(cause)); }
+      })(),
+    };
   };
   const mutateRun = async (run: Run, action: string) => {
     if (action === "connection") { setPreferences(true); return; }
@@ -2131,7 +2142,7 @@ function Messenger() {
       onApprovals={() => { setMeOpen(false); switchScreen("approvals"); }} />}
     {quickToolsThread && localChatId === quickToolsThread && <QuickChatTools key={quickToolsThread} threadId={quickToolsThread}
       onClose={() => { setQuickToolsThread(undefined); requestAnimationFrame(() => input.current?.focus()); }}
-      onOpenConnections={() => { setQuickToolsThread(undefined); setPreferences(true); }}
+      onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? "添加 Agent" : "添加联系人"} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
       <LocalAgentPicker initialTab={localPicker}
@@ -2226,6 +2237,7 @@ function Messenger() {
       inviteFriend={groupEditor !== "new" && groupEditor?.id === thread.id ? groupInviteFriend : undefined}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setGroupInviteFriend(undefined); }} />}
     {preferences && data && <Preferences initialTab={preferences === "account" ? "account" : undefined} data={data} runs={screen === "chats" && thread?.id === selected ? thread.runs : undefined} onRefresh={refresh} onOpenAgentPicker={setLocalPicker}
+      pendingAddress={pendingMCPAddress} onPendingAddressUsed={() => setPendingMCPAddress("")}
       notificationSettings={notificationPrefs && <NotificationSettings preferences={notificationPrefs} change={changeNotificationSettings} />}
       matrixSettings={matrix.enabled && <MatrixConnectionSettings snapshot={matrix.snapshot} act={command => {
         if (command.action === "logout") managedMatrix.pauseAutoConnect();

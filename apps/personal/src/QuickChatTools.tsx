@@ -4,6 +4,8 @@ import { api, key, RequestError } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { Access, AccessConnection, Catalog } from "./MCPAccess";
 import { containsConnectionSecret, parseDiscoveryInput } from "./quick-discovery";
+import { announceAccessChanged } from "./access-events";
+import { offersBrowserAuthorization } from "./integration-errors";
 import type { Connection } from "./types";
 import "./quick-chat-tools.css";
 
@@ -66,7 +68,8 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   threadId: string;
   onClose: () => void;
   onSaved?: () => void;
-  onOpenConnections?: () => void;
+  // The address travels with the hand-off, so Settings does not ask for it twice.
+  onOpenConnections?: (address?: string) => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [address, setAddress] = useState("");
@@ -82,6 +85,10 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   const busyRef = useRef(false);
   const connectClientId = useRef("");
   const pendingAttach = useRef<{ signature: string; clientId: string } | null>(null);
+  const tokenTimer = useRef<number | undefined>(undefined);
+  const addressRef = useRef("");
+  addressRef.current = address;
+  useEffect(() => () => { if (tokenTimer.current) window.clearTimeout(tokenTimer.current); }, []);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
     const value = await api<Catalog>("/mcp/access", undefined, "GET", signal);
@@ -166,6 +173,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
       if (preview.type === "mcp") setToken("");
       setNotice(`${saved.name} 已连接，正在保存聊天范围…`);
       onSaved?.();
+      announceAccessChanged();
     }
     const latest = await api<Catalog>("/mcp/access");
     if (!mounted.current) return;
@@ -204,12 +212,14 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     }));
     setNotice(`${connection.name} 已用于当前聊天。`);
     onSaved?.();
+    announceAccessChanged();
   }
 
   const updateAddress = (value: string) => {
     const sensitive = containsConnectionSecret(value);
     setAddress(sensitive ? "" : value);
     setPreview(null);
+    setErrorCode("");
     setError(sensitive ? "连接地址不能包含凭据或设备邀请。访问令牌请单独填写。" : "");
   };
   const previewPastedAddress = (value: string) => {
@@ -219,8 +229,18 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     if (input.kind === "url") void perform("preview", () => inspectAddress(input.url));
     return true;
   };
-  const updateToken = (value: string) => { setToken(value); setPreview(null); setError(""); };
-  const openSettings = onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-open-connections" onClick={onOpenConnections}>打开连接设置</button>;
+  // A preview is bound to the token it was made with, so it cannot be kept.
+  // Re-inspecting after a pause keeps the address the user already pasted.
+  const updateToken = (value: string) => {
+    setToken(value); setPreview(null); setError(""); setErrorCode("");
+    if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
+    if (!value.trim() || !address.trim()) return;
+    tokenTimer.current = window.setTimeout(() => {
+      if (mounted.current && !busyRef.current) void perform("preview", () => inspectAddress(addressRef.current));
+    }, 600);
+  };
+  const pastedAddress = () => { const input = parseDiscoveryInput(address); return input.kind === "url" ? input.url : undefined; };
+  const openSettings = onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-open-connections" onClick={() => onOpenConnections()}>打开连接设置</button>;
   const confirmation = preview && preview.type !== "a2a" && <div className="im-quick-tool-preview" data-testid="im-quick-chat-tool-preview-result">
     {preview.type === "mcp" && <>
       <strong>{preview.name}</strong>
@@ -244,7 +264,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     <section className="im-quick-chat-tools im-form" data-testid="im-quick-chat-tools" aria-busy={locked || (!catalog && !error)}>
       {error && <p role="alert" className="error-text" data-testid="im-quick-chat-tool-error">{error}</p>}
       {/* A pasted address that needs a grant has no other way out of this panel. */}
-      {["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={onOpenConnections}>到「连接」设置中授权</button>}
+      {offersBrowserAuthorization(error, errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={() => onOpenConnections(pastedAddress())}>到「连接」设置中授权</button>}
       {notice && <p role="status" className="integration-notice" data-testid="im-quick-chat-tool-notice">{notice}</p>}
       {!catalog && !error && <p role="status" className="field-help">正在读取聊天工具…</p>}
       {!catalog && error && <button type="button" className="integration-button" disabled={locked}

@@ -41,6 +41,25 @@ export function runRecovery(run: Run) {
   return run.groupTask ? null : { action: "retry", label: "重试" };
 }
 
+type ReceiptSummary = { tool?: string; outcome: string; text?: string; resources: number; structured: boolean; readback?: string };
+/** The readable part of a saved remote receipt; the raw JSON stays below it. */
+function receiptSummary(receipt: unknown): ReceiptSummary | null {
+  if (!receipt || typeof receipt !== "object") return null;
+  const value = receipt as { toolName?: unknown; isError?: unknown; result?: unknown; readback?: unknown };
+  const result = value.result && typeof value.result === "object" ? value.result as { content?: unknown; structuredContent?: unknown } : undefined;
+  if (typeof value.toolName !== "string" && !result) return null;
+  const parts = Array.isArray(result?.content) ? result!.content as { type?: unknown; text?: unknown }[] : [];
+  const text = parts.filter(part => part && typeof part === "object" && part.type === "text" && typeof part.text === "string").map(part => part.text as string).join("\n");
+  const readback = value.readback && typeof value.readback === "object" ? (value.readback as { expectedMatch?: unknown }).expectedMatch : undefined;
+  return {
+    tool: typeof value.toolName === "string" ? value.toolName : undefined,
+    outcome: value.isError === true ? "服务返回错误" : "服务返回成功",
+    text: text ? (text.length > 600 ? `${text.slice(0, 600)}…` : text) : undefined,
+    resources: parts.filter(part => part && typeof part === "object" && part.type === "resource").length,
+    structured: result?.structuredContent !== undefined && result?.structuredContent !== null,
+    readback: readback === true ? "读回内容与预期一致" : readback === false ? "读回内容与预期不一致" : undefined,
+  };
+}
 export function ConversationDetails({ thread, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
   thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
@@ -69,7 +88,7 @@ export function ConversationDetails({ thread, contacts, connections, busy, onClo
           {canContinueCodexChat(thread, run) && <button className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
             title="若核查仍无回复，结束这次运行并保留聊天记录" onClick={() => onRun(run, "continue-chat")}>继续聊天</button>}
           {run.status === "cancelled" && run.externalTaskId && <button className="im-text-button" disabled={busy === run.id} onClick={() => onRun(run, "reconcile")}>核查原任务</button>}
-          <details><summary data-testid="im-execution-toggle">执行详情</summary>{run.contextDispatch ? <p data-testid="im-context-dispatch">{({ bootstrap: "首次建立独立会话", delta: "增量上下文", rebuild: "重新建立独立会话" })[run.contextDispatch.mode]} · 本轮 {run.contextDispatch.messageCount} 条消息 · 沿用 {run.contextDispatch.retainedMessageCount} 条 · 发送 {run.contextDispatch.bytes.toLocaleString()} 字节<br />{({ prepared: "输入已固定，尚未派发", sending: "输入已派发，等待回执", result_received: "完成回执已核对，等待保存", completed: "完成回执与回复已保存", unknown: "结果待核查，不会自动重发", not_sent: "本轮尚未发送", cancelled: "本机助手已停止，下一次消息会开启新会话", closed_without_reply: "本次运行已结束，下一条消息会开启新会话" })[run.contextDispatch.receiptState]}{run.contextDispatch.reason && ` · ${run.contextDispatch.reason === "identity_or_membership_changed" ? "身份、模型或成员发生变化" : "资料范围或会话文件发生变化"}`}</p> : run.contactId && <p data-testid="im-context-dispatch">兼容模式 · 每轮提供授权上下文</p>}{run.inputReceipt && <p>{run.inputReceipt.state === "acknowledged" ? "已回应本次读取的上下文" : "上下文已提交，尚未收到有效回应"} · {run.inputReceipt.messageIds.length} 条消息</p>}{run.participation?.action === "silence" && <p>本次未公开发言：{run.participation.reason}</p>}{run.routingReason && <p>{run.routingReason}</p>}{run.externalTaskId && <p>任务编号：{run.externalTaskId}</p>}{run.remoteReceipt !== undefined && <><h4>原始回执</h4><pre tabIndex={0}>{JSON.stringify(run.remoteReceipt, null, 2)}</pre></>}{run.externalVerification !== undefined && <><h4>核验范围</h4><pre tabIndex={0}>{JSON.stringify(run.externalVerification, null, 2)}</pre></>}</details>
+          <details><summary data-testid="im-execution-toggle">执行详情</summary>{run.contextDispatch ? <p data-testid="im-context-dispatch">{({ bootstrap: "首次建立独立会话", delta: "增量上下文", rebuild: "重新建立独立会话" })[run.contextDispatch.mode]} · 本轮 {run.contextDispatch.messageCount} 条消息 · 沿用 {run.contextDispatch.retainedMessageCount} 条 · 发送 {run.contextDispatch.bytes.toLocaleString()} 字节<br />{({ prepared: "输入已固定，尚未派发", sending: "输入已派发，等待回执", result_received: "完成回执已核对，等待保存", completed: "完成回执与回复已保存", unknown: "结果待核查，不会自动重发", not_sent: "本轮尚未发送", cancelled: "本机助手已停止，下一次消息会开启新会话", closed_without_reply: "本次运行已结束，下一条消息会开启新会话" })[run.contextDispatch.receiptState]}{run.contextDispatch.reason && ` · ${run.contextDispatch.reason === "identity_or_membership_changed" ? "身份、模型或成员发生变化" : "资料范围或会话文件发生变化"}`}</p> : run.contactId && <p data-testid="im-context-dispatch">兼容模式 · 每轮提供授权上下文</p>}{run.inputReceipt && <p>{run.inputReceipt.state === "acknowledged" ? "已回应本次读取的上下文" : "上下文已提交，尚未收到有效回应"} · {run.inputReceipt.messageIds.length} 条消息</p>}{run.participation?.action === "silence" && <p>本次未公开发言：{run.participation.reason}</p>}{run.routingReason && <p>{run.routingReason}</p>}{run.externalTaskId && <p>任务编号：{run.externalTaskId}</p>}{run.remoteReceipt !== undefined && (() => { const receipt = receiptSummary(run.remoteReceipt); return <><h4>原始回执</h4>{receipt && <dl className="im-receipt-summary" data-testid="im-receipt-summary">{receipt.tool && <><dt>工具</dt><dd>{receipt.tool}</dd></>}<dt>结果</dt><dd>{receipt.outcome}</dd>{receipt.text && <><dt>文本</dt><dd>{receipt.text}</dd></>}{receipt.resources > 0 && <><dt>资源</dt><dd>{receipt.resources} 项</dd></>}{receipt.structured && <><dt>结构化数据</dt><dd>有，完整内容见下方 JSON</dd></>}{receipt.readback && <><dt>读回核验</dt><dd>{receipt.readback}</dd></>}</dl>}<details><summary data-testid="im-receipt-raw-toggle">完整 JSON</summary><pre tabIndex={0}>{JSON.stringify(run.remoteReceipt, null, 2)}</pre></details></>; })()}{run.externalVerification !== undefined && <><h4>核验范围</h4><pre tabIndex={0}>{JSON.stringify(run.externalVerification, null, 2)}</pre></>}</details>
           </div>;
         })}
         {!thread.runs.length && <p className="im-field-hint">还没有执行记录。</p>}

@@ -13,6 +13,9 @@ import { RemoteNodes } from "./RemoteNodes";
 import { MCPAccess } from "./MCPAccess";
 import { NangoConnect, NangoSession } from "./NangoConnect";
 import { CcSwitchInventory } from "./CcSwitchInventory";
+import { containsConnectionSecret } from "./quick-discovery";
+import { webLink } from "./web-links";
+import { offersBrowserAuthorization } from "./integration-errors";
 import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId } from "./desktop-contract";
 import type { AgentPickerTab } from "./LocalAgentPicker";
 import type { Bootstrap, Connection, Integrations, LocalAgent, Run } from "./types";
@@ -54,13 +57,6 @@ function jumpTo(source: HTMLElement, headingId: string) {
   heading.focus({ preventScroll: true });
 }
 const message = (error: unknown) => error instanceof Error ? error.message : "暂时无法完成，请稍后重试。";
-const webLink = (value?: string | null, { allowLoopback = false } = {}) => {
-  try {
-    const url = new URL(value || "");
-    const loopback = allowLoopback && url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-    return (url.protocol === "https:" || loopback) && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
-};
 function restoreFlow(): Flow | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(FLOW_KEY) || "null");
@@ -85,8 +81,10 @@ function Row({ icon, name, description, action, children, testId }: {
   </div>;
 }
 
-export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
+export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingAddress, onPendingAddressUsed }: {
   data: Bootstrap; runs?: readonly Run[]; onRefresh: () => Promise<void>; onOpenAgentPicker: (tab: AgentPickerTab) => void;
+  // An address pasted in a chat's tool panel, carried here so it is not typed twice.
+  pendingAddress?: string; onPendingAddressUsed?: () => void;
 }) {
   const desktop = desktopBridge();
   const nativeAvailable = Boolean(desktop?.nativeIntegration);
@@ -96,6 +94,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
+  const [browserNote, setBrowserNote] = useState("");
   const [flowError, setFlowError] = useState("");
   const [notice, setNotice] = useState("");
   const [removalWarnings, setRemovalWarnings] = useState<{ id: string; name: string }[]>([]);
@@ -117,6 +116,25 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   const loginInput = useRef<HTMLInputElement>(null);
   const manualTrigger = useRef<HTMLElement>(null);
   const lastAddressMode = useRef<AddressMode>(null);
+  const oauthSource = useRef<{ flowId: string; url: string; name: string } | null>(null);
+  const usedAddress = useRef("");
+  // The address form is hidden while a grant is in flight. A refused, expired or
+  // cancelled attempt must not cost the user the address they pasted.
+  const restoreSource = (flowId: string) => {
+    const source = oauthSource.current;
+    if (!source || source.flowId !== flowId) return;
+    oauthSource.current = null;
+    lastAddressMode.current = "mcp";
+    setManual("mcp"); setUrl(source.url); setName(source.name); setToken(""); setError(""); setErrorCode("");
+  };
+  useEffect(() => {
+    const value = pendingAddress?.trim() || "";
+    if (!value || value === usedAddress.current) return;
+    usedAddress.current = value;
+    lastAddressMode.current = "mcp";
+    setManual("mcp"); setUrl(value); setName(""); setToken(""); setError(""); setErrorCode("");
+    onPendingAddressUsed?.();
+  }, [pendingAddress, onPendingAddressUsed]);
   useEffect(() => {
     if (manual || busy) return;
     manualTrigger.current?.focus();
@@ -138,11 +156,11 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
     // not hold local discovery, server nodes or a completed enrollment hostage.
     if (nativeAvailable) void native({ kind: "services" }).then(value => {
       if (current()) setCatalog(value);
-    }).catch(error => { if (current()) setError(message(error)); });
+    }).catch(error => { if (current()) { setError(message(error)); setErrorCode(""); } });
     try {
       const value = await api<Integrations>(force ? "/integrations/refresh" : "/integrations", force ? {} : undefined);
       if (current()) setIntegrations(value);
-    } catch (error) { if (current()) setError(message(error)); }
+    } catch (error) { if (current()) { setError(message(error)); setErrorCode(""); } }
     finally { if (current()) setLoading(false); }
   }, [native, nativeAvailable]);
   useEffect(() => {
@@ -172,17 +190,23 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
     // deliberately not replayed by client identifier.
     const started = await api<OAuthProgress>("/integrations/oauth/start", input);
     if (!mounted.current) return;
+    oauthSource.current = input.url ? { flowId: started.id, url: input.url, name: input.name || "" } : null;
     setOAuth({ flowId: started.id, title, progress: started });
     // The authorization panel replaces the address form it was started from.
     setName(""); setUrl(""); closeAddress();
     const link = webLink(started.authorizationUrl, { allowLoopback: true });
-    // A missing desktop bridge leaves the copyable link below as the only route.
-    if (link && desktop?.openExternal) await desktop.openExternal(link).catch(() => {});
+    // A missing desktop bridge, or one that could not open the browser, leaves
+    // the copyable link below as the only route, so it is shown in the open.
+    setBrowserNote("");
+    if (link && desktop?.openExternal) {
+      const opened = await desktop.openExternal(link).then(() => true, () => false);
+      if (mounted.current && !opened) setBrowserNote("没能自动打开浏览器，请用下面的链接继续。");
+    } else if (link && mounted.current) setBrowserNote("请用下面的链接在浏览器中完成授权。");
   }, false);
   const cancelOAuth = () => perform("oauth-cancel", async () => {
     if (!oauth) return;
     await api(`/integrations/oauth/flows/${encodeURIComponent(oauth.flowId)}/cancel`, {});
-    if (mounted.current) setOAuth(null);
+    if (mounted.current) { setOAuth(null); restoreSource(oauth.flowId); }
   }, false);
   useEffect(() => {
     if (!oauth || !oauthActive(oauth.progress.state)) return;
@@ -196,7 +220,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
         const latest = await api<OAuthProgress>(`/integrations/oauth/flows/${encodeURIComponent(flowId)}`);
         if (stopped || !mounted.current) return;
         setOAuth(current => current && current.flowId === latest.id ? { ...current, progress: latest } : current);
-        if (latest.state === "ready") { setNotice(`${title} 已授权并连接。`); await refresh(); }
+        if (latest.state === "ready") { oauthSource.current = null; setNotice(`${title} 已授权并连接。`); await refresh(); }
+        else if (!oauthActive(latest.state)) restoreSource(latest.id);
       } catch { /* the next poll reports a settled flow */ }
       if (!stopped) timer = setTimeout(poll, 1500);
     };
@@ -292,8 +317,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   }}>
     <label>{detectAgent ? "名称（可选）" : "名称"}<input required={!detectAgent} autoFocus={!detectAgent} disabled={Boolean(busy)} value={name} onChange={event => setName(event.target.value)} placeholder={detectAgent ? "使用 Agent 提供的名称" : addressType === "a2a" ? "例如：研究助手" : "例如：资料查询"} data-testid="personal-connection-name" /></label>
     {manual === "advanced" && <label>连接方式<select disabled={Boolean(busy)} value={type} onChange={event => setType(event.target.value as Connection["type"])} data-testid="personal-connection-type"><option value="a2a">远端 Agent（A2A）</option><option value="mcp">工具服务（MCP）</option></select></label>}
-    <label>{manual === "advanced" ? "服务地址" : addressType === "a2a" ? "A2A 地址" : "MCP 地址"}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://…" data-testid="personal-connection-url" /></label>
-    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">连接需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => setToken(event.target.value)} data-testid="personal-connection-token" /></label><p className="field-help">本机仅用凭据向该地址认证。</p></details>
+    <label>{manual === "advanced" ? "服务地址" : addressType === "a2a" ? "A2A 地址" : "MCP 地址"}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => { setUrl(event.target.value); setError(""); setErrorCode(""); }} placeholder="https://…" data-testid="personal-connection-url" /></label>
+    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">连接需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => { setToken(event.target.value); setError(""); setErrorCode(""); }} data-testid="personal-connection-token" /></label><p className="field-help">本机仅用凭据向该地址认证。</p></details>
     {error && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
     {/* A refused handshake is the moment the browser route stops being a hint. */}
     {offerAuthorization && <button type="button" className="secondary-button" data-testid="personal-mcp-authorize-error" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")}
@@ -325,7 +350,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
   const connectionRunFact = (id: string) => <RunFact run={runs?.findLast(run => run.connectionId === id)} />;
   const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(connection => <Row key={connection.id} icon={<Unplug size={18} />} name={connection.name} description={<>{connection.error || "已保存连接"}{connection.authorization && <span className="integration-account" data-testid={`personal-connection-stale-${connection.id}`}>授权已失效，需要重新授权</span>}</>} action={<>
     {/* A hand-added connection has no catalog row, so this is where its grant is renewed. */}
-    {connection.oauth && <button className="integration-button" data-testid={`personal-connection-reauthorize-${connection.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth({ connectionId: connection.id, name: connection.name }, connection.name)}>{busy === "oauth" ? "正在准备…" : "重新授权"}</button>}
+    {(connection.oauth || connection.authorization) && <button className="integration-button" data-testid={`personal-connection-reauthorize-${connection.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth({ connectionId: connection.id, name: connection.name }, connection.name)}>{busy === "oauth" ? "正在准备…" : "重新授权"}</button>}
     <button className="icon-button" data-testid={`personal-connection-remove-${connection.id}`} aria-label={`移除 ${connection.name}`} disabled={Boolean(busy)} onClick={() => void perform(`delete-${connection.id}`, () => removeConnection(connection))}><Trash2 size={16} /></button></>}>
     {connectionRunFact(connection.id)}
     {connection.nango && <NangoSession connection={connection} onRenewed={() => refresh()} />}
@@ -455,9 +480,11 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
       {oauth && <div className={`integration-flow flow-${oauthActive(oauth.progress.state) ? "waiting" : "ready"}`} data-testid="personal-oauth-flow" aria-label={`${oauth.title} 浏览器授权`}>
         <div className="integration-flow-heading"><strong>{oauth.title} · 浏览器授权</strong><button className="icon-button" aria-label="关闭授权进度" onClick={() => setOAuth(null)}><X size={16} /></button></div>
         <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? "授权完成，连接已建立。" : oauth.progress.state === "exchanging" ? "已收到授权，正在核对连接…" : "请在打开的浏览器页面完成授权；这里会继续核对进度。")}</p>
-        {oauthActive(oauth.progress.state) && authorizationLink && <details className="integration-details integration-login-link"><summary>改用其他浏览器打开</summary>
-          <div className="integration-flow-input"><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
-        </details>}
+        {oauthActive(oauth.progress.state) && authorizationLink && (browserNote
+          ? <div className="integration-flow-input"><p className="field-help" role="status" data-testid="personal-oauth-browser-note">{browserNote}</p><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
+          : <details className="integration-details integration-login-link"><summary>改用其他浏览器打开</summary>
+            <div className="integration-flow-input"><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
+          </details>)}
         {oauthActive(oauth.progress.state) && <button className="text-button" data-testid="personal-oauth-cancel" disabled={Boolean(busy)} onClick={() => void cancelOAuth()}>取消这次授权</button>}
       </div>}
       {customRows("mcp")}
@@ -472,9 +499,14 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker }: {
     <section className="integration-section" aria-labelledby="connections-address-title">
       <div className="integration-section-heading"><h3 id="connections-address-title">其他连接方式</h3></div>
       <button type="button" className="text-button integration-own-toggle" data-testid="personal-own-service" aria-expanded={ownOpen} onClick={() => { setOwnOpen(!ownOpen); setOwnToken(""); }}><Plus size={15} aria-hidden="true" />从地址自动识别 Agent 或工具</button>
-      {ownOpen && <form className="integration-url-form" onSubmit={event => { event.preventDefault(); void perform("own-service", async () => { await api("/integrations/connect", bodyFor("own-service", { url: ownUrl, ...(ownToken ? { token: ownToken } : {}) })); requestBodies.current.delete("own-service"); if (mounted.current) { setOwnUrl(""); setOwnToken(""); setOwnOpen(false); } }); }}>
+      {ownOpen && <form className="integration-url-form" onSubmit={event => { event.preventDefault(); void perform("own-service", async () => { if (containsConnectionSecret(ownUrl)) throw new Error("连接地址不能包含密码、查询参数或设备邀请。访问令牌请填进下面的令牌框。"); await api("/integrations/connect", bodyFor("own-service", { url: ownUrl, ...(ownToken ? { token: ownToken } : {}) })); requestBodies.current.delete("own-service"); if (mounted.current) { setOwnUrl(""); setOwnToken(""); setOwnOpen(false); } }); }}>
         <label>服务地址<input type="url" required placeholder="粘贴服务提供的连接地址" data-testid="personal-own-service-url" disabled={Boolean(busy)} value={ownUrl} onChange={event => setOwnUrl(event.target.value)} /></label>
         <details className="credential-details"><summary>需要访问凭据？</summary><label>访问令牌（可选）<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={ownToken} onChange={event => setOwnToken(event.target.value)} data-testid="personal-own-service-token" /></label><p className="field-help">凭据只用于这个连接，不交给模型。</p></details>
+        {offersBrowserAuthorization(error, errorCode) && ownUrl.trim() && <button type="button" className="secondary-button" data-testid="personal-own-service-authorize" disabled={Boolean(busy)} onClick={() => {
+          // Only the typed MCP form can authorize in a browser, so the address
+          // moves there instead of being typed a second time.
+          lastAddressMode.current = "mcp"; setManual("mcp"); setUrl(ownUrl); setName(""); setToken(""); setError(""); setErrorCode(""); setOwnToken(""); setOwnOpen(false);
+        }}>改用「添加 MCP 地址」授权</button>}
         <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => { setOwnToken(""); setOwnOpen(false); }}>取消</button><button className="integration-button" disabled={Boolean(busy)} data-testid="personal-own-service-save">{busy === "own-service" ? "正在识别…" : "连接"}</button></div>
       </form>}
       <details className="integration-advanced" open={manual === "advanced"}>

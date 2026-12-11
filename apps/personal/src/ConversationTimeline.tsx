@@ -81,7 +81,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   onReadTaskDelivery?: (delivery: TaskCardDelivery) => void;
   onHandOffTaskDelivery?: (delivery: TaskCardDelivery) => void;
   originalAction?: (decision: Decision) => (() => void) | undefined;
-  continueWithResult?: (run: Run) => (() => void) | undefined;
+  continueWithResult?: (run: Run) => { action: () => void; label: string } | undefined;
 }) {
   const allRows = useMemo(() => orderedRows ?? conversationRows(thread, pending), [orderedRows, thread, pending]);
   const windowStart = useRef<{ threadId: string; key: string } | undefined>(undefined);
@@ -253,8 +253,10 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const selected = (emoji: string) => reactions.some(reaction => reaction.contactId === viewerId && reaction.emoji === emoji);
     const chooseReaction = (emoji: string, active: boolean) => onReaction(message, emoji, active);
     const taskResult = !thread.kind || run?.groupTask || run?.mode === "local";
-    // Only the saved result of a completed run can be handed back to the Agent that asked for it.
+    // Only a settled outcome of that run, saved in this chat, can be handed back to the Agent that asked for it.
     const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
+    // A truncated result says where the rest is; this opens that record.
+    const receiptAction = !preview && ownerControls && run && message.runId === run.id && run.remoteReceipt !== undefined ? () => onRun(run, "details") : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
     const fileCards = (message.attachments || []).map((source, i) => <button type="button" className="im-attachment" key={source.id || i}
       data-testid="im-message-attachment" onClick={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{source.name}</strong></button>);
@@ -303,7 +305,9 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">主动建议 · 采样于 {new Date(message.roomieObservation.sampledAt).toLocaleString("zh-CN")}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>本机环境与配置 · {new Date(source.sampledAt).toLocaleString("zh-CN")}</p> : <button className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || "来源群聊"} · {source.messageId?.slice(-8)}</button>)}</details>}
         {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{contact.name} 未参与回复：{contact.reason}</p>)}
         {continueAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-continue-with-result"
-          onClick={continueAction}>让 {sender?.name || "Agent"} 用这条结果继续</button></p>}
+          onClick={continueAction.action}>{continueAction.label}</button></p>}
+        {receiptAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-open-receipt"
+          onClick={receiptAction}>在执行记录中查看完整响应</button></p>}
         {(incomplete || message.deliveryState === "local_only" || noDispatch) && <p className="im-message-notice" role="status">
           {incomplete ? "未完成的回复" : noDispatch
             ? message.deliveryState === "local_only" ? "已保存，未派发给 Agent" : "未派发给 Agent"

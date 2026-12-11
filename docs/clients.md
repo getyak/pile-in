@@ -99,11 +99,12 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 | Explicit session renewal | `personal-nango-session-ID`, `personal-nango-expiry-ID`, `personal-nango-renew-ID`, `personal-nango-renew-error-ID`, `personal-nango-renew-new-attempt-ID`, `personal-nango-renew-receipt-ID`, `personal-nango-removal-receipt-ID` |
 | Recovery readback / explicit local retirement | `personal-nango-recovery`, `personal-nango-recovery-refresh`, `personal-nango-recovery-retire-ID`, `personal-nango-recovery-cleanup-pending` |
 | Service catalog actions | `personal-preset-connect-ID` (public), `personal-preset-authorize-ID` (browser authorization), `personal-preset-connected-ID`, `personal-preset-stale-ID`, `personal-preset-token-ID`, `personal-preset-token-save-ID`, `personal-preset-website-ID` |
-| Browser authorization progress | `personal-oauth-flow`, `personal-oauth-link`, `personal-oauth-cancel`, `personal-mcp-authorize` (the quiet hint, hidden while `personal-mcp-authorize-error` is shown) |
+| Browser authorization progress | `personal-oauth-flow`, `personal-oauth-link`, `personal-oauth-cancel`, `personal-oauth-browser-note` (the browser could not be opened; the link is then shown in the open), `personal-mcp-authorize` (the quiet hint, hidden while `personal-mcp-authorize-error` is shown) |
 | Hand-added connection rows | `personal-connection-remove-ID`, `personal-connection-reauthorize-ID` (a saved browser authorization), `personal-connection-stale-ID` |
 | Hand-added MCP address that needs a grant | `personal-integrations-error`, `personal-mcp-authorize-error` (offered beside the error after a refused handshake) |
-| Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `im-quick-chat-tool-open-connections`, `im-quick-chat-tool-authorize-settings` (a pasted address that needs a grant), `personal-mcp-access-ID-stale` |
+| Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `im-quick-chat-tool-open-connections`, `im-quick-chat-tool-authorize-settings` (a pasted MCP address that needs a grant; an Agent Card that demands a token has no browser route), `personal-mcp-access-ID-stale` |
 | Global / current-chat access | `personal-mcp-access`, `personal-chat-mcp-access`, `personal-mcp-access-refresh`, `personal-mcp-access-error` |
+| Lapsed grant inside the scope editor | `personal-mcp-access-ID-stale`, `personal-mcp-access-ID-reauthorize`, `personal-mcp-access-ID-authorize-link` (the browser could not be opened), `personal-mcp-access-ID-reauthorize-error`, `personal-mcp-access-ID-refused` (a save that widened the scope) |
 | Connection editor | `personal-mcp-access-ID-toggle`, `personal-mcp-access-ID-enabled`, `personal-mcp-access-ID-contact-CONTACT`, `personal-mcp-access-ID-thread-THREAD` |
 | Service tool catalog in the editor | `personal-mcp-access-ID-tools-toggle`, `personal-mcp-access-ID-tools-load`, `personal-mcp-access-ID-tool-NAME`, `personal-mcp-access-ID-tools-error`, `personal-mcp-access-ID-tools` |
 | Save / recovery / override | `personal-mcp-access-ID-save`, `personal-mcp-access-ID-reload`, `personal-mcp-access-ID-error`, `personal-mcp-access-ID-notice`, `personal-mcp-access-ID-version-changed`, `personal-mcp-access-ID-use-default-contacts` |
@@ -223,7 +224,8 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Group motif / color | `im-group-motif-<room\|spark\|code\|compass\|leaf\|coffee>`, `im-group-color-<teal\|blue\|violet\|orange\|rose>` |
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
 | Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
-| Hand a saved MCP result back to the Agent that requested it | `im-continue-with-result` under the result message of a completed MCP run in a direct chat with that local Agent |
+| Hand a saved MCP outcome back to the Agent that requested it | `im-continue-with-result` under the result message of a settled MCP run (completed, failed or blocked) in a direct chat with that local Agent; the label differs for a failure, and the message names the tool |
+| Open the complete response of a tool result | `im-open-receipt` under the result message of a run that saved a remote receipt; `im-receipt-summary` and `im-receipt-raw-toggle` inside its `im-execution-toggle` |
 | Group task stage evidence | `im-group-task-stage` beside the attributed completed message |
 | Group task actions | `im-group-task-cancel`, `im-group-task-reconcile`, `im-group-task-details` inside `im-response-<runId>` |
 | Original quoted message / unavailable | `im-reply-quote`, `im-reply-quote-unavailable` |
@@ -319,7 +321,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Modal / close / tabs | `personal-modal`, `personal-modal-close`, `personal-tab-connections`, `personal-tab-memory`, `personal-tab-about` |
 | Preferences content / connection jumps | `personal-preference-panel`, `personal-jump-mac`, `personal-jump-agents`, `personal-jump-servers`, `personal-jump-tools`, `personal-connections-heading-tools` |
 | Agent sources / jump targets | `personal-add-agent-local`, `personal-add-agent-directory`, `personal-jump-services`, `personal-connections-heading-add-agent`, `personal-connections-heading-remote` |
-| Typed and automatic connection entry / recorded run fact | `personal-add-a2a`, `personal-add-mcp`, `personal-own-service`, `personal-connection-run-fact` |
+| Typed and automatic connection entry / recorded run fact | `personal-add-a2a`, `personal-add-mcp`, `personal-own-service`, `personal-own-service-authorize` (the automatic form cannot authorize in a browser, so the address moves to the typed MCP form), `personal-connection-run-fact` |
 | Native service groups / management | `personal-service-instances-<service>`, `personal-service-instances-toggle-<service>` (more than two instances), `personal-service-remove-<instanceId>` |
 | Advanced entry / address fields and actions | `personal-add-connection`, `personal-connection-name`, `personal-connection-type` (advanced only), `personal-connection-url`, `personal-connection-save`, `personal-connection-cancel` |
 | Optional Bearer disclosure / password field | `personal-connection-auth-toggle`, `personal-connection-token` |

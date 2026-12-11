@@ -293,6 +293,9 @@
 .im-form input:not([type="checkbox"]), .im-form textarea, .im-form select { width: 100%; min-height: 39px; padding: 9px 11px; background: var(--im-paper); border: 1px solid var(--im-line); border-radius: 8px; color: var(--im-ink); font-size: 13px; font-weight: 400; }
 .im-form textarea { resize: vertical; line-height: 1.75; }
 .im-field-hint { color: var(--im-muted); font-size: 10px; font-weight: 400; line-height: 1.8; }
+.im-receipt-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 10px; font-size: 13px; line-height: 1.7; }
+.im-receipt-summary dt { color: var(--im-muted); }
+.im-receipt-summary dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .im-identity-preview { display: flex; align-items: center; gap: 16px; padding-bottom: 8px; }
 .im-identity-preview > span:last-child { display: flex; flex-direction: column; gap: 4px; font-size: 16px; font-weight: 550; }
 .im-identity-preview small { color: var(--im-muted); font-size: 11px; font-weight: 400; }

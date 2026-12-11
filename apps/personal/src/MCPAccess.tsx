@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
+import { ACCESS_CHANGED, announceAccessChanged } from "./access-events";
+import { desktopBridge } from "./native";
+import { webLink } from "./web-links";
 import type { Integrations } from "./types";
 
 export type Access = {
@@ -37,6 +40,12 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
+  // A save that widened the scope was refused while the grant is lapsed.
+  const [refused, setRefused] = useState(false);
+  const [grant, setGrant] = useState<{ active: boolean; url: string | null; message: string } | null>(null);
+  const grantTimer = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; if (grantTimer.current) window.clearTimeout(grantTimer.current); }, []);
   const pending = useRef<{ signature: string; clientId: string } | null>(null);
   const savingRef = useRef(false);
   const [serviceTools, setServiceTools] = useState<{ name: string; description: string }[] | null>(null);
@@ -55,7 +64,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       setDraft(draftFor(connection.access)); pending.current = null; setConflict(false);
     }
   }, [connection.access, dirty, saving, draft.version]);
-  const update = (patch: Partial<Draft>) => { setDraft(value => ({ ...value, ...patch })); setDirty(true); setNotice(""); };
+  const update = (patch: Partial<Draft>) => { setDraft(value => ({ ...value, ...patch })); setDirty(true); setNotice(""); setRefused(false); };
   const reload = async () => {
     if (savingRef.current) return;
     savingRef.current = true; setSaving(true); setError("");
@@ -85,10 +94,40 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       setDraft(draftFor(saved)); setDirty(false); pending.current = null; setConflict(false);
       setNotice("范围已保存；实际调用仍需逐次审批。");
       await onSaved();
+      announceAccessChanged();
     } catch (error) {
       setError(errorText(error));
       if (error instanceof RequestError && error.status === 409) setConflict(true);
+      if (error instanceof RequestError && error.status === 401) setRefused(true);
     } finally { savingRef.current = false; setSaving(false); }
+  };
+  // The editor is where a lapsed grant is noticed, so it is also where a new
+  // one can be started. Nothing runs until the owner clicks.
+  const reauthorize = async () => {
+    if (grant?.active) return;
+    setError(""); setNotice("");
+    try {
+      const started = await api<{ id: string; state: string; authorizationUrl?: string }>("/integrations/oauth/start", { connectionId: id });
+      if (!mounted.current) return;
+      const link = webLink(started.authorizationUrl, { allowLoopback: true });
+      const desktop = desktopBridge();
+      const opened = link && desktop?.openExternal ? await desktop.openExternal(link).then(() => true, () => false) : false;
+      if (!mounted.current) return;
+      setGrant({ active: true, url: opened ? null : link, message: "" });
+      const poll = async () => {
+        try {
+          const latest = await api<{ id: string; state: string; message?: string }>(`/integrations/oauth/flows/${encodeURIComponent(started.id)}`);
+          if (!mounted.current) return;
+          if (latest.state === "ready") { setGrant(null); setRefused(false); setNotice("已重新授权，可以保存范围了。"); await onSaved(); return; }
+          if (!["waiting", "exchanging"].includes(latest.state)) {
+            setGrant({ active: false, url: null, message: latest.message || "这次授权没有完成，请重新发起。" });
+            return;
+          }
+        } catch { /* the next poll reports a settled flow */ }
+        if (mounted.current) grantTimer.current = window.setTimeout(poll, 1500);
+      };
+      grantTimer.current = window.setTimeout(poll, 1500);
+    } catch (error) { if (mounted.current) setError(errorText(error)); }
   };
   const selectedHere = !threadId || draft.threadIds.includes(threadId);
   // Typing tool names blind is impractical for services with dozens of tools,
@@ -115,7 +154,12 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       <span>{dirty ? "尚未保存" : connection.access.enabled && (!threadId || connection.access.threadIds.includes(threadId)) ? "已开启范围" : "未开启"}{connection.authorization && " · 需要重新授权"}</span>
     </summary>
     <form className="mcp-access-form" data-testid={`${prefix}-form`} onSubmit={event => { event.preventDefault(); void save(); }}>
-      {connection.authorization && <p className="field-help" role="status" data-testid={`${prefix}-stale`}>这个连接的浏览器授权已失效。范围可以收窄或关闭；扩大范围需要先重新授权。</p>}
+      {connection.authorization && <div className="field-help" data-testid={`${prefix}-stale`}>
+        <p role="status">这个连接的浏览器授权已失效。范围可以收窄或关闭；扩大范围需要先重新授权。</p>
+        <button type="button" className="secondary-button" data-testid={`${prefix}-reauthorize`} disabled={saving || Boolean(grant?.active)} onClick={() => void reauthorize()}>{grant?.active ? "正在等待浏览器授权…" : "重新授权"}</button>
+        {grant?.active && grant.url && <label>本次授权链接<input readOnly value={grant.url} data-testid={`${prefix}-authorize-link`} onFocus={event => event.currentTarget.select()} /></label>}
+        {grant && !grant.active && grant.message && <p className="error-text" role="alert" data-testid={`${prefix}-reauthorize-error`}>{grant.message}</p>}
+      </div>}
       <label className="mcp-access-check">
         <input type="checkbox" data-testid={`${prefix}-enabled`} checked={draft.enabled} disabled={saving} onChange={event => update({ enabled: event.target.checked })} />
         <span>开启此连接的 Agent 访问{threadId && <small>适用于该连接已选中的所有聊天</small>}</span>
@@ -185,9 +229,10 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       {notice && <p className="integration-notice" role="status" data-testid={`${prefix}-notice`}>{notice}</p>}
       <div className="form-actions">
         <button type="button" className="text-button" data-testid={`${prefix}-reload`} disabled={saving} onClick={() => void reload()}>{conflict || versionChanged ? "载入最新设置并替换草稿" : "重新载入此项"}</button>
-        <button className="integration-button" data-testid={`${prefix}-save`} disabled={saving || conflict || versionChanged || !dirty}>{saving ? "正在保存…" : "保存范围"}</button>
+        <button className="integration-button" data-testid={`${prefix}-save`} disabled={saving || conflict || versionChanged || !dirty || refused}>{saving ? "正在保存…" : "保存范围"}</button>
       </div>
       {conflict && <p className="field-help">设置已在别处更改，当前选择仍在。载入最新设置后再保存。</p>}
+      {refused && <p className="field-help" role="status" data-testid={`${prefix}-refused`}>这次保存扩大了范围，被拒绝。请先重新授权，或把范围改回不超过原来的范围。</p>}
     </form>
   </details>;
 }
@@ -210,6 +255,12 @@ export function MCPAccess({ threadId, refreshToken }: { threadId?: string; refre
     void refresh();
     return () => { epoch.current++; };
   }, [refresh, refreshToken]);
+  // Another editor or the chat tool panel saved a scope while this one was open.
+  useEffect(() => {
+    const reload = () => { void refresh(); };
+    window.addEventListener(ACCESS_CHANGED, reload);
+    return () => window.removeEventListener(ACCESS_CHANGED, reload);
+  }, [refresh]);
   return <section className="integration-section mcp-access" data-testid={threadId ? "personal-chat-mcp-access" : "personal-mcp-access"}>
     <div className="integration-section-heading">
       <h3>MCP 访问范围</h3>
