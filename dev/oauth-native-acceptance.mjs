@@ -227,6 +227,11 @@ try {
   await page.getByTestId(`${editor}-tools-filter`).fill('write');
   await expect(page.getByTestId(`${editor}-tool-synthetic_write`)).toBeVisible();
   await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeHidden();
+  // The filter only hides rows; a ticked tool is still the one that is saved.
+  await page.getByTestId(`${editor}-tool-synthetic_write`).check();
+  await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('synthetic_write');
+  await page.getByTestId(`${editor}-tool-synthetic_write`).uncheck();
+  await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('');
   await page.getByTestId(`${editor}-tools-filter`).fill('');
   await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible();
   await page.getByTestId(`${editor}-tool-synthetic_read`).check();
@@ -345,6 +350,10 @@ try {
   await page.getByTestId(`${scopeEditor}-reauthorize-cancel`).click();
   await expect(page.getByTestId(`${scopeEditor}-reauthorize`)).toHaveText('重新授权');
   await expect.poll(waitingFlow, { timeout: 15_000 }).toBeNull();
+  // A poll that outlived the cancellation would report the settled flow as an
+  // error here, so the absence is checked after more than one poll interval.
+  await page.waitForTimeout(2500);
+  await expect(page.getByTestId(`${scopeEditor}-reauthorize-error`)).toHaveCount(0);
   await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible();
   console.log('PASS the scope editor can end the authorization it started');
   await page.getByTestId(`personal-connection-remove-${connection.id}`).click();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { ACCESS_CHANGED, announceAccessChanged } from "./access-events";
@@ -156,7 +156,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
     if (!grant?.active || !flowId) return;
     grantFlow.current = null;
     if (grantTimer.current) window.clearTimeout(grantTimer.current);
-    setGrant(null); setNotice("已取消这次授权，范围没有变化。");
+    setGrant(null); setNotice("已停止等待这次授权；范围没有变化。");
     try { await api(`/integrations/oauth/flows/${encodeURIComponent(flowId)}/cancel`, {}); }
     catch { /* A flow that already settled needs no cancellation. */ }
     // The flow may have completed while the owner was deciding.
@@ -183,7 +183,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   // A service can offer dozens of tools, and the list is untrusted data that
   // is only ever rendered as text.
   const trimmedFilter = toolFilter.trim().toLowerCase();
-  const matchingTools = (serviceTools ?? []).filter(tool => !trimmedFilter || `${tool.name} ${tool.description}`.toLowerCase().includes(trimmedFilter));
+  const matchingTools = useMemo(() => (serviceTools ?? []).filter(tool => !trimmedFilter || `${tool.name} ${tool.description}`.toLowerCase().includes(trimmedFilter)), [serviceTools, trimmedFilter]);
   const listedTools = matchingTools.slice(0, 200);
   return <details className="mcp-access-item" data-testid={prefix}>
     <summary data-testid={`${prefix}-toggle`}>

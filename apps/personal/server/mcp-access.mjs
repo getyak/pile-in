@@ -56,8 +56,11 @@ export class MCPAccess {
     // leaves a default list that no chat falls back to out of the question.
     const overrides = before.threadContactIds || {}, nextOverrides = next.threadContactIds || {};
     for (const threadId of new Set([...before.threadIds, ...next.threadIds])) {
-      const was = before.threadIds.includes(threadId) ? (Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds) : [];
-      const now = next.threadIds.includes(threadId) ? (Object.hasOwn(nextOverrides, threadId) ? nextOverrides[threadId] : next.contactIds) : [];
+      // Only a member of a chat can run in it, so a default list that names an
+      // Agent outside the chat hands that chat nothing.
+      const members = this.store.get('thread', threadId)?.memberIds || [];
+      const was = before.threadIds.includes(threadId) ? (Object.hasOwn(overrides, threadId) ? overrides[threadId] : before.contactIds).filter(id => members.includes(id)) : [];
+      const now = next.threadIds.includes(threadId) ? (Object.hasOwn(nextOverrides, threadId) ? nextOverrides[threadId] : next.contactIds).filter(id => members.includes(id)) : [];
       if (adds(now, was)) return true;
     }
     // A shared Agent chat is granted by the default list together with the
@@ -65,9 +68,13 @@ export class MCPAccess {
     // its override can widen every shared Agent chat without widening itself.
     if (adds(this.#sharedScope(next), this.#sharedScope(before))) return true;
     // An empty tool list allows every tool the service offers, so clearing a
-    // list widens it as much as naming another tool does.
+    // list widens it as much as naming another tool does. Naming tools when the
+    // list was empty narrows what local chats can call, but only a named list
+    // turns a Matrix grant on, so that list is compared on its own.
     const nextTools = next.toolNames || [], beforeTools = before.toolNames || [];
-    if (!nextTools.length ? beforeTools.length > 0 : adds(nextTools, beforeTools)) return true;
+    if (!nextTools.length ? beforeTools.length > 0 : beforeTools.length > 0 && adds(nextTools, beforeTools)) return true;
+    const federatedBefore = beforeTools.length ? before.federatedContactIds : [], federatedNext = nextTools.length ? next.federatedContactIds : [];
+    if (adds(federatedNext, federatedBefore)) return true;
     return false;
   }
   /** What a shared Agent chat can use: the default list, limited to the members of selected chats without an override. */

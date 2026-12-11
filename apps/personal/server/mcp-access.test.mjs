@@ -99,6 +99,22 @@ test('a default list that no chat falls back to is not a new grant on a lapsed c
   assert.throws(() => f.access.save('trip', { version: saved.version, enabled: true, contactIds: ['planner', 'writer'], threadIds: ['chat'], threadContactIds: { chat: ['writer', 'planner'] }, toolNames: ['read_trip'] }), { code: 'mcp_authorization_required' });
 });
 
+test('a default list that names an Agent outside a chat does not widen that chat', async t => {
+  const f = await fixture(t);
+  f.store.put('thread', { id: 'solo', kind: 'direct', title: '只有规划师的私聊', memberIds: ['self', 'planner'],
+    members: [{ contactId: 'self', membershipId: 'self-1' }, { contactId: 'planner', membershipId: 'planner-1' }],
+    messages: [], runs: [], decisions: [], events: [], artifacts: [], memoryIds: [] });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  const granted = f.enable({ contactIds: ['planner'], threadContactIds: { chat: ['planner'] } });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  // The chat keeps its own list, and the new chat has no member of the
+  // default list, so no chat gains anything.
+  const saved = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['writer'], threadIds: ['chat', 'solo'], threadContactIds: { chat: ['planner'] }, toolNames: ['read_trip'] });
+  assert.deepEqual(saved.contactIds, ['writer']);
+  // Dropping the override does hand the chat to a member of it.
+  assert.throws(() => f.access.save('trip', { version: saved.version, enabled: true, contactIds: ['writer'], threadIds: ['chat', 'solo'], threadContactIds: {}, toolNames: ['read_trip'] }), { code: 'mcp_authorization_required' });
+});
+
 test('a lapsed connection is refused when a dropped chat override would widen a shared Agent chat', async t => {
   const f = await fixture(t);
   f.store.put('thread', { id: 'shared', kind: 'direct', title: '共享 Agent 聊天', sharedAgent: true, memberIds: ['self', 'planner'],
@@ -128,6 +144,23 @@ test('a lapsed connection is refused when the tool name list would widen', async
   assert.throws(() => f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: [] }), { code: 'mcp_authorization_required' });
   const narrowed = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] });
   assert.deepEqual(narrowed.toolNames, ['read_trip']);
+});
+
+test('naming tools while a lapsed connection allowed every tool narrows it, unless it turns a Matrix grant on', async t => {
+  const f = await fixture(t);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  // The editor starts with an empty list, which allows every tool the service offers.
+  const granted = f.enable({ toolNames: [] });
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'reauthorization_required' });
+  const narrowed = f.access.save('trip', { version: granted.version, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'] });
+  assert.deepEqual(narrowed.toolNames, ['read_trip']);
+  // A Matrix call has no grant while the list is empty. The API never saves
+  // that combination, so the stored state is seeded directly: naming tools
+  // there would hand the connection to a federated Agent for the first time.
+  f.store.put('mcp_access', { ...f.store.require('mcp_access', 'trip'), version: narrowed.version + 1, toolNames: [], federatedContactIds: ['planner'] });
+  assert.equal(f.access.federatedPolicy('trip', 'planner'), null);
+  assert.throws(() => f.access.save('trip', { version: narrowed.version + 1, enabled: true, contactIds: ['planner'], threadIds: ['chat'], threadContactIds: {}, toolNames: ['read_trip'], federatedContactIds: ['planner'] }), { code: 'mcp_authorization_required' });
+  assert.equal(f.access.federatedPolicy('trip', 'planner'), null);
 });
 
 test('MCP discovery is disabled by default and filters both agent/chat/tool scopes', async t => {
