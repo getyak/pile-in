@@ -23,9 +23,22 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "Pile In",
-        "url": "https://pilein.im/"
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Pile In",
+            "url": "https://pilein.im/",
+            "publisher": { "@id": "https://pilein.im/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://pilein.im/#organization",
+            "name": "Pile In",
+            "url": "https://pilein.im/",
+            "logo": "https://pilein.im/pile-in.png",
+            "sameAs": ["https://github.com/getyak/pile-in"]
+          }
+        ]
       }
     </script>
   </head>

@@ -23,9 +23,23 @@ with `docs/getting-started*.md` and `docs/personal/friends.md`.
 
 The homepage and guides declare canonical URLs on `https://pilein.im`.
 When adding an indexable page, update `public/sitemap.xml` and the build
-checks in `seo.test.mjs`. After building, run
-`node --test apps/marketing/seo.test.mjs` to verify the published HTML and
-crawl files. The share image is a 1200 × 630 crop of
+checks in `seo.test.mjs`. Every sitemap entry carries a `lastmod`; set it
+to the date the page's own source last changed (for `/guide/` and
+`/guide/zh-cn/`, the later of the template and `docs/getting-started*.md`).
+A `lastmod` that does not move when the page changes teaches Google to
+ignore it, so do not date the whole file to the build day. After building,
+run `node --test apps/marketing/seo.test.mjs` to verify the published HTML
+and crawl files.
+
+`public/llms.txt` is the curated overview for language models: one summary
+and a link to each canonical page. Keep it in step with the sitemap.
+
+The homepage declares `WebSite` and `Organization` as JSON-LD. It does not
+declare `SoftwareApplication` or `FAQPage`: the first needs a price and a
+real rating or review before it can earn a rich result, and the second is
+limited to authoritative sites. Add them only with those facts in hand.
+
+The share image is a 1200 × 630 crop of
 `docs/media/readme-hero.webp`. The installation dialog uses a 144 px WebP
 derived from `packages/brand/assets/agentstudio.png`.
 
