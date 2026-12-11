@@ -39,6 +39,9 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   const [conflict, setConflict] = useState(false);
   const pending = useRef<{ signature: string; clientId: string } | null>(null);
   const savingRef = useRef(false);
+  const [serviceTools, setServiceTools] = useState<{ name: string; description: string }[] | null>(null);
+  const [toolsBusy, setToolsBusy] = useState(false);
+  const [toolsError, setToolsError] = useState("");
   const currentThread = catalog.threads.find(thread => thread.id === threadId);
   const contacts = catalog.contacts.filter(contact => !threadId || currentThread?.memberIds.includes(contact.id));
   const id = connection.id;
@@ -88,6 +91,24 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
     } finally { savingRef.current = false; setSaving(false); }
   };
   const selectedHere = !threadId || draft.threadIds.includes(threadId);
+  // Typing tool names blind is impractical for services with dozens of tools,
+  // so the editor can read the catalog the service actually offers. Names are
+  // untrusted data and are only ever rendered as text.
+  const toolNames = () => [...new Set(draft.tools.split(/[\n,，]/).map(value => value.trim()).filter(Boolean))];
+  const toggleTool = (name: string) => {
+    const names = toolNames();
+    update({ tools: (names.includes(name) ? names.filter(value => value !== name) : [...names, name]).join("\n") });
+  };
+  const loadTools = async () => {
+    if (toolsBusy) return;
+    setToolsBusy(true); setToolsError("");
+    try {
+      const found = await api<{ tools: { name?: string; description?: string }[] }>(`/connections/${encodeURIComponent(id)}/tools`);
+      setServiceTools((found.tools || []).filter(tool => typeof tool.name === "string" && tool.name).map(tool => ({ name: tool.name!, description: String(tool.description || "") })));
+    } catch (error) { setToolsError(errorText(error)); }
+    finally { setToolsBusy(false); }
+  };
+  const listedTools = serviceTools?.slice(0, 200) ?? [];
   return <details className="mcp-access-item" data-testid={prefix}>
     <summary data-testid={`${prefix}-toggle`}>
       <strong>{connection.name}</strong>
@@ -141,6 +162,19 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
       <p className="field-help">只有同时选中的 Agent 和聊天可以发现工具。{!threadId && "聊天详情中单独设置的伙伴范围优先于这里的默认选择；修改默认伙伴会保留这些设置。"}</p>
       <details className="credential-details">
         <summary data-testid={`${prefix}-tools-toggle`}>限制可用工具</summary>
+        <div className="mcp-access-tool-catalog">
+          <button type="button" className="text-button" data-testid={`${prefix}-tools-load`} disabled={saving || toolsBusy} onClick={() => void loadTools()}>
+            {toolsBusy ? "正在读取…" : serviceTools ? "重新读取服务提供的工具" : "读取这个服务提供的工具"}
+          </button>
+          {toolsError && <p className="error-text" role="alert" data-testid={`${prefix}-tools-error`}>{toolsError}</p>}
+          {serviceTools && !serviceTools.length && <p className="field-help">这个服务没有返回任何工具。</p>}
+          {listedTools.map(tool => <label className="mcp-access-check" key={tool.name}>
+            <input type="checkbox" data-testid={`${prefix}-tool-${tool.name}`} checked={toolNames().includes(tool.name)} disabled={saving} onChange={() => toggleTool(tool.name)} />
+            <span>{tool.name}{tool.description && <small>{tool.description.slice(0, 160)}</small>}</span>
+          </label>)}
+          {serviceTools && serviceTools.length > listedTools.length && <p className="field-help">这里只列出前 {listedTools.length} 个工具；其余名称可在下方填写。</p>}
+          {serviceTools && <p className="field-help">工具名称与说明来自服务，是不可信数据。勾选只会把名称填入下方文本框，保存后才会生效。</p>}
+        </div>
         <label>工具名称（每行一个，留空允许此连接的全部工具）
           <textarea rows={3} maxLength={16000} data-testid={`${prefix}-tools`} disabled={saving} value={draft.tools} onChange={event => update({ tools: event.target.value })} />
         </label>

@@ -189,6 +189,20 @@ try {
   await page.getByTestId('im-settings').click();
   await page.getByTestId('personal-tab-connections').click();
 
+  // Narrowing a scope by typing names is impractical without the catalog the
+  // service itself offers.
+  const editor = `personal-mcp-access-${connection.id}`;
+  await page.getByTestId(`${editor}-toggle`).click();
+  await page.getByTestId(`${editor}-tools-toggle`).click();
+  await page.getByTestId(`${editor}-tools-load`).click();
+  await expect(page.getByTestId(`${editor}-tool-synthetic_read`)).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId(`${editor}-tool-synthetic_read`).check();
+  await expect(page.getByTestId(`${editor}-tools`)).toHaveValue('synthetic_read');
+  await page.getByTestId(`${editor}-save`).click();
+  await expect.poll(async () => (await request('/mcp/access')).body.connections.find(item => item.id === connection.id)?.access.toolNames, { timeout: 15_000 }).toEqual(['synthetic_read']);
+  await page.screenshot({ path: join(evidence, 'oauth-native-tool-scope.png') });
+  console.log('PASS the scope editor reads the service catalog and narrows the allowed tools by name');
+
   // A second authorization of the same address would leave two connections
   // that differ only by credential.
   await page.getByTestId('personal-add-mcp').click();

@@ -104,6 +104,7 @@ Tools have a collapsed editor for each MCP connection. Credentials are password 
 | Quick tools that need authorization first | `im-quick-chat-tool-authorize-hint`, `im-quick-chat-tool-stale-hint`, `im-quick-chat-tool-stale-ID`, `im-quick-chat-tool-open-connections`, `personal-mcp-access-ID-stale` |
 | Global / current-chat access | `personal-mcp-access`, `personal-chat-mcp-access`, `personal-mcp-access-refresh`, `personal-mcp-access-error` |
 | Connection editor | `personal-mcp-access-ID-toggle`, `personal-mcp-access-ID-enabled`, `personal-mcp-access-ID-contact-CONTACT`, `personal-mcp-access-ID-thread-THREAD` |
+| Service tool catalog in the editor | `personal-mcp-access-ID-tools-toggle`, `personal-mcp-access-ID-tools-load`, `personal-mcp-access-ID-tool-NAME`, `personal-mcp-access-ID-tools-error`, `personal-mcp-access-ID-tools` |
 | Save / recovery / override | `personal-mcp-access-ID-save`, `personal-mcp-access-ID-reload`, `personal-mcp-access-ID-error`, `personal-mcp-access-ID-notice`, `personal-mcp-access-ID-version-changed`, `personal-mcp-access-ID-use-default-contacts` |
 
 `dev/mcp-access-acceptance.mjs` uses a synthetic Nango server and isolated workspace to exercise real form submission, token isolation, scope persistence, conflict recovery, renewal, per-chat overrides and 390px layout. `dev/mcp-native-acceptance.mjs` runs the Nango create/read/scope/renew/delete journey through the real fixed Electron IPC with a hidden window and isolated profile. Provider account acceptance is separate.
