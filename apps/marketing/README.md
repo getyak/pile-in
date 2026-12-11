@@ -22,11 +22,13 @@ share one with a friend. Keep their platform and approval details aligned
 with `docs/getting-started*.md` and `docs/personal/friends.md`.
 
 The homepage and guides declare canonical URLs on `https://pilein.im`.
-`sitemap.mjs` lists every indexable page with the sources it is rendered
-from. When adding an indexable page, update it, `public/sitemap.xml` and
-the build checks in `seo.test.mjs` together.
+`sitemap.mjs` lists every indexable page with the sources that carry its
+content: the page template and, for the guides, the Markdown it renders.
+Shared CSS and scripts are not listed, so restyling the site does not move a
+date. When adding an indexable page, update it, `public/sitemap.xml` and the
+build checks in `seo.test.mjs` together.
 
-The build adds each page's `lastmod` from the last commit that changed its
+The build adds each page's `lastmod` from the last commit that changed those
 sources, so a date is never hand-written and never goes stale. A shallow
 clone or an export cannot date a page; the build then ships the sitemap
 undated, because a date that does not move when the page changes teaches
