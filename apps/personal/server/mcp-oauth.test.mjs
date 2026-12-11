@@ -208,6 +208,29 @@ test('requires reauthorization when no refresh token exists', async t => {
   assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'reauthorization_required');
 });
 
+test('a rejected credential marks the connection and the next use renews it', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t);
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const connectionId = (await settled(flow.id)).connectionId;
+  const connection = store.require('connection', connectionId);
+  assert.equal(oauth.markUnauthorized(connection), true);
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'reauthorization_required');
+  assert.equal(oauth.markUnauthorized({ id: 'not-an-oauth-connection' }), false);
+
+  // The grant is renewed on the next use, and the new credential is verified.
+  service.valid.delete('synthetic-access-token-1');
+  await oauth.ensureFresh(connection);
+  assert.equal(service.calls.token, 2);
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+
+  // An unknown token outcome stays with the owner.
+  const metadata = store.require('mcp_oauth_connection', connectionId);
+  store.put('mcp_oauth_connection', { ...metadata, status: 'authorization_uncertain' });
+  assert.equal(oauth.markUnauthorized(connection), false);
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorization_uncertain');
+});
+
 test('reports the remote revocation separately from local removal', async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });

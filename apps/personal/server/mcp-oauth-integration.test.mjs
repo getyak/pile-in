@@ -52,7 +52,7 @@ async function syntheticService(t, { expiresIn = 3600, rejectRefresh = false } =
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
-  return { url: `http://127.0.0.1:${server.address().port}/mcp`, calls, rememberChallenge: value => { challenge = value; } };
+  return { url: `http://127.0.0.1:${server.address().port}/mcp`, calls, valid, rememberChallenge: value => { challenge = value; } };
 }
 
 test('the workspace API authorizes a remote MCP service end to end and revokes it on removal', async t => {
@@ -157,4 +157,47 @@ test('a lapsed authorization is reported on the catalog instead of being offered
   const integrations = await api('/integrations');
   assert.equal(integrations.body.presets.find(item => item.id === 'synthetic').authorization, 'reauthorization_required');
   assert.ok(!JSON.stringify(lapsed.body).includes('synthetic-access-token'));
+});
+test('a service that rejects a fresh credential is reported and recovers on the next use', async t => {
+  const service = await syntheticService(t);
+  const dataDir = await mkdtemp(join(tmpdir(), 'mcp-oauth-rejected-'));
+  const app = await createPersonalServer({ dataDir, port: 0, codexCommand: '/synthetic/no-real-cli', discoverLocalAgents: async () => ({ agents: [] }) });
+  await app.listen();
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const api = async (path, body, method) => {
+    const response = await fetch(`http://127.0.0.1:${app.address().port}/api${path}`,
+      body === undefined && !method ? {} : { method: method ?? 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: response.status, body: await response.json() };
+  };
+
+  const started = await api('/integrations/oauth/start', { url: service.url, name: 'Rejected Credential' });
+  const authorization = new URL(started.body.authorizationUrl);
+  service.rememberChallenge(authorization.searchParams.get('code_challenge'));
+  const redirect = new URL(authorization.searchParams.get('redirect_uri'));
+  redirect.search = new URLSearchParams({ code: 'synthetic-code', state: authorization.searchParams.get('state') }).toString();
+  assert.equal((await fetch(redirect)).status, 200);
+  let settled = null;
+  for (let attempt = 0; attempt < 100 && !settled; attempt++) {
+    const status = await api(`/integrations/oauth/flows/${started.body.id}`);
+    if (!['waiting', 'exchanging'].includes(status.body.state)) settled = status.body;
+    else await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(settled?.state, 'ready', settled?.message);
+  const connectionId = settled.connectionId;
+
+  // The owner revokes the grant on the service side; our copy is still fresh.
+  service.valid.delete('synthetic-access-token-1');
+  const rejected = await api(`/connections/${connectionId}/tools`);
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.body.error.code, 'mcp_authorization_required');
+  assert.equal(service.calls.token, 1, 'a rejected request is not retried with the same credential');
+  const catalog = await api('/mcp/access');
+  assert.equal(catalog.body.connections.find(item => item.id === connectionId).authorization, 'reauthorization_required');
+
+  const recovered = await api(`/connections/${connectionId}/tools`);
+  assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+  assert.ok(recovered.body.tools.some(item => item.name === 'synthetic_read'));
+  assert.equal(service.calls.token, 2);
+  const renewed = await api('/mcp/access');
+  assert.equal(renewed.body.connections.find(item => item.id === connectionId).authorization, undefined);
 });

@@ -434,8 +434,27 @@ export class MCPOAuth {
 
   // ---- refresh and revocation ------------------------------------------
 
+  /**
+   * A service rejected a credential that was not near expiry: the grant was
+   * revoked or invalidated on its side. The connection must stop looking
+   * healthy. An uncertain token outcome is left alone, because only the owner
+   * can resolve it.
+   */
+  markUnauthorized(connection) {
+    const metadata = connection?.id ? this.store.get('mcp_oauth_connection', connection.id) : null;
+    if (!metadata || metadata.status !== 'authorized') return false;
+    this.store.put('mcp_oauth_connection', { ...metadata, status: 'reauthorization_required', updatedAt: now() });
+    this.onSettled?.({ connectionId: connection.id, status: 'reauthorization_required' });
+    return true;
+  }
+
   async ensureFresh(connection, signal) {
     if (!connection?.id || typeof this.store.get !== 'function') return;
+    // A rotation verifies its candidate credential before saving it. That
+    // verification reaches this hook with the candidate, and waiting for the
+    // rotation that is verifying it would never finish.
+    const saved = this.store.get('connection', connection.id);
+    if (saved && saved.credentialRef !== connection.credentialRef) return;
     const metadata = this.store.get('mcp_oauth_connection', connection.id);
     if (!metadata) return;
     const expiresAt = metadata.expiresAt ? Date.parse(metadata.expiresAt) : NaN;

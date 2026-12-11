@@ -489,6 +489,7 @@ export async function createPersonalServer(options = {}) {
     ...(options.oauthFetch ? { fetch: options.oauthFetch } : {}),
   });
   store.mcpRefresh = (connection, signal) => mcpOAuth.ensureFresh(connection, signal);
+  store.mcpUnauthorized = connection => mcpOAuth.markUnauthorized(connection);
   const integrationRequests = new Map();
   const agentInfoRequests = new Map();
   const usageRequests = new Map();
