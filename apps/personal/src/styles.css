@@ -1963,6 +1963,8 @@ summary {
 .integration-flow > .integration-button { margin: 0 7px 10px 0; }
 .integration-flow.flow-choose, .integration-flow.flow-input { background: var(--attention-soft); }
 .integration-flow.flow-failed > p { color: var(--danger); }
+/* The service's own code is context under the message, not the outcome. */
+.integration-flow.flow-failed > p.field-help { color: var(--quiet); }
 .integration-flow-actions { display: flex; align-items: center; gap: 7px; margin: 7px 0 12px; color: var(--secondary); font-size: 11px; }
 .integration-flow > .text-button { font-size: 11px; min-height: 34px; }
 .integration-flow-input { display: grid; gap: 12px; }

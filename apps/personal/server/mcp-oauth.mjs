@@ -33,6 +33,19 @@ const sameOrigin = (left, right) => left.origin === right.origin;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const safeText = (value, limit = 300) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
 const matches = (left, right) => left.length === right.length && timingSafeEqual(Buffer.from(left), Buffer.from(right));
+// A callback that carries `error` is the service's own text, so none of it is
+// echoed into our record or the renderer. The code itself is a bounded token:
+// it is kept for diagnosis, and it decides what the owner is told next,
+// because a request this app built wrongly fails the same way every time.
+const boundedErrorCode = value => (typeof value === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(value) ? value : null);
+const unretryableRefusals = new Set(['invalid_scope', 'unsupported_response_type', 'unauthorized_client', 'invalid_request']);
+const denialMessage = error => error === 'access_denied'
+  ? '这次授权被拒绝了，多半是你在页面上点了拒绝；需要时可以重新发起授权'
+  : unretryableRefusals.has(error)
+    ? '服务不接受这次授权请求的范围或方式，重新发起也会得到同样的结果；请向服务方确认这个连接方式'
+    : error === 'temporarily_unavailable'
+      ? '服务暂时无法完成这次授权，请稍后重新发起'
+      : '服务没有完成这次授权，请重新发起';
 
 async function readBoundedJSON(response, limit = maxMetadataBytes) {
   const reader = response.body?.getReader();
@@ -279,7 +292,9 @@ export class MCPOAuth {
     }
     if (active.consumed) { response.writeHead(409, { 'content-type': 'text/plain; charset=utf-8' }).end(); return; }
     const state = url.searchParams.get('state') ?? '';
-    const accepted = state.length > 0 && matches(sha256(state), active.flow.stateHash) && !url.searchParams.get('error');
+    // An `error` parameter that is present but empty is still a refusal, so
+    // the browser page and the record cannot disagree about what happened.
+    const accepted = state.length > 0 && matches(sha256(state), active.flow.stateHash) && !url.searchParams.has('error');
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'" });
     response.end(callbackPage(accepted));
     void this.receive(active, url.searchParams);
@@ -291,7 +306,7 @@ export class MCPOAuth {
     const { flow } = active;
     const state = params.get('state') ?? '';
     if (!state || !matches(sha256(state), flow.stateHash)) { this.finish(active, 'failed', '授权回调的校验标识不匹配，已拒绝'); return; }
-    if (params.get('error')) { this.finish(active, 'failed', `服务拒绝了这次授权（${safeText(params.get('error'), 100) ?? 'unknown'}）`); return; }
+    if (params.has('error')) { this.finish(active, 'failed', denialMessage(params.get('error')), boundedErrorCode(params.get('error'))); return; }
     const code = params.get('code');
     if (!safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
     this.finish(active, 'exchanging');
@@ -322,21 +337,21 @@ export class MCPOAuth {
     }
   }
 
-  finish(active, status, message = null) {
+  finish(active, status, message = null, errorCode = null) {
     clearTimeout(active.timer);
     this.flows.delete(active.flow.id);
     void active.listener.close();
-    this.record(active.flow.id, status, message);
+    this.record(active.flow.id, status, message, null, null, errorCode);
     // The verifier is still needed while the code is being exchanged.
     if (status !== 'exchanging') this.dropVerifier(active.flow);
   }
 
-  record(flowId, status, message = null, connectionId = null, extraToken = null) {
+  record(flowId, status, message = null, connectionId = null, extraToken = null, errorCode = null) {
     const flow = this.store.get('mcp_oauth_flow', flowId);
     // A service may echo a credential in its own error text, so the stored
     // record and the renderer only ever see the redacted form.
     const text = message ? this.store.vault.redactString(message, extraToken || undefined) : null;
-    if (flow) this.store.put('mcp_oauth_flow', { ...flow, status, message: text, connectionId, settledAt: now() });
+    if (flow) this.store.put('mcp_oauth_flow', { ...flow, status, message: text, connectionId, ...(errorCode ? { errorCode } : {}), settledAt: now() });
     if (!['waiting', 'exchanging'].includes(status)) { this.pruneClients(); this.onSettled?.({ flowId, status, connectionId }); }
   }
 
@@ -381,7 +396,10 @@ export class MCPOAuth {
 
   publicFlow(flow) {
     return { id: flow.id, state: flow.status, expiresAt: flow.expiresAt, ...(flow.authorizationUrl ? { authorizationUrl: flow.authorizationUrl } : {}),
-      ...(flow.connectionId ? { connectionId: flow.connectionId } : {}), ...(flow.message ? { message: flow.message } : {}) };
+      ...(flow.connectionId ? { connectionId: flow.connectionId } : {}), ...(flow.message ? { message: flow.message } : {}),
+      // The renderer must not keep its own copy of which refusals cannot
+      // succeed again, so this module says whether starting again can help.
+      ...(flow.errorCode ? { errorCode: flow.errorCode, retryable: !unretryableRefusals.has(flow.errorCode) } : {}) };
   }
 
   // ---- tokens ----------------------------------------------------------
@@ -610,4 +628,4 @@ export class MCPOAuth {
   }
 }
 
-export { callbackPath };
+export { callbackPath, unretryableRefusals };

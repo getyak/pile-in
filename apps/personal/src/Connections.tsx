@@ -30,9 +30,18 @@ const platformLabel: Partial<Record<string, string>> = { darwin: "macOS", linux:
 const FLOW_KEY = "agentstudio.personal.native-connection-flow";
 const terminal = (state: string) => ["ready", "failed", "cancelled"].includes(state);
 type Flow = { flowId: string; scope: "local" | "service"; title: string; progress: NativeIntegrationReply };
-type OAuthProgress = { id: string; state: string; expiresAt?: string; authorizationUrl?: string; connectionId?: string; message?: string };
+type OAuthProgress = { id: string; state: string; expiresAt?: string; authorizationUrl?: string; connectionId?: string; message?: string; errorCode?: string; retryable?: boolean };
 type OAuthFlow = { flowId: string; title: string; progress: OAuthProgress };
 const oauthActive = (state: string) => state === "waiting" || state === "exchanging";
+// A settled attempt that is not ready must not wear the ready styling: a
+// refusal in the browser, a failure, an unconfirmed outcome and a timeout all
+// need to read as such. Only a cancellation the owner chose stays neutral, and
+// a state this app does not know is never shown as calm.
+const oauthTone = (state: string) => oauthActive(state) ? "waiting" : state === "ready" ? "ready" : state === "cancelled" ? "cancelled" : "failed";
+// A request this app built wrongly is refused the same way every time, so
+// offering to start it again would only repeat the refusal. The server owns
+// that list and says so here; this side keeps no copy of it.
+const oauthRetryable = (progress: OAuthProgress) => progress.retryable !== false;
 type AddressMode = Connection["type"] | "advanced";
 const RUN_STATES: Record<Run["status"], string> = {
   queued: "已排队", running: "运行中", needs_input: "等待决定", blocked: "受阻", verifying: "核验中",
@@ -117,6 +126,10 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const manualTrigger = useRef<HTMLElement>(null);
   const lastAddressMode = useRef<AddressMode>(null);
   const oauthSource = useRef<{ flowId: string; url: string; name: string } | null>(null);
+  // The input an authorization was started from, so a settled attempt can be
+  // started again without the owner finding the same entry a second time.
+  const oauthInput = useRef<{ input: { presetId?: string; url?: string; name?: string; connectionId?: string }; title: string } | null>(null);
+  const oauthPanel = useRef<HTMLDivElement>(null);
   const usedAddress = useRef("");
   // The address form is hidden while a grant is in flight. A refused, expired or
   // cancelled attempt must not cost the user the address they pasted.
@@ -191,6 +204,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     const started = await api<OAuthProgress>("/integrations/oauth/start", input);
     if (!mounted.current) return;
     oauthSource.current = input.url ? { flowId: started.id, url: input.url, name: input.name || "" } : null;
+    oauthInput.current = { input, title };
     setOAuth({ flowId: started.id, title, progress: started });
     // The authorization panel replaces the address form it was started from.
     setName(""); setUrl(""); closeAddress();
@@ -206,7 +220,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const cancelOAuth = () => perform("oauth-cancel", async () => {
     if (!oauth) return;
     await api(`/integrations/oauth/flows/${encodeURIComponent(oauth.flowId)}/cancel`, {});
-    if (mounted.current) { setOAuth(null); restoreSource(oauth.flowId); }
+    if (mounted.current) { oauthInput.current = null; setOAuth(null); restoreSource(oauth.flowId); }
   }, false);
   useEffect(() => {
     if (!oauth || !oauthActive(oauth.progress.state)) return;
@@ -220,7 +234,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         const latest = await api<OAuthProgress>(`/integrations/oauth/flows/${encodeURIComponent(flowId)}`);
         if (stopped || !mounted.current) return;
         setOAuth(current => current && current.flowId === latest.id ? { ...current, progress: latest } : current);
-        if (latest.state === "ready") { oauthSource.current = null; setNotice(`${title} 已授权并连接。`); await refresh(); }
+        if (latest.state === "ready") { oauthSource.current = null; oauthInput.current = null; setNotice(`${title} 已授权并连接。`); await refresh(); }
         else if (!oauthActive(latest.state)) restoreSource(latest.id);
       } catch { /* the next poll reports a settled flow */ }
       if (!stopped) timer = setTimeout(poll, 1500);
@@ -228,6 +242,12 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     timer = setTimeout(poll, 1500);
     return () => { stopped = true; clearTimeout(timer); };
   }, [oauth?.flowId, oauth?.progress.state, oauth?.title, refresh]);
+  // The address form comes back above the catalog when an attempt settles, so
+  // the panel that says why it did not finish has to come into view itself.
+  useEffect(() => {
+    if (!oauth || oauthActive(oauth.progress.state) || oauth.progress.state === "ready") return;
+    oauthPanel.current?.scrollIntoView({ block: "nearest" });
+  }, [oauth?.progress.state]);
   // A service may run its own authorization server on this machine, so the
   // loopback link is offered the same way the server already accepts it.
   const authorizationLink = oauth ? webLink(oauth.progress.authorizationUrl, { allowLoopback: true }) : null;
@@ -481,15 +501,17 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
           {preset.connectionId && connectionRunFact(preset.connectionId)}
         </Row>;
       })}
-      {oauth && <div className={`integration-flow flow-${oauthActive(oauth.progress.state) ? "waiting" : "ready"}`} data-testid="personal-oauth-flow" aria-label={`${oauth.title} 浏览器授权`}>
-        <div className="integration-flow-heading"><strong>{oauth.title} · 浏览器授权</strong><button className="icon-button" aria-label="关闭授权进度" onClick={() => setOAuth(null)}><X size={16} /></button></div>
-        <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? "授权完成，连接已建立。" : oauth.progress.state === "exchanging" ? "已收到授权，正在核对连接…" : "请在打开的浏览器页面完成授权；这里会继续核对进度。")}</p>
+      {oauth && <div ref={oauthPanel} className={`integration-flow flow-${oauthTone(oauth.progress.state)}`} data-testid="personal-oauth-flow" aria-label={`${oauth.title} 浏览器授权`}>
+        <div className="integration-flow-heading"><strong>{oauth.title} · 浏览器授权</strong><button className="icon-button" aria-label="关闭授权进度" onClick={() => { oauthInput.current = null; setOAuth(null); }}><X size={16} /></button></div>
+        <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? "授权完成，连接已建立。" : oauth.progress.state === "exchanging" ? "已收到授权，正在核对连接…" : oauthActive(oauth.progress.state) ? "请在打开的浏览器页面完成授权；这里会继续核对进度。" : "这次授权没有完成，可以重新发起。")}</p>
+        {!oauthActive(oauth.progress.state) && oauth.progress.errorCode && <p className="field-help" data-testid="personal-oauth-error-code">服务返回的错误码：{oauth.progress.errorCode}</p>}
         {oauthActive(oauth.progress.state) && authorizationLink && (browserNote
           ? <div className="integration-flow-input"><p className="field-help" role="status" data-testid="personal-oauth-browser-note">{browserNote}</p><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
           : <details className="integration-details integration-login-link"><summary>改用其他浏览器打开</summary>
             <div className="integration-flow-input"><label>本次授权链接<input readOnly value={authorizationLink} aria-label="本次授权链接" data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
           </details>)}
         {oauthActive(oauth.progress.state) && <button className="text-button" data-testid="personal-oauth-cancel" disabled={Boolean(busy)} onClick={() => void cancelOAuth()}>取消这次授权</button>}
+        {!oauthActive(oauth.progress.state) && oauth.progress.state !== "ready" && oauthInput.current && oauthRetryable(oauth.progress) && <button className="text-button" data-testid="personal-oauth-retry" disabled={Boolean(busy)} onClick={() => { const saved = oauthInput.current; if (saved) void beginOAuth(saved.input, saved.title); }}>重新发起授权</button>}
       </div>}
       {customRows("mcp")}
       {removalWarnings.map(connection => <p className="nango-receipt-warning" role="status" key={connection.id} data-testid={`personal-nango-removal-receipt-${connection.id}`}>

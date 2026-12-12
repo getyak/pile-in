@@ -287,6 +287,64 @@ try {
   assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
   console.log('PASS cancelling a flow leaves no second connection and keeps the address');
 
+  // A refusal in the browser has to read as a refusal: our own words, no
+  // ready styling, nothing exchanged, and a way to start again from the same
+  // panel.
+  const tokensBeforeDenial = calls.token;
+  const inView = () => flow.evaluate(node => { const box = node.getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight; });
+  const scrollTop = () => page.evaluate(() => document.querySelector('.preferences-content')?.scrollTop ?? -1);
+  await page.getByTestId('personal-connection-name').fill('被拒绝的授权');
+  await page.getByTestId('personal-connection-url').fill(secondServiceUrl);
+  await page.getByTestId('personal-mcp-authorize').click();
+  await expect(flow).toBeVisible();
+  await flow.locator('summary').click();
+  const denied = new URL(await page.getByTestId('personal-oauth-link').inputValue());
+  const deniedRedirect = new URL(denied.searchParams.get('redirect_uri'));
+  deniedRedirect.search = new URLSearchParams({ error: 'access_denied', error_description: 'synthetic-service-words', state: denied.searchParams.get('state') }).toString();
+  // Put the panel out of view first, so the assertion after the refusal can
+  // only pass if the app itself brought it back.
+  await page.evaluate(() => document.querySelector('.preferences-content')?.scrollTo({ top: 0 }));
+  assert.equal(await scrollTop(), 0, 'the settings area starts at the top');
+  assert.equal(await inView(), false, 'the waiting panel starts out of view');
+  assert.equal((await fetch(deniedRedirect)).status, 200);
+  await expect(flow).toContainText('这次授权被拒绝了', { timeout: 20_000 });
+  await expect(page.getByTestId('personal-oauth-error-code')).toContainText('access_denied');
+  await expect(flow).not.toContainText('synthetic-service-words');
+  assert.ok(await flow.evaluate(node => node.classList.contains('flow-failed')), 'a refused attempt is not styled as ready');
+  await expect(page.getByTestId('personal-oauth-retry')).toBeVisible();
+  // The restored address form sits above the catalog, so the panel that says
+  // why the attempt ended has to bring itself into view.
+  await expect.poll(inView, { timeout: 10_000 }).toBe(true);
+  assert.ok((await scrollTop()) > 0, 'the app scrolled the settled panel into view');
+  await page.screenshot({ path: join(evidence, 'oauth-native-denied.png') });
+  assert.equal(calls.token, tokensBeforeDenial, 'a refusal exchanges nothing');
+  assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
+  await page.getByTestId('personal-oauth-retry').click();
+  await expect(page.getByTestId('personal-oauth-cancel')).toBeVisible();
+  await page.getByTestId('personal-oauth-cancel').click();
+  await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(secondServiceUrl);
+
+  // A refusal this app caused cannot succeed on a second attempt, so it is not
+  // offered as something to start again.
+  await page.getByTestId('personal-connection-name').fill('范围不被接受的授权');
+  await page.getByTestId('personal-connection-url').fill(secondServiceUrl);
+  await page.getByTestId('personal-mcp-authorize').click();
+  await expect(flow).toBeVisible();
+  await flow.locator('summary').click();
+  const refused = new URL(await page.getByTestId('personal-oauth-link').inputValue());
+  const refusedRedirect = new URL(refused.searchParams.get('redirect_uri'));
+  refusedRedirect.search = new URLSearchParams({ error: 'invalid_scope', state: refused.searchParams.get('state') }).toString();
+  assert.equal((await fetch(refusedRedirect)).status, 200);
+  await expect(flow).toContainText('重新发起也会得到同样的结果', { timeout: 20_000 });
+  await expect(page.getByTestId('personal-oauth-error-code')).toContainText('invalid_scope');
+  await expect(page.getByTestId('personal-oauth-retry')).toHaveCount(0);
+  assert.equal(calls.token, tokensBeforeDenial, 'a refusal exchanges nothing');
+  assert.equal((await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, 1);
+  await flow.getByRole('button', { name: '关闭授权进度' }).click();
+  await expect(page.getByTestId('personal-oauth-flow')).toBeHidden();
+  console.log('PASS a refusal in the browser says so, keeps the service text out and can be started again');
+
 
   // A pasted address that refuses the handshake has to say what is missing and
   // offer the browser route, instead of reporting an unconfirmed result.
