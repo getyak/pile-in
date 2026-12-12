@@ -183,8 +183,8 @@ resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
 
 已交付（分支 `codex/i18n-foundation`）：
 
-- `packages/i18n`：语言表与元数据、检测与回退、翻译器（插值与复数）、Intl 格式化缓存、覆盖检查、八个命名空间（`nav`、`common`、`settings`、`time`、`preferences`、`chatlist`、`approvals`、`creation`）的四语言文案、单元测试、iOS 生成脚本。
-- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签；阶段 1 的第一个命名空间「设置与偏好」（偏好对话框的标题、页签、聊天回应、记忆、运行说明、桌面通知）已四语言化；阶段 1 的第二个命名空间「会话列表」（筛选与搜索、行状态与无障碍标签、置顶、归档、空状态、会话菜单）已四语言化，`MessengerNavigation.tsx` 不再含硬编码中文；阶段 1 的第三个命名空间「审批收件箱」（分类筛选、状态页签、审批与访客状态、来源会话、时间标签、发送者身份、空状态）已四语言化；阶段 1 的第四个命名空间「审批详情」（来源卡片、决定标题、范围与字段标签、回执、授权状态、审批说明）已四语言化，日期与字符计数改用当前语言的 Intl 格式化；关系审批（好友申请、群聊邀请、Agent 授权的条目与详情）也已四语言化，`RelationshipApprovals.tsx` 不再含硬编码中文；作品协作（方案卡片与状态、时间线卡片、所有者权限与执行审核）已四语言化，`CreationCard.tsx` 与 `ArtifactOwnerReview.tsx` 不再含硬编码中文。
+- `packages/i18n`：语言表与元数据、检测与回退、翻译器（插值与复数）、Intl 格式化缓存、覆盖检查、九个命名空间（`nav`、`common`、`settings`、`time`、`preferences`、`chatlist`、`approvals`、`creation`、`timeline`）的四语言文案、单元测试、iOS 生成脚本。
+- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签；阶段 1 的第一个命名空间「设置与偏好」（偏好对话框的标题、页签、聊天回应、记忆、运行说明、桌面通知）已四语言化；阶段 1 的第二个命名空间「会话列表」（筛选与搜索、行状态与无障碍标签、置顶、归档、空状态、会话菜单）已四语言化，`MessengerNavigation.tsx` 不再含硬编码中文；阶段 1 的第三个命名空间「审批收件箱」（分类筛选、状态页签、审批与访客状态、来源会话、时间标签、发送者身份、空状态）已四语言化；阶段 1 的第四个命名空间「审批详情」（来源卡片、决定标题、范围与字段标签、回执、授权状态、审批说明）已四语言化，日期与字符计数改用当前语言的 Intl 格式化；关系审批（好友申请、群聊邀请、Agent 授权的条目与详情）也已四语言化，`RelationshipApprovals.tsx` 不再含硬编码中文；作品协作（方案卡片与状态、时间线卡片、所有者权限与执行审核）已四语言化，`CreationCard.tsx` 与 `ArtifactOwnerReview.tsx` 不再含硬编码中文；会话时间线（排队与群聊阶段标签、Tormie 笔记统计、运行状态与操作、群聊卡片、引用与回复气泡、roomie 观察来源、未派发提示）已四语言化，`ConversationTimeline.tsx` 不再含硬编码中文，日期与数字改用当前语言的 Intl 格式化。
 - `apps/marketing`：`locales.mjs`、`locales.test.mjs` 与 `test` 脚本。
 - 本设计文档与文档索引、client test ID 的更新。
 

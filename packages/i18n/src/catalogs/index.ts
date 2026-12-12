@@ -7,8 +7,9 @@ import nav from "./nav.js";
 import preferences from "./preferences.js";
 import settings from "./settings.js";
 import time from "./time.js";
+import timeline from "./timeline.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, chatlist, common, creation, nav, preferences, settings, time };
+export const namespaces = { approvals, chatlist, common, creation, nav, preferences, settings, time, timeline };
 
 export type MessageId = MessageIdOf<typeof namespaces>;
