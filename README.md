@@ -42,6 +42,12 @@ On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an
 3. **iPhone · TestFlight.** On iOS 26 or later, install TestFlight and accept the invitation if the beta has space. [Join the beta](https://pilein.im/#ios-testflight) · [iPhone guide](apps/ios/README.md)
 4. **Windows and Linux.** Run your own agent from a paired runner on Linux or Windows via WSL 2. [Paired runner](docs/personal/paired-runner.md) · [Windows guide](docs/personal/windows.md)
 
+## Connect tools to a conversation
+
+On Mac, open Settings → Connections. Connect Notion, Linear, GitLab, Sentry or Supabase in your browser, or use a GitHub access token. DeepWiki and Exa are also available. In a supported chat with a local agent, open the tool picker and choose what it can use there. You still review individual calls before they run.
+
+On a compatible iPhone build, open **Settings → Workspaces → paired Mac → MCP connections**. The Mac must enable this feature. Credentials and tool permissions stay with that workspace. [Mac setup](apps/desktop/README.md) · [iPhone setup](apps/ios/README.md) · [Mac release notes](docs/releases/0.2.0-alpha.22.md)
+
 ## Design choices
 
 | In the app | What that means in practice |

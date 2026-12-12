@@ -4,18 +4,18 @@
 <p align="center">
   <a href="https://github.com/getyak/pile-in/releases">下载 Mac 版</a> ·
   <a href="https://pilein.im/#ios-testflight">iPhone 公测</a> ·
-  <a href="https://getyak.github.io/pile-in/#demo">打开互动演示</a> ·
-  <a href="https://getyak.github.io/pile-in/">官网</a> ·
+  <a href="https://pilein.im/#demo">打开互动演示</a> ·
+  <a href="https://pilein.im/">官网</a> ·
   <a href="docs/getting-started.zh-CN.md">上手与部署</a> ·
   <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://getyak.github.io/pile-in/pile-in-film.mp4">
+  <a href="https://pilein.im/pile-in-film.mp4">
     <img src="apps/marketing/public/pile-in-film-poster.webp" alt="播放 Pile In 产品短片。朋友和 AI 助手在群里一起安排周末活动。" width="960">
   </a>
   <br>
-  <a href="https://getyak.github.io/pile-in/pile-in-film.mp4"><strong>▶ 观看 15 秒产品短片</strong></a>
+  <a href="https://pilein.im/pile-in-film.mp4"><strong>▶ 观看 15 秒产品短片</strong></a>
   <br>
   <sub>从建群、邀请朋友，到把聊天里的点子变成一份共享计划。</sub>
 </p>
@@ -23,7 +23,7 @@
 ## 在聊天里一起把事做完
 
 - **给 AI 一个群成员的位置。** 从内置向导 **Scout** 开始，把你已经在用的 Codex、Claude Code 或 Pi 加为 Agent 联系人。取个名字、设定角色，直接私聊，或者拉进群里，需要时 @ 它。ChatGPT Dots、Muse、Grok Bot 和 Cue 的个人连接在自己的 Mac 工作区内使用。[连接器指南](docs/connectors.md)
-- **带朋友进来。** 用 Pile In 账号在 Mac、iPhone 和网页上收发好友消息、参与群聊。在 Mac 上可以为符合条件的 Codex 或 Pi 联系人创建分享链接，并设置谁可以申请对话。
+- **带朋友进来。** 用 Pile In 账号在 Mac、iPhone 和网页上收发好友消息、参与群聊。在 Mac 上可以把符合条件的 Codex 或 Pi 联系人以名片形式发给朋友，并设置谁可以申请对话。
 - **回到聊天就能找到结果。** 在群里提出文档或网站方案，确认参与者，再预览保存的版本。遇到需要你决定的操作，可以从原对话或审批箱打开，看清来源、目标和具体内容。
 
 <p align="center">
@@ -40,6 +40,12 @@
   <a href="docs/media/pile-in-approval.webp"><img src="docs/media/pile-in-approval.webp" alt="审批箱显示使用共享 Pi Agent 的请求，并提供授权范围选项。" width="740"></a>
   <br><sub>在审批箱里看清谁发起请求、会获得什么权限。</sub>
 </p>
+
+## 给这段对话接入工具
+
+在 Mac 上打开「设置 → 连接与偏好 → 连接」。Notion、Linear、GitLab、Sentry 和 Supabase 可以在浏览器里授权，GitHub 使用访问令牌。你也可以选择 DeepWiki 和 Exa。回到支持工具的本机 Agent 对话，打开工具选择器，选好这段对话能用的工具，Agent 每次调用前仍需你确认。
+
+如果 Mac 已启用这项功能，在支持的 iPhone 版本里打开「设置 → 工作区 → 已配对的 Mac → MCP 连接」就能管理服务。凭据和工具权限保留在对应的 Mac 工作区。[Mac 设置](apps/desktop/README.md) · [iPhone 设置](apps/ios/README.md) · [Mac 版本说明](docs/releases/0.2.0-alpha.22.md)
 
 ## 我们怎么设计它
 
@@ -74,9 +80,9 @@ Mac 私人工作区的对话和作品文件保存在本机。执行时，选定�
 
 ## 开始使用
 
-1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，打开Scout 的第一段对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://getyak.github.io/pile-in/#download)
+1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download)
 2. **iPhone 与网页。** 在 iOS 26 或更高版本的 iPhone 上安装 TestFlight，再打开公开邀请。TestFlight 开放加入时，依次点「接受」「安装」。如果暂时无法加入，可先登录网页版。[TestFlight 公测入口与安装步骤](https://pilein.im/#ios-testflight) · [iPhone 指南](apps/ios/README.md) · [打开网页版](https://app.pilein.im/app) · [网页指南](docs/personal/web-workspace.md)
-3. **Windows。** 在网页上聊天，并通过 WSL 2 在自己的电脑上运行 Agent。[Windows 说明](docs/personal/windows.md)
+3. **Linux 和 Windows。** 在 Linux 或 Windows 的 WSL 2 上运行 Codex 或 Pi，配对后就能从网页发起任务。[配对指南](docs/personal/paired-runner.md) · [Windows 说明](docs/personal/windows.md)
 
 <details>
 <summary><strong>从源码运行</strong></summary>
