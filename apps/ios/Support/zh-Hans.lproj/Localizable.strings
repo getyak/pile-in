@@ -651,11 +651,10 @@
 "Follows you" = "关注了你";
 "Couldn’t mark this chat as read. Try again." = "无法将这段聊天标记为已读，请重试。";
 
-"Sending…" = "正在发送…";
 "Delivery unconfirmed" = "发送结果待确认";
 "Retry sending" = "重试发送";
 "Restore to draft" = "恢复到草稿";
-"Queued to send" = "等待发送";
+"Later messages are paused until you resolve this one." = "请先处理这条消息，后面的消息已暂停发送。";
 "Review before sending" = "发送前请确认";
 "Send now" = "立即发送";
 "Remove from queue" = "从队列移除";

@@ -775,7 +775,7 @@ struct RoomChatView: View {
 
     private func timeline(scroll: ScrollViewProxy, tailID: String?, loadingOlder: Bool,
                           rows: [TimelineRow]) -> some View {
-        let firstPendingID = rows.first { $0.pending != nil }?.pending?.id
+        let firstPending = rows.first { $0.pending != nil }?.pending
         let offersExcerpt = canOfferAgentExcerpt
         return LazyVStack(spacing: 9) {
             if let context = historyContext { olderHistoryControl(context, loading: loadingOlder) }
@@ -796,9 +796,14 @@ struct RoomChatView: View {
                         .padding(.vertical, 6)
                     }
                     if let send = entry.pending {
-                        pendingTextBubble(send, entry: entry,
-                                          isFirst: send.id == firstPendingID,
-                                          scroll: scroll)
+                        pendingTextBubble(send, entry: entry, isFirst: send.id == firstPending?.id, scroll: scroll)
+                        if send.id == firstPending?.id, send.id != rows.last?.pending?.id,
+                           !send.isSending, send.requiresReview || send.submission.attempted || send.submission.rejection != nil {
+                            Text("Later messages are paused until you resolve this one.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
                     } else if entry.waitingForAgentReceipt {
                         RoomMessageBubble(message: entry.message, showsSender: false, quote: nil,
                                           avatar: nil, senderKind: .person, store: store,
