@@ -223,6 +223,15 @@
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
 代码标识符、URL、文件路径、JSON 字段名同样不翻译。
 
+### 2.1 协议与行为依赖的中文（不翻译）
+
+以下中文不是界面文案，改动会破坏协议或行为，迁移时必须保持原样：
+
+- 桌面欢迎语 `welcomeContactCaption`（`apps/desktop/src/shared/official-welcome.ts`）作为 Matrix join `reason` 发送，并在桌面与 `apps/matrix-web` 两侧按相等比较，是协议标识符。
+- 聊天正文里的线缆占位符 `[图片]` / `[附件]`（`apps/personal/server/friends-message-content.mjs` 等）随消息持久化，改动会破坏历史消息与客户端解析。
+- `apps/personal/server/group-routing.mjs` 的中文路由正则与 `agent-avatar.mjs` 按中文角色词取头像色：中文在这里是行为依据。
+- `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 中文键名（操作 / 发起人 / 群名 / 成员 / 分工 / 附件）由界面与模型共读，改名需要单独设计。
+
 ## 3. 语气与写法
 
 - **简体中文**：沿用现有界面措辞，不为了翻译而改写既有文案。
