@@ -23,7 +23,7 @@ import type { NamespaceCatalogs } from "../types.js";
  * common.separator.
  */
 const en = {
-  "nav.chats": "Conversations",
+  "nav.chats": "Chat list",
   "nav.requests": "Requests",
   "nav.settings": "Settings",
   "nav.label": "Workspace navigation",
@@ -57,7 +57,7 @@ const en = {
   "welcome.connect": "Connect a computer",
   "welcome.platforms": "macOS, Windows (WSL 2) or Linux",
   "welcome.officialGroup": "Official group chat",
-  "section.shared": "Shared with me",
+  "section.shared": "Shared conversations",
   "section.guide": "Guide",
   "section.official": "Official group",
   "section.pinned": "Pinned chats",
