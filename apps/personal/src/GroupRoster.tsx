@@ -1,6 +1,9 @@
+import { t } from '@agentstudio/i18n';
 import { Avatar } from './ContactAvatar';
 import { groupState, type GroupSnapshot } from './group-types';
 import type { Contact } from './types';
+import { useI18n } from './use-i18n';
 export function GroupRoster({ roster, onRemove }: { roster: GroupSnapshot['roster']; onRemove?: (id: string) => void }) {
-  return <div className="group-roster" data-testid="group-roster">{roster.map(member => <div className="group-member" key={member.id}><Avatar contact={member as unknown as Contact} size="small" /><span className="group-member-details"><strong>{member.name}<small>{member.kind === 'agent' ? 'AI' : member.id === 'self' ? '主人' : '朋友'}</small></strong><small>{groupState(member)}</small></span>{onRemove && member.id.startsWith('guest_') && <button onClick={() => onRemove(member.id)} aria-label={`移除 ${member.name}`}>移除</button>}</div>)}</div>;
+  useI18n();
+  return <div className="group-roster" data-testid="group-roster">{roster.map(member => <div className="group-member" key={member.id}><Avatar contact={member as unknown as Contact} size="small" /><span className="group-member-details"><strong>{member.name}<small>{member.kind === 'agent' ? 'AI' : member.id === 'self' ? t('groupchat.roster.owner') : t('timeline.sender.friend')}</small></strong><small>{groupState(member)}</small></span>{onRemove && member.id.startsWith('guest_') && <button onClick={() => onRemove(member.id)} aria-label={t('groupchat.roster.removeLabel', { name: member.name })}>{t('social.editor.remove')}</button>}</div>)}</div>;
 }

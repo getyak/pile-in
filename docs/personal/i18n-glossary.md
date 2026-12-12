@@ -358,6 +358,72 @@
 | 工作区资料 | Workspace material | 工作區資料 | ワークスペースの資料 | |
 | 未能添加文件夹，请重试。 | The folder could not be added; try again. | 未能新增資料夾，請重試。 | フォルダーを追加できませんでした。もう一度お試しください。 | |
 
+### 1.17 第三轮：群聊协作与聚餐、共创房间与 Roomie、Agent 邀请与好友请求、主人活动、联邦名片、本机 Agent 选择器
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 大家 | All of us | 大家 | みんな | 群聊设置页签；英文避开 iOS 的 Everyone |
+| 作品 | Works | 作品 | 成果物 | 群作品 |
+| 群主（成员角色） | The owner | 主人 | 所有者 | 英文避开 iOS 的 Group owner；与 `timeline.sender.owner`（オーナー）不一致，待统一 |
+| 朋友（成员角色） | Friend | 朋友 | フレンド | 复用 `timeline.sender.friend` |
+| 公开角色 | Public role | 公開角色 | 公開ロール | 发给 Agent 的角色说明本身不翻译 |
+| 共同背景 | Shared context | 共同背景 | 共有の背景 | |
+| 默契竞猜 | Shared quiz | 默契競猜 | 以心伝心クイズ | 日语初稿，待确认 |
+| 共同便笺 | Shared notes | 共同便箋 | 共通のメモ | 复用 `playrooms.room.notes.title` |
+| 待发消息 | Pending message | 待發訊息 | 送信待ちのメッセージ | 复用 `card.pending.label` |
+| 清理控制字符 | Clean control characters | 清理控制字元 | 制御文字を削除 | 复用 `friends.chat.cleanControl` |
+| 开启网页邀请 | Open the web invitation | 開啟網頁邀請 | ウェブ招待を開く | 复用 `playrooms.action.startNetwork` |
+| 聚餐 | Meal | 聚餐 | 食事会 | 日语不用「聚餐」 |
+| 饮食条件 | Dietary requirements | 飲食條件 | 飲食条件 | |
+| 素食 / 纯素 / 清真 / 犹太洁食 | Vegetarian / Vegan / Halal / Kosher | 素食 / 純素 / 清真 / 猶太潔食 | ベジタリアン / ヴィーガン / ハラール / コーシャ | |
+| 无麸质 / 无乳制品 / 无花生 | Gluten-free / Dairy-free / Peanut-free | 無麩質 / 無乳製品 / 無花生 | グルテンフリー / 乳製品不使用 / ピーナッツ不使用 | |
+| 出发位置 | Starting point | 出發位置 | 出発地点 | |
+| 私下提交条件 | Send my conditions privately | 私下提交條件 | 条件を非公開で提出 | |
+| 最近聊过 | Chatted recently | 最近聊過 | 最近話しました | 本机 Agent 选择器 |
+| 需要登录 | Sign-in needed | 需要登入 | ログインが必要 | 复用 `contacts.availability.login_required` |
+| 已检测到登录配置 | A sign-in configuration was detected | 已偵測到登入設定 | サインイン設定を検出しました | |
+| 话题群建议 | Chat group suggestion | 話題群建議 | 話題グループの提案 | Roomie |
+| 本机项目的绝对路径 | Absolute path of the local project | 本機專案的絕對路徑 | ローカルプロジェクトの絶対パス | |
+| 工作目录、链接与主动推荐 | Working directory, links and proactive suggestions | 工作目錄、連結與主動推薦 | 作業ディレクトリ、リンク、能動的な提案 | |
+| 一趟旅行 | a trip | 一趟旅行 | 一つの旅行 | 繁体不用「一車」 |
+| 首问需要主人审批 | The first question needs the owner's approval | 首問需要擁有者審批 | 最初の質問には所有者の承認が必要です | 简中「主人」与繁日「擁有者／所有者」不对称，待统一 |
+| 尚未收到完整的 Agent 列表。 | The full Agent list has not arrived yet. | 尚未收到完整的 Agent 清單。 | 完全な Agent リストはまだ届いていません。 | 清單 vs 列表待统一 |
+| 来房间玩 · Pile In | Come and play · Pile In | 來房間玩 · Pile In | 部屋で遊ぼう · Pile In | 访客页标题 |
+
+### 1.18 第四轮：Agent 工作区与工具权限、设备分享与账号会话与集成、任务组队
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 创作 / 执行 / 协作 / 交流 | Creating / Doing / Teamwork / Talking | 創作 / 執行 / 協作 / 交流 | 作成 / 実行 / チームワーク / おしゃべり | 头像造型名；英文待确认 |
+| 等待核查 | Waiting to be checked | 等待核查 | 確認待ち | |
+| 允许此 Agent 使用连接的默认范围 | Allow this Agent the connection's default scope | 允許此 Agent 使用連線的預設範圍 | この Agent に接続の既定の範囲を許可する | |
+| 共享中 | Sharing is on | 分享中 | 共有中 | 英文避开 iOS 的 Sharing |
+| 撤销 | Revoke the sharing | 撤銷 | 取り消す | 英文避开 iOS 的 Revoke |
+| 需要核查 | Needs verification | 需要查核 | 確認が必要 | |
+| 会话 {reference} | Session {reference} | 會話 {reference} | セッション {reference} | 繁体沿用 card 的「會話」 |
+| 群名 | Name of the group | 群組名稱 | グループ名 | 与 `contacts.group.nameLabel` 的「群名称」不同，待统一 |
+| 负责人 | Step owner | 負責人 | 担当者 | 逐步骤负责人 |
+
+### 1.19 第四轮：联系人偏好与好友媒体、聊天媒体与追加选项
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 标签 | Label | 標籤 | タグ | 复用 `requests.filter.label`；术语表此前写 ラベル，本轮新键统一用 タグ，待确认 |
+| 笔记 | Contact note | 筆記 | メモ | 英文避开 `groupchat.work.kindNote` 的 Note（便笺） |
+| 备注名 | Alias name | 備註名 | 別名 | |
+| 收起 | Collapse | 收起 | 閉じる | 折叠の直译是 折りたたむ，此处动作是隐藏预览 |
+| 好友私信图片 | Image in a friend message | 好友私訊圖片 | フレンドとのダイレクトメッセージの画像 | 私信按术语表；好友私聊用 ダイレクトメッセージ |
+| 移除 {name} | Remove the attachment {name} | 移除 {name} | {name} を削除 | 英文避开 `contacts.group.removeMember` 的 Remove {name}（移除{name}） |
+| 点赞 | Like | 按讚 | いいね | 英文避开 iOS 的 Thumbs up（赞） |
+| 爱心 | Red heart | 愛心 | ハート | 英文避开 iOS 的 Heart（喜欢） |
+| 笑哭 | Tears of joy | 笑哭 | 大笑い | 英文避开 iOS 的 Laugh（大笑） |
+| 庆祝 | Celebration | 慶祝 | お祝い | 英文避开 iOS 的 Celebrate |
+| 思考 | Thinking face | 思考 | 考え顔 | 英文避开既有 Thinking（正在思考）与 iOS 的 Thinking |
+| 已生效 / 已在当前轮生效 / 已在第 {step} 步生效 | Took effect / Took effect in the current round / Took effect at step {step} | 已生效 / 已在當前輪生效 / 已在第 {step} 步生效 | 反映済み / 現在のラウンドで反映済み / ステップ {step} で反映済み | 英文避开 `matrixagents.folder.applied` 的 Applied（已应用） |
+| ，校验于 {date} | , verified at {date} | ，校驗於 {date} | 、{date} に検証 | 键保留前导全角逗号，保证简中逐字不变 |
+| 语音.{ext} | Voice message.{ext} | 語音.{ext} | 音声.{ext} | 附件文件名按语言，扩展名不变 |
+| 分享了 Agent 名片 / 分享了联系人名片 | Shared an Agent card / Shared a contact card | 分享了 Agent 名片 / 分享了聯絡人名片 | Agent 名刺を共有しました / 連絡先カードを共有しました | `card` 扩展；桌面端主进程与旧 Matrix 渲染层由 `apps/desktop/src/shared/locale.ts` 固定简中 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
@@ -378,6 +444,14 @@
 - **繁體中文**：用台湾用语（設定、聯絡人、專案、搜尋、登入、登出、封存、追蹤、回覆、重新整理），避免简体字形。
 - **日本語**：界面标签用名词短语，说明与错误用丁寧語（です・ます）；产品化概念用片假名。
 - **English**：标签用 sentence case，避免只有内部才懂的缩写。
+
+### 3.1 校对确定的房内用语
+
+第三、四轮的人工校对把下列写法固定下来，后续批次沿用：
+
+- **繁體中文**：connection 用「連線」、link 用「連結」；save 用「儲存」；refresh 用「重新整理」；project 用「專案」；partner 用「夥伴」；note 用「便箋」；lounge 用「會客廳」；nickname 用「暱稱」；device 用「裝置」；sample 用「範例」；weekend 用「週末」；identity 用「身分」。繁体值里不得出现简体字形。
+- **日本語**：connection 用「接続」；owner 用「所有者」；device 用「端末」；proactive 用「能動的」；working directory 用「作業ディレクトリ」；contact 用「連絡先」；identity file 用「身元ファイル」；waiting to be checked 用「確認待ち」。`静 画 担 献 残 紙 線` 是日语新字体或共通汉字，不算简体字泄漏。
+- **English**：新增键的英文原文不得与既有键的英文相同而译文不同，也不得与 `apps/ios` 的字符串键相同（iOS 生成器按英文原文合并，会覆盖 `zh-Hans.lproj`）。撞键时改新键的英文原文，不改既有键与 iOS 文件。
 
 ## 4. 当前取值与待你确认
 

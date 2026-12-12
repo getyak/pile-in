@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readFriendsLoginDevice } from './friends-login-device.mjs';
 import { openFriendsService } from './friends-service.mjs';
+import { setActiveLocale } from '@agentstudio/i18n';
 import { accountSessionDevice, confirmsSessionRevocation, readAccountSessions, selectSessionRevocation } from '../src/web-account-sessions.ts';
+
+// The device labels come from the catalog; the default language keeps the wording the app had.
+setActiveLocale('zh-Hans');
 
 test('Web device receipt only confirms a complete bound readback for the exact selected session', () => {
   const row = (number, current = false, platform = 'browser') => ({

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowLeft } from "lucide-react";
+import { t } from "@agentstudio/i18n";
 import { peerMessageDay, peerMessageTime } from "./peer-message-time";
 import { useI18n } from "./use-i18n";
 
@@ -7,13 +8,14 @@ export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAc
   name?: string; detail?: string; avatar?: ReactNode; onBack(): void; backId: string; headerAction?: ReactNode;
   onOpenContact?: (trigger: HTMLButtonElement) => void; contactRef?: RefObject<HTMLButtonElement | null>; busy?: boolean;
 }) {
+  useI18n();
   const identity = <>{avatar}<span><strong dir="auto">{name}</strong>{detail && <small>{detail}</small>}</span></>;
   return <header className="web-peer-header" data-testid="web-peer-header">
-    <button type="button" className="web-icon-button" disabled={busy} aria-label="返回会话列表" data-testid={backId} onClick={onBack}>
+    <button type="button" className="web-icon-button" disabled={busy} aria-label={t("webchat.chat.back")} data-testid={backId} onClick={onBack}>
       <ArrowLeft size={20} aria-hidden="true" />
     </button>
     {onOpenContact
-      ? <button type="button" className="web-peer-identity" ref={contactRef} aria-label={`查看${name}的好友名片`}
+      ? <button type="button" className="web-peer-identity" ref={contactRef} aria-label={t("friends.chat.viewFriendCardOf", { name: name ?? "" })}
           data-testid="friends-chat-contact" onClick={event => onOpenContact(event.currentTarget)}>{identity}</button>
       : <div className="web-peer-identity">{identity}</div>}
     {headerAction}
@@ -23,6 +25,7 @@ export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAc
 export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
   label: string; list: RefObject<HTMLDivElement | null>; follow: RefObject<boolean>; children: ReactNode; onLatest?: () => void;
 }) {
+  useI18n();
   const [away, setAway] = useState(false);
   const stream = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -44,7 +47,7 @@ export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
       }}>
       <div className="web-peer-stream" ref={stream}>{children}</div>
     </div>
-    {(away || onLatest) && <button type="button" className="web-peer-latest" aria-label="返回最新消息" title="返回最新消息"
+    {(away || onLatest) && <button type="button" className="web-peer-latest" aria-label={t("friends.chat.backToLatest")} title={t("friends.chat.backToLatest")}
       data-testid="web-peer-latest" onClick={() => {
         const node = list.current;
         if (!node) return;

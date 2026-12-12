@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, RequestError } from "./api";
 import { friendError } from "./friend-api";
 import { subscribeLegacyBrowserFriendsAuth } from "./friends-browser-auth";
 import { desktopBridge } from "./native";
 import "./friends.css";
 
-const labels = { pending: "等待审批", approved: "已批准", denied: "已拒绝", withdrawn: "已撤回", expired: "已过期" } as const;
-type Status = keyof typeof labels;
+type Status = "pending" | "approved" | "denied" | "withdrawn" | "expired";
+const statusLabels: Record<Status, MessageId> = {
+  pending: "card.inbox.waitingApproval", approved: "requests.access.status.approved",
+  denied: "approvals.status.declined", withdrawn: "approvals.status.withdrawn", expired: "matrixagents.status.expired",
+};
 type Cursor = { createdAt: number; id: string };
 type SentRequest = {
   requestId: string; conversationId: string; agentName: string; owner: { code: string; name: string };
@@ -14,13 +19,14 @@ type SentRequest = {
 };
 type Page = { requests: SentRequest[]; nextCursor?: Cursor };
 type Destination = { conversationId: string; url: string };
-const date = (value: number) => new Date(value).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+const date = (value: number) => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 const request = <T,>(action: string, fields: Record<string, unknown>, signal?: AbortSignal) =>
   api<T>("/friends", { action, ...fields }, "POST", signal);
 
 export function SentAgentRequests({ actorCode, revision, reloadVersion, onSessionChanged }: {
   actorCode: string; revision?: number; reloadVersion?: number; onSessionChanged?: () => void;
 }) {
+  useI18n();
   const [status, setStatus] = useState<Status | "">("");
   const [query, setQuery] = useState("");
   const [before, setBefore] = useState<Cursor>();
@@ -98,7 +104,7 @@ export function SentAgentRequests({ actorCode, revision, reloadVersion, onSessio
       } else {
         const destination = await request<Destination>("card-sent-request-open", fields, controller.signal);
         if (controller.signal.aborted) return;
-        if (destination.conversationId !== item.conversationId) throw new Error("对话已变更，请刷新后重试。");
+        if (destination.conversationId !== item.conversationId) throw new Error(t("requests.sent.error.conversationChanged"));
         const openNative = desktopBridge()?.openReceivedAgentCard;
         if (openNative) await openNative({ actorCode, ...destination });
         else location.assign(destination.url);
@@ -119,35 +125,35 @@ export function SentAgentRequests({ actorCode, revision, reloadVersion, onSessio
     }
   };
 
-  return <section className="friends-panel friends-list sent-agent-requests" aria-label="我发出的 Agent 申请" data-testid="sent-agent-requests">
-    <h2>我发出的 Agent 申请</h2>
+  return <section className="friends-panel friends-list sent-agent-requests" aria-label={t("requests.sent.heading")} data-testid="sent-agent-requests">
+    <h2>{t("requests.sent.heading")}</h2>
     <div className="friends-actions">
-      <label className="friends-field">搜索<input type="search" value={query} maxLength={80} placeholder="Agent 或分享者" data-testid="sent-agent-search" onChange={event => {
+      <label className="friends-field">{t("requests.sent.searchLabel")}<input type="search" value={query} maxLength={80} placeholder={t("requests.sent.searchPlaceholder")} data-testid="sent-agent-search" onChange={event => {
         setQuery(event.target.value); setBefore(undefined); setPage(undefined);
       }} /></label>
-      <label className="friends-field">状态<select data-testid="sent-agent-status-filter" value={status} onChange={event => {
+      <label className="friends-field">{t("requests.sent.statusLabel")}<select data-testid="sent-agent-status-filter" value={status} onChange={event => {
         setStatus(event.target.value as Status | ""); setBefore(undefined); setPage(undefined);
-      }}><option value="">全部</option>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      }}><option value="">{t("contacts.group.filterAll")}</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select></label>
     </div>
     {problem && <p className="friends-error" role="alert">{problem}</p>}
-    {!page && !problem && <p role="status">正在读取申请…</p>}
-    {page?.requests.length === 0 && <p className="friends-muted">没有符合条件的申请。</p>}
+    {!page && !problem && <p role="status">{t("requests.sent.loading")}</p>}
+    {page?.requests.length === 0 && <p className="friends-muted">{t("requests.sent.empty")}</p>}
     {page?.requests.map(item => <article key={item.requestId} className="friends-row"
       data-testid="sent-agent-request" data-request-id={item.requestId} data-status={item.status}>
       <span><strong>{item.agentName}</strong><small>{item.owner.name} · {date(item.requestedAt)}</small>
         <small className="sent-agent-request-summary" dir="auto">{item.summary}</small>
-        <small>{labels[item.status]}{item.expiresAt !== undefined && ` · 授权至 ${date(item.expiresAt)}`}</small>
-        {item.decidedAt !== undefined && item.status !== "pending" && <small>处理于 {date(item.decidedAt)}</small>}
-        {!item.canOpen && <small>原会话的访问已结束</small>}
+        <small>{t(statusLabels[item.status])}{item.expiresAt !== undefined && ` · ${t("requests.sent.authorizedUntil", { date: date(item.expiresAt) })}`}</small>
+        {item.decidedAt !== undefined && item.status !== "pending" && <small>{t("requests.sent.handledAt", { date: date(item.decidedAt) })}</small>}
+        {!item.canOpen && <small>{t("requests.sent.accessEnded")}</small>}
       </span>
       {item.canOpen && <div className="friends-actions">
-        <button type="button" className="friends-button" data-testid="sent-agent-open" disabled={busy} onClick={() => void act(item, "open")}>打开原会话</button>
-        {item.status === "pending" && <button type="button" className="friends-text" data-testid="sent-agent-withdraw" disabled={busy} onClick={() => void act(item, "withdraw")}>撤回申请</button>}
+        <button type="button" className="friends-button" data-testid="sent-agent-open" disabled={busy} onClick={() => void act(item, "open")}>{t("requests.sent.openOriginal")}</button>
+        {item.status === "pending" && <button type="button" className="friends-text" data-testid="sent-agent-withdraw" disabled={busy} onClick={() => void act(item, "withdraw")}>{t("card.action.withdrawRequest")}</button>}
       </div>}
     </article>)}
     {(before || page?.nextCursor) && <div className="friends-actions">
-      {before && <button type="button" className="friends-button" onClick={() => { setBefore(undefined); setPage(undefined); }}>返回最新</button>}
-      {page?.nextCursor && <button type="button" className="friends-button" data-testid="sent-agent-more" onClick={() => { setBefore(page.nextCursor); setPage(undefined); }}>查看更早的申请</button>}
+      {before && <button type="button" className="friends-button" onClick={() => { setBefore(undefined); setPage(undefined); }}>{t("requests.sent.backToLatest")}</button>}
+      {page?.nextCursor && <button type="button" className="friends-button" data-testid="sent-agent-more" onClick={() => { setBefore(page.nextCursor); setPage(undefined); }}>{t("requests.sent.showEarlier")}</button>}
     </div>}
   </section>;
 }

@@ -1,3 +1,5 @@
+// The retained Matrix workspace has no language owner of its own, so it pins the shipped language.
+import "../../shared/locale";
 import { matrixQuestionFromDisplayMentions, type MatrixDisplayMention } from "../../../../personal/src/matrix-mentions";
 import {
   ClientEvent, createClient, EventStatus, EventType, GuestAccess, HistoryVisibility, IndexedDBStore, JoinRule, KnownMembership,

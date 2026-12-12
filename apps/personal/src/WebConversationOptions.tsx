@@ -1,19 +1,22 @@
 import { Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Mail, MailOpen, Pin, PinOff } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 
 export function WebConversationOptions({ organization, conversation, title, inHeader = false, reading }: {
   organization: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
   reading?: { unread: boolean; pending: boolean; toggle(): void };
 }) {
+  useI18n();
   const key = organization.available(conversation) ? conversation : undefined;
   if (!key && !reading) return null;
   const preference = key ? organization.preferences?.get(key) : undefined;
   const pending = key ? organization.pending.has(key) : false;
   const actions: [ConversationPreferenceField, string, typeof Pin][] = key ? [
-    ["pinned", preference?.pinned ? "取消置顶" : "置顶", preference?.pinned ? PinOff : Pin],
-    ["archived", preference?.archived ? "恢复会话" : "归档会话", preference?.archived ? ArchiveRestore : Archive],
+    ["pinned", preference?.pinned ? t("chatlist.pin.unpin") : t("chatlist.pin.pin"), preference?.pinned ? PinOff : Pin],
+    ["archived", preference?.archived ? t("chatlist.menu.restore") : t("chatlist.menu.archive"), preference?.archived ? ArchiveRestore : Archive],
   ] : [];
-  if (key && organization.canMute(key)) actions.push(["muted", preference?.muted ? "取消静音" : "静音", preference?.muted ? Bell : BellOff]);
+  if (key && organization.canMute(key)) actions.push(["muted", preference?.muted ? t("chatlist.menu.unmute") : t("chatlist.menu.mute"), preference?.muted ? Bell : BellOff]);
   return <details className={`web-conversation-options${inHeader ? " web-conversation-options-header" : ""}`}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
     onKeyDown={event => {
@@ -23,7 +26,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
       event.currentTarget.open = false;
       event.currentTarget.querySelector("summary")?.focus();
     }}>
-    <summary className="web-icon-button" aria-label={`${title}的会话选项`} data-testid="web-chat-organization-menu">
+    <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })} data-testid="web-chat-organization-menu">
       <Ellipsis size={18} aria-hidden="true" />
     </summary>
     <div className="web-conversation-option-actions">
@@ -33,7 +36,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
           const details = event.currentTarget.closest("details");
           if (details) { details.open = false; details.querySelector("summary")?.focus(); }
           reading.toggle();
-        }}>{reading.unread ? <><MailOpen size={16} aria-hidden="true" />标为已读</> : <><Mail size={16} aria-hidden="true" />标为未读</>}</button>}
+        }}>{reading.unread ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
       {key && actions.map(([field, label, Icon]) =>
         <button type="button" className="web-button" key={field} disabled={pending}
           data-testid={`web-chat-organization-${field}`}

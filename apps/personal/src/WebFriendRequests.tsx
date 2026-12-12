@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { RequestError } from "./api";
 import { friendAction, friendError, readFriendDecision, type FriendDecisionReply } from "./friend-api";
@@ -18,6 +20,7 @@ const groupKey = (id: string) => `group:${id}`;
 export function WebFriendRequests({ actorCode, onSessionChanged }: {
   actorCode: string; onSessionChanged: () => void;
 }) {
+  useI18n();
   const { state, error: accountError, getSnapshot, setState, refresh } = useFriendsAccount();
   const [busy, setBusy] = useState(false);
   const [decisionError, setDecisionError] = useState("");
@@ -44,7 +47,7 @@ export function WebFriendRequests({ actorCode, onSessionChanged }: {
     try {
       const reply = await friendAction<FriendDecisionReply>(action, { ...fields, actorCode });
       if (!matchesAccount()) return;
-      const result = fields.decision === "decline" ? "已拒绝请求。" : "已接受请求。";
+      const result = fields.decision === "decline" ? t("requests.friend.declined") : t("requests.friend.accepted");
       if (decision.action === "respond") {
         const receipt = readFriendDecision(reply, decision.code, decision.version, decision.decision);
         setState(current => applyFriendDecision(current, actorCode, receipt));
@@ -55,10 +58,10 @@ export function WebFriendRequests({ actorCode, onSessionChanged }: {
         if (!matchesAccount()) return;
         // A room the account still lists as invited was not answered, so it has to stay available for another try.
         if (fresh?.rooms?.some(room => room.id === decision.groupId && room.membership === "invited")) {
-          setDecisionError("这次邀请还没有处理成功，请再试一次。");
+          setDecisionError(t("requests.friend.retryInvitation"));
         } else {
           setCommitted(current => new Set(current).add(key));
-          setNotice(fresh ? result : `${result} 列表将重新同步。`);
+          setNotice(fresh ? result : t("requests.friend.listResync", { result }));
         }
       }
       heading.current?.focus();
@@ -86,51 +89,51 @@ export function WebFriendRequests({ actorCode, onSessionChanged }: {
   return <main className="web-page web-requests" data-testid="web-requests">
     <div className="web-page-inner">
       <header className="web-page-header web-requests-header">
-        <h1 ref={heading} tabIndex={-1}>请求</h1>
+        <h1 ref={heading} tabIndex={-1}>{t("webworkspace.nav.requests")}</h1>
         <button type="button" className="web-button" data-testid="web-requests-refresh" disabled={busy} onClick={() => {
           setDecisionError("");
           setNotice("");
           setReloadVersion(current => current + 1);
           void refresh({ fresh: true });
-        }}>刷新</button>
+        }}>{t("quicktools.action.refresh")}</button>
       </header>
       <div className="friends-panel">
         {(decisionError || accountError) && <p role="alert" className="friends-error">{decisionError || accountError}</p>}
-        {(notice || busy) && <p role="status" className="friends-notice">{busy ? "正在处理请求…" : notice}</p>}
+        {(notice || busy) && <p role="status" className="friends-notice">{busy ? t("requests.friend.handling") : notice}</p>}
         {!requests.length && !invitations.length && !accountError &&
           <section className="friends-list" aria-labelledby="web-friend-requests-empty-title" data-testid="web-requests-empty">
-            <h2 id="web-friend-requests-empty-title">好友申请与群聊邀请</h2>
-            <p className="friends-muted">没有待处理的好友申请或群聊邀请。</p>
+            <h2 id="web-friend-requests-empty-title">{t("requests.friend.emptyHeading")}</h2>
+            <p className="friends-muted">{t("requests.friend.empty")}</p>
           </section>}
         {requests.length > 0 && <section className="friends-list" aria-labelledby="web-friend-requests-title">
-          <h2 id="web-friend-requests-title">好友申请</h2>
+          <h2 id="web-friend-requests-title">{t("approvals.relationship.category.people")}</h2>
           {requests.map(item => <div className="friends-row" key={item.person.code}
             data-testid={`web-friend-request-${item.person.code}`}>
             <span><strong>{item.person.name}</strong><small>{item.person.code}</small></span>
             {canDecide ? <div className="friends-actions">
-              <button type="button" className="friends-button primary" disabled={busy} aria-label={`接受 ${item.person.name} 的好友申请`}
+              <button type="button" className="friends-button primary" disabled={busy} aria-label={t("requests.friend.acceptRequest", { name: item.person.name })}
                 data-testid="web-friend-request-accept"
-                onClick={() => void decide({ action: "respond", code: item.person.code, version: item.version, decision: "accept" })}>接受</button>
-              <button type="button" className="friends-button" disabled={busy} aria-label={`拒绝 ${item.person.name} 的好友申请`}
+                onClick={() => void decide({ action: "respond", code: item.person.code, version: item.version, decision: "accept" })}>{t("approvals.relationship.accept")}</button>
+              <button type="button" className="friends-button" disabled={busy} aria-label={t("requests.friend.declineRequest", { name: item.person.name })}
                 data-testid="web-friend-request-decline"
-                onClick={() => void decide({ action: "respond", code: item.person.code, version: item.version, decision: "decline" })}>拒绝</button>
-            </div> : <a className="web-button" href="/app?view=contacts">在联系人中处理</a>}
+                onClick={() => void decide({ action: "respond", code: item.person.code, version: item.version, decision: "decline" })}>{t("approvals.relationship.decline")}</button>
+            </div> : <a className="web-button" href="/app?view=contacts">{t("requests.friend.handleInContacts")}</a>}
           </div>)}
         </section>}
         {invitations.length > 0 && <section className="friends-list" aria-labelledby="web-group-invitations-title">
-          <h2 id="web-group-invitations-title">群聊邀请</h2>
+          <h2 id="web-group-invitations-title">{t("approvals.relationship.category.groups")}</h2>
           {invitations.map(room => {
             const inviter = state.relationships.find(item => item.person.code === room.owner)?.person.name ?? room.owner;
             return <div className="friends-row" key={room.id} data-testid={`web-group-invitation-${room.id}`}>
-              <span><strong>{room.title}</strong><small>{inviter} 邀请你加入</small></span>
+              <span><strong>{room.title}</strong><small>{t("requests.friend.invitedYou", { inviter })}</small></span>
               {canDecide ? <div className="friends-actions">
-                <button type="button" className="friends-button primary" disabled={busy} aria-label={`加入 ${room.title}`}
+                <button type="button" className="friends-button primary" disabled={busy} aria-label={t("requests.friend.joinRoom", { title: room.title })}
                   data-testid="web-group-invitation-join"
-                  onClick={() => void decide({ action: "group-answer", groupId: room.id, decision: "join" })}>加入</button>
-                <button type="button" className="friends-button" disabled={busy} aria-label={`拒绝 ${room.title} 的邀请`}
+                  onClick={() => void decide({ action: "group-answer", groupId: room.id, decision: "join" })}>{t("friends.groups.join")}</button>
+                <button type="button" className="friends-button" disabled={busy} aria-label={t("requests.friend.declineRoom", { title: room.title })}
                   data-testid="web-group-invitation-decline"
-                  onClick={() => void decide({ action: "group-answer", groupId: room.id, decision: "decline" })}>拒绝</button>
-              </div> : <a className="web-button" href={`/app?group=${encodeURIComponent(room.id)}`}>打开邀请</a>}
+                  onClick={() => void decide({ action: "group-answer", groupId: room.id, decision: "decline" })}>{t("approvals.relationship.decline")}</button>
+              </div> : <a className="web-button" href={`/app?group=${encodeURIComponent(room.id)}`}>{t("requests.friend.openInvitation")}</a>}
             </div>;
           })}
         </section>}

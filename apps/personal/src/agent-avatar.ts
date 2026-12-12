@@ -1,15 +1,42 @@
+import { t, type MessageId } from "@agentstudio/i18n";
 import { defaultAgentAvatar } from '../server/agent-avatar.mjs';
 import { portraitColors, robotPortrait } from '../server/agent-card-portrait.mjs';
 import type { AgentAvatar, AvatarActivity } from './types';
 
+/** The persona each palette suggests; the wording lives in the catalogs. */
+const paletteLabelIds = {
+  blue: 'contacts.avatar.research',
+  violet: 'agentprofile.avatar.paletteCreating',
+  orange: 'agentprofile.avatar.paletteDoing',
+  teal: 'agentprofile.avatar.paletteTeamwork',
+  rose: 'agentprofile.avatar.paletteTalking',
+} as const satisfies Record<string, MessageId>;
 export const avatarPalettes = {
-  blue: { label: '研究', color: portraitColors.blue, soft: '#eaf1fc' },
-  violet: { label: '创作', color: portraitColors.violet, soft: '#f1ebf9' },
-  orange: { label: '执行', color: portraitColors.orange, soft: '#fcf0e3' },
-  teal: { label: '协作', color: portraitColors.teal, soft: '#e5f4ef' },
-  rose: { label: '交流', color: portraitColors.rose, soft: '#f9eaf1' },
+  blue: { get label() { return t(paletteLabelIds.blue); }, color: portraitColors.blue, soft: '#eaf1fc' },
+  violet: { get label() { return t(paletteLabelIds.violet); }, color: portraitColors.violet, soft: '#f1ebf9' },
+  orange: { get label() { return t(paletteLabelIds.orange); }, color: portraitColors.orange, soft: '#fcf0e3' },
+  teal: { get label() { return t(paletteLabelIds.teal); }, color: portraitColors.teal, soft: '#e5f4ef' },
+  rose: { get label() { return t(paletteLabelIds.rose); }, color: portraitColors.rose, soft: '#f9eaf1' },
 };
-export const activityLabels: Record<AvatarActivity['state'], string> = { idle: '待命', queued: '等待执行', thinking: '正在思考', working: '正在执行', waiting: '等待你处理', completed: '已完成', attention: '需要检查' };
+/** The states the avatar shows while it works; the wording lives in the catalogs. */
+const activityLabelIds = {
+  idle: 'agentprofile.avatar.stateIdle',
+  queued: 'webchat.status.queued',
+  thinking: 'timeline.run.thinking',
+  working: 'creation.state.running',
+  waiting: 'contacts.presence.waiting',
+  completed: 'timeline.run.completed',
+  attention: 'contacts.presence.attention',
+} as const satisfies Record<AvatarActivity['state'], MessageId>;
+export const activityLabels: Record<AvatarActivity['state'], string> = {
+  get idle() { return t(activityLabelIds.idle); },
+  get queued() { return t(activityLabelIds.queued); },
+  get thinking() { return t(activityLabelIds.thinking); },
+  get working() { return t(activityLabelIds.working); },
+  get waiting() { return t(activityLabelIds.waiting); },
+  get completed() { return t(activityLabelIds.completed); },
+  get attention() { return t(activityLabelIds.attention); },
+};
 // Bounded cache: changing a name or receiving a token never regenerates an image.
 const portraits = new Map<string, string>();
 export function robotAvatarUrl(config: AgentAvatar) {

@@ -1,3 +1,5 @@
+import { t } from "@agentstudio/i18n";
+
 export interface MatrixContactPreferences {
   alias?: string | null;
   note?: string | null;
@@ -18,23 +20,23 @@ const forbidden = /[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u;
 
 function text(value: unknown, limit: number, multiline = false) {
   if (value === null) return null;
-  if (typeof value !== "string" || value.length > limit * 2 + 2) throw new Error("无效的联系人设置");
+  if (typeof value !== "string" || value.length > limit * 2 + 2) throw new Error(t("contactprefs.matrix.invalid"));
   const normalized = (multiline ? value.replaceAll("\r\n", "\n") : value).trim();
   if ([...normalized].length > limit || forbidden.test(multiline ? normalized.replaceAll("\n", "") : normalized)) {
-    throw new Error(`请输入不超过 ${limit} 个字符的文字`);
+    throw new Error(t("contactprefs.matrix.tooLong", { limit }));
   }
   return normalized || null;
 }
 
 export function matrixContactLabel(value: unknown) {
   const label = text(typeof value === "string" ? value.normalize("NFKC") : value, matrixContactPreferenceLimits.label);
-  if (!label) throw new Error("请输入标签名称");
+  if (!label) throw new Error(t("contactprefs.matrix.labelRequired"));
   return label;
 }
 
 export function readMatrixContactPreferenceChange(input: unknown): MatrixContactPreferenceChange {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 2 ||
-      !Object.hasOwn(input, "field") || !Object.hasOwn(input, "value")) throw new Error("无效的联系人设置");
+      !Object.hasOwn(input, "field") || !Object.hasOwn(input, "value")) throw new Error(t("contactprefs.matrix.invalid"));
   const { field, value } = input as Record<string, unknown>;
   switch (field) {
     case "alias":
@@ -42,16 +44,16 @@ export function readMatrixContactPreferenceChange(input: unknown): MatrixContact
     case "note":
       return { field, value: text(value, matrixContactPreferenceLimits.note, true) };
     case "labels": {
-      if (!Array.isArray(value) || value.length > matrixContactPreferenceLimits.labels) throw new Error("联系人最多可添加 12 个标签");
+      if (!Array.isArray(value) || value.length > matrixContactPreferenceLimits.labels) throw new Error(t("contactprefs.matrix.tooManyLabels"));
       const labels = Array.from(value, matrixContactLabel);
-      if (new Set(labels.map(label => label.toLowerCase())).size !== labels.length) throw new Error("标签名称重复");
+      if (new Set(labels.map(label => label.toLowerCase())).size !== labels.length) throw new Error(t("contactprefs.matrix.duplicateLabel"));
       return { field, value: labels };
     }
     case "pinned":
     case "archived":
       if (typeof value === "boolean") return { field, value };
   }
-  throw new Error("无效的联系人设置");
+  throw new Error(t("contactprefs.matrix.invalid"));
 }
 
 export async function matrixContactPreferenceKey(peerMxid: string) {

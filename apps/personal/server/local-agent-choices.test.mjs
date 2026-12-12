@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setActiveLocale } from '@agentstudio/i18n';
 import { localAgentChoices } from '../src/local-agent-choices.mjs';
+
+// The status and reason wording comes from the catalog; the default language keeps the wording the app had.
+setActiveLocale('zh-Hans');
 
 const agent = (id, extra = {}) => ({ id, name: id, installed: true, auth: { status: 'configured' }, execution: { supported: true }, ...extra });
 const contact = (id, extra = {}) => ({ id: `agent_${id}`, kind: 'agent', name: id, added: false, availability: 'ready', binding: { type: 'local', localAgentId: id }, ...extra });

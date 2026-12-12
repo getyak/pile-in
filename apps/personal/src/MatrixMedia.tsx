@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AudioLines, Download, File as FileIcon, ImageIcon, Paperclip, X } from "lucide-react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { Modal } from "./ConversationPanels";
 import { VoiceRecording } from "./VoiceRecording";
 import type { MatrixAction } from "./MatrixConversations";
@@ -55,6 +57,7 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
   scope: MediaScope; act: MatrixAction; drafts: MatrixMediaDrafts; disabled: boolean; onSent(snapshot: MatrixSnapshot): void;
   children(parts: { tools: ReactNode; preview: ReactNode }): ReactNode;
 }) {
+  useI18n();
   const input = useRef<HTMLInputElement>(null);
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.read(scope.roomId));
   const status = draft?.sending ? "sending" : "idle";
@@ -63,11 +66,11 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
   const url = useMediaUrl(draft?.kind !== "file" ? draft?.file : undefined);
 
   function attach(file: File, duration?: number) {
-    if (file.size > matrixMediaLimit) { setError("附件最多 20 MB。"); return; }
+    if (file.size > matrixMediaLimit) { setError(t("chatmedia.media.error.tooLarge")); return; }
     const kind = /^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(file.type) ? "image" :
       /^audio\/(webm|ogg|mpeg|mp4|wav|x-wav|aac|flac|x-m4a)(;|$)/.test(file.type) ? "audio" : "file";
     const saved = drafts.write(scope.roomId, { file, kind, name: file.name, mime: file.type, duration, size: file.size, transactionId: crypto.randomUUID() });
-    setError(saved ? "" : "附件草稿过多，请先发送或移除其他会话中的附件。");
+    setError(saved ? "" : t("chatmedia.media.error.tooManyDrafts"));
   }
 
   async function send() {
@@ -81,7 +84,7 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
       drafts.write(scope.roomId);
       onSent(result);
     } catch (error) {
-      drafts.write(scope.roomId, { ...current, sending: false, failure: errorMessage(error, "附件发送失败，请重试") });
+      drafts.write(scope.roomId, { ...current, sending: false, failure: errorMessage(error, t("chatmedia.media.error.sendFailed")) });
     }
   }
 
@@ -92,7 +95,7 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
         event.currentTarget.value = "";
         if (file && !disabled && !draft && !recording) attach(file);
       }} />
-      <button type="button" className="im-icon" title="添加图片或文件" aria-label="添加图片或文件" data-testid="matrix-attach"
+      <button type="button" className="im-icon" title={t("chatmedia.media.action.attach")} aria-label={t("chatmedia.media.action.attach")} data-testid="matrix-attach"
         disabled={disabled || status !== "idle" || recording || Boolean(draft)} onClick={() => input.current?.click()}><Paperclip size={18} /></button>
       <VoiceRecording testId="matrix-record" disabled={disabled || status !== "idle" || Boolean(draft)}
         onFile={attach} onError={setError} onActivity={setRecording} />
@@ -101,12 +104,12 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
       {draft.kind === "image" && url ? <img src={url} alt="" /> : draft.kind === "audio" ? <AudioLines size={18} /> : <FileIcon size={18} />}
       <div className="matrix-media-label"><strong dir="auto">{draft.name}</strong>
         <small>{draft.duration === undefined ? formatSize(draft.file.size) : formatDuration(draft.duration)}</small>
-        {draft.kind === "audio" && url && <audio src={url} controls preload="metadata" aria-label="试听语音" />}
+        {draft.kind === "audio" && url && <audio src={url} controls preload="metadata" aria-label={t("chatmedia.media.action.listen")} />}
       </div>
-      <button type="button" className="im-icon" title="移除附件" aria-label="移除附件" data-testid="matrix-media-remove"
+      <button type="button" className="im-icon" title={t("chatmedia.media.action.remove")} aria-label={t("chatmedia.media.action.remove")} data-testid="matrix-media-remove"
         disabled={status === "sending"} onClick={() => { drafts.write(scope.roomId); setError(""); }}><X size={17} /></button>
       <button type="button" className="im-primary" data-testid="matrix-media-send" disabled={disabled || status === "sending"}
-        onClick={() => void send()}>{draft.failure ? "重试附件" : "发送附件"}</button>
+        onClick={() => void send()}>{draft.failure ? t("chatmedia.media.action.retry") : t("chatmedia.media.action.send")}</button>
     </div>}
     {(error || draft?.failure) && <p className="im-error" role="alert">{error || draft?.failure}</p>}</>,
   });
@@ -115,6 +118,7 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
 export function MatrixMediaMessage({ media, eventId, scope, act }: {
   media: MatrixMedia; eventId: string; scope?: MediaScope; act: MatrixAction;
 }) {
+  useI18n();
   const [blob, setBlob] = useState<Blob>();
   const [imageOpen, setImageOpen] = useState(false);
   const [error, setError] = useState("");
@@ -131,14 +135,14 @@ export function MatrixMediaMessage({ media, eventId, scope, act }: {
     try {
       const result = await act({ ...scope, action, eventId });
       if (action === "media-preview") {
-        if (!result.mediaData) throw new Error("无法读取附件");
+        if (!result.mediaData) throw new Error(t("chatmedia.media.error.read"));
         setBlob(new Blob([result.mediaData.bytes], { type: media.mime }));
       }
-    } catch (error) { setError(errorMessage(error, "无法下载附件")); }
+    } catch (error) { setError(errorMessage(error, t("chatmedia.media.error.download"))); }
     finally { busy.current = false; setPending(false); }
   }
   const sizeOrDuration = media.duration !== undefined ? formatDuration(media.duration) : media.size !== undefined ? formatSize(media.size) : undefined;
-  const fileType = media.kind === "file" ? media.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() ?? "文件" : undefined;
+  const fileType = media.kind === "file" ? media.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() ?? t("library.type.file") : undefined;
   const label = <>
     <Icon size={18} aria-hidden="true" />
     <span className="matrix-media-label">
@@ -149,28 +153,28 @@ export function MatrixMediaMessage({ media, eventId, scope, act }: {
   return <div className="im-peer-bubble matrix-media-message" data-testid="matrix-message-media" data-media-kind={media.kind}>
     {fileType && scope ?
       <button type="button" className="matrix-media-file matrix-media-download" data-testid="matrix-media-save"
-        aria-label={`保存附件 ${media.name}`} disabled={pending} onClick={() => void access("media-save")}>
+        aria-label={t("chatmedia.media.action.saveNamed", { name: media.name })} disabled={pending} onClick={() => void access("media-save")}>
         {label}<Download size={17} aria-hidden="true" />
       </button> :
       <div className="matrix-media-file">
         {label}
-        {scope && <button type="button" className="im-icon" data-testid="matrix-media-save" title="保存附件" aria-label="保存附件" disabled={pending}
+        {scope && <button type="button" className="im-icon" data-testid="matrix-media-save" title={t("chatmedia.media.action.save")} aria-label={t("chatmedia.media.action.save")} disabled={pending}
           onClick={() => void access("media-save")}><Download size={17} /></button>}
       </div>}
     {url && media.kind === "image" && <>
       <button type="button" className="matrix-media-image-open" data-testid="matrix-media-image-open"
-        aria-label={`放大图片 ${media.name}`} aria-haspopup="dialog" onClick={() => setImageOpen(true)}>
+        aria-label={t("chatmedia.media.action.enlarge", { name: media.name })} aria-haspopup="dialog" onClick={() => setImageOpen(true)}>
         <img data-testid="matrix-media-image" src={url} alt={media.name}
-          onError={() => { setImageOpen(false); setBlob(undefined); setError("此图片无法预览，可以保存附件。"); }} />
+          onError={() => { setImageOpen(false); setBlob(undefined); setError(t("chatmedia.media.error.imagePreview")); }} />
       </button>
       {imageOpen && <Modal title={media.name} className="im-dialog matrix-message-dialog matrix-image-dialog" onClose={() => setImageOpen(false)}>
         <img className="matrix-image-viewer" data-testid="matrix-image-viewer" src={url} alt={media.name} />
       </Modal>}
     </>}
     {url && media.kind === "audio" && <audio data-testid="matrix-media-audio" src={url} aria-label={media.name} controls preload="metadata"
-      onError={() => { setBlob(undefined); setError("此音频无法播放，可以保存附件。"); }} />}
+      onError={() => { setBlob(undefined); setError(t("chatmedia.media.error.audioPlay")); }} />}
     {canPreview && scope && !url && <button type="button" className="im-text-button" data-testid="matrix-media-preview" disabled={pending}
-      onClick={() => void access("media-preview")}>{pending ? "正在读取…" : media.kind === "image" ? "预览图片" : "打开语音"}</button>}
+      onClick={() => void access("media-preview")}>{pending ? t("mcp.toolsReading") : media.kind === "image" ? t("chatmedia.media.action.previewImage") : t("chatmedia.media.action.openVoice")}</button>}
     {error && <small role="alert">{error}</small>}
   </div>;
 }

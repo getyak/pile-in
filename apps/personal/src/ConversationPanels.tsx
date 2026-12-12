@@ -39,6 +39,7 @@ export function Modal({
   className?: string;
   anchor?: HTMLElement;
 }) {
+  useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -100,7 +101,7 @@ export function Modal({
             className="icon-button"
             type="button"
             data-testid="personal-modal-close"
-            aria-label="关闭"
+            aria-label={translate("common.close")}
             onClick={onClose}
           >
             <X size={20} />
@@ -121,6 +122,7 @@ export function Reader({
   sources: Attachment[];
   onClose: () => void;
 }) {
+  useI18n();
   const [body, setBody] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [sourceError, setSourceError] = useState("");
@@ -167,7 +169,7 @@ export function Reader({
               storage.set("large-type", !large);
             }}
           >
-            字号 {large ? "大" : "标准"}
+            {translate("chatmedia.reader.fontSize", { size: translate(large ? "chatmedia.reader.fontSize.large" : "chatmedia.reader.fontSize.standard") })}
           </button>
           {desktop ? <button
             className="text-button"
@@ -178,7 +180,7 @@ export function Reader({
               setDownloadNote("");
               try {
                 const result = await desktop.saveArtifact(artifact.id);
-                if (!result.cancelled) setDownloadNote(`已保存 ${result.fileName ?? "报告"}`);
+                if (!result.cancelled) setDownloadNote(translate("chatmedia.reader.saved", { file: result.fileName ?? translate("library.type.report") }));
               } catch (error) {
                 setDownloadNote(errorText(error));
               } finally {
@@ -187,7 +189,7 @@ export function Reader({
             }}
           >
             <Download size={15} />
-            {saving ? "正在保存…" : "存储原文…"}
+            {saving ? translate("mcp.saving") : translate("chatmedia.reader.action.store")}
           </button> : <a
             className="text-button"
             data-testid="personal-reader-download"
@@ -195,7 +197,7 @@ export function Reader({
             download
           >
             <Download size={15} />
-            下载原文
+            {translate("chatmedia.reader.action.download")}
           </a>}
         </div>
       </div>
@@ -214,7 +216,7 @@ export function Reader({
           </p>
         ) : body === null ? (
           <p className="muted">
-            <Loader2 size={16} className="working" /> 正在打开原文…
+            <Loader2 size={16} className="working" /> {translate("chatmedia.reader.status.opening")}
           </p>
         ) : (
           <RichText
@@ -224,9 +226,7 @@ export function Reader({
               const found = sources.find((item) => item.id === id);
               if (found) setSource(found);
               else
-                setSourceError(
-                  "这处引用没有对应的已保存资料，报告仍可继续阅读。",
-                );
+                setSourceError(translate("chatmedia.reader.source.missing"));
             }}
           />
         )}
@@ -239,16 +239,16 @@ export function Reader({
           <ShieldCheck size={16} />
           <div>
             <strong>
-              {artifact.verifiedAt ? "文件已读回校验" : "尚无文件校验证据"}
+              {artifact.verifiedAt ? translate("chatmedia.reader.verify.verified") : translate("chatmedia.reader.verify.none")}
             </strong>
-            <p>校验说明保存的文件字节一致；内容判断仍可在对话中继续修订。</p>
+            <p>{translate("chatmedia.reader.verify.body")}</p>
             <details>
-              <summary>查看文件指纹</summary>
+              <summary>{translate("chatmedia.reader.fingerprint.label")}</summary>
               <code>{artifact.sha256}</code>
               <p>
-                {artifact.size.toLocaleString()} 字节
+                {translate("chatmedia.reader.bytes", { size: artifact.size.toLocaleString() })}
                 {artifact.verifiedAt
-                  ? `，校验于 ${new Date(artifact.verifiedAt).toLocaleString("zh-CN")}`
+                  ? translate("chatmedia.reader.verifiedAt", { date: dateTimeFormat(activeLocale(), { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(artifact.verifiedAt)) })
                   : ""}
               </p>
             </details>
@@ -263,7 +263,7 @@ export function Reader({
         >
           <div className="reader-scroll">
             <p className="section-intro">
-              这份原文随当前事情保存。关闭后继续阅读报告。
+              {translate("chatmedia.reader.source.intro")}
             </p>
             <RichText text={source.text} reading />
           </div>

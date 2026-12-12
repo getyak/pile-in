@@ -1,15 +1,18 @@
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Smile } from "lucide-react";
+import { t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { insertComposerEmoji, isComposerSendKey } from "./composer-emoji";
 import "./composer-emoji.css";
 
-const choices = [
-  { glyph: "😊", name: "微笑" }, { glyph: "😂", name: "笑哭" },
-  { glyph: "❤️", name: "爱心" }, { glyph: "🎉", name: "庆祝" },
-  { glyph: "👍", name: "点赞" }, { glyph: "👍🏽", name: "点赞，中等肤色" },
-  { glyph: "🤔", name: "思考" }, { glyph: "👀", name: "关注" },
-  { glyph: "✅", name: "完成" }, { glyph: "✨", name: "闪光" },
-  { glyph: "🇨🇳", name: "中国国旗" }, { glyph: "👨‍👩‍👧‍👦", name: "一家四口" },
+// The glyphs stay; the names are message ids so every language reads its own.
+const choices: readonly { glyph: string; nameId: MessageId }[] = [
+  { glyph: "😊", nameId: "agentprofile.avatar.mouthSmile" }, { glyph: "😂", nameId: "chatmedia.emoji.name.tears" },
+  { glyph: "❤️", nameId: "chatmedia.emoji.name.heart" }, { glyph: "🎉", nameId: "chatmedia.emoji.name.celebrate" },
+  { glyph: "👍", nameId: "chatmedia.emoji.name.like" }, { glyph: "👍🏽", nameId: "chatmedia.emoji.name.likeMedium" },
+  { glyph: "🤔", nameId: "chatmedia.emoji.name.thinking" }, { glyph: "👀", nameId: "chatmedia.emoji.name.eyes" },
+  { glyph: "✅", nameId: "chatmedia.emoji.name.done" }, { glyph: "✨", nameId: "chatmedia.emoji.name.sparkles" },
+  { glyph: "🇨🇳", nameId: "chatmedia.emoji.name.flagChina" }, { glyph: "👨‍👩‍👧‍👦", nameId: "chatmedia.emoji.name.family" },
 ];
 
 export function ComposerEmojiButton({ input, onChange, disabled }: {
@@ -17,6 +20,7 @@ export function ComposerEmojiButton({ input, onChange, disabled }: {
   onChange(value: string): void;
   disabled?: boolean;
 }) {
+  useI18n();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const firstChoice = useRef<HTMLButtonElement>(null);
@@ -47,17 +51,17 @@ export function ComposerEmojiButton({ input, onChange, disabled }: {
     trigger.current?.focus();
   }}>
     <button className="im-icon composer-emoji-trigger" ref={trigger} type="button" disabled={disabled}
-      aria-label="插入表情" title="插入表情" aria-expanded={open && !disabled} aria-controls={open && !disabled ? id : undefined}
+      aria-label={t("chatmedia.emoji.action.insert")} title={t("chatmedia.emoji.action.insert")} aria-expanded={open && !disabled} aria-controls={open && !disabled ? id : undefined}
       data-testid="im-composer-emoji" onClick={() => {
         setFull(false);
         setOpen(!open);
         if (!open) requestAnimationFrame(() => firstChoice.current?.focus());
       }}><Smile size={19} aria-hidden="true" /></button>
-    {open && !disabled && <div className="composer-emoji-popover" id={id} role="group" aria-label="选择正文表情">
-      <div className="composer-emoji-choices">{choices.map(({ glyph, name }, index) =>
-        <button type="button" key={glyph} ref={index === 0 ? firstChoice : undefined} aria-label={name}
+    {open && !disabled && <div className="composer-emoji-popover" id={id} role="group" aria-label={t("chatmedia.emoji.group.label")}>
+      <div className="composer-emoji-choices">{choices.map(({ glyph, nameId }, index) =>
+        <button type="button" key={glyph} ref={index === 0 ? firstChoice : undefined} aria-label={t(nameId)}
           data-testid={`im-composer-emoji-${glyph}`} onMouseDown={event => event.preventDefault()} onClick={() => select(glyph)}>{glyph}</button>)}</div>
-      {full && <small role="status">消息已接近长度上限</small>}
+      {full && <small role="status">{t("chatmedia.emoji.status.lengthLimit")}</small>}
     </div>}
   </div>;
 }

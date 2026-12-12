@@ -36,8 +36,24 @@ import timeline from "./timeline.js";
 import webchat from "./webchat.js";
 import webworkspace from "./webworkspace.js";
 import workdirs from "./workdirs.js";
+import groupchat from "./groupchat.js";
+import dining from "./dining.js";
+import playrooms from "./playrooms.js";
+import roomie from "./roomie.js";
+import requests from "./requests.js";
+import owneractivity from "./owneractivity.js";
+import federated from "./federated.js";
+import localagents from "./localagents.js";
+import agentworkspace from "./agentworkspace.js";
+import toolaccess from "./toolaccess.js";
+import devices from "./devices.js";
+import integrations from "./integrations.js";
+import contactprefs from "./contactprefs.js";
+import friendmedia from "./friendmedia.js";
+import chatmedia from "./chatmedia.js";
+import append from "./append.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { agentprofile, approvals, artifactworkspace, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, matrixagentcard, matrixagents, matrixchat, matrixconversations, mcp, messenger, library, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat, webworkspace, workdirs };
+export const namespaces = { agentprofile, agentworkspace, append, approvals, artifactworkspace, assistants, card, chatlist, chatmedia, common, composer, connections, contacts, contactprefs, creation, devices, dining, discovery, federated, friendmedia, friends, groupchat, integrations, library, localagents, matrixagentcard, matrixagents, matrixchat, matrixconversations, mcp, messenger, message, nav, nodes, owneractivity, playrooms, preferences, profile, quicktools, requests, roomie, runner, runs, settings, sharing, social, task, time, timeline, toolaccess, webchat, webworkspace, workdirs };
 
 export type MessageId = MessageIdOf<typeof namespaces>;

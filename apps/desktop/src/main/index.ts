@@ -53,6 +53,8 @@ import { ArtifactPreviewChecker } from "./artifact-preview-check";
 import { artifactFileAction, readArtifactFileAction } from "./artifact-files";
 import { artifactPreviewResponse } from "./artifact-preview";
 import { MatrixHost } from "./matrix-host";
+// The shared personal modules read the active language, so the main process owns it before anything else runs.
+import "../shared/locale";
 import { MATRIX_IPC, readMxid } from "../shared/federated-matrix";
 import { readOfficialWelcomeRoom } from "../shared/official-welcome";
 import { DesktopUpdater } from "./desktop-updater";

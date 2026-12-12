@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, FileText, Film, Image, Music2, Paperclip, X } from "lucide-react";
+import { t } from "@agentstudio/i18n";
 import { friendAction } from "./friend-api";
 import { friendMediaFile, newFriendMediaID, readFriendMedia, uploadFriendMedia, type FriendMediaFile, type FriendMediaTarget } from "./friend-media";
 import type { FriendMessageBody } from "./friend-message-content";
+import { useI18n } from "./use-i18n";
 
 type DraftFile = { file: File; id: string; progress: number };
 
@@ -30,7 +32,7 @@ export function useFriendMediaDraft(actorCode: string, target: FriendMediaTarget
   };
 
   async function stage() {
-    if (upload.current) throw new Error("附件正在上传。");
+    if (upload.current) throw new Error(t("friendmedia.media.uploading"));
     const task = new AbortController();
     upload.current = task;
     setError("");
@@ -43,7 +45,7 @@ export function useFriendMediaDraft(actorCode: string, target: FriendMediaTarget
       }
       return staged;
     } catch (failure) {
-      if (live.current) setError(failure instanceof Error ? failure.message : "附件上传失败。");
+      if (live.current) setError(failure instanceof Error ? failure.message : t("friendmedia.media.uploadFailed"));
       throw failure;
     } finally {
       if (upload.current === task) upload.current = null;
@@ -56,8 +58,9 @@ export function useFriendMediaDraft(actorCode: string, target: FriendMediaTarget
 
 export function FriendMediaPicker({ draft, disabled }: { draft: ReturnType<typeof useFriendMediaDraft>; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
+  useI18n();
   return <>
-    <button type="button" className="friends-button" aria-label="添加附件" data-testid="friends-media-pick"
+    <button type="button" className="friends-button" aria-label={t("friendmedia.media.ariaAdd")} data-testid="friends-media-pick"
       disabled={disabled || draft.files.length >= 10} onClick={() => input.current?.click()}>
       <Paperclip size={17} aria-hidden="true" />
     </button>
@@ -69,12 +72,13 @@ export function FriendMediaPicker({ draft, disabled }: { draft: ReturnType<typeo
 }
 
 export function FriendMediaDraftList({ draft, disabled }: { draft: ReturnType<typeof useFriendMediaDraft>; disabled?: boolean }) {
+  useI18n();
   if (!draft.files.length) return null;
   return <div className="friends-media-draft">
     {draft.files.map(item => <div className="friends-media-draft-file" key={item.id}>
       <span>{item.file.name}</span>
       {item.progress > 0 && item.progress < 1 && <progress value={item.progress} max={1} aria-label={item.file.name} />}
-      <button type="button" disabled={disabled} onClick={() => draft.remove(item.id)} aria-label={`移除 ${item.file.name}`}><X size={15} /></button>
+      <button type="button" disabled={disabled} onClick={() => draft.remove(item.id)} aria-label={t("friendmedia.media.ariaRemove", { name: item.file.name })}><X size={15} /></button>
     </div>)}
     {draft.error && <p role="alert">{draft.error}</p>}
   </div>;
@@ -92,6 +96,7 @@ export function FriendMediaCards({ files, messageId, actorCode, target }: {
   const [index, setIndex] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
   const [error, setError] = useState("");
+  useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const selected = index === null ? undefined : files[index];
   const scope = "code" in target ? target.code : target.groupId;
@@ -108,7 +113,7 @@ export function FriendMediaCards({ files, messageId, actorCode, target }: {
       url = URL.createObjectURL(blob);
       setPreview({ id: selected.id, url });
     }).catch(failure => {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "附件暂时无法打开。");
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t("friendmedia.media.openFailed"));
     });
     return () => {
       controller.abort();
@@ -133,24 +138,24 @@ export function FriendMediaCards({ files, messageId, actorCode, target }: {
       })}
     </div>
     <dialog ref={dialog} className="friends-media-viewer" onClose={() => setIndex(null)}
-      aria-label={selected?.name ?? "附件"} onKeyDown={event => {
+      aria-label={selected?.name ?? t("webworkspace.preview.attachment")} onKeyDown={event => {
         if (event.key === "ArrowLeft" && index !== null && index > 0) open(index - 1);
         if (event.key === "ArrowRight" && index !== null && index + 1 < files.length) open(index + 1);
       }}>
       <header>
         <strong>{selected?.name}</strong>
-        <button type="button" aria-label="关闭附件" onClick={() => dialog.current?.close()}><X size={18} /></button>
+        <button type="button" aria-label={t("friendmedia.media.ariaClose")} onClick={() => dialog.current?.close()}><X size={18} /></button>
       </header>
-      {error ? <p role="alert">{error}</p> : !url ? <p role="status">正在打开附件…</p> : <>
+      {error ? <p role="alert">{error}</p> : !url ? <p role="status">{t("friendmedia.media.opening")}</p> : <>
         {selected?.type === "image" && <img src={url} alt={selected.name} />}
         {selected?.type === "video" && <video src={url} controls />}
         {selected?.type === "audio" && <audio src={url} controls />}
-        <a href={url} download={selected?.name}><Download size={16} />保存原件</a>
+        <a href={url} download={selected?.name}><Download size={16} />{t("friendmedia.media.saveOriginal")}</a>
       </>}
       {files.length > 1 && <footer>
-        <button type="button" aria-label="上一个附件" disabled={index === null || index === 0} onClick={() => index !== null && open(index - 1)}><ChevronLeft size={18} /></button>
+        <button type="button" aria-label={t("friendmedia.media.ariaPrevious")} disabled={index === null || index === 0} onClick={() => index !== null && open(index - 1)}><ChevronLeft size={18} /></button>
         <span>{(index ?? 0) + 1} / {files.length}</span>
-        <button type="button" aria-label="下一个附件" disabled={index === null || index + 1 >= files.length} onClick={() => index !== null && open(index + 1)}><ChevronRight size={18} /></button>
+        <button type="button" aria-label={t("friendmedia.media.ariaNext")} disabled={index === null || index + 1 >= files.length} onClick={() => index !== null && open(index + 1)}><ChevronRight size={18} /></button>
       </footer>}
     </dialog>
   </>;

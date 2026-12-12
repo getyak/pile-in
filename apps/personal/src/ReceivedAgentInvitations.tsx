@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bot } from "lucide-react";
+import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { AgentShareGuideContent } from "./AgentShareOnboarding";
 import { Avatar } from "./ContactAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -28,12 +30,13 @@ type Props = {
   onOpen?: (url: string, invitation: ReceivedAgentInvitation) => void | Promise<void>;
   receivedAgentResume?: true;
 };
-const statusLabel: Record<ReceivedAgentStatus, string> = {
-  pending: "待接受", accepted: "访客聊天已开放", declined: "已拒绝",
-  awaiting_approval: "等待所有者批准", denied: "未获访问权限", expired: "访问权限已到期",
+const statusLabel: Record<ReceivedAgentStatus, MessageId> = {
+  pending: "requests.invitation.status.pending", accepted: "requests.invitation.status.accepted",
+  declined: "approvals.status.declined", awaiting_approval: "requests.invitation.status.awaitingApproval",
+  denied: "requests.invitation.status.denied", expired: "requests.invitation.status.expired",
 };
-const expiryFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-const grantDateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "medium" });
+const expiryFormat = () => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" });
+const grantDateFormat = () => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "medium" });
 
 function ReceivedAgentPortrait({ agent }: { agent: ReceivedAgentInvitation["agent"] }) {
   return agent.profile ? <Avatar contact={sharedAgentPortrait(agent)} size="small" />
@@ -56,8 +59,8 @@ type GrantHeading = { id: string; agent: ReceivedAgentInvitation["agent"] };
 function presentGrant(invitation: ReceivedAgentInvitation, heading?: GrantHeading) {
   return {
     invitation, heading,
-    channel: invitation.audience === "friend" ? "好友分享" : "邮箱分享",
-    date: (heading ? grantDateFormat : expiryFormat).format(invitation.createdAt),
+    channel: t(invitation.audience === "friend" ? "requests.channel.friend" : "requests.channel.email"),
+    date: (heading ? grantDateFormat() : expiryFormat()).format(invitation.createdAt),
   };
 }
 
@@ -85,6 +88,7 @@ export function ReceivedAgentInvitations(props: Props) {
 }
 
 function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhenEmpty, hasProfileAgentNames, onOpen, scope, reloadVersion, onSessionChanged, receivedAgentResume }: Props) {
+  useI18n();
   const { state } = useFriendsAccount();
   const [page, setPage] = useState<ReceivedAgentPage>();
   const [error, setError] = useState("");
@@ -205,7 +209,7 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
     if (!await verifyPendingAccount()) return;
     requestVersion.current++;
     setPage(current => current && { ...current, invitations: current.invitations.map(item => item.id === id ? invitation : item) });
-    if (scope === "pending") setNotice(decision === "accept" ? "已接受。可从联系人中的 Agent 邀请查看后续状态。" : "已拒绝 Agent 邀请。");
+    if (scope === "pending") setNotice(decision === "accept" ? t("requests.notice.accepted") : t("requests.notice.declined"));
     refresh();
   });
   const loadMore = () => run("more", async () => {
@@ -246,12 +250,14 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
     const headingAgent = heading?.agent;
     const describedBy = [ownerContextId, headingAgent?.name === agent.name ? heading?.id : undefined, contextId]
       .filter(Boolean).join(" ");
-    const numberLabel = number === undefined ? undefined : `分享 ${number}`;
-    const actionName = (label: string) => numberLabel ? `${label}（${numberLabel}）` : label;
+    const numberLabel = number === undefined ? undefined : t("requests.share.number", { number });
+    const actionName = (label: string) => numberLabel ? t("requests.label.withShare", { label, share: numberLabel }) : label;
     const { status, action, expiresAt, shareExpired, waitsForFirstApproval } = receivedAgentAccess(invitation, accessTime);
     const sameOriginLink = action && url && !onOpen && readFriendShareUrl(url, location.origin)?.kind === "card"
       ? receivedAgentResumeHref(invitation.conversationId, action, url, receivedAgentResume) : undefined;
-    const actionLabel = action === "chat" ? (owner && !waitsForFirstApproval ? "继续对话" : "打开对话") : "查看访问权限";
+    const actionLabel = action === "chat"
+      ? (owner && !waitsForFirstApproval ? t("matrixagentcard.action.continueChat") : t("webworkspace.source.action.openChat"))
+      : t("requests.action.viewAccess");
     const actionTestId = action === "chat" ? "received-agent-open" : "received-agent-access";
     return <div className="friends-row received-agent-row" key={id}
       data-testid="received-agent-row" data-invitation-id={id} data-status={status}
@@ -263,19 +269,19 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
           {agent.description && agent.description !== headingAgent?.description && <small>{agent.description}</small>}
           <small>{channel} · <time dateTime={new Date(invitation.createdAt).toISOString()}>{date}</time></small>
           {numberLabel && <small data-testid="received-agent-share-number">{numberLabel}</small>}
-          <small className="received-agent-state" data-testid="received-agent-access-state">{shareExpired ? "分享已到期"
-            : status === "accepted" && waitsForFirstApproval ? "已接受邀请" : statusLabel[status]}</small>
+          <small className="received-agent-state" data-testid="received-agent-access-state">{shareExpired ? t("requests.invitation.status.shareExpired")
+            : status === "accepted" && waitsForFirstApproval ? t("requests.invitation.status.acceptedInvitation") : t(statusLabel[status])}</small>
           {invitation.requiresApproval && (status === "pending" || status === "accepted" && waitsForFirstApproval) &&
-            <small data-testid="received-agent-approval-policy">首问需要主人审批</small>}
-          {expiresAt !== undefined && <small>可对话至 <time dateTime={new Date(expiresAt).toISOString()}
-            data-testid="received-agent-access-expiry">{expiryFormat.format(expiresAt)}</time></small>}</span>
+            <small data-testid="received-agent-approval-policy">{t("requests.invitation.approvalPolicy")}</small>}
+          {expiresAt !== undefined && <small>{t("requests.invitation.chatUntil")} <time dateTime={new Date(expiresAt).toISOString()}
+            data-testid="received-agent-access-expiry">{expiryFormat().format(expiresAt)}</time></small>}</span>
       </div>
       {status === "pending" && !shareExpired && <AgentShareGuideContent guide={agent.onboarding} />}
       {status === "pending" ? <div className="friends-actions">
-        <button type="button" className="friends-button primary" disabled={Boolean(busy)} data-testid="received-agent-accept" aria-label={actionName(`接受 ${agent.name} 的 Agent 邀请`)} aria-describedby={describedBy}
-          onClick={() => void respond(id, "accept")}>接受</button>
-        <button type="button" className="friends-text" disabled={Boolean(busy)} data-testid="received-agent-decline" aria-label={actionName(`拒绝 ${agent.name} 的 Agent 邀请`)} aria-describedby={describedBy}
-          onClick={() => void respond(id, "decline")}>拒绝</button>
+        <button type="button" className="friends-button primary" disabled={Boolean(busy)} data-testid="received-agent-accept" aria-label={actionName(t("requests.invitation.accept", { name: agent.name }))} aria-describedby={describedBy}
+          onClick={() => void respond(id, "accept")}>{t("approvals.relationship.accept")}</button>
+        <button type="button" className="friends-text" disabled={Boolean(busy)} data-testid="received-agent-decline" aria-label={actionName(t("requests.invitation.decline", { name: agent.name }))} aria-describedby={describedBy}
+          onClick={() => void respond(id, "decline")}>{t("approvals.relationship.decline")}</button>
       </div> : sameOriginLink ? <a className="friends-button share-onboarding-cue" href={sameOriginLink} data-testid={actionTestId}
         aria-label={numberLabel ? actionName(actionLabel) : undefined} aria-describedby={describedBy}>{actionLabel}</a>
         : action && url && onOpen && <button type="button" className="friends-button share-onboarding-cue" disabled={Boolean(busy)} data-testid={actionTestId}
@@ -284,27 +290,27 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
     </div>;
   };
 
-  if (!available) return scope === "pending" ? <section className="friends-list" aria-label="Agent 邀请">
-    <h2>Agent 邀请</h2><a className="web-button" href="/app?view=contacts">在联系人中查看</a>
+  if (!available) return scope === "pending" ? <section className="friends-list" aria-label={t("requests.heading.invitations")}>
+    <h2>{t("requests.heading.invitations")}</h2><a className="web-button" href="/app?view=contacts">{t("requests.action.viewInContacts")}</a>
   </section> : null;
   if (ownerCode && !invitations.length && !error) return hasProfileAgentNames ? null :
-    <p className="friends-muted" role="status">{page ? "对方暂未共享 Agent。" : "正在读取共享…"}</p>;
+    <p className="friends-muted" role="status">{page ? t("friends.profile.noSharedAgent") : t("requests.loading.shared")}</p>;
   if ((owner || hideWhenEmpty) && !invitations.length && !page?.nextCursor && !error) return null;
   const Heading = scope === "pending" ? "h2" : "h3";
-  return <section className="friends-list received-agent-invitations" aria-label="Agent 邀请" data-testid={scope === "pending" ? "web-agent-requests" : "received-agent-invitations"}>
-    {!owner && <Heading ref={heading} tabIndex={scope === "pending" ? -1 : undefined}>Agent 邀请</Heading>}
+  return <section className="friends-list received-agent-invitations" aria-label={t("requests.heading.invitations")} data-testid={scope === "pending" ? "web-agent-requests" : "received-agent-invitations"}>
+    {!owner && <Heading ref={heading} tabIndex={scope === "pending" ? -1 : undefined}>{t("requests.heading.invitations")}</Heading>}
     {notice && <p className="friends-notice" role="status">{notice}</p>}
     {error && <div className="friends-actions"><p className="friends-error" role="alert">{error}</p>
-      <button type="button" className="friends-text" onClick={refresh}>重试</button></div>}
-    {!owner && !page && !error && <p className="friends-muted" role="status">正在读取邀请…</p>}
-    {page && !invitations.length && !page.nextCursor && <p className="friends-muted">{scope === "pending" ? "没有待处理的 Agent 邀请。" : "还没有收到 Agent 邀请。"}</p>}
+      <button type="button" className="friends-text" onClick={refresh}>{t("common.retry")}</button></div>}
+    {!owner && !page && !error && <p className="friends-muted" role="status">{t("requests.loading.invitations")}</p>}
+    {page && !invitations.length && !page.nextCursor && <p className="friends-muted">{scope === "pending" ? t("requests.empty.noPendingInvitations") : t("requests.empty.noInvitations")}</p>}
     {!scope && !owner && (labels.size > 0 || groups.some(group => preferences.get(group.person.code)?.hidden)) && <div className="friends-actions">
-      {labels.size > 0 && <label>标签 <select value={activeLabel} onChange={event => setLabel(event.target.value)}
-        data-testid="received-agent-contact-filter"><option value="">全部</option>
+      {labels.size > 0 && <label>{t("requests.filter.label")} <select value={activeLabel} onChange={event => setLabel(event.target.value)}
+        data-testid="received-agent-contact-filter"><option value="">{t("contacts.group.filterAll")}</option>
         {[...labels].map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>}
       {groups.some(group => preferences.get(group.person.code)?.hidden) && <button type="button" className="friends-text"
         aria-pressed={showHidden} onClick={() => setShowHidden(value => !value)}
-        data-testid="received-agent-show-hidden">{showHidden ? "收起隐藏联系人" : "显示隐藏联系人"}</button>}
+        data-testid="received-agent-show-hidden">{showHidden ? t("friends.list.hideHidden") : t("friends.list.showHidden")}</button>}
     </div>}
     {filtered.map(group => {
       const ownerContextId = owner ? undefined : `${grantContextPrefix}-owner-${group.person.code}`;
@@ -323,10 +329,10 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
           </div>
           {!scope && state?.profile?.code === actorCode && state.contactPreferences && <button type="button" className="friends-text"
             aria-expanded={editingOwner === group.person.code} data-testid="received-agent-owner-preferences"
-            onClick={() => setEditingOwner(value => value === group.person.code ? undefined : group.person.code)}>联系人设置</button>}
+            onClick={() => setEditingOwner(value => value === group.person.code ? undefined : group.person.code)}>{t("contacts.group.contactSettings")}</button>}
         </div>}
         {!owner && <p id={ownerContextId} className="received-agent-owner-code" data-testid="received-agent-owner-code">
-          所有者 {group.person.name} · <bdi>{group.person.code}</bdi>
+          {t("requests.owner.label", { name: group.person.name })} · <bdi>{group.person.code}</bdi>
         </p>}
         {editingOwner === group.person.code && <SyncedFriendContactPreferences actorCode={actorCode} code={group.person.code} />}
         {scope === "pending" ? cards.flatMap(card => card.grants.map(render))
@@ -341,6 +347,6 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
       </div>;
     })}
     {page?.nextCursor && <button type="button" className="friends-button" disabled={Boolean(busy)} data-testid="received-agent-more"
-      onClick={() => void loadMore()}>{busy === "more" ? "正在加载…" : "查看更多"}</button>}
+      onClick={() => void loadMore()}>{busy === "more" ? t("webchat.search.loadingOlder") : t("requests.action.loadMore")}</button>}
   </section>;
 }

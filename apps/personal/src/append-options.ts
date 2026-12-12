@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { Message, Thread } from "./types";
 
 export type AppendTarget = {
@@ -23,13 +24,13 @@ export type AppendAction = { kind: "queue" | "stop-redo" | "original" | "reply";
 export function appendActions(options: AppendOptions | undefined): AppendAction[] {
   if (!options?.target) return [];
   return [
-    { kind: "queue", label: "排到下一轮", available: options.queue.available,
-      note: options.target.handler ? `追加给 ${options.target.handler.name}` : options.queue.reason },
-    { kind: "stop-redo", label: "停止后重做", available: options.stopRedo.available,
-      note: options.stopRedo.waiting === "stop_receipt" ? "正在等原轮的停止回执" : undefined },
-    { kind: "original", label: "查看原任务", available: options.original.available,
-      note: options.original.available ? "远端状态不明，先查回执再决定" : undefined },
-    { kind: "reply", label: "回复这条消息", available: true },
+    { kind: "queue", label: t("append.action.queue.label"), available: options.queue.available,
+      note: options.target.handler ? t("append.action.queue.note", { name: options.target.handler.name }) : options.queue.reason },
+    { kind: "stop-redo", label: t("append.action.stopRedo.label"), available: options.stopRedo.available,
+      note: options.stopRedo.waiting === "stop_receipt" ? t("append.action.stopRedo.note") : undefined },
+    { kind: "original", label: t("append.action.original.label"), available: options.original.available,
+      note: options.original.available ? t("append.action.original.note") : undefined },
+    { kind: "reply", label: t("timeline.action.reply"), available: true },
   ];
 }
 
@@ -54,17 +55,17 @@ export function supplementState(thread: Thread | undefined, message: Message): S
   if (!thread?.taskTeam && !own.some(run => planRunIds.includes(run.id))) return null;
   // The message that opened the task carries the plan itself; only what the owner adds later is a supplement.
   if (own.length > 0 && own.every(run => planRunIds.includes(run.id))) return null;
-  if (message.withdrawnAt) return { state: "withdrawn", label: "已取回，未派发" };
+  if (message.withdrawnAt) return { state: "withdrawn", label: t("append.state.withdrawn") };
   // A round that is still reading this message wins, so the label names the current round rather than an earlier one.
   const readers = thread?.runs.filter(run => run.inputReceipt?.messageIds.includes(message.id)) || [];
   const read = readers.find(run => run.status === "running" || run.status === "verifying") ?? readers.at(-1);
   if (read) {
     const active = read.status === "running" || read.status === "verifying";
     const step = read.groupTask?.step;
-    return { state: active ? "applied-current" : "applied", label: active ? "已在当前轮生效" : step ? `已在第 ${step} 步生效` : "已生效" };
+    return { state: active ? "applied-current" : "applied", label: active ? t("append.state.appliedCurrent") : step ? t("append.state.appliedStep", { step }) : t("append.state.applied") };
   }
-  if (own.some(run => run.status === "running" || run.status === "verifying")) return { state: "running", label: "当前轮处理中" };
-  if (own.some(run => run.status === "queued")) return { state: "queued", label: "已排到下一轮" };
+  if (own.some(run => run.status === "running" || run.status === "verifying")) return { state: "running", label: t("append.state.running") };
+  if (own.some(run => run.status === "queued")) return { state: "queued", label: t("append.state.queued") };
   return null;
 }
 
@@ -101,14 +102,14 @@ export type AppendScope = {
 // What an append cannot carry: the draft's files, handoff and reply belong to the chat they were written in.
 export function appendScopeLimits(scope: AppendScope, sameChat: boolean): string[] {
   const limits: string[] = [];
-  if (scope.mediaAttachments && !sameChat) limits.push("附件");
-  if (scope.replyTo && !sameChat) limits.push("回复引用");
-  if (scope.artifactHandoff) limits.push("作品版本");
-  if (scope.workspaceFiles) limits.push("工作区文件");
+  if (scope.mediaAttachments && !sameChat) limits.push(t("webworkspace.preview.attachment"));
+  if (scope.replyTo && !sameChat) limits.push(t("append.scope.replyQuote"));
+  if (scope.artifactHandoff) limits.push(t("append.scope.artifactVersion"));
+  if (scope.workspaceFiles) limits.push(t("matrixagents.approval.workspaceFiles"));
   return limits;
 }
 
 export function appendScopeNote(limits: string[]): string | null {
   if (!limits.length) return null;
-  return `追加到任务不带${limits.join("、")}。请先移除后再追加，或到任务群里重新添加。`;
+  return t("append.scope.note", { limits: limits.join(t("approvals.decision.listSeparator")) });
 }
