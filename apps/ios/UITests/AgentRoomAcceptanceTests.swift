@@ -312,6 +312,44 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testSendAgentIntroductionBeforeOpeningFriendChat() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        guard fixture.accountWorkspace == true else {
+            throw XCTSkip("Start the fixture with AGENTROOM_IOS_ACCOUNT_WORKSPACE=1.")
+        }
+        let prepared: Status = try await read("prepare-im", at: endpoint)
+        XCTAssertTrue(prepared.ok)
+        let source: SourceIdentity = try await read("source-identity", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+        tap(tab("Agents", in: app))
+        tap(identified("room-agent-" + source.sourceId + "/" + (fixture.inference?.agentId ?? "agent_pi"), in: app))
+        tap(identified("room-share-agent", in: app))
+        tap(identified("room-agent-card-contacts", in: app))
+        tap(identified("room-agent-share-friend-" + fixture.peerCode, in: app))
+        let action = [URLQueryItem(name: "action", value: "send")]
+        let held: Status = try await read("hold-im", at: endpoint, queryItems: action)
+        XCTAssertTrue(held.ok)
+        tap(identified("room-agent-card-send", in: app))
+        XCTAssertTrue(identified("room-agent-card-send", in: app).waitForNonExistence(timeout: 8))
+        wait(identified("room-share-agent", in: app))
+        tap(tab("Chats", in: app))
+        let released: Status = try await read("release-im", at: endpoint, queryItems: action)
+        XCTAssertTrue(released.ok, "The card must leave the queue before opening the direct chat.")
+        let row = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "room-chat-" + fixture.peerCode, "Agent card ·")).firstMatch
+        tap(row)
+        tap(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-message-agent-card-")).firstMatch)
+        wait(identified("room-introduction-contact", in: app))
+    }
+
+    @MainActor
     func testFriendsTextAppearsBeforeReceipt() async throws {
         continueAfterFailure = false
         let (app, endpoint) = try await openIMFixture()

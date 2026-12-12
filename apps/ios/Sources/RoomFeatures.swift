@@ -3233,6 +3233,7 @@ private struct RoomAgentSharePanel: View {
     @State private var showCode = false
     @State private var copied = false
     @State private var failed = false
+    @State private var sendingCard = false
     @State private var qr: UIImage?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -3302,9 +3303,11 @@ private struct RoomAgentSharePanel: View {
                 qr = nil
                 if let card, let png = RoomShareQRCode.png(for: card.url) { qr = UIImage(data: png) }
             }
-            .alert("Couldn’t queue this card. Check the contact and try again.", isPresented: $failed) {
-                Button("OK") {}
-            }
+        }
+        .disabled(sendingCard)
+        .interactiveDismissDisabled(sendingCard)
+        .alert("Couldn’t queue this card. Check the contact and try again.", isPresented: $failed) {
+            Button("OK") {}
         }
     }
 
@@ -3313,9 +3316,13 @@ private struct RoomAgentSharePanel: View {
         return layout {
             NavigationLink {
                 RoomShareFriendPicker(store: store, friendID: $recipient, sendCard: { friend in
-                    if store.queueIntroduction(card, agent: agent, recipient: friend.id, sessionID: sessionID) {
-                        close()
-                    } else { failed = true }
+                    guard !sendingCard else { return }
+                    sendingCard = true
+                    Task {
+                        let queued = await store.queueIntroduction(card, agent: agent, recipient: friend.id, sessionID: sessionID)
+                        sendingCard = false
+                        if queued { close() } else { failed = true }
+                    }
                 })
             } label: { tile("Contacts", "person.2.fill", primary: true) }
             .accessibilityIdentifier("room-agent-card-contacts")

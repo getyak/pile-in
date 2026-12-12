@@ -838,3 +838,4 @@
 "Agent card" = "Agent 名片";
 "View contact" = "查看联系人";
 "The sender provided this name. Check with the contact before requesting access." = "名称由分享者提供。申请使用前，请先与联系人确认。";
+"Agent card · %@" = "Agent 名片 · %@";

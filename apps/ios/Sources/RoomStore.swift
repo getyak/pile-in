@@ -3371,11 +3371,19 @@ final class RoomStore {
         return RoomAgentIntroduction.parse(value, origin: origin)
     }
 
-    func queueIntroduction(_ card: RoomAgentIntroduction, agent: RoomAgent, recipient: String, sessionID: UUID) -> Bool {
+    func queueIntroduction(_ card: RoomAgentIntroduction, agent: RoomAgent, recipient: String, sessionID: UUID) async -> Bool {
         guard sessionID == accountSessionID, introduction(for: agent) == card,
               let friend = acceptedFriends.first(where: { $0.id == recipient }) else { return false }
         let chat = chats.first { $0.kind == .friend && $0.id == friend.id }
             ?? RoomChat(id: friend.id, title: friend.name, summary: "", kind: .friend, time: nil, unreadCount: 0)
+        // A share can originate outside a chat. The outbox needs the timeline for ordering and reconciliation.
+        guard let scope = friendsConversationScope(in: chat) else { return false }
+        if messages[chat.id] == nil {
+            guard await loadMessages(chat: chat) else { return false }
+        }
+        guard !Task.isCancelled, sessionID == accountSessionID, introduction(for: agent) == card,
+              acceptedFriends.contains(friend), friendsConversationScope(in: chat) == scope,
+              messages[chat.id] != nil else { return false }
         return queueFriendsText(card.url.absoluteString, in: chat, targetAgentID: nil, replyTo: nil)
     }
 
@@ -5463,7 +5471,8 @@ final class RoomStore {
             }
             let previewTime = latestPreview == nil ? last?.time ?? times[friend.id] : latestPreview?.createdAt
             let time = [previewTime, directInbox?[friend.id]?.lastMessageAt].compactMap { $0 }.max()
-            return RoomChat(id: friend.id, title: friend.name, summary: summary, kind: .friend,
+            let preview = introduction(in: summary).map { String(localized: "Agent card · \($0.name)") } ?? summary
+            return RoomChat(id: friend.id, title: friend.name, summary: preview, kind: .friend,
                             time: time, unreadCount: unread ? 1 : 0,
                             manualUnread: conversationReads?["direct/" + friend.id]?.manualUnread == true)
         }
