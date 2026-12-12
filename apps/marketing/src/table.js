@@ -116,7 +116,9 @@ export function mountTable(container, motionButton) {
   let paused = preference.matches;
   let inView = true;
   let frame = 0;
-  let first = null;
+  let previous = null;
+  let time = 0;
+  const preview = container.parentElement.querySelector(".peek");
   let baseAngle = 0;
   let pointerAngle = 0;
   let pitch = 0;
@@ -124,8 +126,10 @@ export function mountTable(container, motionButton) {
 
   function draw(now) {
     frame = 0;
-    first ??= now;
-    const time = (now - first) / 1000;
+    if (!paused && previous !== null) time += Math.min(now - previous, 100) / 1000;
+    previous = now;
+    const step = String(Math.floor(time / 3.5) % 3);
+    if (preview.dataset.step !== step) preview.dataset.step = step;
     if (paused) {
       layout.rotation.set(0, baseAngle, 0);
     } else {
@@ -133,7 +137,7 @@ export function mountTable(container, motionButton) {
       layout.rotation.x = MathUtils.lerp(layout.rotation.x, pitch, .08);
     }
     furniture.forEach(({ piece, shadow, home }, index) => {
-      const entrance = paused ? 1 : MathUtils.smoothstep(time, index * .1, .64 + index * .1);
+      const entrance = paused ? 1 : MathUtils.smoothstep(time, index * .32, .7 + index * .32);
       const spread = 1 + (1 - entrance) * .15;
       piece.position.set(home[0] * spread, (1 - entrance) * .24, home[1] * spread);
       shadow.position.x = piece.position.x;
@@ -149,6 +153,7 @@ export function mountTable(container, motionButton) {
 
   function updateMotion(next) {
     paused = next;
+    previous = null;
     motionButton.setAttribute("aria-pressed", String(paused));
     motionButton.setAttribute("aria-label", paused ? "Play table animation" : "Pause table animation");
     motionButton.firstElementChild.textContent = paused ? "▶" : "Ⅱ";

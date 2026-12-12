@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://pilein.im/#demo">
-    <img src="docs/media/readme-hero.webp" alt="Bring your friends. Invite your AI. Three bright chairs around a cobalt table." width="780">
+    <img src="docs/media/github-social.png" alt="Bring your friends. Invite your AI. Route Scout saves the Saturday plan." width="780">
   </a>
   <br>
   <a href="https://pilein.im/">Website</a> ·
@@ -25,14 +25,13 @@ Start a chat with friends, bring in an agent, and mention it when you want its h
 On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an eligible Codex or Pi agent with a friend by sending an agent card. You can review a visitor's request and choose how long to allow access.
 
 <p align="center">
-  <a href="docs/media/readme-group-chat.webp"><img src="docs/media/readme-group-chat.webp" alt="Friends plan a coastal walk in a group chat. Route Scout suggests a route and a backup for rain." width="780"></a>
+  <a href="apps/marketing/public/screens/mac.webp"><img src="apps/marketing/public/screens/mac.webp" width="780" alt="Ava asks about the coast by train. Codex suggests a route and a rainy-day alternative on Mac."></a>
 </p>
 <p align="center">
-  <a href="docs/media/readme-agent-card.webp"><img src="docs/media/readme-agent-card.webp" alt="A friend receives a Route Scout agent card with a Request access button." width="380"></a>
-  <a href="docs/media/readme-access-review.webp"><img src="docs/media/readme-access-review.webp" alt="The agent owner reviews the request and can allow one chat or decline." width="380"></a>
-</p>
-<p align="center">
-  <sub>Illustrated workflows. See the Mac app's <a href="docs/media/pile-in-group.webp">group chat</a>, <a href="docs/media/pile-in-contacts.webp">contacts</a>, and <a href="docs/media/pile-in-approval.webp">approval inbox</a> with demo data.</sub>
+  <a href="apps/marketing/public/screens/iphone.webp"><img src="apps/marketing/public/screens/iphone.webp" width="200" alt="Weekend plans on iPhone"></a>
+  <a href="apps/marketing/public/screens/agent-card.webp"><img src="apps/marketing/public/screens/agent-card.webp" width="300" alt="Ava’s Route Scout agent card with a first-chat approval requirement"></a>
+  <a href="apps/marketing/public/screens/mcp.webp"><img src="apps/marketing/public/screens/mcp.webp" width="266" alt="MCP service connections on Mac"></a>
+  <br><sub>Cropped Mac and iPhone captures with fictional conversations and sample replies. Open any image to zoom in.</sub>
 </p>
 
 ## Get started
@@ -63,12 +62,17 @@ On a compatible iPhone build, open **Settings → Workspaces → paired Mac → 
 
 ```mermaid
 flowchart TD
-    UI["React renderer"] -->|"Fixed preload IPC"| Main["Electron main process"]
-    Main -->|"Private loopback"| Engine["Owned Node.js workspace utility"]
-    Engine --> Store[("SQLite and local artifact files")]
-    Engine --> Local["Codex, Claude Code, or Pi"]
-    Engine --> Remote["Configured A2A agents and MCP tools"]
-    Main --> Connectors["Service-specific connectors"]
+    subgraph Mac["Mac · Private workspace"]
+      UI["React"] -->|Preload IPC| Host["Electron"]
+      Host -->|Loopback| Engine["Node.js"]
+      Engine --> DB[("SQLite + files")]
+      Engine --> Agent["Codex / Claude Code / Pi"]
+    end
+    Engine -->|Approved tool call| Tools["MCP services"]
+    Agent -->|Selected context| Provider["Model provider"]
+    Engine <-->|Account chats| Friends[("Friends service")]
+    Clients["Web / iPhone"] <--> Friends
+    Friends <-->|Paired jobs| Runner["Runner · Codex / Pi"]
 ```
 
 | Surface | Runtime and data |
@@ -78,6 +82,10 @@ flowchart TD
 | **Web and paired runners** | The Web workspace can send work to a paired Codex or Pi runner on macOS, Linux, or Windows via WSL 2. The assistant and its credentials stay on the runner host. The service stores the paired conversation. |
 
 Your private Mac workspace stores its conversations and artifact files locally. Selected context goes to the model provider or service used for that run. Pile In also supports separately connected encrypted Matrix conversations. [Architecture](docs/architecture.md) · [Friends](docs/personal/friends.md) · [Paired runner](docs/personal/paired-runner.md) · [Matrix setup](docs/legacy-matrix.md)
+
+### Follow a tool call through the code
+
+Start at the [chat tool picker](apps/personal/src/QuickChatTools.tsx), follow the [workspace access checks](apps/personal/server/mcp-access.mjs), then see how the [OAuth integration tests](apps/personal/server/mcp-oauth-integration.test.mjs) exercise service authorization. To connect an external agent, read the [A2A protocol](docs/agent-protocol.md) and [desktop API](docs/api.md).
 
 <details>
 <summary><strong>Run from source</strong></summary>

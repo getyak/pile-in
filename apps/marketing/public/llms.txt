@@ -1,6 +1,6 @@
 # Pile In
 
-> An open-source inbox for your chats and your AI agents. Manage Codex, Claude Code and Pi in one app, use an agent a friend shares, or share your own with access you control.
+> Open-source group chat for friends and AI agents. Manage Codex, Claude Code and Pi in one app, use an agent a friend shares, or share your own with access you control.
 
 Pile In runs on Web, macOS and iPhone, and pairs a runner on macOS, Linux or Windows with WSL 2 to run an agent on your own machine. The project is Apache-2.0.
 
