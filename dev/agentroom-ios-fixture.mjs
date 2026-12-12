@@ -374,7 +374,7 @@ try {
   workspace = await openWorkspace('source', {
     port: 0, publicOrigin: sourceOrigin, ownerCode: phone.profile.code, pairingCodeHash: digest(pairingCode),
     sourceName: 'Fixture Mac', agentIds: [agentId], allowApprovals: true, allowSharing: true,
-    allowWebChats: accountWorkspaceEnabled,
+    allowWebChats: accountWorkspaceEnabled, allowMCPConnections: accountWorkspaceEnabled,
   });
   await signInWorkspace(workspace, emails.phone, phone, 'Mac Codex');
   if (model) {

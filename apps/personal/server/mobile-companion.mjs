@@ -16,6 +16,7 @@ import { mobileThreadIndexBatchSize } from './friends-mobile-sources.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { nativeAgentCardPortrait, nativeContactPhoto } from './native-agent-card-portrait.mjs';
 import { robotPortrait } from './agent-card-portrait.mjs';
+import { mobileOAuthCallbackPath } from './mcp-oauth.mjs';
 import { friendGroupID } from './friends-groups.mjs';
 
 const prefix = '/api/mobile/v1';
@@ -68,7 +69,7 @@ function sourceOrigin(value) {
 }
 
 function checkConfig(value, allowEphemeralPort = false) {
-  const flags = ['allowApprovals', 'allowSharing', 'allowWebChats', 'allowWebApprovalPreview', 'allowWebApprovalDecisions'];
+  const flags = ['allowApprovals', 'allowSharing', 'allowWebChats', 'allowWebApprovalPreview', 'allowWebApprovalDecisions', 'allowMCPConnections'];
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some(key => !['port', 'publicOrigin', 'ownerCode', 'pairingCodeHash', 'sourceName', 'sourceId', 'agentIds', ...flags, 'accessEpoch'].includes(key))
     || !Number.isInteger(value.port) || value.port < (allowEphemeralPort ? 0 : 1024) || value.port > 65_535
@@ -249,13 +250,15 @@ function projectCardRequest(request) {
 }
 
 export function createMobileCompanion({
-  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, appendMessage, sharing, groupSharing,
+  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, sharing, groupSharing,
   refreshAgents = async () => {}, onThreadChanged = () => {}, afterDecision = () => {},
   guardRequest = () => {}, beginMutation = () => () => {}, canPublishCatalog = () => true, publishCatalog, publishNotice, ownedWorkspaceRelay, activityRelay,
   publishThreadIndex, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
   prepareContactPortrait = nativeContactPhoto,
 }) {
   const config = accountWorkspace ? { ...accountWorkspace, allowWebChats: true } : checkConfig(input, true);
+  const mcpEnabled = Boolean(mcp && config.allowMCPConnections);
+  const mcpRedirect = mcpEnabled && config.publicOrigin.startsWith('https://') ? config.publicOrigin + mobileOAuthCallbackPath : null;
   let approvalConsentKey;
   let pendingPairing, pairingTimer;
   let closing = false;
@@ -627,6 +630,7 @@ export function createMobileCompanion({
     changed();
     return { ...sourceIdentity, explicitShareAudience: true, shareExpiration: true, shareApproval: true, shareOnboarding: true, textAttachments: true,
       ...(config.allowSharing && groupSharing && { groupAgentSharing: true }),
+      ...(mcpEnabled && { mcpConnections: true }),
       ...(activity && { liveActivityBinding: true }), ...(consentKey && { approvalConsentDigests: true, approvalConsentLegacyReplacement: true }),
       agents, threads, approvals,
       ...(lastThreadIndex && { indexedThreadIds: threads.filter(thread => indexedThreads.has(thread.id)).map(thread => thread.id) }) };
@@ -826,6 +830,34 @@ export function createMobileCompanion({
     if (path === '/pair/request' && method === 'POST') return requestPairing(request, token);
     if (path === '/pair' && method === 'POST') return pair(request, token);
     if (path === '/state' && method === 'GET') return snapshot(access, deviceId);
+    if (mcpEnabled && path === '/mcp' && method === 'GET') {
+      return { presets: mcp.catalog(), browserAuthorization: Boolean(mcpRedirect), flow: mcp.oauth.mobileProgress(deviceId) };
+    }
+    if (mcpEnabled && path === '/mcp/connect' && method === 'POST') {
+      const { presetId, token } = await body(request, ['presetId', 'token']);
+      if (token !== undefined && !mcpRedirect) throw forbidden();
+      return { ...await mcp.connect(presetId, token, () => authorize(access.current), access.revalidate), browserAuthorization: Boolean(mcpRedirect) };
+    }
+    if (mcpEnabled && path === '/mcp/oauth' && method === 'POST') {
+      if (!mcpRedirect) throw forbidden();
+      const { presetId } = await body(request, ['presetId']);
+      const preset = mcp.catalog().find(item => item.id === presetId && item.auth === 'oauth');
+      if (!preset) throw invalid();
+      if (preset.connectionId && !preset.authorization) throw forbidden();
+      return mcp.oauth.start({ presetId, ...(preset.connectionId && { connectionId: preset.connectionId }) },
+        undefined, { redirectUri: mcpRedirect, deviceId, check: () => authorize(access.current) });
+    }
+    const oauthFlow = mcpEnabled && path.match(/^\/mcp\/oauth\/([A-Za-z0-9_-]{1,128})(?:\/(cancel|complete))?$/);
+    if (oauthFlow && method === 'GET' && !oauthFlow[2]) {
+      return mcp.oauth.mobileStatus(oauthFlow[1], deviceId);
+    }
+    if (oauthFlow && method === 'POST' && oauthFlow[2] === 'complete') {
+      return mcp.oauth.completeMobile(oauthFlow[1], deviceId, () => authorize(access.current), access.revalidate);
+    }
+    if (oauthFlow && method === 'POST' && oauthFlow[2] === 'cancel') {
+      if (store.get('mcp_oauth_flow', oauthFlow[1])?.mobileDeviceId !== deviceId) throw missing();
+      return mcp.oauth.cancel(oauthFlow[1]);
+    }
     if (path === '/device' && method === 'DELETE') {
       store.delete(accessKind, deviceId);
       activity?.wake();
@@ -893,6 +925,13 @@ export function createMobileCompanion({
   const server = createServer(async (request, response) => {
     const finish = request.method === 'GET' ? null : beginMutation();
     try {
+      // The browser callback accepts only a registered HTTPS redirect and
+      // matching state. Exchange starts from the authenticated device poll.
+      if (mcpRedirect && request.method === 'GET' && request.url?.startsWith(mobileOAuthCallbackPath + '?')) {
+        guardRequest();
+        mcp.oauth.receiveMobileCallback(new URL(request.url, mcpRedirect), response, mcpRedirect);
+        return;
+      }
       if (request.headers.origin !== undefined || request.headers['sec-fetch-site'] !== undefined) throw forbidden();
       if (typeof request.url !== 'string' || !request.url.startsWith(prefix + '/')) throw missing();
       const path = request.url.slice(prefix.length);

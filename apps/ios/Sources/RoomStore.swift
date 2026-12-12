@@ -4613,6 +4613,21 @@ final class RoomStore {
         return environment == "development" || environment == "production"
     }
 
+    func allowsMCPConnections(_ sourceID: String) -> Bool {
+        sourceStates[sourceID]?.mcpConnections == true
+    }
+
+    func mcpRequest<Value: Decodable & Sendable>(
+        _ type: Value.Type, _ sourceID: String, _ path: String, body: [String: String]? = nil
+    ) async throws -> Value {
+        guard let transport = source(sourceID) else {
+            throw RoomServerError(status: 0, message: String(localized: "Workspace unavailable"))
+        }
+        let result = try await transport.call(type, path, body: body)
+        guard isCurrentSource(transport), !Task.isCancelled else { throw CancellationError() }
+        return result
+    }
+
     private func source(_ id: String) -> SourceTransport? {
         guard !retiredSourceIds.contains(id), let account,
               let credentials = sourceCredentials.first(where: { $0.sourceId == id }) else { return nil }

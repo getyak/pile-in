@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:net';
+import { createServer as createHTTPServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { openFriendsService } from './friends-service.mjs';
@@ -65,6 +66,48 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
   clock += 60_000;
   const sourceOrigin = 'https://source.example.test';
   const pairingCode = token();
+  let issuedTokens = 0, registeredRedirect;
+  const upstream = createHTTPServer(async (req, res) => {
+    const origin = `http://127.0.0.1:${upstream.address().port}`;
+    const send = (status, body, headers) => {
+      res.writeHead(status, { 'content-type': 'application/json', ...headers });
+      res.end(JSON.stringify(body));
+    };
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const data = Buffer.concat(chunks).toString();
+    if (req.url === '/mcp') {
+      if (req.headers.authorization !== 'Bearer fixture-upstream-access-token') {
+        return send(401, {}, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
+      }
+      const rpc = JSON.parse(data);
+      if (rpc.method === 'notifications/initialized') { res.writeHead(202).end(); return; }
+      const result = rpc.method === 'initialize'
+        ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fixture' } }
+        : { tools: [{ name: 'read_fixture', inputSchema: { type: 'object' } }] };
+      return send(200, { jsonrpc: '2.0', id: rpc.id, result });
+    }
+    if (req.url === '/.well-known/oauth-protected-resource/mcp') {
+      return send(200, { resource: origin + '/mcp', authorization_servers: [origin] });
+    }
+    if (req.url === '/.well-known/oauth-authorization-server') {
+      return send(200, { issuer: origin, authorization_endpoint: origin + '/authorize', token_endpoint: origin + '/token',
+        registration_endpoint: origin + '/register', code_challenge_methods_supported: ['S256'] });
+    }
+    if (req.url === '/register') {
+      registeredRedirect = JSON.parse(data).redirect_uris[0];
+      return send(201, { client_id: 'fixture-mcp-client' });
+    }
+    if (req.url === '/token') {
+      assert.equal(new URLSearchParams(data).get('redirect_uri'), registeredRedirect);
+      issuedTokens++;
+      return send(200, { access_token: 'fixture-upstream-access-token', token_type: 'Bearer' });
+    }
+    return send(404, {});
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const mcpEndpoint = `http://127.0.0.1:${upstream.address().port}/mcp`;
   const executed = [];
   const execute = async ({ prompt }) => {
     executed.push(prompt);
@@ -95,12 +138,13 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
     },
     discoverLocalAgents: async () => ({ agents: [{ id: 'pi', name: 'Pi', installed: true, auth: { status: 'configured' },
       execution: { supported: true } }] }),
+    toolPresets: [{ id: 'fixture', type: 'mcp', name: 'Fixture MCP', description: 'Isolated', url: mcpEndpoint, auth: 'oauth' }],
     executeLocalAgent: execute, onChange: () => workspaceEvents.emit('update'),
     onMobilePairingPrompt: prompt => { pairingPrompt = prompt; },
     agentCardBinding: async () => ({ backend: 'pi', execution: { agentId: 'pi', provider: 'fixture', model: 'fixture' }, fingerprint: 'fixture' }),
     agentCardExecutor: { execute, close: async () => {} },
     mobileCompanion: { port: 0, publicOrigin: sourceOrigin, ownerCode: phone.profile.code, pairingCodeHash: digest(pairingCode),
-      sourceName: 'Fixture Mac', agentIds: ['agent_pi'], allowApprovals: true, allowSharing: true },
+      sourceName: 'Fixture Mac', agentIds: ['agent_pi'], allowApprovals: true, allowSharing: true, allowMCPConnections: true },
   });
   const macAddress = await app.listen();
   const desktop = (path, body) => request('http://127.0.0.1:' + macAddress.port + '/api' + path, body);
@@ -146,6 +190,35 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
   assert.equal((await desktop('/mobile/v1/state')).status, 404);
   const state = await ok(mobile('/state'));
   assert.equal(state.sourceId, sourceId);
+  assert.equal(state.mcpConnections, true);
+  assert.equal((await request(mobileBase + '/mcp', null, { token: proof })).status, 401);
+  assert.equal((await ok(mobile('/mcp'))).presets[0].id, 'fixture');
+  assert.equal((await mobile('/mcp/oauth', { url: mcpEndpoint })).status, 400);
+  const oauth = await ok(mobile('/mcp/oauth', { presetId: 'fixture' }));
+  const authorization = new URL(oauth.authorizationUrl);
+  assert.equal(registeredRedirect, sourceOrigin + '/api/mobile/v1/mcp/oauth/callback');
+  assert.equal((await ok(mobile('/mcp'))).flow.id, oauth.id);
+  assert.equal((await ok(mobile('/mcp/oauth', { presetId: 'fixture' }))).id, oauth.id);
+  const callback = new URL(mobileBase + '/mcp/oauth/callback');
+  callback.search = new URLSearchParams({ state: authorization.searchParams.get('state'), code: 'fixture-mcp-code' });
+  const wrongState = new URL(callback);
+  wrongState.searchParams.set('state', 'mismatch');
+  const wrongCallback = await fetch(wrongState);
+  assert.equal(wrongCallback.status, 400);
+  const received = await fetch(callback, { headers: { 'sec-fetch-site': 'cross-site' } });
+  assert.equal(received.status, 200);
+  assert.doesNotMatch(await received.text(), /fixture-mcp-code|fixture-upstream-access-token/);
+  const oauthPath = '/mcp/oauth/' + oauth.id;
+  assert.equal((await ok(mobile(oauthPath))).state, 'callback_received');
+  assert.equal((await request(mobileBase + oauthPath + '/complete', {}, { token: proof })).status, 401);
+  assert.equal(issuedTokens, 0);
+  const complete = await ok(mobile(oauthPath + '/complete', {}));
+  assert.equal(complete.state, 'ready');
+  assert.equal(issuedTokens, 1);
+  assert.equal((await ok(mobile(oauthPath + '/complete', {}))).state, 'ready');
+  assert.equal(issuedTokens, 1);
+  assert.equal((await ok(mobile('/mcp'))).presets[0].connectionId, complete.connectionId);
+  assert.equal((await ok(desktop(`/connections/${complete.connectionId}/tools`))).tools[0].name, 'read_fixture');
   const available = await eventually(() => friendsAction('mobile-source-list', { includeDiscovered: true }, phone.sessionToken),
     reply => reply.body.sources?.some(source => source.id === sourceId && source.webChat?.online));
   assert.equal(available.body.sources.find(source => source.id === sourceId).origin, sourceOrigin);

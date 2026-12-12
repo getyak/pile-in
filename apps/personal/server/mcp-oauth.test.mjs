@@ -154,20 +154,21 @@ test('discovers metadata, registers a client, completes PKCE authorization and k
 });
 
 test('rejects a callback whose state does not match and never exchanges a token', async t => {
-  const { service, oauth, settled } = await fixture(t);
+  const { service, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
   const redirect = new URL(new URL(flow.authorizationUrl).searchParams.get('redirect_uri'));
   redirect.search = new URLSearchParams({ code: 'synthetic-code', state: 'forged-state' }).toString();
   const response = await fetch(redirect);
-  assert.equal(response.status, 200);
-  const status = await settled(flow.id);
-  assert.equal(status.state, 'failed');
+  assert.equal(response.status, 400);
+  assert.equal(oauth.status(flow.id).state, 'waiting');
   assert.equal(service.calls.token, 0);
+  await authorize(flow);
+  assert.equal((await settled(flow.id)).state, 'ready');
 });
 
 test('a refusal in the browser settles without a token exchange and keeps the service text out of the record', async t => {
   const cases = [
-    ['access_denied', '这次授权被拒绝了，多半是你在页面上点了拒绝；需要时可以重新发起授权'],
+    ['access_denied', '服务拒绝了这次授权。请在浏览器核对账号和访问权限后重试'],
     ['server_error', '服务没有完成这次授权，请重新发起'],
     ['temporarily_unavailable', '服务暂时无法完成这次授权，请稍后重新发起'],
     // An `error` parameter that is present but empty is still a refusal.
@@ -248,6 +249,7 @@ test('refreshes an expired access token once and rotates the stored credential',
   const after = store.require('connection', connectionId);
   assert.notEqual(after.credentialRef, before.credentialRef);
   assert.equal(store.vault.authorization(after).Authorization, 'Bearer synthetic-access-token-2');
+  assert.equal(oauth.markUnauthorized(before), false);
   assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
   assert.throws(() => store.vault.authorization(before), /凭据/);
 });
@@ -341,7 +343,7 @@ test('a grant whose token can no longer be read says it was not asked, and is st
   assert.ok(!store.get('mcp_oauth_connection', connectionId));
 });
 
-test('a renewal whose new credential cannot be verified leaves the working grant in place', { timeout: 30_000 }, async t => {
+test('a rotated refresh token cannot be replayed after MCP verification fails', { timeout: 30_000 }, async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
   await authorize(flow);
@@ -350,13 +352,14 @@ test('a renewal whose new credential cannot be verified leaves the working grant
   const metadata = store.require('mcp_oauth_connection', connectionId);
   store.put('mcp_oauth_connection', { ...metadata, expiresAt: new Date(Date.now() - 1000).toISOString() });
   // The service issues a new credential but stops answering tool discovery, so
-  // the candidate cannot be proven. Nothing replaces the working credential
-  // and the connection must not be reported as needing a new authorization.
+  // the candidate cannot be proven. The old refresh token may be invalid.
   service.blockMcp(true);
-  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /verification failed/);
+  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /重新授权/);
   assert.equal(service.calls.token, 2);
-  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorization_uncertain');
   assert.equal(store.require('connection', connectionId).credentialRef, before.credentialRef);
+  await assert.rejects(() => oauth.ensureFresh(before), /重新授权/);
+  assert.equal(service.calls.token, 2);
 });
 
 test('a client registration lives only as long as its connection or its unsettled flow', { timeout: 30_000 }, async t => {
