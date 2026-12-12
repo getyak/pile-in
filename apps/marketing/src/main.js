@@ -6,7 +6,7 @@ const people = {
   ava: { name: "Ava", mark: "A", color: "peach", role: "Friend" },
   max: { name: "Max", mark: "M", color: "blue", role: "Friend" },
   kit: { name: "Scout", mark: "✦", color: "lime", role: "AI · guide" },
-  scout: { name: "Scout", mark: "✳", color: "", role: "AI · researcher" },
+  scout: { name: "Route Scout", mark: "✳", color: "", role: "AI · researcher" },
   draft: { name: "Draft", mark: "✳", color: "", role: "AI · writer" },
   you: { name: "You", mark: "Y", color: "blue", role: "You" },
 };
@@ -255,7 +255,8 @@ for (const button of installSteps) {
 
 render();
 const art = document.querySelector("[data-table]");
-if ("IntersectionObserver" in window) {
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+if ("IntersectionObserver" in window && !navigator.connection?.saveData && !reduced.matches) {
   const observer = new IntersectionObserver((entries) => {
     if (entries.some((entry) => entry.isIntersecting)) {
       observer.disconnect();

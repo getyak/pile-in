@@ -4,20 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f7f5eb">
-    <title>Pile In | Manage and share AI agents with friends</title>
-    <meta name="description" content="Manage Codex, Claude Code and Pi in one app. Use an agent shared by a friend, or share your own Codex or Pi agent with access you control.">
+    <title>Pile In | Open-source group chat for friends and AI agents</title>
+    <meta name="description" content="Bring friends and AI agents into one group chat. Try a weekend plan together, connect Codex, Claude Code or Pi on Mac, and control who can use your agent.">
     <link rel="canonical" href="https://pilein.im/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Pile In">
     <meta property="og:locale" content="en_US">
     <meta property="og:url" content="https://pilein.im/">
-    <meta property="og:title" content="Pile In | Manage and share AI agents with friends">
-    <meta property="og:description" content="Manage Codex, Claude Code and Pi in one app. Use an agent shared by a friend, or share your own Codex or Pi agent with access you control.">
+    <meta property="og:title" content="Pile In | Open-source group chat for friends and AI agents">
+    <meta property="og:description" content="Bring friends and AI agents into one group chat. Try a weekend plan together, connect Codex, Claude Code or Pi on Mac, and control who can use your agent.">
     <meta property="og:image" content="https://pilein.im/pile-in-share.jpg">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Pile In's blue table with three colorful chairs and the words Bring your friends. Invite your AI.">
+    <meta property="og:image:alt" content="Bring your friends. Invite your AI. Four seats around a blue table and a Saturday plan saved by Route Scout.">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="./pile-in.png" type="image/png" sizes="72x72">
     <script type="application/ld+json">
@@ -55,12 +55,12 @@
     <main id="main">
       <section class="hero shell" aria-labelledby="tagline">
         <div class="hero-copy">
-          <h1 id="tagline">Your AI agents.<br><span>One place.</span></h1>
-          <p>Keep your AI agents in one open-source app. Use a friend’s agent or share one of your own.</p>
+          <h1 id="tagline">Bring your friends.<br><span>Invite your AI.</span></h1>
+          <p>An open-source group chat for friends and AI agents. Bring Codex, Claude Code or Pi on Mac.</p>
           <div class="hero-actions">
-            <a class="button ink" href="https://app.pilein.im/app" data-testid="marketing-open-web">Open Web <span aria-hidden="true">↗</span></a>
-            <a class="button outline" href="#download">Get Pile In <span aria-hidden="true">↓</span></a>
-            <a class="hero-demo" href="#demo">Try the demo</a>
+            <a class="button ink" href="#demo" data-testid="marketing-try-demo">Try the demo <span aria-hidden="true">↓</span></a>
+            <a class="button outline" href="https://app.pilein.im/app" data-testid="marketing-open-web">Open Web <span aria-hidden="true">↗</span></a>
+            <a class="hero-demo" href="#download">Get Pile In</a>
           </div>
         </div>
 
@@ -72,9 +72,60 @@
           <div class="peek" aria-hidden="true">
             <div class="peek-title"><span class="mini-pile"><i></i><i></i><i></i></span> Weekend plans</div>
             <div class="peek-message"><i>A</i><div><b>Ava</b><span>Somewhere by the water?</span></div></div>
-            <div class="peek-message"><i>✦</i><div><b>Scout</b><span>I saved two ideas. Want to vote?</span></div></div>
+            <div class="peek-message"><i>✦</i><div><b>Scout</b><span>Coast walk or river picnic?</span></div></div>
+            <div class="peek-message"><i>✓</i><div><b>Vote closed</b><span>Coast walk wins.</span></div></div>
+            <div class="peek-message"><i>✦</i><div><b>Scout saved a plan</b><span>Sat, 10 AM · Meet at the station</span></div></div>
           </div>
         </figure>
+      </section>
+
+      <section class="demo-band" id="demo" aria-labelledby="demo-heading">
+        <div class="shell demo-layout">
+          <div class="demo-copy">
+            <h2 id="demo-heading">Pick a plan <br>together.</h2>
+            <div class="scenarios" role="group" aria-label="Example groups">
+              <button type="button" data-scenario="weekend" data-testid="marketing-scenario-weekend" aria-pressed="true"><span>Weekend plans</span><span aria-hidden="true">↗</span></button>
+              <button type="button" data-scenario="opinion" data-testid="marketing-scenario-opinion" aria-pressed="false"><span>A second opinion</span><span aria-hidden="true">↗</span></button>
+              <button type="button" data-scenario="make" data-testid="marketing-scenario-make" aria-pressed="false"><span>Make a small thing</span><span aria-hidden="true">↗</span></button>
+            </div>
+            <p class="demo-foot">An interactive example with sample replies. No sign-in needed.</p>
+          </div>
+
+          <div class="product-window" data-testid="marketing-chat">
+            <div class="window-bar"><span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span><span>Pile In</span></div>
+            <div class="product-body">
+              <aside class="members" aria-label="Group members">
+                <div class="app-wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Pile In</div>
+                <div class="current-chat"><span class="mini-pile" aria-hidden="true"><i></i><i></i><i></i></span><span data-room-name>Weekend plans</span></div>
+                <p>In this chat</p>
+                <div data-members></div>
+              </aside>
+              <div class="chat">
+                <div class="chat-top">
+                  <div><h3 data-room-name>Weekend plans</h3><small data-room-detail>2 friends · 2 AI</small></div>
+                  <button type="button" class="chat-action" data-invite data-testid="marketing-invite">Invite <span aria-hidden="true">↗</span></button>
+                </div>
+                <div class="timeline" role="region" tabindex="0" aria-label="Messages" data-timeline data-testid="marketing-timeline"></div>
+                <form class="composer" data-composer>
+                  <label class="visually-hidden" for="demo-message">Message the group</label>
+                  <input id="demo-message" placeholder="Message the group…" maxlength="500" autocomplete="off" required data-testid="marketing-message">
+                  <button class="send" type="submit" aria-label="Send demo message" data-testid="marketing-send">↑</button>
+                </form>
+                <span class="visually-hidden" role="status" data-chat-status></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="screens shell" aria-labelledby="screens-title">
+        <div>
+          <h2 id="screens-title">What if it rains?</h2>
+          <p>Ask in the group. Everyone can see the route, the meeting time and the backup plan.</p>
+          <a href="./screens/mac.webp"><img src="./screens/mac.webp" width="1800" height="545" loading="lazy" decoding="async" alt="On Mac, Ava asks about trains and Codex suggests the lighthouse or the maritime museum."></a>
+          <small>Mac and iPhone app captures with sample conversations.</small>
+        </div>
+        <a href="./screens/iphone.webp"><img src="./screens/iphone.webp" width="722" height="1440" loading="lazy" decoding="async" alt="Friends and Route Scout agree on a Saturday walk on iPhone."></a>
       </section>
 
       <section class="agent-workflows shell" id="agents" aria-labelledby="agents-heading">
@@ -90,7 +141,7 @@
           </li>
           <li>
             <h3><a href="./agents/#share" data-testid="marketing-share-agent">Share an agent with friends</a></h3>
-            <p>Send a card for an eligible Codex or Pi agent. Choose who can use it and revoke access when you need to.</p>
+            <p>Send a card for an eligible Codex or Pi agent. Choose who can use it and revoke access when you need to. <a class="text-link" href="./screens/agent-card.webp">See an agent card</a></p>
           </li>
         </ul>
         <a class="text-link" href="./agents/zh-cn/" lang="zh-CN" hreflang="zh-CN" data-testid="marketing-agent-workflows-zh">中文 Agent 使用指南 <span aria-hidden="true">↗</span></a>
@@ -231,43 +282,11 @@
         </div>
       </section>
 
-      <section class="demo-band" id="demo" aria-labelledby="demo-heading">
-        <div class="shell demo-layout">
-          <div class="demo-copy">
-            <h2 id="demo-heading">Try it with <br>a group.</h2>
-            <div class="scenarios" role="group" aria-label="Example groups">
-              <button type="button" data-scenario="weekend" data-testid="marketing-scenario-weekend" aria-pressed="true"><span>Weekend plans</span><span aria-hidden="true">↗</span></button>
-              <button type="button" data-scenario="opinion" data-testid="marketing-scenario-opinion" aria-pressed="false"><span>A second opinion</span><span aria-hidden="true">↗</span></button>
-              <button type="button" data-scenario="make" data-testid="marketing-scenario-make" aria-pressed="false"><span>Make a small thing</span><span aria-hidden="true">↗</span></button>
-            </div>
-            <p class="demo-foot">An interactive example with sample replies. No sign-in needed.</p>
-          </div>
-
-          <div class="product-window" data-testid="marketing-chat">
-            <div class="window-bar"><span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span><span>Pile In</span></div>
-            <div class="product-body">
-              <aside class="members" aria-label="Group members">
-                <div class="app-wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Pile In</div>
-                <div class="current-chat"><span class="mini-pile" aria-hidden="true"><i></i><i></i><i></i></span><span data-room-name>Weekend plans</span></div>
-                <p>In this chat</p>
-                <div data-members></div>
-              </aside>
-              <div class="chat">
-                <div class="chat-top">
-                  <div><h3 data-room-name>Weekend plans</h3><small data-room-detail>2 friends · 2 AI</small></div>
-                  <button type="button" class="chat-action" data-invite data-testid="marketing-invite">Invite <span aria-hidden="true">↗</span></button>
-                </div>
-                <div class="timeline" role="region" tabindex="0" aria-label="Messages" data-timeline data-testid="marketing-timeline"></div>
-                <form class="composer" data-composer>
-                  <label class="visually-hidden" for="demo-message">Message the group</label>
-                  <input id="demo-message" placeholder="Message the group…" maxlength="500" autocomplete="off" required data-testid="marketing-message">
-                  <button class="send" type="submit" aria-label="Send demo message" data-testid="marketing-send">↑</button>
-                </form>
-                <span class="visually-hidden" role="status" data-chat-status></span>
-              </div>
-            </div>
-          </div>
-        </div>
+      <section class="shell developers" aria-labelledby="developers-title">
+        <h2 id="developers-title">Where does the work run?</h2>
+        <p>Chats and files in your private Mac workspace stay on that Mac. The agent sends selected context to its model provider. Friends stores account chats, while a paired runner keeps model credentials on your own machine.</p>
+        <p>Connect a <a class="text-link" href="./screens/mcp.webp">service via MCP</a>, choose tools for a chat and review each call.</p>
+        <p><a class="text-link" href="https://github.com/getyak/pile-in#how-it-runs">Architecture and source ↗</a> · <a class="text-link" href="https://github.com/getyak/pile-in/blob/main/docs/agent-protocol.md">Connect an A2A agent ↗</a></p>
       </section>
 
       <section class="film-band" id="film" aria-labelledby="film-heading">

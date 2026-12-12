@@ -117,3 +117,14 @@ test("the homepage links to all three answer sections in static HTML", async () 
   }
   assert.ok(home.includes('href="./agents/zh-cn/"'));
 });
+
+test("the group demo precedes setup and all native captures ship with the site", async () => {
+  const html = await readOutput("index.html");
+  assert.match(html, /href="#demo" data-testid="marketing-try-demo"/);
+  assert.match(html, /id="demo"[\s\S]*id="download"/);
+  for (const screen of ["mac", "iphone", "agent-card", "mcp"]) {
+    const path = `screens/${screen}.webp`;
+    assert.ok(html.includes(path));
+    assert.ok((await readOutput(path)).length > 0);
+  }
+});

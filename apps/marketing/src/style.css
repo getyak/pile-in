@@ -232,3 +232,28 @@ dialog::backdrop { background: #1b1539bd; }
 .table-art[data-renderer="three"] { touch-action: pan-y; cursor: grab; }
 .table-art[data-renderer="three"]:active { cursor: grabbing; }
 .table-art[data-renderer="three"] { background: radial-gradient(ellipse at 52% 40%, #eae0fb, transparent 68%), #d7caee; }
+
+/* The pairs tell the same weekend story as the interactive poll. */
+.peek-message:nth-child(n+4),
+.peek[data-step="1"] .peek-message:nth-child(2),
+.peek[data-step="2"] .peek-message:nth-child(-n+3) { display: none; }
+.peek[data-step="1"] .peek-message:nth-child(4),
+.peek[data-step="2"] .peek-message:nth-child(n+4) { display: flex; }
+.peek-message:nth-child(4) > i { background: var(--lilac); }
+@media (prefers-reduced-motion: no-preference) {
+  .peek[data-step] .peek-message { animation: arrive .32s ease-out; }
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+.screens { display: grid; grid-template-columns: 1fr 24%; align-items: center; gap: 6%; padding-block: clamp(36px, 6vw, 90px); }
+.screens h2 { font-size: clamp(2rem, 4vw, 4rem); line-height: 1; letter-spacing: -.04em; }
+.screens p { max-width: 42ch; margin-block: 16px 26px; font-size: clamp(1rem, 1.5vw, 1.4rem); line-height: 1.45; }
+.screens img { width: 100%; height: auto; display: block; border-radius: 14px; background: #eeeef6; box-shadow: 0 10px 32px #3628661a; }
+.screens > a img { border: 5px solid var(--ink); border-radius: 12% / 6%; }
+.screens small { display: block; color: #575650; margin-top: 14px; }
+@media (max-width: 760px) {
+  .screens { grid-template-columns: 1fr; justify-items: center; gap: 28px; }
+  .screens > a { width: min(80%, 280px); }
+}
+.developers { padding-block: clamp(36px, 6vw, 80px); }
+.developers h2 { font-size: clamp(1.6rem, 3vw, 2.8rem); letter-spacing: -.04em; }
+.developers p { margin-top: 1rem; max-width: 65ch; font-size: 1.1rem; line-height: 1.55; }
