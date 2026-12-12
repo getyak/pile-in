@@ -10,7 +10,7 @@ import { MCPOAuth, unretryableRefusalCodes } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
-async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, tokenError = null, clientSecret = false, revocation = true, revokeStatus = 200 } = {}) {
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, tokenError = null, clientSecret = false, registeredAuthMethod = null, revocation = true, revokeStatus = 200 } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
   let challenge = null, issued = 0, blockMcp = false, reset = false;
   const server = http.createServer(async (request, response) => {
@@ -45,7 +45,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       assert.deepEqual(body.grant_types, ['authorization_code', 'refresh_token']);
       assert.equal(body.token_endpoint_auth_method, clientSecret ? 'client_secret_basic' : 'none');
       assert.match(body.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/);
-      return json(201, { client_id: `synthetic-client-${calls.register}`, ...(clientSecret ? { client_secret: 'synthetic-client-secret' } : {}) });
+      return json(201, { client_id: `synthetic-client-${calls.register}`, ...(registeredAuthMethod ? { token_endpoint_auth_method: registeredAuthMethod } : {}), ...(clientSecret && registeredAuthMethod !== 'none' ? { client_secret: 'synthetic-client-secret' } : {}) });
     }
     if (url.pathname === '/token') {
       calls.token++;
@@ -54,6 +54,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       if (reset) { request.socket.destroy(); return; }
       if (tokenStatus !== 200) { response.writeHead(tokenStatus).end('synthetic upstream failure'); return; }
       const form = new URLSearchParams(raw);
+      if (registeredAuthMethod === 'none') assert.equal(request.headers.authorization, undefined);
       assert.equal(form.get('resource'), `${origin}/mcp`);
       if (echoCode) return json(400, { error: `rejected ${form.get('code')}` });
       if (tokenError) return json(400, { error: tokenError });
@@ -151,6 +152,15 @@ test('discovers metadata, registers a client, completes PKCE authorization and k
   const stored = JSON.stringify(store.get('mcp_oauth_flow', flow.id));
   assert.ok(!stored.includes('code_challenge'));
   assert.ok(!stored.includes(callback.state));
+});
+
+test('uses the registered public client when discovery advertised confidential authentication', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t, { clientSecret: true, registeredAuthMethod: 'none' });
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'ready');
+  assert.equal(store.require('mcp_oauth_connection', status.connectionId).authMethod, 'none');
 });
 
 test('rejects a callback whose state does not match and never exchanges a token', async t => {

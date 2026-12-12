@@ -19,6 +19,7 @@ const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'];
 const invalidInput = () => new APIError(400, 'invalid_oauth_request', '授权请求只接受服务目录项或一个 MCP 地址');
 const metadataUnavailable = () => new APIError(502, 'oauth_metadata_unavailable', '无法读取服务的授权信息，请稍后重试');
 const crossOrigin = () => new APIError(400, 'oauth_metadata_cross_origin', '服务提供的授权信息不在同一站点，已拒绝');
+const supportedAuthMethods = ['none', 'client_secret_basic', 'client_secret_post'];
 const registrationUnavailable = () => new APIError(400, 'oauth_registration_unavailable', '这个服务不支持自动注册客户端，请改用访问令牌连接');
 const tokenUnknown = () => new APIError(502, 'oauth_token_outcome_unknown', '令牌交换结果尚未确认，没有自动重试。请重新发起授权');
 const reauthorizationRequired = () => new APIError(401, 'mcp_authorization_required', '这个服务的授权已失效，请重新授权后再使用');
@@ -172,7 +173,7 @@ export class MCPOAuth {
       throw new APIError(400, 'oauth_pkce_unsupported', '这个服务没有声明 PKCE 支持，无法安全授权');
     }
     const methods = Array.isArray(metadata.token_endpoint_auth_methods_supported) ? metadata.token_endpoint_auth_methods_supported : ['none'];
-    const authMethod = ['none', 'client_secret_basic', 'client_secret_post'].find(method => methods.includes(method));
+    const authMethod = supportedAuthMethods.find(method => methods.includes(method));
     if (!authMethod) throw new APIError(400, 'oauth_client_auth_unsupported', '这个服务要求的客户端认证方式暂不支持');
     const resource = secureURL(safeText(protectedResource?.resource, 2048) ?? endpoint.href);
     if (!sameOrigin(resource, endpoint)) throw crossOrigin();
@@ -208,16 +209,21 @@ export class MCPOAuth {
     const registration = await readBoundedJSON(response);
     const clientId = safeText(registration?.client_id, 512);
     if (!clientId) throw new APIError(502, 'oauth_registration_rejected', '服务没有返回可用的客户端标识');
-    const record = { id: id('mcp_oauth_client'), issuer: discovery.issuer, scope: discovery.scope, authMethod: discovery.authMethod,
+    // The registration response describes the client the server actually
+    // created. Some providers register a public PKCE client even when their
+    // metadata only advertises confidential clients.
+    const authMethod = registration.token_endpoint_auth_method ?? discovery.authMethod;
+    if (!supportedAuthMethods.includes(authMethod)) {
+      throw new APIError(502, 'oauth_registration_rejected', '服务为客户端分配了暂不支持的认证方式');
+    }
+    const record = { id: id('mcp_oauth_client'), issuer: discovery.issuer, scope: discovery.scope, authMethod,
       clientId, redirectUri, createdAt: now() };
-    if (registration.client_secret) {
+    if (authMethod !== 'none') {
       let secret = null;
       try { secret = validateBearerToken(registration.client_secret); } catch { secret = null; }
-      if (!secret) throw new APIError(502, 'oauth_registration_rejected', '服务返回的客户端密钥格式不受支持');
+      if (!secret) throw new APIError(502, 'oauth_registration_rejected', '服务要求客户端密钥，但没有返回可用的密钥');
       this.store.vault.secrets.add(secret);
       record.secretRef = this.store.vault.create(secret, { id: record.id, type: 'mcp_oauth_client', url: discovery.issuer, credentialVersion: 1 });
-    } else if (discovery.authMethod !== 'none') {
-      throw new APIError(502, 'oauth_registration_rejected', '服务要求客户端密钥但没有返回，无法完成授权');
     }
     return record;
   }
@@ -279,7 +285,7 @@ export class MCPOAuth {
       const verifier = randomBytes(32).toString('base64url'), state = randomBytes(32).toString('base64url');
       const flow = { id: id('mcp_oauth_flow'), url: discovery.endpoint, name: name || new URL(discovery.endpoint).hostname, presetId: presetId ?? null,
         replaces: replaced?.id ?? null, issuer: discovery.issuer, authorizationEndpoint: discovery.authorizationEndpoint, tokenEndpoint: discovery.tokenEndpoint,
-        revocationEndpoint: discovery.revocationEndpoint, resource: discovery.resource, scope: discovery.scope, authMethod: discovery.authMethod,
+        revocationEndpoint: discovery.revocationEndpoint, resource: discovery.resource, scope: discovery.scope, authMethod: client.authMethod,
         clientRef: client.id, redirectUri, stateHash: sha256(state), status: 'waiting', ...(mobile && { mobileDeviceId: mobile.deviceId }), createdAt: now(), expiresAt: new Date(Date.now() + flowLifetimeMs).toISOString() };
       verifierRef = this.store.vault.create(verifier, { id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1 });
       flow.verifierRef = verifierRef;
