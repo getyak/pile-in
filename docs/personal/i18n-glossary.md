@@ -424,6 +424,22 @@
 | 语音.{ext} | Voice message.{ext} | 語音.{ext} | 音声.{ext} | 附件文件名按语言，扩展名不变 |
 | 分享了 Agent 名片 / 分享了联系人名片 | Shared an Agent card / Shared a contact card | 分享了 Agent 名片 / 分享了聯絡人名片 | Agent 名刺を共有しました / 連絡先カードを共有しました | `card` 扩展；桌面端主进程与旧 Matrix 渲染层由 `apps/desktop/src/shared/locale.ts` 固定简中 |
 
+### 1.20 第五轮：好友登录与诊断
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 好友服务暂时无法连接 | The friend service cannot be reached | 好友服務暫時無法連線 | フレンドサービスに接続できません | 原文无句号，英文也无句号；与下一行整句版并存 |
+| 好友服务暂时无法连接，请重试。 | The friend service cannot be reached. Try again. | 好友服務暫時無法連線，請重試。 | フレンドサービスに接続できません。再試行してください。 | |
+| 此工作区尚未配置好友服务。 | This workspace has no friend service configured. | 此工作區尚未設定好友服務。 | このワークスペースにはフレンドサービスが設定されていません。 | 与 `profile.status.unconfigured.description`（「尚未连接」）只差配置/连接 |
+| 正在验证… | Verifying the code… | 正在驗證… | コードを確認しています… | 英文避开既有 `connections.preset.checking`（Verifying… / 正在核对…） |
+| 验证码已发送至 {email}，有效至 {expiry}。 | The verification code was sent to {email}. It is valid until {expiry}. | 驗證碼已傳送至 {email}，有效至 {expiry}。 | 認証コードを {email} に送信しました。{expiry} まで有効です。 | 无到期时间时用 `notice.codeSentWithoutExpiry`（10 分钟内有效） |
+| 使用同一邮箱，在各设备上找回好友和名片。 | Use the same email address to find your friends and cards on every device. | 使用同一信箱，在各裝置上找回好友和名片。 | 同じメールアドレスで、各端末のフレンドとカードを見つけられます。 | 中文是祈使句，英文是目的从句 |
+| Pile In 用户 | Pile In user | Pile In 使用者 | Pile In ユーザー | 「用户」不在术语表；日文 ユーザー / 利用者 未定 |
+| Pile In 好友 | Pile In friends | Pile In 好友 | Pile In フレンド | 与 `contacts.group.pileInFriend`（Pile In friend）简中相同但语义不同 |
+| Pile In · 好友 | Pile In · Friends | Pile In · 好友 | Pile In · フレンド | 页面标题；静态 `friends.html` 的 `<title>` 保持中文，运行时按语言覆盖 |
+| 已有账号？通过 Apple 登录时，请选择原账号的邮箱。 | Already have an account? When you sign in with Apple, choose the email address of that account. | 已有帳號？透過 Apple 登入時，請選擇原帳號的信箱。 | アカウントをお持ちですか？Apple でログインするときは、そのアカウントのメールアドレスを選んでください。 | 「原账号」译成 that account 还是 the original account 未定 |
+| {count} 秒后可重发 | You can send it again in {count} seconds | {count} 秒後可重發 | {count} 秒後に再送信できます | 四语言都不需要复数，用单数消息 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。

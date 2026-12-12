@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { FriendsState } from "./Friends";
 import type { RequestError } from "./friends-diagnostics";
 import type { OwnedWorkspaceThread } from "./web-agent-api";
@@ -114,7 +115,7 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
         },
         error => {
           if (current === version) {
-            const message = error instanceof Error ? error.message : "好友服务暂时无法连接，请重试。";
+            const message = error instanceof Error ? error.message : t("friendsign.error.unreachableRetry");
             publish(snapshot.state, message, snapshot.refreshCount, error);
           }
           return null;

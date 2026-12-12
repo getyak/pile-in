@@ -1289,7 +1289,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const matrixDirectory = matrix && !accountOnly && !room && !profileFriend && !selectedFriend;
   const friendsUnavailable = state?.enabled === false && !matrix?.mxid;
   const visibleError = failure ? errorText(failure.error) : accountError;
-  const failureMessage = visibleError || (friendsUnavailable ? friendsUnconfigured.message : "");
+  const failureMessage = visibleError || (friendsUnavailable ? friendsUnconfigured().message : "");
   const retryShare = failure?.step === "friends.step.findContactCard" || failure?.step === "friends.step.previewInvite" ||
     Boolean((sharedContactCode || inviteToken) && failure?.error instanceof RequestError && failure.error.code === "friends_request_changed");
   const retrySearch = failure?.retryQuery === query.trim() && !busy;
@@ -1300,7 +1300,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     else void refresh({ fresh: true });
   };
   const errorPanel = failureMessage && <FriendsFailure message={failureMessage}
-    error={failure?.error ?? accountFailure ?? friendsUnconfigured} step={t(failure?.step ?? "friends.step.readAccount")}
+    error={failure?.error ?? accountFailure ?? friendsUnconfigured()} step={t(failure?.step ?? "friends.step.readAccount")}
     origin={state?.origin || (browser ? location.origin : undefined)} retry={retryFailure}
     retryLabel={t(!failure || retryShare || retrySearch ? "common.retry" : "sharing.links.refresh")}
     testId={visibleError ? "friends-error" : "friends-unconfigured"} />;

@@ -25,7 +25,7 @@ export function WebWorkspace() {
   </Suspense>;
 
   const disabled = state?.enabled === false;
-  const failureMessage = error || (disabled ? friendsUnconfigured.message : "");
+  const failureMessage = error || (disabled ? friendsUnconfigured().message : "");
   return <main className="web-entry" data-testid="web-sign-in">
     <div className="web-entry-grid">
       <section className="web-entry-intro">
@@ -36,8 +36,8 @@ export function WebWorkspace() {
         </div>
       </section>
       <section className="friends-panel web-entry-account" aria-label={t("profile.home.accountTitle")}>
-        {failureMessage && <FriendsFailure message={failureMessage} error={failure ?? friendsUnconfigured}
-          step="读取账号" origin={location.origin} retry={refreshAccount} testId={error ? "friends-error" : "friends-unconfigured"} />}
+        {failureMessage && <FriendsFailure message={failureMessage} error={failure ?? friendsUnconfigured()}
+          step={t("friends.step.readAccount")} origin={location.origin} retry={refreshAccount} testId={error ? "friends-error" : "friends-unconfigured"} />}
         {!state && !error && <p role="status">{browserAuthPending ? t("chatmedia.workspace.account.checking") : t("chatmedia.workspace.account.connecting")}</p>}
         {state?.enabled && <>
           {state.sessionExpired && <p role="status" data-testid="web-session-expired">{t("chatmedia.workspace.account.expired")}</p>}
