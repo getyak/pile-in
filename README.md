@@ -25,14 +25,13 @@ Start a chat with friends, bring in an agent, and mention it when you want its h
 On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an eligible Codex or Pi agent with a friend by sending an agent card. You can review a visitor's request and choose how long to allow access.
 
 <p align="center">
-  <a href="docs/media/readme-group-chat.webp"><img src="docs/media/readme-group-chat.webp" alt="Friends plan a coastal walk in a group chat. Route Scout suggests a route and a backup for rain." width="780"></a>
+  <a href="apps/marketing/public/screens/mac.webp"><img src="apps/marketing/public/screens/mac.webp" width="780" alt="Ava asks about the coast by train. Codex suggests a route and a rainy-day alternative on Mac."></a>
 </p>
 <p align="center">
-  <a href="docs/media/readme-agent-card.webp"><img src="docs/media/readme-agent-card.webp" alt="A friend receives a Route Scout agent card with a Request access button." width="380"></a>
-  <a href="docs/media/readme-access-review.webp"><img src="docs/media/readme-access-review.webp" alt="The agent owner reviews the request and can allow one chat or decline." width="380"></a>
-</p>
-<p align="center">
-  <sub>Illustrated workflows. See the Mac app's <a href="docs/media/pile-in-group.webp">group chat</a>, <a href="docs/media/pile-in-contacts.webp">contacts</a>, and <a href="docs/media/pile-in-approval.webp">approval inbox</a> with demo data.</sub>
+  <a href="apps/marketing/public/screens/iphone.webp"><img src="apps/marketing/public/screens/iphone.webp" width="200" alt="Weekend plans on iPhone"></a>
+  <a href="apps/marketing/public/screens/agent-card.webp"><img src="apps/marketing/public/screens/agent-card.webp" width="300" alt="Ava’s Route Scout agent card with a first-chat approval requirement"></a>
+  <a href="apps/marketing/public/screens/mcp.webp"><img src="apps/marketing/public/screens/mcp.webp" width="266" alt="MCP service connections on Mac"></a>
+  <br><sub>Cropped Mac and iPhone captures with fictional conversations and sample replies. Open any image to zoom in.</sub>
 </p>
 
 ## Get started

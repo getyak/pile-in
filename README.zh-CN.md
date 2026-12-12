@@ -1,23 +1,16 @@
-<p align="center"><img src="apps/desktop/resources/icon.png" alt="" width="88"></p>
 <h1 align="center">Pile In</h1>
 <p align="center"><strong>和朋友聊，也把你已经在用的 AI 拉进群。</strong></p>
 <p align="center">
+  <a href="https://pilein.im/#demo">互动演示</a> ·
+  <a href="https://app.pilein.im/app">打开网页版</a> ·
   <a href="https://github.com/getyak/pile-in/releases">下载 Mac 版</a> ·
   <a href="https://pilein.im/#ios-testflight">iPhone 公测</a> ·
-  <a href="https://pilein.im/#demo">打开互动演示</a> ·
-  <a href="https://pilein.im/">官网</a> ·
-  <a href="docs/getting-started.zh-CN.md">上手与部署</a> ·
   <a href="README.md">English</a>
 </p>
-
 <p align="center">
-  <a href="https://pilein.im/pile-in-film.mp4">
-    <img src="apps/marketing/public/pile-in-film-poster.webp" alt="播放 Pile In 产品短片。朋友和 AI 助手在群里一起安排周末活动。" width="960">
-  </a>
+  <a href="https://pilein.im/#demo"><img src="docs/media/readme-hero.webp" alt="三把彩色椅子围着蓝色圆桌，邀请朋友和 AI 一起聊天。" width="780"></a>
   <br>
-  <a href="https://pilein.im/pile-in-film.mp4"><strong>▶ 观看 15 秒产品短片</strong></a>
-  <br>
-  <sub>从建群、邀请朋友，到把聊天里的点子变成一份共享计划。</sub>
+  <a href="https://pilein.im/">官网</a> · <a href="https://pilein.im/pile-in-film.mp4">观看 15 秒产品短片</a> · <a href="docs/getting-started.zh-CN.md">上手与部署</a>
 </p>
 
 ## 在聊天里一起把事做完
@@ -27,18 +20,13 @@
 - **回到聊天就能找到结果。** 在群里提出文档或网站方案，确认参与者，再预览保存的版本。遇到需要你决定的操作，可以从原对话或审批箱打开，看清来源、目标和具体内容。
 
 <p align="center">
-  <a href="docs/media/pile-in-group.webp"><img src="docs/media/pile-in-group.webp" alt="Pile In 群聊实机界面，Agent 作为群成员参与，在同一时间线回复。" width="960"></a>
-  <br><sub>Mac 私人工作区里的九人演示群聊。联系人和会话均为虚构。</sub>
+  <a href="apps/marketing/public/screens/mac.webp"><img src="apps/marketing/public/screens/mac.webp" width="780" alt="Mac 群聊中，Ava 询问周六去海边的路线，Codex 给出集合时间和雨天备选。"></a>
 </p>
-
 <p align="center">
-  <a href="docs/media/pile-in-contacts.webp"><img src="docs/media/pile-in-contacts.webp" alt="联系人目录里有多位朋友，以及 ChatGPT Dots、Muse、Grok Bot、Claude Code、Codex、Pi 和 Cue。" width="960"></a>
-  <br><sub>朋友和熟悉的 AI 都在同一个联系人目录里。截图使用演示数据。</sub>
-</p>
-
-<p align="center">
-  <a href="docs/media/pile-in-approval.webp"><img src="docs/media/pile-in-approval.webp" alt="审批箱显示使用共享 Pi Agent 的请求，并提供授权范围选项。" width="740"></a>
-  <br><sub>在审批箱里看清谁发起请求、会获得什么权限。</sub>
+  <a href="apps/marketing/public/screens/iphone.webp"><img src="apps/marketing/public/screens/iphone.webp" width="200" alt="iPhone 上的周末计划群聊"></a>
+  <a href="apps/marketing/public/screens/agent-card.webp"><img src="apps/marketing/public/screens/agent-card.webp" width="300" alt="Ava 分享的 Route Scout 名片和访问要求"></a>
+  <a href="apps/marketing/public/screens/mcp.webp"><img src="apps/marketing/public/screens/mcp.webp" width="266" alt="Mac 的 MCP 服务授权列表"></a>
+  <br><sub>Mac 和 iPhone 原生界面截取，使用虚构对话和示例回复。点击图片可以放大。</sub>
 </p>
 
 ## 给这段对话接入工具
