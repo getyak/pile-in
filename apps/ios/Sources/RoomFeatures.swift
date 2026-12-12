@@ -343,6 +343,16 @@ struct RoomChatView: View {
         .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .sensoryFeedback(.impact(weight: .light), trigger: incomingFeedback)
+        // A growing composer can hide the last pixel without taking the reader away from the end.
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            let bottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
+            return geometry.contentSize.height - bottom <= 36
+        } action: { _, current in
+            nearBottom = current
+        }
+        .onChange(of: sendFeedback) {
+            withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+        }
         .onChange(of: rows.last?.id) { _, latest in
             if latest != nil, nearBottom {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
@@ -869,7 +879,6 @@ struct RoomChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Color.clear.frame(height: 1)
-                .onScrollVisibilityChange(threshold: 0.5) { nearBottom = $0 }
                 .id("timeline-bottom")
                 .accessibilityHidden(true)
         }
