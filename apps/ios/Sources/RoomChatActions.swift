@@ -31,9 +31,9 @@ struct RoomChatSharePanel: View {
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let groupHints = RoomChat.forwardGroupHints(destinations)
         let matches = destinations.filter {
-            search.isEmpty || $0.title.localizedStandardContains(search) ||
-                ($0.kind == .friend && $0.id.localizedStandardContains(search))
+            search.isEmpty || $0.title.localizedStandardContains(search) || $0.id.localizedStandardContains(search)
         }
         NavigationStack {
             List {
@@ -53,12 +53,13 @@ struct RoomChatSharePanel: View {
                 } else if !matches.isEmpty {
                     Section("Forward to conversation") {
                         ForEach(matches) { chat in
+                            let groupDetail = String(localized: "Group") + (groupHints[chat.id].map { " · " + $0 } ?? "")
                             Button {
                                 if forward(chat) { dismiss() }
                                 else { failed = true }
                             } label: {
                                 RoomIdentityRow(name: chat.title,
-                                                detail: chat.kind == .group ? String(localized: "Group") : chat.id,
+                                                detail: chat.kind == .group ? groupDetail : chat.id,
                                                 kind: chat.avatarKind,
                                                 avatar: .init(personID: chat.kind == .friend ? chat.id : nil,
                                                               members: chat.avatarMembers))

@@ -117,7 +117,7 @@ function AskReview({ roomId, messageId, onClose, onSent }: AskSheetProps) {
             Ask an agent
           </Text>
           <ScrollView style={s.scroll} contentContainerStyle={s.scrollBody} keyboardShouldPersistTaps="handled">
-            {choice === "unavailable" && !busy && (
+            {choice === "unavailable" && agents.length > 0 && !busy && (
               <ErrorText text="The selected agent is no longer available. Choose an agent to continue." />
             )}
             {agents.length === 0 ? (

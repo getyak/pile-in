@@ -983,7 +983,6 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-contacts-archive", in: app))
 
         pairWorkspace(fixture, in: app)
-        tap(tab("Agents", in: app))
         let agent = prefix("room-agent-", ending: "/agent_pi", in: app)
         wait(agent)
         agent.press(forDuration: 1)
@@ -1695,6 +1694,10 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["room-source-submit"])
         wait(identified("room-pair-workspace", in: app))
         tap(app.buttons["Done"].firstMatch)
+        // Adding a source can refresh the account session and return to Chats.
+        // All journeys that look for a paired Agent start from its directory.
+        tap(tab("Agents", in: app))
+        wait(identified("room-agent-list", in: app))
     }
 
     @MainActor

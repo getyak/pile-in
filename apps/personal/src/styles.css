@@ -810,7 +810,6 @@ kbd {
   width: 100%;
   font-size: 0.88em;
   white-space: normal;
-  min-width: 360px;
 }
 .prose th {
   font-weight: 600;

@@ -73,6 +73,22 @@ struct RoomChat: Identifiable, Hashable, Sendable {
             listPreview.localizedStandardContains(query) || workspace()?.localizedStandardContains(query) == true
     }
 
+    // Build the hints from the whole picker so narrowing a search never removes
+    // the identifier needed to distinguish two groups with the same name.
+    static func forwardGroupHints(_ chats: [RoomChat]) -> [String: String] {
+        let groups = Dictionary(grouping: chats.filter { $0.kind == .group }) {
+            $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        var hints: [String: String] = [:]
+        for duplicates in groups.values where duplicates.count > 1 {
+            let ids = Set(duplicates.map(\.id))
+            var width = 6
+            while Set(ids.map { $0.suffix(width) }).count < ids.count { width += 1 }
+            for id in ids { hints[id] = String(id.suffix(width)) }
+        }
+        return hints
+    }
+
     var preferenceKey: String {
         switch kind {
         case .friend: "direct/" + id

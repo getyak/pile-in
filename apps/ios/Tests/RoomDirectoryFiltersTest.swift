@@ -9,6 +9,14 @@ struct RoomDirectoryFiltersTest {
         precondition(chat.matchesDirectorySearch("notes", workspace: nil))
         precondition(chat.matchesDirectorySearch("studio", workspace: "Studio Mac"))
         precondition(!chat.matchesDirectorySearch("studio", workspace: nil))
+        let groups = [
+            RoomChat(id: "fg_11000000", title: "Trip", summary: "", kind: .group, time: nil, unreadCount: 0),
+            RoomChat(id: "fg_12000000", title: "trip", summary: "", kind: .group, time: nil, unreadCount: 0),
+            RoomChat(id: "fg_13000000", title: "Work", summary: "", kind: .group, time: nil, unreadCount: 0),
+        ]
+        let hints = RoomChat.forwardGroupHints(groups)
+        precondition(hints == ["fg_11000000": "1000000", "fg_12000000": "2000000"])
+        precondition(RoomChat.forwardGroupHints(groups.reversed()) == hints)
         let person = RoomFriend(id: "AR-1234-ABCD-0000", name: "Casey", summary: "")
         let preference = RoomContactPreference(code: person.id, alias: "Atlas", note: "Private note", labels: ["Work", "Research"])
         precondition(person.matchesDirectorySearch("casey", preference: preference))
