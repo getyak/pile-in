@@ -1389,6 +1389,15 @@ test('a workspace send survives the Mac being offline and an ambiguous delivery 
   const receipts = new DatabaseSync(databasePath, { readOnly: true });
   try { assert.equal(receipts.prepare('SELECT payload FROM owned_workspace_sends').get().payload, null); }
   finally { receipts.close(); }
+
+  const targeted = { clientId: randomUUID(), text: 'Use the chosen folder', directoryKey: 'a'.repeat(64) };
+  assert.equal((await send('enqueue', { ...targeted, directoryKey: 'wrong' })).status, 400);
+  assert.equal((await send('enqueue', targeted)).state, 'queued');
+  assert.equal((await send('enqueue', { ...targeted, directoryKey: 'b'.repeat(64) })).status, 409);
+  assert.equal((await source('owned-workspace-claim', resumed)).directoryDelivery, true);
+  // A host that cannot honor the directory must never receive the bare message.
+  assert.deepEqual(await source('owned-workspace-send-claim', resumed), { status: 200, request: null });
+  assert.equal((await send('status', { clientId: targeted.clientId })).state, 'unavailable');
 });
 
 test('a durable workspace cancellation survives a later enqueue and publication revocation drops queued text', async t => {

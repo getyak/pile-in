@@ -132,14 +132,14 @@ export class AgentExecutionProjects {
       const project = this.store.get('project_resource', record.id);
       if (!project) return [];
       const revision = digest(JSON.stringify([record, uses, busy, scope]));
-      return [{ ...this.view(project), revision, busy, shared: !!record.grant && record.grant.scope === scope,
+      return [{ ...this.view(project), revision, busy, livePreferences: uses.map(use => use.id), shared: !!record.grant && record.grant.scope === scope,
         canShare: !!scope, uses: uses.map(({ id, name }) => (id.startsWith('contacts:') ? name + ' 默认' : name + ' 私聊')) }];
     });
   }
 
   async catalog() {
     const entries = this.inventory();
-    return { projects: await Promise.all(entries.map(async entry => {
+    return { projects: await Promise.all(entries.map(async ({ livePreferences: _local, ...entry }) => {
       const available = await this.projects.target(entry.id, '', true).then(() => true, () => false);
       return { ...entry, available };
     })) };
@@ -183,7 +183,7 @@ export class AgentExecutionProjects {
         this.project(replacementId);
       }
       for (const pref of this.store.list(preferences).filter(item => item.selection === projectId)) {
-        if (action === 'replace') this.store.put(preferences, { ...pref, selection: replacementId });
+        if (action === 'replace' && entry.livePreferences.includes(pref.id)) this.store.put(preferences, { ...pref, selection: replacementId });
         else this.store.delete(preferences, pref.id);
       }
       // Leave files, historical runs and other independent project grants alone.

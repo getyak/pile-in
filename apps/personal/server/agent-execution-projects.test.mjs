@@ -181,12 +181,15 @@ test('directory registry preserves aliases, moves only preferences and rejects s
   await f.api(path, { selection: first.id });
   const second = await f.app.registerExecutionProject(f.projects.second);
   await rename(f.projects.first, f.projects.first + '-moved');
+  const obsolete = { id: 'contacts:retired', selection: first.id, binding: 'removed' };
+  f.app.store.put('agent_execution_preference', obsolete);
   const missing = await entry(first.id);
   assert.equal(missing.available, false);
   assert.equal(missing.uses.length, 2);
   await f.api(registry, { ...command(missing, 'replace'), replacementId: second.id });
   assert.equal((await f.api(path)).effectiveProject.id, second.id);
   assert.equal((await f.api(contact)).selection, second.id);
+  assert.ok(!f.app.store.get('agent_execution_preference', obsolete.id));
   assert.equal((await f.request(path, { selection: first.id })).status, 409);
   await f.api(registry, command(await entry(second.id), 'forget'));
   assert.equal((await f.api(path)).selection, 'inherit');

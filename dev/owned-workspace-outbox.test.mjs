@@ -121,3 +121,27 @@ test('a rejection after a lost submit response does not make a previously attemp
   assert.equal(listOwnedWorkspaceSends('owner', storage)[0].state, 'unknown');
   assert.equal(submits, 2);
 });
+
+test('directory sends are invisible to legacy consumers and keep their exact selection across retries', async () => {
+  const storage = storageFixture();
+  const target = { ...send, directoryKey: 'a'.repeat(64) };
+  assert.equal(queueOwnedWorkspaceSend({ ...send, directoryKey: '' }, storage), false);
+  assert.equal(queueOwnedWorkspaceSend(target, storage), true);
+  const key = storage.key(0);
+  assert.ok(!key.startsWith('agentroom.owned-workspace-outbox.'));
+  const attempts = [];
+  const transport = { async enqueue(row) {
+    attempts.push(row.directoryKey);
+    if (attempts.length === 1) throw new Error('offline');
+    return { state: 'queued', sourceOnline: true };
+  } };
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.deepEqual(attempts, [target.directoryKey, target.directoryKey]);
+  const saved = JSON.parse(storage.getItem(key));
+  delete saved.directoryKey;
+  storage.setItem(key, JSON.stringify(saved));
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage), []);
+  assert.equal(queueOwnedWorkspaceSend({ ...send, clientId: 'plain' }, storage), true);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(row => row.clientId), ['plain']);
+});

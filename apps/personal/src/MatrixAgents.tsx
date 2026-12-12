@@ -682,6 +682,7 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
   const [choosing, setChoosing] = useState(false);
   const [templateKey] = useState(card.templateKey ?? "");
   const [runtime, setRuntime] = useState<AgentTemplateRuntime["id"] | "">(runtimes.find(item => item.id === "codex")?.id ?? runtimes[0]?.id ?? "");
+  const [editingOptions, setEditingOptions] = useState(!runtime);
   const [files, setFiles] = useState(() => (card.identityFiles ?? []).map(({ path, revision, shareId }) => ({ path, revision, shareId })));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -710,7 +711,7 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
   return <form className="im-agent-import" data-testid="matrix-agent-template-form" onSubmit={event => void submit(event)}>
     <small>请核对上方指令。新 Agent 使用你的账号和本机权限，不会把目录共享给好友。</small>
     {desktopBridge()?.chooseExecutionProject && <TemplateDirectory value={project} onChange={setProject} onBusy={setChoosing} disabled={pending} />}
-    <details open={!runtimeAvailable || !files.length || !name.trim()}>
+    <details open={editingOptions} onToggle={event => setEditingOptions(event.currentTarget.open)}>
       <summary data-testid="matrix-agent-template-options">{runtimes.find(item => item.id === runtime)?.name ?? "运行器"} · {files.length} 份指令 · 编辑配置</summary>
       <label>新 Agent 名称 <input data-testid="matrix-agent-template-name" value={name} maxLength={80} disabled={pending} onChange={event => setName(event.target.value)} /></label>
       <label>本机运行器 <select data-testid="matrix-agent-template-runtime" value={runtime} disabled={pending} onChange={event => setRuntime(event.target.value as AgentTemplateRuntime["id"] | "")}>

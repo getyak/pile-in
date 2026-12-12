@@ -398,13 +398,13 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       {error && <div className="web-inline-status" role="alert"><p>{error}</p>
         {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>重试</button>}</div>}
       <AccountDraftConflict draft={draftSync} />
-      {directoryUnavailable && <p role="alert">原工作目录已不可用，请重新选择。草稿已保留。</p>}
+      {thread && directoryUnavailable && <p role="alert">原工作目录已不可用，请重新选择。草稿已保留。</p>}
       <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />
         {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
-          aria-label="来源电脑上的工作目录" title={sourceName} value={directoryKey}
+          aria-label="来源电脑上的工作目录" disabled={!thread} title={sourceName} value={directoryKey}
           onChange={event => setSelection({ scope: directoryScope, key: event.target.value })}>
           <option value="">专用目录</option>
-          {directoryUnavailable && <option value={directoryKey} disabled>目录不可用</option>}
+          {directoryUnavailable && <option value={directoryKey} disabled>{thread ? "目录不可用" : "正在确认目录…"}</option>}
           {choices.map(item => <option key={item.key} value={item.key}>{item.name} · {sourceName ?? "来源电脑"}</option>)}
         </select>}</>}
         send={<ChatSendButton testId="web-owned-chat-send" label="发送" sending={false} disabled={draftBlocked || directoryUnavailable || !draft.trim()} />}>
