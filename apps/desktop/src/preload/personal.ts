@@ -56,6 +56,7 @@ const api: AgentStudioPersonal = {
   restart: () => ipcRenderer.invoke(PERSONAL_IPC.restart),
   nativeIntegration: (request) => ipcRenderer.invoke(PERSONAL_IPC.integration, request),
   openExternal: (url) => ipcRenderer.invoke(PERSONAL_IPC.openExternal, url),
+  locale: command => ipcRenderer.invoke(PERSONAL_IPC.locale, command),
   onChanged: (callback) => {
     const listener = (_event: unknown, change?: { agentCardInbox?: boolean; friendsAccountChanged?: boolean; openAgentCardApprovals?: boolean }) => callback(change && {
       agentCardInbox: change.agentCardInbox === true, friendsAccountChanged: change.friendsAccountChanged === true, openAgentCardApprovals: change.openAgentCardApprovals === true,

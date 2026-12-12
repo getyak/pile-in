@@ -54,7 +54,7 @@ import { artifactFileAction, readArtifactFileAction } from "./artifact-files";
 import { artifactPreviewResponse } from "./artifact-preview";
 import { MatrixHost } from "./matrix-host";
 // The shared personal modules read the active language, so the main process owns it before anything else runs.
-import "../shared/locale";
+import { defaultDesktopLocale, desktopLocale, ownDesktopLocale, readDesktopLocalePreference, resolveDesktopSystemLocale, setDesktopLocalePreference, subscribeDesktopLocale } from "../shared/locale";
 import { MATRIX_IPC, readMxid } from "../shared/federated-matrix";
 import { readOfficialWelcomeRoom } from "../shared/official-welcome";
 import { DesktopUpdater } from "./desktop-updater";
@@ -104,6 +104,7 @@ const rendererFileUrl = pathToFileURL(rendererHtml).href;
 const rendererDocumentUrl = devServerUrl ? new URL(personalMode ? "personal/index.html" : "index.html", `${devServerUrl.replace(/\/+$/, "")}/`).href : rendererFileUrl;
 
 let storage: DesktopStorage;
+let localeStore: DesktopStorage | undefined;
 let connectors: ConnectorManager;
 let notifier: DesktopNotifier;
 let personalNotifications: PersonalNotifications | undefined;
@@ -541,6 +542,17 @@ function registerPersonalIpc() {
     fromPersonal(event) && !switchingWorkspace && !quitting ? personalNotifications?.peekClick() ?? null : null);
   ipcMain.on(PERSONAL_IPC.notificationAckClick, (event, token: unknown) => {
     if (fromPersonal(event) && !switchingWorkspace && !quitting) personalNotifications?.ackClick(token);
+  });
+
+  ipcMain.handle(PERSONAL_IPC.locale, (event, command: unknown) => {
+    if (!fromPersonal(event) || !localeStore || !command || typeof command !== "object") throw new Error("forbidden");
+    const { kind, preference } = command as { kind?: unknown; preference?: unknown };
+    if (kind === "state") return readDesktopLocalePreference(localeStore.readSettings().locale) ?? null;
+    const next = kind === "set" ? readDesktopLocalePreference(preference) : undefined;
+    if (!next) throw new Error("forbidden");
+    localeStore.writeSettings({ ...localeStore.readSettings(), locale: next });
+    setDesktopLocalePreference(next);
+    return next;
   });
 
   ipcMain.handle(PERSONAL_IPC.update, async (event, input: unknown) => {
@@ -1107,6 +1119,11 @@ if (!gotLock) {
         () => respond(false),
       );
     });
+    // The main process owns the language its menus, dialogs and notifications use.
+    localeStore = storage ?? new DesktopStorage(dir);
+    ownDesktopLocale(readDesktopLocalePreference(localeStore.readSettings().locale) ?? defaultDesktopLocale,
+      resolveDesktopSystemLocale([...app.getPreferredSystemLanguages(), app.getLocale()]));
+    subscribeDesktopLocale(() => { installMenu(); matrixHost?.notifyLocale(desktopLocale()); });
     installCsp();
     registerIpc();
     if (personalMode) configureUpdates();

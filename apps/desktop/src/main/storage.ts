@@ -3,9 +3,12 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { safeStorage } from "electron";
+import type { DesktopLocalePreference } from "../shared/locale";
 
 export type Settings = {
   serverUrl?: string;
+  /** The language the main process renders in; absent until a profile chooses one. */
+  locale?: DesktopLocalePreference;
   /** System notifications: the master switch and per-agent modes (see shared/notifications.ts). */
   notifications?: { enabled?: boolean; agents?: Record<string, string>; askedPermission?: boolean };
 };

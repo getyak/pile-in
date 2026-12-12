@@ -37,6 +37,8 @@ export const MATRIX_IPC = {
   authorityChanged: "agentstudio:matrix:authority-changed",
   deviceInboxChanged: "agentstudio:matrix:agent-device-inbox",
   cancel: "agentstudio:matrix:cancel",
+  locale: "agentstudio:matrix:locale",
+  localeChanged: "agentstudio:matrix:locale-changed",
 } as const;
 
 export interface MatrixCryptoSession {

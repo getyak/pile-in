@@ -1,5 +1,5 @@
-// The retained Matrix workspace has no language owner of its own, so it pins the shipped language.
-import "../../shared/locale";
+// The retained Matrix workspace has no language owner of its own, so it follows the main process.
+import { adoptDesktopLocale } from "../../shared/locale";
 import { matrixQuestionFromDisplayMentions, type MatrixDisplayMention } from "../../../../personal/src/matrix-mentions";
 import {
   ClientEvent, createClient, EventStatus, EventType, GuestAccess, HistoryVisibility, IndexedDBStore, JoinRule, KnownMembership,
@@ -42,6 +42,8 @@ interface RuntimePort {
   changed(): void;
   authorityChanged(kind: "rooms" | "owner"): void;
   deviceInboxChanged(): void;
+  locale: string | null;
+  onLocaleChanged(callback: (locale: string) => void): void;
 }
 
 declare global { interface Window { agentRoomMatrixRuntime: RuntimePort } }
@@ -61,6 +63,8 @@ declare module "matrix-js-sdk/lib/@types/event" {
 }
 
 const port = window.agentRoomMatrixRuntime;
+// The preload already handed the resolved language to the shared locale module; later changes arrive here.
+port.onLocaleChanged(locale => adoptDesktopLocale(locale));
 const suppressLogs = () => {};
 const logger = {
   trace: suppressLogs, debug: suppressLogs, info: suppressLogs,

@@ -1,4 +1,5 @@
 import { activeLocale, intlTag, isLocale, resolveLocale, setActiveLocale, subscribeActiveLocale, type Locale } from "@agentstudio/i18n";
+import type { DesktopLocaleCommand, PersonalDesktopBridge } from "./desktop-contract";
 
 export type LocalePreference = Locale | "system";
 
@@ -13,10 +14,16 @@ const STORAGE_KEY = "pile-in.locale";
  */
 const fallbackLocale: Locale = "zh-Hans";
 
+/** Whether this profile already chose a language here, instead of falling back to the default. */
+let chosen = false;
+
 function readPreference(): LocalePreference {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "system" || isLocale(stored)) return stored;
+    if (stored === "system" || isLocale(stored)) {
+      chosen = true;
+      return stored;
+    }
   } catch {
     // Storage can be unavailable; the default then applies.
   }
@@ -62,15 +69,45 @@ export function subscribeLocale(listener: () => void): () => void {
 
 export function setLocalePreference(next: LocalePreference) {
   preference = next;
+  chosen = true;
   try {
     localStorage.setItem(STORAGE_KEY, next);
   } catch {
     // The choice still applies for this session.
   }
   publish();
+  publishDesktopPreference();
 }
 
 publish();
+
+function desktopBridge(): PersonalDesktopBridge | undefined {
+  return typeof window === "undefined" ? undefined : window.agentStudioPersonal;
+}
+
+/** The desktop main process renders its menus, dialogs and notifications in this language. */
+function publishDesktopPreference() {
+  try {
+    const command: DesktopLocaleCommand = { kind: "set", preference };
+    void desktopBridge()?.locale?.(command)?.catch(() => {});
+  } catch {
+    // The choice still applies in this renderer.
+  }
+}
+
+// A profile that never chose here follows the choice the desktop main process stored; otherwise
+// this renderer owns the language and the main process mirrors it.
+try {
+  const bridge = desktopBridge();
+  if (bridge?.locale) {
+    void bridge.locale({ kind: "state" }).then(stored => {
+      if (stored && !chosen) setLocalePreference(stored);
+      else publishDesktopPreference();
+    }).catch(() => {});
+  }
+} catch {
+  // No desktop channel: this renderer keeps owning the language on its own.
+}
 
 if (typeof window !== "undefined") {
   window.addEventListener("languagechange", () => {

@@ -17,6 +17,7 @@ import {
 import type { OfficialWelcomeRoom } from "../shared/official-welcome";
 import { isTrustedDocument } from "../shared/personal-api";
 import { DesktopStorage } from "./storage";
+import { desktopLocale } from "../shared/locale";
 
 const scheme = "agentroom-matrix";
 const sessionFile = "matrix-session.bin";
@@ -151,6 +152,7 @@ export class MatrixHost {
     ipcMain.on(MATRIX_IPC.signal, this.signal);
     ipcMain.on(MATRIX_IPC.authorityChanged, this.authorityChanged);
     ipcMain.on(MATRIX_IPC.deviceInboxChanged, this.deviceInboxChanged);
+    ipcMain.on(MATRIX_IPC.locale, this.locale);
     if (replaceAgentAuthority) this.proofInterval = setInterval(() => this.recheckAgentAuthority(), 12_000);
   }
 
@@ -180,6 +182,15 @@ export class MatrixHost {
   private trusted(event: IpcMainEvent) {
     return this.online && this.window && event.sender === this.window.webContents &&
       event.senderFrame === this.window.webContents.mainFrame && isTrustedDocument(event.senderFrame.url, this.documentUrl);
+  }
+
+  private locale = (event: IpcMainEvent) => {
+    event.returnValue = this.trusted(event) ? desktopLocale() : null;
+  };
+
+  /** The Matrix runtime has no language owner of its own; it follows the main process. */
+  notifyLocale(locale: string) {
+    if (this.window && !this.window.isDestroyed()) this.window.webContents.send(MATRIX_IPC.localeChanged, locale);
   }
 
   private receive = (event: IpcMainEvent, id: string, result: MatrixRuntimeResult | { error: string }) => {
@@ -1375,5 +1386,6 @@ export class MatrixHost {
     ipcMain.removeListener(MATRIX_IPC.signal, this.signal);
     ipcMain.removeListener(MATRIX_IPC.authorityChanged, this.authorityChanged);
     ipcMain.removeListener(MATRIX_IPC.deviceInboxChanged, this.deviceInboxChanged);
+    ipcMain.removeListener(MATRIX_IPC.locale, this.locale);
   }
 }
