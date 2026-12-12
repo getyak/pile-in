@@ -427,11 +427,15 @@ export class MCPOAuth {
       throw new APIError(503, 'oauth_token_endpoint_unreachable', '无法连接服务的令牌端点，授权状态没有改变，请稍后重试');
     }
     if (response.status >= 500) { await response.body?.cancel().catch(() => {}); throw tokenUnknown(); }
-    const payload = response.ok ? await readBoundedJSON(response) : null;
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      throw new APIError(401, 'oauth_token_rejected', `服务没有签发令牌（${safeText(payload?.error, 100) ?? `HTTP ${response.status}`}）`);
+      // A refusal carries a code that says more than the status does. The body
+      // is read under the same limit as every other response, and the code is
+      // only used when it is a plain bounded token, so nothing a service wrote
+      // freely reaches the record or the renderer.
+      const refused = await readBoundedJSON(response);
+      throw new APIError(401, 'oauth_token_rejected', `服务没有签发令牌（${boundedErrorCode(refused?.error) ?? `HTTP ${response.status}`}）`);
     }
+    const payload = await readBoundedJSON(response);
     if (!payload || typeof payload !== 'object') throw tokenUnknown();
     let accessToken = null, refreshToken = null;
     try { accessToken = validateBearerToken(payload.access_token); if (payload.refresh_token) refreshToken = validateBearerToken(payload.refresh_token); }

@@ -10,7 +10,7 @@ import { MCPOAuth, unretryableRefusalCodes } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
-async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, clientSecret = false, revocation = true, revokeStatus = 200 } = {}) {
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, tokenError = null, clientSecret = false, revocation = true, revokeStatus = 200 } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
   let challenge = null, issued = 0, blockMcp = false, reset = false;
   const server = http.createServer(async (request, response) => {
@@ -56,6 +56,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       const form = new URLSearchParams(raw);
       assert.equal(form.get('resource'), `${origin}/mcp`);
       if (echoCode) return json(400, { error: `rejected ${form.get('code')}` });
+      if (tokenError) return json(400, { error: tokenError });
       if (form.get('grant_type') === 'authorization_code') {
         assert.equal(form.get('code'), 'synthetic-code');
         if (challenge) assert.equal(base64url(form.get('code_verifier')), challenge);
@@ -404,6 +405,25 @@ test('a refused code exchange keeps the code and the state out of the stored rec
   assert.ok(!stored.includes('synthetic-access-token'));
 });
 
+
+test('a token refusal reports its bounded code, and an unbounded one reports the status', async t => {
+  const bounded = await fixture(t, { tokenError: 'invalid_grant' });
+  const boundedFlow = await bounded.oauth.start({ url: bounded.service.url });
+  await bounded.authorize(boundedFlow);
+  const boundedStatus = await bounded.settled(boundedFlow.id);
+  assert.equal(boundedStatus.state, 'failed');
+  assert.equal(boundedStatus.message, '服务没有签发令牌（invalid_grant）');
+
+  // A value the service wrote freely is not a code, so the status is reported
+  // instead and nothing of it reaches the record.
+  const unbounded = await fixture(t, { tokenError: 'rejected <script>synthetic-service-words</script>' });
+  const unboundedFlow = await unbounded.oauth.start({ url: unbounded.service.url });
+  await unbounded.authorize(unboundedFlow);
+  const unboundedStatus = await unbounded.settled(unboundedFlow.id);
+  assert.equal(unboundedStatus.state, 'failed');
+  assert.equal(unboundedStatus.message, '服务没有签发令牌（HTTP 400）');
+  assert.ok(!JSON.stringify(unbounded.store.get('mcp_oauth_flow', unboundedFlow.id)).includes('synthetic-service-words'));
+});
 
 test('a one-character authorization code cannot rewrite unrelated responses', async t => {
   const { service, store, oauth, settled } = await fixture(t, { echoCode: true });
