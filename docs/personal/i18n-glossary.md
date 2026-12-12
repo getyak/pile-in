@@ -280,6 +280,84 @@
 | 预览好友邀请 | Previewing the friend invitation | 預覽好友邀請 | フレンド招待をプレビュー中 | 诊断步骤，渲染时翻译 |
 | 邀请你在 Pile In 加好友。 | invites you to be friends on Pile In. | 邀請你在 Pile In 加好友。 | が Pile In でフレンドに招待しています | 接在加粗名字之后，日语以「が」起句 |
 
+### 1.13 「资料库」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 资料 | Material | 資料 | 資料 | 沿用 chatlist.search.library |
+| 收藏 | Favorite | 收藏 | お気に入り | 英文与 iOS 既有键同文、简中值相同，合并为空操作 |
+| 今天 / 本周 / 上周 | Today / This week / Last week | 今天 / 本週 / 上週 | 今日 / 今週 / 先週 | Today 与 iOS 既有键同文、简中值相同 |
+| 时间范围 | Date range | 時間範圍 | 期間 | |
+| 自定义时间 | Custom range | 自訂時間 | カスタム期間 | |
+| 来源会话 | Source chat | 來源對話 | 出典のチャット | |
+| 已解析搜索条件 | Parsed search conditions | 已解析搜尋條件 | 解析された検索条件 | |
+| 加载更多 | Load more | 載入更多 | さらに読み込む | |
+| 存为作品 | Save as an artifact | 存為作品 | 成果物として保存 | |
+| 原消息 | Original message | 原訊息 | 元のメッセージ | |
+| 报告 | Report | 報告 | レポート | |
+| 共创群聊 | Start a group chat | 發起共創群聊 | 共同制作のグループチャットをはじめる | 日语沿用 creation.proposal.coCreated |
+| 讨论会话 | Discussion chat | 討論對話 | 議論用のチャット | |
+| 修改要求 | Change request | 修改要求 | 修正要望 | |
+
+### 1.14 「Agent 资料与设置」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 运行与计划 | Runs and schedule | 執行與排程 | 実行とスケジュール | |
+| 当前目标 | Current goal | 目前目標 | 現在の目標 | |
+| 运行方式 | Run mode | 執行方式 | 実行方式 | |
+| 固定间隔 | Fixed interval | 固定間隔 | 固定間隔 | |
+| 每天定时 | Every day at a set time | 每天定時 | 毎日決まった時刻 | |
+| 时区 | Time zone | 時區 | タイムゾーン | |
+| 模型与额度 | Model and quota | 模型與額度 | モデルとクォータ | |
+| 思考深度 | Thinking depth | 思考深度 | 思考の深さ | 档位：极浅 / 浅 / 中 / 深 / 很深 / 最大 / 超高 / 最快 |
+| 账户额度 | Account quota | 帳戶額度 | アカウントのクォータ | |
+| 接入能力 | Connection capabilities | 接入能力 | 接続の能力 | |
+| 接入详情 | Agent connection details | 接入詳情 | 接続の詳細 | |
+| 独立会话 | Separate conversation | 獨立對話 | 独立した会話 | |
+| 身份与风格 | Identity and style | 身分與風格 | アイデンティティとスタイル | SOUL.md |
+| 采用这个角色 | Adopt this role | 採用這個角色 | この役割を採用する | |
+| 头像候选 | Avatar candidates | 頭像候選 | アバターの候補 | 12 个造型名的繁日译法是初稿 |
+| 待命 / 思考 / 执行 / 待处理 / 完成 | Standing by / Reflecting / Executing / Waiting / Finished | 待命 / 思考 / 執行 / 待處理 / 完成 | 待機中 / 考慮中 / 実行中 / 待機 / 完了 | 头像状态动效 |
+
+### 1.15 「网页工作区子页」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 工作区 Agent | Workspace Agent | 工作區 Agent | ワークスペースの Agent | |
+| 来源电脑 | Source computer | 來源電腦 | 接続元マシン | |
+| 来源离线 | The source is offline | 來源離線 | 接続元はオフライン | |
+| 最近发布 | Last published | 最近發布 | 最終公開 | |
+| 确认撤回 | Confirm the revocation | 確認撤回 | 取り消しを確認 | |
+| 工作区审批 | Workspace approvals | 工作區審批 | ワークスペースの承認 | |
+| 工具调用授权 | Tool call authorization | 工具呼叫授權 | ツール呼び出しの許可 | |
+| 应用确认 | App confirmation | 應用程式確認 | アプリの確認 | 繁体按台湾用语「應用程式」 |
+| 不执行 | Do not run it | 不執行 | 実行しない | |
+| 分享管理 | Share management | 分享管理 | 共有の管理 | |
+| 分享截止 | Share expires at | 分享截止 | 共有の期限 | |
+| 发送回复摘录 | Send a reply excerpt | 傳送回覆摘錄 | 返信の抜粋を送信 | |
+| 核对发送结果 | Check the send result | 核對傳送結果 | 送信結果を確認 | |
+| 目录不可用 | Directory unavailable | 目錄無法使用 | ディレクトリを利用できません | |
+
+### 1.16 「工作目录与工具」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 怎么称呼你？ | What should we call you? | 怎麼稱呼你？ | あなたのお名前は何ですか？ | |
+| 你的名字（选填） | Your name (optional) | 你的名字（選填） | お名前（任意） | |
+| 独立测试模式 | Standalone test mode | 獨立測試模式 | 独立テストモード | |
+| 专用目录 | Dedicated directory | 專用目錄 | 専用ディレクトリ | |
+| 跟随 Agent | Follow the Agent | 跟隨 Agent | Agent に従う | |
+| 需重新选择 | Needs to be chosen again | 需要重新選擇 | 選び直す必要があります | |
+| 跨设备 | Across devices | 跨裝置 | デバイス間 | |
+| 确认转移 | Confirm the move | 確認轉移 | 移動を確認 | |
+| 我的其他工作区 | My other workspaces | 我的其他工作區 | ほかのワークスペース | |
+| 给伙伴留个位。 | Make room for a partner. | 幫夥伴留個位子。 | パートナーの席を空けておく。 | |
+| 分享记忆片段 | Share a memory excerpt | 分享記憶片段 | メモの断片を共有 | |
+| 重新核对成员 | Check the members again | 重新核對成員 | メンバーをもう一度確認 | |
+| 工作区资料 | Workspace material | 工作區資料 | ワークスペースの資料 | |
+| 未能添加文件夹，请重试。 | The folder could not be added; try again. | 未能新增資料夾，請重試。 | フォルダーを追加できませんでした。もう一度お試しください。 | |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
