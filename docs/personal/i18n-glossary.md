@@ -218,6 +218,68 @@
 | 群 Agent | Group Agent | 群組 Agent | グループ Agent | 与 iOS 既有键同文 |
 | 聊天内调用授权 | In-chat call permission | 聊天內呼叫授權 | チャット内の呼び出し許可 | |
 
+### 1.10 「会话外壳 Messenger」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 联系人列表 | Contact list | 聯絡人列表 | 連絡先リスト | |
+| 资料列表 | Material list | 資料列表 | 資料リスト | 资料＝material，沿用 chatlist.search.library |
+| Agent 工作列表 | Agent work list | Agent 工作列表 | Agent の作業リスト | |
+| 审批列表 | Approval list | 審批列表 | 承認リスト | |
+| 发送方式 | Send mode | 傳送方式 | 送信方法 | |
+| 追加到 {title} | Add to {title} | 追加到 {title} | {title} に追加 | |
+| 取回「{text}」 | Take back "{text}" | 取回「{text}」 | 「{text}」買取す | 括号在模板里，英文用直引号 |
+| 联系人信息 | Contact information | 聯絡人資訊 | 連絡先の情報 | 不用 Contact details（iOS 已有该键） |
+| 分享 Agent | Share the Agent | 分享 Agent | Agent を共有 | iOS 已有 Share Agent |
+| 私信 | Private message | 私訊 | プライベートメッセージ | |
+| 整理资料 | Organize materials | 整理資料 | 資料を整理 | |
+| 测试模式 · 独立资料 | Test mode · Separate data | 測試模式 · 獨立資料 | テストモード · 独立したデータ | |
+| 小熊 | Little Bear | 小熊 | くまちゃん | 群主兜底昵称，是否算专名待确认 |
+| 让 {name} {action} | Let {name} {action} | 讓 {name} {action} | {name} に {action} | 句式按中文语序拆分 |
+| 沿用本会话上下文 | Continuing this conversation's context | 沿用本對話脈絡 | この会話の文脈を引き継ぎます | |
+
+### 1.11 「Matrix Agent 列表与聊天」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 仅这次 | This time only | 僅這次 | この 1 回のみ | |
+| 24 小时 | 24 hours | 24 小時 | 24 時間 | 复用 sharing.duration.7d / 30d 表示周与月 |
+| 长期 | Long-lived | 長期 | 長期 | |
+| 待审批 | Pending approval | 待審批 | 承認待ち | |
+| 已过期 | Has expired | 已過期 | 期限切れ | |
+| 允许期限 | Allowed period | 允許期限 | 許可期間 | |
+| 调用状态 | Call status | 呼叫狀態 | 呼び出しの状態 | 调用＝API 调用，英文易误读为电话 |
+| 长期有效 | Valid indefinitely | 長期有效 | 無期限で有効 | |
+| 撤销 | Revoke the authorization | 撤銷授權 | 認可を取り消す | 英文因撞 iOS 键 Revoke 而展开 |
+| 允许主动接话 | Allow proactive replies | 允許主動接話 | 自発的な発言を許可 | |
+| 私密调用 | Private call | 私密呼叫 | プライベート呼び出し | |
+| 只读协作 | Read-only collaboration | 唯讀協作 | 読み取り専用の協作 | 沿用 matrixagentcard |
+| 可申请对话 | Can ask to chat | 可申請對話 | 会話を申し込めます | |
+| 已公开技能 | Published skills | 已公開技能 | 公開済みのスキル | |
+| 好友的 Agent | A friend's Agent | 好友的 Agent | フレンドの Agent | |
+| 名片 | Card | 名片 | カード | 单词按钮；Agent card 是 iOS 既有键 |
+| 运行器 | Runner | 執行器 | ランナー | |
+
+### 1.12 「好友」扩展术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 好友群 | Friend groups | 好友群 | フレンドグループ | |
+| Agent 分享链接 | Agent share link | Agent 分享連結 | Agent の共有リンク | |
+| 私信 | Direct message | 私訊 | ダイレクトメッセージ | 与 Messenger 的 Private message 同义不同键 |
+| 群聊 | Group conversation | 群聊 | グループチャット | |
+| 清理控制字符 | Clean control characters | 清理控制字元 | 制御文字を削除 | |
+| 我的好友名片 | My friend card | 我的好友名片 | マイフレンドカード | |
+| 对方共享给我 | Shared with me by them | 對方共享給我 | 相手から共有されたもの | 英文因撞 iOS 的 Shared with me 而加后缀 |
+| 互相关注 | Following each other | 互相關注 | 相互フォロー | |
+| 已关注 | Already following | 已關注 | フォロー済み | 英文因撞 social.stats.following 而加 Already |
+| 名片 | Card | 名片 | カード | |
+| 邀请链接 | Invitation link | 邀請連結 | 招待リンク | |
+| 退出登录 | Sign out of Pile In | 登出 | Pile In からサインアウト | 英文因撞 iOS 的 Sign out 而展开 |
+| 原收件人 | Original recipient | 原收件人 | 元の宛先 | |
+| 预览好友邀请 | Previewing the friend invitation | 預覽好友邀請 | フレンド招待をプレビュー中 | 诊断步骤，渲染时翻译 |
+| 邀请你在 Pile In 加好友。 | invites you to be friends on Pile In. | 邀請你在 Pile In 加好友。 | が Pile In でフレンドに招待しています | 接在加粗名字之后，日语以「が」起句 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
