@@ -8,6 +8,8 @@ import { ChatComposer } from "./ChatComposer";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { ChatBubble, ChatSendButton, CopyMessageButton } from "./ChatMessage";
 import { RichText } from "./Markdown";
+import { TemplateDirectory } from "./WorkingDirectories";
+import { desktopBridge } from "./native";
 import { Modal } from "./ConversationPanels";
 import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
 import { ContactLabels } from "./ContactLabels";
@@ -628,7 +630,7 @@ function IdentityEditor({ roomId, card, outbox, perform, pending, error, templat
   roomId: string; card?: FederatedRemoteAgentCard; outbox: AgentIdentityOutbox[]; perform(command: MatrixAgentCommand): Promise<boolean>;
   pending: boolean; error: string; templateRuntimes?: AgentTemplateRuntime[]; act: MatrixAction; onImported(contactId: string): void; onClose(): void;
 }) {
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(card?.allowTemplateImport === true);
   const [draft, setDraft] = useState<{ original: SharedAgentIdentityFile; proposalId: string; text: string }>();
   const original = draft?.original;
   const stale = original && !card?.identityFiles?.some(file => file.path === original.path && file.revision === original.revision && file.shareId === original.shareId);
@@ -640,16 +642,16 @@ function IdentityEditor({ roomId, card, outbox, perform, pending, error, templat
     if (await perform({ action: "agent-identity-propose", roomId, targetKey: card.targetKey,
       proposal: { id: proposalId, publicationId: card.publicationId, path: original.path, shareId: original.shareId, expectedRevision: original.revision, text } })) setDraft(undefined);
   };
-  return <Modal title={card ? `${card.name} 的身份` : "Agent 身份"} className="im-dialog im-friends-dialog" onClose={onClose}>
+  return <Modal title={card ? importOpen ? `在本机使用 ${card.name}` : `${card.name} 的身份` : "Agent 身份"} className="im-dialog im-friends-dialog im-friends-center im-template-dialog" onClose={onClose}>
     <div className="friends-panel" data-testid="matrix-agent-identity-editor">
-      {card?.identityFiles?.map(file => <details className="friends-card" key={file.path}>
+      {card?.identityFiles?.map(file => <details open={importOpen} className="friends-card" key={file.path}>
         <summary data-testid="matrix-agent-identity-file">{file.path} · 第 {file.revision} 版</summary><pre className="matrix-agent-text">{file.text}</pre>
         <button type="button" className="friends-button" data-testid="matrix-agent-identity-edit" disabled={pending}
           onClick={() => setDraft({ original: file, proposalId: crypto.randomUUID(), text: file.text })}>提议修改</button>
       </details>)}
       {!card?.identityFiles?.length && <p role="status">这位好友当前没有可查看的身份文件。</p>}
       {card?.allowTemplateImport && !importOpen && <button type="button" className="friends-button" data-testid="matrix-agent-template-open"
-        disabled={pending} onClick={() => setImportOpen(true)}>用作模板</button>}
+        disabled={pending} onClick={() => setImportOpen(true)}>在本机使用</button>}
       {importOpen && (card?.allowTemplateImport ? <AgentTemplateForm roomId={roomId} card={card} runtimes={templateRuntimes ?? []} act={act}
         onImported={contactId => { onClose(); onImported(contactId); }} onCancel={() => setImportOpen(false)} />
         : <p role="status">模板已撤回，请重新打开名片查看。</p>)}
@@ -676,8 +678,10 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
   onImported(contactId: string): void; onCancel(): void;
 }) {
   const [name, setName] = useState(card.name);
+  const [project, setProject] = useState("");
+  const [choosing, setChoosing] = useState(false);
   const [templateKey] = useState(card.templateKey ?? "");
-  const [runtime, setRuntime] = useState<AgentTemplateRuntime["id"] | "">(runtimes.length === 1 ? runtimes[0]!.id : "");
+  const [runtime, setRuntime] = useState<AgentTemplateRuntime["id"] | "">(runtimes.find(item => item.id === "codex")?.id ?? runtimes[0]?.id ?? "");
   const [files, setFiles] = useState(() => (card.identityFiles ?? []).map(({ path, revision, shareId }) => ({ path, revision, shareId })));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -687,8 +691,8 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending || !runtimeAvailable || !runtime || !name.trim() || !files.length || stale) return;
-    const draft = { publicationId: card.publicationId, targetKey: card.targetKey, templateKey, name: name.trim(), localAgentId: runtime, files };
+    if (pending || choosing || !runtimeAvailable || !runtime || !name.trim() || !files.length || stale) return;
+    const draft = { publicationId: card.publicationId, targetKey: card.targetKey, templateKey, name: name.trim(), localAgentId: runtime, files, ...(project && { workingProjectId: project }) };
     const signature = JSON.stringify(draft);
     const requestId = attempt.current?.signature === signature ? attempt.current.requestId : crypto.randomUUID();
     attempt.current = { signature, requestId };
@@ -703,23 +707,28 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
     } finally { setPending(false); }
   }
 
-  return <form className="friends-card" data-testid="matrix-agent-template-form" onSubmit={event => void submit(event)}>
-    <label>新 Agent 名称 <input data-testid="matrix-agent-template-name" value={name} maxLength={80} disabled={pending} onChange={event => setName(event.target.value)} /></label>
-    <label>本机运行器 <select data-testid="matrix-agent-template-runtime" value={runtime} disabled={pending} onChange={event => setRuntime(event.target.value as AgentTemplateRuntime["id"] | "")}>
-      <option value="">选择运行器</option>{runtimes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select></label>
-    {!runtimes.length && <small>请先在本机连接并登录一个支持的运行器。</small>}
-    <fieldset className="friends-options" disabled={pending}>
-      <legend>导入的身份文件</legend>
-      {card.identityFiles?.map(({ path, revision, shareId }) => <label key={path}>
-        <input type="checkbox" data-testid="matrix-agent-template-file" checked={files.some(file => file.path === path && file.revision === revision && file.shareId === shareId)}
-          onChange={event => setFiles([...files.filter(file => file.path !== path), ...(event.target.checked ? [{ path, revision, shareId }] : [])])} />{path} · 第 {revision} 版
-      </label>)}
-    </fieldset>
+  return <form className="im-agent-import" data-testid="matrix-agent-template-form" onSubmit={event => void submit(event)}>
+    <small>请核对上方指令。新 Agent 使用你的账号和本机权限，不会把目录共享给好友。</small>
+    {desktopBridge()?.chooseExecutionProject && <TemplateDirectory value={project} onChange={setProject} onBusy={setChoosing} disabled={pending} />}
+    <details open={!runtimeAvailable || !files.length || !name.trim()}>
+      <summary data-testid="matrix-agent-template-options">{runtimes.find(item => item.id === runtime)?.name ?? "运行器"} · {files.length} 份指令 · 编辑配置</summary>
+      <label>新 Agent 名称 <input data-testid="matrix-agent-template-name" value={name} maxLength={80} disabled={pending} onChange={event => setName(event.target.value)} /></label>
+      <label>本机运行器 <select data-testid="matrix-agent-template-runtime" value={runtime} disabled={pending} onChange={event => setRuntime(event.target.value as AgentTemplateRuntime["id"] | "")}>
+        <option value="">选择运行器</option>{runtimes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      {!runtimes.length && <small>请先在本机连接并登录一个支持的运行器。</small>}
+      <fieldset className="friends-options" disabled={pending}>
+        <legend>导入的身份文件</legend>
+        {card.identityFiles?.map(({ path, revision, shareId }) => <label key={path}>
+          <input type="checkbox" data-testid="matrix-agent-template-file" checked={files.some(file => file.path === path && file.revision === revision && file.shareId === shareId)}
+            onChange={event => setFiles([...files.filter(file => file.path !== path), ...(event.target.checked ? [{ path, revision, shareId }] : [])])} />{path} · 第 {revision} 版
+        </label>)}
+      </fieldset>
+    </details>
     {stale && <small role="status">模板版本已变化，请重新打开并核对要导入的文件。</small>}
     {error && <p className="friends-error" role="alert">{error}</p>}
     <div className="friends-actions">
-      <button type="submit" className="friends-button primary" data-testid="matrix-agent-template-create" disabled={pending || !name.trim() || !runtimeAvailable || !files.length || stale}>创建本机 Agent</button>
+      <button type="submit" className="friends-button primary" data-testid="matrix-agent-template-create" disabled={pending || choosing || !name.trim() || !runtimeAvailable || !files.length || stale}>创建并开始对话</button>
       <button type="button" className="friends-text" disabled={pending} onClick={onCancel}>取消</button>
     </div>
   </form>;

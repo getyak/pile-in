@@ -44,6 +44,7 @@ export type FederatedFriendScope = { ownerMxid: string; peerMxid: string; roomId
 export type AgentTemplateRuntime = { id: "codex" | "claude" | "pi"; name: string };
 export type AgentTemplateImport = {
   requestId: string; publicationId: string; targetKey: string; templateKey: string; name: string; localAgentId: AgentTemplateRuntime["id"];
+  workingProjectId?: string;
   files: Omit<SharedAgentIdentityFile, "text">[];
 };
 export type ImportedAgent = { contactId: string; name: string };

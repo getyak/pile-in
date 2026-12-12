@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { maximumWorkspaceResultBytes } from './owned-workspace-relay.mjs';
 import { APIError } from './store.mjs';
 
-function boundedResult(value) {
+function boundedResult(value, directories) {
   const { id, title, agentId, messages, readSequence, readBaseline, sentMessageId } = value.thread;
-  const thread = { id, title, agentId, messages: [], truncated: value.thread.truncated === true,
+  const thread = { id, title, agentId, messages: [], ...(directories?.length && { directories }), truncated: value.thread.truncated === true,
     ...(readSequence !== undefined && { readSequence, readBaseline }) };
   // Reserve response space for the optional history cursor and send acknowledgement.
   let remaining = maximumWorkspaceResultBytes - Buffer.byteLength(JSON.stringify({ thread })) - 320;
@@ -38,7 +38,7 @@ function liveDurableSendGrant(validForMs, startedAt, wallStart) {
   return elapsed >= 0 && elapsed < validForMs && wallElapsed >= 0 && wallElapsed < validForMs;
 }
 
-async function serviceDurableSends({ pending, scope, current, isStopped, send, authorize, refreshAgents, beginMutation, chats }) {
+async function serviceDurableSends({ pending, directories, scope, current, isStopped, send, authorize, refreshAgents, beginMutation, chats }) {
   if (!pending && !chats.hasDeferredSends()) return;
   if (refreshAgents) await refreshAgents();
   if (isStopped()) return;
@@ -50,7 +50,7 @@ async function serviceDurableSends({ pending, scope, current, isStopped, send, a
 
   const claimSignal = AbortSignal.timeout(gateRequestMs);
   const startedAt = performance.now(), wallStart = Date.now();
-  const { request, validForMs } = await send({ action: 'owned-workspace-send-claim', ...scope }, claimSignal);
+  const { request, validForMs } = await send({ action: 'owned-workspace-send-claim', ...scope, ...(directories && { directories: true }) }, claimSignal);
   if (!request || isStopped()) return;
   authorize(current);
   const grantCurrent = () => !isStopped() && current() && !claimSignal.aborted && liveDurableSendGrant(validForMs, startedAt, wallStart);
@@ -89,7 +89,7 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
       const { scope } = active;
       const current = session.current;
       const serviceSends = (response, refreshed = false) => chats?.receiveDurableSend && serviceDurableSends({
-        pending: response.durableSendPending === true, scope, current, isStopped: () => stopped,
+        pending: response.durableSendPending === true, directories: response.directoryDelivery === true, scope, current, isStopped: () => stopped,
         send, authorize, refreshAgents: refreshed ? undefined : refreshAgents, beginMutation, chats,
       });
       const claim = async () => {
@@ -124,6 +124,7 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
       let result;
       try {
         if (request.operation === 'agent-info') result = { agentId: request.agentId, agentInfo: agentInfo(request.agentId) };
+        else if (request.operation === 'directory-list') result = chats.directoryCatalog(request.agentId);
         else if (preview) result = active.preview ? approvalPreview(active.approvals) : { unavailable: true };
         else if (detail) result = active.approvals ? roomApprovals.detail(request) : { unavailable: true };
         else if (answering) {
@@ -155,7 +156,11 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
           }
         } else {
           const done = beginMutation();
-          try { result = boundedResult(chats.run(request)); }
+          try {
+            const value = chats.run(request);
+            const choices = ['read', 'open'].includes(request.operation) ? chats.directoryChoices?.(value.thread.id) : undefined;
+            result = boundedResult(value, choices);
+          }
           finally { done(); }
         }
       } catch {

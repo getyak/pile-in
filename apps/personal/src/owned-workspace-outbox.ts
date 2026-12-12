@@ -6,6 +6,7 @@ export type OwnedWorkspaceSend = {
   threadId: string;
   clientId: string;
   text: string;
+  directoryKey?: string;
   createdAt: string;
 };
 

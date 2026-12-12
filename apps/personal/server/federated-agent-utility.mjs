@@ -603,7 +603,9 @@ export class FederatedAgentUtility {
 
   #importTemplate(owner, scope, input) {
     const { channel, scopeKey } = this.#deviceScope(owner, scope);
-    if (!input || Object.keys(input).length !== 7 || !localRequestId(input.requestId) || !token(input.publicationId) ||
+    const hasDirectory = input && Object.hasOwn(input, 'workingProjectId');
+    if (!input || Object.keys(input).length !== (hasDirectory ? 8 : 7) ||
+        (hasDirectory && (typeof input.workingProjectId !== 'string' || !/^project_[a-f0-9-]{36}$/.test(input.workingProjectId))) || !localRequestId(input.requestId) || !token(input.publicationId) ||
         typeof input.targetKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.targetKey) || typeof input.name !== 'string' ||
         typeof input.templateKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.templateKey) ||
         !input.name.trim() || input.name.length > 80 || /[\u0000-\u001f\u007f]/u.test(input.name) || typeof input.localAgentId !== 'string' || !Object.hasOwn(templateRuntimes, input.localAgentId) ||
@@ -617,7 +619,8 @@ export class FederatedAgentUtility {
     }).sort((a, b) => a.path.localeCompare(b.path));
     const { requestId, targetKey: selectedTarget, publicationId, localAgentId } = input;
     const name = input.name.trim();
-    const result = this.store.idempotent(`agent-template:${scopeKey}`, requestId, { selectedTarget, publicationId, name, localAgentId, files, templateKey: input.templateKey }, () => {
+    const directory = hasDirectory ? { workingProjectId: input.workingProjectId } : {};
+    const result = this.store.idempotent(`agent-template:${scopeKey}`, requestId, { selectedTarget, publicationId, name, localAgentId, files, templateKey: input.templateKey, ...directory }, () => {
       if (this.host.suspended) throw paused();
       const target = this.#deviceCards(channel, scopeKey).find(({ card, device }) => card.publicationId === publicationId &&
         targetKey(card.publicationId, device) === selectedTarget);
@@ -629,7 +632,7 @@ export class FederatedAgentUtility {
         return { path: original.path, text: original.text };
       });
       if (!this.#templateRuntimes().some(option => option.id === localAgentId)) throw new APIError(409, 'local_agent_unavailable', '请选择已经就绪的本机运行器');
-      return this.application.createAgentFromTemplate({ name, localAgentId, files: revisions });
+      return this.application.createAgentFromTemplate({ name, localAgentId, files: revisions, ...directory });
     });
     this.host.options.onChange?.({ contactId: result.contactId });
     return result;

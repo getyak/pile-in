@@ -830,3 +830,9 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-community-header > a { margin-inline-start: auto; }
 .web-community-pane iframe { border: 0; flex: 1; width: 100%; min-height: 0; }
 .web-official-scout { border-radius: 10px; object-fit: cover; }
+
+.web-owned-directory {
+  min-width: 0; max-width: min(50vw, 260px); border: 0; border-radius: 7px;
+  background: transparent; font: inherit; font-size: 13px; color: inherit;
+  text-overflow: ellipsis; cursor: pointer; padding: 6px;
+}

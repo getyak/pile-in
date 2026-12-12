@@ -665,9 +665,13 @@ function Messenger() {
 
   const openImportedAgent = (id: string) => {
     cancelNotificationRouting();
+    setMatrixProfileTrigger(null); setMatrixContactDetails(null); setFriendsOpen(false);
     setMatrixAgent(undefined); setMatrixRoomId(null); setContactId(id); setScreen("contacts"); setMobileDetail(true);
     setSearch(""); setFilter("all");
-    void refresh();
+    const epoch = ++viewEpoch.current;
+    void api<Thread>("/chats", { kind: "direct", memberIds: [id], clientId: key() }).then(chat => {
+      if (epoch === viewEpoch.current) openThread(chat.id);
+    }).catch(error => { if (epoch === viewEpoch.current) setError(errorText(error)); }).finally(refreshSafely);
   };
 
   const openGuideSetup = async () => {

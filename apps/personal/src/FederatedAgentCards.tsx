@@ -83,6 +83,8 @@ export function FederatedAgentCards({ cards = [], profiles, names = [], profiles
             </DirectoryIdentity>
             {!compact && !!card?.skills.length && <ul className="friends-directory-skills" aria-label="已公开技能">{card.skills.map(skill => <li key={skill}>{skill}</li>)}</ul>}
           </div>
+          {card?.allowTemplateImport && onIdentity && <button type="button" className="im-text-button" data-testid="federated-agent-local"
+            onClick={() => onIdentity(card)}>在本机使用</button>}
           {card && onCall && (card.availability === "ready" || previous) && <button className="contact-agent-action" type="button"
             data-testid="federated-agent-call-open" aria-label={`${name}：${action}`}
             onClick={() => onCall(card)}>{action}</button>}
@@ -149,7 +151,7 @@ export function FederatedAgentSelector({ candidates, selections, onChange, disab
           })}
           {savedFiles.length > 0 && <label><input type="checkbox" checked={selection.allowTemplateImport === true} data-testid="matrix-agent-template-share"
             onChange={event => onChange(selections.map(item => item.agentId === candidate.agentId
-              ? { ...item, allowTemplateImport: event.target.checked } : item))} />允许这位好友用已选文件创建自己的 Agent</label>}
+              ? { ...item, allowTemplateImport: event.target.checked } : item))} />允许好友在自己的电脑使用这份配置</label>}
         </details>}
       </div>;
     }) : <small>还没有可以展示的 Agent。</small>}

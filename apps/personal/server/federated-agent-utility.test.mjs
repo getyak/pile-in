@@ -511,6 +511,52 @@ test('a federated MCP action only affects the named endpoint after a one-time ex
   assert.deepEqual(f.sent.filter(row => row.event.state === 'succeeded').map(row => row.event.result), Array(4).fill('已向所有者申请外部工具操作，等待审批。'));
 });
 
+test('friend template and owner directory commit together and run in the new private chat', async t => {
+  const calls = [];
+  const f = await fixture(t, { localOptions: { localExecutionProjects: true,
+    discoverLocalAgents: async () => ({ agents: [{ id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' },
+      execution: { supported: true }, profile: { agentId: 'codex', defaults: { provider: 'openai', model: 'test', thinking: 'medium' },
+        models: [], providers: ['openai'], thinkingLevels: ['medium'], version: 'fixture' } }] }),
+    executeLocalAgent: async request => { calls.push(request); return { markdown: 'Local result' }; },
+  } });
+  const { port } = await f.application.listen();
+  const api = async (path, input) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api${path}`, input && { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...input, clientId: crypto.randomUUID() }) });
+    const value = await response.json();
+    assert.ok(response.ok, JSON.stringify(value));
+    return value;
+  };
+  await api('/contacts');
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+  const ref = { path: 'SOUL.md', revision: 1, shareId: 'shared-template-unique' };
+  const card = { agentId: 'agent_peer', publicationId: 'friend-template', publicationVersion: 1, name: 'Designer',
+    avatar: null, capability: 'conversation', availability: 'ready', skills: [] };
+  await f.packet({ kind: 'directory', directory: { version: 1, revision: 1, cards: [card] },
+    identityFiles: [[{ ...ref, text: 'Follow fixture typography' }]], templateImports: [true] });
+  const { targetKey, templateKey } = (await f.command({ action: 'device-view', scope })).cards[0];
+  const create = workingProjectId => f.command({ action: 'import-agent-template', scope, input: {
+    requestId, targetKey, templateKey, publicationId: card.publicationId, name: card.name, localAgentId: 'codex', files: [ref], workingProjectId } });
+  const count = f.application.store.list('contact').length;
+  await assert.rejects(create('project_' + crypto.randomUUID()), { code: 'working_directory_unavailable' });
+  assert.equal(f.application.store.list('contact').length, count);
+  const folder = join(f.application.store.dataDir, 'example-project');
+  await mkdir(folder);
+  const project = await f.application.registerExecutionProject(folder);
+  const created = await create(project.id);
+  assert.deepEqual(await create(project.id), created);
+  const thread = await api('/chats', { kind: 'direct', memberIds: [created.contactId] });
+  const path = '/threads/' + thread.id;
+  assert.equal((await api(path + '/working-directory')).effectiveProject.id, project.id);
+  await api(path + '/messages', { text: 'Review local files', workingProjectId: project.id });
+  await f.application.worker.promise;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].workspace, project.root);
+  assert.match(calls[0].prompt, /Follow fixture typography/);
+  assert.equal(f.executed.length, 0);
+  assert.equal(f.application.store.list('agent_call_grant').length, 0);
+});
+
 test('an opted-in friend template creates an independent local role from selected file versions', async t => {
   const f = await fixture(t);
   await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
@@ -780,7 +826,7 @@ test('identity proposal attempts and receipts remain pinned to the device that p
   assert.equal((await f.command({ action: 'device-view', scope, targetKey: card.targetKey })).identityOutbox[0].state, 'approved');
 });
 
-async function fixture(t, { waitBeforeOutput, output, deliver } = {}) {
+async function fixture(t, { waitBeforeOutput, output, deliver, localOptions } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'agentroom-federated-authority-'));
   let time = Date.now(), sequence = 0, proof = 'synthetic-binding', deliveryBlocked = false;
   const sent = [], executed = [], delivered = Promise.withResolvers();
@@ -795,7 +841,7 @@ async function fixture(t, { waitBeforeOutput, output, deliver } = {}) {
         ? '$answer-' + receipt.roomReply.eventId.slice(1) : 'olm:' + receipt.transactionId };
     } });
   const application = await createPersonalServer({ dataDir: dir, port: 0, assistantManager: false, codexCommand: '/missing-codex',
-    discoverLocalAgents: async () => ({ agents: [] }), federatedAgentCalls: { ...utility.hostOptions(),
+    discoverLocalAgents: async () => ({ agents: [] }), ...localOptions, federatedAgentCalls: { ...utility.hostOptions(),
       execute: async input => { executed.push(input.context); await waitBeforeOutput?.(input.context); return output ? output(input) : { markdown: 'Synthetic source output' }; } } });
   utility.attach(application);
   application.store.put('contact', { id: 'agent_codex', kind: 'agent', name: 'Adopted role', added: true, availability: 'ready',

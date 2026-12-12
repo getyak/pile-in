@@ -852,12 +852,14 @@ test('one desktop send reaches a restarted Mac and waits for Claude login before
     return ok(request(base + '/friends', { action: 'auth-verify', challengeId, code }));
   };
   const { profile: { code: actorCode } } = await signIn(senderBase);
-  const options = { dataDir: join(directory, 'destination'), port: 0, friendsOrigin: friends.origin,
+  let executedIn;
+  const options = { dataDir: join(directory, 'destination'), port: 0, friendsOrigin: friends.origin, localExecutionProjects: true,
     discoverLocalAgents: async () => ({ agents: [{ id: 'claude', name: 'Claude Code', installed: true,
       auth: { status: claudeAuth }, execution: { supported: true } }] }),
     mobileCompanion: { port: 0, publicOrigin: 'https://mailbox-mac.example.test', ownerCode: actorCode,
       pairingCodeHash: digest(token()), sourceName: 'Fixture MacBook', agentIds: ['agent_claude'], allowWebChats: true },
-    executeLocalAgent: async ({ id }) => {
+    executeLocalAgent: async ({ id, workspace }) => {
+      executedIn = workspace;
       assert.equal(id, 'claude');
       claudeInvocations++;
       return { markdown: 'One isolated Claude reply' };
@@ -883,12 +885,27 @@ test('one desktop send reaches a restarted Mac and waits for Claude login before
   const known = await eventually(() => act('owned-agent-sources'), result => result.body.sources?.some(source =>
     source.agents.some(agent => agent.id === agentId) && source.webChat?.online));
   const sourceId = known.body.sources.find(source => source.name === 'Fixture MacBook').id;
+  const path = destinationBase + '/working-directories';
+  const project = await destination.registerExecutionProject(await mkdtemp(join(directory, 'project-')));
+  const [entry] = (await ok(request(path))).projects;
+  assert.equal(entry.shared, false);
+  await ok(request(path, { projectId: project.id, revision: entry.revision, action: 'enable', clientId: randomUUID() }));
+  const catalog = await ok(act('owned-workspace-submit', { operation: 'read', sourceId, agentId, threadId, clientId: randomUUID() }));
+  const result = await eventually(() => act('owned-workspace-result', { sourceId, requestId: catalog.requestId }), r => r.body.state === 'complete');
+  const [choice] = result.body.thread.directories;
+  assert.deepEqual(Object.keys(choice).sort(), ['key', 'name', 'tag']);
+  const listing = await ok(act('owned-workspace-submit', { operation: 'directory-list', sourceId, agentId, clientId: randomUUID() }));
+  const directoryList = await eventually(() => act('owned-workspace-result', { sourceId, requestId: listing.requestId }), r => r.body.state === 'complete');
+  assert.deepEqual(directoryList.body.directories, [{ name: project.name, tag: choice.tag }]);
+  assert.deepEqual(directoryList.body.eligible, [agentId]);
+  assert.equal(choice.name, project.name);
+  assert.ok(!JSON.stringify(result.body).includes(project.root));
   await destination.close();
   destination = undefined;
   clock += 31_000;
   const scope = { sourceId, agentId, threadId, clientId: randomUUID() };
   const text = 'One offline desktop message';
-  assert.deepEqual(await ok(act('owned-workspace-send-enqueue', { ...scope, text })), { state: 'queued', sourceOnline: false });
+  assert.deepEqual(await ok(act('owned-workspace-send-enqueue', { ...scope, text, directoryKey: choice.key })), { state: 'queued', sourceOnline: false });
   destinationBase = await startDestination();
   const delivered = await eventually(() => act('owned-workspace-send-status', scope), result => result.body.state === 'delivered');
   assert.equal(deliveryReceipts, 2);
@@ -903,6 +920,13 @@ test('one desktop send reaches a restarted Mac and waits for Claude login before
   assert.deepEqual(original.body.messages.map(message => [message.role, message.text]), [['user', text], ['assistant', 'One isolated Claude reply']]);
   assert.equal(original.body.messages[0].id, delivered.body.messageId);
   assert.equal(sendRequests, 1);
+  assert.equal(claudeInvocations, 1);
+  assert.equal(executedIn, project.root);
+  const [enabled] = (await ok(request(destinationBase + '/working-directories'))).projects;
+  await ok(request(destinationBase + '/working-directories', { projectId: project.id, revision: enabled.revision, action: 'disable', clientId: randomUUID() }));
+  const stale = { ...scope, clientId: randomUUID() };
+  await ok(act('owned-workspace-send-enqueue', { ...stale, text, directoryKey: choice.key }));
+  await eventually(() => act('owned-workspace-send-status', stale), result => result.body.state === 'unavailable');
   assert.equal(claudeInvocations, 1);
 });
 

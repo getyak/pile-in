@@ -14,7 +14,7 @@ export function projectWorkspaceAgentThread(store, thread, agentId, { includeRea
   return { ...result, readSequence, readBaseline };
 }
 
-export function createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, onThreadChanged, missing, durableSendScope }) {
+export function createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, executionProjects, onThreadChanged, missing, durableSendScope }) {
   function availableAgent(id) {
     const contact = selectedAgents.has(id) && store.get('contact', id);
     return contact?.kind === 'agent' && contact.added !== false && !contact.systemRole && !contact.externalGuest && !contact.groupLegacy
@@ -54,7 +54,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     const conversation = store.get('conversation_input', run.id);
     if (conversation && !['prepared', 'not_sent'].includes(conversation.state)) return false;
     const scope = durableSendScope?.();
-    return Boolean(scope && message.ownedWorkspaceExecutionKey === executionKey(scope, bindingFingerprint(contact)));
+    return Boolean(scope && message.ownedWorkspaceExecutionKey === executionKey(scope, bindingFingerprint(contact, run.workingProject?.remoteKey)));
   }
 
   function executionStatus(thread, message, contact) {
@@ -114,9 +114,9 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       ...(attached && { ownedMessageId }) };
   }
 
-  function bindingFingerprint(contact) {
+  function bindingFingerprint(contact, directoryKey) {
     const connection = contact.binding?.type === 'connection' && store.get('connection', contact.binding.connectionId);
-    return digest(JSON.stringify([contact.binding, contact.chatBackend, connection && connectionIdentity(connection)]));
+    return digest(JSON.stringify([contact.binding, contact.chatBackend, connection && connectionIdentity(connection), ...(directoryKey ? [directoryKey] : [])]));
   }
 
   function durableThreadAgent(thread) {
@@ -124,7 +124,9 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     return threadAgent(thread);
   }
 
-  function receiveDurableSend({ agentId, threadId, clientId, text }, assertGrantCurrent) {
+  function receiveDurableSend({ agentId, threadId, clientId, text, directoryKey }, assertGrantCurrent) {
+    if (directoryKey !== undefined && (!executionProjects || typeof directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(directoryKey))) throw missing();
+    const directory = directoryKey ? { directoryKey } : {};
     const scope = durableSendScope?.();
     if (!scope) throw missing();
     let inserted = false;
@@ -132,13 +134,14 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       // BEGIN may wait for the write lock. Recheck inside the transaction and before COMMIT.
       assertGrantCurrent();
       const saved = store.idempotent(`owned-workspace:${scope.sourceId}:${threadId}:messages`, clientId,
-        { agentId, text, ...scope }, () => {
+        { agentId, text, ...scope, ...directory }, () => {
           const thread = requireThread(threadId);
           if (durableThreadAgent(thread) !== agentId) throw missing();
-          const binding = bindingFingerprint(requireAgent(agentId));
+          if (directoryKey) executionProjects.remoteSelection(thread, directoryKey);
+          const binding = bindingFingerprint(requireAgent(agentId), directoryKey);
           const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
           const messageId = accepted.messages.at(-1).id;
-          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope });
+          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory });
           store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
           inserted = true;
           return { messageId };
@@ -171,12 +174,15 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       return;
     }
     const contact = availableAgent(send.agentId);
-    if (!contact || durableThreadAgent(thread) !== send.agentId || bindingFingerprint(contact) !== send.binding) {
+    if (!contact || durableThreadAgent(thread) !== send.agentId || bindingFingerprint(contact, send.directoryKey) !== send.binding) {
       return failDeferredSend(send);
     }
     if (messenger.publicContact(contact).availability !== 'ready' || thread.runs.some(run => store.unresolved(run) || run.requiresReconciliation)) return;
     try {
-      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id });
+      // Recheck after offline delivery or a login wait. Never fall back to a different folder.
+      if (send.directoryKey && !executionProjects) return failDeferredSend(send);
+      const workingProject = send.directoryKey && executionProjects.remoteSelection(thread, send.directoryKey);
+      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id, ...(workingProject && { workingProject }) });
     } catch (error) {
       if (temporaryExecutionErrors.has(error?.code)) return;
       if (![400, 403, 404, 409].includes(error?.status)) throw error;
@@ -217,6 +223,23 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     return threadDetail(requireThread(thread.id), undefined, true);
   }
 
+  function directoryCatalog(agentId) {
+    requireAgent(agentId);
+    if (!executionProjects?.enabled || !durableSendScope?.()) throw missing();
+    const directories = executionProjects.sharedDirectories().map(({ name, tag }) => ({ name, tag }));
+    const eligible = directories.length ? store.list('contact').flatMap(({ id }) => {
+      if (!availableAgent(id)) return [];
+      try { executionProjects.contact(id); return [id]; } catch { return []; }
+    }) : [];
+    return { directories, eligible };
+  }
+
+  function directoryChoices(threadId) {
+    const thread = requireThread(threadId);
+    if (!executionProjects || !durableThreadAgent(thread)) return [];
+    return executionProjects.remoteChoices(thread).map(({ name, key, tag }) => ({ name, key, tag }));
+  }
+
   function run(request) {
     if (request.operation === 'open') return open(request.agentId, request.clientId);
     const thread = requireThread(request.threadId);
@@ -228,6 +251,6 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     throw missing();
   }
 
-  return { availableAgent, requireAgent, threadAgent, requireThread, threadDetail, open, send, run,
+  return { availableAgent, requireAgent, threadAgent, requireThread, threadDetail, open, send, run, directoryChoices, directoryCatalog,
     receiveDurableSend, resumeDeferredSends, hasDeferredSends: () => deferredSends().length > 0 };
 }

@@ -156,7 +156,7 @@ export class OwnedWorkspaceSendQueue {
     if (first && (first.claim_epoch !== epoch || first.claim_hash === proof || first.claim_expires_at <= now)) return first;
   }
 
-  claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline) {
+  claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline, supportsDirectories) {
     const next = this.claimable(source, epoch, proof, now);
     if (!next) return { request: null };
     const claimExpiry = now + claimLifetime;
@@ -169,10 +169,16 @@ export class OwnedWorkspaceSendQueue {
       return { request: null };
     }
     const target = { clientId: row.client_id, agentId: row.agent_id, threadId: row.thread_id };
-    const text = JSON.parse(this.unseal(this.binding(source, target), row.payload));
+    const payload = JSON.parse(this.unseal(this.binding(source, target), row.payload));
+    // Legacy publishers cannot be allowed to ignore a requested execution target.
+    if (typeof payload !== 'string' && !supportsDirectories) {
+      this.settle(row, row.claim_hash ? 'unknown' : 'unavailable', null, now);
+      return { request: null };
+    }
+    const content = typeof payload === 'string' ? { text: payload } : payload;
     this.db.prepare('UPDATE owned_workspace_sends SET claim_hash=?,claim_epoch=?,claim_expires_at=? WHERE rowid=?')
       .run(proof, epoch, claimExpiry, next.rowid);
-    return { request: { ...target, text }, validForMs };
+    return { request: { ...target, ...content }, validForMs };
   }
 
   settle(row, state, messageId, now) {
