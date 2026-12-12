@@ -1444,6 +1444,7 @@ struct SourceState: Decodable, Sendable {
         let cardAgentName: String?
     }
 
+    let mcpConnections: Bool?
     let sourceId: String
     let sourceName: String
     let explicitShareAudience: Bool?

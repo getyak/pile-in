@@ -749,3 +749,17 @@
 "Open notification settings" = "打开系统通知设置";
 "Enabling notifications" = "正在开启通知";
 "Live Activities" = "实时活动";
+
+"MCP connections" = "MCP 连接";
+"Browser authorization" = "浏览器授权";
+"Check authorization again" = "重新检查授权状态";
+"Complete authorization in your browser, then return to Pile In." = "请在浏览器完成授权后返回 Pile In。";
+"Open browser again" = "重新打开浏览器";
+"Cancel authorization" = "取消授权";
+"Verifying the connection…" = "正在核对连接…";
+"Connections are saved in this Mac workspace. Agent and chat access is managed on the Mac." = "连接保存在这台 Mac 的工作区。请在 Mac 上设置可使用连接的 Agent 和聊天。";
+"Access token" = "访问令牌";
+"Enter the service’s access token to connect it to this Mac workspace." = "输入服务的访问令牌，连接到这台 Mac 的工作区。";
+"Browser authorization requires a paired Mac with HTTPS." = "浏览器授权需要通过 HTTPS 连接已配对的 Mac。";
+"Authorize again" = "重新授权";
+"Authorize in browser" = "在浏览器授权";

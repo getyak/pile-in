@@ -10,7 +10,7 @@ import { MCPOAuth, unretryableRefusalCodes } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
-async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, tokenError = null, clientSecret = false, revocation = true, revokeStatus = 200 } = {}) {
+async function syntheticService(t, { registration = true, pkce = true, challengeOrigin = null, tokenStatus = 200, metadataPath = '/.well-known/oauth-protected-resource/mcp', echoCode = false, tokenError = null, clientSecret = false, registeredAuthMethod = null, revocation = true, revokeStatus = 200 } = {}) {
   const valid = new Set(), calls = { token: 0, register: 0, revoke: 0, mcp: 0 };
   let challenge = null, issued = 0, blockMcp = false, reset = false;
   const server = http.createServer(async (request, response) => {
@@ -45,7 +45,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       assert.deepEqual(body.grant_types, ['authorization_code', 'refresh_token']);
       assert.equal(body.token_endpoint_auth_method, clientSecret ? 'client_secret_basic' : 'none');
       assert.match(body.redirect_uris[0], /^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/);
-      return json(201, { client_id: `synthetic-client-${calls.register}`, ...(clientSecret ? { client_secret: 'synthetic-client-secret' } : {}) });
+      return json(201, { client_id: `synthetic-client-${calls.register}`, ...(registeredAuthMethod ? { token_endpoint_auth_method: registeredAuthMethod } : {}), ...(clientSecret && registeredAuthMethod !== 'none' ? { client_secret: 'synthetic-client-secret' } : {}) });
     }
     if (url.pathname === '/token') {
       calls.token++;
@@ -54,6 +54,7 @@ async function syntheticService(t, { registration = true, pkce = true, challenge
       if (reset) { request.socket.destroy(); return; }
       if (tokenStatus !== 200) { response.writeHead(tokenStatus).end('synthetic upstream failure'); return; }
       const form = new URLSearchParams(raw);
+      if (registeredAuthMethod === 'none') assert.equal(request.headers.authorization, undefined);
       assert.equal(form.get('resource'), `${origin}/mcp`);
       if (echoCode) return json(400, { error: `rejected ${form.get('code')}` });
       if (tokenError) return json(400, { error: tokenError });
@@ -153,21 +154,31 @@ test('discovers metadata, registers a client, completes PKCE authorization and k
   assert.ok(!stored.includes(callback.state));
 });
 
+test('uses the registered public client when discovery advertised confidential authentication', async t => {
+  const { service, store, oauth, authorize, settled } = await fixture(t, { clientSecret: true, registeredAuthMethod: 'none' });
+  const flow = await oauth.start({ url: service.url });
+  await authorize(flow);
+  const status = await settled(flow.id);
+  assert.equal(status.state, 'ready');
+  assert.equal(store.require('mcp_oauth_connection', status.connectionId).authMethod, 'none');
+});
+
 test('rejects a callback whose state does not match and never exchanges a token', async t => {
-  const { service, oauth, settled } = await fixture(t);
+  const { service, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
   const redirect = new URL(new URL(flow.authorizationUrl).searchParams.get('redirect_uri'));
   redirect.search = new URLSearchParams({ code: 'synthetic-code', state: 'forged-state' }).toString();
   const response = await fetch(redirect);
-  assert.equal(response.status, 200);
-  const status = await settled(flow.id);
-  assert.equal(status.state, 'failed');
+  assert.equal(response.status, 400);
+  assert.equal(oauth.status(flow.id).state, 'waiting');
   assert.equal(service.calls.token, 0);
+  await authorize(flow);
+  assert.equal((await settled(flow.id)).state, 'ready');
 });
 
 test('a refusal in the browser settles without a token exchange and keeps the service text out of the record', async t => {
   const cases = [
-    ['access_denied', '这次授权被拒绝了，多半是你在页面上点了拒绝；需要时可以重新发起授权'],
+    ['access_denied', '服务拒绝了这次授权。请在浏览器核对账号和访问权限后重试'],
     ['server_error', '服务没有完成这次授权，请重新发起'],
     ['temporarily_unavailable', '服务暂时无法完成这次授权，请稍后重新发起'],
     // An `error` parameter that is present but empty is still a refusal.
@@ -248,6 +259,7 @@ test('refreshes an expired access token once and rotates the stored credential',
   const after = store.require('connection', connectionId);
   assert.notEqual(after.credentialRef, before.credentialRef);
   assert.equal(store.vault.authorization(after).Authorization, 'Bearer synthetic-access-token-2');
+  assert.equal(oauth.markUnauthorized(before), false);
   assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
   assert.throws(() => store.vault.authorization(before), /凭据/);
 });
@@ -341,7 +353,7 @@ test('a grant whose token can no longer be read says it was not asked, and is st
   assert.ok(!store.get('mcp_oauth_connection', connectionId));
 });
 
-test('a renewal whose new credential cannot be verified leaves the working grant in place', { timeout: 30_000 }, async t => {
+test('a rotated refresh token cannot be replayed after MCP verification fails', { timeout: 30_000 }, async t => {
   const { service, store, oauth, authorize, settled } = await fixture(t);
   const flow = await oauth.start({ url: service.url });
   await authorize(flow);
@@ -350,13 +362,14 @@ test('a renewal whose new credential cannot be verified leaves the working grant
   const metadata = store.require('mcp_oauth_connection', connectionId);
   store.put('mcp_oauth_connection', { ...metadata, expiresAt: new Date(Date.now() - 1000).toISOString() });
   // The service issues a new credential but stops answering tool discovery, so
-  // the candidate cannot be proven. Nothing replaces the working credential
-  // and the connection must not be reported as needing a new authorization.
+  // the candidate cannot be proven. The old refresh token may be invalid.
   service.blockMcp(true);
-  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /verification failed/);
+  await assert.rejects(() => oauth.ensureFresh(store.require('connection', connectionId)), /重新授权/);
   assert.equal(service.calls.token, 2);
-  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorized');
+  assert.equal(store.require('mcp_oauth_connection', connectionId).status, 'authorization_uncertain');
   assert.equal(store.require('connection', connectionId).credentialRef, before.credentialRef);
+  await assert.rejects(() => oauth.ensureFresh(before), /重新授权/);
+  assert.equal(service.calls.token, 2);
 });
 
 test('a client registration lives only as long as its connection or its unsettled flow', { timeout: 30_000 }, async t => {

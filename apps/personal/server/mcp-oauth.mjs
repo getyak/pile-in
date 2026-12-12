@@ -8,6 +8,7 @@ import { integrationURL } from './integrations.mjs';
 // owns discovery, dynamic registration, the loopback callback and the tokens.
 // The renderer only receives a flow id and the authorization address.
 const callbackPath = '/oauth/callback';
+export const mobileOAuthCallbackPath = '/api/mobile/v1/mcp/oauth/callback';
 const flowLifetimeMs = 10 * 60_000;
 // A settled flow only has to stay readable long enough for its last poll.
 const flowRetentionMs = 24 * 60 * 60_000;
@@ -18,6 +19,7 @@ const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'];
 const invalidInput = () => new APIError(400, 'invalid_oauth_request', '授权请求只接受服务目录项或一个 MCP 地址');
 const metadataUnavailable = () => new APIError(502, 'oauth_metadata_unavailable', '无法读取服务的授权信息，请稍后重试');
 const crossOrigin = () => new APIError(400, 'oauth_metadata_cross_origin', '服务提供的授权信息不在同一站点，已拒绝');
+const supportedAuthMethods = ['none', 'client_secret_basic', 'client_secret_post'];
 const registrationUnavailable = () => new APIError(400, 'oauth_registration_unavailable', '这个服务不支持自动注册客户端，请改用访问令牌连接');
 const tokenUnknown = () => new APIError(502, 'oauth_token_outcome_unknown', '令牌交换结果尚未确认，没有自动重试。请重新发起授权');
 const reauthorizationRequired = () => new APIError(401, 'mcp_authorization_required', '这个服务的授权已失效，请重新授权后再使用');
@@ -40,7 +42,7 @@ const matches = (left, right) => left.length === right.length && timingSafeEqual
 const boundedErrorCode = value => (typeof value === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(value) ? value : null);
 const unretryableRefusals = new Set(['invalid_scope', 'unsupported_response_type', 'unauthorized_client', 'invalid_request']);
 const denialMessage = error => error === 'access_denied'
-  ? '这次授权被拒绝了，多半是你在页面上点了拒绝；需要时可以重新发起授权'
+  ? '服务拒绝了这次授权。请在浏览器核对账号和访问权限后重试'
   : unretryableRefusals.has(error)
     ? '服务不接受这次授权请求的范围或方式，重新发起也会得到同样的结果；请向服务方确认这个连接方式'
     : error === 'temporarily_unavailable'
@@ -97,6 +99,8 @@ export class MCPOAuth {
     this.store = store; this.fetch = fetcher; this.saveConnection = saveConnection; this.verify = verify; this.preset = preset; this.onSettled = onSettled;
     this.timeoutMs = timeoutMs; this.listen = listen;
     this.flows = new Map(); this.refreshing = new Map(); this.activeConnections = new Set();
+    this.pendingStarts = new Set();
+    this.exchanges = new Set();
     this.recover();
   }
 
@@ -169,7 +173,7 @@ export class MCPOAuth {
       throw new APIError(400, 'oauth_pkce_unsupported', '这个服务没有声明 PKCE 支持，无法安全授权');
     }
     const methods = Array.isArray(metadata.token_endpoint_auth_methods_supported) ? metadata.token_endpoint_auth_methods_supported : ['none'];
-    const authMethod = ['none', 'client_secret_basic', 'client_secret_post'].find(method => methods.includes(method));
+    const authMethod = supportedAuthMethods.find(method => methods.includes(method));
     if (!authMethod) throw new APIError(400, 'oauth_client_auth_unsupported', '这个服务要求的客户端认证方式暂不支持');
     const resource = secureURL(safeText(protectedResource?.resource, 2048) ?? endpoint.href);
     if (!sameOrigin(resource, endpoint)) throw crossOrigin();
@@ -197,23 +201,31 @@ export class MCPOAuth {
     } catch { throw new APIError(502, 'oauth_registration_failed', '客户端注册结果尚未确认，请稍后重新发起授权'); }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new APIError(502, 'oauth_registration_rejected', '服务拒绝自动注册客户端，请改用访问令牌连接');
+      const message = response.status === 401 || response.status === 403
+        ? `服务未允许自动注册客户端（HTTP ${response.status}）。请核对服务端的接入要求`
+        : `服务拒绝注册客户端（HTTP ${response.status}）。请核对服务端的接入要求`;
+      throw new APIError(502, 'oauth_registration_rejected', message);
     }
     const registration = await readBoundedJSON(response);
     const clientId = safeText(registration?.client_id, 512);
     if (!clientId) throw new APIError(502, 'oauth_registration_rejected', '服务没有返回可用的客户端标识');
-    const record = { id: id('mcp_oauth_client'), issuer: discovery.issuer, scope: discovery.scope, authMethod: discovery.authMethod,
+    // The registration response describes the client the server actually
+    // created. Some providers register a public PKCE client even when their
+    // metadata only advertises confidential clients.
+    const authMethod = registration.token_endpoint_auth_method ?? discovery.authMethod;
+    if (!supportedAuthMethods.includes(authMethod)) {
+      throw new APIError(502, 'oauth_registration_rejected', '服务为客户端分配了暂不支持的认证方式');
+    }
+    const record = { id: id('mcp_oauth_client'), issuer: discovery.issuer, scope: discovery.scope, authMethod,
       clientId, redirectUri, createdAt: now() };
-    if (registration.client_secret) {
+    if (authMethod !== 'none') {
       let secret = null;
       try { secret = validateBearerToken(registration.client_secret); } catch { secret = null; }
-      if (!secret) throw new APIError(502, 'oauth_registration_rejected', '服务返回的客户端密钥格式不受支持');
+      if (!secret) throw new APIError(502, 'oauth_registration_rejected', '服务要求客户端密钥，但没有返回可用的密钥');
       this.store.vault.secrets.add(secret);
       record.secretRef = this.store.vault.create(secret, { id: record.id, type: 'mcp_oauth_client', url: discovery.issuer, credentialVersion: 1 });
-    } else if (discovery.authMethod !== 'none') {
-      throw new APIError(502, 'oauth_registration_rejected', '服务要求客户端密钥但没有返回，无法完成授权');
     }
-    return this.store.put('mcp_oauth_client', record);
+    return record;
   }
 
   clientSecret(client) {
@@ -223,7 +235,7 @@ export class MCPOAuth {
 
   // ---- authorization flow ----------------------------------------------
 
-  async start(input = {}, signal) {
+  async start(input = {}, signal, mobile = null) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalidInput();
     if (Object.keys(input).some(key => !['presetId', 'url', 'name', 'connectionId'].includes(key))) throw invalidInput();
     let url = input.url, name = input.name, presetId;
@@ -250,18 +262,37 @@ export class MCPOAuth {
       const existing = this.store.list('connection').some(item => item.type === 'mcp' && item.url === endpoint && this.store.get('mcp_oauth_connection', item.id));
       if (existing) throw new APIError(409, 'oauth_connection_exists', '这个地址已有浏览器授权的连接，请对它点「重新授权」而不是再授权一次');
     }
-    const discovery = await this.discover(url, signal);
-    const listener = await this.openListener();
+    const endpoint = integrationURL(url);
+    const active = this.mobileFlow(mobile?.deviceId);
+    if (active) {
+      if (active.flow.url === endpoint) return this.mobileStatus(active.flow.id, mobile.deviceId);
+      throw new APIError(409, 'oauth_flow_busy', '请先完成或取消这台设备正在进行的授权');
+    }
+    const keys = [endpoint, ...(mobile ? [mobile.deviceId] : [])];
+    const busy = keys.some(key => this.pendingStarts.has(key)) || this.store.list('mcp_oauth_flow').some(flow =>
+      (flow.status === 'waiting' || flow.status === 'exchanging') &&
+      (flow.url === endpoint || (mobile && flow.mobileDeviceId === mobile.deviceId)));
+    if (busy) throw new APIError(409, 'oauth_flow_busy', '这个服务正在授权，请先完成或取消已有的授权');
+    for (const key of keys) this.pendingStarts.add(key);
+    let listener, client, verifierRef;
     try {
-      const redirectUri = `http://127.0.0.1:${listener.port}${callbackPath}`;
-      const client = await this.registerClient(discovery, redirectUri, signal);
+      const discovery = await this.discover(endpoint, signal);
+      mobile?.check();
+      listener = mobile ? null : await this.openListener();
+      const redirectUri = mobile ? mobile.redirectUri : `http://127.0.0.1:${listener.port}${callbackPath}`;
+      client = await this.registerClient(discovery, redirectUri, signal);
+      mobile?.check();
       const verifier = randomBytes(32).toString('base64url'), state = randomBytes(32).toString('base64url');
       const flow = { id: id('mcp_oauth_flow'), url: discovery.endpoint, name: name || new URL(discovery.endpoint).hostname, presetId: presetId ?? null,
         replaces: replaced?.id ?? null, issuer: discovery.issuer, authorizationEndpoint: discovery.authorizationEndpoint, tokenEndpoint: discovery.tokenEndpoint,
-        revocationEndpoint: discovery.revocationEndpoint, resource: discovery.resource, scope: discovery.scope, authMethod: discovery.authMethod,
-        clientRef: client.id, redirectUri, stateHash: sha256(state), status: 'waiting', createdAt: now(), expiresAt: new Date(Date.now() + flowLifetimeMs).toISOString() };
-      flow.verifierRef = this.store.vault.create(verifier, { id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1 });
-      this.store.put('mcp_oauth_flow', flow);
+        revocationEndpoint: discovery.revocationEndpoint, resource: discovery.resource, scope: discovery.scope, authMethod: client.authMethod,
+        clientRef: client.id, redirectUri, stateHash: sha256(state), status: 'waiting', ...(mobile && { mobileDeviceId: mobile.deviceId }), createdAt: now(), expiresAt: new Date(Date.now() + flowLifetimeMs).toISOString() };
+      verifierRef = this.store.vault.create(verifier, { id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1 });
+      flow.verifierRef = verifierRef;
+      this.store.transaction(() => {
+        this.store.put('mcp_oauth_client', client);
+        this.store.put('mcp_oauth_flow', flow);
+      });
       const authorization = new URL(discovery.authorizationEndpoint);
       authorization.search = new URLSearchParams({ response_type: 'code', client_id: client.clientId, redirect_uri: redirectUri, state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: discovery.resource,
@@ -269,11 +300,15 @@ export class MCPOAuth {
       const active = { flow, listener, state, authorizationUrl: authorization.href, consumed: false, timer: setTimeout(() => this.expire(flow.id), flowLifetimeMs) };
       active.timer.unref?.();
       this.flows.set(flow.id, active);
-      listener.server.on('request', (request, response) => this.handleCallback(active, request, response));
+      listener?.server.on('request', (request, response) => this.handleCallback(active, request, response));
       return this.publicFlow({ ...flow, authorizationUrl: authorization.href });
     } catch (error) {
-      await listener.close();
+      await listener?.close();
+      if (client?.secretRef && !this.store.get('mcp_oauth_client', client.id)) this.store.vault.remove(client.secretRef);
+      if (verifierRef) this.dropVerifier({ verifierRef });
       throw error;
+    } finally {
+      for (const key of keys) this.pendingStarts.delete(key);
     }
   }
 
@@ -291,24 +326,82 @@ export class MCPOAuth {
       return;
     }
     if (active.consumed) { response.writeHead(409, { 'content-type': 'text/plain; charset=utf-8' }).end(); return; }
-    const state = url.searchParams.get('state') ?? '';
-    // An `error` parameter that is present but empty is still a refusal, so
-    // the browser page and the record cannot disagree about what happened.
-    const accepted = state.length > 0 && matches(sha256(state), active.flow.stateHash) && !url.searchParams.has('error');
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'" });
-    response.end(callbackPage(accepted));
-    void this.receive(active, url.searchParams);
+    const hash = this.callbackState(url);
+    if (!hash || !matches(hash, active.flow.stateHash)) {
+      response.writeHead(400, { 'cache-control': 'no-store' }).end();
+      return;
+    }
+    this.respondToCallback(response, url);
+    this.exchange(active, url.searchParams);
   }
 
-  async receive(active, params) {
+  callbackState(url) {
+    const states = url.searchParams.getAll('state');
+    return states.length === 1 && states[0] ? sha256(states[0]) : null;
+  }
+
+  respondToCallback(response, url) {
+    const code = url.searchParams.get('code');
+    const accepted = Boolean(code && safeText(code, 4096)) && !url.searchParams.has('error');
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'referrer-policy': 'no-referrer' });
+    response.end(callbackPage(accepted));
+  }
+
+  mobileFlow(deviceId) {
+    return deviceId ? [...this.flows.values()].find(({ flow }) => flow.mobileDeviceId === deviceId) : undefined;
+  }
+
+  mobileProgress(deviceId) {
+    const active = this.mobileFlow(deviceId);
+    if (active) return this.mobileStatus(active.flow.id, deviceId);
+    const exchanging = this.store.list('mcp_oauth_flow').find(flow =>
+      flow.mobileDeviceId === deviceId && flow.status === 'exchanging');
+    return exchanging ? this.publicFlow(exchanging) : null;
+  }
+
+  receiveMobileCallback(url, response, redirectUri) {
+    const hash = this.callbackState(url);
+    const active = hash && [...this.flows.values()].find(({ flow }) => flow.mobileDeviceId &&
+      flow.redirectUri === redirectUri && matches(hash, flow.stateHash));
+    if (!active || active.callback) {
+      response.writeHead(active ? 409 : 400, { 'cache-control': 'no-store' }).end();
+      return;
+    }
+    active.callback = url.searchParams;
+    this.respondToCallback(response, url);
+  }
+
+  mobileStatus(flowId, deviceId) {
+    const flow = this.store.get('mcp_oauth_flow', flowId);
+    if (flow?.mobileDeviceId !== deviceId) throw new APIError(404, 'not_found', '找不到这次授权流程');
+    const active = this.flows.get(flowId);
+    if (active?.callback) return this.publicFlow({ ...flow, status: 'callback_received' });
+    return this.status(flowId);
+  }
+
+  async completeMobile(flowId, deviceId, check, revalidate) {
+    const current = this.mobileStatus(flowId, deviceId);
+    if (current.state === 'callback_received') {
+      const active = this.flows.get(flowId);
+      await this.exchange(active, active.callback, check, revalidate);
+    }
+    return this.mobileStatus(flowId, deviceId);
+  }
+
+  exchange(active, params, check, revalidate) {
+    const work = this.receive(active, params, check, revalidate);
+    this.exchanges.add(work);
+    void work.then(() => this.exchanges.delete(work), () => this.exchanges.delete(work));
+    return work;
+  }
+
+  async receive(active, params, check = () => {}, revalidate = async () => {}) {
     if (active.consumed) return;
     active.consumed = true;
     const { flow } = active;
-    const state = params.get('state') ?? '';
-    if (!state || !matches(sha256(state), flow.stateHash)) { this.finish(active, 'failed', '授权回调的校验标识不匹配，已拒绝'); return; }
     if (params.has('error')) { this.finish(active, 'failed', denialMessage(params.get('error')), boundedErrorCode(params.get('error'))); return; }
     const code = params.get('code');
-    if (!safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
+    if (!code || !safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
     this.finish(active, 'exchanging');
     let verifier;
     try { verifier = this.store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1, credentialRef: flow.verifierRef }).Authorization.slice(7); }
@@ -316,7 +409,8 @@ export class MCPOAuth {
     try {
       const client = this.store.require('mcp_oauth_client', flow.clientRef);
       const tokens = await this.requestTokens(flow, client, { grant_type: 'authorization_code', code, redirect_uri: flow.redirectUri, code_verifier: verifier });
-      const connection = flow.replaces ? await this.replace(flow, client, tokens) : await this.install(flow, client, tokens);
+      check();
+      const connection = flow.replaces ? await this.replace(flow, client, tokens, check, revalidate) : await this.install(flow, client, tokens, check, revalidate);
       this.record(flow.id, 'ready', null, connection.id);
     } catch (cause) {
       const unknown = cause instanceof APIError && cause.code === 'oauth_token_outcome_unknown';
@@ -340,7 +434,7 @@ export class MCPOAuth {
   finish(active, status, message = null, errorCode = null) {
     clearTimeout(active.timer);
     this.flows.delete(active.flow.id);
-    void active.listener.close();
+    void active.listener?.close();
     this.record(active.flow.id, status, message, null, null, errorCode);
     // The verifier is still needed while the code is being exchanged.
     if (status !== 'exchanging') this.dropVerifier(active.flow);
@@ -450,9 +544,9 @@ export class MCPOAuth {
     return { accessToken, refreshToken, expiresAt };
   }
 
-  async install(flow, client, tokens) {
+  async install(flow, client, tokens, check, revalidate) {
     const connection = await this.saveConnection({ name: flow.name, type: 'mcp', url: flow.url, token: tokens.accessToken, clientId: flow.id },
-      { verifyTools: true, ...(flow.presetId ? { presetId: flow.presetId } : {}) });
+      { verifyTools: true, check, revalidate, ...(flow.presetId ? { presetId: flow.presetId } : {}) });
     this.saveMetadata(connection.id, flow, client, tokens);
     return connection;
   }
@@ -467,17 +561,19 @@ export class MCPOAuth {
   }
 
   /** Verify the candidate credential before it replaces a working connection. */
-  async rotate(connectionId, target, client, tokens, previous) {
+  async rotate(connectionId, target, client, tokens, previous, check = () => {}, revalidate = async () => {}) {
     const current = this.store.require('connection', connectionId);
     const candidate = { ...current, credentialVersion: (current.credentialVersion || 0) + 1 };
     const credentialRef = this.store.vault.create(tokens.accessToken, candidate);
     const fingerprint = this.store.vault.fingerprint(tokens.accessToken, candidate.type, candidate.url);
     const refreshRef = tokens.refreshToken
       ? this.store.vault.create(tokens.refreshToken, { id: connectionId, type: 'mcp_oauth_refresh', url: current.url, credentialVersion: 1 })
-      : previous?.refreshRef ?? null;
+      : previous?.clientRef === client.id ? previous.refreshRef : null;
     let verified;
     try {
       verified = await this.verify({ ...candidate, credentialRef, credentialFingerprint: fingerprint, protocolVersion: null, sessionId: null, initializedAt: null });
+      await revalidate();
+      check();
     } catch (error) {
       this.store.vault.remove(credentialRef);
       if (tokens.refreshToken && refreshRef) this.store.vault.remove(refreshRef);
@@ -495,11 +591,11 @@ export class MCPOAuth {
     return { ...verified, id: connectionId };
   }
 
-  async replace(flow, client, tokens) {
+  async replace(flow, client, tokens, check, revalidate) {
     const connectionId = flow.replaces;
     if (this.activeConnections.has(connectionId)) throw new APIError(409, 'oauth_connection_busy', '这个连接正在更新，请稍后核对');
     this.activeConnections.add(connectionId);
-    try { return await this.rotate(connectionId, flow, client, tokens, this.store.get('mcp_oauth_connection', connectionId)); }
+    try { return await this.rotate(connectionId, flow, client, tokens, this.store.get('mcp_oauth_connection', connectionId), check, revalidate); }
     finally { this.activeConnections.delete(connectionId); }
   }
 
@@ -512,7 +608,9 @@ export class MCPOAuth {
    * can resolve it.
    */
   markUnauthorized(connection) {
-    const metadata = connection?.id ? this.store.get('mcp_oauth_connection', connection.id) : null;
+    const current = connection?.id ? this.store.get('connection', connection.id) : null;
+    if (!current || current.credentialRef !== connection.credentialRef) return false;
+    const metadata = this.store.get('mcp_oauth_connection', current.id);
     if (!metadata || metadata.status !== 'authorized') return false;
     this.store.put('mcp_oauth_connection', { ...metadata, status: 'reauthorization_required', updatedAt: now() });
     this.onSettled?.({ connectionId: connection.id, status: 'reauthorization_required' });
@@ -546,20 +644,20 @@ export class MCPOAuth {
   async refresh(connectionId, metadata) {
     if (this.activeConnections.has(connectionId)) throw new APIError(409, 'oauth_connection_busy', '这个连接正在更新，请稍后核对');
     this.activeConnections.add(connectionId);
+    let refreshTokenRotated = false;
     try {
       const connection = this.store.require('connection', connectionId);
       const client = this.store.require('mcp_oauth_client', metadata.clientRef);
       const refreshToken = this.store.vault.authorization({ id: connectionId, type: 'mcp_oauth_refresh', url: connection.url, credentialVersion: 1, credentialRef: metadata.refreshRef }).Authorization.slice(7);
       const tokens = await this.requestTokens({ ...metadata, url: connection.url }, client, { grant_type: 'refresh_token', refresh_token: refreshToken });
+      refreshTokenRotated = Boolean(tokens.refreshToken && tokens.refreshToken !== refreshToken);
       return await this.rotate(connectionId, { ...metadata, url: connection.url }, client, tokens, metadata);
     } catch (error) {
       const code = error instanceof APIError ? error.code : null;
       const refused = code === 'oauth_token_rejected' || code === 'mcp_authorization_required';
-      const unknown = code === 'oauth_token_outcome_unknown';
-      // Only a refusal of the grant itself makes the connection lapsed. A
-      // transport or verification failure leaves the saved state alone, so the
-      // connection is not reported as needing a new authorization while its
-      // grant still works and the next use can try again.
+      // Once the server issues a different refresh token, the previous token
+      // may be invalid even if MCP verification later fails. Do not retry it.
+      const unknown = code === 'oauth_token_outcome_unknown' || refreshTokenRotated;
       const current = this.store.get('mcp_oauth_connection', connectionId);
       if (current && (refused || unknown)) this.store.put('mcp_oauth_connection', { ...current, status: unknown ? 'authorization_uncertain' : 'reauthorization_required', updatedAt: now() });
       if (refused || unknown) throw reauthorizationRequired();
@@ -625,10 +723,11 @@ export class MCPOAuth {
     for (const [flowId, active] of [...this.flows]) {
       clearTimeout(active.timer);
       this.flows.delete(flowId);
-      await active.listener.close();
+      await active.listener?.close();
       this.dropVerifier(active.flow);
       this.record(flowId, 'cancelled', '应用关闭，这次授权已取消');
     }
+    await Promise.allSettled(this.exchanges);
   }
 }
 

@@ -63,6 +63,8 @@ New chat can create a Friends group and invite accepted friends. The invite appe
 
 Eligible owner messages in direct paired Agent chats expose `room-track-run-<runId>` when iOS allows Live Activities. The chat toolbar uses `room-stop-tracking-run` for the selected run. A system activity tap rechecks the exact run before opening the chat. The activity shows a generic label and a distinct phase symbol. Settings can send a generic local test notification using the current iOS authorization.
 
+Paired Mac workspaces that enable MCP management offer `room-workspace-mcp`. The iPhone catalog exposes `room-mcp-catalog`, a row `room-mcp-preset-<id>` and its connection action `room-mcp-connect-<id>`. OAuth progress and cancellation use `room-mcp-authorization` and `room-mcp-cancel`. The access-token input uses `room-mcp-token`. A connection is stored on the selected Mac and can be scoped to chats and Agents there.
+
 ## Pile In account on macOS, iOS, and Web
 
 The macOS personal login appears in Me, Settings → Account, and Add Friend. It uses the system browser for Apple and Google, with a separate email-code option. The native iPhone workspace uses the system authentication session, and the Web workspace opens a browser sign-in window. All three read the same Friends account using the same verified email. The compatible Expo client has a Friends directory and a separate legacy Matrix entry.

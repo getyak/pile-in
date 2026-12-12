@@ -1105,6 +1105,12 @@ private struct RoomPairedWorkspaceView: View {
     var body: some View {
         List {
             if store.sources.contains(where: { $0.id == workspace.id && $0.paired }) {
+                if store.allowsMCPConnections(workspace.id) {
+                    Section {
+                        NavigationLink("MCP connections") { RoomMCPConnectionsView(store: store, workspace: workspace) }
+                            .accessibilityIdentifier("room-workspace-mcp")
+                    }
+                }
                 Section("Agents") {
                     ForEach(store.agents.filter { $0.id.hasPrefix(workspace.id + "/") }) { agent in
                         NavigationLink(agent.name) {

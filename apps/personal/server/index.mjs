@@ -510,7 +510,7 @@ export async function createPersonalServer(options = {}) {
     response.end(JSON.stringify(store.vault.redact(body)));
   };
 
-  async function saveConnection(body, { verifyTools = false, mcpSession, checkedAt, presetId, agentInfo, agentCardURL, a2aTransport, a2aCard, avatarDataUrl, extendedUnavailable } = {}) {
+  async function saveConnection(body, { check = () => {}, revalidate, verifyTools = false, mcpSession, checkedAt, presetId, agentInfo, agentCardURL, a2aTransport, a2aCard, avatarDataUrl, extendedUnavailable } = {}) {
     const name = textValue(body.name, '连接名称', 100), urlValue = endpointURL(body.url);
     if (!['a2a', 'mcp'].includes(body.type)) invalid('连接类型必须是 a2a 或 mcp');
     if (body.headers !== undefined || body.authorization !== undefined || body.authHeader !== undefined) invalid('连接仅支持可选 Bearer token，不支持自定义认证头');
@@ -546,6 +546,7 @@ export async function createPersonalServer(options = {}) {
         }
       }
       const make = () => {
+        check();
         const current = matching();
         if (presetId && current) return current;
         // Accepted messages and approvals bind to this connection ID.
@@ -560,6 +561,7 @@ export async function createPersonalServer(options = {}) {
           ...(!current && a2aTransport ? { a2aTransport } : {}),
           ...(!retainProfile && checkedAt ? { checkedAt } : {}), ...(presetId ? { presetId } : {}) });
       };
+      if (revalidate) await revalidate();
       const safeInput = token ? { ...body, token: undefined, authFingerprint: fingerprint } : body;
       const connection = body.clientId ? store.idempotent('connections:create', body.clientId, safeInput, make) : store.transaction(make);
       if (!existing && connection.id !== candidate.id) store.vault.removeForConnection(candidate.id);
@@ -659,6 +661,19 @@ export async function createPersonalServer(options = {}) {
     const captureSession = () => captureCompanionSession(ownerCode);
     return createMobileCompanion({
       config, accountWorkspace, store, messenger, decisions, prepareContactPortrait,
+      mcp: config && {
+        catalog: readToolPresets,
+        oauth: mcpOAuth,
+        async connect(presetId, token, check, revalidate) {
+          const preset = presetConnection(presetId, presets);
+          if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', '这个服务需要在浏览器中授权');
+          const credential = validateBearerToken(token);
+          if (preset.auth === 'token' && !credential) throw new APIError(401, 'integration_auth_required', '请先填写这个服务的访问令牌');
+          if (preset.auth !== 'token' && credential) invalid('这个服务不需要访问令牌');
+          await saveConnection({ ...preset, token: credential }, { verifyTools: true, presetId, check, revalidate });
+          return { presets: readToolPresets() };
+        },
+      },
       verifyOwner: config && ((proof, owner, sourceId) => verifyCompanionOwner(friends, proof, owner, config.publicOrigin, sourceId)),
       onPairingPrompt: config ? options.onMobilePairingPrompt : undefined,
       appendMessage: appendChatMessage,
