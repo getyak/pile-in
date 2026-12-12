@@ -1,5 +1,6 @@
 import type { MessageIdOf } from "../types.js";
 import approvals from "./approvals.js";
+import assistants from "./assistants.js";
 import card from "./card.js";
 import chatlist from "./chatlist.js";
 import common from "./common.js";
@@ -15,6 +16,7 @@ import nav from "./nav.js";
 import nodes from "./nodes.js";
 import preferences from "./preferences.js";
 import profile from "./profile.js";
+import quicktools from "./quicktools.js";
 import runs from "./runs.js";
 import runner from "./runner.js";
 import settings from "./settings.js";
@@ -25,6 +27,6 @@ import time from "./time.js";
 import timeline from "./timeline.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, mcp, message, nav, nodes, preferences, profile, runner, runs, settings, sharing, social, task, time, timeline };
+export const namespaces = { approvals, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline };
 
 export type MessageId = MessageIdOf<typeof namespaces>;

@@ -90,6 +90,26 @@
 | 范围 | Scope | 範圍 | 範囲 | MCP 访问范围 |
 | 资料整理 | Document organizing | 資料整理 | 資料整理 | 本地资料整理 |
 
+### 1.3 「发现、助手目录与聊天工具」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 发现 | Discover | 探索 | 見つける | 「发现」页标题，沿用导航标签 |
+| 助手目录 | Assistant catalog | 助手目錄 | アシスタントカタログ | |
+| 接入方式 | Access method | 接入方式 | 接続方式 | |
+| 适配器 | Adapter | 轉接器 | アダプター | ACP 适配器 |
+| 原生助手 | Native assistant | 原生助手 | ネイティブアシスタント | |
+| 许可证 | License | 授權條款 | ライセンス | |
+| 维护者 | Maintainers | 維護者 | メンテナー | |
+| 费用 | Fee | 費用 | 費用 | |
+| 租户 | Tenant | 租戶 | テナント | 服务租户 |
+| 名片 | Card | 名片 | カード | Agent 名片 |
+| 公开目录 | Public directory | 公開目錄 | 公開ディレクトリ | |
+| 聊天工具 | Chat tools | 聊天工具 | チャットツール | |
+| 快捷工具 | Quick tools | 快捷工具 | クイックツール | |
+| 内置 | Built-in | 內建 | 組み込み | 内置 MCP 工具 |
+| 识别 | Detect | 辨識 | 判別 | 识别地址 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
