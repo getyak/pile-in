@@ -191,7 +191,7 @@ export function MatrixFriendAgentProfile({ roomId, act, bridge, legacyPreviewNam
 export function MatrixApprovalHistory({ request, decision }: { request: FederatedOwnerRequest; decision: AgentCallDecision }) {
   return <article className="friends-card contact-agent-approval" data-testid="matrix-agent-approval-history">
     <strong>申请消息</strong>
-    {request.callerFolder && <small data-testid="matrix-agent-approval-folder">Pi 将按需读取申请人提供的文件，修改由申请人确认。</small>}
+    {request.callerFolder && <small>本次申请使用对方提供的文件。</small>}
     <div className="contact-approval-message"><RichText text={request.purpose} /></div>
     {decision.duration && <small>允许期限 · {durationLabels[decision.duration]}</small>}
     <small>处理时间 · <time dateTime={decision.decidedAt}>{new Date(decision.decidedAt).toLocaleString()}</time></small>
@@ -211,6 +211,7 @@ export function MatrixApprovalCard({ request, agentName, pending, decide, showId
   const olderSelectedFiles = selectedFiles.filter(selected => !choices.some(file => file.path === selected.path && file.revision === selected.revision));
   return <article className="friends-card contact-agent-approval" data-testid="matrix-agent-approval">
     {showIdentity ? <><strong>与 {agentName} 对话</strong><small>{request.requesterMxid} 发来聊天申请</small></> : <strong>待审批的消息</strong>}
+    {request.callerFolder && <small data-testid="matrix-agent-approval-folder">Pi 将按需读取申请人提供的文件，修改由申请人确认。</small>}
     <div className="contact-approval-message"><RichText text={request.purpose} /></div>
     {!showIdentity && <small>回复仅发给申请设备。</small>}
     <label className="friends-field contact-approval-duration">允许期限 <select data-testid="matrix-agent-duration" disabled={pending} value={duration} onChange={event => setDuration(event.target.value as AgentCallDuration)}>

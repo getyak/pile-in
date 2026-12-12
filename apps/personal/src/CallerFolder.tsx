@@ -41,7 +41,10 @@ export function CallerFolderReview({ call, pending, review }: {
       {!done && !stopped && <button className="im-text-button" type="button" disabled={pending}
         data-testid="matrix-agent-folder-stop" onClick={() => review("stop")}>停止共享</button>}
     </div>
-    {done && !stopped && folder.drafts.map(draft => <details key={draft.id} data-testid="matrix-agent-folder-draft">
+    {done && !stopped && folder.drafts.map(draft => <details key={draft.id} data-testid="matrix-agent-folder-draft"
+      onToggle={event => {
+        if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "nearest" });
+      }}>
       <summary data-testid="matrix-agent-folder-preview">{draft.path} · {draft.applied ? "已应用" : "查看修改"}</summary>
       <span>原文</span><pre>{draft.before}</pre>
       <span>修改后</span><pre>{draft.after}</pre>
