@@ -97,6 +97,8 @@ const en = {
   "access.status.lapsed": "Lapsed",
   "access.audience.friend": "Share to a friend only",
   "access.audience.email": "Share to an email address only",
+  "resume.bindingChanged": "The sign-in state or the original conversation has changed.",
+  "error.listUpdated": "The shared conversation list was updated; it will be read again automatically.",
 } as const;
 
 export default {
@@ -184,6 +186,8 @@ export default {
     "access.status.lapsed": "已失效",
     "access.audience.friend": "好友定向分享",
     "access.audience.email": "邮箱定向分享",
+    "resume.bindingChanged": "登录状态或原对话已改变。",
+    "error.listUpdated": "共享会话列表已更新，稍后自动重新读取。",
   },
   "zh-Hant": {
     "channel.friend": "好友分享",
@@ -268,6 +272,8 @@ export default {
     "access.status.lapsed": "已失效",
     "access.audience.friend": "好友定向分享",
     "access.audience.email": "信箱定向分享",
+    "resume.bindingChanged": "登录状态或原对话已改变。",
+    "error.listUpdated": "共享会话列表已更新，稍后自动重新读取。",
   },
   ja: {
     "channel.friend": "フレンド共有",
@@ -352,5 +358,7 @@ export default {
     "access.status.lapsed": "失効",
     "access.audience.friend": "フレンド限定共有",
     "access.audience.email": "メールアドレス限定共有",
+    "resume.bindingChanged": "登录状态或原对话已改变。",
+    "error.listUpdated": "共享会话列表已更新，稍后自动重新读取。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

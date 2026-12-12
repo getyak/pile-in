@@ -74,6 +74,7 @@ const en = {
   "composer.placeholderAskAgent": "Ask the Agent…",
   "composer.placeholderSendCardOrAsk": "Send a card or type a question…",
   "composer.placeholderSendCard": "Press Enter to send the card…",
+  "error.originalUnrecoverable": "The original send record cannot be restored. Check whether the other side received the message first.",
 } as const;
 
 export default {
@@ -141,6 +142,7 @@ export default {
     "composer.placeholderAskAgent": "问 Agent…",
     "composer.placeholderSendCardOrAsk": "发送名片或输入问题…",
     "composer.placeholderSendCard": "按回车发送名片…",
+    "error.originalUnrecoverable": "原发送记录无法恢复。请先核对对方是否已收到消息。",
   },
   "zh-Hant": {
     "error.mentionGone": "被提及的好友已不在對話中。",
@@ -205,6 +207,7 @@ export default {
     "composer.placeholderAskAgent": "問 Agent…",
     "composer.placeholderSendCardOrAsk": "傳送名片或輸入問題…",
     "composer.placeholderSendCard": "按 Enter 傳送名片…",
+    "error.originalUnrecoverable": "原发送记录无法恢复。请先核对对方是否已收到消息。",
   },
   ja: {
     "error.mentionGone": "メンションされたフレンドはすでに会話にいません。",
@@ -269,5 +272,6 @@ export default {
     "composer.placeholderAskAgent": "Agent に質問…",
     "composer.placeholderSendCardOrAsk": "カードを送るか質問を入力…",
     "composer.placeholderSendCard": "Enter でカードを送信…",
+    "error.originalUnrecoverable": "原发送记录无法恢复。请先核对对方是否已收到消息。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

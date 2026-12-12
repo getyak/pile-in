@@ -93,6 +93,8 @@ const en = {
   "workspace.account.connecting": "Connecting to Pile In…",
   "workspace.account.expired": "Your session has expired. Sign in again to continue.",
   "options.menu.label": "{title}'s conversation options",
+  "media.ariaPreview": "Preview attachment {n}: {name}",
+  "media.ariaRemove": "Remove attachment {n}: {name}",
 } as const;
 
 export default {
@@ -179,6 +181,8 @@ export default {
     "workspace.account.connecting": "正在连接 Pile In…",
     "workspace.account.expired": "登录已过期，请重新登录以继续。",
     "options.menu.label": "{title}的会话选项",
+    "media.ariaPreview": "预览附件 {n}：{name}",
+    "media.ariaRemove": "移除附件 {n}：{name}",
   },
   "zh-Hant": {
     "media.error.tooLarge": "附件最多 20 MB。",
@@ -262,6 +266,8 @@ export default {
     "workspace.account.connecting": "正在連線 Pile In…",
     "workspace.account.expired": "登入已過期，請重新登入以繼續。",
     "options.menu.label": "{title}的對話選項",
+    "media.ariaPreview": "预览附件 {n}：{name}",
+    "media.ariaRemove": "移除附件 {n}：{name}",
   },
   ja: {
     "media.error.tooLarge": "添付ファイルは 20 MB までです。",
@@ -345,5 +351,7 @@ export default {
     "workspace.account.connecting": "Pile In に接続しています…",
     "workspace.account.expired": "セッションの有効期限が切れました。続けるにはもう一度サインインしてください。",
     "options.menu.label": "{title} の会話オプション",
+    "media.ariaPreview": "预览附件 {n}：{name}",
+    "media.ariaRemove": "移除附件 {n}：{name}",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

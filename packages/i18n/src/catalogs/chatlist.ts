@@ -63,6 +63,7 @@ const en = {
   "menu.unmute": "Unmute",
   "menu.moveUp": "Move up",
   "menu.moveDown": "Move down",
+  "error.unreadNotSaved": "The unread state of this conversation cannot be saved right now.",
 } as const;
 
 export default {
@@ -130,6 +131,7 @@ export default {
     "menu.unmute": "取消静音",
     "menu.moveUp": "向上移动",
     "menu.moveDown": "向下移动",
+    "error.unreadNotSaved": "暂时无法保存这段会话的未读状态。",
   },
   "zh-Hant": {
     "filter.all": "全部對話",
@@ -194,6 +196,7 @@ export default {
     "menu.unmute": "取消靜音",
     "menu.moveUp": "向上移動",
     "menu.moveDown": "向下移動",
+    "error.unreadNotSaved": "暂时无法保存这段会话的未读状态。",
   },
   ja: {
     "filter.all": "すべての会話",
@@ -258,5 +261,6 @@ export default {
     "menu.unmute": "ミュートを解除",
     "menu.moveUp": "上へ移動",
     "menu.moveDown": "下へ移動",
+    "error.unreadNotSaved": "暂时无法保存这段会话的未读状态。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

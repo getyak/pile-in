@@ -440,6 +440,21 @@
 | 已有账号？通过 Apple 登录时，请选择原账号的邮箱。 | Already have an account? When you sign in with Apple, choose the email address of that account. | 已有帳號？透過 Apple 登入時，請選擇原帳號的信箱。 | アカウントをお持ちですか？Apple でログインするときは、そのアカウントのメールアドレスを選んでください。 | 「原账号」译成 that account 还是 the original account 未定 |
 | {count} 秒后可重发 | You can send it again in {count} seconds | {count} 秒後可重發 | {count} 秒後に再送信できます | 四语言都不需要复数，用单数消息 |
 
+### 1.21 第六批：阶段 1 收尾（散落在既有命名空间）
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 重新加载 | Reload the page | 重新載入 | ページを再読み込み | 英文避开 `card.action.reload` 的 Reload（重新载入） |
+| 工作间暂时无法连接，内容已保留。 | The workspace cannot be reached right now; the content is kept. | 工作間暫時無法連線，內容已保留。 | ワークスペース一時的に接続できません。内容は保持されています。 | 简中原文用「工作间」，目录其余处一律「工作区」；简中必须逐字不变，疑似历史遗留不一致 |
+| 正在读取… | Reading earlier messages… | 正在讀取… | 以前のメッセージを読み込み中… | 简中保持「正在读取…」；未复用 `mcp.toolsReading`（语义属 MCP 工具） |
+| 预览附件 {n}：{name} / 移除附件 {n}：{name} | Preview attachment {n}: {name} / Remove attachment {n}: {name} | 預覽附件 {n}：{name} / 移除附件 {n}：{name} | 添付 {n}：{name} をプレビュー / を削除 | 简中全角冒号，英文半角 |
+| 随成员和头像自动更新 · 最多九位 | Updates with the members and their avatars · up to nine | 隨成員與頭像自動更新 · 最多九位 | メンバーとアイコンに合わせて自動更新 · 最大9人 | 保留「·」分隔符 |
+| 跨设备 Agent | Agents on other devices | 跨裝置 Agent | 他デバイス上の Agent | 意译，避免读成平台能力 |
+| 草稿已更新 | The draft was updated | 草稿已更新 | 下書きが更新されました | 抛出后被 catch 吞掉，从不显示，属哨兵值 |
+| 已保存连接，发送时核对 | Saved connection, checked when sending | 已儲存連線，傳送時核對 | 保存済みの接続（送信時に確認） | 与服务端下发值逐字相同；客户端改为渲染目录值 |
+| 来源 Mac 未执行此操作。 | The source Mac did not carry out this action. | 來源 Mac 未執行此操作。 | 元の Mac はこの操作を実行しませんでした。 | 被 `dev/` 两个验收脚本断言 |
+| 登录状态或原对话已改变。 | The sign-in state or the original conversation has changed. | 登入狀態或原對話已改變。 | サインインの状態か元の会話が変わりました。 | 「登录状态」统一译 sign-in，与 `friendsign` 一致 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。

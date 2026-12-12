@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useI18n } from "./use-i18n";
 import { RequestError } from "./api";
 import { friendAction, friendError } from "./friend-api";
 import { useFriendsAccount } from "./FriendsAccount";
@@ -7,6 +8,7 @@ export type ConversationPreference = { key: string; version: number; pinned: boo
 export type ConversationPreferenceField = "pinned" | "archived" | "muted";
 
 export function useConversationPreferences(actorCode: string | undefined) {
+  const { t } = useI18n();
   const { state, getSnapshot, refresh } = useFriendsAccount();
   const [pending, setPending] = useState<Set<string>>(new Set());
   const pendingKeys = useRef(new Set<string>());
@@ -36,7 +38,7 @@ export function useConversationPreferences(actorCode: string | undefined) {
       if (active()) {
         await refresh({ fresh: true });
         if (active()) setFailure({ actor: actorCode, message: error instanceof RequestError && error.code === "friend_state_changed"
-          ? "这段会话已在其他设备上更新。查看最新状态后再试。" : friendError(error) });
+          ? t("friends.error.conversationChanged") : friendError(error) });
       }
       return false;
     } finally {

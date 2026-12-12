@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import { desktopBridge } from "./native";
 import type { DesktopMethod } from "./desktop-contract";
 import { beginBrowserFriendsAuth } from "./friends-browser-auth";
@@ -25,7 +26,7 @@ export async function api<T>(
     const result = response.body as { error?: { message?: string; code?: string; requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number } } | null;
     if (response.status < 200 || response.status >= 300)
       throw new RequestError(
-        result?.error?.message ?? "工作间暂时无法连接，内容已保留。",
+        result?.error?.message ?? t("common.error.workspaceUnreachable"),
         result?.error?.code ?? "request_failed",
         response.status,
         path === "/friends" ? result?.error : undefined,
@@ -49,7 +50,7 @@ export async function api<T>(
     const result = response.status === 204 ? null : await response.json();
     if (!response.ok)
       throw new RequestError(
-        result?.error?.message ?? "暂时无法完成，请稍后再试。",
+        result?.error?.message ?? t("common.error.cannotComplete"),
         result?.error?.code ?? "request_failed",
         response.status,
       );

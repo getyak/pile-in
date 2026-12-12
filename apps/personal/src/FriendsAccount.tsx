@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useI18n } from "./use-i18n";
 import { api } from "./api";
 import type { FriendsState } from "./Friends";
 import { startBrowserFriendsWatch } from "./friends-account-live";
@@ -11,10 +12,11 @@ const FriendsAccountContext = createContext<ReturnType<typeof createFriendsAccou
 export function FriendsAccountProvider({ children, keepFresh = false, liveBrowser = false, watchBrowserAuth = false }: {
   children: ReactNode; keepFresh?: boolean; liveBrowser?: boolean; watchBrowserAuth?: boolean;
 }) {
+  const { t } = useI18n();
   const [account] = useState(() => createFriendsAccountState(active => retryFriendsRead(async () => {
     const state = await api<FriendsState>("/friends");
     if (typeof state?.enabled !== "boolean" || !Array.isArray(state.relationships)) {
-      throw new RequestError("好友服务返回了无法读取的账号状态。", "friends_invalid_response", 200);
+      throw new RequestError(t("friends.error.invalidAccountState"), "friends_invalid_response", 200);
     }
     return state;
   }, active)));

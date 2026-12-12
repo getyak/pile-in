@@ -199,6 +199,7 @@ const en = {
   "folder.afterChange": "After the change",
   "folder.applyLocal": "Apply to this device",
   "folder.clearUnavailable": "The directory is not available right now; clear the selection",
+  "draft.updated": "The draft was updated",
 } as const;
 
 export default {
@@ -374,6 +375,7 @@ export default {
     "folder.afterChange": "修改后",
     "folder.applyLocal": "应用到本机",
     "folder.clearUnavailable": "目录暂不可用，移除选择",
+    "draft.updated": "草稿已更新",
   },
   "zh-Hant": {
     "duration.once": "僅這次",
@@ -546,6 +548,7 @@ export default {
     "folder.afterChange": "修改後",
     "folder.applyLocal": "套用到本機",
     "folder.clearUnavailable": "目錄暫時無法使用，移除選擇",
+    "draft.updated": "草稿已更新",
   },
   ja: {
     "duration.once": "この 1 回のみ",
@@ -718,5 +721,6 @@ export default {
     "folder.afterChange": "変更後",
     "folder.applyLocal": "この端末に適用",
     "folder.clearUnavailable": "ディレクトリが一時的に利用できません。選択を解除します",
+    "draft.updated": "草稿已更新",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

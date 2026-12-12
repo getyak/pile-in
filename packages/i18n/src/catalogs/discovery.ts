@@ -104,6 +104,7 @@ const en = {
   "page.empty.public": "No match in the public samples. You can keep pasting a card address.",
   "page.card.payment": "Payment notice",
   "page.card.viewCard": "View the card",
+  "status.savedConnection": "Saved connection, checked when sending",
 } as const;
 
 export default {
@@ -197,6 +198,7 @@ export default {
     "page.empty.public": "公开样例中没有匹配项。可继续粘贴名片地址。",
     "page.card.payment": "有支付说明",
     "page.card.viewCard": "查看名片",
+    "status.savedConnection": "已保存连接，发送时核对",
   },
   "zh-Hant": {
     "sectionLabel": "本機發現的助手",
@@ -287,6 +289,7 @@ export default {
     "page.empty.public": "公開樣本中沒有比對項。可繼續貼上名片位址。",
     "page.card.payment": "有支付說明",
     "page.card.viewCard": "查看名片",
+    "status.savedConnection": "已保存连接，发送时核对",
   },
   ja: {
     "sectionLabel": "本機で見つかったアシスタント",
@@ -377,5 +380,6 @@ export default {
     "page.empty.public": "公開サンプルに一致項目はありません。カードアドレスの貼り付けを続けられます。",
     "page.card.payment": "課金に関する記載あり",
     "page.card.viewCard": "カードを表示",
+    "status.savedConnection": "已保存连接，发送时核对",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

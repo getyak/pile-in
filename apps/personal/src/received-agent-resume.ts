@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import { RequestError } from "./api";
 import type { SharedAgentCard } from "./SharedAgentProfile";
 
@@ -59,7 +60,7 @@ export async function readReceivedAgentConversation(actorCode: string, conversat
     signal.throwIfAborted();
     return result as T;
   }
-  const changed = () => new RequestError("登录状态或原对话已改变。", "friend_login_changed", 409);
+  const changed = () => new RequestError(t("requests.resume.bindingChanged"), "friend_login_changed", 409);
   const snapshot = await request<ReceivedAgentResume>();
   if (snapshot?.view?.conversation?.id !== conversationId || !conversationIdPattern.test(snapshot.cardId) ||
       !sessionBindingPattern.test(snapshot.sessionBinding) || currentBinding && currentBinding !== snapshot.sessionBinding ||

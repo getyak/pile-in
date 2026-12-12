@@ -9,6 +9,9 @@ const en = {
   reload: "Read again",
   loading: "Loading…",
   separator: ", ",
+  "reloadPage": "Reload the page",
+  "error.workspaceUnreachable": "The workspace cannot be reached right now; the content is kept.",
+  "error.cannotComplete": "This cannot be completed right now; try again later.",
 } as const;
 
 export default {
@@ -22,6 +25,9 @@ export default {
     reload: "重新读取",
     loading: "加载中…",
     separator: "，",
+    "reloadPage": "重新加载",
+    "error.workspaceUnreachable": "工作间暂时无法连接，内容已保留。",
+    "error.cannotComplete": "暂时无法完成，请稍后再试。",
   },
   "zh-Hant": {
     cancel: "取消",
@@ -32,6 +38,9 @@ export default {
     reload: "重新讀取",
     loading: "載入中…",
     separator: "，",
+    "reloadPage": "重新加载",
+    "error.workspaceUnreachable": "工作间暂时无法连接，内容已保留。",
+    "error.cannotComplete": "暂时无法完成，请稍后再试。",
   },
   ja: {
     cancel: "キャンセル",
@@ -42,5 +51,8 @@ export default {
     reload: "再読み込み",
     loading: "読み込み中…",
     separator: "、",
+    "reloadPage": "重新加载",
+    "error.workspaceUnreachable": "工作间暂时无法连接，内容已保留。",
+    "error.cannotComplete": "暂时无法完成，请稍后再试。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

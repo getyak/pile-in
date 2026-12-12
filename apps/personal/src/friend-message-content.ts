@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import { matchesFriendReceipt, type FriendSendReceipt } from "./chat-outbox";
 import { chatWebLink } from "./chat-web-link";
 export type { FriendSendReceipt } from "./chat-outbox";
@@ -29,7 +30,7 @@ export function confirmedFriendMessage<T extends FriendMessageBody>(
   const { message, receipt } = reply;
   if (!message?.id || message.from !== author || message.agentId || (receiptRequired || receipt !== undefined) &&
       !matchesFriendReceipt(receipt, clientId, message.id)) {
-    throw new Error("还未收到这条消息的发送回执。可以重试。");
+    throw new Error(t("friends.error.noDeliveryReceipt"));
   }
   return { ...message, outgoingClientId: clientId, ...(receipt && { receipt }) };
 }

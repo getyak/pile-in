@@ -1,4 +1,12 @@
 import { Component, type ReactNode } from "react";
+import { useI18n } from "./use-i18n";
+
+/** The one recovery action, in the language the reader picked. */
+function ReloadButton({ testId }: { testId: string }) {
+  const { t } = useI18n();
+  return <button type="button" className="web-button web-primary" data-testid={`${testId}-reload`}
+    onClick={() => location.reload()}>{t("common.reloadPage")}</button>;
+}
 
 // A failed lazy import or a render error must not blank the workspace: the surrounding shell stays usable and
 // the reader gets one clear recovery action. Nothing from the failure is rendered or logged.
@@ -16,8 +24,7 @@ export class ErrorBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return <div className={this.props.className} role="alert" data-testid={this.props.testId}>
       <p>{this.props.message}</p>
-      <button type="button" className="web-button web-primary" data-testid={`${this.props.testId}-reload`}
-        onClick={() => location.reload()}>重新加载</button>
+      <ReloadButton testId={this.props.testId} />
     </div>;
   }
 }

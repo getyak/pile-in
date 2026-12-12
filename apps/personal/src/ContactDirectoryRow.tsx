@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { useI18n } from "./use-i18n";
 import { contactPresenceBadge } from "./contact-presence";
 import { agentDirectoryGroup } from "./contact-directory.mjs";
 import { Avatar } from "./ContactAvatar";
@@ -34,6 +35,7 @@ export function AgentDirectoryDisclosure({ title, count, open, testId, children 
 export function StartChatContacts({ contacts, busy, onStart }: {
   contacts: Contact[]; busy: string; onStart(contact: Contact): void;
 }) {
+  const { t } = useI18n();
   const people = contacts.filter(contact => contact.kind === "human" && contact.id !== "self");
   const agents = contacts.filter(contact => contact.kind === "agent");
   const ready = agents.filter(contact => agentDirectoryGroup(contact) === "ready");
@@ -46,10 +48,10 @@ export function StartChatContacts({ contacts, busy, onStart }: {
   </button>;
   return <div className="im-new-contact-list">
     {ready.map(row)}{people.map(row)}
-    <AgentDirectoryDisclosure title="暂不可用" count={offline.length} testId="im-start-group-offline" open={!ready.length}>
+    <AgentDirectoryDisclosure title={t("contacts.directory.offline")} count={offline.length} testId="im-start-group-offline" open={!ready.length}>
       {offline.map(row)}
     </AgentDirectoryDisclosure>
-    <AgentDirectoryDisclosure title="待配置" count={setup.length} testId="im-start-group-setup" open={!ready.length}>
+    <AgentDirectoryDisclosure title={t("contacts.directory.setup")} count={setup.length} testId="im-start-group-setup" open={!ready.length}>
       {setup.map(row)}
     </AgentDirectoryDisclosure>
   </div>;

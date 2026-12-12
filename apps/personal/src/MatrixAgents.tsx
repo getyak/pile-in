@@ -299,7 +299,7 @@ export function MatrixWorkspaceEditCard({ draft, pending, preview, review }: {
     setLoading(true); setError(false);
     try {
       const latest = await preview();
-      if (latest?.version !== draft.version || latest.beforeText === undefined || latest.text === undefined) throw new Error("草稿已更新");
+      if (latest?.version !== draft.version || latest.beforeText === undefined || latest.text === undefined) throw new Error(t("matrixagents.draft.updated"));
       setPatch(changedLines(latest.beforeText, latest.text));
     } catch { setError(true); }
     finally { setLoading(false); }

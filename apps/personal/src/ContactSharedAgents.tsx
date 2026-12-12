@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bot } from "lucide-react";
+import { useI18n } from "./use-i18n";
 import { api } from "./api";
 import { friendError } from "./friend-api";
 import type { ReceivedAgentCursor } from "./received-agent-api";
@@ -19,6 +20,7 @@ export function ContactAgentNames({ names, testId }: { names: readonly string[];
 export function ContactSharedAgents({ actorCode, recipientCode, revision, hasProfileAgentNames }: {
   actorCode: string; recipientCode: string; revision?: number; hasProfileAgentNames: boolean;
 }) {
+  const { t } = useI18n();
   const [shares, setShares] = useState<ContactAgentShare[]>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -66,9 +68,9 @@ export function ContactSharedAgents({ actorCode, recipientCode, revision, hasPro
     if (!names.has(share.agentId) && (!share.expiresAt || share.expiresAt > Date.now())) names.set(share.agentId, share.name);
   }
   if (error) return <div className="friends-actions"><p role="alert" className="friends-error">{error}</p>
-    <button type="button" className="friends-text" onClick={() => setAttempt(value => value + 1)}>重试</button></div>;
+    <button type="button" className="friends-text" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button></div>;
   if (!names.size && !hasProfileAgentNames) return <p className="friends-muted" role="status">
-    {shares ? "你暂未向对方共享 Agent。" : "正在读取共享…"}
+    {shares ? t("friends.profile.noSharedAgentByMe") : t("requests.loading.shared")}
   </p>;
   return <ContactAgentNames names={[...names.values()]} testId="friends-profile-targeted-shared-agent" />;
 }

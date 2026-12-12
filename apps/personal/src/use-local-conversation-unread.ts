@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "./use-i18n";
 import { api } from "./api";
 
 const storageKey = "agentstudio.messenger.manual-unread";
@@ -11,6 +12,7 @@ function savedMarks(): Set<string> {
 }
 
 export function useLocalConversationUnread(onRead: (id: string, unreadCount: number) => void) {
+  const { t } = useI18n();
   const [marks, setMarks] = useState(savedMarks);
   const pending = useRef(new Set<string>());
   const [error, setError] = useState("");
@@ -37,7 +39,7 @@ export function useLocalConversationUnread(onRead: (id: string, unreadCount: num
       }
       save(id, unread);
     } catch {
-      setError("暂时无法保存这段会话的未读状态。");
+      setError(t("chatlist.error.unreadNotSaved"));
     } finally {
       pending.current.delete(id);
     }

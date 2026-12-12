@@ -155,6 +155,9 @@ const en = {
   "group.nameThenCreate": "Fill in the group name to create it",
   "group.startChat": "Start the direct chat",
   "group.createGroup": "Create the group chat",
+  "presence.sourceLastSeen": "Source device last online",
+  "group.avatarHeading": "Everyone's avatars, made into one group",
+  "group.avatarHint": "Updates with the members and their avatars · up to nine",
 } as const;
 
 export default {
@@ -307,6 +310,9 @@ export default {
     "group.nameThenCreate": "填写群名称即可创建",
     "group.startChat": "开始私聊",
     "group.createGroup": "创建群聊",
+    "presence.sourceLastSeen": "来源设备上次在线",
+    "group.avatarHeading": "大家的头像，拼成一个群",
+    "group.avatarHint": "随成员和头像自动更新 · 最多九位",
   },
   "zh-Hant": {
     "availability.ready": "已連線",
@@ -456,6 +462,9 @@ export default {
     "group.nameThenCreate": "填寫群組名稱即可建立",
     "group.startChat": "開始私訊",
     "group.createGroup": "建立群組聊天",
+    "presence.sourceLastSeen": "来源设备上次在线",
+    "group.avatarHeading": "大家的头像，拼成一个群",
+    "group.avatarHint": "随成员和头像自动更新 · 最多九位",
   },
   ja: {
     "availability.ready": "接続済み",
@@ -605,5 +614,8 @@ export default {
     "group.nameThenCreate": "グループ名を入力すると作成できます",
     "group.startChat": "ダイレクトチャットを開始",
     "group.createGroup": "グループチャットを作成",
+    "presence.sourceLastSeen": "来源设备上次在线",
+    "group.avatarHeading": "大家的头像，拼成一个群",
+    "group.avatarHint": "随成员和头像自动更新 · 最多九位",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;
