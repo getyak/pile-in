@@ -7,9 +7,13 @@ import { WorkingDirectories } from "./WorkingDirectories";
 import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
+import { LanguageSettings } from "./LanguageSettings";
+import { useI18n } from "./use-i18n";
 import type { AgentPickerTab } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
 import "./preferences.css";
+
+type PreferenceTab = "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : "暂时无法连接，内容已保留。";
 const storage = {
@@ -284,7 +288,7 @@ export function Preferences({
   data: Bootstrap;
   onRefresh: () => Promise<void>;
   onClose: () => void;
-  initialTab?: "directories" | "connections" | "account" | "im" | "notifications" | "memory" | "about" | "testing";
+  initialTab?: PreferenceTab;
   onWelcome?: () => void;
   onOpenAgentPicker: (tab: AgentPickerTab) => void;
   runs?: readonly Run[];
@@ -293,9 +297,8 @@ export function Preferences({
   pendingAddress?: string;
   onPendingAddressUsed?: () => void;
 }) {
-  const [tab, setTab] = useState<"directories" | "connections" | "account" | "im" | "notifications" | "memory" | "about" | "testing">(
-    initialTab,
-  );
+  const { t } = useI18n();
+  const [tab, setTab] = useState<PreferenceTab>(initialTab);
   const [memory, setMemory] = useState("");
   const [allowSilence, setAllowSilence] = useState(data.settings.im?.allowSilence ?? true);
   const [error, setError] = useState("");
@@ -335,6 +338,7 @@ export function Preferences({
         {(
           [
             ["connections", "连接"],
+            ["language", t("settings.language")],
             ...(desktopBridge()?.chooseExecutionProject ? [["directories", "工作目录"]] as const : []),
             ["account", "账号"],
             ["im", "聊天回应"],
@@ -365,6 +369,7 @@ export function Preferences({
         {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>聊天回应</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>允许静默</span></label><p className="section-intro">Agent 读取消息后，按自己的角色和风格选择文字回复、表情回应或保持安静。关闭后需要文字或表情回应；群聊可以单独设置。更改用于之后发送的消息。</p><p className="im-field-hint">各成员独立处理，不等待所有人发言。当前接入不支持的回应方式仍以普通文字显示。</p></section>}
         {tab === "directories" && <WorkingDirectories />}
         {tab === "notifications" && notificationSettings}
+        {tab === "language" && <LanguageSettings />}
         {tab === "account" && <><Friends accountOnly />{matrixSettings}</>}
         {tab === "testing" && <WorkspaceTools onRefresh={onRefresh} onWelcome={onWelcome} />}
         {tab === "connections" && (

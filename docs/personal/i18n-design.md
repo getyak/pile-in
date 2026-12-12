@@ -1,0 +1,190 @@
+# 多语言（i18n）设计：英文、简体中文、繁体中文、日语
+
+本文是 Pile In 全系统多语言的契约：语言集合、唯一文案源、各端接入方式、迁移顺序、门禁与验收标准。
+第 12 节写明当前分支已经落地什么、还差什么，其余章节是后续 PR 必须遵守的规则。
+
+## 1. 目标与范围
+
+目标：整个系统（含官网）可以完整切换英文、简体中文、繁体中文、日语；不留硬编码文案，不留半翻译界面。
+
+| 面 | 目录 | 必须覆盖的内容 |
+| --- | --- | --- |
+| 个人工作间界面（Web 与桌面渲染层共用） | `apps/personal/src` | 全部界面文案、aria-label、时间与数字格式 |
+| 桌面主进程 | `apps/desktop/src/main`、`src/shared` | 应用菜单、原生对话框、更新与配对提示、系统通知 |
+| 移动端 | `apps/mobile/src` | 全部界面文案 |
+| iPhone 客户端 | `apps/ios` | 应用界面、Live Activity、推送文案 |
+| 个人工作间服务端 | `apps/personal/server` | 面向用户的错误、通知、推送、Agent 名片默认文案 |
+| 官网 | `apps/marketing` | 首页、指南、Agent 页、SEO 元数据、语言互链 |
+| 文档 | `README*`、`docs/` | 按需新增繁体与日文版本 |
+
+不在范围内：用户生成的内容、Agent 自己回复所用的语言（由 Agent 与其配置决定）、第三方 SDK 内部文案、给模型的提示词（见 6.5）。
+
+## 2. 现状证据
+
+基线：`getyak/pile-in` 的 `main`（提交 `1e298ab6`）。全仓库没有 i18n 框架，也没有 locale 目录。
+
+| 面 | 中文出现处 | 既有机制 |
+| --- | --- | --- |
+| `apps/personal/src` | 171 个文件、36 505 处（不含 `pinyin-data.ts` 的 21 006 条拼音数据） | 无；文案硬编码，时间格式写死 `zh-CN` |
+| `apps/personal/server` | 189 个文件、36 203 处 | 无；混有面向用户的文案与给模型的提示词 |
+| `apps/desktop/src` | 24 个文件、6 017 处 | 无；主进程菜单与原生对话框是中文 |
+| `apps/mobile/src` | 5 个文件、363 处 | 无；其余界面是英文 |
+| `apps/ios` | `Sources` 仅 4 处中文 | `Support/zh-Hans.lproj/Localizable.strings` 840 条，键是英文原文；`Info.plist` 只声明 `en`、`zh-Hans`；`project.yml` 只把 `zh-Hans.lproj` 当资源 |
+| `apps/marketing` | 两个中文页 | 5 条路由，`hreflang` + `sitemap.mjs` + `seo.test.mjs` |
+| `e2e` | 0 处 | 全部按 `data-testid` 选择，切换语言不会让 e2e 失效 |
+
+结论：主界面是简体中文源，其余客户端是英文源。任何"用英文原文当键"的方案都会让简体中文界面被迫改写，因此本设计采用稳定 ID（见第 4 节）。
+
+## 3. 语言集合与标识
+
+| 语言 | 包内 `Locale` | `<html lang>` / Intl | 官网目录 | `hreflang` | `og:locale` | iOS `.lproj` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 英文 | `en` | `en` | 根目录 | `en` | `en_US` | `en` |
+| 简体中文 | `zh-Hans` | `zh-Hans` | `zh-cn/` | `zh-CN` | `zh_CN` | `zh-Hans` |
+| 繁体中文 | `zh-Hant` | `zh-Hant` | `zh-tw/` | `zh-TW` | `zh_TW` | `zh-Hant` |
+| 日语 | `ja` | `ja` | `ja/` | `ja` | `ja_JP` | `ja` |
+
+回退链：`zh-Hant → zh-Hans → en`、`zh-Hans → en`、`ja → en`。繁体先回退到简体，因为繁体读者能读简体；回退只在翻译未补齐时生效，覆盖门禁（第 9 节）会推动补齐。
+
+## 4. 架构
+
+唯一文案源是 `packages/i18n` 里的 TypeScript 目录（命名空间 × 语言）。各端产物：
+
+- Web、桌面渲染层、移动端：直接打包同一个包。
+- 服务端：Node 直接 `import` 同一个包的构建产物。
+- iOS：由 `scripts/generate-ios-strings.mjs` 生成各 `.lproj/Localizable.strings`。
+- 官网：保持人工维护的静态页，但由 `apps/marketing/locales.mjs` 登记"页面 × 语言"并由测试校验。营销长文不适合键值化。
+
+不引入 i18next / react-intl：需求只有插值、复数、回退与格式化，自建约 400 行即可，并且必须同时在 Node 服务端、Electron 主进程、React Native 与 iOS 生成器里可用。
+
+### 4.1 ID 规范
+
+- ID 形如 `namespace.key`（`nav.chats`、`settings.language`、`time.yesterday`），是稳定标识，不随文案改写。
+- 键集合由英文目录定义；其它语言用 `satisfies NamespaceCatalogs<keyof typeof en>` 约束，缺键或多余键直接编译失败。
+- 复数消息写成对象，`other` 必填：`{ one: "{count} unread message", other: "{count} unread messages" }`。
+- 插值只支持 `{name}`；暂不支持 ICU 的性别、嵌套复数与内联日期（见第 11 节）。
+
+### 4.2 共享包 API
+
+```ts
+import { createTranslator, dateTimeFormat, resolveLocale, namespaces } from "@agentstudio/i18n";
+
+const { t } = createTranslator({ locale: "ja", namespaces });
+t("nav.unread", { count: 3 });                       // 未読メッセージ 3 件
+dateTimeFormat("ja", { dateStyle: "long" }).format(d); // 按语言格式化，且按语言+选项缓存
+resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
+```
+
+导出：`locales`、`localeMetadata`、`fallbacks`、`localeChain`、`intlTag`、`isLocale`、`matchLocale`、`parseAcceptLanguage`、`resolveLocale`、`createTranslator`、`interpolate`、`placeholders`、`dateTimeFormat`、`numberFormat`、`coverage`、`coverageSummary`、`namespaces`、`MessageId`。
+
+约束：包内不得引入 DOM、Node 或 React Native API（与 `@agentstudio/core` 同一条规则）。
+
+## 5. 语言偏好
+
+- 偏好值是 `Locale` 或 `"system"`。
+- 解析顺序：用户选择 → 系统语言（`navigator.languages` / `Accept-Language` / `NSLocale` / Electron `app.getLocale()`）→ 应用回退。
+- **迁移期默认保持简体中文**：在覆盖率达标之前，"跟随系统"是可选项而不是默认值，否则英文系统会看到英文导航加中文正文的混合界面。覆盖率 100% 之后把默认改为 `"system"`。
+- 跨端同步属于账号偏好（见第 7 节）。
+
+## 6. 各端接入
+
+### 6.1 个人工作间界面（`apps/personal`）
+
+- `src/i18n.ts`：模块级语言状态。`activeLocale()`、`localePreference()`、`setLocalePreference()`、`subscribeLocale()`、`t()`，偏好存 `localStorage["pile-in.locale"]`，并在切换时同步 `document.documentElement.lang`。
+- `src/use-i18n.ts`：用 `useSyncExternalStore` 绑定，组件在语言变化时重渲染。
+- `src/LanguageSettings.tsx`：设置里的"语言"页签。
+- 不用 Provider 的原因：personal 有多个入口（`main`、`friends`、`guest`、`web`、`privacy`），桌面又直接 `import { App } from "@agentstudio/personal/ui"`；模块状态不需要改任何入口，非 React 代码（时间格式化）也能读同一语言。
+- 时间与数字：一律改用 `dateTimeFormat(activeLocale(), …)`，禁止再写死 `"zh-CN"`。
+- 迁移单位：一个命名空间一个 PR，PR 内同时补齐四种语言。
+
+### 6.2 桌面主进程
+
+菜单、原生对话框、更新与配对提示、系统通知都要走同一个包。主进程需要知道当前语言：把语言偏好写进 `userData` 下的偏好文件，主进程与渲染层读同一份；未选择时用 `app.getLocale()`。
+
+### 6.3 移动端（Expo）
+
+使用同一个包。语言偏好存本地安全存储，系统语言用 `expo-localization`（新增依赖需单独评估）。Hermes 的 `Intl.PluralRules` 与 `Intl.DateTimeFormat` 需要在真机上验证后再放量。
+
+### 6.4 iPhone 客户端
+
+- 阶段一（零 Swift 改动）：`pnpm --filter @agentstudio/i18n generate:ios` 以英文原文为键，把目录合并进各 `.lproj/Localizable.strings`；已有条目保留，不重排。新增 `.lproj` 必须同时改 `apps/ios/project.yml`（应用与 Live Activity 两个 target 的 resources）和 `Support/Info.plist` 的 `CFBundleLocalizations`，生成器会检查并提醒。
+- 阶段二（可选）：把 `Sources` 里 169 处 `Text("…")` 迁移到稳定 ID；复数改用 `.stringsdict` 或 SwiftUI 的复数语法。迁移用 codemod 加人工复核，单独一个 PR。
+- Live Activity 与推送文案走同一批目录。
+
+### 6.5 个人工作间服务端
+
+- 面向用户的字符串（错误、通知、推送、Agent 名片默认文案）必须按**接收者**的语言生成，语言来源：请求的 `Accept-Language` → 账号语言偏好 → 默认。
+- **给模型的提示词、系统提示与工具描述不翻译**，否则会改变 Agent 行为。服务端中文里有相当一部分属于这一类，迁移前必须先分类。
+- Node 直接 `import { createTranslator, namespaces } from "@agentstudio/i18n"`（构建产物）。
+
+### 6.6 官网
+
+- 沿用每语言独立静态目录：`/guide/`、`/guide/zh-cn/`、`/guide/zh-tw/`、`/guide/ja/`。
+- `apps/marketing/locales.mjs` 登记"页面 × 语言"；`locales.test.mjs` 校验：声明与磁盘、`sitemap.mjs` 的路由一致；`<html lang>`、canonical、`og:locale` 正确；多语言页面的 `hreflang` 对称并带 `x-default`；同时打印还缺哪些语言。
+- 新增一个语言页要同时改：`vite.config.js` 的 input、`sitemap.mjs` 的 routes、`public/sitemap.xml`、页面间的 `hreflang` 与语言切换链接。
+- 首页目前没有 `hreflang` 交替，首页多语言化时必须补上。
+
+### 6.7 文档
+
+`README` 与 `docs/` 已有英文与简体中文；繁体与日文按需新增，规则与官网相同（独立文件 + 互链 + 在 `docs/README.md` 登记）。
+
+## 7. 跨端同步
+
+跨端产品准则要求偏好跟随账号同步，语言偏好同样属于账号偏好：
+
+- 账号级：`locale` 随 Pile In 账号资料同步，任一端修改后其它端读到同一结果；服务端通知与推送按接收者账号的语言生成。
+- 设备级：未登录时用系统语言。
+- 冲突：以最后写入为准。
+
+当前骨架只落地设备级（本地存储）。账号级同步需要扩展好友服务的账号资料与设置存储，属于单独的设计与 PR。
+
+## 8. 迁移顺序
+
+| 阶段 | 内容 | 结束条件 |
+| --- | --- | --- |
+| 0（本次） | 共享包、语言页签、导航与时间文案、覆盖检查、iOS 生成器、官网语言登记、本设计 | 四语言在导航、设置、时间上可切换；`pnpm test` 通过 |
+| 1 | personal 界面全量，按命名空间拆成多个 PR | personal 源码无硬编码中文 |
+| 2 | 服务端用户文案与桌面主进程 | 错误、通知、菜单、对话框四语言齐全 |
+| 3 | iOS：补 `ja`、`zh-Hant`、`en` 的 `.lproj` 并接入工程；可选的 ID 迁移 | 四个 lproj 齐全且被工程加载 |
+| 4 | 移动端 | 四语言可切换 |
+| 5 | 官网繁体与日文页面、首页多语言 | `locales.test.mjs` 与 `seo.test.mjs` 通过 |
+
+量级参考：personal 约 36 500 处、server 约 36 200 处（需先分类）、desktop 约 6 000 处、iOS 840 条加 169 处字面量、mobile 363 处。翻译用机器初稿加人工校对；动手前先定术语表（Agent、审批、资料库、工作区、好友码等），否则同一概念会出现多种译法。
+
+## 9. 质量门禁
+
+- `packages/i18n` 的单元测试：四语言键齐全、无空串、占位符与英文一致（`coverage()`）。
+- 类型门禁：`satisfies NamespaceCatalogs<keyof typeof en>` 让缺键在编译期失败。
+- 新增 lint：禁止在 personal、mobile、desktop 源码里出现中文字面量，迁移期间按目录逐步收紧。
+- e2e 继续只按 `data-testid` 选择；语言相关断言只检查 testid 与 `document.documentElement.lang`。
+- 术语表 `docs/personal/i18n-glossary.md` 与翻译记忆在阶段 1 之前建立。
+
+## 10. 验收标准
+
+1. personal（Web 与桌面）下切换四种语言：导航、设置、时间、未读徽标的 aria-label 全部跟随，`<html lang>` 同步。
+2. 切换后刷新保持；选择"跟随系统"后系统语言变化能跟随。
+3. 服务端返回的错误与通知按接收者的语言生成。
+4. iOS 四个 `.lproj` 齐全且被工程加载。
+5. 官网四种语言页面互链，`locales.test.mjs` 与 `seo.test.mjs` 通过。
+6. 覆盖检查 0 缺项。
+7. 账号级同步落地后：同一账号在 Web 改语言，桌面与移动端读到同一结果。
+
+## 11. 风险与未决
+
+- 目前不支持完整 ICU 语法（性别、嵌套复数、内联日期）；需要时再引入 `intl-messageformat`，接口保持不变。
+- 繁体回退到简体只是权宜，覆盖门禁会推动补齐。
+- Hermes 的 Intl 支持需要真机验证。
+- 服务端中文必须人工分类为"用户文案"与"模型提示词"，误翻译提示词会改变 Agent 行为。
+- 账号级语言同步涉及好友服务协议变更，需要单独设计与兼容策略。
+- 日语敬语级别、繁体台湾用语（聯絡人、設定）需要人工校对，不能只靠机器翻译。
+
+## 12. 本次已交付与未交付
+
+已交付（分支 `codex/i18n-foundation`）：
+
+- `packages/i18n`：语言表与元数据、检测与回退、翻译器（插值与复数）、Intl 格式化缓存、覆盖检查、四个命名空间（`nav`、`common`、`settings`、`time`）的四语言文案、单元测试、iOS 生成脚本。
+- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签。
+- `apps/marketing`：`locales.mjs`、`locales.test.mjs` 与 `test` 脚本。
+- 本设计文档与文档索引、client test ID 的更新。
+
+未交付：其余命名空间的翻译、服务端与桌面主进程、iOS 的 `.lproj`、移动端、账号级同步、官网繁体与日文页面、术语表、lint 规则。

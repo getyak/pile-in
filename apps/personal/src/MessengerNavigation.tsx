@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
+import { useI18n } from "./use-i18n";
 import { conversationNotificationModes } from "./NotificationSettings";
 import type { ConversationNotificationMode } from "./desktop-contract";
 import { MarkdownPreview } from "./Markdown";
@@ -16,27 +18,31 @@ import type { LocalConversationUnread } from "./use-local-conversation-unread";
 export type MessengerScreen = "chats" | "contacts" | "discover" | "approvals" | "library";
 
 const railPages = [
-  ["chats", MessageCircle, "聊天"],
-  ["contacts", Users, "联系人"],
-  ["discover", Compass, "发现"],
-  ["approvals", ShieldCheck, "审批"],
-  ["library", FolderOpen, "资料库"],
+  ["chats", MessageCircle, "nav.chats"],
+  ["contacts", Users, "nav.contacts"],
+  ["discover", Compass, "nav.discover"],
+  ["approvals", ShieldCheck, "nav.approvals"],
+  ["library", FolderOpen, "nav.library"],
 ] as const;
 
 function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) {
-  return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={`${count} 条未读消息`}>{count > 99 ? "99+" : count}</span> : null;
+  const { t } = useI18n();
+  return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={t("nav.unread", { count })}>{count > 99 ? "99+" : count}</span> : null;
 }
 
 export function NavigationRail({ page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, updateControl }: {
   page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
   onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; updateControl?: ReactNode;
 }) {
-  const chatsLabel = ["聊天", unread > 0 && `${unread} 条未读消息`, friendsUnread && "有未读会话"].filter(Boolean).join("，");
-  return <nav className="im-rail" aria-label="主导航" data-testid="im-rail">
+  const { t } = useI18n();
+  const separator = t("common.separator");
+  const chatsLabel = [t("nav.chats"), unread > 0 && t("nav.unread", { count: unread }), friendsUnread && t("nav.unreadConversations")].filter(Boolean).join(separator);
+  return <nav className="im-rail" aria-label={t("nav.main")} data-testid="im-rail">
     <div className="im-rail-drag" />
-    <button className="im-owner" aria-label="我" title={owner || "我"} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || "我", kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
-    <div className="im-rail-pages">{railPages.map(([id, Icon, label]) => {
-      const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? `${label}，${pending} 项待决定` : label;
+    <button className="im-owner" aria-label={t("nav.me")} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
+    <div className="im-rail-pages">{railPages.map(([id, Icon, messageId]) => {
+      const label = t(messageId);
+      const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? [label, t("nav.pending", { count: pending })].join(separator) : label;
       return <button key={id} type="button" className={`im-nav-item ${page === id ? "selected" : ""}`}
         aria-label={displayLabel} title={displayLabel} aria-current={page === id ? "page" : undefined}
         data-testid={`im-nav-${id}`} onClick={() => onScreen(id)}>
@@ -47,7 +53,7 @@ export function NavigationRail({ page, owner, ownerContact, pending, unread = 0,
         </span>
       </button>;
     })}</div>
-    <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label="刷新联系人和会话" title="刷新联系人和会话" data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label="连接与设置" title="连接与设置" data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
+    <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
 
@@ -170,6 +176,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   detailOpen?: boolean;
   defaultPinnedId?: string;
 }) {
+  const { locale } = useI18n();
   const [storedPins, setPins] = useState(readPins);
   const defaultPin = defaultPinnedId && !storedPins.defaults.includes(defaultPinnedId) ? defaultPinnedId : undefined;
   const pins = defaultPin ? [defaultPin, ...storedPins.ids.filter(id => id !== defaultPin)] : storedPins.ids;
@@ -344,7 +351,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
             {chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
             {chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
             {chat.encrypted && <span title="端到端加密" className="im-muted"><LockKeyhole size={12} aria-hidden="true" /></span>}
-            {timestamp && <time dateTime={timestamp} title={date.toLocaleString("zh-CN")}>{conversationTime(timestamp)}</time>}
+            {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(date)}>{conversationTime(timestamp)}</time>}
           </span>
           <span className="im-row-preview">{attention ? <span className="im-attention">{attention}</span>
             : chat.status === "running" ? <span className="im-blue">正在处理…</span>

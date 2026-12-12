@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
+import { setActiveLocale } from "../apps/personal/src/i18n.ts";
 import { inboxTimeLabel } from "../apps/personal/src/peer-message-time.ts";
 
 // December dates keep the day arithmetic clear of a daylight-saving change in either hemisphere.
 const now = new Date(2026, 11, 8, 15, 30);
 const at = (year, month, day, hour = 9, minute = 5) => new Date(year, month, day, hour, minute).getTime();
+
+beforeEach(() => setActiveLocale("zh-Hans"));
 
 test("a row from today states the clock", () => {
   assert.equal(inboxTimeLabel(at(2026, 11, 8, 14, 5), now), "14:05");
@@ -32,6 +35,14 @@ test("a missing or unusable time leaves the row without a label", () => {
   assert.equal(inboxTimeLabel(Number.NaN, now), "");
   assert.equal(inboxTimeLabel(Number.POSITIVE_INFINITY, now), "");
   assert.equal(inboxTimeLabel(Number.NEGATIVE_INFINITY, now), "");
+});
+
+test("the label follows the active language", () => {
+  setActiveLocale("ja");
+  assert.equal(inboxTimeLabel(at(2026, 11, 7, 23, 59), now), "昨日");
+  assert.equal(inboxTimeLabel(at(2026, 11, 5), now), "土");
+  setActiveLocale("en");
+  assert.equal(inboxTimeLabel(at(2026, 11, 7, 23, 59), now), "Yesterday");
 });
 
 test("the label follows the reader's clock, not the machine's", () => {
