@@ -9,6 +9,7 @@ struct RoomRootView: View {
     @State private var sheet: RoomSheet?
     @State private var chatPath: [RoomWorkspaceDestination] = []
     @State private var inboxPath: [RoomInboxDestination] = []
+    @State private var pendingSentSession: UUID?
     @State private var friendPath: [RoomWorkspaceDestination] = []
     @State private var openedChats: [String: RoomChat] = [:]
     @State private var drafts = RoomDraftEditor()
@@ -41,6 +42,7 @@ struct RoomRootView: View {
             sheet = nil
             chatPath.removeAll()
             inboxPath.removeAll()
+            pendingSentSession = nil
             friendPath.removeAll()
             openedChats.removeAll()
             drafts.reset()
@@ -83,13 +85,22 @@ struct RoomRootView: View {
         .onChange(of: store.incomingSharedCard, initial: true) { _, preview in
             if let preview { sheet = .sharedCard(preview) }
         }
+        .onChange(of: store.sentAgentRequestsRevision) { _, revision in
+            guard revision != nil, pendingSentSession == store.accountSessionID else { return }
+            openSentRequests()
+        }
         .onOpenURL { url in
+            if url == SentRequestAttributes.url {
+                if store.isRestoringAccount {
+                    pendingSentSession = store.accountSessionID
+                } else {
+                    openSentRequests()
+                }
+                return
+            }
+            pendingSentSession = nil
             Task {
-                if url == SentRequestAttributes.url, store.session != nil, store.sentAgentRequestsRevision != nil {
-                    sheet = nil
-                    tab = .inbox
-                    inboxPath = [.sentRequests]
-                } else if let routeID = AgentRunActivityAttributes.routeID(for: url) {
+                if let routeID = AgentRunActivityAttributes.routeID(for: url) {
                     if let chat = await store.openAgentRunActivity(routeID) { showChat(chat) }
                 } else if store.session != nil, RoomMatrixFriendAddress.peer(in: url.absoluteString) != nil {
                     sheet = .matrixInvite(url.absoluteString)
@@ -384,13 +395,20 @@ struct RoomRootView: View {
         return nil
     }
 
+    private func openSentRequests() {
+        pendingSentSession = nil
+        guard store.session != nil, store.sentAgentRequestsRevision != nil else { return }
+        sheet = nil
+        tab = .inbox
+        inboxPath = [.sentRequests]
+    }
+
     private func showNotice(_ notice: RoomPushNotice) {
+        pendingSentSession = nil
         guard store.session != nil else { return }
         switch notice.kind {
         case "request-result":
-            sheet = nil
-            tab = .inbox
-            inboxPath = [.sentRequests]
+            openSentRequests()
         case "approval":
             guard let approval = store.approval(for: notice) else { return }
             sheet = nil
@@ -1190,7 +1208,7 @@ private struct RoomInboxView: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 19, bottom: 0, trailing: 19))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .overlay(alignment: .bottom) { Divider() }
+            .overlay(alignment: .bottom) { Rectangle().fill(.quaternary).frame(height: 0.5) }
             if hasInvitations {
                 Button(action: showAgentInvitations) {
                     HStack(spacing: 13) {
