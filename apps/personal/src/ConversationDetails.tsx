@@ -1,24 +1,45 @@
 import { FileText, History } from "lucide-react";
+import { activeLocale, dateTimeFormat, numberFormat, t, type MessageId } from "@agentstudio/i18n";
 import { DecisionView, Modal } from "./ConversationPanels";
 import { MCPAccess } from "./MCPAccess";
 import { agentActivityPresentation, localWorkspaceRunActivity } from "./conversation-status";
+import { useI18n } from "./use-i18n";
 import type { Artifact, Connection, Contact, Decision, Run, Thread } from "./types";
 
-export const runText: Record<string, string> = { queued: "等待回复", running: "正在回复", verifying: "正在保存回复", needs_input: "等待审批", blocked: "需要处理", unknown: "结果待核查", failed: "未完成", cancelled: "已停止", completed: "已回复" };
+const statusText: Record<string, MessageId> = {
+  queued: "runs.status.queued", running: "runs.status.running", verifying: "runs.status.verifying", needs_input: "runs.status.needs_input",
+  blocked: "runs.status.blocked", unknown: "runs.status.unknown", failed: "runs.status.failed", cancelled: "runs.status.cancelled", completed: "runs.status.completed",
+};
+const dispatchModes: Record<string, MessageId> = { bootstrap: "runs.dispatch.mode.bootstrap", delta: "runs.dispatch.mode.delta", rebuild: "runs.dispatch.mode.rebuild" };
+const dispatchStates: Record<string, MessageId> = {
+  prepared: "runs.dispatch.state.prepared", sending: "runs.dispatch.state.sending", result_received: "runs.dispatch.state.result_received",
+  completed: "runs.dispatch.state.completed", unknown: "runs.dispatch.state.unknown", not_sent: "runs.dispatch.state.not_sent",
+  cancelled: "runs.dispatch.state.cancelled", closed_without_reply: "runs.dispatch.state.closed_without_reply",
+};
+
+/** The wording of a run status; a status without an entry keeps having no wording. */
+export function runStatusText(status: string) {
+  const id = statusText[status];
+  return id ? t(id) : undefined;
+}
+const dispatchText = (ids: Record<string, MessageId>, key: string) => {
+  const id = ids[key];
+  return id ? t(id) : undefined;
+};
 const confirmedRemoteFailure = (run: Run) => run.mode === "connection" && run.status === "failed" &&
   !run.requiresReconciliation && !run.stopUnconfirmed && !run.cancelPending &&
   (run.remoteStatus === "failed" || run.remoteStatus === "rejected");
 
 export function runLabel(run: Run) {
-  if (run.cancelPending) return "正在确认停止";
-  if (run.remoteReconnecting) return "正在重连，核查原任务";
-  if (run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview) return "等待 Tormie 审阅";
-  if (run.requiresReconciliation || run.stopUnconfirmed) return "结果待核查";
-  if (confirmedRemoteFailure(run)) return "远端执行失败";
-  if (run.status === "failed" && run.deliveryState === "not_sent") return "未发送";
-  if (run.status === "completed" && run.participation?.action === "silence") return "保持安静";
-  if (run.status === "completed" && run.participation?.action === "reaction") return `回应了 ${run.participation.emoji}`;
-  return runText[run.status];
+  if (run.cancelPending) return t("runs.status.confirmingStop");
+  if (run.remoteReconnecting) return t("runs.status.reconnecting");
+  if (run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview) return t("runs.status.waitingTormieReview");
+  if (run.requiresReconciliation || run.stopUnconfirmed) return t("runs.status.unknown");
+  if (confirmedRemoteFailure(run)) return t("runs.status.remoteFailed");
+  if (run.status === "failed" && run.deliveryState === "not_sent") return t("runs.status.notSent");
+  if (run.status === "completed" && run.participation?.action === "silence") return t("runs.status.silence");
+  if (run.status === "completed" && run.participation?.action === "reaction") return t("runs.status.reacted", { emoji: run.participation.emoji ?? "" });
+  return runStatusText(run.status);
 }
 
 export function canContinueCodexChat(thread: Thread, run: Run) {
@@ -30,15 +51,15 @@ export function canContinueCodexChat(thread: Thread, run: Run) {
 
 export function runRecovery(run: Run) {
   if (run.contextDispatch?.receiptState === "closed_without_reply") return null;
-  if (confirmedRemoteFailure(run)) return run.groupTask ? null : { action: "details", label: "查看执行记录" };
+  if (confirmedRemoteFailure(run)) return run.groupTask ? null : { action: "details", label: t("runs.recovery.viewRecords") };
   const hasReceipt = run.externalTaskId || run.contextDispatch && ["unknown", "result_received"].includes(run.contextDispatch.receiptState);
   if ((!run.groupTask || run.requiresReconciliation) && hasReceipt && !run.stopUnconfirmed && !run.cancelPending) {
-    return { action: "reconcile", label: "核查原任务" };
+    return { action: "reconcile", label: t("runs.recovery.reconcile") };
   }
   if (run.status === "unknown" || run.requiresReconciliation) {
-    return run.mode === "connection" ? { action: "connection", label: "检查连接" } : { action: "details", label: "查看执行记录" };
+    return run.mode === "connection" ? { action: "connection", label: t("runs.recovery.checkConnection") } : { action: "details", label: t("runs.recovery.viewRecords") };
   }
-  return run.groupTask ? null : { action: "retry", label: "重试" };
+  return run.groupTask ? null : { action: "retry", label: t("runs.recovery.retry") };
 }
 
 type ReceiptSummary = { tool?: string; outcome: string; text?: string; resources: number; structured: boolean; readback?: string };
@@ -53,11 +74,11 @@ function receiptSummary(receipt: unknown): ReceiptSummary | null {
   const readback = value.readback && typeof value.readback === "object" ? (value.readback as { expectedMatch?: unknown }).expectedMatch : undefined;
   return {
     tool: typeof value.toolName === "string" ? value.toolName : undefined,
-    outcome: value.isError === true ? "服务返回错误" : "服务返回成功",
+    outcome: value.isError === true ? t("runs.receipt.outcomeError") : t("runs.receipt.outcomeSuccess"),
     text: text ? (text.length > 600 ? `${text.slice(0, 600)}…` : text) : undefined,
     resources: parts.filter(part => part && typeof part === "object" && part.type === "resource").length,
     structured: result?.structuredContent !== undefined && result?.structuredContent !== null,
-    readback: readback === true ? "读回内容与预期一致" : readback === false ? "读回内容与预期不一致" : undefined,
+    readback: readback === true ? t("runs.receipt.readbackMatch") : readback === false ? t("runs.receipt.readbackMismatch") : undefined,
   };
 }
 export function ConversationDetails({ thread, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
@@ -65,45 +86,46 @@ export function ConversationDetails({ thread, contacts, connections, busy, onClo
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
+  useI18n();
   const tools = thread.creation?.toolActivity ?? [];
   const workspaceMessages = new Set(thread.messages.filter(message => message.role === "user" && message.contactId === "self" &&
     message.ownedWorkspaceExecution).map(message => message.id));
-  return <Modal title="聊天记录与成果" className="im-details-dialog" onClose={onClose}>
+  return <Modal title={t("runs.details.title")} className="im-details-dialog" onClose={onClose}>
     <div className="im-conversation-details" data-testid="im-conversation-details">
       <MCPAccess threadId={thread.id} refreshToken={thread.memberIds?.join(",")} />
-      <section><h3><FileText size={17} />成果<span>{thread.artifacts.length}</span></h3>
-        {thread.artifacts.length ? thread.artifacts.map((artifact, i) => <button key={artifact.id} className="im-result-row" data-testid="im-artifact" onClick={() => onRead(artifact)}><FileText size={21} /><span><strong>{artifact.title}</strong><small>第 {i + 1} 份 · {artifact.verifiedAt ? "文件已核验" : "尚未核验"} · {artifact.size.toLocaleString()} 字节</small></span></button>) : <p className="im-field-hint">这段聊天还没有保存成果。</p>}
+      <section><h3><FileText size={17} />{t("runs.details.artifacts")}<span>{thread.artifacts.length}</span></h3>
+        {thread.artifacts.length ? thread.artifacts.map((artifact, i) => <button key={artifact.id} className="im-result-row" data-testid="im-artifact" onClick={() => onRead(artifact)}><FileText size={21} /><span><strong>{artifact.title}</strong><small>{[t("runs.details.artifactOrder", { index: i + 1 }), artifact.verifiedAt ? t("runs.details.artifactVerified") : t("runs.details.artifactUnverified"), t("runs.details.artifactSize", { bytes: numberFormat(activeLocale()).format(artifact.size) })].join(" · ")}</small></span></button>) : <p className="im-field-hint">{t("runs.details.artifactsEmpty")}</p>}
       </section>
-      <section><h3><History size={17} />执行记录<span>{thread.runs.length}</span></h3>
+      <section><h3><History size={17} />{t("runs.details.runs")}<span>{thread.runs.length}</span></h3>
         {thread.runs.map(run => {
           const state = workspaceMessages.has(run.messageId) ? localWorkspaceRunActivity(run) : undefined;
           const action = ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
           const recovery = state === "needs-check" && action?.action === "retry" ? null : action;
-          const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || "助手").label : runLabel(run);
+          const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || t("runs.details.agentFallback")).label : runLabel(run);
           return <div key={run.id} className="im-execution-record" data-testid="im-execution-record">
-          <div className="im-execution-heading"><strong>{run.contactSnapshot?.name || (run.mode === "local" ? "本地整理" : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || "原连接" : "本机助手")}</strong><span>{label}</span></div>
-          <time>{new Date(run.createdAt).toLocaleString("zh-CN")}</time>
+          <div className="im-execution-heading"><strong>{run.contactSnapshot?.name || (run.mode === "local" ? t("runs.details.localName") : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || t("runs.details.connectionFallback") : t("runs.details.assistantName"))}</strong><span>{label}</span></div>
+          <time>{dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(run.createdAt))}</time>
           {run.error && <p className="im-error">{run.error}</p>}
           {recovery && recovery.action !== "details" && <button className="im-text-button" disabled={busy === run.id} onClick={() => onRun(run, recovery.action)}>{recovery.label}</button>}
           {canContinueCodexChat(thread, run) && <button className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
-            title="若核查仍无回复，结束这次运行并保留聊天记录" onClick={() => onRun(run, "continue-chat")}>继续聊天</button>}
-          {run.status === "cancelled" && run.externalTaskId && <button className="im-text-button" disabled={busy === run.id} onClick={() => onRun(run, "reconcile")}>核查原任务</button>}
-          <details><summary data-testid="im-execution-toggle">执行详情</summary>{run.contextDispatch ? <p data-testid="im-context-dispatch">{({ bootstrap: "首次建立独立会话", delta: "增量上下文", rebuild: "重新建立独立会话" })[run.contextDispatch.mode]} · 本轮 {run.contextDispatch.messageCount} 条消息 · 沿用 {run.contextDispatch.retainedMessageCount} 条 · 发送 {run.contextDispatch.bytes.toLocaleString()} 字节<br />{({ prepared: "输入已固定，尚未派发", sending: "输入已派发，等待回执", result_received: "完成回执已核对，等待保存", completed: "完成回执与回复已保存", unknown: "结果待核查，不会自动重发", not_sent: "本轮尚未发送", cancelled: "本机助手已停止，下一次消息会开启新会话", closed_without_reply: "本次运行已结束，下一条消息会开启新会话" })[run.contextDispatch.receiptState]}{run.contextDispatch.reason && ` · ${run.contextDispatch.reason === "identity_or_membership_changed" ? "身份、模型或成员发生变化" : "资料范围或会话文件发生变化"}`}</p> : run.contactId && <p data-testid="im-context-dispatch">兼容模式 · 每轮提供授权上下文</p>}{run.inputReceipt && <p>{run.inputReceipt.state === "acknowledged" ? "已回应本次读取的上下文" : "上下文已提交，尚未收到有效回应"} · {run.inputReceipt.messageIds.length} 条消息</p>}{run.participation?.action === "silence" && <p>本次未公开发言：{run.participation.reason}</p>}{run.routingReason && <p>{run.routingReason}</p>}{run.externalTaskId && <p>任务编号：{run.externalTaskId}</p>}{run.remoteReceipt !== undefined && (() => { const receipt = receiptSummary(run.remoteReceipt); return <><h4>原始回执</h4>{receipt && <dl className="im-receipt-summary" data-testid="im-receipt-summary">{receipt.tool && <><dt>工具</dt><dd>{receipt.tool}</dd></>}<dt>结果</dt><dd>{receipt.outcome}</dd>{receipt.text && <><dt>文本</dt><dd>{receipt.text}</dd></>}{receipt.resources > 0 && <><dt>资源</dt><dd>{receipt.resources} 项</dd></>}{receipt.structured && <><dt>结构化数据</dt><dd>有，完整内容见下方 JSON</dd></>}{receipt.readback && <><dt>读回核验</dt><dd>{receipt.readback}</dd></>}</dl>}<details><summary data-testid="im-receipt-raw-toggle">完整 JSON</summary><pre tabIndex={0}>{JSON.stringify(run.remoteReceipt, null, 2)}</pre></details></>; })()}{run.externalVerification !== undefined && <><h4>核验范围</h4><pre tabIndex={0}>{JSON.stringify(run.externalVerification, null, 2)}</pre></>}</details>
+            title={t("runs.details.continueTitle")} onClick={() => onRun(run, "continue-chat")}>{t("runs.details.continueChat")}</button>}
+          {run.status === "cancelled" && run.externalTaskId && <button className="im-text-button" disabled={busy === run.id} onClick={() => onRun(run, "reconcile")}>{t("runs.recovery.reconcile")}</button>}
+          <details><summary data-testid="im-execution-toggle">{t("runs.details.executionDetails")}</summary>{run.contextDispatch ? <p data-testid="im-context-dispatch">{dispatchText(dispatchModes, run.contextDispatch.mode)} · {t("runs.dispatch.summary", { messages: run.contextDispatch.messageCount, retained: run.contextDispatch.retainedMessageCount, bytes: numberFormat(activeLocale()).format(run.contextDispatch.bytes) })}<br />{dispatchText(dispatchStates, run.contextDispatch.receiptState)}{run.contextDispatch.reason && ` · ${run.contextDispatch.reason === "identity_or_membership_changed" ? t("runs.dispatch.reason.identity") : t("runs.dispatch.reason.scope")}`}</p> : run.contactId && <p data-testid="im-context-dispatch">{t("runs.dispatch.compat")}</p>}{run.inputReceipt && <p>{run.inputReceipt.state === "acknowledged" ? t("runs.dispatch.inputAcknowledged") : t("runs.dispatch.inputSubmitted")} · {t("runs.dispatch.inputCount", { count: run.inputReceipt.messageIds.length })}</p>}{run.participation?.action === "silence" && <p>{t("runs.dispatch.silence", { reason: run.participation.reason ?? "" })}</p>}{run.routingReason && <p>{run.routingReason}</p>}{run.externalTaskId && <p>{t("runs.dispatch.taskId", { id: run.externalTaskId })}</p>}{run.remoteReceipt !== undefined && (() => { const receipt = receiptSummary(run.remoteReceipt); return <><h4>{t("runs.receipt.title")}</h4>{receipt && <dl className="im-receipt-summary" data-testid="im-receipt-summary">{receipt.tool && <><dt>{t("runs.receipt.tool")}</dt><dd>{receipt.tool}</dd></>}<dt>{t("runs.receipt.outcome")}</dt><dd>{receipt.outcome}</dd>{receipt.text && <><dt>{t("runs.receipt.text")}</dt><dd>{receipt.text}</dd></>}{receipt.resources > 0 && <><dt>{t("runs.receipt.resources")}</dt><dd>{t("runs.receipt.resourceCount", { count: receipt.resources })}</dd></>}{receipt.structured && <><dt>{t("runs.receipt.structured")}</dt><dd>{t("runs.receipt.structuredValue")}</dd></>}{receipt.readback && <><dt>{t("runs.receipt.readback")}</dt><dd>{receipt.readback}</dd></>}</dl>}<details><summary data-testid="im-receipt-raw-toggle">{t("runs.receipt.rawJson")}</summary><pre tabIndex={0}>{JSON.stringify(run.remoteReceipt, null, 2)}</pre></details></>; })()}{run.externalVerification !== undefined && <><h4>{t("runs.receipt.verification")}</h4><pre tabIndex={0}>{JSON.stringify(run.externalVerification, null, 2)}</pre></>}</details>
           </div>;
         })}
-        {!thread.runs.length && <p className="im-field-hint">还没有执行记录。</p>}
+        {!thread.runs.length && <p className="im-field-hint">{t("runs.details.runsEmpty")}</p>}
       </section>
       {tools.length > 0 && <section>
         <details className="creation-activity" data-testid="artifact-tool-activity">
-          <summary>{tools.length} 次实际工具调用</summary>
+          <summary>{t("runs.details.toolCalls", { count: tools.length })}</summary>
           {tools.map(item => <p key={item.id}>
             <span>{contacts.find(contact => contact.id === item.contactId)?.name || item.contactId}</span>
-            <code>{item.name}</code><small>{item.state === "pending" ? "待核查" : item.ok ? "已完成" : "未完成"}</small>
+            <code>{item.name}</code><small>{item.state === "pending" ? t("runs.details.toolPending") : item.ok ? t("runs.details.toolDone") : t("runs.status.failed")}</small>
           </p>)}
         </details>
       </section>}
-      {thread.decisions.length > 0 && <section><h3>审批记录</h3>{thread.decisions.map(decision => <DecisionView key={decision.id} decision={decision} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />)}</section>}
-      {thread.events.length > 0 && <section><h3>会话进展</h3><ol className="event-list">{thread.events.map(event => <li key={event.id}><time>{new Date(event.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</time><span>{event.text}</span></li>)}</ol></section>}
+      {thread.decisions.length > 0 && <section><h3>{t("runs.details.decisions")}</h3>{thread.decisions.map(decision => <DecisionView key={decision.id} decision={decision} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />)}</section>}
+      {thread.events.length > 0 && <section><h3>{t("runs.details.events")}</h3><ol className="event-list">{thread.events.map(event => <li key={event.id}><time>{dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(event.createdAt))}</time><span>{event.text}</span></li>)}</ol></section>}
     </div>
   </Modal>;
 }
