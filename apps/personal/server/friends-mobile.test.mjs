@@ -491,6 +491,35 @@ test('a verified Web session receives the result only from its opted-in workspac
   assert.deepEqual(catalog.sources.find(source => source.id === sourceId).webChat, { online: false });
 });
 
+test('owned agent limits stay scoped to one login and project only service display facts', async t => {
+  const { call, login, addTime } = await fixture(t);
+  const mac = await login('workspace-limits');
+  addTime(61_000);
+  const phone = await login('workspace-limits');
+  const actor = { actorCode: mac.code, sourceId };
+  const agent = { id: 'agent_codex', name: 'Codex', description: '', status: 'ready' };
+  const presence = { ...actor, epoch: 1, claim: randomToken() };
+  const request = { ...actor, agentId: agent.id, operation: 'agent-info', clientId: randomUUID() };
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Mac', agents: [agent] })).status, 200);
+  await call('owned-workspace-claim', mac.token, presence);
+  assert.equal((await call('owned-workspace-submit', phone.token, { ...request, text: 'invalid' })).status, 400);
+  const { requestId } = await call('owned-workspace-submit', phone.token, request);
+  assert.equal((await call('owned-workspace-claim', mac.token, presence)).request.id, requestId);
+  const windows = [{ remainingPercent: 0, windowMinutes: 300, resetsAt: '2026-12-12T10:00:00.000Z' },
+    { remainingPercent: 81, windowMinutes: 10080, resetsAt: null }];
+  const agentInfo = { model: 'test-model', privateID: 'omit', quota: { status: 'available', binding: 'omit',
+    windows: [...windows, { remainingPercent: 101 }], credits: { balance: '12.50', privateID: 'omit' } } };
+  const finish = agentId => call('owned-workspace-finish', mac.token, { ...presence, requestId, result: { agentId, agentInfo } });
+  assert.equal((await finish('different')).status, 400);
+  assert.equal((await finish(agent.id)).status, 200);
+  assert.equal((await call('owned-workspace-result', mac.token, { ...actor, requestId })).status, 404);
+  const result = await call('owned-workspace-result', phone.token, { ...actor, requestId });
+  assert.deepEqual(result.agentInfo.quota.windows, windows);
+  assert.equal(result.agentInfo.quota.credits.balance, '12.50');
+  assert.equal(JSON.stringify(result).includes('omit'), false);
+  assert.equal(result.thread, undefined);
+});
+
 test('revoking a native login removes its claimed workspace work without disabling another login', async t => {
   const { call, login, addTime } = await fixture(t);
   const mac = await login('workspace-sessions');

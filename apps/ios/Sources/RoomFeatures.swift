@@ -2524,7 +2524,11 @@ struct RoomAgentDetailView: View {
     @State private var editingNickname = false
     @State private var nickname = ""
     @State private var editSession = UUID()
-    @State private var cardProfile: RoomAgentCardProfile?
+    @State private var detailsSnapshot: RoomOwnedAgentDetails?
+    @State private var readingDetails = false
+    @State private var detailRequest = UUID()
+    @State private var previousReading = false
+    private var cardProfile: RoomAgentCardProfile? { detailsSnapshot?.profile }
 
     private enum Sheet: String, Identifiable {
         case share
@@ -2602,13 +2606,11 @@ struct RoomAgentDetailView: View {
         } message: {
             Text("Only you see this name on this device. Leave it blank to restore the original name (40 characters max).")
         }
-        .refreshable { await store.refreshCompanions() }
-        .task(id: current) {
-            cardProfile = nil
-            guard let current else { return }
-            let profile = await store.ownedAgentCard(current)
-            if !Task.isCancelled { cardProfile = profile }
+        .refreshable {
+            await store.refreshCompanions()
+            await readDetails()
         }
+        .task(id: current) { await readDetails() }
         .sheet(item: $sheet) { item in
             switch item {
             case .share: RoomAgentSharingView(store: store, agent: agent)
@@ -2616,6 +2618,23 @@ struct RoomAgentDetailView: View {
             case .group: NavigationStack { RoomGroupSharingView(store: store, agent: agent, showsDone: true) }
             }
         }
+    }
+
+    private func readDetails() async {
+        let request = UUID()
+        detailRequest = request
+        guard let current = currentAgent, !current.isShared else {
+            detailsSnapshot = nil
+            readingDetails = false
+            return
+        }
+        readingDetails = true
+        let result = await store.ownedAgentCard(current)
+        guard request == detailRequest else { return }
+        readingDetails = false
+        guard !Task.isCancelled, currentAgent == current else { return }
+        previousReading = result?.agentInfo == nil && detailsSnapshot?.agentInfo != nil
+        if !previousReading { detailsSnapshot = result }
     }
 
     private func identity(_ agent: RoomAgent, available: Bool) -> some View {
@@ -2713,26 +2732,34 @@ struct RoomAgentDetailView: View {
                 }
             }
             .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
-            if let profile = cardProfile {
-                VStack(spacing: 0) {
-                    if let model = profile.model {
-                        fact("Model", "cpu", model.name).accessibilityIdentifier("room-agent-card-model")
-                        if !model.provider.isEmpty {
-                            rule
-                            fact("Provider", "cloud", model.provider)
-                        }
-                        if let thinking = model.thinking, !thinking.isEmpty {
-                            rule
-                            fact("Reasoning", "brain", thinking)
-                        }
-                    }
-                    if let harness = profile.harness, !harness.isEmpty {
-                        if profile.model != nil { rule }
-                        fact("Runtime", "terminal", harness)
-                    }
+            if currentAgent != nil, !agent.isShared, store.connectionTitle(for: agent) != nil {
+                RoomAgentQuotaView(quota: detailsSnapshot?.agentInfo?.quota, loading: readingDetails,
+                                   previous: previousReading, offline: agent.status == "offline") {
+                    Task { await readDetails() }
                 }
-                .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
             }
+            let info = detailsSnapshot?.agentInfo
+            let model = info?.model ?? cardProfile?.model?.name
+            let provider = info?.provider ?? cardProfile?.model?.provider
+            let thinking = info?.thinking ?? cardProfile?.model?.thinking
+            VStack(spacing: 0) {
+                if let model, !model.isEmpty {
+                    fact("Model", "cpu", model).accessibilityIdentifier("room-agent-card-model")
+                }
+                if let provider, !provider.isEmpty {
+                    if model != nil { rule }
+                    fact("Provider", "cloud", provider)
+                }
+                if let thinking, !thinking.isEmpty {
+                    if model != nil || provider != nil { rule }
+                    fact("Reasoning", "brain", thinking)
+                }
+                if let harness = cardProfile?.harness, !harness.isEmpty {
+                    if model != nil || provider != nil || thinking != nil { rule }
+                    fact("Runtime", "terminal", harness)
+                }
+            }
+            .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
             if !chats.isEmpty {
                 VStack(spacing: 0) {
                     fact("Conversations", "bubble.left.and.bubble.right", chats.count.formatted())
@@ -2801,6 +2828,92 @@ struct RoomAgentDetailView: View {
         Task {
             if let chat = await store.openAgent(agent) { openChat(chat) }
             opening = false
+        }
+    }
+}
+
+private struct RoomAgentQuotaView: View {
+    typealias Quota = RoomOwnedAgentDetails.Info.Quota
+    let quota: Quota?
+    let loading: Bool
+    let previous: Bool
+    let offline: Bool
+    let refresh: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(RoomTheme.accent)
+                Text("Account limits").font(.callout.weight(.semibold))
+                Spacer()
+                if loading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Refresh limits", systemImage: "arrow.clockwise", action: refresh)
+                        .labelStyle(.iconOnly)
+                        .frame(width: 32, height: 28)
+                        .accessibilityIdentifier("room-agent-quota-refresh")
+                }
+            }
+            if let quota, quota.status == "available" {
+                ForEach(Array(quota.windows.prefix(8).enumerated()), id: \.offset) { _, window in
+                    meter(window)
+                }
+                if let credits = quota.credits {
+                    if credits.unlimited { Text("Unlimited credits") }
+                    else if let balance = credits.balance { Text("Credits remaining: \(balance)") }
+                }
+            } else if !loading {
+                Text(reason).font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+            }
+            if let timestamp = quota?.checkedAt {
+                let date = timestamp.formatted(date: .abbreviated, time: .shortened)
+                Text(previous || offline || quota?.stale == true ? "Last known: \(date)" : "Checked: \(date)")
+                    .font(.caption).foregroundStyle(RoomTheme.secondaryText)
+            } else if previous { Text("Last known limits").font(.caption).foregroundStyle(RoomTheme.secondaryText) }
+        }
+        .padding(16)
+        .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("room-agent-quota")
+    }
+
+    private func meter(_ window: Quota.Window) -> some View {
+        let percent = min(100, max(0, window.remainingPercent))
+        let tint = percent == 0 ? RoomTheme.danger : percent <= 10 ? RoomTheme.attention : RoomTheme.accent
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(period(window.windowMinutes))
+                Spacer()
+                Text("\(percent.formatted(.number.precision(.fractionLength(0...2))))% left")
+                    .monospacedDigit().fontWeight(.semibold).foregroundStyle(tint)
+            }
+            .font(.subheadline)
+            ProgressView(value: percent, total: 100).tint(tint).accessibilityHidden(true)
+            if let reset = window.resetsAt {
+                let date = reset.formatted(date: .abbreviated, time: .shortened)
+                Text(reset > Date() ? "Resets: \(date)" : "Reset time passed. Refresh limits.")
+                    .font(.caption).foregroundStyle(RoomTheme.secondaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func period(_ minutes: Double?) -> String {
+        guard let minutes, minutes >= 1, minutes <= 525600 else { return String(localized: "Usage limit") }
+        if minutes == 10080 { return String(localized: "Weekly") }
+        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide))
+    }
+
+    private var reason: LocalizedStringKey {
+        if offline { return "Mac offline. Reconnect to check limits." }
+        switch quota?.reason {
+        case "login_required": return "Sign in on the Mac to check limits."
+        case "not_supported": return "This integration doesn’t report limits."
+        case "provider_managed": return "Limits are managed by the model provider."
+        case "not_provided": return "The provider hasn’t reported limits."
+        case "read_failed": return "Couldn’t read limits. Try again."
+        default: return "The workspace hasn’t returned limits."
         }
     }
 }

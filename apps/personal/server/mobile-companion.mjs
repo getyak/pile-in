@@ -1,3 +1,4 @@
+import { publicAgentInfo } from './agent-info.mjs';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -313,6 +314,7 @@ export function createMobileCompanion({
   });
   const webChats = config.allowWebChats && ownedWorkspaceRelay ? createOwnedWorkspaceWorker({
     ...ownedWorkspaceRelay, source, nextEpoch: nextWebEpoch, authorize, refreshAgents, beginMutation, chats,
+    agentInfo: id => publicAgentInfo(messenger.publicContact(requireAgent(id)).agentInfo),
     approvalPreview: config.allowWebApprovalPreview ? ownedApprovalPreview : undefined, roomApprovals,
   }) : null;
   let withdrawalTask, withdrawnEpoch;
@@ -897,11 +899,16 @@ export function createMobileCompanion({
       return { ...(JSON.stringify(current) === JSON.stringify(appearance) && { portraitPng }) };
     }
     if (type === 'agents' && suffix === 'card' && method === 'GET') {
+      requireAgent(id);
+      await refreshAgents();
+      await access.revalidate();
+      authorize(access.current);
       const info = messenger.publicContact(requireAgent(id));
-      if (!info.card) return { profile: null };
+      const agentInfo = publicAgentInfo(info.agentInfo);
+      if (!info.card) return { profile: null, agentInfo };
       const { harness, color, icon, avatar } = info.card;
       const portraitSvg = avatar ? Buffer.from(robotPortrait(avatar).toString()).toString('base64') : undefined;
-      return { profile: { harness, color, icon, ...(portraitSvg && { portraitSvg }) } };
+      return { agentInfo, profile: { harness, color, icon, ...(portraitSvg && { portraitSvg }) } };
     }
     if (type === 'agents' && suffix === 'share' && method === 'POST') return createShare(request, id, access);
     if (type === 'agents' && suffix === 'group-shares' && ['GET', 'POST'].includes(method)) return groupShare(request, id, null, access);

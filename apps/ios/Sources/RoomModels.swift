@@ -1570,10 +1570,41 @@ enum RoomAccountWorkspaceCommand {
     }
 }
 
+// Owner-only. Never part of the shared Agent card or directory cache.
+struct RoomOwnedAgentDetails: Decodable, Sendable {
+    struct Info: Decodable, Sendable {
+        struct Quota: Decodable, Sendable {
+            struct Window: Decodable, Sendable {
+                let remainingPercent: Double
+                let windowMinutes: Double?
+                let resetsAt: Date?
+            }
+            struct Credits: Decodable, Sendable {
+                let balance: String?
+                let unlimited: Bool
+            }
+            let status: String
+            let windows: [Window]
+            let credits: Credits?
+            let checkedAt: Date?
+            let stale: Bool?
+            let reason: String?
+        }
+        let model: String?
+        let provider: String?
+        let thinking: String?
+        let quota: Quota
+    }
+    let profile: RoomAgentCardProfile?
+    let agentInfo: Info?
+}
+
 struct RoomAccountWorkspaceResult: Decodable, Sendable {
     enum State: String, Decodable, Sendable { case waiting, complete }
 
     let state: State
+    let agentId: String?
+    let agentInfo: RoomOwnedAgentDetails.Info?
     let thread: SourceState.Thread?
     let unavailable: Bool?
 

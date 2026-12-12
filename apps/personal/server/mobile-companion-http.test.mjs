@@ -358,6 +358,9 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
   const reassigned = await ok(mobile(groupSharePath, { ...unconfirmed, clientId: randomUUID() }));
   assert.notEqual(reassigned.agentId, unconfirmed.clientId);
 
+  const quotaCard = await ok(mobile('/agents/agent_pi/card'));
+  assert.ok(['available', 'unavailable'].includes(quotaCard.agentInfo.quota.status));
+  assert.equal(quotaCard.agentInfo.quota.binding, undefined);
   const opened = await ok(mobile('/agents/agent_pi/open', { clientId: randomUUID() }));
   assert.equal(opened.thread.id, initial.id);
   const file = { name: 'partner-notes.md', text: 'A synthetic note for the selected Agent.\n' };
@@ -688,6 +691,10 @@ test('an opted-in Mac reopens its original thread through the Web relay', async 
       reply => reply.body.state === 'complete');
     return { ...result.body, requestId };
   };
+  const profile = await execute({ operation: 'agent-info', clientId: randomUUID() });
+  assert.equal(profile.agentId, 'agent_pi');
+  assert.ok(['available', 'unavailable'].includes(profile.agentInfo.quota.status));
+  assert.equal(profile.thread, undefined);
   const viewed = await execute({ operation: 'open', clientId: randomUUID() });
   assert.equal(viewed.thread.id, original.id);
   assert.ok(viewed.thread.messages.some(message => message.text === 'Message from the Mac'));

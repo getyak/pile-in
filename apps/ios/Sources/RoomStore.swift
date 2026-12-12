@@ -276,7 +276,6 @@ final class RoomStore {
     }
 
     private struct SourceThread: Decodable { let thread: SourceState.Thread? }
-    private struct OwnedAgentCardReply: Decodable { let profile: RoomAgentCardProfile? }
     @ObservationIgnored private var portraitCache: [RoomPortraitRequest: UIImage] = [:]
     @ObservationIgnored private var portraitLoads: [RoomPortraitRequest: Task<UIImage?, Never>] = [:]
 
@@ -3703,11 +3702,22 @@ final class RoomStore {
         return (route, transport)
     }
 
-    func ownedAgentCard(_ agent: RoomAgent) async -> RoomAgentCardProfile? {
-        guard let (route, transport) = try? sharingSource(agent),
-              let result = try? await transport.call(OwnedAgentCardReply.self, "agents/\(route.value)/card"),
-              isCurrentSource(transport), !Task.isCancelled else { return nil }
-        return result.profile
+    func ownedAgentCard(_ agent: RoomAgent) async -> RoomOwnedAgentDetails? {
+        guard !agent.isShared, let current = account else { return nil }
+        let sessionID = accountSessionID
+        let relay = accountWorkspaceRoutes[agent.id]
+        func isCurrent() -> Bool {
+            !Task.isCancelled && accountSessionID == sessionID && account?.token == current.token &&
+                agents.contains { $0.id == agent.id && !$0.isShared } && accountWorkspaceRoutes[agent.id] == relay
+        }
+        if let (route, transport) = try? sharingSource(agent), onlineSources.contains(route.sourceId) || relay == nil,
+           let result = try? await transport.call(RoomOwnedAgentDetails.self, "agents/\(route.value)/card"),
+           isCurrent(), isCurrentSource(transport) { return result }
+        guard let relay, isCurrent(), accountWorkspaceOnline(relay.sourceID) else { return nil }
+        let info = try? await FriendsTransport(http: http, origin: current.origin).accountAgentInfo(
+            account: current, sourceID: relay.sourceID, agentID: relay.agentID, isCurrent: isCurrent)
+        guard isCurrent(), let info else { return nil }
+        return RoomOwnedAgentDetails(profile: nil, agentInfo: info)
     }
 
     func avatar(for chat: RoomChat) -> RoomAvatarContent {

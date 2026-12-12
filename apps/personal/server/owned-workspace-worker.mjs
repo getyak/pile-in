@@ -71,7 +71,7 @@ async function serviceDurableSends({ pending, scope, current, isStopped, send, a
   }
 }
 
-export function createOwnedWorkspaceWorker({ captureSession, send, source, nextEpoch, authorize, refreshAgents, beginMutation, chats,
+export function createOwnedWorkspaceWorker({ captureSession, send, source, nextEpoch, authorize, refreshAgents, beginMutation, chats, agentInfo,
   approvalPreview, roomApprovals }) {
   let stopped = false;
   let timer;
@@ -123,7 +123,8 @@ export function createOwnedWorkspaceWorker({ captureSession, send, source, nextE
       const answering = request.operation === 'approval-answer';
       let result;
       try {
-        if (preview) result = active.preview ? approvalPreview(active.approvals) : { unavailable: true };
+        if (request.operation === 'agent-info') result = { agentId: request.agentId, agentInfo: agentInfo(request.agentId) };
+        else if (preview) result = active.preview ? approvalPreview(active.approvals) : { unavailable: true };
         else if (detail) result = active.approvals ? roomApprovals.detail(request) : { unavailable: true };
         else if (answering) {
           const unavailable = { approvalReceipt: { state: 'unavailable' } };
