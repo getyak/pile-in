@@ -110,6 +110,20 @@
 | 内置 | Built-in | 內建 | 組み込み | 内置 MCP 工具 |
 | 识别 | Detect | 辨識 | 判別 | 识别地址 |
 
+### 1.4 「网页 Agent 聊天」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 云端助手 | Cloud assistant | 雲端助手 | クラウドアシスタント | |
+| 聊天记录 | Chat history | 聊天紀錄 | チャット履歴 | |
+| 待发消息 | Pending message | 待發訊息 | 送信待ちのメッセージ | |
+| 处理方 | Processor | 處理方 | 処理先 | 云端处理方 |
+| 排队 | Queue | 排隊 | 待機 | 排队中的消息 |
+| 额度 | Quota | 額度 | 枠 | 体验额度 |
+| 草稿 | Draft | 草稿 | 下書き | |
+| 附件 | Attachment | 附件 | 添付ファイル | |
+| 截断 | Truncated | 截斷 | 省略 | 回复已截断 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
