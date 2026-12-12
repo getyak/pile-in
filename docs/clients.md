@@ -953,7 +953,7 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 ## Marketing website
 
-`marketing-open-web` opens the public Web workspace from the hero. In the platform section, `marketing-mac-install` opens the `marketing-install` dialog. The steps `marketing-install-zip`, `marketing-install-move` and `marketing-install-kit` correspond to downloading the ZIP, moving the app into Applications, and opening it. `marketing-install-releases` opens the project's Releases. With JavaScript disabled, the platform link opens Releases directly.
+`marketing-try-demo` jumps to the interactive group poll. `marketing-open-web` opens the public Web workspace from the hero. In the platform section, `marketing-mac-install` opens the `marketing-install` dialog. The steps `marketing-install-zip`, `marketing-install-move` and `marketing-install-kit` correspond to downloading the ZIP, moving the app into Applications, and opening it. `marketing-install-releases` opens the project's Releases. With JavaScript disabled, the platform link opens Releases directly.
 
 `marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` link to the three English Agent workflows. `marketing-agent-workflows-zh` opens the Simplified Chinese page. The links also work with JavaScript disabled.
 

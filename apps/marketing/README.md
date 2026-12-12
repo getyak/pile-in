@@ -7,7 +7,7 @@ GitHub Pages project path.
 
 The homepage uses Inter, warm paper, a cobalt table, lilac and a chartreuse
 accent. The three imprints in the wordmark are seats. The table is rendered
-with Three.js and has a static fallback. The group demo runs entirely in the
+with Three.js. The preview follows a suggestion, a vote and a saved plan. Reduced motion or Save-Data on first load keeps the CSS table and skips Three.js. The screens below the poll are cropped from native Mac windows and an isolated iPhone chat view on a physical device, with fictional participants and simulated replies. The group demo runs entirely in the
 browser. Sending, polls and sharing a link illustrate the product with
 sample data. Drafts and unsubmitted poll selections stay with the example
 group until the page reloads. Keyboard users can focus the timeline to scroll
