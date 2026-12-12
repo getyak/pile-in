@@ -1,3 +1,4 @@
+import { t, type MessageId } from "@agentstudio/i18n";
 import { RequestError } from "./api";
 
 export type PairedRunner = {
@@ -20,7 +21,7 @@ export async function pairedRunnerAction<T>(actorCode: string | undefined, actio
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) {
-    throw new RequestError(payload?.error?.message || "暂时无法连接本机运行器。", payload?.error?.code || "request_failed", response.status);
+    throw new RequestError(payload?.error?.message || t("runner.error.connect"), payload?.error?.code || "request_failed", response.status);
   }
   return payload as T;
 }
@@ -30,9 +31,12 @@ export async function readPairedRunnerCatalog(actorCode?: string, signal?: Abort
 }
 
 const harnessName = { codex: "Codex", pi: "Pi" };
-const pairedRunnerPlatformName: Record<PairedRunner["platform"], string> = { darwin: "macOS", linux: "Linux", wsl2: "Windows（WSL 2）" };
-const runnerStatus = { waiting: "等待首次启动", ready: "在线 · 就绪", offline: "离线", stopped: "已停止",
-  configuration_changed: "本机配置待检查", stop_unconfirmed: "本机进程停止未确认", revoked: "已撤销" };
-export const pairedRunnerStatusLabel = (runner: PairedRunner) => runnerStatus[runner.status];
+const pairedRunnerPlatformName = (platform: PairedRunner["platform"]) =>
+  platform === "wsl2" ? t("runner.platform.wsl2") : platform === "darwin" ? "macOS" : "Linux";
+const runnerStatus: Record<PairedRunner["status"], MessageId> = {
+  waiting: "runner.status.waiting", ready: "runner.status.ready", offline: "contacts.presence.offline", stopped: "runs.status.cancelled",
+  configuration_changed: "runner.status.configurationChanged", stop_unconfirmed: "runner.status.stopUnconfirmed", revoked: "approvals.status.revoked",
+};
+export const pairedRunnerStatusLabel = (runner: PairedRunner) => t(runnerStatus[runner.status]);
 export const pairedRunnerSummary = (runner: PairedRunner) =>
-  `${pairedRunnerPlatformName[runner.platform]} · ${harnessName[runner.harness]} · ${pairedRunnerStatusLabel(runner)}`;
+  `${pairedRunnerPlatformName(runner.platform)} · ${harnessName[runner.harness]} · ${pairedRunnerStatusLabel(runner)}`;

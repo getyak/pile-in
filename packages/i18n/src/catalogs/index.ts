@@ -6,12 +6,15 @@ import common from "./common.js";
 import composer from "./composer.js";
 import contacts from "./contacts.js";
 import creation from "./creation.js";
+import discovery from "./discovery.js";
 import friends from "./friends.js";
 import message from "./message.js";
 import nav from "./nav.js";
+import nodes from "./nodes.js";
 import preferences from "./preferences.js";
 import profile from "./profile.js";
 import runs from "./runs.js";
+import runner from "./runner.js";
 import settings from "./settings.js";
 import sharing from "./sharing.js";
 import social from "./social.js";
@@ -20,6 +23,6 @@ import time from "./time.js";
 import timeline from "./timeline.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, card, chatlist, common, composer, contacts, creation, friends, message, nav, preferences, profile, runs, settings, sharing, social, task, time, timeline };
+export const namespaces = { approvals, card, chatlist, common, composer, contacts, creation, discovery, friends, message, nav, nodes, preferences, profile, runner, runs, settings, sharing, social, task, time, timeline };
 
 export type MessageId = MessageIdOf<typeof namespaces>;

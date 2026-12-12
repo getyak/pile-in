@@ -63,6 +63,23 @@
 | 失败 | Failed | 失敗 | 失敗 | 26 | |
 | 发现 | Discover | 探索 | 見つける | 16 | 导航项 |
 
+### 1.1 阶段 1 新增术语
+
+「运行来源与远程节点」一批引入的术语，词频尚未统计；后续批次沿用同一译名。
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 运行器 | Runner | 執行器 | ランナー | 设备上运行的 `runner.mjs` |
+| 配对码 | Pairing code | 配對碼 | ペアリングコード | |
+| 远端 | Remote | 遠端 | リモート | |
+| 节点 | Node | 節點 | ノード | 另一台设备或服务器 |
+| 主机 | Host | 主機 | ホスト | 运行 Agent 的机器 |
+| 访问令牌 | Access token | 存取權杖 | アクセストークン | |
+| 发行版 | Distribution | 發行版 | ディストリビューション | WSL 发行版 |
+| 伙伴 | Partner | 夥伴 | パートナー | 本机发现里的「已有伙伴」 |
+| 内存 | Memory | 記憶體 | メモリ | |
+| 磁盘 | Disk | 磁碟 | ディスク | |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
