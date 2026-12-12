@@ -29,6 +29,12 @@
   <br><sub>Mac 和 iPhone 原生界面截取，使用虚构对话和示例回复。点击图片可以放大。</sub>
 </p>
 
+## 开始使用
+
+1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download)
+2. **iPhone 与网页。** 在 iOS 26 或更高版本的 iPhone 上安装 TestFlight，再打开公开邀请。TestFlight 开放加入时，依次点「接受」「安装」。如果暂时无法加入，可先登录网页版。[TestFlight 公测入口与安装步骤](https://pilein.im/#ios-testflight) · [iPhone 指南](apps/ios/README.md) · [打开网页版](https://app.pilein.im/app) · [网页指南](docs/personal/web-workspace.md)
+3. **Linux 和 Windows。** 在 Linux 或 Windows 的 WSL 2 上运行 Codex 或 Pi，配对后就能从网页发起任务。[配对指南](docs/personal/paired-runner.md) · [Windows 说明](docs/personal/windows.md)
+
 ## 给这段对话接入工具
 
 在 Mac 上打开「设置 → 连接与偏好 → 连接」。Notion、Linear、GitLab、Sentry 和 Supabase 可以在浏览器里授权，GitHub 使用访问令牌。你也可以选择 DeepWiki 和 Exa。回到支持工具的本机 Agent 对话，打开工具选择器，选好这段对话能用的工具，Agent 每次调用前仍需你确认。
@@ -50,12 +56,17 @@
 
 ```mermaid
 flowchart TD
-    UI["React 界面"] -->|"固定 preload IPC"| Main["Electron 主进程"]
-    Main -->|"私有回环请求"| Engine["桌面自有 Node.js 后台"]
-    Engine --> Store[("SQLite 与本机作品文件")]
-    Engine --> Local["Codex、Claude Code 或 Pi"]
-    Engine --> Remote["配置的 A2A Agent 与 MCP 工具"]
-    Main --> Connectors["专用服务连接器"]
+    subgraph Mac["Mac · 私人工作区"]
+      UI["React"] -->|Preload IPC| Host["Electron"]
+      Host -->|本机回环| Engine["Node.js"]
+      Engine --> DB[("SQLite + 作品文件")]
+      Engine --> Agent["Codex / Claude Code / Pi"]
+    end
+    Engine -->|已批准的工具调用| Tools["MCP 服务"]
+    Agent -->|选定的上下文| Provider["模型提供商"]
+    Engine <-->|账号会话| Friends[("Friends 服务")]
+    Clients["Web / iPhone"] <--> Friends
+    Friends <-->|配对任务| 运行器["运行器 · Codex / Pi"]
 ```
 
 | 入口 | 在哪里运行、资料存在哪里 |
@@ -66,11 +77,9 @@ flowchart TD
 
 Mac 私人工作区的对话和作品文件保存在本机。执行时，选定的上下文会交给该次使用的模型提供商或远端服务。Pile In 也支持单独连接的加密 Matrix 会话。[架构](docs/architecture.md) · [好友服务](docs/personal/friends.md) · [配对运行器](docs/personal/paired-runner.md) · [Matrix 配置](docs/legacy-matrix.md)
 
-## 开始使用
+### 开发者从哪里读起
 
-1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download)
-2. **iPhone 与网页。** 在 iOS 26 或更高版本的 iPhone 上安装 TestFlight，再打开公开邀请。TestFlight 开放加入时，依次点「接受」「安装」。如果暂时无法加入，可先登录网页版。[TestFlight 公测入口与安装步骤](https://pilein.im/#ios-testflight) · [iPhone 指南](apps/ios/README.md) · [打开网页版](https://app.pilein.im/app) · [网页指南](docs/personal/web-workspace.md)
-3. **Linux 和 Windows。** 在 Linux 或 Windows 的 WSL 2 上运行 Codex 或 Pi，配对后就能从网页发起任务。[配对指南](docs/personal/paired-runner.md) · [Windows 说明](docs/personal/windows.md)
+想知道 Agent 什么时候能调用工具？从[聊天里的工具选择器](apps/personal/src/QuickChatTools.tsx)开始，接着看[服务端怎样核对权限](apps/personal/server/mcp-access.mjs)，再看[授权流程的集成测试](apps/personal/server/mcp-oauth-integration.test.mjs)。接入自己的 Agent 时，先读 [A2A 协议](docs/agent-protocol.md)和[桌面接口](docs/api.md)。
 
 <details>
 <summary><strong>从源码运行</strong></summary>

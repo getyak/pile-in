@@ -254,3 +254,6 @@ dialog::backdrop { background: #1b1539bd; }
   .screens { grid-template-columns: 1fr; justify-items: center; gap: 28px; }
   .screens > a { width: min(80%, 280px); }
 }
+.developers { padding-block: clamp(36px, 6vw, 80px); }
+.developers h2 { font-size: clamp(1.6rem, 3vw, 2.8rem); letter-spacing: -.04em; }
+.developers p { margin-top: 1rem; max-width: 65ch; font-size: 1.1rem; line-height: 1.55; }

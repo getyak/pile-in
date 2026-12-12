@@ -62,12 +62,17 @@ On a compatible iPhone build, open **Settings → Workspaces → paired Mac → 
 
 ```mermaid
 flowchart TD
-    UI["React renderer"] -->|"Fixed preload IPC"| Main["Electron main process"]
-    Main -->|"Private loopback"| Engine["Owned Node.js workspace utility"]
-    Engine --> Store[("SQLite and local artifact files")]
-    Engine --> Local["Codex, Claude Code, or Pi"]
-    Engine --> Remote["Configured A2A agents and MCP tools"]
-    Main --> Connectors["Service-specific connectors"]
+    subgraph Mac["Mac · Private workspace"]
+      UI["React"] -->|Preload IPC| Host["Electron"]
+      Host -->|Loopback| Engine["Node.js"]
+      Engine --> DB[("SQLite + files")]
+      Engine --> Agent["Codex / Claude Code / Pi"]
+    end
+    Engine -->|Approved tool call| Tools["MCP services"]
+    Agent -->|Selected context| Provider["Model provider"]
+    Engine <-->|Account chats| Friends[("Friends service")]
+    Clients["Web / iPhone"] <--> Friends
+    Friends <-->|Paired jobs| Runner["Runner · Codex / Pi"]
 ```
 
 | Surface | Runtime and data |
@@ -77,6 +82,10 @@ flowchart TD
 | **Web and paired runners** | The Web workspace can send work to a paired Codex or Pi runner on macOS, Linux, or Windows via WSL 2. The assistant and its credentials stay on the runner host. The service stores the paired conversation. |
 
 Your private Mac workspace stores its conversations and artifact files locally. Selected context goes to the model provider or service used for that run. Pile In also supports separately connected encrypted Matrix conversations. [Architecture](docs/architecture.md) · [Friends](docs/personal/friends.md) · [Paired runner](docs/personal/paired-runner.md) · [Matrix setup](docs/legacy-matrix.md)
+
+### Follow a tool call through the code
+
+Start at the [chat tool picker](apps/personal/src/QuickChatTools.tsx), follow the [workspace access checks](apps/personal/server/mcp-access.mjs), then see how the [OAuth integration tests](apps/personal/server/mcp-oauth-integration.test.mjs) exercise service authorization. To connect an external agent, read the [A2A protocol](docs/agent-protocol.md) and [desktop API](docs/api.md).
 
 <details>
 <summary><strong>Run from source</strong></summary>
