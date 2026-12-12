@@ -12,17 +12,21 @@ export type AgentDeviceScope = {
   roomId: string; membershipGeneration: string; channelGeneration: string;
 };
 export type AgentCallGroup = { roomId: string; ownerJoinEventId: string; requesterJoinEventId: string; enableEventId: string };
+type FolderEvent = { kind: "folder"; version: 1; requestId: string; publicationId: string; nonce: string } &
+  ({ name: string; args: Record<string, unknown> } | { reply: true; value: unknown });
 type AgentCallInput = { requestId: string; publicationId: string; purpose: string };
 export type AgentDeviceEnvelope = AgentDeviceScope & {
   version: 1; transactionId: string; addressedTo: string; createdAt: number;
 } & (
   ({ kind: "call" } & AgentCallInput)
+  | ({ kind: "folder-call" } & AgentCallInput)
+  | { kind: "folder"; event: FolderEvent }
   | ({ kind: "shared-call" } & AgentCallInput)
   | ({ kind: "dm-call"; roomEventId: string } & AgentCallInput)
   | ({ kind: "group-call"; group: AgentCallGroup } & AgentCallInput)
   | { kind: "receipt"; event: AgentCallEvent }
   | { kind: "directory"; directory: FederatedAgentDirectorySnapshot;
-      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[]; ownerReadable?: true; roomReplies?: true }
+      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[]; folderAgents?: string[]; ownerReadable?: true; roomReplies?: true }
   | { kind: "friend-directory"; directory: FederatedAgentDirectorySnapshot }
   | { kind: "profile-card"; profileEpoch: string; profileRevision: number; names: string[] }
   | { kind: "profile-roster"; profileEpoch: string; profileRevision: number; agents: FederatedAgentRosterEntry[] }
@@ -41,7 +45,7 @@ export type AgentDeviceReceipt = {
   transactionId: string; owner: FederatedSourceOwner; ownerMxid: string; recipientMxid: string; recipientIdentityKey: string;
   recipientDevice?: { deviceId: string; curveKey: string; edKey: string }; createdAt?: number;
   roomId: string; channelRoomId: string; channelGeneration: string; membershipGeneration: string; publicationVersion: number;
-  event: AgentCallEvent | AgentIdentityEvent;
+  event: AgentCallEvent | AgentIdentityEvent | FolderEvent;
   roomReply?: { eventId: string; name: string };
 };
 
@@ -74,7 +78,7 @@ export function isFriendshipAgentEnvelope(envelope: AgentDeviceEnvelope): boolea
   switch (envelope.kind) {
     case "profile-card": case "profile-roster": case "call": case "shared-call": case "dm-call": case "receipt": return true;
     case "directory": case "friend-directory":
-      return (envelope.kind === "friend-directory" || (envelope.identityFiles === undefined && envelope.templateImports === undefined)) &&
+      return (envelope.kind === "friend-directory" || (envelope.identityFiles === undefined && envelope.templateImports === undefined && envelope.folderAgents === undefined)) &&
         Array.isArray(envelope.directory.cards) && envelope.directory.cards.every(card =>
         card && Array.isArray(card.skills) && card.skills.length === 0 && card.identityFiles === undefined && card.allowTemplateImport === undefined);
     default: return false;
@@ -119,7 +123,9 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
       const envelope = { ...base, kind: "friend-directory" as const, directory: frame.directory as FederatedAgentDirectorySnapshot };
       return Object.keys(frame).length === 9 && isFriendshipAgentEnvelope(envelope) ? envelope : undefined;
     }
-    const { identityFiles, templateImports, ownerReadable, roomReplies } = frame;
+    const { identityFiles, templateImports, ownerReadable, roomReplies, folderAgents } = frame;
+    if (folderAgents !== undefined && (ownerReadable !== true || !Array.isArray(folderAgents) ||
+      folderAgents.length > 30 || !folderAgents.every(item => token(item)))) return;
     if ((ownerReadable !== undefined && ownerReadable !== true) ||
         (roomReplies !== undefined && (roomReplies !== true || ownerReadable !== true))) return;
     if (identityFiles !== undefined && (!Array.isArray(identityFiles) || identityFiles.length > 30 ||
@@ -129,9 +135,21 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
     // The originating utility owns the strict directory schema. The recipient
     // validates it again before persisting anything or exposing any card.
     return { ...base, kind: "directory", directory: frame.directory as FederatedAgentDirectorySnapshot,
+      ...(folderAgents === undefined ? {} : { folderAgents: folderAgents as string[] }),
       ...(identityFiles === undefined ? {} : { identityFiles: identityFiles as (SharedAgentIdentityFile[] | null)[] }),
       ...(templateImports === undefined ? {} : { templateImports: templateImports as boolean[] }),
       ...(ownerReadable ? { ownerReadable: true as const } : {}), ...(roomReplies ? { roomReplies: true as const } : {}) };
+  }
+  if (frame.kind === "folder") {
+    if (Object.keys(frame).length !== 9 || !frame.event || typeof frame.event !== "object" || Array.isArray(frame.event) ||
+        new TextEncoder().encode(JSON.stringify(frame.event)).length > 22000 || now - createdAt > 60_000) return;
+    const event = frame.event as Record<string, unknown>;
+    if (Object.keys(event).length !== 7 || event.kind !== "folder" || event.version !== 1 ||
+        !id(event.requestId) || !id(event.nonce) || !token(event.publicationId)) return;
+    if (event.reply === true ? !Object.hasOwn(event, "value") :
+      !(typeof event.name === "string" && ["folder_list", "folder_search", "folder_read", "folder_propose_edit"].includes(event.name) &&
+        event.args && typeof event.args === "object" && !Array.isArray(event.args))) return;
+    return { ...base, kind: "folder", event: event as FolderEvent };
   }
   if (frame.kind === "dm-call") {
     const { requestId, publicationId, purpose, roomEventId } = frame;
@@ -140,7 +158,7 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
     }
     return;
   }
-  if (frame.kind === "call" || frame.kind === "shared-call" || frame.kind === "group-call") {
+  if (frame.kind === "call" || frame.kind === "folder-call" || frame.kind === "shared-call" || frame.kind === "group-call") {
     const { requestId, publicationId, purpose } = frame;
     if (!id(requestId) || !token(publicationId) || !text(purpose, matrixFriendAgentQuestionLimit)) return;
     if (frame.kind !== "group-call") return frame.group === undefined ? { ...base, kind: frame.kind, requestId, publicationId, purpose } : undefined;

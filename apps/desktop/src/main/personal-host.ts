@@ -46,7 +46,7 @@ export type FederatedAgentCommand =
     { action: "candidates" | "requests" | "device-conversations" | "approval-inbox" }
     | { action: "owner-activity" }
     | { action: "owner-activity-history"; conversationId: string; beforeId?: string }
-    | { action: "directory"; scope: FederatedFriendScope; includeDefaults?: boolean }
+    | { action: "directory"; scope: FederatedFriendScope; includeDefaults?: boolean; withFolderSupport?: boolean }
     | { action: "profile-shared"; scope: FederatedFriendScope }
     | { action: "set-agent-sharing"; scope: FederatedFriendScope; input: { expectedVersion: number; agentId: string; enabled: boolean } }
     | { action: "save-directory"; scope: FederatedFriendScope; input: { expectedVersion: number; selections?: FederatedAgentSelection[]; showAllFriendProfiles?: boolean } }
@@ -54,7 +54,9 @@ export type FederatedAgentCommand =
     | { action: "device-view"; scope: FederatedFriendScope; targetKey?: string; groupRoomId?: string }
     | { action: "group-agent-view"; roomId: string }
     | { action: "import-agent-template"; scope: FederatedFriendScope; input: AgentTemplateImport }
-    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true; roomEventId?: string; roomTransactionId?: string } }
+    | { action: "prepare-device-call"; scope: FederatedFriendScope; input: { requestId: string; publicationId: string; targetKey: string; purpose: string; folderToken?: string; groupRoomId?: string; ownerReadable?: true; roomEventId?: string; roomTransactionId?: string } }
+    | { action: "device-folder-offer"; scope: FederatedFriendScope; targetKey: string; projectId: string }
+    | { action: "device-folder-review"; scope: FederatedFriendScope; targetKey: string; requestId: string; choice: "apply" | "dismiss" | "stop"; draftId?: string }
     | { action: "register-caller-project"; directory: string }
     | { action: "device-project-save"; scope: FederatedFriendScope; requestId: string; targetKey: string; directory: string; expectedResultHash: string }
     | { action: "device-call-sent"; scope: FederatedFriendScope; requestId: string }
@@ -76,12 +78,14 @@ export type FederatedReply = {
   "profile-shared": FederatedReply["profile-list"];
   "replace-authority": { sequence: number }; receive: FederatedOwnerRequest; candidates: FederatedAgentCandidate[];
   "set-agent-sharing": FederatedAgentDirectorySnapshot;
-  directory: FederatedAgentDirectorySnapshot | null; "save-directory": FederatedAgentDirectorySnapshot; requests: FederatedOwnerRequest[];
+  directory: (FederatedAgentDirectorySnapshot & { folderAgents?: string[] }) | null; "save-directory": FederatedAgentDirectorySnapshot; requests: FederatedOwnerRequest[];
   grant: FederatedOwnerGrant; decide: FederatedOwnerRequest; revoke: FederatedOwnerGrant; reconcile: FederatedOwnerRequest;
   "receive-device": FederatedOwnerRequest | { accepted: true }; "device-view": FederatedRoomAgents;
   "group-agent-view": FederatedGroupAgents;
   "import-agent-template": ImportedAgent;
   "apply-invitation-directory": FederatedAgentDirectorySnapshot;
+  "device-folder-offer": { token: string; root: string; count: number; truncated: boolean };
+  "device-folder-review": { accepted: true };
   "register-caller-project": { accepted: true };
   "device-project-save": CallerProjectSave;
   "prepare-device-call": AgentDeviceSend | null; "device-call-sent": { accepted: true };
@@ -108,7 +112,10 @@ export type FederatedReply = {
 
 export class FederatedAgentBridgeError extends Error {
   constructor(readonly status: number, readonly code: string) {
-    super(code === "project_scope" ? "请选择你在当前账号下登记的项目目录" :
+    super(code === "folder_changed" ? "原文件已变化，未覆盖本地修改。请重新发起任务。" :
+      code === "folder_empty" ? "没有可供读取的小型文本文件，请选择其他目录。" :
+      code === "folder_unavailable" ? "授权已失效或目录不可用，请重新选择。" :
+      code === "project_scope" ? "请选择你在当前账号下登记的项目目录" :
       code === "project_export_changed" ? "原保存请求或项目文件已变化，请核对后重试" : "联邦 Agent 操作未确认，请刷新后重试");
   }
 }

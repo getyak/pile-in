@@ -961,3 +961,13 @@ The optional companion leaves the desktop worker available if its config is inva
 - `dining-withdraw {groupId,actorCode,planId}`。撤回原安排的尚未交付结果，并清除该安排的条件。已交付的群消息按原群历史可见范围保存。
 
 来源设备通过正常 `group-claim` 获得 `context.dining` 中的公开区域和币种。随后提交 `group-dining-search {jobId,claim}`，由服务读取可信目录、核对原群作用域并在同一个事务内发布结果。群任务提交不接受餐厅事实或替换条件。 [目录配置与数据边界](personal/friends.md#好友群聚餐)
+
+### Caller folder in an encrypted Pi conversation
+
+On POSIX desktop, the verified direct conversation can send an `agent-call` with a registered `folderProjectId` and `ownerReadable: true`. The native host checks the current window, Matrix account, device, publication and channel. It prepares a private snapshot, shows the root, recipient and number of eligible files, and authorizes that exact offer only after confirmation. Cancellation preserves the composer. The single-use offer expires in two minutes. No path, project ID or offer token goes into the call frame.
+
+The caller retains the snapshot and proposals in memory for at most 15 minutes. The scan is limited to 8 nested directories, 3,000 entries, 256 eligible text files and approximately 1 MiB per snapshot. Individual files are limited to 12 KiB. The scan excludes hidden paths, links, other filesystems, executables, selected dependency and credential names, invalid text and recognized secrets. Filters cannot guarantee detection of private material. Choose a narrow folder and remove anything sensitive first. List and search may return partial results. The remote device and model can see requested contents. Previously delivered data cannot be recalled.
+
+A run has up to 32 operations and five edit proposals. `folder_list`, `folder_search`, `folder_read` and `folder_propose_edit` operate on this snapshot. Proposals require a prior read. Only a successful run can be applied. Local `agent-folder-review` accepts `stop`, or `dismiss` / `apply` for one exact draft ID. Review compares full before/after text. Replacement checks parent, original file identity, ownership, mode and contents before a same-directory rename. Concurrent external editors have no shared lock. Stop, registration removal, expiry and process exit prevent further access. Stop discards pending drafts without terminating the remote model. No shell or direct write tool is exposed.
+
+Pi guest profiles allow bounded display names and declarative thinking maps. For a private standard Pi catalog referencing a CC Switch shared-credential helper, a read-only SQLite equality check must also match the full provider definition. The helper is never executed. Normal CC Switch inventory remains metadata-only.

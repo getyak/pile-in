@@ -1,3 +1,4 @@
+import { CallerFolders } from './caller-folder.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { randomUUID } from 'node:crypto';
@@ -135,6 +136,7 @@ function readSnapshot(input, time) {
 
 const requestView = record => ({ id: record.id, version: record.version, state: record.state, requestId: record.request.requestId,
   requesterMxid: record.scope.callerMxid, roomId: record.scope.roomId, publicationId: record.scope.publicationId, agentId: record.scope.agentId,
+  ...(record.request.callerFolder && { callerFolder: true }),
   purpose: record.request.purpose, grantId: record.grantId, receivedAt: record.receivedAt, updatedAt: record.updatedAt, expiresAt: record.expiresAt,
   ...(record.reason ? { reason: record.reason } : {}) });
 const grantView = grant => ({ id: grant.id, version: grant.version, status: grant.status, duration: grant.duration, expiresAt: grant.expiresAt,
@@ -158,14 +160,16 @@ export class FederatedAgentUtility {
     this.bindingIdentity = bindingIdentity;
     this.piBindings = piBindings;
     this.publishing = new Set();
+    this.folderPending = new Map();
   }
 
-  hostOptions() { return { clock: this.clock, resolveAccess: input => this.#resolve(input), publish: payload => this.#publish(payload) }; }
+  hostOptions() { return { clock: this.clock, callerTool: input => this.#callerTool(input), resolveAccess: input => this.#resolve(input), publish: payload => this.#publish(payload) }; }
 
   attach(application) {
     this.application = application;
     this.host = application.federatedAgentHost;
     this.store = application.store;
+    this.folders = new CallerFolders(this.store, this.clock);
     if (application.matrixOwnAgent) {
       application.matrixOwnAgent.authorizeGroup = scope => this.#authorizePublicGroup(scope);
       application.matrixOwnAgent.checkGroupDispatch = this.checkGroupDispatch;
@@ -283,6 +287,9 @@ export class FederatedAgentUtility {
       if (!friend || friend.peerIdentityKey !== caller.identityKey) return null;
       const access = this.directory.access(room, { publicationId: request.publicationId, identityKey: caller.identityKey },
         (agentId, publishedBindingRevision) => this.#agent(agentId, { requireProof: true, publishedBindingRevision }));
+      if (request.callerFolder && (!access || this.#channel(room.roomId, caller.mxid)?.friendshipOnly ||
+          this.store.get('contact', access.agentId)?.binding?.localAgentId !== 'pi')) return null;
+      if (access && request.callerFolder) return { ...access, workspaceFilesAllowed: false };
       if (access && this.#channel(room.roomId, caller.mxid)?.friendshipOnly) {
         if (request.group) return null;
         const { sharedIdentity: _files, ...conversation } = access;
@@ -339,7 +346,7 @@ export class FederatedAgentUtility {
     const channel = owner?.ownerMxid === ownerMxid && (!expectedOwner || sameOwner(expectedOwner, owner)) && this.#channel(channelRoomId, recipientMxid);
     if (!channel || channel.peerIdentityKey !== recipientIdentityKey || channel.membershipGeneration !== membershipGeneration
       || channelEpoch(owner, channel) !== channelGeneration || (payload.recipientDevice && !sameDevice(channel, payload.recipientDevice))
-      || (channel.friendshipOnly && (payload.roomId !== channelRoomId || payload.event?.kind === 'identity'))) throw changed();
+      || (channel.friendshipOnly && (payload.roomId !== channelRoomId || ['identity', 'folder'].includes(payload.event?.kind)))) throw changed();
     return { owner, channel };
   }
 
@@ -358,6 +365,63 @@ export class FederatedAgentUtility {
     } finally { this.publishing.delete(publication); }
   }
 
+  async #callerTool({ scope, request, device, name, args, signal }) {
+    const nonce = randomUUID();
+    const event = { kind: 'folder', version: 1, requestId: request.requestId, publicationId: request.publicationId, nonce, name, args };
+    if (Buffer.byteLength(JSON.stringify(event)) > 22000) throw invalid();
+    const wait = AbortSignal.any([signal, this.host.stop.signal, AbortSignal.timeout(25_000)]);
+    const reply = Promise.withResolvers();
+    const expire = () => reply.resolve(null);
+    wait.addEventListener('abort', expire, { once: true });
+    this.folderPending.set(nonce, { ...reply, scope, event, device });
+    try {
+      await this.#publish({ transactionId: digest(nonce), channelRoomId: scope.channelRoomId, recipientMxid: scope.callerMxid,
+        recipientIdentityKey: scope.callerIdentityKey, ownerMxid: scope.ownerMxid, roomId: scope.roomId,
+        channelGeneration: scope.channelGeneration, membershipGeneration: scope.membershipGeneration,
+        publicationVersion: scope.publicationVersion, createdAt: this.clock(), recipientDevice: device, event, signal: wait });
+      const value = await reply.promise;
+      if (!value || wait.aborted) throw new APIError(403, 'folder_unavailable', 'Caller declined or local folder is unavailable');
+      return value;
+    } finally {
+      this.folderPending.delete(nonce);
+      wait.removeEventListener('abort', expire);
+    }
+  }
+
+  #folderEvent(owner, channel, scopeKey, device, event) {
+    if (event?.kind !== 'folder' || event.version !== 1 || !localRequestId(event.nonce) || !localRequestId(event.requestId) ||
+        !token(event.publicationId) || Buffer.byteLength(JSON.stringify(event)) > 22000) throw invalid();
+    const { nonce, requestId, publicationId } = event;
+    if (event.reply === true) {
+      const pending = this.folderPending.get(nonce);
+      if (!pending) return { accepted: true };
+      const { scope } = pending;
+      if (pending.event.requestId !== requestId || pending.event.publicationId !== publicationId ||
+          scope.ownerMxid !== owner.ownerMxid || scope.callerMxid !== channel.peerMxid || scope.channelRoomId !== channel.roomId ||
+          scope.channelGeneration !== channelEpoch(owner, channel) || scope.membershipGeneration !== channel.membershipGeneration ||
+          scope.callerIdentityKey !== channel.peerIdentityKey || canonical(pending.device) !== canonical(device)) throw changed();
+      pending.resolve(event.value);
+      return { accepted: true };
+    }
+    const call = this.store.get(outgoingCalls, digest(canonical([scopeKey, requestId])));
+    if (!call?.callerFolder || call.publicationId !== publicationId || canonical(call.device) !== canonical(device) ||
+        !this.#deviceCards(channel, scopeKey).some(item => item.callerFolder && item.card.publicationId === publicationId &&
+          canonical(item.device) === canonical(device))) throw changed();
+    const grantSignal = this.folders.signal(call.id);
+    if (!grantSignal || grantSignal.aborted) throw changed();
+    let value = null;
+    try { value = this.folders.execute(call, event); } catch { /* Never disclose local errors. */ }
+    this.host.options.onChange?.({});
+    const response = { kind: 'folder', version: 1, requestId, publicationId, nonce, reply: true, value };
+    // Do not block the Matrix inbox while its own outgoing queue publishes the reply.
+    void this.#publish({ transactionId: digest(canonical(['folder-reply', call.id, nonce])), channelRoomId: channel.roomId,
+      roomId: channel.roomId, recipientMxid: channel.peerMxid, recipientIdentityKey: channel.peerIdentityKey,
+      ownerMxid: owner.ownerMxid, channelGeneration: channelEpoch(owner, channel), membershipGeneration: channel.membershipGeneration,
+      publicationVersion: 1, createdAt: this.clock(), recipientDevice: device, event: response, signal: AbortSignal.any([this.host.stop.signal, grantSignal]) })
+      .catch(() => {});
+    return { accepted: true };
+  }
+
   #receiveDevice(packet) {
     const owner = this.#owner(packet?.owner);
     const { sender, envelope } = packet;
@@ -368,11 +432,12 @@ export class FederatedAgentUtility {
     if (!channel || channel.peerIdentityKey !== sender.identityKey || !sameDevice(channel, sender) ||
         channel.membershipGeneration !== envelope.membershipGeneration || channel.channelGeneration !== envelope.channelGeneration) throw changed();
     const friendshipOnly = channel.friendshipOnly || packet.friendshipOnly === true;
-    if (friendshipOnly && ['group-call', 'identity-proposal', 'identity-receipt'].includes(envelope.kind)) throw changed();
+    if (friendshipOnly && ['folder', 'folder-call', 'group-call', 'identity-proposal', 'identity-receipt'].includes(envelope.kind)) throw changed();
     // Re-admit a queued call under its current trust level before it can reuse a grant.
     if (['call', 'shared-call', 'dm-call'].includes(envelope.kind) && packet.friendshipOnly && !channel.friendshipOnly) throw changed();
     const device = { deviceId: sender.deviceId, curveKey: sender.curveKey, edKey: sender.edKey };
     const scopeKey = peerScopeKey(owner, channel);
+    if (envelope.kind === 'folder') return this.#folderEvent(owner, channel, scopeKey, device, envelope.event);
     if (envelope.kind === 'profile-card' || envelope.kind === 'profile-roster') {
       const { profileEpoch: epoch, profileRevision: revision, createdAt } = envelope;
       if (!Number.isSafeInteger(revision) || revision < 1 || !localRequestId(epoch) || this.clock() - createdAt >= friendAgentProfileLifetime) throw invalid();
@@ -414,25 +479,26 @@ export class FederatedAgentUtility {
       if (!entry.receipt || entry.receipt.requestVersion < event.requestVersion) this.store.put(outgoingIdentity, { ...entry, receipt: event });
       return { accepted: true };
     }
-    if (['call', 'shared-call', 'group-call', 'dm-call'].includes(envelope.kind)) {
+    if (['call', 'folder-call', 'shared-call', 'group-call', 'dm-call'].includes(envelope.kind)) {
       const roomEventId = envelope.kind === 'dm-call' ? envelope.roomEventId : undefined;
       if (envelope.kind === 'dm-call' && (!eventId(roomEventId) || envelope.requestId !== roomCallRequestId(channel.roomId, roomEventId) ||
           !Number.isSafeInteger(packet.roomEventTimestamp) || packet.roomEventTimestamp <= 0)) throw invalid();
       const { roomQuotedReply } = packet;
       if (roomQuotedReply !== undefined && (!roomEventId || !eventId(roomQuotedReply?.eventId) ||
           typeof roomQuotedReply.text !== 'string' || !roomQuotedReply.text || roomQuotedReply.text.length > 8192)) throw invalid();
-      const ownerReadable = envelope.kind === 'shared-call' || Boolean(roomEventId);
+      const callerFolder = envelope.kind === 'folder-call';
+      const ownerReadable = callerFolder || envelope.kind === 'shared-call' || Boolean(roomEventId);
       if (!localRequestId(envelope.requestId) || (envelope.kind !== 'group-call' && envelope.group !== undefined)) throw invalid();
       const group = envelope.kind === 'group-call' ? readCallGroup(envelope.group) : undefined;
       if (group === null || group?.roomId === channel.roomId) throw invalid();
-      const fingerprint = digest(canonical([envelope.publicationId, envelope.purpose, group ?? null, ...(ownerReadable ? ['owner-readable-v1'] : []), ...(roomEventId ? [roomEventId, roomQuotedReply ?? null] : [])]));
+      const fingerprint = digest(canonical([envelope.publicationId, envelope.purpose, group ?? null, ...(callerFolder ? ['folder'] : []), ...(ownerReadable ? ['owner-readable-v1'] : []), ...(roomEventId ? [roomEventId, roomQuotedReply ?? null] : [])]));
       const id = digest(canonical([scopeKey, envelope.requestId]));
       const rejected = this.store.get(rejectedCalls, id);
       const key = digest(JSON.stringify([sender.mxid, envelope.requestId]));
       if (!rejected) {
         try {
           return requestView(this.host.receive(sender, { version: 1, requestId: envelope.requestId, publicationId: envelope.publicationId,
-            roomId: group?.roomId ?? channel.roomId, channelRoomId: channel.roomId, purpose: envelope.purpose, inputRefs: [], ...(group ? { group } : {}), ...(ownerReadable ? { ownerReadable: true } : {}) },
+            roomId: group?.roomId ?? channel.roomId, channelRoomId: channel.roomId, purpose: envelope.purpose, inputRefs: [], ...(callerFolder && { callerFolder: true }), ...(group ? { group } : {}), ...(ownerReadable ? { ownerReadable: true } : {}) },
           { eventRoomId: channel.roomId, eventTimestamp: Math.min(envelope.createdAt, packet.roomEventTimestamp ?? envelope.createdAt),
             recipientDevice: device, transportId: envelope.transactionId, verifiedChannelGeneration: channelEpoch(owner, channel), roomEventId, roomQuotedReply }));
         } catch (error) {
@@ -459,6 +525,9 @@ export class FederatedAgentUtility {
       const { identityFiles, templateImports, ownerReadable, roomReplies } = envelope;
       if ((ownerReadable !== undefined && ownerReadable !== true) ||
           (roomReplies !== undefined && (roomReplies !== true || ownerReadable !== true))) throw invalid();
+      const { folderAgents } = envelope;
+      if (folderAgents !== undefined && (!ownerReadable || !Array.isArray(folderAgents) || folderAgents.length > 30 ||
+          folderAgents.some(id => !basic.cards.some(card => card.publicationId === id)))) throw invalid();
       const publicOnly = friendshipOnly || envelope.kind === 'friend-directory';
       if (publicOnly && (identityFiles !== undefined || templateImports !== undefined ||
         basic.cards.some(card => card.identityFiles || card.allowTemplateImport || card.skills.length))) throw changed();
@@ -496,6 +565,7 @@ export class FederatedAgentUtility {
           ...((updateDirectory ? publicOnly : previous.friendshipOnly) && { friendshipOnly: true }),
           capabilityAt: updateCapability ? envelope.createdAt : previous.capabilityAt,
           ...((updateCapability ? capabilityBase : previous?.capabilityBase) && { capabilityBase: true }),
+          ...(!publicOnly && { folderAgents: updateCapability ? folderAgents ?? [] : previous?.folderAgents ?? [] }),
           ...(supported && { ownerReadable: true }),
           ...(supportsRoomReplies && { roomReplies: true }),
         });
@@ -509,13 +579,18 @@ export class FederatedAgentUtility {
         (event.reason !== undefined && (event.state !== 'revoked' || event.reason !== 'scope-changed')) ||
         (event.result !== undefined && (event.state !== 'succeeded' || typeof event.result !== 'string' || event.result.length > 8192))) throw invalid();
     const call = this.store.get(outgoingCalls, digest(canonical([scopeKey, event.requestId])));
-    if (!call || (friendshipOnly && call.group) || (call.roomEventId && event.result !== undefined) ||
+    if (!call || (friendshipOnly && (call.group || call.callerFolder)) || (call.roomEventId && event.result !== undefined) ||
         canonical(call.device) !== canonical(device) || call.publicationId !== event.publicationId) throw changed();
     const previous = call.receipt;
     const accessEnded = event.state === 'revoked' || event.state === 'expired';
     if (previous && (event.requestVersion <= previous.requestVersion ||
         (previous.state === 'revoked' && event.state !== 'revoked') || (previous.state === 'expired' && !accessEnded))) {
       return { accepted: true };
+    }
+    if (call.callerFolder) {
+      const live = state => ['pending', 'allowed', 'running'].includes(state);
+      if (previous && !live(previous.state) && live(event.state)) return { accepted: true };
+      if (!live(event.state)) this.folders.finish(call.id, event.state === 'succeeded');
     }
     // An acknowledgement can be lost after this device has committed the reply.
     const received = accessEnded && previous?.state === 'succeeded' ? previous.result : undefined;
@@ -566,8 +641,8 @@ export class FederatedAgentUtility {
 
   #deviceCards(channel, scopeKey) {
     return this.store.list(peerDirectories).filter(directory => directory.scopeKey === scopeKey && sameDevice(channel, directory.device))
-      .flatMap(({ device, directory, ownerReadable, roomReplies }) => directory.cards.map(card => ({
-        device, card: channel.friendshipOnly ? friendConversationCard(card) : card, ownerReadable, roomReplies,
+      .flatMap(({ device, directory, ownerReadable, roomReplies, folderAgents }) => directory.cards.map(card => ({
+        device, callerFolder: !channel.friendshipOnly && folderAgents?.includes(card.publicationId), card: channel.friendshipOnly ? friendConversationCard(card) : card, ownerReadable, roomReplies,
       })));
   }
 
@@ -831,7 +906,7 @@ export class FederatedAgentUtility {
       .filter(record => !state || record.state === state).map(current => {
         const view = requestView(current);
         if (current.request.ownerReadable) view.activityConversationId = current.scopeId;
-        if (current.state !== 'pending' || channel.friendshipOnly) return view;
+        if (current.state !== 'pending' || channel.friendshipOnly || current.request.callerFolder) return view;
         try {
           return { ...view, workspaceChoices: this.workspaces.index(current.scope.agentId) };
         } catch (error) {
@@ -854,11 +929,11 @@ export class FederatedAgentUtility {
     if (groupRoomId && channel.friendshipOnly) throw changed();
     const group = groupRoomId && this.#lease().groups.get(groupRoomId);
     const deviceCards = this.#deviceCards(channel, scopeKey);
-    const cards = deviceCards.flatMap(({ card, device, ownerReadable, roomReplies }) => {
+    const cards = deviceCards.flatMap(({ card, device, ownerReadable, roomReplies, callerFolder }) => {
       const target = targetKey(card.publicationId, device);
       if (groupRoomId && (group?.state !== 'verified' || !group.members.get(owner.ownerMxid) || !group.members.get(channel.peerMxid) ||
           group.publications.get(canonical([channel.peerMxid, card.agentId]))?.sourceDeviceId !== device.deviceId)) return [];
-      if (!groupRoomId) return [{ ...card, targetKey: target, ...(ownerReadable ? { ownerReadable: true } : {}),
+      if (!groupRoomId) return [{ ...card, targetKey: target, ...(callerFolder && { callerFolder: true }), ...(ownerReadable ? { ownerReadable: true } : {}),
         ...(roomReplies ? { roomReplies: true } : {}), ...(card.allowTemplateImport ? { templateKey: templateKey(card) } : {}) }];
       const { identityFiles: _files, allowTemplateImport: _template, ...publicCard } = card;
       return [{ ...publicCard, targetKey: target }];
@@ -868,6 +943,7 @@ export class FederatedAgentUtility {
       .map(call => {
         const view = outgoingView(call, this.clock());
         if (view.result) view.result = this.store.vault.redactString(view.result);
+        if (call.callerFolder && selectedTarget && !channel.friendshipOnly && sameDevice(channel, call.device)) view.folder = this.folders.view(call);
         const projectSave = callerProjectReceipt(this.store, call.id);
         if (projectSave) view.projectSave = projectSave;
         if (call.group) view.canRetry = group?.state === 'verified' &&
@@ -990,12 +1066,18 @@ export class FederatedAgentUtility {
       const target = matches.length === 1 ? matches[0] : null;
       if (!target || target.card.availability !== 'ready' || (input.ownerReadable && !target.ownerReadable) ||
           (input.roomEventId && !target.roomReplies)) throw changed();
+      if (input.folderToken !== undefined && (!target.callerFolder || !input.ownerReadable || !input.targetKey ||
+          input.groupRoomId || input.roomEventId || channel.friendshipOnly)) throw changed();
       const group = input.groupRoomId && this.#groupScope(input.groupRoomId, channel.peerMxid, target.device.deviceId, owner.ownerMxid, target.card.agentId);
       if (input.groupRoomId && !group) throw changed();
       call = { id, scopeKey, attempt: 1, device: target.device, agentName: target.card.name, publicationId: input.publicationId, requestId: input.requestId,
         purpose: input.purpose, createdAt: this.clock(), sentAt: null, ...(input.ownerReadable ? { ownerReadable: true } : {}),
         ...(input.roomEventId && { roomEventId: input.roomEventId, roomTransactionId: input.roomTransactionId }),
         ...(group ? { group, groupAgentId: target.card.agentId } : {}) };
+      if (input.folderToken !== undefined) {
+        this.folders.accept(input.folderToken, call, input.targetKey);
+        call.callerFolder = true;
+      }
       this.store.put(outgoingCalls, call);
     } else if (call.publicationId !== input.publicationId || call.purpose !== input.purpose || call.group?.roomId !== input.groupRoomId || call.ownerReadable !== input.ownerReadable ||
         call.roomEventId !== input.roomEventId || call.roomTransactionId !== input.roomTransactionId ||
@@ -1010,7 +1092,7 @@ export class FederatedAgentUtility {
     }
     const transactionId = digest(canonical(['agent-call', scopeKey, call.device, call.requestId, call.attempt]));
     return { owner, peerIdentityKey: channel.peerIdentityKey, peerDevice: call.device,
-      envelope: { version: 1, kind: call.group ? 'group-call' : call.roomEventId ? 'dm-call' : call.ownerReadable ? 'shared-call' : 'call', transactionId, addressedTo: channel.peerMxid, createdAt: call.createdAt,
+      envelope: { version: 1, kind: call.callerFolder ? 'folder-call' : call.group ? 'group-call' : call.roomEventId ? 'dm-call' : call.ownerReadable ? 'shared-call' : 'call', transactionId, addressedTo: channel.peerMxid, createdAt: call.createdAt,
         roomId: channel.roomId, membershipGeneration: channel.membershipGeneration, channelGeneration: channel.channelGeneration,
         requestId: call.requestId, publicationId: call.publicationId, purpose: call.purpose, ...(call.group ? { group: call.group } : {}), ...(call.roomEventId && { roomEventId: call.roomEventId }) } };
   }
@@ -1114,6 +1196,21 @@ export class FederatedAgentUtility {
     if (action === 'device-view') return this.#deviceView(owner, command.scope, command.targetKey, command.groupRoomId);
     if (action === 'group-agent-view') return this.#groupView(owner, command.roomId);
     if (action === 'import-agent-template') return this.#importTemplate(owner, command.scope, command.input);
+    if (action === 'device-folder-offer' || action === 'device-folder-review') {
+      const { channel, scopeKey } = this.#deviceScope(owner, command.scope);
+      if (channel.friendshipOnly || !command.targetKey) throw changed();
+      const target = this.#deviceCards(channel, scopeKey).find(item => item.callerFolder &&
+        targetKey(item.card.publicationId, item.device) === command.targetKey);
+      if (action === 'device-folder-offer') {
+        if (!target || target.card.availability !== 'ready') throw changed();
+        return this.folders.offer(command.projectId, ownerMxid, scopeKey, command.targetKey);
+      }
+      const call = this.store.get(outgoingCalls, digest(canonical([scopeKey, command.requestId])));
+      if (!call?.callerFolder || targetKey(call.publicationId, call.device) !== command.targetKey ||
+          (command.choice === 'apply' && !target)) throw changed();
+      this.folders.review(call, command.choice, command.draftId);
+      return { accepted: true };
+    }
     if (action === 'prepare-device-call') return this.#prepareCall(owner, command.scope, command.input);
     if (action === 'prepare-device-identity') return this.#prepareIdentity(owner, command.scope, command.input);
     if (action === 'device-identity-sent') {
@@ -1170,7 +1267,12 @@ export class FederatedAgentUtility {
     }
     if (action === 'directory' || action === 'save-directory') {
       if (command.scope?.ownerMxid !== ownerMxid) throw changed();
-      if (action === 'directory') return this.directory.view(command.scope, { includeDefaults: command.includeDefaults === true });
+      if (action === 'directory') {
+        const directory = this.directory.view(command.scope, { includeDefaults: command.includeDefaults === true });
+        if (!command.withFolderSupport || process.platform === 'win32') return directory;
+        return { ...directory, folderAgents: directory.cards.filter(card =>
+          this.store.get('contact', card.agentId)?.binding?.localAgentId === 'pi').map(card => card.publicationId) };
+      }
       if (command.input?.selections === undefined) {
         return this.directory.setProfileSelection(command.scope, command.input?.expectedVersion, command.input?.showAllFriendProfiles);
       }
