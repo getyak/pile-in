@@ -1,5 +1,6 @@
 import { humanAvatarUrl } from "./human-avatar";
 import { useState, type CSSProperties } from "react";
+import { t } from "@agentstudio/i18n";
 import { robotAvatarUrl, defaultAgentAvatar, avatarPalettes, activityLabels, observeAvatar } from "./agent-avatar";
 import "./contact-avatar.css";
 import "./agent-avatar.css";
@@ -19,7 +20,8 @@ import { GroupAvatar } from "./GroupAvatar";
 import type { AvatarActivity, Contact } from "./types";
 
 export const avatarIcons = { auto: SquareTerminal, spark: Sparkles, code: Code2, research: Search, write: PenLine, compass: Compass, brain: Brain, person: UserRound };
-export const avatarLabels: Record<string, string> = { auto: "助手头像", spark: "灵感", code: "代码", research: "研究", write: "写作", compass: "探索", brain: "思考", person: "伙伴" };
+/** The name of an avatar icon in the active language. */
+export const avatarLabel = (id: keyof typeof avatarIcons) => t(`contacts.avatar.${id}`);
 const agentImages: Record<string, string> = { agentroom: guidePortrait, codex: codexIcon, claude: claudeIcon, pi: piIcon, gemini: geminiIcon, opencode: opencodeIcon, "acp_antigravity-acp": antigravityIcon, grokbot: grokIcon, muse: museIcon, dots: codexIcon, cue: cueIcon };
 export type AvatarContact = Pick<Contact, "name" | "color" | "kind"> & ContactPresenceInput &
   Partial<Pick<Contact, "systemRole" | "icon" | "avatarAgent" | "avatarDataUrl" | "id" | "handle" | "discovered" | "avatar">>;

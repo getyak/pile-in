@@ -1,11 +1,13 @@
 import { ChevronRight, Plus, Share2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { Avatar } from "./ContactAvatar";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName } from "./contact-directory.mjs";
 import { Modal } from "./ConversationPanels";
 import { Friends } from "./Friends";
 import { ShareField } from "./FriendShare";
-import { availabilityText } from "./MessengerDialogs";
+import { availabilityLabel } from "./MessengerDialogs";
 import type { MatrixAction } from "./MatrixConversations";
 import type { Contact } from "./types";
 import "./my-profile.css";
@@ -25,6 +27,7 @@ export function MyProfile({ owner, agents, pending, matrix, matrixPending, start
   onAddAgent: () => void;
   onApprovals: () => void;
 }) {
+  useI18n();
   const [notice, setNotice] = useState("");
   const [matrixSaving, setMatrixSaving] = useState(false);
   const [showAgentRoom, setShowAgentRoom] = useState(false);
@@ -64,8 +67,8 @@ export function MyProfile({ owner, agents, pending, matrix, matrixPending, start
               const canShow = !matrixProfile || (agent.added !== false && agent.federatedVisibility !== "private" && !agent.externalGuest && !agent.groupLegacy);
               const name = contactDisplayName(agent);
               const status = agent.availability === "ready" || agent.configurationError
-                ? ({ ready: "可用", offline: "暂不可用", setup: "待配置" })[agentDirectoryGroup(agent)]
-                : availabilityText[agent.availability];
+                ? ({ ready: t("contacts.directory.ready"), offline: t("contacts.directory.offline"), setup: t("contacts.directory.setup") })[agentDirectoryGroup(agent)]
+                : availabilityLabel(agent.availability);
               return <div className="im-my-agent-row" key={agent.id}>
                 <button className="im-my-row" type="button" data-testid={`im-me-agent-${agent.id}`} onClick={() => onOpenAgent(agent.id)}>
                   <Avatar size="small" contact={agent} />

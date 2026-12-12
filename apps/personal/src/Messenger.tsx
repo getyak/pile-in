@@ -84,7 +84,8 @@ import { ConversationList, ListToolbar, NavigationRail, navigateList, type Conve
 import { DesktopUpdateControl } from "./DesktopUpdateControl";
 import { emptyDraft, localPendingText, rejectWorkingDirectory, restoreDraft, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
-import { Avatar, availabilityText, ContactEditor, GroupEditor } from "./MessengerDialogs";
+import { t } from "@agentstudio/i18n";
+import { Avatar, availabilityLabel, ContactEditor, GroupEditor } from "./MessengerDialogs";
 import type { TaskCardDelivery } from "./task-card";
 import type { Approval, Artifact, ArtifactDetail, Attachment, Bootstrap, Contact, Message, Run, Thread, ThreadSummary } from "./types";
 import type { PersonalNotificationCommand, PersonalNotificationPreferences, PersonalNotificationTarget, PersonalServiceId } from "./desktop-contract";
@@ -888,7 +889,7 @@ function Messenger() {
         await openThread(guideThreadId);
         return;
       }
-      if (!canStartContactChat(person)) throw new Error(availabilityText[person.availability] || "这位助手暂时不能聊天");
+      if (!canStartContactChat(person)) throw new Error(availabilityLabel(person.availability) || t("contacts.chatUnavailable"));
       const chat = await api<Thread>("/chats", { kind: "direct", memberIds: [person.id], clientId: actionRequests.current.get(`dm:${person.id}`) || (() => { const value = key(); actionRequests.current.set(`dm:${person.id}`, value); return value; })() });
       if (stillRequested()) {
         setNewChat(false); openThread(chat.id); await refresh(); requestAnimationFrame(() => input.current?.focus());
