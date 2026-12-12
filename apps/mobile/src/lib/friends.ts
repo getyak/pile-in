@@ -104,6 +104,7 @@ export class FriendsMobileClient {
     const verifier = await randomToken();
     const verifierHash = urlSafe(await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier,
       { encoding: Crypto.CryptoEncoding.BASE64 }));
+    // The Friends service uses its existing mobile callback for both native platforms.
     const { state, url } = await this.request<{ state: string; url: string }>("auth-provider-start", { provider, client: "ios", verifierHash });
     if (!tokenPattern.test(state) || url !== `${this.origin}/auth/friends/start/${state}` || !url.startsWith("https:")) {
       throw new Error("无法打开 Pile In 登录页面。");
