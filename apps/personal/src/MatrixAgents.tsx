@@ -601,7 +601,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
           <pre>{checklist.text}</pre>
           <small>正文会随消息发给对方。需要审批时，对方可以在审批中看到正文。</small>
         </section>}
-        {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-agent-control-notice">{controlCharactersNotice}
+        {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-agent-control-notice">{controlCharactersNotice()}
           <button type="button" className="im-text-button" data-testid="matrix-agent-control-cleanup" onClick={() => {
             setPurpose(stripControlCharacters(purpose));
             composerInput.current?.focus();

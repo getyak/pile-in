@@ -588,7 +588,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     {tooLong && <p role="status" className="friends-muted">{image ? "图片说明最多 3990 字。" : "好友消息最多 4000 字，请删减草稿后发送。"}</p>}
     {blankDraft && <p role="status" className="friends-muted">这条消息没有可见内容，无法发送。</p>}
     {paste.dropped > 0 && <p role="status" className="friends-muted" data-testid="friends-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
-    {controlDraft && <p role="status" className="friends-muted" data-testid="friends-control-notice">{controlCharactersNotice}
+    {controlDraft && <p role="status" className="friends-muted" data-testid="friends-control-notice">{controlCharactersNotice()}
       <button type="button" className="friends-text" data-testid="friends-control-cleanup" onClick={() => {
         setDraft(stripControlCharacters(draft));
         composerInput.current?.focus();

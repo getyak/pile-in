@@ -874,7 +874,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       {blockedReason && <p className="web-attempt-hint" role="status" data-testid="web-agent-send-blocked">{blockedReason}</p>}
       {retryReused && <p className="web-attempt-hint" role="status" data-testid="web-agent-retry-reused">这次重试已经派发过，下面显示的是那一轮的结果。</p>}
       {paste.dropped > 0 && <p className="web-attempt-hint" role="status" data-testid="web-agent-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
-      {controlDraft && <p className="web-attempt-hint" role="status" data-testid="web-agent-control-notice">{controlCharactersNotice}
+      {controlDraft && <p className="web-attempt-hint" role="status" data-testid="web-agent-control-notice">{controlCharactersNotice()}
         <button type="button" className="web-button" data-testid="web-agent-control-cleanup" onClick={() => {
           updateDraft(stripControlCharacters(draft));
           composerInput.current?.focus();

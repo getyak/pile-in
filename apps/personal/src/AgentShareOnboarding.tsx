@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import "./agent-share-onboarding.css";
 
 export type AgentShareMotion = { entrance?: "fade" | "rise"; avatar?: "float" | "pulse"; cue?: "glow" };
@@ -23,11 +25,12 @@ export function shareMotionAttributes(motion: AgentShareMotion | undefined) {
 export function AgentShareGuideContent({ guide, onPick, disabled }: {
   guide?: AgentShareGuide; onPick?: (text: string) => void; disabled?: boolean;
 }) {
+  useI18n();
   if (!guide?.welcome && !guide?.starters?.length) return null;
   return <div className="share-onboarding-guide" data-testid="agent-share-guide">
     {guide.welcome && <p dir="auto" className="share-onboarding-welcome" data-testid="agent-share-welcome">{guide.welcome}</p>}
     {!!guide.starters?.length && <div>
-      <strong>{onPick ? "选一个问题开始" : "可以试着问"}</strong>
+      <strong>{onPick ? t("card.guide.pickStarter") : t("card.guide.tryAsking")}</strong>
       <ul>{guide.starters.map((text, index) => <li key={index}>
         {onPick ? <button type="button" className="friends-button" dir="auto" disabled={disabled}
           data-testid={`agent-share-starter-${index}`} onClick={() => onPick(text)}>{text}</button> : <span dir="auto">{text}</span>}
@@ -40,51 +43,52 @@ export function AgentShareGuideEditor({ guide, onChange, preview, invalid }: {
   guide: AgentShareGuideDraft; onChange: (draft: AgentShareGuideDraft) => void; preview: ReactNode; invalid: boolean;
 }) {
   const [play, setPlay] = useState(0);
+  useI18n();
   const snapshot = shareGuideSnapshot(guide);
   return <>
-    <label className="friends-field">欢迎语
+    <label className="friends-field">{t("sharing.guide.welcome")}
       <textarea value={guide.welcome} rows={2} maxLength={200} data-testid="im-agent-share-welcome"
-        placeholder="欢迎带上你的草稿，我可以帮你理清下一步。"
+        placeholder={t("sharing.guide.welcomePlaceholder")}
         onChange={event => onChange({ ...guide, welcome: event.target.value })} />
     </label>
     <fieldset className="share-onboarding-editor">
-      <legend>开场问题（选填）</legend>
+      <legend>{t("sharing.guide.starters")}</legend>
       {guide.starters.map((value, index) => <input key={index} value={value} maxLength={160}
-        aria-label={`开场问题 ${index + 1}`} placeholder={`问题 ${index + 1}`}
+        aria-label={t("sharing.guide.starterLabel", { index: index + 1 })} placeholder={t("sharing.guide.starterPlaceholder", { index: index + 1 })}
         data-testid={`im-agent-share-starter-${index}`}
         onChange={event => onChange({ ...guide, starters: guide.starters.map((text, position) => position === index ? event.target.value : text) })} />)}
-      {invalid && <p className="friends-error" role="alert">每个开场问题应不同。</p>}
+      {invalid && <p className="friends-error" role="alert">{t("sharing.guide.startersDuplicate")}</p>}
     </fieldset>
     <details className="share-onboarding-options">
-      <summary data-testid="im-agent-share-advanced">高级动效</summary>
-      <label className="friends-field">名片入场
+      <summary data-testid="im-agent-share-advanced">{t("sharing.motion.legend")}</summary>
+      <label className="friends-field">{t("sharing.motion.entrance")}
         <select value={guide.motion.entrance ?? ""} data-testid="im-agent-share-motion-entrance"
           onChange={event => onChange({ ...guide, motion: { ...guide.motion, entrance: (event.target.value || undefined) as AgentShareMotion["entrance"] } })}>
-          <option value="">关闭</option><option value="fade">淡入</option><option value="rise">上浮淡入</option>
+          <option value="">{t("sharing.motion.off")}</option><option value="fade">{t("sharing.motion.fade")}</option><option value="rise">{t("sharing.motion.rise")}</option>
         </select>
       </label>
-      <label className="friends-field">头像动作
+      <label className="friends-field">{t("sharing.motion.avatar")}
         <select value={guide.motion.avatar ?? ""} data-testid="im-agent-share-motion-avatar"
           onChange={event => onChange({ ...guide, motion: { ...guide.motion, avatar: (event.target.value || undefined) as AgentShareMotion["avatar"] } })}>
-          <option value="">关闭</option><option value="float">轻浮</option><option value="pulse">呼吸</option>
+          <option value="">{t("sharing.motion.off")}</option><option value="float">{t("sharing.motion.float")}</option><option value="pulse">{t("sharing.motion.pulse")}</option>
         </select>
       </label>
-      <label className="friends-field">开始按钮
+      <label className="friends-field">{t("sharing.motion.cue")}
         <select value={guide.motion.cue ?? ""} data-testid="im-agent-share-motion-cue"
           onChange={event => onChange({ ...guide, motion: { ...guide.motion, cue: event.target.value === "glow" ? "glow" : undefined } })}>
-          <option value="">关闭</option><option value="glow">光圈提示</option>
+          <option value="">{t("sharing.motion.off")}</option><option value="glow">{t("sharing.motion.glow")}</option>
         </select>
       </label>
     </details>
     <details className="share-onboarding-options">
-      <summary data-testid="im-agent-share-preview" onClick={() => setPlay(current => current + 1)}>接收方预览</summary>
+      <summary data-testid="im-agent-share-preview" onClick={() => setPlay(current => current + 1)}>{t("sharing.preview.legend")}</summary>
       <div key={play} className="share-onboarding-preview" {...shareMotionAttributes(snapshot?.motion)}>
         <div className="agent-share-identity">{preview}</div>
         <AgentShareGuideContent guide={snapshot} />
-        <span className="friends-button primary share-onboarding-cue">开始对话</span>
+        <span className="friends-button primary share-onboarding-cue">{t("sharing.preview.start")}</span>
       </div>
       {snapshot?.motion && <button type="button" className="friends-text" onClick={() => setPlay(current => current + 1)}
-        data-testid="im-agent-share-replay">重播动效</button>}
+        data-testid="im-agent-share-replay">{t("sharing.preview.replay")}</button>}
     </details>
   </>;
 }

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, RequestError } from "./api";
 import { subscribeLegacyBrowserFriendsAuth } from "./friends-browser-auth";
-import { agentShareAudiences, agentShareDate, AgentShareStatusDetails, type AgentShareManagement } from "./AgentShareStatus";
+import { agentShareAudience, agentShareDate, AgentShareStatusDetails, type AgentShareAudience, type AgentShareManagement } from "./AgentShareStatus";
 
 type Share = AgentShareManagement & {
   id: string;
   name: string;
-  audience: keyof typeof agentShareAudiences;
+  audience: AgentShareAudience;
   createdAt: number;
   expiresAt?: number;
   requiresApproval?: boolean;
@@ -96,7 +96,7 @@ export function WebOwnedShares({ actorCode, revision, onSessionChanged }: {
       {page?.shares.map(share => <article className="friends-row" key={share.id} data-testid="web-owned-share" data-share-id={share.id}>
         <span>
           <strong dir="auto">{share.name}</strong>
-          <small>{agentShareAudiences[share.audience]}{(share.recipientName || share.recipientHint) &&
+          <small>{agentShareAudience(share.audience)}{(share.recipientName || share.recipientHint) &&
             <> · <bdi>{share.recipientName || share.recipientHint}</bdi></>}</small>
           <AgentShareStatusDetails management={share} />
           <small>创建于 {agentShareDate(share.createdAt)}</small>

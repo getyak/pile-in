@@ -360,7 +360,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     </Modal>}
     {(draft.recoveryError || error || (!attempt && questionError)) && <p className="im-error" role="alert">{draft.recoveryError || error || questionError}</p>}
     {storageWarning && <p className="im-error" role="alert">本机无法保存草稿，请先复制内容。</p>}
-    {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-control-notice">{controlCharactersNotice}
+    {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-control-notice">{controlCharactersNotice()}
       <button type="button" className="im-text-button" data-testid="matrix-control-cleanup" onClick={clearControlCharacters}>清理控制字符</button></p>}
     {pickerOpen && <AgentMentionPicker id="matrix-mention-list" className="matrix-chat-mentions" label={mode === "share" ? "提及或分享" : "请我的 Agent 回答"}
       candidates={candidates} activeIndex={active} onHighlight={setActiveIndex} onChoose={choose} optionTestId={() => "matrix-mention-option"}

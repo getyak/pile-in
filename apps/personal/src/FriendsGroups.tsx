@@ -526,7 +526,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         {replyUnavailable && <small role="status">{t("friends.chat.replyUnavailable")}</small>}
         {blankDraft && <small role="status">{t("friends.chat.blankDraft")}</small>}
         {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
-        {controlDraft && <small role="status" data-testid="friends-group-control-notice">{controlCharactersNotice}
+        {controlDraft && <small role="status" data-testid="friends-group-control-notice">{controlCharactersNotice()}
           <button type="button" className="friends-text" data-testid="friends-group-control-cleanup" onClick={() => {
             setDraft(stripControlCharacters(draft));
             composerInput.current?.focus();

@@ -98,7 +98,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
       </div>
       <div className="im-composer-area">{reply && <div className="im-composer-reply"><span>回复：{reply.text.slice(0, 70)}</span><button onClick={() => setReply(null)}>取消</button></div>}{error && <p className="group-error" role="alert">{error}</p>}{pendingState && !busy && <button className="im-text-button" data-testid="group-reconcile-send" disabled={offline} onClick={() => void submit(pendingState)}>核对上一条发送，再继续写</button>}
         {paste.dropped > 0 && <p className="group-composer-caption" role="status" data-testid="group-guest-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
-        {controlDraft && <p className="group-composer-caption" role="status" data-testid="group-guest-control-notice">{controlCharactersNotice}
+        {controlDraft && <p className="group-composer-caption" role="status" data-testid="group-guest-control-notice">{controlCharactersNotice()}
           <button type="button" className="im-text-button" data-testid="group-guest-control-cleanup" onClick={() => {
             setDraft(stripControlCharacters(draft));
             composerInput.current?.focus();

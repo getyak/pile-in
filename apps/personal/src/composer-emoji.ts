@@ -1,3 +1,5 @@
+import { t } from "@agentstudio/i18n";
+
 const graphemes = new Intl.Segmenter();
 
 // A caret or a selection that lands inside an emoji or a flag would split it, so both ends move to the
@@ -58,7 +60,7 @@ export function pasteNotice(pasted: { value: string; dropped: number; limit: num
 // The limit is what the field enforces and carries no unit of its own, because a browser counts it in code
 // units while the overflow below is counted in the characters a reader sees.
 export function composerPasteNotice(dropped: number, limit: number) {
-  return `输入框已满（上限 ${limit}），这次有 ${dropped} 个字符没有粘贴。`;
+  return t("composer.paste.notice", { dropped, limit });
 }
 
 export function isComposerSendKey(event: Pick<KeyboardEvent, "key" | "keyCode" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey" | "isComposing">) {
