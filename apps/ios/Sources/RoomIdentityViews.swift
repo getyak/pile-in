@@ -619,15 +619,32 @@ struct RoomAccountView: View {
     }
 
     private func workspaceLabel(_ source: RoomSource) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(source.name)
-            if !source.status.isEmpty {
-                Text(source.accountWorkspace && source.status == "online"
-                     ? "Available with your account" : LocalizedStringKey(RoomAgent.directoryStatusTitle(source.status)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            Image(systemName: source.paired ? "laptopcomputer.and.iphone" : "desktopcomputer")
+                .font(.title3)
+                .foregroundStyle(RoomTheme.accent)
+                .frame(width: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(source.name).font(.body.weight(.medium))
+                if source.paired && source.status == "online" {
+                    Text("Paired").font(.subheadline).foregroundStyle(RoomTheme.online)
+                } else if !source.status.isEmpty {
+                    Text(source.accountWorkspace && source.status == "online"
+                         ? "Available with your account" : LocalizedStringKey(RoomAgent.directoryStatusTitle(source.status)))
+                        .font(.subheadline)
+                        .foregroundStyle(RoomTheme.secondaryText)
+                }
+            }
+            Spacer(minLength: 0)
+            if source.paired || source.pairingOrigin != nil {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.bold())
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 
@@ -1103,33 +1120,56 @@ private struct RoomPairedWorkspaceView: View {
     @State private var openedApproval: RoomApproval?
 
     var body: some View {
+        let agents = store.agents.filter { $0.id.hasPrefix(workspace.id + "/") }
+        let pending = store.approvals.filter { $0.id.hasPrefix(workspace.id + "/") && $0.isRoomPending }
+        let chats = store.chats.filter { $0.id.hasPrefix("workspace/" + workspace.id + "/") }
         List {
             if store.sources.contains(where: { $0.id == workspace.id && $0.paired }) {
                 if store.allowsMCPConnections(workspace.id) {
                     Section {
-                        NavigationLink("MCP connections") { RoomMCPConnectionsView(store: store, workspace: workspace) }
-                            .accessibilityIdentifier("room-workspace-mcp")
-                    }
-                }
-                Section("Agents") {
-                    ForEach(store.agents.filter { $0.id.hasPrefix(workspace.id + "/") }) { agent in
-                        NavigationLink(agent.name) {
-                            RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
+                        NavigationLink {
+                            RoomMCPConnectionsView(store: store, workspace: workspace)
+                        } label: {
+                            Label("MCP connections", systemImage: "point.3.connected.trianglepath.dotted")
                         }
-                        .accessibilityIdentifier("room-workspace-agent-" + agent.id)
+                        .accessibilityIdentifier("room-workspace-mcp")
                     }
                 }
-                Section("Approvals") {
-                    ForEach(store.approvals.filter { $0.id.hasPrefix(workspace.id + "/") && $0.isRoomPending }) { approval in
-                        Button(approval.title) { openedApproval = approval }
-                        .accessibilityIdentifier("room-workspace-approval-" + approval.id)
+                if !agents.isEmpty {
+                    Section("Agents") {
+                        ForEach(agents) { agent in
+                            NavigationLink {
+                                RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    RoomAvatar(name: agent.name, kind: .agent, size: 36,
+                                               content: store.agentAvatar(agent.id), store: store)
+                                    Text(agent.name)
+                                }
+                            }
+                            .accessibilityIdentifier("room-workspace-agent-" + agent.id)
+                        }
                     }
                 }
-                Section("Chats") {
-                    ForEach(store.chats.filter { $0.id.hasPrefix("workspace/" + workspace.id + "/") }) { chat in
-                        Button(chat.title) { openChat(chat) }
-                            .accessibilityIdentifier("room-workspace-chat-" + chat.id)
+                if !pending.isEmpty {
+                    Section("Approvals") {
+                        ForEach(pending) { approval in
+                            Button(approval.title) { openedApproval = approval }
+                                .accessibilityIdentifier("room-workspace-approval-" + approval.id)
+                        }
                     }
+                }
+                if !chats.isEmpty {
+                    Section("Chats") {
+                        ForEach(chats) { chat in
+                            Button(chat.title) { openChat(chat) }
+                                .accessibilityIdentifier("room-workspace-chat-" + chat.id)
+                        }
+                    }
+                }
+                if agents.isEmpty && pending.isEmpty && chats.isEmpty && !store.allowsMCPConnections(workspace.id) {
+                    ContentUnavailableView("No shared items", systemImage: "desktopcomputer")
+                        .listRowBackground(Color.clear)
                 }
             } else {
                 Text("Workspace unavailable").foregroundStyle(.secondary)

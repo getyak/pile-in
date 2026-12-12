@@ -563,6 +563,10 @@
 "Request approved" = "申请已批准";
 "Request expired" = "申请已过期";
 "No matching requests" = "没有符合条件的申请";
+"No sent requests" = "还没有发出过申请";
+"Paired" = "已配对";
+"No shared items" = "暂无共享内容";
+"Can’t connect securely. Check that Tailscale is connected on both devices, then try again." = "无法建立安全连接。请确认两台设备都已连接 Tailscale 后重试。";
 "Agent or sender" = "Agent 或分享者";
 "Back to latest" = "返回最新";
 "Show earlier requests" = "查看更早的申请";
@@ -763,3 +767,27 @@
 "Browser authorization requires a paired Mac with HTTPS." = "浏览器授权需要通过 HTTPS 连接已配对的 Mac。";
 "Authorize again" = "重新授权";
 "Authorize in browser" = "在浏览器授权";
+
+/* Paired Mac service directory */
+"Connected" = "已连接";
+"Available services" = "可连接的服务";
+"Manage Agent and chat access on %@." = "请在 %@ 上管理 Agent 和聊天的使用权限。";
+"No services available" = "暂无可用服务";
+"Loading services…" = "正在加载服务…";
+"Connect" = "连接";
+"Reconnect" = "重新连接";
+"Connecting…" = "正在连接…";
+"This connection requires HTTPS on your Mac." = "这项连接需要 Mac 启用 HTTPS。";
+"Authorization cancelled" = "已取消授权";
+"Authorization expired. Start again." = "授权已过期，请重新发起。";
+"Access denied. Check the account and permissions in your browser." = "授权被拒绝，请在浏览器中核对账号和权限。";
+"This service does not accept the requested permissions or sign-in method." = "服务不支持这次请求的权限范围或登录方式。";
+"Authorization failed. Try again." = "授权失败，请重试。";
+"Public repo docs" = "公开仓库文档";
+"Web search" = "网页搜索";
+"Pages and databases" = "页面和数据库";
+"Issues and projects" = "议题和项目";
+"Projects and merge requests" = "项目和合并请求";
+"Errors and issues" = "错误和问题追踪";
+"Projects and databases" = "项目和数据库";
+"Repos and pull requests" = "仓库和拉取请求";
