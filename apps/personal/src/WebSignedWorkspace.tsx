@@ -23,6 +23,7 @@ import { readFriendShareUrl } from "./friend-share-links";
 import { pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
 import { key } from "./api";
 import { inboxTimeLabel } from "./peer-message-time";
+import { useI18n } from "./use-i18n";
 import { PILE_IN_AI_ID, readOwnedAgentSources, webAgentAction, webSessionChanged, type WebAgent } from "./web-agent-api";
 
 const Friends = lazy(() => import("./Friends").then(module => ({ default: module.Friends })));
@@ -420,6 +421,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; go: (route: Route) => void;
   canOpenWelcome: () => boolean; onReload: () => void; onRead: () => void; onSessionChanged: () => void;
 }) {
+  useI18n();
   const [welcomeStatus, setWelcomeStatus] = useState<WelcomeStatus>("joining");
   const welcomeFrame = useRef<HTMLIFrameElement>(null);
   const initialWelcome = useRef(false);

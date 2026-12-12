@@ -27,6 +27,8 @@ function catalogEntries(locale) {
       const value = catalogs[locale][key];
       if (value === undefined) continue;
       const english = typeof message === "string" ? message : message.other;
+      // A separator or other punctuation is not a sentence an app looks up by its English text.
+      if (!/[A-Za-z0-9]/.test(english)) continue;
       const text = typeof value === "string" ? value : value.other;
       const id = namespace + "." + key;
       const existing = entries.get(english);

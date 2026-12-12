@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowLeft, ChevronRight, LockKeyhole, MessagesSquare, ShieldCheck, TriangleAlert } from "lucide-react";
 import { agentShareDate } from "./AgentShareStatus";
 import { conversationTime } from "./conversation-time";
+import { useI18n } from "./use-i18n";
 import { OwnerAgentActivitySharing } from "./OwnerAgentActivitySharing";
 import { Avatar } from "./ContactAvatar";
 import { ChatBubble } from "./ChatMessage";
@@ -25,6 +26,7 @@ type Props = {
 };
 
 export function OwnerAgentActivity({ bridge, account, friendNames, initialConversationId, toolbar, onBack }: Props) {
+  useI18n();
   const [activity, setActivity] = useState<Activity>();
   const [conversationAgentId, setConversationAgentId] = useState("");
   const [sharingAgentId, setSharingAgentId] = useState("");

@@ -9,7 +9,9 @@ import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { RichText } from "./Markdown";
+import { activeLocale, dateTimeFormat } from "@agentstudio/i18n";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
+import { useI18n } from "./use-i18n";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
 
 type Attachment = { name: string; text: string };
@@ -140,8 +142,12 @@ function downloadText(name: string, text: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const timeLabel = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
-const turnTime = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const timeLabel = {
+  format: (value: Date | number) => dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "short" }).format(value),
+};
+const turnTime = {
+  format: (value: Date | number) => dateTimeFormat(activeLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(value),
+};
 // A turn from today shows its clock time and an older one keeps its date; the title always carries the full stamp.
 const turnTimeLabel = (value: string) => {
   const date = new Date(value);
@@ -167,6 +173,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   onConversationReady?: (key: string) => void;
   onOpenGuide?: () => void;
 }) {
+  useI18n();
   const draftKey = `agentroom.web.draft.${JSON.stringify(agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
   const outboxKey = `${draftKey}.outbox`;
   const [draft, setDraft] = useState(() => readStored(draftKey) ?? "");

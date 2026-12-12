@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowLeft } from "lucide-react";
 import { peerMessageDay, peerMessageTime } from "./peer-message-time";
+import { useI18n } from "./use-i18n";
 
 export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAction, onOpenContact, contactRef, busy }: {
   name?: string; detail?: string; avatar?: ReactNode; onBack(): void; backId: string; headerAction?: ReactNode;
@@ -57,6 +58,7 @@ export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
 }
 
 export function WebFriendDate({ value }: { value: Date }) {
+  useI18n();
   return <div className="web-peer-date" data-testid="friends-message-date"><span>{peerMessageDay.format(value)}</span></div>;
 }
 
@@ -64,6 +66,7 @@ export function WebFriendMessage({ body, quote, author, avatar, sentAt, mine, co
   body: ReactNode; quote?: ReactNode; author?: string; avatar?: ReactNode; sentAt: string; mine: boolean; connected: boolean; continues: boolean;
   controls?: ReactNode; details?: ReactNode; testId: string; messageId: string; agentId?: string;
 }) {
+  useI18n();
   const timestamp = new Date(sentAt);
   return <article className={`web-peer-message${mine ? " mine" : ""}`} data-connected={connected || undefined} data-continues={continues || undefined}
     data-testid={testId} data-friend-message-id={messageId} data-agent-id={agentId} tabIndex={-1}>

@@ -23,7 +23,7 @@
     "prepare": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "generate:ios": "node --experimental-strip-types scripts/generate-ios-strings.mjs"
+    "generate:ios": "pnpm run build && node scripts/generate-ios-strings.mjs"
   },
   "devDependencies": {
     "typescript": "7.0.2",

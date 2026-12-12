@@ -1,8 +1,8 @@
-import { activeLocale, intlTag, isLocale, resolveLocale, setActiveLocale, type Locale } from "@agentstudio/i18n";
+import { activeLocale, intlTag, isLocale, resolveLocale, setActiveLocale, subscribeActiveLocale, type Locale } from "@agentstudio/i18n";
 
 export type LocalePreference = Locale | "system";
 
-// Re-exported so a caller that already imports this module can set the language directly.
+// Re-exported for a caller that sets the language directly; the app itself uses setLocalePreference.
 export { setActiveLocale } from "@agentstudio/i18n";
 
 const STORAGE_KEY = "pile-in.locale";
@@ -33,11 +33,21 @@ let preference: LocalePreference = readPreference();
 let systemLocale: Locale = detectSystemLocale();
 const listeners = new Set<() => void>();
 
-function publish() {
-  setActiveLocale(preference === "system" ? systemLocale : preference);
+function notify() {
   if (typeof document !== "undefined") document.documentElement.lang = intlTag(activeLocale());
   for (const listener of listeners) listener();
 }
+
+function publish() {
+  const next = preference === "system" ? systemLocale : preference;
+  const changed = next !== activeLocale();
+  setActiveLocale(next);
+  // A real change already reaches the listeners through the subscription below.
+  if (!changed) notify();
+}
+
+// A language set through the package still re-renders the app and updates <html lang>.
+subscribeActiveLocale(notify);
 
 export function localePreference(): LocalePreference {
   return preference;

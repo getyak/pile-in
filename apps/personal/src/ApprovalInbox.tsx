@@ -1,6 +1,8 @@
 import { Bot, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { Avatar } from "./ContactAvatar";
+import { activeLocale, dateTimeFormat } from "@agentstudio/i18n";
 import { conversationTime } from "./conversation-time";
+import { useI18n } from "./use-i18n";
 import { approvalCategories, type ApprovalInboxItem, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
 import "./approval-inbox.css";
 
@@ -20,9 +22,10 @@ export function ApprovalModes({ mode, pending, work = 0, onChange }: { mode: App
 const icons = { groups: Users, people: UserPlus, agents: Bot, operations: ShieldCheck };
 
 export function ApprovalInboxRow({ entry, selected, select }: { entry: ApprovalInboxItem; selected: boolean; select(): void }) {
+  useI18n();
   const Icon = icons[entry.category];
   const category = approvalCategories.find(([id]) => entry.category === id)?.[1];
-  const fullTime = entry.occurredAt && new Date(entry.occurredAt).toLocaleString();
+  const fullTime = entry.occurredAt && dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(entry.occurredAt));
   return <button type="button" className={`im-chat-row im-approval-entry ${selected ? "selected" : ""}`}
     data-testid={entry.testId} data-approval-key={entry.key} aria-current={selected || undefined} onClick={select}>
     {entry.kind === "operation" && entry.contact ? <Avatar contact={{ ...entry.contact, name: entry.actor }} />

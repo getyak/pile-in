@@ -51,6 +51,7 @@ import { FriendPendingMessage } from "./FriendPendingMessage";
 import type { FriendImageDescriptor } from "./friend-image-contract";
 import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline } from "./WebFriendThread";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
+import { useI18n } from "./use-i18n";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import "./friends.css";
@@ -250,6 +251,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   onConversationReady?: (key: string) => void;
   contact?: { hidden: boolean; open: (trigger: HTMLButtonElement) => void; buttonRef: RefObject<HTMLButtonElement | null> };
 }) {
+  useI18n();
   const draftSync = useAccountConversationDraft(profile.code, handoff ? undefined : `direct/${friend.code}`, handoff?.text);
   const { text: draft, edit: setDraft } = draftSync;
   const [replyTarget, setReplyTarget] = useState<FriendReplyTarget | null>(null);

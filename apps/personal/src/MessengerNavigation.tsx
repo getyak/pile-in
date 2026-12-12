@@ -351,7 +351,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
             {chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
             {chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
             {chat.encrypted && <span title="端到端加密" className="im-muted"><LockKeyhole size={12} aria-hidden="true" /></span>}
-            {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(date)}>{conversationTime(timestamp)}</time>}
+            {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}>{conversationTime(timestamp)}</time>}
           </span>
           <span className="im-row-preview">{attention ? <span className="im-attention">{attention}</span>
             : chat.status === "running" ? <span className="im-blue">正在处理…</span>

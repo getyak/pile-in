@@ -19,6 +19,7 @@ import { MatrixChatComposer, type MatrixMentionPerson } from "./MatrixChatCompos
 import { MatrixAgentCard, MatrixSharedContactCard, type MatrixAgentCardContext } from "./MatrixAgentCard";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
+import { useI18n } from "./use-i18n";
 import { matrixDraftKey, updateMatrixDraft, useMatrixDraft } from "./matrix-draft";
 import { FederatedAgentSelector } from "./FederatedAgentCards";
 import { defaultFederatedAgentSelections, type FederatedAgentCandidate, type FederatedAgentConversation, type FederatedAgentSelection, type FederatedApproval } from "./federated-agent-contract";
@@ -641,6 +642,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
   agentCallNotice?: string;
   pin?: { active: boolean; busy: boolean; toggle(): void };
 }) {
+  useI18n();
   const mine = message.sender === mxid;
   const isGroup = room?.kind === "group";
   const messageTime = new Date(message.sentAt);
@@ -737,6 +739,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   friendsCardAction?(code: string): { label: string; run: () => void } | undefined;
   onImported(contactId: string): void; onOpenContact?(peer: string, trigger: HTMLButtonElement): void; contactMxids: ReadonlySet<string>; bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
+  useI18n();
   const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids" | "friendAgentCalls" | "groupParticipation" | "pins">>({});
   const messages = chatTimeline.messages ?? emptyMatrixTimeline;
   const messagesById = new Map(messages.map(message => [message.id, message]));
