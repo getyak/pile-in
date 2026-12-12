@@ -1,3 +1,4 @@
+import { t } from '@agentstudio/i18n';
 import { suggestContactName } from '../server/contact-names.mjs';
 
 const isGuide = contact => contact.systemRole === 'guide' || contact.systemRole === 'roomie';
@@ -54,10 +55,10 @@ export function contactDisplayName(contact) {
   const deviceSuffix = deviceName && ` · ${deviceName}`;
   if (deviceSuffix && source?.endsWith(deviceSuffix)) {
     const label = source.slice(0, -deviceSuffix.length);
-    if (label.trim()) return suggestContactName(label, '个人助手', contact.handle);
+    if (label.trim()) return suggestContactName(label, t('contacts.source.personal'), contact.handle);
   }
   if (name === source && (/^\s*#{1,6}[ \t]+/.test(name) || /[\r\n]/.test(name))) {
-    return suggestContactName(name, '个人助手', contact.handle);
+    return suggestContactName(name, t('contacts.source.personal'), contact.handle);
   }
   return name;
 }
