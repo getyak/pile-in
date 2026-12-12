@@ -670,7 +670,7 @@ export async function createPersonalServer(options = {}) {
           const credential = validateBearerToken(token);
           if (preset.auth === 'token' && !credential) throw new APIError(401, 'integration_auth_required', '请先填写这个服务的访问令牌');
           if (preset.auth !== 'token' && credential) invalid('这个服务不需要访问令牌');
-          await saveConnection({ ...preset, token: credential }, { verifyTools: true, presetId, check, revalidate });
+          await saveConnection({ ...preset, ...(credential && { token: credential }) }, { verifyTools: true, presetId, check, revalidate });
           return { presets: readToolPresets() };
         },
       },

@@ -76,8 +76,8 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const data = Buffer.concat(chunks).toString();
-    if (req.url === '/mcp') {
-      if (req.headers.authorization !== 'Bearer fixture-upstream-access-token') {
+    if (['/mcp', '/public-mcp'].includes(req.url)) {
+      if (req.url === '/mcp' && req.headers.authorization !== 'Bearer fixture-upstream-access-token') {
         return send(401, {}, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
       }
       const rpc = JSON.parse(data);
@@ -138,7 +138,10 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
     },
     discoverLocalAgents: async () => ({ agents: [{ id: 'pi', name: 'Pi', installed: true, auth: { status: 'configured' },
       execution: { supported: true } }] }),
-    toolPresets: [{ id: 'fixture', type: 'mcp', name: 'Fixture MCP', description: 'Isolated', url: mcpEndpoint, auth: 'oauth' }],
+    toolPresets: [
+      { id: 'fixture', type: 'mcp', name: 'Fixture MCP', description: 'Isolated', url: mcpEndpoint, auth: 'oauth' },
+      { id: 'fixture-public', type: 'mcp', name: 'Public fixture', url: mcpEndpoint.replace(/mcp$/, 'public-mcp'), auth: 'none' },
+    ],
     executeLocalAgent: execute, onChange: () => workspaceEvents.emit('update'),
     onMobilePairingPrompt: prompt => { pairingPrompt = prompt; },
     agentCardBinding: async () => ({ backend: 'pi', execution: { agentId: 'pi', provider: 'fixture', model: 'fixture' }, fingerprint: 'fixture' }),
@@ -193,6 +196,10 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
   assert.equal(state.mcpConnections, true);
   assert.equal((await request(mobileBase + '/mcp', null, { token: proof })).status, 401);
   assert.equal((await ok(mobile('/mcp'))).presets[0].id, 'fixture');
+  const publicCatalog = await ok(mobile('/mcp/connect', { presetId: 'fixture-public' }));
+  const publicConnection = publicCatalog.presets.find(preset => preset.id === 'fixture-public');
+  assert.ok(publicConnection.connectionId);
+  assert.equal((await ok(desktop('/connections/' + publicConnection.connectionId + '/tools'))).tools[0].name, 'read_fixture');
   assert.equal((await mobile('/mcp/oauth', { url: mcpEndpoint })).status, 400);
   const oauth = await ok(mobile('/mcp/oauth', { presetId: 'fixture' }));
   const authorization = new URL(oauth.authorizationUrl);
