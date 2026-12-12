@@ -419,7 +419,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
           内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
         {outgoing && !outgoing.abandoned && <ChatBubble incoming={false} label="待发消息" testId="agent-share-pending-message">
           <p className="im-pending-chat-text">{outgoing.text}</p>
-          <p className="im-message-notice" role="status">{busy ? "发送中…" : "发送尚未确认"}</p>
+          {!busy && <p className="im-message-notice" role="status">发送尚未确认</p>}
           {!busy && !locked && <>
             <button className="im-text-button" type="button" data-testid="agent-share-pending-retry" onClick={() => transmit(outgoing)}>重试发送</button>
             <button className="im-text-button" type="button" data-testid="agent-share-pending-discard" onClick={() => {

@@ -197,6 +197,33 @@ struct RoomFriend: Identifiable, Hashable, Sendable {
     }
 }
 
+// A public display label on a contact URL. It grants no access and is never an Agent identifier.
+struct RoomAgentIntroduction: Equatable {
+    let name: String
+    let code: String
+    let url: URL
+
+    static func make(name: String, code: String, origin: URL) -> Self? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf16.count <= 80,
+              name.rangeOfCharacter(from: .controlCharacters) == nil,
+              let contact = RoomContactShareLink.make(code: code, origin: origin),
+              var parts = URLComponents(url: contact, resolvingAgainstBaseURL: false) else { return nil }
+        parts.queryItems = [URLQueryItem(name: "agentProfile", value: name)]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = parts.url else { return nil }
+        return .init(name: name, code: code, url: url)
+    }
+
+    static func parse(_ value: String, origin: URL) -> Self? {
+        guard value.utf8.count <= 1400, let parts = URLComponents(string: value),
+              let items = parts.queryItems, items.count == 1, items[0].name == "agentProfile",
+              let name = items[0].value, let fragment = parts.fragment, fragment.hasPrefix("contact="),
+              let card = make(name: name, code: String(fragment.dropFirst(8)), origin: origin),
+              card.url.absoluteString == value else { return nil }
+        return card
+    }
+}
+
 enum RoomContactShareLink {
     static func make(code: String, origin: URL) -> URL? {
         guard isCode(code), var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return nil }
@@ -1570,10 +1597,41 @@ enum RoomAccountWorkspaceCommand {
     }
 }
 
+// Owner-only. Never part of the shared Agent card or directory cache.
+struct RoomOwnedAgentDetails: Decodable, Sendable {
+    struct Info: Decodable, Sendable {
+        struct Quota: Decodable, Sendable {
+            struct Window: Decodable, Sendable {
+                let remainingPercent: Double
+                let windowMinutes: Double?
+                let resetsAt: Date?
+            }
+            struct Credits: Decodable, Sendable {
+                let balance: String?
+                let unlimited: Bool
+            }
+            let status: String
+            let windows: [Window]
+            let credits: Credits?
+            let checkedAt: Date?
+            let stale: Bool?
+            let reason: String?
+        }
+        let model: String?
+        let provider: String?
+        let thinking: String?
+        let quota: Quota
+    }
+    let profile: RoomAgentCardProfile?
+    let agentInfo: Info?
+}
+
 struct RoomAccountWorkspaceResult: Decodable, Sendable {
     enum State: String, Decodable, Sendable { case waiting, complete }
 
     let state: State
+    let agentId: String?
+    let agentInfo: RoomOwnedAgentDetails.Info?
     let thread: SourceState.Thread?
     let unavailable: Bool?
 
@@ -1884,4 +1942,16 @@ struct RoomSharedConversation: Decodable, Sendable {
     let expiresAt: Date?
     let readSequence: Int?
     let readBaseline: Int?
+}
+
+extension RoomSentAgentRequest.Status {
+    var activityPhase: SentRequestPhase {
+        switch self {
+        case .pending: .pending
+        case .approved: .approved
+        case .denied: .denied
+        case .withdrawn: .withdrawn
+        case .expired: .expired
+        }
+    }
 }

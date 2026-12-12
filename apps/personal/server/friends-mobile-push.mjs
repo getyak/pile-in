@@ -120,11 +120,12 @@ export class FriendsMobilePush {
     const receipt = digest(JSON.stringify([pushVersion, owner, kind, eventId]));
     if (!this.db.prepare('INSERT OR IGNORE INTO mobile_push_events VALUES (?,?)').run(receipt, now).changes) return;
     const approval = kind === 'approval';
-    if (!approval) {
+    const result = kind === 'request-result';
+    if (!approval && !result) {
       this.db.prepare('INSERT INTO mobile_push_message_events(receipt,message_id) VALUES (?,?)').run(receipt, eventId);
     }
-    const body = approval ? '有一条请求待处理' : group ? '收到一条好友群消息' : '收到一条好友消息';
-    const threadId = approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
+    const body = result ? '你的 Agent 申请有新结果' : approval ? '有一条请求待处理' : group ? '收到一条好友群消息' : '收到一条好友消息';
+    const threadId = result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
     const payload = {
       aps: { alert: { title: 'Pile In', body }, sound: 'default', 'thread-id': threadId },
       kind, noticeId, ...(sourceId && { sourceId }), recipientCode: owner, recipientService: digest(this.origin()),

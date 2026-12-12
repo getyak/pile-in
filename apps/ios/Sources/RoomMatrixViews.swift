@@ -785,7 +785,7 @@ private struct RoomMatrixChatView: View {
                     localSendRow(submission, status: "Send unconfirmed")
                 }
                 if let submission = composer.sendingSubmission {
-                    localSendRow(submission, status: "Sending…")
+                    localSendRow(submission)
                 }
             }
             .padding()
@@ -854,9 +854,7 @@ private struct RoomMatrixChatView: View {
                         replyShortcut(for: message, isEnabled: canSelectReply)
                     }
                 }
-                if message.state == .sending {
-                    Text("Queued").font(.caption).foregroundStyle(.secondary)
-                } else if message.state == .failed {
+                if message.state == .failed {
                     Text("Send not confirmed").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -1096,14 +1094,10 @@ private struct RoomMatrixChatView: View {
         composerFocused = true
     }
 
-    private func localSendRow(_ submission: RoomMatrixComposerState.Submission, status: LocalizedStringKey) -> some View {
+    private func localSendRow(_ submission: RoomMatrixComposerState.Submission, status: LocalizedStringKey? = nil) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
-            Text(submission.text)
-                .padding(10)
-                .background(RoomTheme.accent.opacity(0.12), in: .rect(cornerRadius: 16))
-            Text(status)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Text(submission.text).roomMessageBubble(isMine: true)
+            if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityIdentifier("room-matrix-local-send")

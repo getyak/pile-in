@@ -10,12 +10,12 @@ import { AgentCardHost } from './agent-card-host.mjs';
 import { APIError, PersonalStore } from './store.mjs';
 import { checkFriendsRelease } from '../../../dev/check-friends-release.mjs';
 
-async function fixture(t) {
+async function fixture(t, sendPush) {
   const temp = await mkdtemp(join(tmpdir(), 'agentroom-agent-cards-'));
   const codes = new Map();
   let now = Date.now();
   const options = {
-    dataDir: temp, clock: () => now,
+    dataDir: temp, sendPush, clock: () => now,
     sendCode: async (email, code) => { codes.set(email, code); },
   };
   let service = await openFriendsService(options);
@@ -559,6 +559,9 @@ test('sent approvals preserve receipts across later requests and stay scoped to 
   const first = await send('The first question');
   const firstId = first.pendingRequestId;
   assert.equal((await list()).requests[0].requestId, firstId);
+  assert.equal((await list({ requestId: firstId })).requests[0].requestId, firstId);
+  assert.deepEqual((await list({ requestId: randomUUID() })).requests, []);
+  assert.deepEqual((await f.ok('card-sent-requests', { actorCode: foreign.profile.code, requestId: firstId }, foreign.auth)).requests, []);
   assert.equal((await f.raw('card-sent-requests', { actorCode }, foreign.auth)).status, 409);
   assert.deepEqual((await f.ok('card-sent-requests', { actorCode: foreign.profile.code }, foreign.auth)).requests, []);
   assert.equal((await f.raw('card-sent-request-open', { actorCode: foreign.profile.code, requestId: firstId }, foreign.auth)).status, 404);
@@ -1744,4 +1747,31 @@ test('a card draft with a control character is refused while a finished Agent re
   // A finished Agent reply is not a draft, so a control character in it does not turn the job into a failure.
   const finished = await f.raw('card-finish', { jobId: randomUUID(), claim: randomBytes(32).toString('base64url'), text: '回复\u0007' }, source.auth);
   assert.notEqual(finished.body.error?.code, 'invalid_message_control_characters');
+});
+
+test('a signed-in applicant gets one opaque notification per access decision', async t => {
+  const notices = [];
+  const f = await fixture(t, async (token, payload) => { notices.push(payload); return 200; });
+  const source = await f.login('source@example.test');
+  const guest = await f.login('guest@example.test');
+  await f.ok('mobile-push-register', { token: 'af'.repeat(32) }, guest.auth);
+  const { card } = await f.create(source.auth, { audience: 'email', recipient: 'guest@example.test', requireApproval: true });
+  const opened = await f.open(card, {}, guest.auth);
+  const conversationId = opened.conversation.id;
+  const { pendingRequestId: requestId } = await f.ok('card-send', {
+    token: card.token, conversationId, clientId: randomUUID(), text: 'Private question',
+  }, opened.auth);
+  const answer = { requestId, conversationId, decision: 'deny', expectedStatus: 'pending' };
+  await f.ok('card-decide', answer, source.auth);
+  await f.ok('card-decide', answer, source.auth);
+  assert.equal(notices.length, 1);
+  const [notice] = notices;
+  assert.equal(notice.kind, 'request-result');
+  assert.equal(notice.noticeId, 'sent');
+  assert.equal(notice.recipientCode, guest.profile.code);
+  assert.match(notice.recipientService, /^[a-f0-9]{64}$/);
+  assert.equal(notice.aps['thread-id'], 'sent-requests');
+  for (const privateField of [requestId, conversationId, card.token, card.name, 'Private question', source.profile.code]) {
+    assert.ok(!JSON.stringify(notice).includes(privateField));
+  }
 });

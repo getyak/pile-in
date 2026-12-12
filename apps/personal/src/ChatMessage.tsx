@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowUp, Copy, Loader2 } from "lucide-react";
+import { ArrowUp, Copy } from "lucide-react";
 
 export function ChatBubble({ incoming, label, testId, contactId, messageId, group, streaming, avatar, children, actions, reactions }: {
   incoming: boolean; label: string; testId: string; contactId?: string; messageId?: string; group?: boolean; streaming?: boolean;
@@ -27,7 +27,7 @@ export function CopyMessageButton({ text, onError, onCopied }: { text: string; o
 export function ChatSendButton({ disabled, sending, label = "发送消息", testId = "im-send" }: {
   disabled?: boolean; sending?: boolean; label?: string; testId?: string;
 }) {
-  return <button className="im-send" type="submit" aria-label={label} data-testid={testId} disabled={disabled}>
-    {sending ? <Loader2 size={21} className="working" aria-hidden="true" /> : <ArrowUp size={23} aria-hidden="true" />}
+  return <button className="im-send" type="submit" aria-label={label} data-testid={testId} disabled={disabled} aria-busy={sending}>
+    <ArrowUp size={23} aria-hidden="true" />
   </button>;
 }

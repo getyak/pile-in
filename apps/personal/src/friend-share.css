@@ -23,6 +23,10 @@
 .friends-agent-identity { align-items: flex-start; border: 1px solid var(--friends-border); border-radius: 11px; font-size: 14px; }
 .friends-agent-identity-copy > strong { font-size: 17px; line-height: 1.35; }
 .friends-agent-identity-copy > p { margin-top: 7px; font-size: 12px; }
+.friends-agent-introduction { margin-bottom: 18px; padding: 20px; border-radius: 18px; }
+.friends-agent-introduction .friends-share-mark { border-radius: 50%; }
+.friends-agent-introduction .friends-agent-identity-copy > h1 { margin: 4px 0 0; line-height: 1.2; }
+.friends-agent-introduction small { color: var(--friends-mark); font-weight: 600; }
 .friends-share-facts { display: flex; flex-wrap: wrap; gap: 4px 11px; margin-top: 5px; font-size: 12px; }
 .friends-share-facts > span { display: inline-flex; align-items: center; gap: 4px; }
 .friends-share-facts svg { flex-shrink: 0; color: var(--friends-mark); }

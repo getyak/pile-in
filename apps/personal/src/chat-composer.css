@@ -20,8 +20,7 @@
 .chat-composer:focus-within {
   border-color: var(--composer-accent);
   background: var(--composer-paper);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--composer-accent) 16%, transparent),
-    0 6px 18px color-mix(in srgb, var(--composer-ink) 7%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--composer-accent) 10%, transparent);
 }
 
 .chat-composer-editor {

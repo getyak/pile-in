@@ -199,6 +199,11 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-agent-row-share", in: app))
         wait(identified("room-agent-share-identity", in: app))
         XCTAssertFalse(identified("room-create-agent-share", in: app).exists)
+        wait(identified("room-agent-card-contacts", in: app))
+        wait(identified("room-share-link", in: app))
+        tap(identified("room-share-qr", in: app))
+        wait(identified("room-share-qr-image", in: app))
+        tap(identified("room-share-qr-done", in: app))
         capture("Agent profile sharing before pairing", in: app)
         tap(identified("room-agent-share-done", in: app))
         tapTabAction("room-account", in: app)
@@ -297,13 +302,51 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let decided: Status = try await read("check-approval", at: endpoint)
         XCTAssertTrue(decided.ok)
 
-        back(in: app)
+        tap(app.buttons["room-approval-close"])
         wait(identified("room-inbox-empty", in: app))
         tap(identified("room-inbox-history", in: app))
         wait(request)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Legacy internal card")).firstMatch.exists)
         tap(request)
         wait(identified("room-approval-resolved-state", in: app))
+    }
+
+    @MainActor
+    func testSendAgentIntroductionBeforeOpeningFriendChat() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        guard fixture.accountWorkspace == true else {
+            throw XCTSkip("Start the fixture with AGENTROOM_IOS_ACCOUNT_WORKSPACE=1.")
+        }
+        let prepared: Status = try await read("prepare-im", at: endpoint)
+        XCTAssertTrue(prepared.ok)
+        let source: SourceIdentity = try await read("source-identity", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+        tap(tab("Agents", in: app))
+        tap(identified("room-agent-" + source.sourceId + "/" + (fixture.inference?.agentId ?? "agent_pi"), in: app))
+        tap(identified("room-share-agent", in: app))
+        tap(identified("room-agent-card-contacts", in: app))
+        tap(identified("room-agent-share-friend-" + fixture.peerCode, in: app))
+        let action = [URLQueryItem(name: "action", value: "send")]
+        let held: Status = try await read("hold-im", at: endpoint, queryItems: action)
+        XCTAssertTrue(held.ok)
+        tap(identified("room-agent-card-send", in: app))
+        XCTAssertTrue(identified("room-agent-card-send", in: app).waitForNonExistence(timeout: 8))
+        wait(identified("room-share-agent", in: app))
+        tap(tab("Chats", in: app))
+        let released: Status = try await read("release-im", at: endpoint, queryItems: action)
+        XCTAssertTrue(released.ok, "The card must leave the queue before opening the direct chat.")
+        let row = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "room-chat-" + fixture.peerCode, "Agent card ·")).firstMatch
+        tap(row)
+        tap(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-message-agent-card-")).firstMatch)
+        wait(identified("room-introduction-contact", in: app))
     }
 
     @MainActor
@@ -316,12 +359,17 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(held.ok)
 
         send("Hello from the iPhone account.", in: app)
-        wait(identified("room-friends-text-sending", in: app), timeout: 4)
+        let pending = app.descendants(matching: .any).matching(identifier: "room-friends-pending-text")
+        wait(pending.firstMatch, timeout: 4)
+        XCTAssertTrue(pending.firstMatch.label.contains("Hello from the iPhone account."))
+        XCTAssertFalse(app.staticTexts["Sending…"].exists)
         let composer = identified("room-message-composer", in: app)
         XCTAssertNotEqual(composer.value as? String, "Hello from the iPhone account.")
         composer.typeText("Queued follow-up")
         tap(app.buttons["room-message-send"])
-        wait(identified("room-friends-text-queued", in: app), timeout: 4)
+        wait(pending.element(boundBy: 1), timeout: 4)
+        XCTAssertTrue(pending.element(boundBy: 1).label.contains("Queued follow-up"))
+        XCTAssertFalse(app.staticTexts["Queued to send"].exists)
         composer.typeText("Next draft")
 
         let released: Status = try await read("release-im", at: endpoint, queryItems: action)
@@ -431,7 +479,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let text = "Committed before the response"
         send(text, in: app)
         wait(message(text, in: app), timeout: 8)
-        XCTAssertFalse(identified("room-friends-text-sending", in: app).exists)
+        XCTAssertFalse(identified("room-friends-pending-text", in: app).exists)
         let delivered: Status = try await read("count-im", at: endpoint, queryItems: [.init(name: "text", value: text)])
         XCTAssertTrue(delivered.ok)
         let released: Status = try await read("release-im", at: endpoint, queryItems: action)
@@ -544,6 +592,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(accepted.ok)
         let released: Status = try await read("release-account-state", at: endpoint)
         XCTAssertTrue(released.ok)
+        tap(app.buttons["room-approval-close"])
         tap(tab("Friends", in: app))
         wait(identified("room-friend-" + fixture.peerCode, in: app))
     }
@@ -701,6 +750,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             tap(app.buttons["Done"].firstMatch)
         }
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         let createShare = app.buttons["room-create-agent-share"]
         wait(createShare)
         XCTAssertFalse(createShare.isEnabled)
@@ -715,6 +765,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["Done"].firstMatch)
 
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-email"])
         let shareEmail = app.textFields["room-agent-share-email"]
         tap(shareEmail)
@@ -750,6 +801,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["Done"].firstMatch)
 
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-public"])
         tap(createShare)
         wait(identified("room-agent-share-link", in: app))
@@ -781,6 +833,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertTrue(receipt.ok)
         }
 
+        tap(app.buttons["room-approval-close"])
         tap(tab("Agents", in: app))
         tap(app.buttons["room-manage-shares"])
         for audience in ["friend", "email", "public"] {
@@ -987,6 +1040,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(agent)
         agent.press(forDuration: 1)
         tap(identified("room-agent-row-share", in: app))
+        tap(identified("room-agent-invite-access", in: app))
         wait(identified("room-create-agent-share", in: app))
         tap(identified("room-agent-share-done", in: app))
 
@@ -1232,6 +1286,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let agentID = fixture.inference?.agentId ?? "agent_pi"
         tap(prefix("room-agent-", ending: "/" + agentID, in: app))
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-public"])
         let welcome = identified("room-share-agent-welcome", in: app)
         reveal(welcome, in: app)
@@ -1543,7 +1598,12 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(message(inference.owned.reply, in: app), timeout: 125)
         let sourceReceipt: Status = try await read("read-source", at: endpoint)
         XCTAssertTrue(sourceReceipt.ok)
-        capture("Own Agent conversation with message times", in: app)
+        capture("Own Agent conversation with time divider", in: app)
+        tap(identified("room-chat-agent", in: app))
+        wait(identified("room-agent-card-name", in: app))
+        capture("Agent profile from chat", in: app)
+        tap(app.buttons["room-open-agent-chat"])
+        wait(message(inference.owned.reply, in: app))
 
         send("Write a brief Markdown status update. Begin with a heading combining Orbit and Relay using a space. Include a bullet list, a short shell code block, and a block quote. End with the words Evidence, ready, and today, joined by spaces.", in: app)
         let ending = app.descendants(matching: .any).matching(NSPredicate(
@@ -1846,8 +1906,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             tap(tab("Inbox", in: app))
             tap(identified("room-sent-agent-requests", in: app))
             wait(identified("room-sent-agent-list", in: app))
-            wait(app.staticTexts["Request withdrawn"].firstMatch)
-            wait(app.staticTexts["Request approved"].firstMatch)
+            wait(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-sent-agent-expand-withdrawn-")).firstMatch)
+            tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-sent-agent-expand-approved-")).firstMatch)
             tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-sent-agent-open-")).firstMatch)
             wait(message(inference.reply, in: app))
             back(in: app)

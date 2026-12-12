@@ -88,7 +88,10 @@ try {
   await send.click();
   await captured.promise;
   await expect(messages(text)).toBeVisible({ timeout: 3000 });
-  await expect(pending).toHaveText('发送中');
+  await expect(pending).toHaveText(text);
+  await expect(pending).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(page.getByTestId('im-pending-chat-error')).toHaveCount(0);
+  await expect(page.getByTestId('im-message-content').filter({ has: pending })).toHaveText(text);
   const before = await request(`/threads/${original.id}`);
   assert.equal(before.messages.some(message => message.text === text), false);
   console.log('PASS the existing local chat shows an uncommitted outgoing bubble while its write is held');
@@ -104,10 +107,10 @@ try {
   await expect(input).toHaveValue(otherDraft);
   await expect(page.getByTestId('im-error')).toHaveCount(0);
   await page.getByTestId(`im-chat-${original.id}`).click();
-  await expect(pending).toHaveText('发送尚未确认');
+  await expect(page.getByTestId('im-pending-chat-error')).toHaveText('发送尚未确认');
   await expect(input).toHaveValue(nextDraft);
   await page.reload();
-  await expect(pending).toHaveText('发送尚未确认');
+  await expect(page.getByTestId('im-pending-chat-error')).toHaveText('发送尚未确认');
   await send.click();
   await expect(pending).toHaveCount(0);
   await expect(messages(text)).toHaveCount(1);
@@ -122,7 +125,10 @@ try {
   await input.fill(duplicate);
   await send.click();
   await duplicateCaptured.promise;
-  await expect(pending).toHaveText('发送中');
+  await expect(pending).toHaveText(duplicate);
+  await expect(pending).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(page.getByTestId('im-pending-chat-error')).toHaveCount(0);
+  await expect(page.getByTestId('im-message-content').filter({ has: pending })).toHaveText(duplicate);
   await expect(messages(duplicate)).toHaveCount(2);
   await input.fill(nextDraft);
   commitDuplicate.resolve();

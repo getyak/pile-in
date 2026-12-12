@@ -254,10 +254,33 @@ struct FriendsTransport: Sendable {
         account: AccountCredentials, sourceID: String, agentID: String,
         command: RoomAccountWorkspaceCommand, isCurrent: () -> Bool
     ) async throws -> SourceState.Thread {
+        let result = try await workspaceResult(account: account, sourceID: sourceID, agentID: agentID,
+                                               request: command.fields, isSend: command.isSend, isCurrent: isCurrent)
+        if let thread = result.confirmedThread(command: command, agentID: agentID) { return thread }
+        if command.isSend {
+            throw RoomServerError(status: 503, message: String(localized: "The Mac has not confirmed the request. Try again."),
+                                  code: "owned_workspace_timeout")
+        }
+        throw RoomServerError(status: 404, message: String(localized: "This workspace conversation is unavailable."))
+    }
+
+    @MainActor
+    func accountAgentInfo(account: AccountCredentials, sourceID: String, agentID: String,
+                          isCurrent: () -> Bool) async throws -> RoomOwnedAgentDetails.Info? {
+        let result = try await workspaceResult(account: account, sourceID: sourceID, agentID: agentID,
+            request: ["operation": "agent-info", "clientId": UUID().uuidString], isSend: false, isCurrent: isCurrent)
+        guard result.agentId == agentID, result.unavailable != true else { return nil }
+        return result.agentInfo
+    }
+
+    @MainActor
+    private func workspaceResult(account: AccountCredentials, sourceID: String, agentID: String,
+                                 request: [String: String], isSend: Bool,
+                                 isCurrent: () -> Bool) async throws -> RoomAccountWorkspaceResult {
         struct Submission: Decodable, Sendable { let requestId: String }
 
         guard !Task.isCancelled, isCurrent() else { throw CancellationError() }
-        var fields = command.fields
+        var fields = request
         fields["actorCode"] = account.profile.code
         fields["sourceId"] = sourceID
         fields["agentId"] = agentID
@@ -272,16 +295,12 @@ struct FriendsTransport: Sendable {
             let result: RoomAccountWorkspaceResult
             do {
                 result = try await action(RoomAccountWorkspaceResult.self, "owned-workspace-result", token: account.token, fields: query)
-            } catch let error as RoomServerError where command.isSend && error.status == 404 {
+            } catch let error as RoomServerError where isSend && error.status == 404 {
                 // The relay may have discarded the response after the Mac accepted the send.
                 throw unconfirmed
             }
             guard !Task.isCancelled, isCurrent() else { throw CancellationError() }
-            if result.state == .complete {
-                if let thread = result.confirmedThread(command: command, agentID: agentID) { return thread }
-                if command.isSend { throw unconfirmed }
-                throw RoomServerError(status: 404, message: String(localized: "This workspace conversation is unavailable."))
-            }
+            if result.state == .complete { return result }
             try await clock.sleep(until: min(deadline, clock.now + .milliseconds(750)))
         } while clock.now < deadline
         throw unconfirmed

@@ -810,9 +810,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
           <p>{preview.text}</p>
           {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">{sending ? "发送中…" : confirmedJob ? "已发送，正在同步…"
-            : preview.cleared ? "聊天记录已清空，消息未重新发送。"
-            : pendingProcessorChanged ? "云端处理方已更新。请查看说明后确认发送。" : "发送尚未确认"}</small>
+          {!sending && !confirmedJob && <small role="status">{preview.cleared ? "聊天记录已清空，消息未重新发送。"
+            : pendingProcessorChanged ? "云端处理方已更新。请查看说明后确认发送。" : "发送尚未确认"}</small>}
           {!sending && !confirmedJob && !preview.cleared && pendingProcessorChanged &&
             <button className="web-button" type="button" data-testid="web-agent-pending-approve"
               disabled={hostedUnavailable || clearConfirm || Boolean(historyAction || jobAction)}

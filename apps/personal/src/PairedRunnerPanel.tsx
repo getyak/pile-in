@@ -425,7 +425,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
           </div>)}
           {outgoing && !chat.runner.revoked && <div className="friends-message mine" data-testid="runner-pending-message">
             <span>{outgoing.text}</span>
-            <small role="status">{busy ? "发送中…" : outgoing.jobId ? "已发送，正在同步…" : "发送尚未确认"}</small>
+            {!busy && !outgoing.jobId && <small role="status">发送尚未确认</small>}
             {!busy && !outgoing.jobId && <button className="friends-text" type="button" data-testid="runner-pending-discard" onClick={() => {
               // The runner may already have received this message, so its client id stays stored for an identical retry.
               saveDraft(chat.runner.id, draft, { ...outgoing, abandoned: true });

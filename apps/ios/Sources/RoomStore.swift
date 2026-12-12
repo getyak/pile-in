@@ -58,6 +58,7 @@ final class RoomStore {
     private(set) var discoveredMatrixConnections: [AccountSourceDirectory.MatrixConnection] = []
     private(set) var messages: [String: [RoomMessage]] = [:]
     private(set) var incomingInvite: RoomInvitePreview?
+    private(set) var incomingIntroduction: RoomAgentIntroduction?
     private(set) var incomingContact: RoomContactRoute?
     private(set) var incomingSharedCard: RoomSharedPreview?
     private(set) var noticeFocus: RoomPushNotice?
@@ -276,7 +277,6 @@ final class RoomStore {
     }
 
     private struct SourceThread: Decodable { let thread: SourceState.Thread? }
-    private struct OwnedAgentCardReply: Decodable { let profile: RoomAgentCardProfile? }
     @ObservationIgnored private var portraitCache: [RoomPortraitRequest: UIImage] = [:]
     @ObservationIgnored private var portraitLoads: [RoomPortraitRequest: Task<UIImage?, Never>] = [:]
 
@@ -339,6 +339,7 @@ final class RoomStore {
     @ObservationIgnored private var lastCachedAgents: CachedAgentDirectory?
     @ObservationIgnored private var needsSourceDirectoryRefresh = false
     private let agentRunActivities = RoomAgentRunActivities()
+    let requestActivity = RoomRequestActivity()
     private var waitingForProtectedActivityData = !UIApplication.shared.isProtectedDataAvailable
     @ObservationIgnored private var agentRunPushUploads: Set<UUID> = []
     @ObservationIgnored private var agentRunPushStopTasks: [String: (id: UUID, task: Task<Bool, Never>)] = [:]
@@ -1180,6 +1181,16 @@ final class RoomStore {
         try? RoomKeychain.save(sourceCredentials, key: "sources")
         for id in newlyRetired { discardSourceState(id) }
         return true
+    }
+
+    func connectionTitle(for agent: RoomAgent) -> String? {
+        if agent.isShared { return String(localized: "Shared Agent") }
+        let relay = accountWorkspaceRoutes[agent.id]
+        if let route = agentRoutes[agent.id], source(route.sourceId) != nil,
+           onlineSources.contains(route.sourceId) || relay == nil {
+            return String(localized: "Paired Mac")
+        }
+        return relay == nil ? nil : String(localized: "Account relay")
     }
 
     func openAgent(_ agent: RoomAgent) async -> RoomChat? {
@@ -2975,10 +2986,37 @@ final class RoomStore {
             guard self.accountSessionID == route.origin.sessionID, self.account?.token == current.token,
                   result.conversation.id == card.conversationId else { return .unconfirmed }
             if isActive(), !Task.isCancelled, self.isCurrentAgentExcerptRoute(route) {
-                self.retainSharedMessages(result, card: card)
+                self.retainSharedMessages(result, card: card, outgoingClientID: submission.clientID)
             }
             return .sent
         }
+    }
+
+    // A private display name never changes the workspace identity or the name on shared cards.
+    private var agentNicknames = UserDefaults.standard.dictionary(forKey: "room.agentNicknames") as? [String: String] ?? [:]
+
+    private func nicknameKey(_ id: String) -> String? {
+        guard let account else { return nil }
+        return Self.fingerprint(friendsTextAccountBinding(account) + "\n" + id)
+    }
+
+    func nickname(for id: String) -> String? {
+        nicknameKey(id).flatMap { agentNicknames[$0] }
+    }
+
+    func setNickname(_ name: String, for id: String, sessionID: UUID) {
+        guard sessionID == accountSessionID, let key = nicknameKey(id),
+              agents.contains(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= 40, trimmed.rangeOfCharacter(from: .controlCharacters) == nil else { return }
+        agentNicknames[key] = trimmed.isEmpty ? nil : trimmed
+        UserDefaults.standard.set(agentNicknames, forKey: "room.agentNicknames")
+    }
+
+    func displayTitle(for chat: RoomChat) -> String {
+        if chat.kind == .friend, let alias = contactPreferences?[chat.id]?.alias, !alias.isEmpty { return alias }
+        if chat.kind == .agent, let id = chat.agentID, let nickname = nickname(for: id) { return nickname }
+        return chat.title
     }
 
     private func friendsTextAccountBinding(_ account: AccountCredentials) -> String {
@@ -3322,13 +3360,32 @@ final class RoomStore {
         agents.first { $0.id == agent.id }?.canShare == true
     }
 
-    func agentOwnerShareURL(_ agent: RoomAgent) -> URL? {
+    func introduction(for agent: RoomAgent) -> RoomAgentIntroduction? {
         guard let account, let current = agents.first(where: { $0.id == agent.id }) else { return nil }
-        if !current.isShared {
-            return RoomContactShareLink.make(code: account.profile.code, origin: account.origin)
+        let owner = current.isShared ? sharedCards[current.id]?.card.ownerCode : account.profile.code
+        guard let owner else { return nil }
+        return RoomAgentIntroduction.make(name: current.name, code: owner, origin: account.origin)
+    }
+
+    func introduction(in value: String) -> RoomAgentIntroduction? {
+        guard value.contains("?agentProfile="), let origin = RoomHTTP.origin(serviceAddress) else { return nil }
+        return RoomAgentIntroduction.parse(value, origin: origin)
+    }
+
+    func queueIntroduction(_ card: RoomAgentIntroduction, agent: RoomAgent, recipient: String, sessionID: UUID) async -> Bool {
+        guard sessionID == accountSessionID, introduction(for: agent) == card,
+              let friend = acceptedFriends.first(where: { $0.id == recipient }) else { return false }
+        let chat = chats.first { $0.kind == .friend && $0.id == friend.id }
+            ?? RoomChat(id: friend.id, title: friend.name, summary: "", kind: .friend, time: nil, unreadCount: 0)
+        // A share can originate outside a chat. The outbox needs the timeline for ordering and reconciliation.
+        guard let scope = friendsConversationScope(in: chat) else { return false }
+        if messages[chat.id] == nil {
+            guard await loadMessages(chat: chat) else { return false }
         }
-        guard let code = sharedCards[current.id]?.card.ownerCode else { return nil }
-        return RoomContactShareLink.make(code: code, origin: account.origin)
+        guard !Task.isCancelled, sessionID == accountSessionID, introduction(for: agent) == card,
+              acceptedFriends.contains(friend), friendsConversationScope(in: chat) == scope,
+              messages[chat.id] != nil else { return false }
+        return queueFriendsText(card.url.absoluteString, in: chat, targetAgentID: nil, replyTo: nil)
     }
 
     func supportsEmailSharing(_ agent: RoomAgent) -> Bool {
@@ -3453,6 +3510,7 @@ final class RoomStore {
                     .action(RoomSharedConversation.self, "card-withdraw", token: current.token,
                             fields: ["token": card.token, "conversationId": card.conversationId, "requestId": requestId])
                 guard self.account?.token == current.token, result.conversation.id == card.conversationId else { return false }
+                if self.requestActivity.requestID == requestId { self.requestActivity.stop(result: .withdrawn) }
                 if let live = self.invalidateSharedMessageReads(chat.id, matching: card) {
                     if live.version == cached.version && self.sharedCardRevision == revision {
                         self.retainSharedMessages(result, card: live.card)
@@ -3666,11 +3724,22 @@ final class RoomStore {
         return (route, transport)
     }
 
-    func ownedAgentCard(_ agent: RoomAgent) async -> RoomAgentCardProfile? {
-        guard let (route, transport) = try? sharingSource(agent),
-              let result = try? await transport.call(OwnedAgentCardReply.self, "agents/\(route.value)/card"),
-              isCurrentSource(transport), !Task.isCancelled else { return nil }
-        return result.profile
+    func ownedAgentCard(_ agent: RoomAgent) async -> RoomOwnedAgentDetails? {
+        guard !agent.isShared, let current = account else { return nil }
+        let sessionID = accountSessionID
+        let relay = accountWorkspaceRoutes[agent.id]
+        func isCurrent() -> Bool {
+            !Task.isCancelled && accountSessionID == sessionID && account?.token == current.token &&
+                agents.contains { $0.id == agent.id && !$0.isShared } && accountWorkspaceRoutes[agent.id] == relay
+        }
+        if let (route, transport) = try? sharingSource(agent), onlineSources.contains(route.sourceId) || relay == nil,
+           let result = try? await transport.call(RoomOwnedAgentDetails.self, "agents/\(route.value)/card"),
+           isCurrent(), isCurrentSource(transport) { return result }
+        guard let relay, isCurrent(), accountWorkspaceOnline(relay.sourceID) else { return nil }
+        let info = try? await FriendsTransport(http: http, origin: current.origin).accountAgentInfo(
+            account: current, sourceID: relay.sourceID, agentID: relay.agentID, isCurrent: isCurrent)
+        guard isCurrent(), let info else { return nil }
+        return RoomOwnedAgentDetails(profile: nil, agentInfo: info)
     }
 
     func avatar(for chat: RoomChat) -> RoomAvatarContent {
@@ -3901,11 +3970,16 @@ final class RoomStore {
     func handleIncomingURL(_ url: URL) async {
         guard let origin = RoomHTTP.origin(serviceAddress) else { return }
         let invite = Self.serviceLink(url, origin: origin, field: "invite") != nil
+        let card = introduction(in: url.absoluteString)
         let contact = RoomContactShareLink.code(in: url, origin: origin)
         let shared = Self.serviceLink(url, origin: origin, field: "card") != nil
-        guard invite || contact != nil || shared else { return }
+        guard invite || card != nil || contact != nil || shared else { return }
         guard session != nil else { deferredInviteURL = url; return }
         deferredInviteURL = nil
+        if let card {
+            incomingIntroduction = card
+            return
+        }
         let sessionID = accountSessionID
         if let contact {
             let route = RoomContactRoute(code: contact, sessionID: sessionID)
@@ -3923,6 +3997,7 @@ final class RoomStore {
         }
     }
 
+    func clearIncomingIntroduction() { incomingIntroduction = nil }
     func clearIncomingInvite() { incomingInvite = nil }
     func clearIncomingContact() { incomingContact = nil }
     func clearIncomingSharedCard() { incomingSharedCard = nil }
@@ -4391,10 +4466,45 @@ final class RoomStore {
         }
     }
 
+    func toggleRequestActivity(_ item: RoomSentAgentRequest, sessionID: UUID) {
+        guard accountSessionID == sessionID, item.status == .pending else { return }
+        if requestActivity.requestID == item.id {
+            requestActivity.stop()
+        } else if !requestActivity.start(request: item.id, conversation: item.conversationId, date: item.requestedAt) {
+            errorMessage = String(localized: "Live Activities are unavailable. Check Settings and try again.")
+        }
+    }
+
+    func reconcileRequests(_ items: [RoomSentAgentRequest], sessionID: UUID) {
+        guard sessionID == accountSessionID else { return }
+        requestActivity.reconcile(items)
+    }
+
+    func watchSentRequest() async {
+        let session = accountSessionID
+        guard let id = requestActivity.requestID else { return }
+        var filter: String? = id
+        while !Task.isCancelled, accountSessionID == session, requestActivity.requestID == id {
+            do {
+                let page = try await sentAgentRequests(sessionID: session, query: "", status: nil, before: nil, requestID: filter)
+                guard requestActivity.requestID == id else { return }
+                reconcileRequests(page.requests, sessionID: session)
+            } catch let error as RoomServerError where error.status == 400 && filter != nil {
+                // Older services only support the unfiltered first page.
+                filter = nil
+                continue
+            } catch {
+                // Leave freshness unchanged until a verified response arrives.
+            }
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        }
+    }
+
     func sentAgentRequests(sessionID: UUID, query: String, status: RoomSentAgentRequest.Status?,
-                           before: RoomReceivedAgentPage.Cursor?) async throws -> RoomSentAgentRequestsPage {
+                           before: RoomReceivedAgentPage.Cursor?, requestID: String? = nil) async throws -> RoomSentAgentRequestsPage {
         guard accountSessionID == sessionID, let current = account else { throw CancellationError() }
         var fields = ["actorCode": current.profile.code, "query": String(decoding: query.utf16.prefix(80), as: UTF16.self)]
+        fields["requestId"] = requestID
         fields["status"] = status?.rawValue
         var objects: [String: [String: any Sendable]] = [:]
         if let before { objects["before"] = ["createdAt": before.createdAt, "id": before.id] }
@@ -4410,6 +4520,7 @@ final class RoomStore {
             .action(Success.self, "card-sent-request-withdraw", token: current.token,
                     fields: ["actorCode": current.profile.code, "requestId": item.id])
         guard accountSessionID == sessionID, !Task.isCancelled else { throw CancellationError() }
+        if requestActivity.requestID == item.id { requestActivity.stop(result: .withdrawn) }
     }
 
     func openSentAgentRequest(_ item: RoomSentAgentRequest, sessionID: UUID) async throws -> RoomChat? {
@@ -4516,7 +4627,9 @@ final class RoomStore {
         openingNotice = notice.presentationId
         noticeApprovalAuthority = nil
         var approvalAuthority: RoomApprovalNoticeAuthority?
-        if notice.kind == "friend" {
+        if notice.kind == "request-result" {
+            guard await refreshFriendsState(current) != nil, sentAgentRequestsRevision != nil else { return }
+        } else if notice.kind == "friend" {
             guard let state = await refreshFriendsState(current), !Task.isCancelled, accountSessionID == sessionID,
                   account?.token == current.token, openingNotice == notice.presentationId,
                   let access = state.directMessageAccess(for: notice.id),
@@ -4562,6 +4675,9 @@ final class RoomStore {
             noticeApprovalAuthority = nil
         }
         guard openingNotice == notice.presentationId else { return false }
+        if notice.kind == "request-result" {
+            return noticeAccount(notice) != nil && sentAgentRequestsRevision != nil
+        }
         if notice.kind == "approval" {
             guard noticeAccount(notice) != nil, let target = notice.approvalTarget, let authority = noticeApprovalAuthority,
                   approval(for: target, expected: authority) != nil else { return false }
@@ -4594,7 +4710,10 @@ final class RoomStore {
     }
 
     private func noticeAccount(_ notice: RoomPushNotice) -> AccountCredentials? {
-        guard let current = account, ["friend", "group", "approval"].contains(notice.kind),
+        if notice.kind == "request-result" && (notice.id != "sent" || notice.recipientService == nil || notice.recipientCode == nil) {
+            return nil
+        }
+        guard let current = account, ["friend", "group", "approval", "request-result"].contains(notice.kind),
               notice.recipientCode.map({ $0 == current.profile.code }) ?? (notice.kind != "group") else { return nil }
         if let fingerprint = notice.recipientService {
             guard notice.recipientCode == current.profile.code,
@@ -4690,6 +4809,7 @@ final class RoomStore {
         portraitLoads.removeAll()
         portraitCache.removeAll()
         startingAgentRunActivity = nil
+        requestActivity.stop()
         stopAgentRunActivity()
         if let current = account {
             let partition = localPartition(current)
@@ -4716,6 +4836,7 @@ final class RoomStore {
         pendingInvite = nil
         incomingInvite = nil
         incomingContact = nil
+        incomingIntroduction = nil
         incomingSharedCard = nil
         sharedCards = [:]
         sharedCardRevision = nil
@@ -5211,6 +5332,10 @@ final class RoomStore {
         if result.shareExpired == true || sharedAccess[key] != "expired" {
             sharedAccess[key] = result.shareExpired == true ? "expired" : result.access
         }
+        if outgoingClientID != nil, result.access == "pending", result.shareExpired != true,
+           let id = result.pendingRequestId, id == result.sentMessageId, id != pendingSharedRequests[key], sentAgentRequestsRevision != nil {
+            requestActivity.start(request: id, conversation: card.conversationId, date: Date())
+        }
         pendingSharedRequests[key] = result.pendingRequestId
         let previousHead = sharedReadHeads[key]
         rememberSharedReadHead(sequence: result.readSequence, baseline: result.readBaseline, for: key)
@@ -5397,7 +5522,8 @@ final class RoomStore {
             }
             let previewTime = latestPreview == nil ? last?.time ?? times[friend.id] : latestPreview?.createdAt
             let time = [previewTime, directInbox?[friend.id]?.lastMessageAt].compactMap { $0 }.max()
-            return RoomChat(id: friend.id, title: friend.name, summary: summary, kind: .friend,
+            let preview = introduction(in: summary).map { String(localized: "Agent card · \($0.name)") } ?? summary
+            return RoomChat(id: friend.id, title: friend.name, summary: preview, kind: .friend,
                             time: time, unreadCount: unread ? 1 : 0,
                             manualUnread: conversationReads?["direct/" + friend.id]?.manualUnread == true)
         }

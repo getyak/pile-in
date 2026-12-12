@@ -78,7 +78,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
   const artifactAction = async (body: GroupArtifactAction): Promise<GroupArtifact> => { const { action, ...input } = body; const result = await onAction({ type: action === 'create' ? 'artifact_create' : action === 'edit' ? 'artifact_edit' : 'artifact_act', ...input }); const artifact = body.artifactId ? result.artifacts.find(a => a.id === body.artifactId) : result.artifacts.find(a => !room.artifacts.some(old => old.id === a.id)); if (!artifact) throw new Error('作品已更新，正在同步'); return artifact; };
   const pendingContent = pendingState && <ChatBubble incoming={false} label="待发消息" testId="group-pending-message">
     <p className="im-pending-chat-text">{pendingState.text}</p>
-    <p className="im-message-notice" role="status">{busy ? '发送中…' : '发送尚未确认'}</p>
+    {!busy && <p className="im-message-notice" role="status">发送尚未确认</p>}
     {!busy && <button className="im-text-button" type="button" onClick={() => {
       try {
         persist(current.current, null);

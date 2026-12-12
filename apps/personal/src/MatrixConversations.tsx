@@ -1031,7 +1031,6 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
         {canSend && outgoing && <ChatBubble incoming={false} label="待发消息" testId="matrix-pending-message">
           <p className="im-pending-chat-text">{outgoing.agentCard ? matrixAgentCardBody(outgoing.agentCard, outgoing.text)
             : outgoing.contactCard ? matrixContactCardBody(outgoing.contactCard, outgoing.text) : outgoing.text}</p>
-          <p className="im-message-notice" role="status">等待发送确认</p>
         </ChatBubble>}
       </div>
       {historyStatus !== "latest" && <button type="button" className="im-new-messages matrix-jump-to-latest" data-testid="matrix-jump-to-latest" onClick={event => {

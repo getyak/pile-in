@@ -16,6 +16,14 @@ struct RoomAccountWorkspaceTest {
         precondition(directory.sources.map(\.connectionStatus) == ["online", "offline", "pairing required", "setup required on Mac"])
         precondition(directory.sources.map { $0.webChat?.online } == [true, false, nil, nil])
 
+        let limits = try JSONDecoder().decode(RoomAccountWorkspaceResult.self, from: Data("""
+        {"state":"complete","agentId":"agent","agentInfo":{"quota":{"status":"available",
+         "windows":[{"remainingPercent":0,"windowMinutes":300},{"remainingPercent":81,"windowMinutes":10080}],
+         "credits":{"unlimited":false,"balance":"12.50"}}}}
+        """.utf8))
+        precondition(limits.agentInfo?.quota.windows.map(\.remainingPercent) == [0, 81])
+        precondition(limits.agentInfo?.quota.credits?.balance == "12.50")
+        precondition(limits.thread == nil)
         let open = RoomAccountWorkspaceCommand.open(clientID: "open-receipt")
         precondition(open.fields == ["operation": "open", "clientId": "open-receipt"])
         let send = RoomAccountWorkspaceCommand.send(threadID: "thread", clientID: "send-receipt", text: "hello")

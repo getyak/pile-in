@@ -164,6 +164,8 @@ struct RoomAgentPortrait: View {
     let size: CGFloat
     var image: UIImage? = nil
 
+    var isProfile = false
+
     private static let assets = [
         "agentroom": "Roomie", "codex": "AgentCardCodex", "pi": "AgentCardPi", "claude": "AgentCardClaude",
         "gemini": "AgentCardGemini", "opencode": "AgentCardOpenCode", "grokbot": "AgentCardGrok",
@@ -180,7 +182,9 @@ struct RoomAgentPortrait: View {
                 LocalAgentPortrait(svg: svg).id(svg)
             } else if profile.avatar == nil, profile.icon == "auto",
                       let harness = profile.harness, let asset = Self.assets[harness] {
-                Image(asset).resizable().scaledToFit().padding(harness == "agentroom" ? 0 : size * 0.2)
+                Image(asset).resizable().scaledToFit()
+                    .padding(harness == "agentroom" ? 0 : size * (isProfile ? 0.10 : 0.2))
+                    .background(isProfile ? Color.white : Color.clear)
             } else {
                 Image(systemName: icon(profile.icon))
                     .font(.system(size: size * 0.43, weight: .medium))
@@ -1042,7 +1046,7 @@ struct RoomLinkShareActions: View {
     }
 }
 
-private struct RoomShareQRCode: View {
+struct RoomShareQRCode: View {
     let url: URL
     let name: String
     @Environment(\.dismiss) private var dismiss
@@ -1091,7 +1095,7 @@ private struct RoomShareQRCode: View {
         }
     }
 
-    private static func png(for url: URL) -> Data? {
+    static func png(for url: URL) -> Data? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(url.absoluteString.utf8)
         filter.correctionLevel = "M"

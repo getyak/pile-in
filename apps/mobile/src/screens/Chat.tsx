@@ -288,7 +288,6 @@ function MessageItem({
           )}
         </View>
       )}
-      {m.status === "sending" && <Text style={s.meta}>Sending…</Text>}
       {m.status === "failed" && (
         <Pressable testID="message-failed" accessibilityRole="button" onPress={onRetry} style={s.failed}>
           <Text style={s.failedText}>Not sent. Tap to retry.</Text>

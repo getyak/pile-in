@@ -9,6 +9,7 @@ struct RoomRootView: View {
     @State private var sheet: RoomSheet?
     @State private var chatPath: [RoomWorkspaceDestination] = []
     @State private var inboxPath: [RoomInboxDestination] = []
+    @State private var pendingSentSession: UUID?
     @State private var friendPath: [RoomWorkspaceDestination] = []
     @State private var openedChats: [String: RoomChat] = [:]
     @State private var drafts = RoomDraftEditor()
@@ -41,6 +42,7 @@ struct RoomRootView: View {
             sheet = nil
             chatPath.removeAll()
             inboxPath.removeAll()
+            pendingSentSession = nil
             friendPath.removeAll()
             openedChats.removeAll()
             drafts.reset()
@@ -65,6 +67,11 @@ struct RoomRootView: View {
                 clearExcerptDraft(route)
             } catch {}
         }
+        .onChange(of: store.incomingIntroduction, initial: true) { _, card in
+            guard let card else { return }
+            store.clearIncomingIntroduction()
+            sheet = .introduction(card)
+        }
         .onChange(of: store.incomingContact, initial: true) { _, route in
             guard let route, store.accountSessionID == route.sessionID else { return }
             store.clearIncomingContact()
@@ -78,7 +85,20 @@ struct RoomRootView: View {
         .onChange(of: store.incomingSharedCard, initial: true) { _, preview in
             if let preview { sheet = .sharedCard(preview) }
         }
+        .onChange(of: store.sentAgentRequestsRevision) { _, revision in
+            guard revision != nil, pendingSentSession == store.accountSessionID else { return }
+            openSentRequests()
+        }
         .onOpenURL { url in
+            if url == SentRequestAttributes.url {
+                if store.isRestoringAccount {
+                    pendingSentSession = store.accountSessionID
+                } else {
+                    openSentRequests()
+                }
+                return
+            }
+            pendingSentSession = nil
             Task {
                 if let routeID = AgentRunActivityAttributes.routeID(for: url) {
                     if let chat = await store.openAgentRunActivity(routeID) { showChat(chat) }
@@ -140,7 +160,10 @@ struct RoomRootView: View {
             }
             Tab("Inbox", systemImage: "tray", value: RoomTab.inbox) {
                 NavigationStack(path: $inboxPath) {
-                    RoomInboxView(store: store, pendingRequests: pendingRequests, invitationCount: invitationCount) {
+                    RoomInboxView(store: store, pendingRequests: pendingRequests, invitationCount: invitationCount, navigate: { destination in
+                        if case .request(let approval) = destination { sheet = .review(approval) }
+                        else { inboxPath.append(destination) }
+                    }) {
                         friendPath.removeAll()
                         tab = .friends
                     }
@@ -180,6 +203,18 @@ struct RoomRootView: View {
         .accessibilityIdentifier("room-tabs")
         .sheet(item: $sheet) { target in
             switch target {
+            case .review(let approval):
+                NavigationStack {
+                    RoomApprovalView(store: store, initialApproval: approval, openChat: showChat)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close", systemImage: "xmark") { sheet = nil }
+                                    .accessibilityIdentifier("room-approval-close")
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             case .compose:
                 RoomNewChatView(store: store, openChat: showChat, addFriend: { sheet = .addFriend },
                                 addSource: { sheet = .source }, createGroup: { sheet = .createGroup })
@@ -195,6 +230,15 @@ struct RoomRootView: View {
                 RoomAddFriendView(store: store, matrix: matrix, initialInput: address, openMatrixContact: showMatrixContact)
             case .friendCode:
                 RoomFriendCodeView(store: store) { sheet = nil }
+            case .introduction(let card):
+                RoomIntroductionView(card: card) {
+                    if card.code == store.session?.code {
+                        sheet = .account
+                    } else if let origin = RoomHTTP.origin(store.serviceAddress),
+                              let contact = RoomContactShareLink.make(code: card.code, origin: origin) {
+                        Task { await store.handleIncomingURL(contact) }
+                    }
+                }
             case .incomingInvite(let invite):
                 RoomIncomingInviteView(store: store, invite: invite)
             case .source:
@@ -227,6 +271,17 @@ struct RoomRootView: View {
                                        store.contactProfile(for: contact)?.relationship.canMessage == true else { return }
                                  follow(.contact(contact), in: path)
                              } : nil,
+                             openProfile: { id, isAgent in
+                                 guard tab == owner, path.wrappedValue.last == destination else { return }
+                                 if isAgent {
+                                     guard chat.kind == .agent, chat.agentID == id else { return }
+                                     follow(.agent(id, store.accountSessionID), in: path)
+                                 } else {
+                                     let route = RoomContactRoute(code: id, sessionID: store.accountSessionID)
+                                     guard store.contactProfile(for: route) != nil else { return }
+                                     follow(.contact(route), in: path)
+                                 }
+                             },
                              stageForward: { target, text in
                                  guard tab == owner, path.wrappedValue.last == destination, sheet == nil,
                                        scenePhase == .active, agentExcerptDraft?.route.target.chatID != target.id,
@@ -265,6 +320,17 @@ struct RoomRootView: View {
                     }
             } else {
                 ContentUnavailableView("Chat unavailable", systemImage: "bubble.left")
+            }
+        case .agent(let id, let session):
+            if session == store.accountSessionID, let agent = store.agents.first(where: { $0.id == id }) {
+                let origin = path.wrappedValue.dropLast().last?.chatID.flatMap { chatForDestination($0) }
+                RoomAgentDetailView(store: store, agent: agent, originatingChat: origin) { chat in
+                    guard session == store.accountSessionID, tab == owner, path.wrappedValue.last == destination else { return }
+                    openedChats[chat.id] = chat
+                    follow(.chat(.init(chat, store: store)), in: path)
+                }
+            } else {
+                ContentUnavailableView("This workspace conversation is unavailable.", systemImage: "person.crop.circle")
             }
         case .contact(let route):
             RoomContactAgentsView(store: store, route: route, isActive: isActive) { chat in
@@ -329,9 +395,20 @@ struct RoomRootView: View {
         return nil
     }
 
+    private func openSentRequests() {
+        pendingSentSession = nil
+        guard store.session != nil, store.sentAgentRequestsRevision != nil else { return }
+        sheet = nil
+        tab = .inbox
+        inboxPath = [.sentRequests]
+    }
+
     private func showNotice(_ notice: RoomPushNotice) {
+        pendingSentSession = nil
         guard store.session != nil else { return }
         switch notice.kind {
+        case "request-result":
+            openSentRequests()
         case "approval":
             guard let approval = store.approval(for: notice) else { return }
             sheet = nil
@@ -400,6 +477,7 @@ private struct RoomChatVisit: Hashable {
 private enum RoomWorkspaceDestination: Hashable {
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
+    case agent(String, UUID)
     case encryptedChats(RoomMatrixOwner)
     case matrixContact(String, owner: RoomMatrixOwner, sessionID: UUID)
 
@@ -423,6 +501,7 @@ private enum RoomTab: Hashable {
 }
 
 private enum RoomSheet: Identifiable {
+    case review(RoomApproval)
     case compose
     case createGroup
     case account
@@ -430,12 +509,14 @@ private enum RoomSheet: Identifiable {
     case scan
     case matrixInvite(String)
     case friendCode
+    case introduction(RoomAgentIntroduction)
     case incomingInvite(RoomInvitePreview)
     case sharedCard(RoomSharedPreview?)
     case source
 
     var id: String {
         switch self {
+        case .review(let approval): "review-" + approval.id
         case .compose: "compose"
         case .createGroup: "createGroup"
         case .account: "account"
@@ -443,6 +524,7 @@ private enum RoomSheet: Identifiable {
         case .scan: "scan"
         case .matrixInvite(let address): "matrix-invite-\(address)"
         case .friendCode: "friendCode"
+        case .introduction(let card): card.url.absoluteString
         case .incomingInvite(let invite): "invite-\(invite.code)"
         case .source: "source"
         case .sharedCard: "sharedCard"
@@ -540,7 +622,8 @@ private struct RoomChatList: View {
     private func results(matching query: String) -> [RoomChat] {
         store.chats.filter { chat in
             showsArchived == (store.organization(of: chat)?.archived == true) &&
-                filter.includes(chat) && chat.matchesDirectorySearch(query, workspace: store.directoryWorkspace(for: chat))
+                filter.includes(chat) && (chat.matchesDirectorySearch(query, workspace: store.directoryWorkspace(for: chat))
+                    || store.displayTitle(for: chat).localizedStandardContains(query))
         }.sorted { first, second in
             let firstTime = first.time ?? .distantPast
             let secondTime = second.time ?? .distantPast
@@ -568,7 +651,7 @@ private struct RoomChatList: View {
                 RoomPinnedStrip {
                     ForEach(pinned) { chat in
                         NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
-                            RoomPinnedIdentity(name: chat.title, unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
+                            RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.pinnedPortraitSize,
                                            content: store.avatar(for: chat), store: store)
@@ -779,7 +862,7 @@ private struct RoomChatRow: View {
         } details: {
             layout {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(chat.title)
+                    Text(store.displayTitle(for: chat))
                         .font(.body.weight(chat.isUnread ? .bold : .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(accessibilitySize ? nil : 2)
@@ -862,7 +945,8 @@ private struct RoomAgentList: View {
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let results = store.agents.filter {
-            filter.includes($0, matching: query, visibility: organization($0).visibility)
+            filter.includes($0, matching: store.nickname(for: $0.id)?.localizedStandardContains(query) == true ? "" : query,
+                            visibility: organization($0).visibility)
         }.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
@@ -884,7 +968,7 @@ private struct RoomAgentList: View {
                         NavigationLink {
                             RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
                         } label: {
-                            RoomPinnedIdentity(name: agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
+                            RoomPinnedIdentity(name: store.nickname(for: agent.id) ?? agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
                                 avatar(agent, size: RoomDirectoryMetrics.pinnedPortraitSize)
                             }
                         }
@@ -1027,7 +1111,7 @@ private struct RoomAgentList: View {
                 } details: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(agent.name)
+                            Text(store.nickname(for: agent.id) ?? agent.name)
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
@@ -1096,6 +1180,7 @@ private struct RoomInboxView: View {
     let store: RoomStore
     let pendingRequests: [RoomApproval]
     let invitationCount: Int
+    let navigate: (RoomInboxDestination) -> Void
     let showAgentInvitations: () -> Void
 
     private var hasInvitations: Bool {
@@ -1108,75 +1193,175 @@ private struct RoomInboxView: View {
 
     var body: some View {
         List {
-            RoomDirectoryHeading(title: "Inbox")
-                .roomDirectoryHeadingRow()
-            if !pendingRequests.isEmpty || hasInvitations {
-                Section("Needs your attention") {
-                    if hasInvitations { agentInvitations }
-                    ForEach(pendingRequests) { RoomInboxRequestRow(approval: $0) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 19) {
+                    pendingLabel
+                    Spacer(minLength: 0)
+                    shortcuts
                 }
-            } else {
-                if store.busy && !hasHistory {
-                    RoomLoadingView(title: "Loading requests")
-                        .listRowBackground(Color.clear)
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 38, weight: .medium))
-                            .foregroundStyle(RoomTheme.online)
-                            .accessibilityHidden(true)
-                            .padding(.bottom, 4)
-                        Text("You're all caught up").font(.title3.bold())
-                        Text("New requests and invitations will appear here.")
-                            .font(.subheadline)
-                            .foregroundStyle(RoomTheme.secondaryText)
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                    .listRowBackground(Color.clear)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("room-inbox-empty")
+                VStack(alignment: .leading, spacing: 0) {
+                    pendingLabel
+                    shortcuts
                 }
             }
-            if store.sentAgentRequestsRevision != nil || hasHistory {
-                Section {
-                    if store.sentAgentRequestsRevision != nil {
-                        NavigationLink(value: RoomInboxDestination.sentRequests) {
-                            Label("Sent Agent requests", systemImage: "paperplane")
-                        }
-                        .listRowBackground(RoomTheme.surface)
-                        .accessibilityIdentifier("room-sent-agent-requests")
+            .buttonStyle(.plain)
+            .listRowInsets(EdgeInsets(top: 0, leading: 19, bottom: 0, trailing: 19))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .overlay(alignment: .bottom) { Rectangle().fill(.quaternary).frame(height: 0.5) }
+            if hasInvitations {
+                Button(action: showAgentInvitations) {
+                    HStack(spacing: 13) {
+                        RoomRequestGlyph(symbol: "sparkles", tint: RoomTheme.accent)
+                        Text("Agent invitations").font(.headline)
+                        Spacer()
+                        if invitationCount > 0 { RoomChatUnreadIndicator(count: invitationCount) }
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
                     }
-                    if hasHistory {
-                        NavigationLink(value: RoomInboxDestination.history) {
-                            Label("Request history", systemImage: "clock.arrow.circlepath")
-                        }
-                        .listRowBackground(RoomTheme.surface)
-                        .accessibilityIdentifier("room-inbox-history")
+                    .padding(15)
+                }
+                .buttonStyle(.plain)
+                .roomDirectoryListRow()
+                .accessibilityIdentifier("room-received-agent-inbox")
+            }
+            if !pendingRequests.isEmpty {
+                ForEach(pendingRequests) { approval in
+                    RoomInboxRequestRow(approval: approval, review: { navigate(.request(approval)) })
+                }
+            } else if !hasInvitations {
+                Group {
+                    if store.busy && !hasHistory {
+                        RoomLoadingView(title: "Loading requests")
+                    } else {
+                        RoomClearInbox()
+                            .accessibilityIdentifier("room-inbox-empty")
                     }
                 }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(RoomTheme.page.ignoresSafeArea())
+        .background(RoomTheme.surface.ignoresSafeArea())
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh() }
         .accessibilityIdentifier("room-approval-list")
     }
 
-    private var agentInvitations: some View {
-        Button(action: showAgentInvitations) {
-            LabeledContent {
-                if invitationCount > 0 { Text(invitationCount.formatted()) }
-            } label: {
-                Label("Agent invitations", systemImage: "sparkles")
+    private var pendingLabel: some View {
+        HStack(spacing: 6) {
+            Text("Pending")
+            if pendingRequests.count + invitationCount > 0 {
+                Text((pendingRequests.count + invitationCount).formatted())
+                    .foregroundStyle(RoomTheme.accent).monospacedDigit()
             }
         }
-        .listRowBackground(RoomTheme.surface)
-        .accessibilityIdentifier("room-received-agent-inbox")
+        .font(.subheadline.weight(.semibold))
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minHeight: 44)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var shortcuts: some View {
+        if store.sentAgentRequestsRevision != nil {
+            Button { navigate(.sentRequests) } label: {
+                shortcut("Sent", "paperplane")
+            }
+            .accessibilityIdentifier("room-sent-agent-requests")
+        }
+        if hasHistory {
+            Button { navigate(.history) } label: {
+                shortcut("History", "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("room-inbox-history")
+        }
+    }
+
+    private func shortcut(_ title: LocalizedStringKey, _ icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+            Text(title)
+        }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(RoomTheme.secondaryText)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+    }
+}
+
+private struct RoomClearInbox: View {
+    var body: some View {
+        VStack(spacing: 9) {
+            Canvas { context, _ in
+                let ink = Color(red: 0.33, green: 0.31, blue: 0.91)
+                let center = CGPoint(x: 120, y: 76)
+                context.fill(Path(ellipseIn: CGRect(x: 6, y: -32, width: 228, height: 216)),
+                             with: .radialGradient(Gradient(colors: [ink.opacity(0.17), .clear]),
+                                                   center: center, startRadius: 0, endRadius: 108))
+                var trail = Path()
+                trail.move(to: .init(x: 13, y: 107))
+                trail.addCurve(to: .init(x: 75, y: 94), control1: .init(x: 61, y: 150), control2: .init(x: 111, y: 92))
+                trail.addCurve(to: .init(x: 117, y: 76), control1: .init(x: 45, y: 98), control2: .init(x: 91, y: 142))
+                context.stroke(trail, with: .color(RoomTheme.accent.opacity(0.43)),
+                               style: .init(lineWidth: 1.6, lineCap: .round, dash: [3, 5]))
+                func fold(_ points: [CGPoint], _ colors: [Color]) {
+                    var path = Path()
+                    path.addLines(points)
+                    path.closeSubpath()
+                    context.fill(path, with: .linearGradient(Gradient(colors: colors),
+                        startPoint: .init(x: 90, y: 95), endPoint: .init(x: 168, y: 20)))
+                }
+                let tip = CGPoint(x: 173, y: 22)
+                let crease = CGPoint(x: 112, y: 78)
+                fold([.init(x: 74, y: 61), tip, crease], [.init(red: 0.57, green: 0.64, blue: 1), .cyan])
+                fold([crease, tip, .init(x: 111, y: 105)], [Color.indigo, ink])
+                fold([.init(x: 111, y: 105), .init(x: 123, y: 81), .init(x: 137, y: 87)], [.indigo, .white])
+                fold([.init(x: 120, y: 81), tip, .init(x: 156, y: 106)], [ink, .init(red: 0.54, green: 0.59, blue: 1)])
+                for (x, y, r) in [(64.0, 37.0, 5.0), (198, 72, 7), (182, 111, 3)] {
+                    var mark = context.resolve(Image(systemName: "sparkle"))
+                    mark.shading = .color(RoomTheme.accent.opacity(0.6))
+                    context.draw(mark,
+                                 in: CGRect(x: x-r, y: y-r, width: r*2, height: r*2))
+                }
+            }
+            .frame(width: 240, height: 150)
+            .accessibilityHidden(true)
+            Text("You're all caught up").font(.title3.bold())
+            Text("New requests and invitations will appear here.")
+                .font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                .frame(maxWidth: 258)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 42)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct RoomRequestGlyph: View {
+    let symbol: String
+    let tint: Color
+    var compact = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: compact ? 16 : 20, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: compact ? 32 : 44, height: compact ? 32 : 44)
+            .background(tint.opacity(0.09), in: .circle)
+            .accessibilityHidden(true)
+    }
+}
+
+extension RoomApproval {
+    var inboxGlyph: RoomRequestGlyph {
+        if id.hasPrefix("request/") { return .init(symbol: "person.badge.plus", tint: RoomTheme.online) }
+        if id.hasPrefix("group-invite/") { return .init(symbol: "person.2.fill", tint: .blue) }
+        if isCardAccessRequest { return .init(symbol: "bubble.left.and.text.bubble.right.fill", tint: RoomTheme.accent) }
+        return .init(symbol: "lock.shield.fill", tint: RoomTheme.attention)
     }
 }
 
@@ -1193,7 +1378,9 @@ private struct RoomInboxHistoryView: View {
             }
             ForEach(history) { RoomInboxRequestRow(approval: $0) }
         }
-        .roomList()
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(RoomTheme.surface.ignoresSafeArea())
         .navigationTitle("Request history")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
@@ -1202,16 +1389,48 @@ private struct RoomInboxHistoryView: View {
 
 private struct RoomInboxRequestRow: View {
     let approval: RoomApproval
+    var review: (() -> Void)?
+
+    private var friend: Bool { approval.id.hasPrefix("request/") && !approval.summary.isEmpty }
 
     var body: some View {
-        NavigationLink(value: RoomInboxDestination.request(approval)) {
-            RoomIdentityRow(name: approval.displayTitle, detail: approval.summary, kind: .inbox,
-                            status: approval.isRoomPending ? approval.source : "\(approval.source) · \(approval.roomStateTitle)")
-                .padding(.horizontal, 11)
-                .padding(.vertical, 3)
+        Group {
+            if let review {
+                Button(action: review) { row }.buttonStyle(.plain)
+            } else {
+                NavigationLink(value: RoomInboxDestination.request(approval)) { row }
+                    .navigationLinkIndicatorVisibility(.hidden)
+            }
         }
-        .roomDirectoryListRow()
+        .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+        .listRowBackground(RoomTheme.surface)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
         .accessibilityIdentifier("room-approval-\(approval.id)")
+    }
+
+    private var row: some View {
+        HStack(spacing: 12) {
+            RoomRequestGlyph(symbol: approval.inboxGlyph.symbol, tint: approval.inboxGlyph.tint, compact: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(friend ? approval.summary : approval.displayTitle)
+                    .font(.body.weight(.medium)).lineLimit(2)
+                let detail = friend ? approval.displayTitle : approval.summary.isEmpty ? approval.source : approval.summary
+                if !detail.isEmpty {
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !approval.isRoomPending {
+                Text(approval.roomStateTitle).font(.caption).foregroundStyle(.secondary)
+            } else if !approval.choices.isEmpty && approval.sourceConsent != .unavailable {
+                Text("Review").font(.subheadline.weight(.medium)).foregroundStyle(RoomTheme.accent)
+            } else {
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 14)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1246,6 +1465,8 @@ private struct RoomSentAgentRequestsView: View {
                         Text(value.title).tag(Optional(value))
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 .accessibilityIdentifier("room-sent-agent-status-filter")
                 if let problem { Text(problem).foregroundStyle(.secondary) }
                 if let loadedPage = page {
@@ -1270,10 +1491,10 @@ private struct RoomSentAgentRequestsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(RoomTheme.page.ignoresSafeArea())
-        .navigationTitle("Sent Agent requests")
+        .background(RoomTheme.surface.ignoresSafeArea())
+        .navigationTitle("Sent requests")
         .searchable(text: $query, prompt: "Agent or sender")
         .onChange(of: query) { _, _ in pageReset() }
         .onChange(of: status) { _, _ in pageReset() }
@@ -1291,45 +1512,14 @@ private struct RoomSentAgentRequestsView: View {
     }
 
     private func requestRow(_ item: RoomSentAgentRequest) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            RoomIdentityRow(name: item.agentName, detail: item.owner.name, kind: .agent)
-            if let summary = item.summary {
-                Text(summary).font(.subheadline).lineLimit(2)
-            }
-            Text(item.status.title)
-                .font(.subheadline.weight(.medium))
-                .accessibilityIdentifier("room-sent-agent-status-\(item.id)")
-            Text(item.requestedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let expiresAt = item.expiresAt {
-                Text("Access until \(expiresAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if item.canOpen {
-                Button {
-                    Task { await act(item, withdraw: false) }
-                } label: {
-                    Text("Open original conversation").frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("room-sent-agent-open-\(item.id)")
-                if item.status == .pending {
-                    Button {
-                        Task { await act(item, withdraw: true) }
-                    } label: {
-                        Text("Withdraw request").frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("room-sent-agent-withdraw-\(item.id)")
-                }
-            } else {
-                Text("Conversation access ended")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(.borderless)
-        .disabled(busy)
+        RoomSentRequestCard(item: item, tracked: store.requestActivity.requestID == item.id,
+                            open: { Task { await act(item, withdraw: false) } },
+                            withdraw: { Task { await act(item, withdraw: true) } },
+                            track: { store.toggleRequestActivity(item, sessionID: sessionID) })
+            .disabled(busy)
+            .listRowBackground(RoomTheme.surface)
+            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
     }
 
     private func pageReset() {
@@ -1343,6 +1533,7 @@ private struct RoomSentAgentRequestsView: View {
             let result = try await store.sentAgentRequests(sessionID: sessionID, query: load.query, status: load.status, before: load.cursor)
             guard !Task.isCancelled, store.accountSessionID == sessionID, load.query == query, load.status == status,
                   load.cursor == before, load.refreshVersion == refreshVersion, load.revision == store.sentAgentRequestsRevision else { return }
+            store.reconcileRequests(result.requests, sessionID: sessionID)
             page = result
             problem = nil
         } catch is CancellationError {
@@ -1369,6 +1560,102 @@ private struct RoomSentAgentRequestsView: View {
             problem = error.localizedDescription
             if let status = (error as? RoomServerError)?.status, [404, 409].contains(status) { refreshVersion += 1 }
         }
+    }
+}
+
+private struct RoomSentRequestCard: View {
+    let item: RoomSentAgentRequest
+    let tracked: Bool
+    let open: () -> Void
+    let withdraw: () -> Void
+    let track: () -> Void
+    @State private var confirming = false
+    @State private var expanded = false
+
+    private var tint: Color {
+        switch item.status {
+        case .pending: RoomTheme.attention
+        case .approved: RoomTheme.online
+        case .denied: RoomTheme.danger
+        case .expired, .withdrawn: RoomTheme.secondaryText
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.snappy(duration: 0.23)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 12) {
+                    RoomRequestGlyph(symbol: item.status.activityPhase.symbol, tint: tint, compact: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.agentName).font(.body.weight(.medium))
+                        Text(item.status.title).font(.subheadline).foregroundStyle(tint)
+                            .accessibilityIdentifier("room-sent-agent-status-\(item.id)")
+                    }
+                    Spacer(minLength: 0)
+                    if tracked { Image(systemName: "bell.fill").foregroundStyle(RoomTheme.accent) }
+                    Text(item.requestedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("room-sent-agent-expand-\(item.status.rawValue)-\(item.id)")
+            if expanded {
+                details
+            }
+        }
+        .padding(.vertical, 14)
+        .buttonStyle(.borderless)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(item.owner.name).font(.subheadline.weight(.medium))
+                Spacer()
+                if item.status == .pending {
+                    Button(action: track) {
+                        Image(systemName: tracked ? "bell.fill" : "bell").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(tracked ? "Stop tracking request" : "Track request")
+                    .accessibilityIdentifier("room-sent-agent-track-\(item.id)")
+                }
+            }
+            if let summary = item.summary, !summary.isEmpty {
+                Text(summary).font(.subheadline).lineLimit(3)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.requestedAt.formatted(date: .abbreviated, time: .shortened))
+                if let expiresAt = item.expiresAt {
+                    Text("Access until \(expiresAt.formatted(date: .abbreviated, time: .shortened))")
+                }
+                if !item.canOpen { Text("Conversation access ended") }
+            }
+            .font(.caption).foregroundStyle(RoomTheme.secondaryText)
+            if item.canOpen {
+                Divider()
+                HStack {
+                    Button(action: open) { Label("Open chat", systemImage: "bubble.left").frame(minHeight: 44) }
+                        .accessibilityIdentifier("room-sent-agent-open-\(item.id)")
+                    Spacer()
+                    if item.status == .pending {
+                        Button(role: .destructive) { confirming = true } label: {
+                            Text("Withdraw").frame(minHeight: 44)
+                        }
+                            .accessibilityIdentifier("room-sent-agent-withdraw-\(item.id)")
+                            .confirmationDialog("Withdraw request?", isPresented: $confirming, titleVisibility: .visible) {
+                                Button("Withdraw request", role: .destructive, action: withdraw)
+                            }
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+            }
+        }
+        .padding(.leading, 44)
     }
 }
 
@@ -1917,7 +2204,7 @@ struct RoomNewChatView: View {
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let people = store.friends.filter { $0.matchesDirectorySearch(query, preference: store.contactPreferences?[$0.id]) }
-        let agents = store.agents.filter { $0.matchesDirectorySearch(query) }
+        let agents = store.agents.filter { $0.matchesDirectorySearch(query) || store.nickname(for: $0.id)?.localizedStandardContains(query) == true }
         NavigationStack {
             List {
                 if !store.groupInvitees.isEmpty, query.isEmpty {
@@ -1967,7 +2254,7 @@ struct RoomNewChatView: View {
                 if !agents.isEmpty {
                     Section("Agents") {
                         ForEach(agents, id: \.id) { agent in
-                            let identity = RoomIdentityRow(name: agent.name, detail: agent.directoryDetail(matching: query),
+                            let identity = RoomIdentityRow(name: store.nickname(for: agent.id) ?? agent.name, detail: agent.directoryDetail(matching: query),
                                                            kind: .agent, status: RoomAgent.directoryStatusTitle(agent.status),
                                                            avatar: store.agentAvatar(agent.id), store: store)
                             if agent.workspaceToPair != nil || agent.discoveredWithoutConnection || agent.accountWorkspaceOnline == false {

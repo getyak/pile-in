@@ -106,7 +106,7 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
       <button type="button" className="im-icon" title="移除附件" aria-label="移除附件" data-testid="matrix-media-remove"
         disabled={status === "sending"} onClick={() => { drafts.write(scope.roomId); setError(""); }}><X size={17} /></button>
       <button type="button" className="im-primary" data-testid="matrix-media-send" disabled={disabled || status === "sending"}
-        onClick={() => void send()}>{status === "sending" ? "发送中…" : draft.failure ? "重试附件" : "发送附件"}</button>
+        onClick={() => void send()}>{draft.failure ? "重试附件" : "发送附件"}</button>
     </div>}
     {(error || draft?.failure) && <p className="im-error" role="alert">{error || draft?.failure}</p>}</>,
   });

@@ -1,3 +1,4 @@
+import { publicAgentInfo } from './agent-info.mjs';
 import { randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
 import { approvalChoices, approvalLabel, minimumRoomMembers, maximumRoomMembers, reviewFingerprint } from './owned-workspace-approval.mjs';
@@ -90,8 +91,8 @@ function command(input) {
     return { operation: 'approval-preview', clientId };
   }
   const agentId = validate(input.agentId, identifier);
-  if (input.operation === 'open' && input.threadId === undefined && input.text === undefined) {
-    return { operation: 'open', agentId, clientId };
+  if (['open', 'agent-info'].includes(input.operation) && input.threadId === undefined && input.text === undefined) {
+    return { operation: input.operation, agentId, clientId };
   }
   const threadId = validate(input.threadId, identifier);
   if (input.operation === 'read' && input.text === undefined) return { operation: 'read', agentId, threadId, clientId };
@@ -428,7 +429,7 @@ export class OwnedWorkspaceRelay {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, source.owner, source.source_id, presence.epoch, browserSession, operation.clientId, queued.agentId ?? previewAgent,
         queued.threadId ?? null, fingerprint, queuedCommand, now + requestLifetime,
-        approval || operation.operation === 'send' || operation.operation === 'read' ? operation.operation : null, approvalScope);
+        approval || ['send', 'read', 'agent-info'].includes(operation.operation) ? operation.operation : null, approvalScope);
     return { requestId: id };
   }
 
@@ -589,7 +590,10 @@ export class OwnedWorkspaceRelay {
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw invalid();
     const unavailableResult = result.unavailable === true && Object.keys(result).length === 1;
     let projected;
-    if (row.operation === 'approval-detail' && !unavailableResult) projected = projectedApprovalDetail(result, row, agents);
+    if (row.operation === 'agent-info' && !unavailableResult) {
+      if (result.agentId !== row.agent_id || !result.agentInfo || typeof result.agentInfo !== 'object') throw invalid();
+      projected = { agentId: row.agent_id, agentInfo: publicAgentInfo(result.agentInfo) };
+    } else if (row.operation === 'approval-detail' && !unavailableResult) projected = projectedApprovalDetail(result, row, agents);
     else if (row.operation === 'approval-answer') projected = projectedApprovalReceipt(result, row);
     else projected = preview && !unavailableResult ? projectedApprovals(result, agents) : projectedResult(result, row);
     const value = JSON.stringify(projected);

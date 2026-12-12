@@ -62,6 +62,7 @@ struct RoomAvatar: View {
     var size: CGFloat = 47
     var content = RoomAvatarContent()
     var store: RoomStore? = nil
+    var isProfile = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -93,7 +94,9 @@ struct RoomAvatar: View {
                 }
             case .agent:
                 if let profile = content.profile {
-                    RoomAgentPortrait(profile: profile, size: size, image: loaded.flatMap { $0.request == content.request ? $0.image : nil })
+                    RoomAgentPortrait(profile: profile, size: size,
+                                      image: loaded.flatMap { $0.request == content.request ? $0.image : nil },
+                                      isProfile: isProfile)
                 } else {
                     symbol("sparkle")
                 }
@@ -113,7 +116,7 @@ struct RoomAvatar: View {
         .frame(width: size, height: size)
         .clipShape(.circle)
         .overlay {
-            if kind == .agent {
+            if kind == .agent && !isProfile {
                 Circle().strokeBorder(RoomTheme.accent.opacity(0.35), lineWidth: max(1, size * 0.035))
                     .accessibilityHidden(true)
             }

@@ -201,3 +201,86 @@ final class RoomAgentRunActivities {
         ActivityContent(state: .init(phase: phase), staleDate: Date().addingTimeInterval(25))
     }
 }
+
+@MainActor
+@Observable
+final class RoomRequestActivity {
+    private(set) var requestID: String?
+    private var activity: Activity<SentRequestAttributes>?
+    private var conversationID: String?
+    @ObservationIgnored private var dismissal: Task<Void, Never>?
+
+    init() {
+        // Tracking is local to a signed-in app session. Never adopt another session's activity.
+        for previous in Activity<SentRequestAttributes>.activities {
+            let id = previous.id
+            Task { await Self.finish(id, result: nil) }
+        }
+    }
+
+    private func pending() -> ActivityContent<SentRequestAttributes.ContentState> {
+        ActivityContent(state: .init(phase: .pending), staleDate: Date().addingTimeInterval(90))
+    }
+
+    @discardableResult
+    func start(request: String, conversation: String, date: Date) -> Bool {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled, UIApplication.shared.applicationState == .active else { return false }
+        if requestID == request, conversationID == conversation { return true }
+        guard let next = try? Activity.request(attributes: SentRequestAttributes(submitted: min(date, Date())),
+                                              content: pending(), pushType: nil) else { return false }
+        stop()
+        activity = next
+        requestID = request
+        conversationID = conversation
+        dismissal = Task { [weak self] in
+            for await state in next.activityStateUpdates {
+                guard !Task.isCancelled, self?.activity?.id == next.id else { return }
+                if state == .dismissed || state == .ended {
+                    self?.clear()
+                    break
+                }
+            }
+        }
+        return true
+    }
+
+    func reconcile(_ items: [RoomSentAgentRequest]) {
+        guard let activity, let item = items.first(where: { $0.id == requestID && $0.conversationId == conversationID }) else { return }
+        if item.status == .pending {
+            let id = activity.id
+            Task { await Self.renew(id) }
+        } else {
+            stop(result: item.status.activityPhase)
+        }
+    }
+
+    func stop(result: SentRequestPhase? = nil) {
+        guard let activity else { return }
+        let id = activity.id
+        clear()
+        Task { await Self.finish(id, result: result) }
+    }
+
+    @concurrent private nonisolated static func renew(_ id: String) async {
+        guard let activity = Activity<SentRequestAttributes>.activities.first(where: { $0.id == id }) else { return }
+        await activity.update(ActivityContent(state: .init(phase: .pending), staleDate: Date().addingTimeInterval(90)))
+    }
+
+    @concurrent private nonisolated static func finish(_ id: String, result: SentRequestPhase?) async {
+        guard let activity = Activity<SentRequestAttributes>.activities.first(where: { $0.id == id }) else { return }
+        if let result {
+            let final = ActivityContent<SentRequestAttributes.ContentState>(state: .init(phase: result), staleDate: nil)
+            await activity.end(final, dismissalPolicy: .after(Date().addingTimeInterval(60)))
+        } else {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    private func clear() {
+        dismissal?.cancel()
+        dismissal = nil
+        activity = nil
+        requestID = nil
+        conversationID = nil
+    }
+}

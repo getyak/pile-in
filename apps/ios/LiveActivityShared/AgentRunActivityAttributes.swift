@@ -81,3 +81,38 @@ struct AgentRunActivityAttributes: ActivityAttributes, Sendable {
     }
 }
 #endif
+
+enum SentRequestPhase: String, Codable, CaseIterable, Sendable {
+    case pending, approved, denied, withdrawn, expired
+
+    var symbol: String {
+        switch self {
+        case .pending: "clock"
+        case .approved: "checkmark.circle.fill"
+        case .denied: "hand.raised.fill"
+        case .withdrawn: "arrow.uturn.backward"
+        case .expired: "clock.badge.xmark"
+        }
+    }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .pending: "Awaiting approval"
+        case .approved: "Request approved"
+        case .denied: "Access denied"
+        case .withdrawn: "Request withdrawn"
+        case .expired: "Request expired"
+        }
+    }
+}
+
+#if os(iOS)
+struct SentRequestAttributes: ActivityAttributes, Sendable {
+    struct ContentState: Codable, Hashable, Sendable {
+        let phase: SentRequestPhase
+    }
+    // No account, person, Agent or message data on the Lock Screen.
+    let submitted: Date
+    static let url = URL(string: "agentstudio://sent-requests")!
+}
+#endif

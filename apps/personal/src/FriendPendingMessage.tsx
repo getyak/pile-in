@@ -36,7 +36,9 @@ export function FriendPendingMessage({ send, sending, reply, jump, retry, recove
     {send.text && <span dir="auto">{send.text}</span>}
     {send.media?.map(file => <small key={file.id}>{file.name}</small>)}
     {send.image && <img data-testid="friends-pending-image" className="friends-image-preview" src={friendImagePreviewSource(send.image)} alt="待发送图片" />}
-    <small role="status">{sending ? "发送中…" : send.mediaExpired ? "请重新选择附件" : failure ? failure.message : send.attempted ? "发送尚未确认" : "等待发送"}</small>
+    {!sending && (send.mediaExpired || failure || send.attempted) && <small role="status">
+      {send.mediaExpired ? "请重新选择附件" : failure?.message ?? "发送尚未确认"}
+    </small>}
     {!sending && <div className="friends-actions">
       {recoverMedia && <button className="friends-text" type="button" data-testid="friends-pending-recover-media" onClick={recoverMedia}>恢复草稿</button>}
       {retry && <button className="friends-text" type="button" data-testid="friends-pending-retry" disabled={waiting > 0} onClick={retry}>

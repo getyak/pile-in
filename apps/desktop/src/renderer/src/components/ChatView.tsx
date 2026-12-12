@@ -329,7 +329,6 @@ function MessageItem({
           In {m.via}
         </div>
       )}
-      {m.status === "sending" && <div className="meta">Sending…</div>}
       {m.status === "failed" && (
         <div data-testid="message-failed" className="meta failed">
           Not sent.{" "}

@@ -1384,6 +1384,14 @@ struct RoomAddFriendView: View {
     private func lookup() {
         let submitted = normalizedInput
         guard !submitted.isEmpty, !lookingUp, !requesting else { return }
+        if let card = store.introduction(in: submitted) {
+            let session = store.accountSessionID
+            Task {
+                guard session == store.accountSessionID else { return }
+                await store.handleIncomingURL(card.url)
+            }
+            return
+        }
         lookingUp = true
         preview = nil
         matrixPeer = nil

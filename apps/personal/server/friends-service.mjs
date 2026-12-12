@@ -2022,6 +2022,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           browserSessionHash,
           checkCardRate: id => checkRate(buckets, `${input.action}:${id}:${actor}`, limit),
         });
+        if (input.action === 'card-decide' || input.action === 'card-access-answer') mobilePush.kick();
         if (input.action === 'card-preview' && input.nativePortrait === true && result.card?.profile?.avatar) {
           const portraitPng = await nativeAgentCardPortrait(result.card.profile.avatar);
           if (portraitPng) result.card.profile.portraitPng = portraitPng;

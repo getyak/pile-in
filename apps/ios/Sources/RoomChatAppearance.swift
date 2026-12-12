@@ -139,13 +139,9 @@ struct RoomChatDateHeader: View {
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        // Plain centred text, not another capsule: the time divider right below already has one.
         Text(title)
-            .font(.footnote.weight(.semibold))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(RoomTheme.secondaryText)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("room-chat-date-header")
     }

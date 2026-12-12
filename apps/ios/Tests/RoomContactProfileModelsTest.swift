@@ -40,6 +40,13 @@ struct RoomContactProfileModelsTest {
         precondition(followerProfile?.relationship == .follower && followerProfile?.relationship.canMessage == false)
         let linkOrigin = URL(string: "https://friends.example.test")!
         let friendCode = "AR-12AB-34CD-56EF"
+        let card = RoomAgentIntroduction.make(name: "C++ & 清单 #1", code: friendCode, origin: linkOrigin)!
+        precondition(RoomAgentIntroduction.parse(card.url.absoluteString, origin: linkOrigin) == card)
+        precondition(RoomAgentIntroduction.parse(card.url.absoluteString + "&invite=x", origin: linkOrigin) == nil)
+        precondition(RoomAgentIntroduction.parse(card.url.absoluteString, origin: URL(string: "https://other.example")!) == nil)
+        precondition(RoomAgentIntroduction.make(name: "test\ncard", code: friendCode, origin: linkOrigin) == nil)
+        precondition(RoomAgentIntroduction.make(name: String(repeating: "x", count: 81), code: friendCode, origin: linkOrigin) == nil)
+        precondition(RoomContactShareLink.code(in: card.url, origin: linkOrigin) == nil)
         let link = RoomContactShareLink.make(code: friendCode, origin: linkOrigin)!
         precondition(link.absoluteString == "https://friends.example.test/friends#contact=AR-12AB-34CD-56EF")
         precondition(RoomContactShareLink.code(in: link, origin: linkOrigin) == friendCode)
