@@ -307,7 +307,7 @@ try {
   assert.equal(await scrollTop(), 0, 'the settings area starts at the top');
   assert.equal(await inView(), false, 'the waiting panel starts out of view');
   assert.equal((await fetch(deniedRedirect)).status, 200);
-  await expect(flow).toContainText('这次授权被拒绝了', { timeout: 20_000 });
+  await expect(flow).toContainText('请在浏览器核对账号和访问权限后重试', { timeout: 20_000 });
   await expect(page.getByTestId('personal-oauth-error-code')).toContainText('access_denied');
   await expect(flow).not.toContainText('synthetic-service-words');
   assert.ok(await flow.evaluate(node => node.classList.contains('flow-failed')), 'a refused attempt is not styled as ready');
