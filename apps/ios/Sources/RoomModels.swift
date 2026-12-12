@@ -68,6 +68,11 @@ struct RoomChat: Identifiable, Hashable, Sendable {
         summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    func matchesDirectorySearch(_ query: String, workspace: @autoclosure () -> String?) -> Bool {
+        query.isEmpty || title.localizedStandardContains(query) ||
+            listPreview.localizedStandardContains(query) || workspace()?.localizedStandardContains(query) == true
+    }
+
     var preferenceKey: String {
         switch kind {
         case .friend: "direct/" + id
@@ -151,6 +156,10 @@ struct RoomAgent: Identifiable, Codable, Hashable, Sendable {
     var accountWorkspaceOnline: Bool? = nil
     var appearance: RoomAgentAppearance? = nil
 
+    func matchesDirectorySearch(_ query: String) -> Bool {
+        query.isEmpty || [name, source, summary].contains { $0.localizedStandardContains(query) }
+    }
+
     func directoryDetail(matching query: String) -> String {
         if summary.isEmpty || summary == source { return source }
         if source.isEmpty { return summary }
@@ -165,6 +174,11 @@ struct RoomFriend: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let summary: String
+
+    func matchesDirectorySearch(_ query: String, preference: RoomContactPreference?) -> Bool {
+        query.isEmpty || name.localizedStandardContains(query) || id.localizedStandardContains(query) ||
+            preference?.matchesDirectorySearch(query) == true
+    }
 }
 
 enum RoomContactShareLink {
@@ -261,6 +275,16 @@ struct RoomContactPreference: Codable, Sendable {
     static func labelKey(_ name: String) -> String {
         name.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
+
+    func matchesDirectorySearch(_ query: String) -> Bool {
+        alias.localizedStandardContains(query) || labels.contains { $0.localizedStandardContains(query) }
+    }
+
+    func directoryLabel(matching query: String, selected: String?) -> String {
+        if !query.isEmpty, let match = labels.first(where: { $0.localizedStandardContains(query) }) { return match }
+        if let selected, let match = labels.first(where: { Self.labelKey($0) == selected }) { return match }
+        return labels.first ?? ""
+    }
 }
 
 struct RoomContactDirectoryFilter: Equatable {
@@ -336,9 +360,7 @@ struct RoomAgentDirectoryFilter: Equatable {
               scope == .all || agent.isShared == (scope == .shared),
               status == nil || agent.status == status else { return false }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [agent.name, agent.source, agent.summary].contains {
-            $0.localizedStandardContains(query)
-        }
+        return agent.matchesDirectorySearch(query)
     }
 }
 

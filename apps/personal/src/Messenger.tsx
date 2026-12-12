@@ -12,7 +12,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Check, ChevronRight, Copy, FileText, Info, Link2, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Reply, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, AtSign, Check, ChevronRight, Copy, FileText, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Reply, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -79,7 +79,7 @@ import { matrixMediaLimit, readMatrixContactCard } from "./matrix-contract";
 import { DraftAttachments } from "./DraftAttachments";
 import { WorkspaceFilePicker } from "./WorkspaceFilePicker";
 import { isOwnerDirectChat, supportsWorkingDirectory, useWorkingDirectory, WorkingDirectoryPicker } from "./WorkingDirectoryPicker";
-import { ConversationList, ListToolbar, NavigationRail, type ConversationEntry } from "./MessengerNavigation";
+import { ConversationList, ListToolbar, NavigationRail, navigateList, type ConversationEntry } from "./MessengerNavigation";
 import { DesktopUpdateControl } from "./DesktopUpdateControl";
 import { emptyDraft, localPendingText, rejectWorkingDirectory, restoreDraft, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
@@ -247,6 +247,8 @@ function Messenger() {
   const [contactSelection, setContactSelection] = useState<{ kind: "local" | "matrix"; id: string } | null>(null);
   const [approvalKey, setApprovalKey] = useState<string | null>(null);
   const [approvalMode, setApprovalMode] = useState<ApprovalScreenMode>("pending");
+  const showingWork = screen === "approvals" && approvalMode === "work";
+  const [workSearch, setWorkSearch] = useState("");
   const agentWork = useAgentWork(data);
   const agentWorkRowList = agentWorkRows(agentWork.tasks, contacts, agentWork.seen);
   const agentWorkNeedsYou = agentWorkCounts(agentWorkRowList).needsYou;
@@ -920,7 +922,8 @@ function Messenger() {
   const appendClaim = useRef<AppendClaim | undefined>(undefined);
   // A task that cannot receive a supplement right now falls back to replying in this chat.
   const appendMode = appendChoice === "queue" && appendOptions && !appendOptions.queue.available ? "reply" : appendChoice;
-  const appendThreadId = thread?.id === selected ? thread.id : undefined;
+  // Legacy local notes don't have a membership record and cannot accept task supplements.
+  const appendThreadId = thread?.id === selected && thread.memberIds?.includes("self") ? thread.id : undefined;
   useEffect(() => {
     if (!appendThreadId) { setAppendOptions(undefined); return; }
     let live = true;
@@ -1357,7 +1360,7 @@ function Messenger() {
   const headerStatus = directStatus ?? (
     thread?.kind === "group" ? (runningAgents ? `${runningAgents} 位伙伴正在参与` : hasQueuedAgents ? "消息已保存" : "") :
     runningAgents ? "正在处理" : hasQueuedAgents ? "等待处理" : "");
-  const matches = (value: string) => value.toLowerCase().includes(search.toLowerCase());
+  const matches = (value: string) => value.toLowerCase().includes(search.trim().toLowerCase());
   const guideName = contacts.find(contact => contact.id === guideContactId)?.name ?? GUIDE_NAME;
   const addressBook = savedContacts(contacts, guideContactId).sort(compareDirectoryContacts);
   const quickAgents = addressBook.filter(isPriorityAgent).slice(0, 3);
@@ -1693,6 +1696,7 @@ function Messenger() {
   const changeApprovalMode = (mode: ApprovalScreenMode) => {
     if (mode === approvalMode) return;
     clearApprovalSelection();
+    if (mode === "work") setWorkSearch("");
     setApprovalMode(mode);
     setMobileDetail(false);
   };
@@ -1794,13 +1798,14 @@ function Messenger() {
       setDraftWarning(true);
       return false;
     }} />} />
-    <aside className={`im-list-panel${screen === "contacts" ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" aria-label={screen === "chats" ? "会话列表" : screen === "contacts" ? "联系人列表" : screen === "library" ? "资料列表" : "审批列表"}>
+    <aside className={`im-list-panel${screen === "contacts" ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" onKeyDown={navigateList}
+      aria-label={screen === "chats" ? "会话列表" : screen === "contacts" ? "联系人列表" : screen === "library" ? "资料列表" : approvalMode === "work" ? "Agent 工作列表" : "审批列表"}>
       {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} work={agentWorkNeedsYou} onChange={changeApprovalMode} />}
-      <ListToolbar screen={screen} search={search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
-        onSearch={value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
+      <ListToolbar screen={screen} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
+        onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
         onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={() => screen === "contacts" ? setLocalPicker("local") : setNewChat(true)} />
       {screen === "contacts" && <ContactLabelFilters />}
-      {screen === "approvals" && approvalAgentId && <div className="im-approval-scope" data-testid="im-approval-agent-scope">
+      {screen === "approvals" && approvalMode !== "work" && approvalAgentId && <div className="im-approval-scope" data-testid="im-approval-agent-scope">
         <span>{approvalAgent?.name || "当前 Agent"}</span>
         <button className="im-text-button" type="button" data-testid="im-approval-clear-agent" onClick={() => { setApprovalAgentId(null); clearApprovalSelection(); setMobileDetail(false); }}>全部审批</button>
       </div>}
@@ -1859,7 +1864,7 @@ function Messenger() {
         {screen === "contacts" && humanContacts.map(contactRow)}
         {screen === "contacts" && agentGroup("offline", "暂不可用", inactive)}
         {screen === "contacts" && agentGroup("setup", "待配置", setup)}
-        {screen === "approvals" && approvalMode === "work" && <AgentWorkPanel tasks={agentWork.tasks} seen={agentWork.seen} contacts={contacts}
+        {showingWork && <AgentWorkPanel allRows={agentWorkRowList} search={workSearch}
           loading={agentWork.loading} error={agentWork.error} onOpen={openAgentWork} onRead={readAgentWork} />}
         {screen === "approvals" && approvalMode !== "work" && shownApprovals.map(item => <ApprovalInboxRow key={item.key} entry={item}
           selected={selectedInboxItem?.key === item.key} select={() => { clearApprovalSelection(); setApprovalKey(item.key); setMobileDetail(true); }} />)}
@@ -1931,7 +1936,12 @@ function Messenger() {
           {contact.kind === "agent" && <details className="im-profile-info"><summary>连接与会话</summary><dl><div><dt>使用助手</dt><dd>{contact.providerName}</dd></div><div><dt>接下来使用</dt><dd>{contact.execution?.model || "助手默认模型"}{contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}</dd></div><div><dt>私聊</dt><dd>每条消息都回应</dd></div><div><dt>群聊</dt><dd>根据自己的身份和上下文决定是否回复</dd></div></dl><button className="im-text-button" onClick={() => setPreferences(true)}>管理连接<ChevronRight size={15} /></button></details>}
           {contact.kind === "human" && <p className="im-callout">还未接入跨设备消息网络。这里的对话仅保存在此工作区，对方收不到消息。</p>}
         </div>
-      </> : screen === "approvals" && selectedVisitor ? <>
+      </> : showingWork ? <div className="im-welcome">
+        <div className="im-welcome-toolbar">{focusControl}</div>
+        <div className="im-welcome-symbol"><ListChecks size={37} strokeWidth={1.4} aria-hidden="true" /></div>
+        <h2>Agent 工作</h2>
+        <p>从列表中打开任务，回到原聊天确认分工、查看进度或阅读交付内容。</p>
+      </div> : screen === "approvals" && selectedVisitor ? <>
         <header className="im-header"><IconButton label="返回审批列表" testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}<strong>访客对话审批</strong></header>
         <div className="im-approval-content"><VisitorApproval key={selectedVisitor.requestId} request={selectedVisitor} refresh={visitorApprovals.refresh} onResolved={onApprovalResolved} /></div>
       </> : screen === "approvals" && selectedRelationship ? <>

@@ -39,6 +39,8 @@ Choose **回复** on an original loaded message to quote it in the composer. The
 
 Text writes leave the browser as scoped Megolm room events. The transport checks the exact room and transaction, rejects plaintext event paths or extra clear content, and rechecks current room membership, Matrix device and Friends account immediately before dispatch. Submitting moves the text from the composer to a pending timeline row before encryption and dispatch. Leaving the conversation cancels the active write checks and keeps the pending row in that tab for the same verified device. Reopen the original authorized room to retry the same transaction. The browser confirms the send when its matching event arrives. An already-dispatched write is subject to Matrix server handling.
 
+In the composer, Return adds a line break. Press Ctrl+Enter or ⌘+Enter to send using the same checks as the Send button. Escape removes the reply reference and keeps your draft in the current room. Tab to the message timeline to scroll it with the keyboard. On narrow screens, **会话列表** returns focus to the conversation you opened.
+
 ### Send an encrypted photo
 
 When built with `AGENTROOM_MATRIX_WEB_IMAGE_SEND=1`, an eligible joined encrypted room offers **添加图片**. Choose one static PNG or JPEG (up to 8 MiB, 16 megapixels and 8192 pixels per edge), review the locally normalized preview, and choose **发送图片**. The preview preserves the image format and reduces the longest edge to at most 2048 pixels. The image and preparation state stay in this tab. Changing rooms, losing permission or closing the composer removes the preview.

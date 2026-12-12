@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { ApprovalCard } from "../components/ApprovalCard";
-import { Empty, ScreenHeader } from "../components/ui";
+import { Empty, RefreshError, ScreenHeader } from "../components/ui";
 import { useStore } from "../lib/hooks";
 import { font, makeStyles, space } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -30,19 +30,21 @@ export function ApprovalsScreen() {
   return (
     <View style={s.root}>
       <ScreenHeader title="Approvals" subtitle="Decisions your agents are waiting for." />
-      {shown.length === 0 ? (
-        snap.loading ? (
-          <Text style={s.loading}>Loading…</Text>
-        ) : (
-          <Empty testID="approvals-empty" title="All caught up" text="When an agent needs a decision, it shows up here." />
-        )
-      ) : (
-        <ScrollView testID="approvals-list" contentContainerStyle={s.list}>
-          {shown.map((id) => (
-            <ApprovalCard key={id} approvalId={id} />
-          ))}
-        </ScrollView>
-      )}
+      <ScrollView testID="approvals-list" contentContainerStyle={s.list}>
+        {snap.error != null && (
+          <RefreshError testID="approvals-retry" title="Couldn’t refresh approvals." retry={() => rt.approvals.refresh()} />
+        )}
+        {shown.length === 0 && snap.items.length === 0 && snap.error == null && (
+          snap.loading ? (
+            <Text style={s.loading}>Loading…</Text>
+          ) : (
+            <Empty testID="approvals-empty" title="All caught up" text="When an agent needs a decision, it shows up here." />
+          )
+        )}
+        {shown.map((id) => (
+          <ApprovalCard key={id} approvalId={id} />
+        ))}
+      </ScrollView>
     </View>
   );
 }

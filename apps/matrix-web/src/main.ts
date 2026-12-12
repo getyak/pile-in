@@ -1,5 +1,6 @@
 import './style.css';
 import { bindAttachmentComposer } from './attachment-composer.ts';
+import { composerShortcut } from './composer-keyboard.ts';
 import { prepareMatrixImage } from './image-send.ts';
 import { prepareMatrixTextFile } from './text-file-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
@@ -140,6 +141,17 @@ function selectedReplyText() {
   return item && item.replyText ? item.author.textContent + ' · ' + item.replyText : '';
 }
 
+function nearLatestMessage() {
+  return timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 56;
+}
+
+// Keep the last message visible as the keyboard, split view or reply bar changes height.
+let followLatest = true;
+timeline.addEventListener('scroll', () => { followLatest = nearLatestMessage(); });
+new ResizeObserver(() => {
+  if (activeRoom && followLatest) timeline.scrollTop = timeline.scrollHeight;
+}).observe(timeline);
+
 function refreshComposer() {
   const text = selectedReplyText();
   replyDraft.hidden = replyTarget === undefined;
@@ -178,7 +190,7 @@ function roomList(rooms: RoomRow[], selected?: string) {
 
 function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, prepended: boolean, pins: WorkspaceView['pins']) {
   const pinnedIds = new Set(pins?.ids);
-  const follow = changedRoom || !prepended && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 56;
+  const follow = changedRoom || !prepended && nearLatestMessage();
   const top = prepended ? timeline.getBoundingClientRect().top : undefined;
   const anchor = top === undefined ? undefined : Array.from(timeline.children)
     .find(node => node.getBoundingClientRect().bottom > top);
@@ -320,8 +332,8 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     if (!attempt.sending) clearPendingSend(attempt);
   }
   showPendingSend();
-  if (follow && timeline.scrollTop !== timeline.scrollHeight) timeline.scrollTop = timeline.scrollHeight;
-  else if (anchor?.isConnected && offset !== undefined) timeline.scrollTop += anchor.getBoundingClientRect().top - offset;
+  if (!follow && anchor?.isConnected && offset !== undefined) timeline.scrollTop += anchor.getBoundingClientRect().top - offset;
+  return follow;
 }
 
 function pinMessageLabel(row: MessageRow | undefined) {
@@ -562,7 +574,7 @@ function render(view: WorkspaceView) {
   showVerification(view);
   const nextRevision = view.history?.revision ?? 0;
   const messages = view.messages ?? [];
-  showMessages(messages, live.mxid, changedRoom, !changedRoom && nextRevision > historyRevision, view.pins);
+  followLatest = showMessages(messages, live.mxid, changedRoom, !changedRoom && nextRevision > historyRevision, view.pins);
   showPins(view.pins, messages, changedRoom);
   historyRevision = nextRevision;
   showHistory(view.history);
@@ -573,6 +585,8 @@ function render(view: WorkspaceView) {
   for (const attachment of attachmentComposers) if (attachment) attachment.sync();
   refreshComposer();
   if (view.note || changedRoom) setText(note, view.note ?? '');
+  // The pins, history controls and composer change the available height on first entry.
+  if (followLatest) timeline.scrollTop = timeline.scrollHeight;
 }
 
 function open() {
@@ -630,6 +644,13 @@ element('back').addEventListener('click', () => {
   (opener || list.querySelector('button'))?.focus();
 });
 message.addEventListener('input', refreshComposer);
+message.addEventListener('keydown', event => {
+  const action = composerShortcut(event, replyTarget !== undefined);
+  if (!action) return;
+  event.preventDefault();
+  if (action === 'remove-reply') removeReply.click();
+  if (action === 'send' && !send.disabled) composer.requestSubmit(send);
+});
 removeReply.addEventListener('click', () => {
   replyTarget = undefined;
   refreshComposer();

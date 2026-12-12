@@ -86,6 +86,13 @@ export function agentWorkRows(tasks: readonly AgentWorkTask[], contacts: readonl
     right.updatedAt.localeCompare(left.updatedAt) || left.teamId.localeCompare(right.teamId));
 }
 
+export function filterAgentWorkRows(rows: readonly AgentWorkRow[], search: string) {
+  const query = search.trim().toLocaleLowerCase();
+  if (!query) return rows;
+  return rows.filter(row => [row.title, row.handler, row.detail, ...row.unseen.map(delivery => delivery.title)]
+    .some(text => text.toLocaleLowerCase().includes(query)));
+}
+
 // Following a stale row re-reads the list first: a read that failed is not the same as a task that is gone.
 export function lookupAgentWorkRow(fresh: { tasks: readonly AgentWorkTask[]; seen: readonly string[] } | null, contacts: readonly Contact[], teamId: string): AgentWorkLookup {
   if (!fresh) return { status: "unavailable" };

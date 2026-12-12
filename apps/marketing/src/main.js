@@ -64,6 +64,7 @@ const roomLabels = document.querySelectorAll("[data-room-name]");
 const detail = document.querySelector("[data-room-detail]");
 const composer = document.querySelector("[data-composer]");
 const messageField = composer.querySelector("input");
+const sendButton = composer.querySelector("button");
 const chatStatus = document.querySelector("[data-chat-status]");
 const scenarioButtons = document.querySelectorAll("[data-scenario]");
 const inviteDialog = document.querySelector("[data-invite-dialog]");
@@ -73,7 +74,7 @@ const demoURL = new URL(location.href);
 const requested = demoURL.searchParams.get("demo");
 let current = Object.hasOwn(rooms, requested) ? requested : "weekend";
 const invitedRoom = demoURL.searchParams.get("invited") === "1" ? current : null;
-const state = new Map(Object.keys(rooms).map((key) => [key, { messages: [], vote: null }]));
+const state = new Map(Object.keys(rooms).map((key) => [key, { messages: [], draft: "", selection: null, vote: null }]));
 
 function el(tag, { text, className, ...attributes } = {}) {
   const node = document.createElement(tag);
@@ -107,7 +108,8 @@ function poll(room, session) {
   room.choices.forEach((choice, index) => {
     const label = el("label", { className: "poll-option" });
     const input = el("input", { type: "radio", name: "choice", value: index, required: "", "data-testid": `marketing-poll-option-${index}` });
-    input.checked = session.vote === index;
+    input.checked = (session.vote ?? session.selection) === index;
+    input.addEventListener("change", () => { session.selection = index; });
     input.disabled = session.vote !== null;
     label.append(input, document.createTextNode(choice));
     field.append(label);
@@ -125,8 +127,8 @@ function poll(room, session) {
     session.vote = Number(choice);
     chatStatus.textContent = `Vote saved. Shared note ready for ${room.choices[session.vote]}.`;
     render();
-    timeline.querySelector("summary")?.focus({ preventScroll: true });
-    timeline.scrollTop = timeline.scrollHeight;
+    // A long conversation may continue below the note. Keep keyboard focus in view.
+    timeline.querySelector("summary")?.focus();
   });
   return form;
 }
@@ -157,6 +159,8 @@ function render() {
   if (session.vote !== null) timeline.append(note(room, session.vote));
   timeline.append(...session.messages.map(bubble));
   messageField.placeholder = `Message ${room.title}…`;
+  messageField.value = session.draft;
+  sendButton.disabled = !session.draft.trim();
 }
 
 for (const button of scenarioButtons) {
@@ -169,6 +173,11 @@ for (const button of scenarioButtons) {
   });
 }
 
+messageField.addEventListener("input", () => {
+  state.get(current).draft = messageField.value;
+  sendButton.disabled = !messageField.value.trim();
+});
+
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
   const message = messageField.value.trim();
@@ -176,8 +185,9 @@ composer.addEventListener("submit", (event) => {
   const session = state.get(current);
   session.messages.push(["you", message]);
   if (session.messages.length === 1) session.messages.push(rooms[current].followup);
-  messageField.value = "";
+  session.draft = "";
   render();
+  messageField.focus({ preventScroll: true });
   timeline.scrollTop = timeline.scrollHeight;
   chatStatus.textContent = "Demo message sent.";
 });

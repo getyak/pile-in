@@ -15,7 +15,7 @@ import { useStore } from "../lib/hooks";
 import { askableAgents } from "../lib/logic";
 import { font, makeStyles, space, useColors } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
-import { Avatar, Button, Checkbox, ErrorText } from "./ui";
+import { Button, Checkbox, ErrorText } from "./ui";
 
 /** "Ask an agent" bottom sheet: pick an agent, edit the request, review the quoted context. */
 export function AskSheet({
@@ -102,9 +102,9 @@ export function AskSheet({
             {agents.length === 0 ? (
               <View style={s.emptyBox}>
                 <Text style={s.muted}>
-                  {agentsSnap.loading ? "Loading agents…" : "No agents connected yet. Connect one to ask for help."}
+                  {agentsSnap.loading ? "Loading agents…" : agentsSnap.error != null ? "Couldn’t refresh agents. Retrying…" : "No agents connected yet. Connect one to ask for help."}
                 </Text>
-                {!agentsSnap.loading && (
+                {!agentsSnap.loading && agentsSnap.error == null && (
                   <Button
                     title="Connect an agent"
                     onPress={() => {
@@ -138,6 +138,7 @@ export function AskSheet({
                 <Text style={s.label}>What should it do?</Text>
                 <TextInput
                   testID="ask-request"
+                  accessibilityLabel="What should the agent do?"
                   style={s.input}
                   value={request}
                   onChangeText={setRequest}
@@ -218,6 +219,7 @@ const useStyles = makeStyles((c) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: space.sm,
+    minHeight: 48,
     paddingVertical: 6,
     paddingLeft: 6,
     paddingRight: space.md,
@@ -235,7 +237,8 @@ const useStyles = makeStyles((c) => ({
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: space.md,
-    height: 44,
+    minHeight: 48,
+    paddingVertical: 10,
     fontSize: font.body,
     color: c.text,
     fontFamily: font.family,

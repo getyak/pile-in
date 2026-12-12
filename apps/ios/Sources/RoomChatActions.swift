@@ -30,6 +30,11 @@ struct RoomChatSharePanel: View {
     @State private var failed = false
 
     var body: some View {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = destinations.filter {
+            search.isEmpty || $0.title.localizedStandardContains(search) ||
+                ($0.kind == .friend && $0.id.localizedStandardContains(search))
+        }
         NavigationStack {
             List {
                 Section {
@@ -42,15 +47,23 @@ struct RoomChatSharePanel: View {
                     .accessibilityIdentifier("room-chat-share-system")
                 }
 
-                if !destinations.isEmpty {
+                if !search.isEmpty && matches.isEmpty {
+                    ContentUnavailableView.search(text: search)
+                        .listRowBackground(Color.clear)
+                } else if !matches.isEmpty {
                     Section("Forward to conversation") {
-                        ForEach(destinations.filter { query.isEmpty || $0.title.localizedStandardContains(query) }) { chat in
+                        ForEach(matches) { chat in
                             Button {
                                 if forward(chat) { dismiss() }
                                 else { failed = true }
                             } label: {
-                                Label(chat.title, systemImage: chat.kind == .group ? "person.2" : "person.crop.circle")
+                                RoomIdentityRow(name: chat.title,
+                                                detail: chat.kind == .group ? String(localized: "Group") : chat.id,
+                                                kind: chat.avatarKind,
+                                                avatar: .init(personID: chat.kind == .friend ? chat.id : nil,
+                                                              members: chat.avatarMembers))
                             }
+                            .buttonStyle(.plain)
                             .accessibilityIdentifier("room-chat-forward-" + chat.id)
                         }
                     }
@@ -172,9 +185,20 @@ struct RoomChatAttachmentPanel: View {
     }
 
     private var contactList: some View {
-        List(contacts.filter { contactQuery.isEmpty || $0.name.localizedStandardContains(contactQuery) }) { contact in
-            Button(contact.name) { selectContact(contact) }
+        let query = contactQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = contacts.filter { $0.matchesDirectorySearch(query, preference: nil) }
+        return List {
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: query)
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(matches) { contact in
+                Button { selectContact(contact) } label: {
+                    RoomIdentityRow(name: contact.name, detail: contact.id, kind: .person, avatar: .init(personID: contact.id))
+                }
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("room-chat-insert-contact-" + contact.id)
+            }
         }
         .navigationTitle("Choose contact")
         .searchable(text: $contactQuery, prompt: "Find a contact")

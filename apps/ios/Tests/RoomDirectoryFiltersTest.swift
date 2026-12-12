@@ -3,6 +3,23 @@ import Foundation
 @main
 struct RoomDirectoryFiltersTest {
     static func main() throws {
+        let chat = RoomChat(id: "chat", title: "Project notes", summary: "First line\n  second line",
+                            kind: .agent, time: nil, unreadCount: 0)
+        precondition(chat.matchesDirectorySearch("line second", workspace: nil))
+        precondition(chat.matchesDirectorySearch("notes", workspace: nil))
+        precondition(chat.matchesDirectorySearch("studio", workspace: "Studio Mac"))
+        precondition(!chat.matchesDirectorySearch("studio", workspace: nil))
+        let person = RoomFriend(id: "AR-1234-ABCD-0000", name: "Casey", summary: "")
+        let preference = RoomContactPreference(code: person.id, alias: "Atlas", note: "Private note", labels: ["Work", "Research"])
+        precondition(person.matchesDirectorySearch("casey", preference: preference))
+        precondition(person.matchesDirectorySearch("1234-ABCD", preference: nil))
+        precondition(person.matchesDirectorySearch("atlas", preference: preference))
+        precondition(person.matchesDirectorySearch("research", preference: preference))
+        precondition(!person.matchesDirectorySearch("private", preference: preference))
+        precondition(preference.directoryLabel(matching: "research", selected: "work") == "Research")
+        precondition(preference.directoryLabel(matching: "", selected: "research") == "Research")
+        precondition(preference.directoryLabel(matching: "atlas", selected: nil) == "Work")
+
         let favorite = RoomContactPreference(code: "peer", labels: ["Ｒｅｓｅａｒｃｈ"], favorite: true)
         let hidden = RoomContactPreference(code: "owner", labels: ["Research"], favorite: true, hidden: true)
         let plain = RoomContactPreference(code: "other", labels: ["Design"])

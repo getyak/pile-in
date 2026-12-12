@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Agent, Task } from "@agentstudio/core";
 import { DEFAULT_SERVER_URL, normalizeServerUrl } from "../src/lib/config";
-import { askableAgents, badgeText, groupTasks, initials, rowPreview, taskColumn } from "../src/lib/logic";
+import { agentActivity, askableAgents, badgeText, groupTasks, initials, matchingFriends, rowPreview, taskColumn } from "../src/lib/logic";
 
 describe("normalizeServerUrl", () => {
   it("falls back to the default for empty or invalid values", () => {
@@ -56,14 +56,41 @@ describe("row helpers", () => {
     expect(rowPreview({ lastMessage: "hi\n there", lastOwn: false })).toBe("hi there");
     expect(rowPreview({ lastMessage: "ok", lastOwn: true })).toBe("You: ok");
   });
+  it("keeps the same agent status in the inbox and the chat", () => {
+    expect(agentActivity("offline", "Sign in again")).toBe("Sign in again");
+    expect(agentActivity("offline", " ")).toBe("Offline");
+    expect(agentActivity("working", null)).toBe("Working");
+    expect(agentActivity("idle", undefined)).toBeNull();
+    expect(agentActivity(null, null)).toBeNull();
+  });
   it("makes initials", () => {
     expect(initials("Leo Park")).toBe("LP");
     expect(initials("mom")).toBe("M");
+    expect(initials("𠮷田")).toBe("𠮷");
     expect(initials("Book Club Friends")).toBe("BC");
     expect(initials("+1 555 0100")).toBe("#");
   });
   it("caps badges", () => {
     expect(badgeText(3)).toBe("3");
     expect(badgeText(120)).toBe("99+");
+  });
+});
+
+describe("Friends directory", () => {
+  const relationships = [
+    { state: "accepted", person: { name: "Noa Park", code: "AR-ABCD-1234-EFGH" } },
+    { state: "pending", person: { name: "Noa", code: "AR-AAAA-1234-EFGH" } },
+    { state: "accepted", person: { name: "小夏", code: "AR-DCBA-1234-FGHJ" } },
+    { state: "blocked", person: { name: "小夏", code: "AR-FFFF-1234-EFGH" } },
+  ];
+  it("matches names and formatted codes only in accepted relationships", () => {
+    expect(matchingFriends(relationships, "  ＮＯＡ  ")).toEqual([relationships[0]]);
+    expect(matchingFriends(relationships, "夏")).toEqual([relationships[2]]);
+    expect(matchingFriends(relationships, "abcd 1234")).toEqual([relationships[0]]);
+    expect(matchingFriends(relationships, "AR-FFFF")).toEqual([]);
+    expect(matchingFriends(relationships, "-")).toEqual([]);
+  });
+  it("keeps the service order when clearing the search", () => {
+    expect(matchingFriends(relationships, "  ")).toEqual([relationships[0], relationships[2]]);
   });
 });

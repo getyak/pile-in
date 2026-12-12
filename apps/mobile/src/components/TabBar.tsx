@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
@@ -36,15 +36,15 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             key={route.key}
             testID={`nav-${name.toLowerCase()}`}
             accessibilityRole="tab"
-            accessibilityLabel={tab.label}
+            accessibilityLabel={name === "Approvals" && pending > 0 ? `${tab.label}, ${pending} pending` : tab.label}
             accessibilityState={{ selected: focused }}
-            style={s.tab}
+            style={({ pressed }) => [s.tab, pressed && s.pressed]}
             onPress={() => {
               const ev = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
               if (!focused && !ev.defaultPrevented) navigation.navigate(route.name);
             }}
           >
-            <View>
+            <View style={[s.icon, focused && Platform.OS === "android" && s.activeIcon]}>
               <Ionicons name={focused ? tab.active : tab.icon} size={24} color={color} />
               {name === "Approvals" && pending > 0 && (
                 <View style={s.badgePos}>
@@ -68,7 +68,10 @@ const useStyles = makeStyles((c) => ({
     borderTopColor: c.border,
     paddingTop: 6,
   },
-  tab: { flex: 1, alignItems: "center", gap: 2, paddingVertical: 2 },
-  label: { fontSize: font.tiny, fontWeight: "600", fontFamily: font.family },
-  badgePos: { position: "absolute", top: -6, right: -14 },
+  tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 2, paddingVertical: 2 },
+  icon: { minWidth: 48, height: 30, alignItems: "center", justifyContent: "center" },
+  activeIcon: { borderRadius: 20, backgroundColor: c.accentSoft },
+  pressed: { opacity: 0.65 },
+  label: { textAlign: "center", fontSize: font.tiny, fontWeight: "600", fontFamily: font.family },
+  badgePos: { position: "absolute", top: -4, right: -4 },
 }));

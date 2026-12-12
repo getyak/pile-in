@@ -20,6 +20,7 @@ type Props = {
   revision?: number;
   owner?: ReceivedAgentInvitation["owner"];
   profileRoster?: boolean;
+  hideWhenEmpty?: boolean;
   hasProfileAgentNames?: boolean;
   scope?: "pending";
   reloadVersion?: number;
@@ -83,7 +84,7 @@ export function ReceivedAgentInvitations(props: Props) {
   return <AccountInvitations key={JSON.stringify([props.actorCode, props.owner?.code, props.scope, props.profileRoster])} {...props} />;
 }
 
-function AccountInvitations({ actorCode, revision, owner, profileRoster, hasProfileAgentNames, onOpen, scope, reloadVersion, onSessionChanged, receivedAgentResume }: Props) {
+function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhenEmpty, hasProfileAgentNames, onOpen, scope, reloadVersion, onSessionChanged, receivedAgentResume }: Props) {
   const { state } = useFriendsAccount();
   const [page, setPage] = useState<ReceivedAgentPage>();
   const [error, setError] = useState("");
@@ -288,7 +289,7 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hasProf
   </section> : null;
   if (ownerCode && !invitations.length && !error) return hasProfileAgentNames ? null :
     <p className="friends-muted" role="status">{page ? "对方暂未共享 Agent。" : "正在读取共享…"}</p>;
-  if (owner && !invitations.length && !page?.nextCursor && !error) return null;
+  if ((owner || hideWhenEmpty) && !invitations.length && !page?.nextCursor && !error) return null;
   const Heading = scope === "pending" ? "h2" : "h3";
   return <section className="friends-list received-agent-invitations" aria-label="Agent 邀请" data-testid={scope === "pending" ? "web-agent-requests" : "received-agent-invitations"}>
     {!owner && <Heading ref={heading} tabIndex={scope === "pending" ? -1 : undefined}>Agent 邀请</Heading>}

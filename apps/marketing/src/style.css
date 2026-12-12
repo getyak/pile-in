@@ -49,10 +49,11 @@ h1, h2, h3, p, figure { margin: 0; }
 .ink:hover { background: #30302d; }
 .outline { background: transparent; }
 .outline:hover { background: var(--ink); color: white; }
-.top .button { padding-inline: 15px; min-height: 38px; }
+.top .button { padding-inline: 15px; min-height: 44px; }
+.top nav > a, .hero-demo { display: inline-flex; align-items: center; min-height: 44px; }
 .hero { display: grid; grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr); align-items: center; gap: clamp(24px, 4.4vw, 74px); padding-block: clamp(20px, 3vw, 48px) clamp(30px, 4vw, 61px); }
 .hero-copy { position: relative; z-index: 1; }
-.hero h1 { font-weight: 870; font-size: clamp(3.25rem, 6.85vw, 7rem); line-height: .92; letter-spacing: -.069em; }
+.hero h1 { font-weight: 820; font-size: clamp(3.25rem, 6.85vw, 7rem); line-height: .92; letter-spacing: -.035em; }
 .hero h1 span { display: inline-block; color: var(--blue); white-space: nowrap; font-size: .79em; }
 .hero-copy p { max-width: 20em; font-size: clamp(1rem, 1.55vw, 1.56rem); line-height: 1.42; margin-top: 26px; text-wrap: pretty; letter-spacing: -.024em; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
@@ -85,7 +86,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .peek-message div span { color: #575650; margin-top: 2px; }
 .demo-band { background: #e9e2fa; border-block: 1px solid #c8bfda; padding-block: clamp(51px, 8vw, 112px); }
 .demo-layout { display: grid; grid-template-columns: minmax(190px, .36fr) minmax(0, 1fr); gap: clamp(24px, 4.8vw, 78px); align-items: center; }
-.demo-copy h2 { font-size: clamp(2.45rem, 4.65vw, 5rem); line-height: .97; letter-spacing: -.064em; font-weight: 850; }
+.demo-copy h2 { font-size: clamp(2.45rem, 4.65vw, 5rem); line-height: 1.02; letter-spacing: -.035em; font-weight: 810; }
 .scenarios { display: grid; gap: 8px; margin-top: 25px; }
 .scenarios button { display: flex; justify-content: space-between; gap: 6px; border-radius: 13px; padding: 13px; background: #f7f5eb8c; border: 1px solid #c3b8df; font-weight: 690; text-align: left; transition: background-color .18s, color .18s; }
 .scenarios button[aria-pressed="true"] { color: white; background: var(--blue); border-color: var(--blue); }
@@ -114,8 +115,9 @@ h1, h2, h3, p, figure { margin: 0; }
 .chat-top { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-bottom: 1px solid #e3ded8; padding: 12px 15px; }
 .chat-top h3 { font-size: .98rem; line-height: 1.2; letter-spacing: -.04em; }
 .chat-top small { display: block; margin-top: 3px; font-size: .68rem; color: #69666e; }
-.chat-action { border: 1px solid #dfd9e6; background: white; border-radius: 8px; font-weight: 700; font-size: .7rem; padding: 6px 8px; }
+.chat-action { min-height: 32px; border: 1px solid #dfd9e6; background: white; border-radius: 8px; font-weight: 700; font-size: .7rem; padding: 6px 8px; }
 .chat-action:hover { border-color: var(--blue); }
+.timeline:focus-visible { outline-offset: -3px; }
 .timeline { padding: 10px 15px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .message { display: flex; gap: 8px; margin-bottom: 9px; animation: arrive .24s ease both; }
 @keyframes arrive { from { opacity: 0; transform: translateY(5px); } }
@@ -135,7 +137,8 @@ h1, h2, h3, p, figure { margin: 0; }
 .group-note p { margin-top: 5px; }
 .composer { margin: 5px 10px 9px; background: #fff; border: 1px solid #ddd7e2; border-radius: 10px; display: flex; align-items: center; padding: 4px; min-width: 0; }
 .composer input { border: 0; background: transparent; padding: 6px; width: 100%; min-width: 0; font-size: .74rem; border-radius: 4px; }
-.send { display: grid; place-items: center; background: var(--blue); color: white; border: 0; width: 29px; height: 27px; flex: 0 0 29px; border-radius: 7px; font-weight: 800; }
+.send:disabled { color: #655e74; background: #eeebf5; }
+.send { display: grid; place-items: center; background: var(--blue); color: white; border: 0; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 7px; font-weight: 800; }
 .film-band { background: var(--blue); color: white; }
 .film-layout { min-height: 152px; display: flex; align-items: center; justify-content: space-between; gap: 15px; padding-block: 25px; }
 .film-layout h2 { font-size: clamp(1.6rem, 3.6vw, 3.8rem); font-weight: 820; line-height: 1; letter-spacing: -.053em; }
@@ -150,7 +153,7 @@ dialog { border: 1px solid #c6bfe0; padding: 0; color: var(--ink); background: v
 dialog::backdrop { background: #1b1539bd; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 15px; background: #e9e2fa; }
 .dialog-head h2 { font-size: 1rem; }
-.dialog-head button { width: 33px; height: 33px; display: grid; place-items: center; background: #fbf8ff; border: 1px solid #d0c6e3; border-radius: 50%; font-size: 1.2rem; }
+.dialog-head button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; background: #fbf8ff; border: 1px solid #d0c6e3; border-radius: 50%; font-size: 1.2rem; }
 .film-dialog video { width: 100%; display: block; aspect-ratio: 16 / 9; background: #0e0d11; }
 .invite-dialog { width: min(420px, 100% - 30px); }
 .invite-dialog > p { padding: 16px 14px 10px; font-size: .9rem; line-height: 1.4; }
@@ -171,9 +174,9 @@ dialog::backdrop { background: #1b1539bd; }
   .top nav .github-link { display: none; }
   .top .wordmark { font-size: 1.4rem; }
   .top-demo { font-size: .76rem; }
-  .top .button { font-size: .72rem; padding: 7px 9px; min-height: 33px; }
+  .top .button { font-size: .78rem; padding: 7px 9px; }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 27px; padding-block: 24px 42px; }
-  .hero h1 { font-size: clamp(3.2rem, 11.6vw, 5.3rem); }
+  .hero h1 { font-size: clamp(2.375rem, 12vw, 4.75rem); }
   .hero-copy p { margin-top: 16px; max-width: 25em; }
   .hero-actions { margin-top: 17px; }
   .set { min-height: 0; aspect-ratio: 1.48; }
@@ -181,7 +184,16 @@ dialog::backdrop { background: #1b1539bd; }
   .demo-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .demo-copy h2 br { display: none; }
   .scenarios { margin-top: 15px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .scenarios button { padding: 9px 6px; font-size: clamp(.59rem, 2.1vw, .78rem); }
+  .scenarios button {
+    min-height: 48px;
+    padding: 7px;
+    font-size: .8rem;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    text-wrap: balance;
+  }
+  .scenarios button [aria-hidden] { display: none; }
   .film-layout { min-height: 123px; }
   .film-layout p { font-size: .76rem; }
   .film-play { font-size: .7rem; white-space: normal; }
@@ -191,17 +203,30 @@ dialog::backdrop { background: #1b1539bd; }
 @media (max-width: 500px) {
   .members { display: none; }
   .product-body { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .chat { height: 455px; }
+  .chat { height: clamp(455px, 66svh, 545px); }
   .composer input { font-size: 1rem; }
   .timeline { padding-inline: 9px; }
-  .hero-actions .button { font-size: .78rem; padding-inline: 11px; min-height: 39px; }
+  .hero-actions .button { font-size: .82rem; padding-inline: 11px; min-height: 44px; }
 }
 @media (max-width: 350px) {
-  .top-demo { display: none; }
-  .hero h1 { font-size: 2.95rem; }
+  .top nav .top-demo { display: none; }
+  .motion { left: 10px; right: auto; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .chat-action, .poll-option, .poll .vote, .group-note summary { min-height: 44px; }
+  .chat-action, .poll, .group-note, .message-bubble { font-size: .86rem; }
+  .chat-action { white-space: nowrap; }
+  .message-head, .chat-top small { font-size: .76rem; }
+  .chat-top { padding: 8px 12px; }
+  .send, .motion { width: 44px; height: 44px; flex-basis: 44px; border-radius: 50%; }
+  .poll .vote { min-width: 76px; }
+  .poll-option input { width: 18px; height: 18px; flex: none; }
+  .group-note summary { align-content: center; }
+  .invite-dialog > input { font-size: 1rem; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  .button:hover, .film-play:hover span { transform: none; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 .table-art[data-renderer="three"] { touch-action: pan-y; cursor: grab; }

@@ -15,7 +15,7 @@ Native acceptance uses SwiftUI accessibility identifiers and the actual target s
 | Settings and notifications | `room-account`, `room-notification-enable`, `room-notification-settings`, `room-notification-preview`, `room-live-activity-settings` |
 | Account sign-in devices | `room-account-sessions-open`, `room-account-sessions`, `room-account-session-current`, `room-account-session-other`, `room-account-sessions-refresh`, `room-account-sessions-empty`, `room-account-sessions-unsupported`, `room-account-sessions-error`, `room-account-session-revoke`, `room-account-session-revoke-confirm`, `room-account-session-change-status` |
 | Chats | `room-chat-list`, `room-chat-<id>`, `room-chat-detail`, `room-chat-latest`, `room-message-composer`, `room-message-send` |
-| iPhone tab actions and chat filters | `room-tab-more`, `room-compose`, `room-add-friend`, `room-account`, `room-scan`, `room-chat-filter`, `room-chat-scope-<all\|agents\|people>`, `room-chat-archive` |
+| iPhone tab actions and chat filters | `room-tab-more`, `room-compose`, `room-add-friend`, `room-account`, `room-scan`, `room-chat-filter`, `room-chat-scope-<all\|agents\|people>`, `room-chat-archive`, `room-directory-clear-filters` (only with active filters) |
 | Chat row actions | `room-chat-pinned-<id>`, `room-chat-pin`, `room-chat-archive-action`, `room-chat-mute`, `room-chat-mark-read`, `room-chat-mark-unread`, `room-chat-share` |
 | Agent directory actions | `room-agent-pinned-<id>`, `room-agent-row-pin`, `room-agent-row-archive`, `room-agent-row-remove`, `room-agent-confirm-remove`, `room-agent-cancel-remove`, `room-agent-row-share`, `room-agent-view-<active\|archived\|removed>`, `room-agent-share-identity`, `room-agent-share-done` |
 | Contact directory actions | `room-contact-pinned-<id>`, `room-contact-pin-action`, `room-contact-archive-action`, `room-contact-share-action`, `room-contact-details-action`, `room-contact-remove-action`, `room-contact-pinned-matrix-<roomId>`, `room-matrix-contact-pin-action`, `room-matrix-contact-archive-action`, `room-matrix-contact-share-action` |
@@ -75,7 +75,7 @@ The macOS personal login appears in Me, Settings → Account, and Add Friend. It
 | Mac and Friends Web navigation | `friends-account-methods`, `friends-account-cancel`, `friends-account-change-email`, `friends-account-enter-email` |
 | Native iPhone account sign-in | `room-login`, `room-login-apple`, `room-login-google`, `room-login-email-option`, `room-login-methods`, `room-login-email`, `room-login-code`, `room-login-submit`, `room-login-resend`, `room-login-change-email`, `room-login-enter-email` |
 | Expo native login and handoff | `friends-mobile-login`, `friends-mobile-apple`, `friends-mobile-google`, `friends-mobile-email-option`, `friends-mobile-email`, `friends-mobile-code`, `friends-mobile-send`, `friends-mobile-verify`, `friends-mobile-error`, `friends-mobile-retry` |
-| Expo native signed-in account and contacts | `friends-mobile-account`, `friends-mobile-contacts`, `friends-mobile-contact-<code>`, `friends-mobile-logout` |
+| Expo native signed-in account and contacts | `friends-mobile-account`, `friends-mobile-contacts`, `friends-mobile-search`, `friends-mobile-clear-search`, `friends-mobile-contact-<code>`, `friends-mobile-logout` |
 | Expo native workspace switch | `friends-mobile-matrix`, `signin-open-friends`, `settings-open-friends` |
 
 ## Agent chat actions (GET-542)
@@ -205,7 +205,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | New / settings / search / refresh | `im-new`, `im-settings`, `im-search`, `im-refresh` |
 | Owner profile / list toolbar / integrated search | `im-profile`, `im-list-toolbar`, `im-search-group` |
 | Native window drag strip | `im-window-drag` |
-| Filter disclosure / options | `im-filter-toggle`, `im-filter-options` |
+| Filter disclosure / options | `im-filter-toggle`, `im-filter-options`, `im-filter-clear` (keeps the search text) |
 | List filters | `im-filter-all`, `im-filter-group`, `im-filter-agent`, `im-filter-human`, `im-filter-history` |
 | Conversation filters | `im-filter-pinned`, `im-filter-attention` |
 | Group message pins | `im-chat-pins`, `im-chat-pins-panel`, `im-chat-pins-item`, `im-message-pin` |
@@ -540,6 +540,7 @@ Opening a message's actions (hover menu on desktop, long-press on mobile) shows 
 
 | Element | `data-testid` |
 |---|---|
+| Retry failed refresh (mobile) | `approvals-retry` |
 | List of pending approvals | `approvals-list` |
 | Each approval | an `approval-card` (same component as in chat) |
 | Empty state | `approvals-empty` |
@@ -549,13 +550,15 @@ Opening a message's actions (hover menu on desktop, long-press on mobile) shows 
 | Element | `data-testid` |
 |---|---|
 | Board | `tasks-board` |
-| Columns | `tasks-col-pending`, `tasks-col-answered`, `tasks-col-done` |
+| Retry failed refresh (mobile) | `tasks-retry` |
+| Columns | `tasks-col-pending`, `tasks-col-answered`, `tasks-col-done` (mobile displays only nonempty groups) |
 | Each task | `task-card` with `data-state` |
 
 ### Connect
 
 | Element | `data-testid` |
 |---|---|
+| Retry failed refresh (mobile) | `networks-retry` |
 | Network section heading (desktop) / network card (mobile) | `network-<id>`, e.g. `network-demo`, `network-agentstudio-agents` |
 | Flow "Connect" button | `flow-<id>`, e.g. `flow-concierge`, `flow-endpoint`, `flow-demo`. On desktop the login runs in a sheet that closes itself 1.5 s after `login-complete`. |
 | Login step renderer | `login-step` with attribute `data-step-type` |
@@ -829,6 +832,10 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 
 好友服务同源的 `/` 和 `/app` 打开独立浏览器工作区。邮箱验证码表单沿用 `friends-account-*`。登录前显示 `web-sign-in`，验证后按原 URL 打开相应页面或会话。会话 URL 的 `agent`、`person`、`group` 或 `runner` 参数恢复对应会话。`/friends` 继续接收已有分享链接。
 
+在 `web-conversation-search` 中用方向键移动到会话行，按 Enter 打开。Esc 从行回到搜索框，再按一次清空搜索词。`web-chat-clear-unread` 只关闭未读筛选。`web-inbox-empty` 中的 `web-chat-reset-filters` 清空搜索、取消未读和归档筛选，并将焦点还给搜索框。
+
+联系人页的 `web-contact-search` 在已加载的名单中按姓名、备注名、标签或好友码筛选，保留隐藏偏好。没有匹配时显示 `web-contact-empty`。`web-contact-add` 聚焦单独的 `friends-search` 添加好友输入框。
+
 登录后的 `web-workspace` 使用 `web-nav-chats`、`web-nav-contacts`、`web-nav-agents` 和 `web-nav-settings` 切换页面。`web-conversation-search` 搜索会话列表，其容器 `web-conversation-search-field` 在聚焦时显示焦点环。列表中的 `web-agent-conversation` 和 Agent 页的 `web-agent-open` 都通过 `data-agent-id` 标识同一个远程 Agent。好友私信使用 `web-friend-conversation`。`web-group-conversation` 通过 `data-group-id` 标识好友群，`data-status` 显示已加入或待接受邀请。群详情 `web-group-chat` 沿用好友群消息及授权提示。`web-runner-conversation` 通过 `data-runner-id` 标识本机 Agent，并以 `data-status` 显示运行器状态。`web-runner-chat` 沿用运行器对话、任务状态和取消操作。运行器未就绪时，`runner-status-note` 以 `data-status` 说明等待启动、离线、已停止、配置待检查、停止未确认或已撤销，并给出下一步操作。账号还没有任何设备时，Agent 页显示 `runner-empty` 并指向配对步骤。联系人页仍可查找好友、管理邀请、编辑名片和创建好友群，Agent 页仍可配对设备与进入其会话。
 
 Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web-owned-agent-source` 通过 `data-source-id` 标识工作区并显示最近发布时间。该工作区中的 `web-owned-agent` 通过 `data-agent-id` 标识 Agent，`data-status` 为发布时记录的状态。页面可见时定期读取当前账号的目录，`web-owned-agent-sources-refresh` 可以即时刷新。`web-owned-source-remove` 展开该工作区的 `web-owned-source-confirm`，其中 `web-owned-source-remove-cancel` 取消，`web-owned-source-remove-confirm` 确认撤回账号跨设备访问。
@@ -943,3 +950,6 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 `marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` link to the three English Agent workflows. `marketing-agent-workflows-zh` opens the Simplified Chinese page. The links also work with JavaScript disabled.
 
 `marketing-iphone-install` opens the public TestFlight invitation. The iPhone card shows a QR code for the same invitation on devices with a precise pointer. The Web link in the card remains available if TestFlight is closed.
+
+
+The interactive demo uses `marketing-scenario-weekend`, `marketing-scenario-opinion` and `marketing-scenario-make` to switch scenarios. The shared controls are `marketing-chat`, `marketing-message`, `marketing-send`, `marketing-timeline`, `marketing-invite`, `marketing-poll-option-0` and `marketing-poll-option-1`.

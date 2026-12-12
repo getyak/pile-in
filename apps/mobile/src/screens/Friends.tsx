@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, ErrorText } from "../components/ui";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { matchingFriends } from "../lib/logic";
+import { Avatar, Button, ErrorText } from "../components/ui";
 import { FriendsMobileClient, type FriendsProvider, type MobileFriendsState, type ProviderProof } from "../lib/friends";
 import { makeStyles, useColors } from "../lib/theme";
 
@@ -85,7 +87,6 @@ export function FriendsScreen({ openMatrix, matrixLabel }: { openMatrix: () => v
   });
 
   const signedIn = state?.auth?.signedIn && state.profile;
-  const accepted = state?.relationships.filter(item => item.state === "accepted") ?? [];
   const allowed = state?.auth?.providers ?? [];
   // The iOS account screen offers an equivalent Apple option whenever it offers Google.
   const providers: FriendsProvider[] = Platform.OS === "ios" && !allowed.includes("apple")
@@ -93,29 +94,28 @@ export function FriendsScreen({ openMatrix, matrixLabel }: { openMatrix: () => v
     : (["apple", "google"] as const).filter(provider => allowed.includes(provider));
   const showMethods = !challenge && !!providers.length;
   const showEmailForm = !!state?.auth?.available && (showEmail || !showMethods);
-  return <KeyboardAvoidingView style={s.root} behavior="padding">
+  return <KeyboardAvoidingView style={s.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[s.scroll, { paddingTop: insets.top + 34, paddingBottom: insets.bottom + 28 }]}
+      contentContainerStyle={[s.scroll, { paddingTop: insets.top + (signedIn ? 16 : 34), paddingBottom: insets.bottom + 28 }]}
       refreshControl={signedIn ? <RefreshControl refreshing={refreshing} onRefresh={() => void run(refresh, true)} /> : undefined}>
       <View style={s.content}>
         <View style={s.header}>
-          <Image source={appMark} style={s.mark} accessible={false} />
+          {!signedIn && <Image source={appMark} style={s.mark} accessible={false} />}
           <Text accessibilityRole="header" style={s.title}>{signedIn ? "联系人" : "登录 Pile In"}</Text>
-          <Text style={s.subtitle}>{signedIn ? "登录同一账号的设备会同步这里的好友。" : "使用同一邮箱，在不同设备上找回好友与名片。"}</Text>
+          {!signedIn && <Text style={s.subtitle}>使用同一邮箱，在不同设备上找回好友与名片。</Text>}
         </View>
         {signedIn ? <>
           <View style={s.identity} testID="friends-mobile-account">
-            <Text style={s.identityName}>{signedIn.name}</Text>
-            <Text style={s.code} selectable>{signedIn.code}</Text>
+            <Avatar name={signedIn.name} />
+            <View style={s.contactInfo}>
+              <Text style={s.identityName}>{signedIn.name}</Text>
+              <Text style={s.code} selectable accessibilityLabel={`我的好友码 ${signedIn.code}`}>{signedIn.code}</Text>
+            </View>
           </View>
-          <View style={s.list} testID="friends-mobile-contacts">
-            {accepted.length ? accepted.map(({ person }) => <View key={person.code} style={s.contact} testID={`friends-mobile-contact-${person.code}`}>
-              <View style={s.avatar}><Text style={s.avatarText}>{Array.from(person.name.trim()).slice(0, 1)}</Text></View>
-              <View style={s.contactInfo}><Text style={s.contactName}>{person.name}</Text><Text style={s.code}>{person.code}</Text></View>
-            </View>) : <Text style={s.empty}>还没有已添加的好友。</Text>}
-          </View>
-          <Button title="退出此设备的登录" variant="link" testID="friends-mobile-logout" disabled={busy || refreshing}
+          <ErrorText text={error} testID="friends-mobile-error" />
+          <Directory key={signedIn.code} relationships={state.relationships} />
+          <Button title="退出此设备的登录" variant="danger" testID="friends-mobile-logout" disabled={busy || refreshing}
             onPress={() => void run(async () => {
               setState(await client.logout());
               setEmail("");
@@ -134,7 +134,7 @@ export function FriendsScreen({ openMatrix, matrixLabel }: { openMatrix: () => v
                 <Image accessible={false} source={providerMarks[provider]} style={provider === "apple" ? s.appleLogo : s.googleLogo} />
                 <Text style={provider === "apple" ? s.appleTitle : s.googleTitle}>{providerLabels[provider]}</Text>
               </Pressable>)}
-              <Text style={s.hint}>已有账号？用 Apple 登录时，请共享原账号的邮箱。</Text>
+              {providers.includes("apple") && <Text style={s.hint}>已有账号？用 Apple 登录时，请共享原账号的邮箱。</Text>}
               {state.auth?.available && !showEmail && <Button title="使用邮箱验证码" variant="link"
                 disabled={busy || refreshing} testID="friends-mobile-email-option" onPress={() => setShowEmail(true)} />}
             </>}
@@ -144,23 +144,61 @@ export function FriendsScreen({ openMatrix, matrixLabel }: { openMatrix: () => v
               <Text style={s.hint}>验证码已发到 {email}，10 分钟内有效。</Text>
               <TextInput testID="friends-mobile-code" accessibilityLabel="邮箱验证码" placeholder="6 位验证码" placeholderTextColor={c.muted}
                 autoComplete="one-time-code" textContentType="oneTimeCode" inputMode="numeric" maxLength={6} style={s.input}
-                value={code} onChangeText={value => setCode(value.replace(/\D/g, ""))} editable={!busy} autoFocus />
+                value={code} onChangeText={value => setCode(value.replace(/\D/g, ""))} editable={!busy} autoFocus returnKeyType="go"
+                onSubmitEditing={() => { if (code.length === 6) void verify(); }} />
               <Button title="登录" tone="door" testID="friends-mobile-verify" busy={busy} disabled={refreshing || code.length !== 6} onPress={() => void verify()} />
               <Button title="重发验证码" variant="link" disabled={busy || refreshing} onPress={() => void send()} />
               <Button title="更换邮箱" variant="link" disabled={busy || refreshing} onPress={() => { setChallenge(""); setCode(""); setError(null); }} />
             </> : <>
               <TextInput testID="friends-mobile-email" accessibilityLabel="邮箱" autoCapitalize="none" autoCorrect={false}
                 placeholder="邮箱地址" placeholderTextColor={c.muted} style={s.input} autoComplete="email" inputMode="email" maxLength={254}
-                value={email} onChangeText={setEmail} editable={!busy} onSubmitEditing={() => { if (email.trim()) void send(); }} />
+                returnKeyType="send" value={email} onChangeText={setEmail} editable={!busy} onSubmitEditing={() => { if (email.trim()) void send(); }} />
               <Button title="获取验证码" tone="door" testID="friends-mobile-send" busy={busy} disabled={refreshing || !email.trim()} onPress={() => void send()} />
             </>)}
             {!state.auth?.available && !providers.length && <Text style={s.empty}>当前好友服务暂未开放登录。</Text>}
           </View>}
-        <ErrorText text={error} testID="friends-mobile-error" />
+        {!signedIn && <ErrorText text={error} testID="friends-mobile-error" />}
         <Button title={matrixLabel} variant="link" testID="friends-mobile-matrix" onPress={openMatrix} disabled={busy} />
       </View>
     </ScrollView>
   </KeyboardAvoidingView>;
+}
+
+function Directory({ relationships }: Pick<MobileFriendsState, "relationships">) {
+  const s = useStyles();
+  const c = useColors();
+  const [search, setSearch] = useState("");
+  const matches = matchingFriends(relationships, search);
+  const hasFriends = relationships.some(item => item.state === "accepted");
+  return <View style={s.directory}>
+    {hasFriends && <View style={s.search}>
+      <Ionicons name="search" size={20} color={c.muted} />
+      <TextInput
+        testID="friends-mobile-search" accessibilityLabel="搜索昵称或好友码"
+        placeholder="搜索昵称或好友码" placeholderTextColor={c.muted}
+        style={s.searchInput} value={search} onChangeText={setSearch}
+        autoCorrect={false} autoCapitalize="none" returnKeyType="search"
+      />
+      {!!search && <Pressable testID="friends-mobile-clear-search" accessibilityRole="button" accessibilityLabel="清空搜索"
+        onPress={() => setSearch("")} style={({ pressed }) => [s.clear, pressed && s.dimmed]}>
+        <Ionicons name="close-circle" size={20} color={c.muted} />
+      </Pressable>}
+    </View>}
+    <Text style={s.section} accessibilityRole="header" accessibilityLiveRegion="polite">
+      {search.trim() && hasFriends ? "搜索结果" : "我的好友"} · {matches.length}
+    </Text>
+    <View style={s.list} testID="friends-mobile-contacts">
+      {matches.length ? matches.map(({ person }, index) =>
+        <View key={person.code} style={s.contact} testID={`friends-mobile-contact-${person.code}`}>
+          <Avatar name={person.name} size={38} />
+          <View style={[s.contactInfo, s.contactBody, index > 0 && s.divider]}>
+            <Text style={s.contactName}>{person.name}</Text>
+            <Text selectable style={s.code}>{person.code}</Text>
+          </View>
+        </View>
+      ) : <Text style={s.empty}>{hasFriends ? "没找到匹配的好友，试试昵称或好友码。" : "还没有好友。添加好友后，下拉即可刷新列表。"}</Text>}
+    </View>
+  </View>;
 }
 
 const useStyles = makeStyles(c => ({
@@ -183,13 +221,18 @@ const useStyles = makeStyles(c => ({
   hint: { color: c.muted, fontSize: 13, lineHeight: 20 },
   input: { color: c.text, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 10,
     minHeight: 46, paddingVertical: 10, paddingHorizontal: 12, fontSize: 16 },
-  identity: { padding: 15, gap: 4, backgroundColor: c.glass, borderColor: c.border, borderWidth: 1, borderRadius: 15 },
+  identity: { flexDirection: "row", alignItems: "center", padding: 14, gap: 12, backgroundColor: c.glass, borderColor: c.border, borderWidth: 1, borderRadius: 15 },
   identityName: { fontSize: 18, fontWeight: "700", color: c.text },
+  directory: { gap: 10 },
+  search: { flexDirection: "row", alignItems: "center", paddingLeft: 12, gap: 8, backgroundColor: c.surface, borderRadius: 14 },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 9, paddingRight: 8, color: c.text, fontSize: 16 },
+  clear: { width: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  section: { marginTop: 6, marginLeft: 3, color: c.muted, fontSize: 14, fontWeight: "600" },
   list: { paddingHorizontal: 12, borderRadius: 15, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface },
-  contact: { flexDirection: "row", alignItems: "center", paddingVertical: 11, gap: 11 },
-  avatar: { width: 36, height: 36, alignItems: "center", justifyContent: "center", backgroundColor: c.accentSoft, borderRadius: 12 },
-  avatarText: { color: c.accent, fontWeight: "700", fontSize: 15 },
-  contactInfo: { flex: 1, gap: 3 },
+  contact: { flexDirection: "row", alignItems: "center", gap: 11 },
+  contactBody: { paddingVertical: 12 },
+  divider: { borderTopWidth: 1, borderTopColor: c.border },
+  contactInfo: { flex: 1, minWidth: 0, gap: 3 },
   contactName: { color: c.text, fontSize: 16, fontWeight: "600" },
   code: { color: c.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   empty: { color: c.muted, paddingVertical: 13, lineHeight: 22 },

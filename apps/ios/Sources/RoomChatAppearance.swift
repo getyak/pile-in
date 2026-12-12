@@ -373,24 +373,33 @@ extension AgentRunPhase {
 /// In-chat summary that opens the full request details.
 struct RoomChatApprovalCard: View {
     let approval: RoomApproval
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        let header = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            header {
                 RoomAvatar(name: approval.source, kind: .inbox, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(approval.displayTitle)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(2)
+                        .lineLimit(large || approval.canDecideInChat ? nil : 2)
                         .multilineTextAlignment(.leading)
-                    Text(approval.source)
-                        .font(.caption)
-                        .foregroundStyle(RoomTheme.secondaryText)
-                        .lineLimit(1)
+                    if !approval.source.isEmpty {
+                        Text(approval.source)
+                            .font(.caption)
+                            .foregroundStyle(RoomTheme.secondaryText)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(large || approval.canDecideInChat ? nil : 1)
+                    }
                 }
-                Spacer(minLength: 0)
+                if !large { Spacer(minLength: 0) }
                 Text(approval.roomStateTitle)
                     .font(.caption2.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(RoomTheme.attention)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -400,7 +409,7 @@ struct RoomChatApprovalCard: View {
                 Text(approval.summary)
                     .font(.footnote)
                     .foregroundStyle(RoomTheme.secondaryText)
-                    .lineLimit(approval.canDecideInChat ? nil : 3)
+                    .lineLimit(large || approval.canDecideInChat ? nil : 3)
                     .multilineTextAlignment(.leading)
             }
             HStack(spacing: 6) {

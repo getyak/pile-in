@@ -3,6 +3,7 @@
   max-height: calc(100dvh - 28px);
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 76px 8px;
 }
 
 .install-dialog:not([open]) { display: none; }
@@ -198,11 +199,11 @@
 .install-steps button[aria-expanded="true"] span { background: var(--blue); color: white; }
 .install-steps [data-install-panel] { padding: 0 7px 12px 37px; }
 .install-steps p { color: #514b5e; font-size: .86rem; line-height: 1.52; }
-.install-steps .button { margin-top: 12px; min-height: 40px; font-size: .8rem; }
+.install-steps .button { margin-top: 12px; min-height: 44px; white-space: normal; font-size: .8rem; }
 
 @media (max-width: 600px) {
   .install-content { grid-template-columns: 1fr; gap: 13px; padding: 13px; }
-  .install-stage { min-height: 151px; }
+  .install-stage { min-height: clamp(94px, 22dvh, 151px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

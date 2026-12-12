@@ -3,8 +3,8 @@ import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users, X } from "lucide-react";
 import type { FriendsState } from "./Friends";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
@@ -275,7 +275,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     {route.view === "contacts" && <main className="web-page" data-testid="web-contacts">
       <div className="web-page-inner"><header className="web-page-header"><h1 tabIndex={-1}>联系人</h1></header>
         <Suspense fallback={<p className="web-view-loading" role="status">正在读取联系人…</p>}>
-          <section className="friends-panel web-received-agents"><ReceivedAgentInvitations actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
+          <section className="friends-panel web-received-agents"><ReceivedAgentInvitations hideWhenEmpty actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
           <Friends browser webWorkspace={{ onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
         </Suspense>
       </div>
@@ -440,6 +440,37 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   const pendingReadOpen = useRef<{ key: string; ready: () => Promise<boolean> }>(undefined);
   const pendingWelcome = useRef<string>(undefined);
   const inboxRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const clearFilters = () => {
+    setQuery("");
+    setUnreadOnly(false);
+    setArchived(false);
+    searchRef.current?.focus();
+  };
+  // Moving focus never opens a chat or changes its read receipt. Menus, shortcuts
+  // and input methods handle their own keys, and the native links handle Enter.
+  const moveInboxFocus = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const fromSearch = event.target === searchRef.current;
+    if (!fromSearch && !(event.target instanceof HTMLAnchorElement)) return;
+    if (event.key === "Escape") {
+      if (fromSearch && !query) return;
+      event.preventDefault();
+      if (fromSearch) setQuery("");
+      else searchRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>(".web-inbox-row > a[href]"));
+    if (!rows.length) return;
+    const current = rows.findIndex(row => row === event.target);
+    if (current === -1 && !fromSearch) return;
+    event.preventDefault();
+    if (event.key === "ArrowDown") rows[Math.min(current + 1, rows.length - 1)]?.focus();
+    else if (current === 0) searchRef.current?.focus();
+    else rows[current === -1 ? rows.length - 1 : current - 1]?.focus();
+  };
   const detailRef = useRef<HTMLDivElement>(null);
   const openedRow = useRef<HTMLAnchorElement | null>(null);
   const conversationReady = useCallback((key: string) => {
@@ -613,6 +644,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   const recent = matches.map(section => ({ ...section, rows: section.rows.filter(row => !preferenceFor(row)?.pinned) }))
     .filter(section => section.rows.length > 0);
 
+  const noMatches = !showGuide && !showOfficialAgent && !showOfficialWelcome && pinned.length === 0 && recent.length === 0 &&
+    !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
+  const filterActive = Boolean(term || unreadOnly || archived);
   const renderRow = (kind: InboxKind, row: InboxRow) => {
     const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
@@ -683,12 +717,19 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
 
   return <main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox || undefined}
     data-loading={loadingAgents || loadingRunners || undefined} data-testid="web-conversations">
-    <aside className="web-inbox" ref={inboxRef} aria-label={archived ? "已归档会话" : "会话列表"}>
+    <aside className="web-inbox" ref={inboxRef} onKeyDown={moveInboxFocus} aria-label={archived ? "已归档会话" : "会话列表"}>
       <header className="web-inbox-header">
-        <h1 tabIndex={-1}>{archived ? "已归档" : "会话"}</h1>
+        <div className="web-inbox-heading">
+          <h1 tabIndex={-1}>{archived ? "已归档" : "会话"}</h1>
+          {unreadOnly && <button type="button" className="web-unread-filter" data-testid="web-chat-clear-unread"
+            aria-label="取消未读筛选" onClick={() => {
+              setUnreadOnly(false);
+              searchRef.current?.focus();
+            }}>仅未读<X size={14} aria-hidden="true" /></button>}
+        </div>
         <div className="web-inbox-tools">
           <label className="web-search" data-testid="web-conversation-search-field"><Search size={16} aria-hidden="true" />
-            <input type="search" aria-label="搜索会话" placeholder="搜索" data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
+            <input ref={searchRef} type="search" aria-label="搜索会话" placeholder={archived ? "搜索归档" : "搜索会话"} data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
           </label>
           <button className="web-inbox-tool" type="button" aria-label="未读会话" title="未读会话" data-testid="web-chat-filter-unread"
             aria-pressed={unreadOnly} onClick={() => setUnreadOnly(current => !current)}><Mail size={17} aria-hidden="true" /></button>
@@ -726,9 +767,13 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
               welcomeStatus === "retry" ? "暂时未能加入" : "正在加入"}</small></span>
           </a></li></ul>
         </section>}
-        {!showGuide && !showOfficialAgent && !showOfficialWelcome && !loadingAgents && !loadingRunners && !error && !runnerError && pinned.length === 0 && recent.length === 0 &&
-          (term || unreadOnly || archived || !emptyInbox) &&
-          <p>{term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。" : "没有未归档的会话。"}</p>}
+        {noMatches && (filterActive || !emptyInbox) && <div className="web-inbox-empty" data-testid="web-inbox-empty">
+          {term ? <Search aria-hidden="true" /> : unreadOnly ? <Mail aria-hidden="true" /> : <Archive aria-hidden="true" />}
+          <p role="status">{shared.hasMore || owned.hasMore ? "已加载的会话中没有匹配项。" :
+            term ? "没有匹配的会话。" : unreadOnly ? "没有未读会话。" : archived ? "没有归档会话。" : "没有未归档的会话。"}</p>
+          {filterActive && <button type="button" className="web-button" data-testid="web-chat-reset-filters"
+            onClick={clearFilters}>查看全部会话</button>}
+        </div>}
         {pinned.length > 0 && <section aria-label="置顶会话" data-testid="web-chat-pinned-section"><h2>置顶</h2>
           <ul>{pinned.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
