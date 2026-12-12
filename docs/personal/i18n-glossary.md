@@ -124,6 +124,26 @@
 | 附件 | Attachment | 附件 | 添付ファイル | |
 | 截断 | Truncated | 截斷 | 省略 | 回复已截断 |
 
+### 1.5 「网页工作区外壳」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 工作区 | Workspace | 工作區 | ワークスペース | |
+| 导航 | Navigation | 導覽 | ナビゲーション | 工作区导航 |
+| 账号设置 | Account settings | 帳號設定 | アカウント設定 | |
+| 加密会话 | Encrypted conversations | 加密對話 | 暗号化会話 | |
+| 归档 | Archive | 封存 | アーカイブ | 沿用会话列表的既有译法 |
+| 置顶 | Pinned | 置頂 | ピン留め | |
+| 共享 | Shared | 共享 | 共有 | 与我共享 |
+| 官方群 | Official group | 官方群 | 公式グループ | |
+| 邀请 | Invitation | 邀請 | 招待 | 待接受邀请 |
+| 草稿 | Draft | 草稿 | 下書き | |
+| 排队中 | Waiting in the queue | 排隊中 | 待機中 | 回合状态 |
+| 处理中 | Being processed | 處理中 | 處理中 | 回合状态 |
+| 待核查 | Needs checking | 待查核 | 要確認 | 复用既有键 |
+| 图片 | Image | 圖片 | 画像 | |
+| 附件 | Attachment | 附件 | 添付ファイル | |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。

@@ -26,8 +26,9 @@ import task from "./task.js";
 import time from "./time.js";
 import timeline from "./timeline.js";
 import webchat from "./webchat.js";
+import webworkspace from "./webworkspace.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat };
+export const namespaces = { approvals, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat, webworkspace };
 
 export type MessageId = MessageIdOf<typeof namespaces>;
