@@ -1,5 +1,6 @@
 import type { MessageIdOf } from "../types.js";
 import approvals from "./approvals.js";
+import artifactworkspace from "./artifactworkspace.js";
 import assistants from "./assistants.js";
 import card from "./card.js";
 import chatlist from "./chatlist.js";
@@ -30,6 +31,6 @@ import webchat from "./webchat.js";
 import webworkspace from "./webworkspace.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, matrixchat, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat, webworkspace };
+export const namespaces = { approvals, artifactworkspace, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, matrixchat, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat, webworkspace };
 
 export type MessageId = MessageIdOf<typeof namespaces>;

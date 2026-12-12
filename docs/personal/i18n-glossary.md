@@ -162,6 +162,23 @@
 | 草稿 | Draft | 草稿 | 下書き | |
 | 回答 | Answer | 回覆 | 回答 | 简中「回答」与繁中「回覆」不对称，待确认 |
 
+### 1.7 「作品工作区」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 作品 | Artifact | 作品 | 成果物 | 沿用 creation 命名空间 |
+| 预览 | Preview | 預覽 | プレビュー | |
+| 版本 | Version | 版本 | バージョン | |
+| 活动 | Activity | 活動 | アクティビティ | |
+| 权限 | Permissions | 權限 | 権限 | |
+| 共享 | Share | 分享 | 共有 | 简中「共享」与繁中「分享」不对称，待确认 |
+| 交付 | Delivery | 交付 | 納品 | 最新交付 |
+| 工作版本 | Working version | 工作版本 | 作業中のバージョン | |
+| 回执 | Receipt | 回執 | 受領確認 | 文件操作回执待核查 |
+| 正文 | Body | 正文 | 本文 | |
+| 方案 | Plan | 方案 | プラン | 每轮的修改范围由对应方案授权 |
+| 归档 | Archived | 封存 | アーカイブ | 复用 chatlist.archive.showArchived，繁中渲染为「已封存」 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
