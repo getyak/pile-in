@@ -144,6 +144,24 @@
 | 图片 | Image | 圖片 | 画像 | |
 | 附件 | Attachment | 附件 | 添付ファイル | |
 
+### 1.6 「Matrix 聊天输入框」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 回复 | Reply | 回覆 | 返信 | 回复 {name} |
+| 引用 | Quote | 引用 | 引用 | 仅引用 |
+| 发送状态 | Sending status | 傳送狀態 | 送信状態 | |
+| 重试 | Retry | 重試 | 再試行 | 重试原消息 |
+| 放弃重试 | Give up the retry | 放棄重試 | 再試行をやめる | |
+| 提及 | Mention | 提及 | メンション | 提及好友 |
+| 名片 | Card | 名片 | カード | 发送名片 |
+| 群 Agent | Group Agent | 群組 Agent | グループ Agent | |
+| 好友 Agent | Friend Agent | 好友 Agent | フレンド Agent | |
+| 主动接话 | Speak up on their own | 主動接話 | 自ら発言 | |
+| 私聊消息 | Private messages | 私聊訊息 | ダイレクトメッセージ | |
+| 草稿 | Draft | 草稿 | 下書き | |
+| 回答 | Answer | 回覆 | 回答 | 简中「回答」与繁中「回覆」不对称，待确认 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
