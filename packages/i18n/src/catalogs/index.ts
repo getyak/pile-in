@@ -1,10 +1,11 @@
 import type { MessageIdOf } from "../types.js";
 import common from "./common.js";
 import nav from "./nav.js";
+import preferences from "./preferences.js";
 import settings from "./settings.js";
 import time from "./time.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { common, nav, settings, time };
+export const namespaces = { common, nav, preferences, settings, time };
 
 export type MessageId = MessageIdOf<typeof namespaces>;

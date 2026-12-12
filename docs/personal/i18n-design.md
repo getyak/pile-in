@@ -184,7 +184,7 @@ resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
 已交付（分支 `codex/i18n-foundation`）：
 
 - `packages/i18n`：语言表与元数据、检测与回退、翻译器（插值与复数）、Intl 格式化缓存、覆盖检查、四个命名空间（`nav`、`common`、`settings`、`time`）的四语言文案、单元测试、iOS 生成脚本。
-- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签。
+- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签；阶段 1 的第一个命名空间「设置与偏好」（偏好对话框的标题、页签、聊天回应、记忆、运行说明、桌面通知）已四语言化。
 - `apps/marketing`：`locales.mjs`、`locales.test.mjs` 与 `test` 脚本。
 - 本设计文档与文档索引、client test ID 的更新。
 

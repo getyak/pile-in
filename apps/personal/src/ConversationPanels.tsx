@@ -7,6 +7,7 @@ import { WorkingDirectories } from "./WorkingDirectories";
 import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
+import { t as translate } from "@agentstudio/i18n";
 import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
 import type { AgentPickerTab } from "./LocalAgentPicker";
@@ -15,7 +16,7 @@ import "./preferences.css";
 
 type PreferenceTab = "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
 
-const errorText = (error: unknown) => error instanceof Error ? error.message : "暂时无法连接，内容已保留。";
+const errorText = (error: unknown) => error instanceof Error ? error.message : translate("preferences.connectionError");
 const storage = {
   get<T>(name: string, fallback: T): T {
     try { return JSON.parse(localStorage.getItem(`agentstudio.personal.${name}`) || "null") ?? fallback; } catch { return fallback; }
@@ -324,9 +325,9 @@ export function Preferences({
     }
   };
   return (
-    <Modal title="连接与偏好" onClose={onClose} className="preferences-modal">
+    <Modal title={t("preferences.title")} onClose={onClose} className="preferences-modal">
       <div className="preferences-layout">
-      <div className="preference-tabs" role="tablist" aria-label="设置分类" aria-orientation={verticalTabs ? "vertical" : "horizontal"} onKeyDown={event => {
+      <div className="preference-tabs" role="tablist" aria-label={t("preferences.tablist")} aria-orientation={verticalTabs ? "vertical" : "horizontal"} onKeyDown={event => {
         if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
         const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
@@ -337,15 +338,15 @@ export function Preferences({
       }}>
         {(
           [
-            ["connections", "连接"],
+            ["connections", t("preferences.tabs.connections")],
             ["language", t("settings.language")],
-            ...(desktopBridge()?.chooseExecutionProject ? [["directories", "工作目录"]] as const : []),
-            ["account", "账号"],
-            ["im", "聊天回应"],
-            ...(notificationSettings ? [["notifications", "通知"]] as const : []),
-            ["memory", "记忆"],
-            ["about", "运行说明"],
-            ["testing", "测试与引导"],
+            ...(desktopBridge()?.chooseExecutionProject ? [["directories", t("preferences.tabs.directories")]] as const : []),
+            ["account", t("preferences.tabs.account")],
+            ["im", t("preferences.tabs.im")],
+            ...(notificationSettings ? [["notifications", t("preferences.tabs.notifications")]] as const : []),
+            ["memory", t("preferences.tabs.memory")],
+            ["about", t("preferences.tabs.about")],
+            ["testing", t("preferences.tabs.testing")],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -366,7 +367,7 @@ export function Preferences({
         ))}
       </div>
       <div className="preferences-content" key={tab} id="preference-panel" role="tabpanel" aria-labelledby={`preference-tab-${tab}`} tabIndex={0} data-testid="personal-preference-panel">
-        {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>聊天回应</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>允许静默</span></label><p className="section-intro">Agent 读取消息后，按自己的角色和风格选择文字回复、表情回应或保持安静。关闭后需要文字或表情回应；群聊可以单独设置。更改用于之后发送的消息。</p><p className="im-field-hint">各成员独立处理，不等待所有人发言。当前接入不支持的回应方式仍以普通文字显示。</p></section>}
+        {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>{t("preferences.tabs.im")}</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>{t("preferences.allowSilence")}</span></label><p className="section-intro">{t("preferences.silenceIntro")}</p><p className="im-field-hint">{t("preferences.silenceHint")}</p></section>}
         {tab === "directories" && <WorkingDirectories />}
         {tab === "notifications" && notificationSettings}
         {tab === "language" && <LanguageSettings />}
@@ -377,20 +378,16 @@ export function Preferences({
         )}
         {tab === "memory" && (
           <>
-            <p className="section-intro">
-              只记住你明确保存的内容。这里的偏好会用于之后的执行，随时可以修正。
-            </p>
+            <p className="section-intro">{t("preferences.memoryIntro")}</p>
             {data.memories.length === 0 && (
-              <p className="quiet-empty">
-                还没有长期记忆。比如，你可以记住“报告先给结论，并保留来源”。
-              </p>
+              <p className="quiet-empty">{t("preferences.memoryEmpty")}</p>
             )}
             {data.memories.map((item) => (
               <div key={item.id} className="memory-row">
                 <p>{item.text}</p>
                 <button
                   className="icon-button"
-                  aria-label="移除这条记忆"
+                  aria-label={t("preferences.memoryRemove")}
                   disabled={busy}
                   onClick={() =>
                     void mutate(() =>
@@ -410,15 +407,13 @@ export function Preferences({
                 );
               }}
             >
-              <label className="sr-only" htmlFor="memory-input">
-                要记住的偏好
-              </label>
+              <label className="sr-only" htmlFor="memory-input">{t("preferences.memoryInputLabel")}</label>
               <textarea
                 id="memory-input"
                 data-testid="personal-memory-input"
                 value={memory}
                 onChange={(e) => setMemory(e.target.value)}
-                placeholder="有件事，希望你以后记住…"
+                placeholder={t("preferences.memoryPlaceholder")}
                 rows={3}
                 required
                 maxLength={4000}
@@ -429,7 +424,7 @@ export function Preferences({
                   data-testid="personal-memory-save"
                   disabled={busy || !memory.trim()}
                 >
-                  记住这件事
+                  {t("preferences.memorySave")}
                 </button>
               </div>
             </form>
@@ -438,28 +433,15 @@ export function Preferences({
         {tab === "about" && (
           <div className="about-copy">
             <h3>Pile In</h3>
-            <h3>对话可以关闭，事情会留下。</h3>
-            <p>
-              浏览器关闭后，正在运行的本地服务会继续工作。电脑休眠、离线或服务停止期间，不能保证执行继续；回来后会读取真实状态。
-            </p>
-            <h3>账号与资料</h3>
-            <p>
-              数据保存在这台电脑的本地工作区。本机助手沿用已有
-              {data.settings.localAgentId === "claude" ? " Claude Code " : " Codex "}
-              配置，向相应模型提供本次事情的上下文。远端服务使用它自己的账号、工具和权限。
-            </p>
-            <p>
-              每次执行只携带这件事的对话、所附文本和明确保存的记忆。当前版本面向本机单人使用，请勿把服务公开到网络。
-            </p>
-            <h3>决定不等于完成</h3>
-            <p>
-              你的选择、选择是否送达、动作是否执行和结果是否核验会分别记录。外部写入失联时先核查，不直接重复提交。
-            </p>
-            <h3>结果可以带走</h3>
-            <p>
-              报告保存为原始
-              Markdown，并附文件指纹。校验通过说明文件字节一致，不代表内容已经由你接受。
-            </p>
+            <h3>{t("preferences.aboutTagline")}</h3>
+            <p>{t("preferences.aboutLocalService")}</p>
+            <h3>{t("preferences.aboutAccountTitle")}</h3>
+            <p>{t("preferences.aboutAccountData", { agent: data.settings.localAgentId === "claude" ? "Claude Code" : "Codex" })}</p>
+            <p>{t("preferences.aboutAccountScope")}</p>
+            <h3>{t("preferences.aboutDecisionTitle")}</h3>
+            <p>{t("preferences.aboutDecisionBody")}</p>
+            <h3>{t("preferences.aboutResultTitle")}</h3>
+            <p>{t("preferences.aboutResultBody")}</p>
           </div>
         )}
         {error && (

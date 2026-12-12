@@ -176,7 +176,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   detailOpen?: boolean;
   defaultPinnedId?: string;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const [storedPins, setPins] = useState(readPins);
   const defaultPin = defaultPinnedId && !storedPins.defaults.includes(defaultPinnedId) ? defaultPinnedId : undefined;
   const pins = defaultPin ? [defaultPin, ...storedPins.ids.filter(id => id !== defaultPin)] : storedPins.ids;
@@ -417,14 +417,14 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       onClick={() => { void organization.update(menuKey, "muted", !preference(menuChat)?.muted); closeMenu(true); }}>
       {preference(menuChat)?.muted ? <><Bell size={16} />取消静音</> : <><BellOff size={16} />静音</>}
     </button>}
-    {!menuKey && pinnedOnDevice.has(menu.id) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={pinned.find(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />向上移动</button><button role="menuitem" data-testid="im-pin-later" disabled={pinned.findLast(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />向下移动</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label="通知" className="im-notification-menu">
-      {conversationNotificationModes.map(([mode, label]) => <button key={mode} type="button" role="menuitemradio"
+    {!menuKey && pinnedOnDevice.has(menu.id) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={pinned.find(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />向上移动</button><button role="menuitem" data-testid="im-pin-later" disabled={pinned.findLast(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />向下移动</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label={t("preferences.tabs.notifications")} className="im-notification-menu">
+      {conversationNotificationModes.map(([mode, messageId]) => <button key={mode} type="button" role="menuitemradio"
         aria-checked={(notifications.modes[menu.id] || "default") === mode} data-testid={`im-notify-${mode}`}
         onClick={() => {
           setNotificationError(false);
           void notifications.setMode(menu.id, mode).catch(() => setNotificationError(true));
           closeMenu(true);
-        }}><Check size={15} className={(notifications.modes[menu.id] || "default") === mode ? "" : "im-notification-unchecked"} />{label}</button>)}
+        }}><Check size={15} className={(notifications.modes[menu.id] || "default") === mode ? "" : "im-notification-unchecked"} />{t(messageId)}</button>)}
     </div>}</div>, menu.trigger.closest(".im-app") || document.body)}
   </>;
 }
