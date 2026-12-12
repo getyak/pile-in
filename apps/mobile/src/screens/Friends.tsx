@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, ErrorText } from "../components/ui";
 import { FriendsMobileClient, type FriendsProvider, type MobileFriendsState, type ProviderProof } from "../lib/friends";
@@ -88,7 +88,9 @@ export function FriendsScreen({ openMatrix, matrixLabel }: { openMatrix: () => v
   const accepted = state?.relationships.filter(item => item.state === "accepted") ?? [];
   const allowed = state?.auth?.providers ?? [];
   // The iOS account screen offers an equivalent Apple option whenever it offers Google.
-  const providers: FriendsProvider[] = allowed.includes("apple") ? ["apple", ...allowed.filter(provider => provider === "google")] : [];
+  const providers: FriendsProvider[] = Platform.OS === "ios" && !allowed.includes("apple")
+    ? []
+    : (["apple", "google"] as const).filter(provider => allowed.includes(provider));
   const showMethods = !challenge && !!providers.length;
   const showEmailForm = !!state?.auth?.available && (showEmail || !showMethods);
   return <KeyboardAvoidingView style={s.root} behavior="padding">
@@ -100,7 +102,7 @@ export function FriendsScreen({ openMatrix, matrixLabel }: { openMatrix: () => v
         <View style={s.header}>
           <Image source={appMark} style={s.mark} accessible={false} />
           <Text accessibilityRole="header" style={s.title}>{signedIn ? "联系人" : "登录 Pile In"}</Text>
-          <Text style={s.subtitle}>{signedIn ? "登录同一账号的设备会同步这里的好友。" : "使用同一邮箱，在 iPhone 和 Mac 上找回好友与名片。"}</Text>
+          <Text style={s.subtitle}>{signedIn ? "登录同一账号的设备会同步这里的好友。" : "使用同一邮箱，在不同设备上找回好友与名片。"}</Text>
         </View>
         {signedIn ? <>
           <View style={s.identity} testID="friends-mobile-account">
