@@ -301,7 +301,7 @@ export class MCPOAuth {
       active.timer.unref?.();
       this.flows.set(flow.id, active);
       listener?.server.on('request', (request, response) => this.handleCallback(active, request, response));
-      return this.publicFlow({ ...flow, authorizationUrl: authorization.href });
+      return mobile ? this.mobileStatus(flow.id, mobile.deviceId) : this.status(flow.id);
     } catch (error) {
       await listener?.close();
       if (client?.secretRef && !this.store.get('mcp_oauth_client', client.id)) this.store.vault.remove(client.secretRef);
@@ -356,7 +356,7 @@ export class MCPOAuth {
     if (active) return this.mobileStatus(active.flow.id, deviceId);
     const exchanging = this.store.list('mcp_oauth_flow').find(flow =>
       flow.mobileDeviceId === deviceId && flow.status === 'exchanging');
-    return exchanging ? this.publicFlow(exchanging) : null;
+    return exchanging ? this.mobileStatus(exchanging.id, deviceId) : null;
   }
 
   receiveMobileCallback(url, response, redirectUri) {
@@ -375,8 +375,10 @@ export class MCPOAuth {
     const flow = this.store.get('mcp_oauth_flow', flowId);
     if (flow?.mobileDeviceId !== deviceId) throw new APIError(404, 'not_found', '找不到这次授权流程');
     const active = this.flows.get(flowId);
-    if (active?.callback) return this.publicFlow({ ...flow, status: 'callback_received' });
-    return this.status(flowId);
+    const progress = active?.callback
+      ? this.publicFlow({ ...flow, status: 'callback_received' })
+      : this.status(flowId);
+    return { ...progress, ...(flow.presetId && { presetId: flow.presetId }) };
   }
 
   async completeMobile(flowId, deviceId, check, revalidate) {

@@ -674,7 +674,7 @@ private struct RoomChatList: View {
         return NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
             RoomChatRow(chat: chat, store: store, pinned: preference?.pinned == true, muted: preference?.muted == true)
         }
-        .roomDirectoryListRow()
+        .roomDirectoryGroupedRow()
         .accessibilityValue([chat.readAccessibilityValue, chat.directoryPresence?.label].compactMap { $0 }.formatted(.list(type: .and)))
         .accessibilityIdentifier("room-chat-\(chat.id)")
         .roomRowActions(chatActions(chat))
@@ -764,14 +764,14 @@ private struct RoomChatRow: View {
     var muted = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.calendar) private var calendar
 
     var body: some View {
         let workspace = store.directoryWorkspace(for: chat)
-        let preview = chat.listPreview
         let accessibilitySize = dynamicTypeSize.isAccessibilitySize
         let layout = accessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
 
         RoomDirectoryRowLayout(presence: chat.directoryPresence) {
             RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.portraitSize,
@@ -782,19 +782,8 @@ private struct RoomChatRow: View {
                     Text(chat.title)
                         .font(.body.weight(chat.isUnread ? .bold : .semibold))
                         .foregroundStyle(.primary)
-                        .lineLimit(accessibilitySize ? nil : 1)
-                    if let workspace, !workspace.isEmpty, workspace != preview {
-                        Text(workspace)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(RoomTheme.accent)
-                            .lineLimit(accessibilitySize ? 2 : 1)
-                    }
-                    if !preview.isEmpty {
-                        Text(preview)
-                            .font(.subheadline)
-                            .foregroundStyle(chat.isUnread ? Color.primary : RoomTheme.secondaryText)
-                            .lineLimit(accessibilitySize ? 2 : 1)
-                    }
+                        .lineLimit(accessibilitySize ? nil : 2)
+                    RoomDirectorySubtitle(source: workspace ?? "", detail: chat.listPreview, unread: chat.isUnread)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -806,14 +795,22 @@ private struct RoomChatRow: View {
         }
     }
 
+    private func timestamp(_ time: Date) -> String {
+        if calendar.isDateInToday(time) { return time.formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInYesterday(time) { return String(localized: "Yesterday") }
+        if calendar.isDate(time, equalTo: .now, toGranularity: .year) {
+            return time.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return time.formatted(date: .numeric, time: .omitted)
+    }
+
     private var metadata: some View {
         VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
             if let time = chat.time {
-                Text(Calendar.current.isDateInToday(time)
-                    ? time.formatted(date: .omitted, time: .shortened)
-                    : time.formatted(date: .abbreviated, time: .omitted))
+                Text(timestamp(time))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(chat.isUnread ? RoomTheme.accent : RoomTheme.secondaryText)
+                    .accessibilityLabel(time.formatted(date: .long, time: .shortened))
             }
             if chat.isUnread || pinned || muted {
                 HStack(spacing: 6) {
@@ -844,6 +841,7 @@ private struct RoomAgentList: View {
     let openChat: (RoomChat) -> Void
     let addSource: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var search = ""
     @State private var filter = RoomAgentDirectoryFilter()
     @State private var agentToShare: RoomAgent?
@@ -1027,9 +1025,12 @@ private struct RoomAgentList: View {
                 RoomDirectoryRowLayout(presence: presence) {
                     avatar(agent, size: RoomDirectoryMetrics.portraitSize)
                 } details: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(agent.name).font(.headline).foregroundStyle(.primary)
+                            Text(agent.name)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                             if organization(agent).pinned {
                                 Image(systemName: "pin.fill")
                                     .font(.caption2)
@@ -1037,25 +1038,17 @@ private struct RoomAgentList: View {
                                     .accessibilityLabel("Pinned")
                             }
                         }
-                        if !agent.summary.isEmpty, agent.summary != agent.source {
-                            Text(agent.summary).font(.subheadline).foregroundStyle(RoomTheme.secondaryText).lineLimit(2)
-                        }
-                        if !agent.source.isEmpty {
-                            Text(agent.source)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(RoomTheme.secondaryText)
-                                .lineLimit(2)
-                        }
+                        RoomDirectorySubtitle(source: agent.source, detail: agent.summary)
                         if presence == nil, !agent.status.isEmpty {
                             Text(RoomAgent.directoryStatusTitle(agent.status))
-                                .font(.caption.weight(.semibold))
+                                .font(.footnote.weight(.medium))
                                 .foregroundStyle(RoomTheme.accent)
-                                .lineLimit(2)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         }
                     }
                 }
             }
-            .roomDirectoryListRow()
+            .roomDirectoryGroupedRow()
             .accessibilityValue(presence?.label ?? "")
             .accessibilityIdentifier("room-agent-\(agent.id)")
             .roomRowActions(agentActions(agent))
@@ -1127,11 +1120,23 @@ private struct RoomInboxView: View {
                     RoomLoadingView(title: "Loading requests")
                         .listRowBackground(Color.clear)
                 } else {
-                    RoomEmptyView(title: "You're all caught up", symbol: "checkmark.circle",
-                                  detail: "New requests and invitations will appear here.")
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("room-inbox-empty")
+                    VStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 38, weight: .medium))
+                            .foregroundStyle(RoomTheme.online)
+                            .accessibilityHidden(true)
+                            .padding(.bottom, 4)
+                        Text("You're all caught up").font(.title3.bold())
+                        Text("New requests and invitations will appear here.")
+                            .font(.subheadline)
+                            .foregroundStyle(RoomTheme.secondaryText)
+                    }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                    .listRowBackground(Color.clear)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("room-inbox-empty")
                 }
             }
             if store.sentAgentRequestsRevision != nil || hasHistory {
@@ -1140,21 +1145,24 @@ private struct RoomInboxView: View {
                         NavigationLink(value: RoomInboxDestination.sentRequests) {
                             Label("Sent Agent requests", systemImage: "paperplane")
                         }
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(RoomTheme.surface)
                         .accessibilityIdentifier("room-sent-agent-requests")
                     }
                     if hasHistory {
                         NavigationLink(value: RoomInboxDestination.history) {
                             Label("Request history", systemImage: "clock.arrow.circlepath")
                         }
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(RoomTheme.surface)
                         .accessibilityIdentifier("room-inbox-history")
                     }
                 }
             }
         }
-        .roomList()
-        .navigationBarTitleDisplayMode(.inline)
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(RoomTheme.page.ignoresSafeArea())
+        .navigationTitle("Inbox")
+        .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh() }
         .accessibilityIdentifier("room-approval-list")
     }
@@ -1167,7 +1175,7 @@ private struct RoomInboxView: View {
                 Label("Agent invitations", systemImage: "sparkles")
             }
         }
-        .listRowBackground(Color.clear)
+        .listRowBackground(RoomTheme.surface)
         .accessibilityIdentifier("room-received-agent-inbox")
     }
 }
@@ -1242,7 +1250,11 @@ private struct RoomSentAgentRequestsView: View {
                 if let problem { Text(problem).foregroundStyle(.secondary) }
                 if let loadedPage = page {
                     if loadedPage.requests.isEmpty {
-                        RoomEmptyView(title: "No matching requests", symbol: "paperplane", detail: "")
+                        ContentUnavailableView {
+                            Label(status == nil && query.isEmpty && before == nil ? "No sent requests" : "No matching requests",
+                                  systemImage: "paperplane")
+                        }
+                            .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
                     ForEach(loadedPage.requests) { item in requestRow(item) }
@@ -1258,7 +1270,9 @@ private struct RoomSentAgentRequestsView: View {
                 }
             }
         }
-        .roomList()
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(RoomTheme.page.ignoresSafeArea())
         .navigationTitle("Sent Agent requests")
         .searchable(text: $query, prompt: "Agent or sender")
         .onChange(of: query) { _, _ in pageReset() }

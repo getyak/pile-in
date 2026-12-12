@@ -2484,36 +2484,39 @@ struct RoomAgentDetailView: View {
         let agent = current ?? self.agent
         ScrollView {
             VStack(spacing: 16) {
-                RoomAgentCardIdentityView(name: agent.name, description: agent.summary, profile: cardProfile,
-                    avatar: agent.appearance.map { _ in store.agentAvatar(agent.id) }, store: store)
-                VStack(spacing: 13) {
-                    if current == nil {
-                        Text("This workspace conversation is unavailable.")
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    } else if let origin = agent.workspaceToPair {
-                        NavigationLink {
-                            RoomSourceView(store: store, openChat: openChat, embedded: true, pairingOrigin: origin,
-                                           sourceId: agent.id.split(separator: "/", maxSplits: 1).first.map(String.init))
-                        } label: {
-                            Label("Pair workspace", systemImage: "laptopcomputer.and.iphone")
-                        }
-                        .accessibilityIdentifier("room-agent-pair-workspace")
-                    } else if agent.discoveredWithoutConnection {
-                        Text("Set up iPhone access in Pile In on this Mac to message its Agents.")
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    } else {
-                        if agent.accountWorkspaceOnline == false {
-                            Text("The Mac is offline. Try again when it reconnects.")
+                RoomProfileCard {
+                    RoomAgentCardIdentityView(name: agent.name, description: agent.summary, profile: cardProfile,
+                        avatar: agent.appearance.map { _ in store.agentAvatar(agent.id) }, store: store)
+                    VStack(spacing: 13) {
+                        if current == nil {
+                            Text("This workspace conversation is unavailable.")
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
-                                .accessibilityIdentifier("room-account-workspace-offline")
+                        } else if let origin = agent.workspaceToPair {
+                            NavigationLink {
+                                RoomSourceView(store: store, openChat: openChat, embedded: true, pairingOrigin: origin,
+                                               sourceId: agent.id.split(separator: "/", maxSplits: 1).first.map(String.init))
+                            } label: {
+                                Label("Pair workspace", systemImage: "laptopcomputer.and.iphone")
+                            }
+                            .accessibilityIdentifier("room-agent-pair-workspace")
+                        } else if agent.discoveredWithoutConnection {
+                            Text("Set up iPhone access in Pile In on this Mac to message its Agents.")
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            if agent.accountWorkspaceOnline == false {
+                                Text("The Mac is offline. Try again when it reconnects.")
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .accessibilityIdentifier("room-account-workspace-offline")
+                            }
+                            RoomPrimaryButton(title: "Message", systemImage: "bubble.left.fill") { startChat() }
+                                .disabled(opening || agent.accountWorkspaceOnline == false)
+                                .accessibilityIdentifier("room-open-agent-chat")
                         }
-                        RoomPrimaryButton(title: "Message", systemImage: "bubble.left.fill") { startChat() }
-                            .disabled(opening || agent.accountWorkspaceOnline == false)
-                            .accessibilityIdentifier("room-open-agent-chat")
                     }
+                    .frame(maxWidth: .infinity)
                 }
                 if !agent.source.isEmpty || !agent.status.isEmpty {
                     VStack(spacing: 0) {
@@ -2533,7 +2536,8 @@ struct RoomAgentDetailView: View {
                     sharingActions(agent)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
@@ -3198,6 +3202,7 @@ struct RoomShareAgentView: View {
                     RoomAgentCardIdentityView(name: trimmedName, description: trimmedDescription,
                                               profile: nil, size: 52, avatar: store.agentAvatar(agent.id),
                                               store: store, shareAvatarEffect: guide?.motion?.avatar)
+                        .modifier(RoomIdentitySurface())
                         .frame(maxWidth: .infinity)
                     if let guide { RoomShareGuideContent(guide: guide) }
                     Label("Open conversation", systemImage: "bubble.left")

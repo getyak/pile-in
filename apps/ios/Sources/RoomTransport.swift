@@ -28,10 +28,10 @@ final class RoomHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     }
 
 
-    override init() {
+    init(requestTimeout: TimeInterval = 12, resourceTimeout: TimeInterval = 22) {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 12
-        configuration.timeoutIntervalForResource = 22
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
         session = URLSession(configuration: configuration)
@@ -96,10 +96,17 @@ final class RoomHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             for key in nullFields { data[key] = NSNull() }
             request.httpBody = try JSONSerialization.data(withJSONObject: data)
         }
-        let (data, response) = if let maximumResponseBytes {
-            try await limitedBody(for: request, maximum: maximumResponseBytes)
-        } else {
-            try await session.data(for: request, delegate: self)
+        let data: Data
+        let response: URLResponse
+        do {
+            if let maximumResponseBytes {
+                (data, response) = try await limitedBody(for: request, maximum: maximumResponseBytes)
+            } else {
+                (data, response) = try await session.data(for: request, delegate: self)
+            }
+        } catch let error as URLError where origin.host?.lowercased().hasSuffix(".ts.net") == true &&
+            [.secureConnectionFailed, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) {
+            throw RoomServerError(status: 0, message: String(localized: "Can’t connect securely. Check that Tailscale is connected on both devices, then try again."))
         }
         guard let http = response as? HTTPURLResponse else {
             throw RoomServerError(status: 0, message: "The server returned an invalid response.")
@@ -351,6 +358,10 @@ struct RoomAgentRunPushReply: Decodable, Sendable {
 struct SourceProof: Decodable, Sendable { let proof: String }
 
 struct SourceTransport: Sendable {
+    // Registration, token exchange and tool discovery can each involve several
+    // upstream calls before the Mac replies. Keep proof and status reads short.
+    private static let mcpNegotiationHTTP = RoomHTTP(requestTimeout: 60, resourceTimeout: 65)
+
     let http: RoomHTTP
     let account: AccountCredentials
     let source: SourceCredentials
@@ -365,8 +376,12 @@ struct SourceTransport: Sendable {
         objects: [String: [String: any Sendable]] = [:], method: String? = nil, maximumResponseBytes: Int? = nil
     ) async throws -> Value {
         let proof = try await proof()
-        return try await http.call(type, origin: source.url, path: "api/mobile/v1/" + path, token: proof.proof,
-                                   deviceToken: source.deviceToken, body: body, numberFields: numbers, flagFields: flags, objectFields: objects, method: method,
-                                   maximumResponseBytes: maximumResponseBytes)
+        try Task.checkCancellation()
+        let negotiating = body != nil && (path == "mcp/connect" || path == "mcp/oauth" ||
+            (path.hasPrefix("mcp/oauth/") && path.hasSuffix("/complete")))
+        let client = negotiating ? Self.mcpNegotiationHTTP : http
+        return try await client.call(type, origin: source.url, path: "api/mobile/v1/" + path, token: proof.proof,
+                                     deviceToken: source.deviceToken, body: body, numberFields: numbers, flagFields: flags,
+                                     objectFields: objects, method: method, maximumResponseBytes: maximumResponseBytes)
     }
 }

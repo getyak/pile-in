@@ -202,9 +202,12 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
   assert.equal((await ok(desktop('/connections/' + publicConnection.connectionId + '/tools'))).tools[0].name, 'read_fixture');
   assert.equal((await mobile('/mcp/oauth', { url: mcpEndpoint })).status, 400);
   const oauth = await ok(mobile('/mcp/oauth', { presetId: 'fixture' }));
+  assert.equal(oauth.presetId, 'fixture');
   const authorization = new URL(oauth.authorizationUrl);
   assert.equal(registeredRedirect, sourceOrigin + '/api/mobile/v1/mcp/oauth/callback');
-  assert.equal((await ok(mobile('/mcp'))).flow.id, oauth.id);
+  const resumed = (await ok(mobile('/mcp'))).flow;
+  assert.equal(resumed.id, oauth.id);
+  assert.equal(resumed.presetId, 'fixture');
   assert.equal((await ok(mobile('/mcp/oauth', { presetId: 'fixture' }))).id, oauth.id);
   const callback = new URL(mobileBase + '/mcp/oauth/callback');
   callback.search = new URLSearchParams({ state: authorization.searchParams.get('state'), code: 'fixture-mcp-code' });
@@ -216,7 +219,10 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
   assert.equal(received.status, 200);
   assert.doesNotMatch(await received.text(), /fixture-mcp-code|fixture-upstream-access-token/);
   const oauthPath = '/mcp/oauth/' + oauth.id;
-  assert.equal((await ok(mobile(oauthPath))).state, 'callback_received');
+  const progress = await ok(mobile(oauthPath));
+  assert.equal(progress.state, 'callback_received');
+  assert.equal(progress.presetId, 'fixture');
+  assert.equal((await ok(desktop('/integrations/oauth/flows/' + oauth.id))).presetId, undefined);
   assert.equal((await request(mobileBase + oauthPath + '/complete', {}, { token: proof })).status, 401);
   assert.equal(issuedTokens, 0);
   const complete = await ok(mobile(oauthPath + '/complete', {}));

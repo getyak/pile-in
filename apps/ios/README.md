@@ -119,7 +119,7 @@ The app ends the activity after a terminal phase, confirmed loss of access, sign
 Private workspaces are intended for an authorized Tailnet or equivalent private HTTPS network. Debug builds can use loopback HTTP for isolated simulator tests. Pile In credentials and the mobile device token are saved in Keychain. The source receives an origin-specific short-lived proof alongside its own paired-device token.
 
 
-**Settings → Workspaces → paired Mac → MCP connections** shows service presets on sources that enable `allowMCPConnections` in their [companion configuration](../../docs/api.md#iphone-companion). A supported provider opens in the iPhone’s browser. Return to Pile In to finish the connection. Credentials and tool access stay with the selected Mac workspace. On that Mac, choose which Agents and chats may use the connection. An older or disabled source does not offer this entry.
+**Settings → Workspaces → paired Mac → MCP connections** shows service presets on sources that enable `allowMCPConnections` in their [companion configuration](../../docs/api.md#iphone-companion). The directory groups connected and available services. Each row shows a localized description and the action, progress or recovery for that service. A supported provider opens in the iPhone’s browser. Return to Pile In to finish the connection. Credentials and tool access stay with the selected Mac workspace. On that Mac, choose which Agents and chats may use the connection. An older or disabled source does not offer this entry.
 
 ## Signed links and push
 
