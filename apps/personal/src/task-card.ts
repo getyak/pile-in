@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { Contact, Message, Run } from "./types";
 
 // A card reads a task's shape, not its whole chat history, so the work list can project only these fields.
@@ -76,7 +77,7 @@ function pinnedDeliveries(team: TaskCardTeam): TaskCardDelivery[] {
       artifactId: pin.artifactId,
       runId: pin.runId,
       step: pin.step,
-      title: artifact.title || "交付",
+      title: artifact.title || t("task.delivery.titleFallback"),
       summary: clip(message?.text, 80),
       files: (message?.attachments || []).map(attachment => attachment.name).filter(Boolean).slice(0, 2),
       materialId: `report:${team.id}:${pin.artifactId}`,
@@ -87,13 +88,13 @@ function pinnedDeliveries(team: TaskCardTeam): TaskCardDelivery[] {
 function stepState(run: TaskCardRun, name: string, delivered: boolean): TaskCardStep {
   const step = run.groupTask?.step ?? 0;
   const base = { runId: run.id, step, name };
-  if (run.requiresReconciliation || run.stopUnconfirmed || run.status === "unknown") return { ...base, state: "check", text: "需核查" };
-  if (run.status === "completed") return { ...base, state: "done", text: delivered ? "已交付" : "已完成" };
-  if (run.status === "verifying") return { ...base, state: "active", text: "正在保存交付" };
-  if (run.status === "running") return { ...base, state: "active", text: clip(run.progress?.text) || "正在处理" };
-  if (run.status === "needs_input") return { ...base, state: "waiting", text: "等待你确认" };
-  if (run.status === "queued") return { ...base, state: "waiting", text: "已排队" };
-  return { ...base, state: "stopped", text: clip(run.error) || "未完成" };
+  if (run.requiresReconciliation || run.stopUnconfirmed || run.status === "unknown") return { ...base, state: "check", text: t("task.needsCheck") };
+  if (run.status === "completed") return { ...base, state: "done", text: delivered ? t("task.step.delivered") : t("timeline.run.completed") };
+  if (run.status === "verifying") return { ...base, state: "active", text: t("task.step.savingDelivery") };
+  if (run.status === "running") return { ...base, state: "active", text: clip(run.progress?.text) || t("task.step.processing") };
+  if (run.status === "needs_input") return { ...base, state: "waiting", text: t("chatlist.attention.decision") };
+  if (run.status === "queued") return { ...base, state: "waiting", text: t("runs.delivery.queued.label") };
+  return { ...base, state: "stopped", text: clip(run.error) || t("runs.status.failed") };
 }
 
 export function taskCardState({ decision, receipt, team, contacts }: {
@@ -103,20 +104,20 @@ export function taskCardState({ decision, receipt, team, contacts }: {
   contacts: readonly Contact[];
 }): TaskCardState {
   const nameOf = (id?: string) => contacts.find(contact => contact.id === id)?.name;
-  const title = team?.title || decision?.taskTeamDraft?.title || receipt?.title || decision?.title || "临时组队";
+  const title = team?.title || decision?.taskTeamDraft?.title || receipt?.title || decision?.title || t("task.title.fallback");
   if (!team) {
     const draft = decision?.taskTeamDraft;
     const rejected = decision?.decision?.choice === "reject";
     return {
       phase: "proposal",
       title,
-      status: rejected ? "已取消" : decision?.state === "pending" ? "分工待确认" : "等待开始",
+      status: rejected ? t("task.proposal.cancelled") : decision?.state === "pending" ? t("task.proposal.pending") : t("task.proposal.waiting"),
       steps: (draft?.steps || []).map((step, index) => ({
         runId: `draft-${index}`,
         step: index + 1,
-        name: nameOf(step.contactId) || "待选负责人",
+        name: nameOf(step.contactId) || t("task.proposal.unassigned"),
         state: "waiting" as const,
-        text: clip(step.instruction) || "等待确认",
+        text: clip(step.instruction) || t("runs.activity.waitingInput.label"),
       })),
       deliveries: [],
       primaryDeliveryId: null,
@@ -128,9 +129,10 @@ export function taskCardState({ decision, receipt, team, contacts }: {
   const deliveredRuns = new Set(deliveries.map(delivery => delivery.runId));
   const completed = new Set(teamRuns.filter(run => run.status === "completed").map(run => run.id));
   const steps = teamRuns.map(run => {
-    const step = stepState(run, run.contactSnapshot?.name || nameOf(run.contactId) || "助手", deliveredRuns.has(run.id));
-    if (step.state === "waiting" && step.text === "已排队" && run.groupTask?.prerequisiteRunIds.some(id => !completed.has(id))) {
-      return { ...step, text: "等待前序完成" };
+    const step = stepState(run, run.contactSnapshot?.name || nameOf(run.contactId) || t("timeline.run.assistant"), deliveredRuns.has(run.id));
+    // A queued step whose prerequisite has not finished waits on that step rather than on the queue.
+    if (run.status === "queued" && step.state === "waiting" && run.groupTask?.prerequisiteRunIds.some(id => !completed.has(id))) {
+      return { ...step, text: t("task.step.waitingPrerequisite") };
     }
     return step;
   });
@@ -138,12 +140,12 @@ export function taskCardState({ decision, receipt, team, contacts }: {
   const finished = Boolean(team.taskTeam?.finishedAt);
   const active = steps.find(step => step.state === "active");
   const waiting = steps.filter(step => step.state === "waiting");
-  const status = check ? "需核查"
-    : finished ? (team.taskTeam?.outcome === "completed" ? "已完成" : "已结束")
-    : active ? `${active.name}处理中`
-    : waiting.length ? `等待${waiting.map(step => step.name).join("、")}完成`
-    : steps.length > 0 && steps.every(step => step.state === "done") ? "交付已就绪"
-    : "进行中";
+  const status = check ? t("task.needsCheck")
+    : finished ? (team.taskTeam?.outcome === "completed" ? t("timeline.run.completed") : t("task.status.ended"))
+    : active ? t("task.status.active", { name: active.name })
+    : waiting.length ? t("task.status.waiting", { names: waiting.map(step => step.name).join("、") })
+    : steps.length > 0 && steps.every(step => step.state === "done") ? t("task.status.ready")
+    : t("task.status.running");
   // The card keeps leading with the first delivery it pinned. A later step or a re-run adds a delivery; it never replaces this one.
   const primary = deliveries[0]?.artifactId ?? null;
   return { phase: check ? "needs-check" : finished ? "finished" : "running", title, status, steps, deliveries, primaryDeliveryId: primary };

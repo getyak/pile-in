@@ -1,6 +1,10 @@
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
+import { setActiveLocale } from "../../personal/src/i18n";
 import { taskCardState } from "../../personal/src/task-card";
 import type { Contact, Decision, Thread } from "../../personal/src/types";
+
+// The copy follows the active language, so every case states which language it asserts.
+beforeEach(() => setActiveLocale("zh-Hans"));
 
 const contacts = [{ id: "agent_zhang", name: "张三", kind: "agent" }, { id: "agent_trip", name: "旅行助手", kind: "agent" }] as Contact[];
 const decision = { id: "dec", version: 1, title: "申请临时组队并开始", state: "decided", decision: { choice: "approve", decidedAt: "2026-12-09T01:00:00Z" },
@@ -94,4 +98,14 @@ it("reports a remote result that still needs checking instead of a finished task
   expect(state.phase).toBe("needs-check");
   expect(state.status).toBe("需核查");
   expect(state.steps[1]).toMatchObject({ state: "check", text: "需核查" });
+});
+
+it("follows the active language", () => {
+  setActiveLocale("en");
+  const proposal = taskCardState({ decision: { ...decision, state: "pending", decision: null, result: undefined } as unknown as Decision, contacts });
+  expect(proposal.status).toBe("The split of work needs confirming");
+  // An instruction is the author's own words and stays as written.
+  expect(proposal.steps[0].text).toBe("写初稿");
+  setActiveLocale("ja");
+  expect(taskCardState({ decision, team: team(), contacts }).status).toBe("旅行助手 が処理中");
 });

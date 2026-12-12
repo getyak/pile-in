@@ -3,14 +3,16 @@ import approvals from "./approvals.js";
 import chatlist from "./chatlist.js";
 import common from "./common.js";
 import creation from "./creation.js";
+import message from "./message.js";
 import nav from "./nav.js";
 import preferences from "./preferences.js";
 import runs from "./runs.js";
 import settings from "./settings.js";
+import task from "./task.js";
 import time from "./time.js";
 import timeline from "./timeline.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, chatlist, common, creation, nav, preferences, runs, settings, time, timeline };
+export const namespaces = { approvals, chatlist, common, creation, message, nav, preferences, runs, settings, task, time, timeline };
 
 export type MessageId = MessageIdOf<typeof namespaces>;
