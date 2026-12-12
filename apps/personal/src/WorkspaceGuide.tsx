@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { ArrowRight, Check, Monitor, Search, Settings2, Sparkles, UserPlus, Users } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { api, key } from "./api";
@@ -43,22 +45,23 @@ export function useOfficialWelcome(eligible: boolean, snapshot: MatrixSnapshot |
 export function OfficialWelcomeInvitation({ welcome, onOpen }: {
   welcome: ReturnType<typeof useOfficialWelcome>; onOpen(roomId: string): void;
 }) {
+  useI18n();
   if (!welcome || !welcome.room.joined && welcome.phase !== "failed") return null;
   const { room, phase, retry } = welcome;
   return <ChatBubble incoming label={GUIDE_NAME} testId="workspace-official-welcome">
     <p>{room.joined
-      ? room.cardSent ? "我把你加进官方群「来都来了」啦。靠窗位给你留着呢 👋" : "你已经在「来都来了」里啦。来看看大家在聊什么 👋"
-      : "我想带你去「来都来了」，群聊暂时没连上。"}</p>
+      ? room.cardSent ? t("workdirs.guide.welcomeAdded") : t("workdirs.guide.welcomeInside")
+      : t("workdirs.guide.welcomeFailed")}</p>
     {room.joined && <div className="roo-welcome-room">
       <Users size={20} aria-hidden="true" />
       <strong>来都来了</strong>
       <button type="button" className="im-secondary" data-testid="workspace-official-welcome-open" onClick={() => onOpen(room.roomId)}>
-        进群看看 <ArrowRight size={15} aria-hidden="true" />
+        {t("workdirs.guide.openRoom")}<ArrowRight size={15} aria-hidden="true" />
       </button>
-      {room.cardSent && <small>你的名片已经递过去了。</small>}
+      {room.cardSent && <small>{t("workdirs.guide.cardSent")}</small>}
     </div>}
     {phase === "failed" && <button type="button" className="im-secondary" data-testid="workspace-official-welcome-retry" onClick={() => void retry()}>
-      重试连接
+      {t("workdirs.guide.retryConnect")}
     </button>}
   </ChatBubble>;
 }
@@ -66,6 +69,7 @@ export function OfficialWelcomeInvitation({ welcome, onOpen }: {
 export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, onSetup, onWorkspaces, onRefresh }: {
   data: Bootstrap; onDiscover: () => void; onLocal: () => void; onConnect: () => void; onRoles: () => void; onSetup: () => void; onWorkspaces?: () => void; onRefresh: () => Promise<void>;
 }) {
+  useI18n();
   const guide = data.workspace?.guide;
   const [name, setName] = useState(data.workspace?.displayName === "你" ? "" : data.workspace?.displayName || "");
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -77,15 +81,15 @@ export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, 
     const ownerName = name.trim() || "你";
     if (pending.current?.name !== ownerName) pending.current = { name: ownerName, clientId: key() };
     try { await api("/workspace/onboarding", { action: "complete", ...pending.current }); await onRefresh(); }
-    catch (e) { setError(e instanceof Error ? e.message : "还没有保存，请再试一次"); }
+    catch (e) { setError(e instanceof Error ? e.message : t("workdirs.guide.saveFailed")); }
     finally { setBusy(false); }
   };
-  return <section className="kit-guide" data-testid="workspace-guide" aria-label="工作区引导">
+  return <section className="kit-guide" data-testid="workspace-guide" aria-label={t("workdirs.guide.label")}>
     <div className="kit-guide-hero">
       <div className="kit-guide-copy">
-        <h3>给伙伴留个位。</h3>
+        <h3>{t("workdirs.guide.heading")}</h3>
         <p className="kit-guide-reason" data-testid="workspace-guide-backend">{guide.reason}</p>
-        <span className="kit-guide-status">{guide.agentId && guide.providerName ? `已选择 ${guide.providerName}` : "等待连接助手"}</span>
+        <span className="kit-guide-status">{guide.agentId && guide.providerName ? t("workdirs.guide.selected", { name: guide.providerName }) : t("workdirs.guide.waitingAssistant")}</span>
       </div>
       <div className="kit-guide-table" aria-hidden="true">
         <span className="kit-guide-seat peach" />
@@ -95,17 +99,17 @@ export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, 
       </div>
     </div>
     {!data.workspace?.onboardingCompleted ? <form className="kit-guide-finish" onSubmit={event => { event.preventDefault(); void finish(); }}>
-      <label>怎么称呼你？<input data-testid="workspace-owner-name" value={name} maxLength={80} placeholder="你的名字（选填）" autoComplete="nickname" onChange={event => setName(event.target.value)} disabled={busy} /></label>
-      <button type="submit" data-testid="workspace-guide-finish" disabled={busy}>{busy ? "正在保存…" : "准备好了"}<Check size={16} /></button>
-    </form> : <p className="kit-guide-saved" data-testid="workspace-guide-completed"><Check size={14} />房间安顿好了，随时来找我。</p>}
+      <label>{t("workdirs.owner.nameLabel")}<input data-testid="workspace-owner-name" value={name} maxLength={80} placeholder={t("workdirs.owner.namePlaceholder")} autoComplete="nickname" onChange={event => setName(event.target.value)} disabled={busy} /></label>
+      <button type="submit" data-testid="workspace-guide-finish" disabled={busy}>{busy ? t("mcp.saving") : t("workdirs.guide.ready")}<Check size={16} /></button>
+    </form> : <p className="kit-guide-saved" data-testid="workspace-guide-completed"><Check size={14} />{t("workdirs.guide.saved")}</p>}
     {error && <p className="im-error" role="alert">{error}</p>}
     <div className="kit-guide-actions">
-      <button onClick={onDiscover} data-testid="workspace-guide-discover"><Search size={19} /><span>认识这台电脑<small>环境、配置和已有伙伴</small></span><ArrowRight size={16} /></button>
-      <button onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>添加本机助手<small>选择已安装的 Agent 作为联系人</small></span><ArrowRight size={16} /></button>
-      <button onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>连接已有伙伴<small>账号、工具和其他设备的联系人申请</small></span><ArrowRight size={16} /></button>
-      <button onClick={onRoles} data-testid="workspace-guide-roles"><Sparkles size={19} /><span>一起准备角色<small>实际测试后，挑选适合你的建议</small></span><ArrowRight size={16} /></button>
-      {onWorkspaces && <button onClick={onWorkspaces} data-testid="im-owned-workspaces-open"><Monitor size={19} /><span>我的工作区<small>使用其他 Mac 上的 Agent</small></span><ArrowRight size={16} /></button>}
-      <button onClick={onSetup} data-testid="workspace-guide-setup"><Users size={19} /><span>整理项目与组队<small>选择目录、补充资料、准备话题群</small></span><ArrowRight size={16} /></button>
+      <button onClick={onDiscover} data-testid="workspace-guide-discover"><Search size={19} /><span>{t("workdirs.guide.knowComputer")}<small>{t("workdirs.guide.knowComputerHint")}</small></span><ArrowRight size={16} /></button>
+      <button onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>{t("workdirs.guide.addLocal")}<small>{t("workdirs.guide.addLocalHint")}</small></span><ArrowRight size={16} /></button>
+      <button onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>{t("workdirs.guide.connectPartner")}<small>{t("workdirs.guide.connectPartnerHint")}</small></span><ArrowRight size={16} /></button>
+      <button onClick={onRoles} data-testid="workspace-guide-roles"><Sparkles size={19} /><span>{t("workdirs.guide.prepareRoles")}<small>{t("workdirs.guide.prepareRolesHint")}</small></span><ArrowRight size={16} /></button>
+      {onWorkspaces && <button onClick={onWorkspaces} data-testid="im-owned-workspaces-open"><Monitor size={19} /><span>{t("profile.home.workspaceName")}<small>{t("workdirs.guide.workspacesHint")}</small></span><ArrowRight size={16} /></button>}
+      <button onClick={onSetup} data-testid="workspace-guide-setup"><Users size={19} /><span>{t("workdirs.guide.setup")}<small>{t("workdirs.guide.setupHint")}</small></span><ArrowRight size={16} /></button>
     </div>
   </section>;
 }

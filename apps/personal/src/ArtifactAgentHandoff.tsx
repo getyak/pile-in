@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { ArtifactHandoffDraft } from "./conversation-state";
@@ -16,6 +18,7 @@ type Props = {
 };
 
 export function ArtifactAgentHandoff({ artifactId, title, revisionId, versionNumber, contacts, threads, onClose, onDiscuss }: Props) {
+  useI18n();
   const agents = contacts.filter(contact => contact.kind === "agent" && contact.availability === "ready" && !contact.systemRole
     && !contact.externalGuest && !contact.groupLegacy && contact.added !== false && Number.isSafeInteger(contact.version)
     && contact.execution?.runtime?.protocol !== "acp" && contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId || ""));
@@ -32,7 +35,7 @@ export function ArtifactAgentHandoff({ artifactId, title, revisionId, versionNum
   const groupAgents = group ? agents.filter(agent => group.memberIds?.includes(agent.id)) : agents;
   const agent = groupAgents.find(candidate => candidate.id === agentId) || groupAgents[0];
   const audience = group?.memberIds || (agent ? ["self", agent.id] : []);
-  const names = audience.map(id => id === "self" ? "你" : contacts.find(contact => contact.id === id)?.name || id);
+  const names = audience.map(id => id === "self" ? t("creation.scope.you") : contacts.find(contact => contact.id === id)?.name || id);
 
   const prepare = async () => {
     if (!agent || !request.trim()) return;
@@ -43,7 +46,7 @@ export function ArtifactAgentHandoff({ artifactId, title, revisionId, versionNum
         kind: "direct", memberIds: [agent.id], clientId: newChatRequest,
       });
       const handoff = { artifactId, revisionId, agentId: agent.id, title, versionNumber };
-      const draftText = `@${agent.handle} 请基于共享作品「${title}」的版本 ${versionNumber} 提出修改方案。\n\n${request.trim()}`;
+      const draftText = t("library.handoff.draft", { handle: agent.handle, title, number: versionNumber, request: request.trim() });
       await onDiscuss(target.id, draftText, handoff, true);
       const shareKey = `${target.id}:${target.version}:${revisionId}:${agent.id}:${agent.version}`;
       const shareRequestId = shareRequests.current.get(shareKey) || key();
@@ -55,34 +58,34 @@ export function ArtifactAgentHandoff({ artifactId, title, revisionId, versionNum
       await onDiscuss(target.id, draftText, handoff);
       onClose();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "暂时无法准备讨论，请重试。");
+      setError(failure instanceof Error ? failure.message : t("library.error.handoff"));
     } finally {
       setBusy(false);
     }
   };
 
-  return <Modal title="请 Agent 修改" className="im-dialog" onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title={t("artifactworkspace.action.agentEdit")} className="im-dialog" onClose={() => { if (!busy) onClose(); }}>
     <form className="artifact-handoff" onSubmit={event => { event.preventDefault(); void prepare(); }}>
-      <p className="artifact-handoff-version">「{title}」· 版本 {versionNumber}</p>
-      <label className="im-field">讨论会话<select value={destination} disabled={busy} data-testid="artifact-agent-chat"
+      <p className="artifact-handoff-version">{t("library.handoff.version", { title, number: versionNumber })}</p>
+      <label className="im-field">{t("library.handoff.chatLabel")}<select value={destination} disabled={busy} data-testid="artifact-agent-chat"
         onChange={event => {
           setDestination(event.target.value);
           setNewChatRequest(key());
         }}>
-        <option value="direct">与所选 Agent 私聊</option>
+        <option value="direct">{t("library.handoff.directChat")}</option>
         {groups.map(thread => <option value={thread.id} key={thread.id}>{thread.title}</option>)}
       </select></label>
       <label className="im-field">Agent<select value={agent?.id || ""} disabled={busy || !groupAgents.length} data-testid="artifact-agent-contact"
         onChange={event => { setAgentId(event.target.value); setNewChatRequest(key()); }}>
-        {!groupAgents.length && <option value="">暂无可用的本机 Codex 或 Pi</option>}
+        {!groupAgents.length && <option value="">{t("library.handoff.noAgent")}</option>}
         {groupAgents.map(contact => <option value={contact.id} key={contact.id}>{contact.name}</option>)}
       </select></label>
-      <label className="im-field">修改要求<textarea value={request} maxLength={2000} required disabled={busy} rows={4}
-        data-testid="artifact-agent-instruction" placeholder="例如，补上交通方案和预计费用" onChange={event => setRequest(event.target.value)} /></label>
-      {names.length > 0 && <p className="im-field-hint">此版本共享给 {names.join("、")}。请求会放进聊天输入框，供你发送。</p>}
+      <label className="im-field">{t("library.handoff.requestLabel")}<textarea value={request} maxLength={2000} required disabled={busy} rows={4}
+        data-testid="artifact-agent-instruction" placeholder={t("library.handoff.requestPlaceholder")} onChange={event => setRequest(event.target.value)} /></label>
+      {names.length > 0 && <p className="im-field-hint">{t("library.handoff.shareHint", { names: names.join(t("creation.listSeparator")) })}</p>}
       {error && <p className="im-error" role="alert">{error}</p>}
       <button type="submit" className="im-primary" disabled={busy || !agent || !request.trim()} data-testid="artifact-agent-prepare">
-        {busy ? "正在准备…" : "共享此版本并起草"}
+        {busy ? t("connections.oauth.preparing") : t("library.handoff.share")}
       </button>
     </form>
   </Modal>;

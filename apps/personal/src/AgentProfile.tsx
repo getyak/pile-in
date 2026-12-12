@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
+import { t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
 import { Modal } from "./ConversationPanels";
 import { ContactStatusDetails } from "./ContactStatusDetails";
@@ -18,13 +20,15 @@ import { desktopBridge } from "./native";
 import { supportsWorkingDirectory, useWorkingDirectory, WorkingDirectoryPicker } from "./WorkingDirectoryPicker";
 
 type Settings = { goal: AgentGoal; scheduler: AgentSchedule };
-const stateLabels: Record<AgentControl["state"], string> = {
-  idle: "尚未安排", scheduled: "等待下次运行", queued: "已排队", running: "正在推进", blocked: "需要处理", paused: "已暂停", completed: "目标已完成",
+const stateLabelIds: Record<AgentControl["state"], MessageId> = {
+  idle: "agentprofile.state.notScheduled", scheduled: "agentprofile.state.awaitingRun", queued: "runs.delivery.queued.label", running: "agentprofile.state.makingProgress", blocked: "agentprofile.state.needsHandling", paused: "agentprofile.state.paused", completed: "agentprofile.state.goalCompleted",
 };
-const runLabels: Record<string, string> = { queued: "已排队", running: "运行中", needs_input: "等待你决定", verifying: "核验中", completed: "已完成", failed: "失败", cancelled: "已停止", blocked: "受阻", unknown: "状态待核对" };
+const runLabelIds: Record<string, MessageId | undefined> = { queued: "runs.delivery.queued.label", running: "task.work.group.running", needs_input: "agentprofile.run.needsInput", verifying: "agentprofile.run.verifying", completed: "timeline.run.completed", failed: "connections.run.failed", cancelled: "runs.status.cancelled", blocked: "connections.run.blocked", unknown: "connections.run.unknown" };
+const stateLabel = (state: AgentControl["state"]) => t(stateLabelIds[state]);
+const runLabel = (status: string) => { const id = runLabelIds[status]; return id ? t(id) : status; };
 const settingsOf = (control: AgentControl): Settings => ({ goal: { ...control.goal }, scheduler: { ...control.scheduler } });
 const isVersionConflict = (error: unknown) => error instanceof RequestError && error.status === 409 && ["version_conflict", "conflict"].includes(error.code);
-const describeError = (error: unknown) => error instanceof Error ? error.message : "暂时无法连接，当前编辑已保留。";
+const describeError = (error: unknown) => error instanceof Error ? error.message : t("agentprofile.error.connection");
 const formatDate = (value: string, timeZone?: string) => {
   try { return new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) }); }
   catch { return new Date(value).toLocaleString("zh-CN"); }
@@ -33,6 +37,7 @@ const formatDate = (value: string, timeZone?: string) => {
 export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, initialRunsOpen = false }: {
   contact: Contact; onClose: () => void; onEdit: () => void; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; pendingApprovals: number; onApprovals: () => void; onShare?: () => void; onGroupShare?: () => void; onWorkingDirectoryChanged?: () => void; initialRunsOpen?: boolean;
 }) {
+  useI18n();
   const description = contact.card?.description ?? contactDescription(contact);
   const workspace = contact.kind === "agent" && contact.binding?.type === "local" && !contact.systemRole && contact.added !== false;
   const workingDirectoryPath = desktopBridge()?.chooseExecutionProject && supportsWorkingDirectory(contact) ? `/contacts/${contact.id}/working-directory` : undefined;
@@ -109,7 +114,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
       const result = await api<AgentControl>(`/contacts/${contact.id}/control`, { ...fields, clientId: saveRequest.current.clientId });
       if (mounted.current) {
         dirtyRef.current = false; setControl(result); setSettings(settingsOf(result)); setVersion(result.version); setConflict(false);
-        setNotice(action === "pause" ? "已暂停后续运行。" : "已保存。");
+        setNotice(action === "pause" ? t("agentprofile.notice.paused") : t("agentprofile.notice.saved"));
         saveRequest.current = null; runRequest.current = null;
       }
       await onChanged();
@@ -125,7 +130,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
       const result = await api<{ control: AgentControl; threadId: string; runId: string }>(`/contacts/${contact.id}/run`, runRequest.current);
       if (mounted.current) {
         setControl(result.control); setSettings(settingsOf(result.control)); setVersion(result.control.version); runRequest.current = null;
-        setNotice("已安排本次运行，进展会保存在这位 Agent 的私聊中。");
+        setNotice(t("agentprofile.notice.runScheduled"));
       }
       await onChanged();
     } catch (error) { if (mounted.current) { setConflict(isVersionConflict(error)); setError(describeError(error)); } }
@@ -138,12 +143,12 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
     try {
       await api(`/contacts/${contact.id}`, { clientId: key(), version: contact.version, federatedVisibility });
       await onChanged();
-      if (mounted.current) setNotice(federatedVisibility === "private" ? "已停止向 Matrix 好友展示和接受新调用。" : "可以在好友会话中重新选择展示。");
+      if (mounted.current) setNotice(federatedVisibility === "private" ? t("agentprofile.notice.visibilityStopped") : t("agentprofile.notice.visibilityShareable"));
     } catch (error) { if (mounted.current) setError(describeError(error)); }
     finally { if (mounted.current) setChangingVisibility(false); }
   };
 
-  return <Modal title={contact.kind === "agent" ? "Agent 设置" : "联系人信息"} onClose={onClose} className="im-dialog im-agent-dialog">
+  return <Modal title={contact.kind === "agent" ? t("messenger.contact.agentSettings") : t("messenger.contact.infoTitle")} onClose={onClose} className="im-dialog im-agent-dialog">
     <article className="im-agent-profile profile-card-surface" data-testid="im-agent-profile" data-contact-id={contact.id}>
       <header className="im-agent-profile-identity profile-card-header" hidden={soulEditing}>
         <AgentCardIdentity contact={ownedAgentCardPortrait(contact)} description={description}>
@@ -151,7 +156,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
           <ContactStatusDetails contact={contact} />
           <ContactLabels target={contactLabelTarget(contact.id)} />
         </AgentCardIdentity>
-        {onShare && <button className="im-secondary im-agent-share-button" type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={14} aria-hidden="true" />分享</button>}
+        {onShare && <button className="im-secondary im-agent-share-button" type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={14} aria-hidden="true" />{t("agentprofile.action.share")}</button>}
       </header>
       {contact.kind === "agent" && (soulWorkspace || contact.binding) && <AgentSoul key={String(soulWorkspace)} contact={contact}
         workspace={soulWorkspace} editing={soulEditing} onEditing={setSoulEditing} onChanged={onChanged} workspaceRevision={workspaceRevision} onWorkspaceSaved={setUpdatedSoul} />}
@@ -159,38 +164,38 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
       {contact.kind === "agent" && <button ref={runsToggle} type="button" className="im-agent-basic im-agent-run-link" data-testid="im-agent-runs-open"
         aria-expanded={runsOpen} aria-controls="im-agent-runs" onClick={() => setRunsOpen(open => !open)}>
         <Clock3 size={17} aria-hidden="true" />
-        <span>运行与计划<small>{control?.goal.text ? `${stateLabels[control.state]} · ${control.goal.text}` : "单次运行、自动运行与记录"}</small></span>
+        <span>{t("agentprofile.section.runs")}<small>{control?.goal.text ? `${stateLabel(control.state)} · ${control.goal.text}` : t("agentprofile.section.runsHint")}</small></span>
         <ChevronRight size={16} aria-hidden="true" />
       </button>}
       {contact.kind === "agent" && <section className="im-agent-runs" id="im-agent-runs" hidden={!runsOpen}>
-        {loading && !control && <p className="im-agent-loading" role="status"><Loader2 size={16} className="working" />正在读取目标与调度…</p>}
+        {loading && !control && <p className="im-agent-loading" role="status"><Loader2 size={16} className="working" />{t("agentprofile.status.loadingControl")}</p>}
         {control && settings && <form className="im-form im-agent-control" data-testid="im-agent-control" onSubmit={event => { event.preventDefault(); void save(); }}>
-          <section className="im-agent-section"><div className="im-agent-section-heading"><h3>当前目标</h3><span className={`im-agent-state ${control.state}`} data-testid="im-agent-state" role="status">{stateLabels[control.state]}</span></div>
-            <label className="im-agent-field">希望这位 Agent 持续推进什么<textarea rows={4} required={settings.scheduler.enabled} maxLength={12000} placeholder="例如：整理这个项目的待办，每次推进一项并记录结果。" value={settings.goal.text} disabled={Boolean(busy)} data-testid="im-agent-goal" onChange={event => change({ ...settings, goal: { ...settings.goal, text: event.target.value, ...(!settings.goal.text.trim() && !control.goal.text.trim() && settings.goal.status === "paused" && event.target.value.trim() ? { status: "active" as const } : {}) } })} /></label>
-            <label className="im-agent-field im-agent-goal-status">目标状态<select value={settings.goal.status} disabled={Boolean(busy)} data-testid="im-agent-goal-status" onChange={event => change({ ...settings, goal: { ...settings.goal, status: event.target.value as AgentGoal["status"] }, scheduler: { ...settings.scheduler, ...(event.target.value !== "active" ? { enabled: false } : {}) } })}><option value="active">进行中</option><option value="paused">已暂停</option><option value="completed">已完成</option></select></label>
-            {(!control.supported || contact.availability !== "ready") && <p className="im-callout" data-testid="im-agent-unsupported">{control.unsupportedReason || contact.availabilityReason || (contact.availability !== "ready" ? "这位助手的连接或登录暂不可用。可以先保存目标。" : "这位助手暂不支持运行目标。可以先保存目标。")}</p>}
+          <section className="im-agent-section"><div className="im-agent-section-heading"><h3>{t("agentprofile.section.goal")}</h3><span className={`im-agent-state ${control.state}`} data-testid="im-agent-state" role="status">{stateLabel(control.state)}</span></div>
+            <label className="im-agent-field">{t("agentprofile.goal.label")}<textarea rows={4} required={settings.scheduler.enabled} maxLength={12000} placeholder={t("agentprofile.goal.placeholder")} value={settings.goal.text} disabled={Boolean(busy)} data-testid="im-agent-goal" onChange={event => change({ ...settings, goal: { ...settings.goal, text: event.target.value, ...(!settings.goal.text.trim() && !control.goal.text.trim() && settings.goal.status === "paused" && event.target.value.trim() ? { status: "active" as const } : {}) } })} /></label>
+            <label className="im-agent-field im-agent-goal-status">{t("agentprofile.goal.statusLabel")}<select value={settings.goal.status} disabled={Boolean(busy)} data-testid="im-agent-goal-status" onChange={event => change({ ...settings, goal: { ...settings.goal, status: event.target.value as AgentGoal["status"] }, scheduler: { ...settings.scheduler, ...(event.target.value !== "active" ? { enabled: false } : {}) } })}><option value="active">{t("task.status.running")}</option><option value="paused">{t("agentprofile.state.paused")}</option><option value="completed">{t("timeline.run.completed")}</option></select></label>
+            {(!control.supported || contact.availability !== "ready") && <p className="im-callout" data-testid="im-agent-unsupported">{control.unsupportedReason || contact.availabilityReason || (contact.availability !== "ready" ? t("agentprofile.callout.unavailable") : t("agentprofile.callout.unsupported"))}</p>}
           </section>
-          <section className="im-agent-section"><div className="im-agent-section-heading"><h3>运行安排</h3><label className="im-agent-switch"><input type="checkbox" checked={settings.scheduler.enabled} disabled={Boolean(busy) || ((!control.supported || contact.availability !== "ready") && !settings.scheduler.enabled)} data-testid="im-agent-schedule-enabled" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, enabled: event.target.checked }, goal: { ...settings.goal, ...(event.target.checked ? { status: "active" as const } : {}) } })} /><span>启用调度</span></label></div>
-            <p className="im-field-hint">Pile In 运行且设备唤醒时执行。退出应用或休眠期间不会运行。</p>
+          <section className="im-agent-section"><div className="im-agent-section-heading"><h3>{t("agentprofile.section.schedule")}</h3><label className="im-agent-switch"><input type="checkbox" checked={settings.scheduler.enabled} disabled={Boolean(busy) || ((!control.supported || contact.availability !== "ready") && !settings.scheduler.enabled)} data-testid="im-agent-schedule-enabled" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, enabled: event.target.checked }, goal: { ...settings.goal, ...(event.target.checked ? { status: "active" as const } : {}) } })} /><span>{t("agentprofile.schedule.enable")}</span></label></div>
+            <p className="im-field-hint">{t("agentprofile.schedule.hint")}</p>
             {settings.scheduler.enabled && <div className="im-agent-schedule-fields">
-              <label className="im-agent-field">运行方式<select value={settings.scheduler.mode} disabled={Boolean(busy) || !control.supported} data-testid="im-agent-schedule-mode" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, mode: event.target.value as AgentSchedule["mode"], intervalMinutes: event.target.value === "autonomous" ? Math.min(1440, settings.scheduler.intervalMinutes) : settings.scheduler.intervalMinutes } })}><option value="interval">固定间隔</option><option value="daily">每天定时</option><option value="autonomous" disabled={!control.autonomousSupported}>自主决定下一步{!control.autonomousSupported ? "（当前助手不支持）" : ""}</option></select></label>
-              {settings.scheduler.mode === "daily" ? <div className="im-agent-field-row"><label className="im-agent-field">每天的时间<input type="time" required value={settings.scheduler.time} disabled={Boolean(busy)} data-testid="im-agent-schedule-time" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, time: event.target.value } })} /></label><label className="im-agent-field">时区<input required maxLength={80} value={settings.scheduler.timeZone} disabled={Boolean(busy)} placeholder="Asia/Shanghai" data-testid="im-agent-schedule-timezone" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, timeZone: event.target.value } })} /></label></div> : <label className="im-agent-field">{settings.scheduler.mode === "autonomous" ? "首次等待（分钟）" : "间隔（分钟）"}<input type="number" required min={15} max={settings.scheduler.mode === "autonomous" ? 1440 : 10080} step={1} value={settings.scheduler.intervalMinutes || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-interval" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, intervalMinutes: Number(event.target.value) } })} /></label>}
-              {settings.scheduler.mode === "autonomous" && <p className="im-field-hint" data-testid="im-agent-autonomous-hint">首次运行后，由这位 Agent 决定继续、等待或完成目标。下次等待为 15 分钟至 24 小时，每日上限仍然生效。</p>}
-              <label className="im-agent-field">每天最多运行<input type="number" required min={1} max={24} step={1} value={settings.scheduler.maxRunsPerDay || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-limit" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, maxRunsPerDay: Number(event.target.value) } })} /></label>
+              <label className="im-agent-field">{t("agentprofile.schedule.modeLabel")}<select value={settings.scheduler.mode} disabled={Boolean(busy) || !control.supported} data-testid="im-agent-schedule-mode" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, mode: event.target.value as AgentSchedule["mode"], intervalMinutes: event.target.value === "autonomous" ? Math.min(1440, settings.scheduler.intervalMinutes) : settings.scheduler.intervalMinutes } })}><option value="interval">{t("agentprofile.schedule.modeInterval")}</option><option value="daily">{t("agentprofile.schedule.modeDaily")}</option><option value="autonomous" disabled={!control.autonomousSupported}>{t("agentprofile.schedule.modeAutonomous")}{!control.autonomousSupported ? t("agentprofile.schedule.modeAutonomousUnsupported") : ""}</option></select></label>
+              {settings.scheduler.mode === "daily" ? <div className="im-agent-field-row"><label className="im-agent-field">{t("agentprofile.schedule.dailyTime")}<input type="time" required value={settings.scheduler.time} disabled={Boolean(busy)} data-testid="im-agent-schedule-time" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, time: event.target.value } })} /></label><label className="im-agent-field">{t("agentprofile.schedule.timeZone")}<input required maxLength={80} value={settings.scheduler.timeZone} disabled={Boolean(busy)} placeholder="Asia/Shanghai" data-testid="im-agent-schedule-timezone" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, timeZone: event.target.value } })} /></label></div> : <label className="im-agent-field">{settings.scheduler.mode === "autonomous" ? t("agentprofile.schedule.firstWait") : t("agentprofile.schedule.interval")}<input type="number" required min={15} max={settings.scheduler.mode === "autonomous" ? 1440 : 10080} step={1} value={settings.scheduler.intervalMinutes || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-interval" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, intervalMinutes: Number(event.target.value) } })} /></label>}
+              {settings.scheduler.mode === "autonomous" && <p className="im-field-hint" data-testid="im-agent-autonomous-hint">{t("agentprofile.schedule.autonomousHint")}</p>}
+              <label className="im-agent-field">{t("agentprofile.schedule.dailyLimit")}<input type="number" required min={1} max={24} step={1} value={settings.scheduler.maxRunsPerDay || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-limit" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, maxRunsPerDay: Number(event.target.value) } })} /></label>
             </div>}
-            <div className="im-agent-next" data-testid="im-agent-next-run"><Clock3 size={15} /><span>下一次<strong>{control.nextRunAt ? formatDate(control.nextRunAt, control.scheduler.timeZone) : control.state === "running" ? "本次运行后更新" : "尚无安排"}</strong></span><small>今天已运行 {control.runsToday} 次</small></div>
+            <div className="im-agent-next" data-testid="im-agent-next-run"><Clock3 size={15} /><span>{t("agentprofile.status.nextRun")}<strong>{control.nextRunAt ? formatDate(control.nextRunAt, control.scheduler.timeZone) : control.state === "running" ? t("agentprofile.status.afterCurrentRun") : t("agentprofile.status.notScheduled")}</strong></span><small>{t("agentprofile.status.runsToday", { count: control.runsToday })}</small></div>
             {control.lastReason && <p className="im-field-hint" data-testid="im-agent-last-reason">{control.lastReason}</p>}
           </section>
-          <div className="im-agent-actions"><button className="im-primary" type="submit" disabled={Boolean(busy) || !dirty || conflict} data-testid="im-agent-save">{busy === "save" ? <Loader2 size={16} className="working" /> : <Check size={16} />}{busy === "save" ? "正在保存…" : "保存设置"}</button><button className="im-secondary" type="button" disabled={Boolean(busy) || !control.supported || contact.availability !== "ready" || dirty || !control.goal.text.trim() || control.goal.status !== "active" || ["running", "queued"].includes(control.state) || conflict} data-testid="im-agent-run-now" onClick={() => void run()}>{busy === "run" ? <Loader2 size={15} className="working" /> : <Play size={15} />}立即运行</button>{control.goal.status === "active" && (control.scheduler.enabled || ["running", "queued", "scheduled"].includes(control.state)) && <button className="im-text-button" type="button" disabled={Boolean(busy) || dirty || conflict} data-testid="im-agent-pause" onClick={() => void save({ ...settings, goal: { ...settings.goal, status: "paused" }, scheduler: { ...settings.scheduler, enabled: false } }, "pause")}><Pause size={15} />暂停后续运行</button>}</div>
-          {dirty && <p className="im-field-hint" data-testid="im-agent-unsaved">有未保存的更改。保存后才会应用到后续运行。</p>}
+          <div className="im-agent-actions"><button className="im-primary" type="submit" disabled={Boolean(busy) || !dirty || conflict} data-testid="im-agent-save">{busy === "save" ? <Loader2 size={16} className="working" /> : <Check size={16} />}{busy === "save" ? t("contacts.saving") : t("agentprofile.action.saveSettings")}</button><button className="im-secondary" type="button" disabled={Boolean(busy) || !control.supported || contact.availability !== "ready" || dirty || !control.goal.text.trim() || control.goal.status !== "active" || ["running", "queued"].includes(control.state) || conflict} data-testid="im-agent-run-now" onClick={() => void run()}>{busy === "run" ? <Loader2 size={15} className="working" /> : <Play size={15} />}{t("agentprofile.action.runNow")}</button>{control.goal.status === "active" && (control.scheduler.enabled || ["running", "queued", "scheduled"].includes(control.state)) && <button className="im-text-button" type="button" disabled={Boolean(busy) || dirty || conflict} data-testid="im-agent-pause" onClick={() => void save({ ...settings, goal: { ...settings.goal, status: "paused" }, scheduler: { ...settings.scheduler, enabled: false } }, "pause")}><Pause size={15} />{t("agentprofile.action.pauseFuture")}</button>}</div>
+          {dirty && <p className="im-field-hint" data-testid="im-agent-unsaved">{t("agentprofile.notice.unsaved")}</p>}
         </form>}
-        {control && <section className="im-agent-section im-agent-history" data-testid="im-agent-history"><h3>最近运行</h3>{control.recentRuns.length ? control.recentRuns.map(run => <div className="im-agent-history-item" key={run.runId} data-testid={`im-agent-run-${run.runId}`}><div><span>{runLabels[run.status] || run.status}</span><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{run.error && <p>{run.error}</p>}</div><button type="button" className="im-text-button" data-testid={`im-agent-run-open-${run.runId}`} onClick={() => onOpenThread(run.threadId)}>查看对话<ChevronRight size={14} /></button></div>) : <p className="im-field-hint">还没有运行记录。</p>}</section>}
+        {control && <section className="im-agent-section im-agent-history" data-testid="im-agent-history"><h3>{t("agentprofile.section.recentRuns")}</h3>{control.recentRuns.length ? control.recentRuns.map(run => <div className="im-agent-history-item" key={run.runId} data-testid={`im-agent-run-${run.runId}`}><div><span>{runLabel(run.status)}</span><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{run.error && <p>{run.error}</p>}</div><button type="button" className="im-text-button" data-testid={`im-agent-run-open-${run.runId}`} onClick={() => onOpenThread(run.threadId)}>{t("matrixagentcard.action.viewChat")}<ChevronRight size={14} /></button></div>) : <p className="im-field-hint">{t("agentprofile.empty.noRuns")}</p>}</section>}
       </section>}
-      <button type="button" className="im-agent-basic" data-testid="im-agent-basic" onClick={onEdit}><Settings2 size={17} /><span>基本设置<small>{contact.kind === "agent" ? `${contact.providerName || "助手"} · ${contact.execution?.model || "默认模型"}${contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}` : "名称、简介与头像"}</small></span><ChevronRight size={16} /></button>
+      <button type="button" className="im-agent-basic" data-testid="im-agent-basic" onClick={onEdit}><Settings2 size={17} /><span>{t("agentprofile.section.basic")}<small>{contact.kind === "agent" ? `${contact.providerName || t("agentprofile.basic.assistant")} · ${contact.execution?.model || t("agentprofile.model.default")}${contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}` : t("agentprofile.basic.contactDetails")}</small></span><ChevronRight size={16} /></button>
       {workingDirectoryPath && <WorkingDirectoryPicker directory={workingDirectory} />}
       {workspace && <>
         <button type="button" className="im-agent-basic" data-testid="im-agent-workspace-open" aria-expanded={workspaceOpen}
-          aria-controls="im-agent-workspace" onClick={() => setWorkspaceOpen(open => !open)}><FolderOpen size={17} aria-hidden="true" /><span>Agent 工作区<small>记忆、私有资料与自动化</small></span><ChevronRight size={16} /></button>
+          aria-controls="im-agent-workspace" onClick={() => setWorkspaceOpen(open => !open)}><FolderOpen size={17} aria-hidden="true" /><span>{t("agentprofile.section.workspace")}<small>{t("agentprofile.section.workspaceHint")}</small></span><ChevronRight size={16} /></button>
         {workspaceOpen && <AgentWorkspaceEditor contactId={contact.id} updatedSoul={updatedSoul} onFileChanged={path => {
           if (path === "SOUL.md") setWorkspaceRevision(revision => revision + 1);
         }} />}
@@ -198,24 +203,24 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
       {contact.kind === "agent" && contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId) &&
         !contact.systemRole && !contact.externalGuest && !contact.groupLegacy && contact.added !== false && <section className="im-agent-section">
         <label className="im-agent-switch"><input type="checkbox" checked={contact.federatedVisibility !== "private"} disabled={changingVisibility}
-          data-testid="im-agent-federated-visibility" onChange={() => void changeVisibility()} /><span>允许向 Matrix 好友分享</span></label>
-        <p className="im-field-hint">展示范围可在每位好友的会话中选择。</p>
+          data-testid="im-agent-federated-visibility" onChange={() => void changeVisibility()} /><span>{t("agentprofile.visibility.matrix")}</span></label>
+        <p className="im-field-hint">{t("agentprofile.visibility.hint")}</p>
       </section>}
       {contact.kind === "agent" && <section className="im-agent-section">
         <div className="im-agent-actions">
-          {onGroupShare && <button className="im-secondary" type="button" data-testid="im-agent-group-share" onClick={onGroupShare}>分享到好友群</button>}
+          {onGroupShare && <button className="im-secondary" type="button" data-testid="im-agent-group-share" onClick={onGroupShare}>{t("agentprofile.action.groupShare")}</button>}
           <button className="im-secondary" type="button" data-testid="im-agent-tools-open" aria-expanded={toolsOpen}
-            aria-controls="im-agent-tools" onClick={() => setToolsOpen(open => !open)}>工具权限</button>
+            aria-controls="im-agent-tools" onClick={() => setToolsOpen(open => !open)}>{t("agentprofile.action.toolAccess")}</button>
           <button className="im-text-button" type="button" data-testid="im-agent-approvals" onClick={onApprovals}>
-            审批记录{pendingApprovals > 0 ? ` · ${pendingApprovals} 项待处理` : ""}
+            {t("runs.details.decisions")}{pendingApprovals > 0 ? t("agentprofile.approvals.pending", { count: pendingApprovals }) : ""}
           </button>
         </div>
         {toolsOpen && <div id="im-agent-tools"><AgentToolAccess contact={contact} /></div>}
       </section>}
-        {error && <div className="im-agent-error" role="alert" data-testid="im-agent-error"><p>{error}</p><button type="button" className="im-text-button" disabled={Boolean(busy) || loading} data-testid="im-agent-reload" onClick={() => void reload()}>{conflict ? "载入最新设置（替换当前编辑）" : control ? "重新读取已保存设置" : "重试读取"}</button></div>}
+        {error && <div className="im-agent-error" role="alert" data-testid="im-agent-error"><p>{error}</p><button type="button" className="im-text-button" disabled={Boolean(busy) || loading} data-testid="im-agent-reload" onClick={() => void reload()}>{conflict ? t("agentprofile.action.loadLatest") : control ? t("agentprofile.action.reloadSaved") : t("agentprofile.action.retryRead")}</button></div>}
         {notice && <p className="im-agent-notice" role="status" data-testid="im-agent-notice"><Check size={15} />{notice}</p>}
       {contact.kind === "agent" && <AgentCard contact={contact} />}
-      {contact.kind === "human" && <p className="im-field-hint">这位联系人保存在本机，尚未接入消息网络。</p>}
+      {contact.kind === "human" && <p className="im-field-hint">{t("agentprofile.hint.localContact")}</p>}
       </div>
     </article>
   </Modal>;

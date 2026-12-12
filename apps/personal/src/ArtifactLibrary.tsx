@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, AudioLines, CalendarDays, ChevronDown, File, FileText, FolderOpen, Globe, Image, Loader2, MessageCircle, Search, Shapes, Star, Users, X } from "lucide-react";
+import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api } from "./api";
-import { inferLibraryQuery, libraryDateRange, libraryDates, libraryKinds, libraryScopes, type InferredFacet, type LibraryDateFilter, type LibraryKind, type LibraryMaterial, type LibraryResults, type LibraryScope, type LibrarySearch, type LibraryThread } from "./library-query";
+import { inferLibraryQuery, libraryDateRange, libraryDateIds, libraryKindIds, libraryScopeIds, type InferredFacet, type LibraryDateFilter, type LibraryKind, type LibraryMaterial, type LibraryResults, type LibraryScope, type LibrarySearch, type LibraryThread } from "./library-query";
 import "./artifact-library.css";
 
 export type { LibraryMaterial } from "./library-query";
@@ -11,9 +13,6 @@ const inferredControls: Record<InferredFacet, string> = {
   scope: "library-scope-all", kind: "library-kind-filter", source: "library-source-filter", date: "library-date-filter",
 };
 const kindIcon = { document: FileText, image: Image, audio: AudioLines, file: File, website: Globe };
-const shortDate = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" });
-const monthDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long" });
-const fullDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
 type ArtifactLibraryProps = {
   selected?: string | null;
@@ -40,6 +39,7 @@ function loadLibrary(search: LibrarySearch, offset: number, signal: AbortSignal)
 }
 
 export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSearch, onCreate, onResultsChange }: ArtifactLibraryProps) {
+  useI18n();
   const rawQuery = query.trim();
   const [settledQuery, setSettledQuery] = useState(rawQuery);
   const [scope, setScope] = useState<LibraryScope>("all");
@@ -113,7 +113,7 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
       }
     }, () => {
       if (!controller.signal.aborted) {
-        setLoaded(previous => ({ key: searchKey, scope: search.scope, nextOffset: previous?.nextOffset ?? 0, results: previous?.key === searchKey ? previous.results : undefined, error: "暂时无法读取资料库。" }));
+        setLoaded(previous => ({ key: searchKey, scope: search.scope, nextOffset: previous?.nextOffset ?? 0, results: previous?.key === searchKey ? previous.results : undefined, error: t("library.error.read") }));
       }
     });
     return () => {
@@ -129,7 +129,7 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
   const filtered = Boolean(rawQuery || hasFilters);
   const pending = typing || (!state && !invalidRange) || state?.loading;
   const items = results?.items ?? [];
-  const groups = groupMaterials(items);
+  const groups = groupMaterials(items, dateTimeFormat(activeLocale(), { year: "numeric", month: "long" }));
   const highlight = useMemo(() => libraryHighlight(keywords), [keywords]);
   const activeMore = more?.key === searchKey ? more : undefined;
 
@@ -201,7 +201,7 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
         };
       });
     } catch {
-      setFavoriteError(`未能更新「${item.title}」的收藏。请重试。`);
+      setFavoriteError(t("library.error.favorite", { title: item.title }));
     } finally {
       setFavoriteChanges(previous => {
         const next = { ...previous };
@@ -216,66 +216,66 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
     controls.current?.querySelector<HTMLElement>(`[data-testid="${inferredControls[facet]}"]`)?.focus();
   }
 
-  return <section className="material-library" data-testid="artifact-library" aria-label="资料库">
+  return <section className="material-library" data-testid="artifact-library" aria-label={t("nav.library")}>
     <div className="material-library-controls" ref={controls}>
-      <div className="material-library-scopes" role="group" aria-label="资料库范围">
-        {Object.entries(libraryScopes).map(([value, label]) => <button type="button" key={value} aria-pressed={activeScope === value}
+      <div className="material-library-scopes" role="group" aria-label={t("library.aria.scopeGroup")}>
+        {Object.entries(libraryScopeIds).map(([value, id]) => <button type="button" key={value} aria-pressed={activeScope === value}
           data-testid={`library-scope-${value}`} onClick={() => { dismissFacet("scope"); setScope(value as LibraryScope); }}>
-          {label}
+          {t(id)}
         </button>)}
       </div>
-      <div className="material-library-filters" role="group" aria-label="资料筛选">
-        <LibrarySelect icon={<Shapes size={14} />} label="类型" active={Boolean(activeKind)} testId="library-kind-filter"
-          value={activeKind} selectedLabel={activeKind ? libraryKinds[activeKind] : undefined} onChange={value => { dismissFacet("kind"); setKind(value as LibraryKind | ""); }}>
-          <option value="">类型</option>
-          {Object.entries(libraryKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      <div className="material-library-filters" role="group" aria-label={t("library.aria.filters")}>
+        <LibrarySelect icon={<Shapes size={14} />} label={t("library.filter.kind")} active={Boolean(activeKind)} testId="library-kind-filter"
+          value={activeKind} selectedLabel={activeKind ? t(libraryKindIds[activeKind]) : undefined} onChange={value => { dismissFacet("kind"); setKind(value as LibraryKind | ""); }}>
+          <option value="">{t("library.filter.kind")}</option>
+          {Object.entries(libraryKindIds).map(([value, id]) => <option key={value} value={value}>{t(id)}</option>)}
         </LibrarySelect>
-        <LibrarySelect icon={<MessageCircle size={14} />} label="来源会话" active={Boolean(activeThreadId)} testId="library-source-filter"
+        <LibrarySelect icon={<MessageCircle size={14} />} label={t("library.filter.source")} active={Boolean(activeThreadId)} testId="library-source-filter"
           value={activeThreadId} selectedLabel={threads.find(thread => thread.id === activeThreadId)?.title} onChange={value => { dismissFacet("source"); setThreadId(value); }}>
-          <option value="">来源</option>
+          <option value="">{t("library.filter.sourceOption")}</option>
           {threads.map(thread => <option key={thread.id} value={thread.id}>{thread.title}</option>)}
         </LibrarySelect>
-        <LibrarySelect icon={<CalendarDays size={14} />} label="时间范围" active={Boolean(activeDate)} testId="library-date-filter"
-          value={activeDate} selectedLabel={activeDate === "custom" ? "自定义时间" : activeDate ? libraryDates[activeDate] : undefined} onChange={value => { dismissFacet("date"); setDate(value as LibraryDateFilter); }}>
-          <option value="">时间</option>
-          {Object.entries(libraryDates).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          <option value="custom">自定义时间</option>
+        <LibrarySelect icon={<CalendarDays size={14} />} label={t("library.filter.date")} active={Boolean(activeDate)} testId="library-date-filter"
+          value={activeDate} selectedLabel={activeDate === "custom" ? t("library.filter.customDate") : activeDate ? t(libraryDateIds[activeDate]) : undefined} onChange={value => { dismissFacet("date"); setDate(value as LibraryDateFilter); }}>
+          <option value="">{t("library.filter.dateOption")}</option>
+          {Object.entries(libraryDateIds).map(([value, id]) => <option key={value} value={value}>{t(id)}</option>)}
+          <option value="custom">{t("library.filter.customDate")}</option>
         </LibrarySelect>
       </div>
       {activeDate === "custom" && <div className="material-library-date-range">
-        <label>开始<input type="date" data-testid="library-date-start" value={start} max={end || undefined} onChange={event => setStart(event.target.value)} /></label>
-        <label>结束<input type="date" data-testid="library-date-end" value={end} min={start || undefined} onChange={event => setEnd(event.target.value)} /></label>
-        {invalidRange && <small role="alert">开始日期要早于或等于结束日期。</small>}
+        <label>{t("library.filter.startDate")}<input type="date" data-testid="library-date-start" value={start} max={end || undefined} onChange={event => setStart(event.target.value)} /></label>
+        <label>{t("library.filter.endDate")}<input type="date" data-testid="library-date-end" value={end} min={start || undefined} onChange={event => setEnd(event.target.value)} /></label>
+        {invalidRange && <small role="alert">{t("library.error.dateRange")}</small>}
       </div>}
       {interpreted && !typing && <div className="material-interpretation" data-testid="library-interpretation">
         <div className="material-interpretation-heading">
-          <span>{effectiveEdits?.literal ? "正在按原句搜索" : "已解析搜索条件"}</span>
+          <span>{effectiveEdits?.literal ? t("library.interpretation.literal") : t("library.interpretation.parsed")}</span>
           <button type="button" data-testid="library-use-literal"
             onClick={() => setEdits({ ...effectiveEdits, query: settledQuery, literal: !effectiveEdits?.literal })}>
-            {effectiveEdits?.literal ? "使用解析" : "按原句搜索"}
+            {effectiveEdits?.literal ? t("library.interpretation.useParsed") : t("library.interpretation.useLiteral")}
           </button>
         </div>
         {!effectiveEdits?.literal && <div className="material-interpretation-chips">
-          {keywords && <span className="material-keywords" title={keywords}>关键词「{keywords}」</span>}
-          {inferredScope && <InferredChip facet="scope" label={libraryScopes[inferredScope]} onRemove={() => { clearInferredFacet("scope"); setScope("all"); }} />}
-          {inferredKind && <InferredChip facet="kind" label={libraryKinds[inferredKind]} onRemove={() => { clearInferredFacet("kind"); setKind(""); }} />}
+          {keywords && <span className="material-keywords" title={keywords}>{t("library.interpretation.keyword", { keywords })}</span>}
+          {inferredScope && <InferredChip facet="scope" label={t(libraryScopeIds[inferredScope])} onRemove={() => { clearInferredFacet("scope"); setScope("all"); }} />}
+          {inferredKind && <InferredChip facet="kind" label={t(libraryKindIds[inferredKind])} onRemove={() => { clearInferredFacet("kind"); setKind(""); }} />}
           {inferredThread && <InferredChip facet="source" label={inferredThread.title} onRemove={() => { clearInferredFacet("source"); setThreadId(""); }} />}
-          {inferredDate && <InferredChip facet="date" label={libraryDates[inferredDate]} onRemove={() => { clearInferredFacet("date"); setDate(""); }} />}
+          {inferredDate && <InferredChip facet="date" label={t(libraryDateIds[inferredDate])} onRemove={() => { clearInferredFacet("date"); setDate(""); }} />}
         </div>}
       </div>}
     </div>
     <div className="material-library-body" aria-busy={Boolean(pending)} data-testid="library-results">
       {favoriteError && <p role="alert" className="material-library-error">{favoriteError}</p>}
       {!typing && state?.error && <p role="alert" className="material-library-error" data-testid="library-error">
-        {state.error} <button type="button" data-testid="library-retry" onClick={() => setAttempt(value => value + 1)}>重试</button>
+        {state.error} <button type="button" data-testid="library-retry" onClick={() => setAttempt(value => value + 1)}>{t("common.retry")}</button>
       </p>}
       {(typing || (pending && !items.length)) && <div role="status" className="material-library-state" data-testid="library-loading">
-        <Loader2 className="material-library-spinner" size={18} aria-hidden />{rawQuery ? "正在搜索资料…" : "正在读取资料…"}
+        <Loader2 className="material-library-spinner" size={18} aria-hidden />{rawQuery ? t("library.loading.search") : t("library.loading.read")}
       </div>}
       {!typing && !invalidRange && results && <>
         {(items.length > 0 || results.hasMore) && <>
           <div className="material-library-count" aria-live="polite">
-            <span data-testid="library-result-count">{results.total} 项资料</span>
+            <span data-testid="library-result-count">{t("library.count", { count: results.total })}</span>
           </div>
           {groups.map(group => <section key={group.label} className="material-library-group" aria-label={group.label}>
             <h2>{group.label}</h2>
@@ -283,23 +283,23 @@ export function ArtifactLibrary({ selected, query, refreshKey, onOpen, onClearSe
               onOpen={onOpen} onFavorite={toggleFavorite} saving={Object.hasOwn(favoriteChanges, item.id)} disabled={Boolean(pending || activeMore?.loading)} />)}</ul>
           </section>)}
           {results.hasMore && <div className="material-library-more">
-            {activeMore?.failed && <small role="alert">暂时无法加载更多资料。</small>}
+            {activeMore?.failed && <small role="alert">{t("library.error.loadMore")}</small>}
             <button type="button" data-testid="library-load-more" disabled={activeMore?.loading || pending || Object.keys(favoriteChanges).length > 0} onClick={() => void loadMore()}>
-              {activeMore?.loading ? "正在加载…" : activeMore?.failed ? "重试加载更多" : "加载更多"}
+              {activeMore?.loading ? t("webchat.search.loadingOlder") : activeMore?.failed ? t("library.action.retryMore") : t("library.action.loadMore")}
             </button>
           </div>}
         </>}
         {!pending && !items.length && !results.hasMore && <div className="material-library-state" data-testid="library-empty">
           {activeScope === "favorites" && !rawQuery && !activeKind && !activeThreadId && !activeDate ? <Star size={23} aria-hidden /> : filtered ? <Search size={23} aria-hidden /> : <FolderOpen size={23} aria-hidden />}
-          <strong>{rawQuery ? "没有找到匹配的资料" : activeKind || activeThreadId || activeDate ? "这些条件下没有资料" : activeScope === "favorites" ? "还没有收藏" : activeScope === "works" ? "还没有作品" : "还没有资料"}</strong>
-          <small>{rawQuery ? "换个关键词，或调整筛选条件。" : activeKind || activeThreadId || activeDate ? "清除筛选可以查看更多资料。" : activeScope === "favorites" ? "点按资料旁的星标，下次就能在这里找到。" : activeScope === "works" ? "群聊里生成的共创作品会保存在这里。" : "聊天里的附件和共创作品会自动出现在这里。"}</small>
+          <strong>{rawQuery ? t("library.empty.noMatch") : activeKind || activeThreadId || activeDate ? t("library.empty.noResults") : activeScope === "favorites" ? t("library.empty.noFavorites") : activeScope === "works" ? t("library.empty.noWorks") : t("library.empty.noMaterials")}</strong>
+          <small>{rawQuery ? t("library.empty.noMatchHint") : activeKind || activeThreadId || activeDate ? t("library.empty.noResultsHint") : activeScope === "favorites" ? t("library.empty.noFavoritesHint") : activeScope === "works" ? t("library.empty.noWorksHint") : t("library.empty.noMaterialsHint")}</small>
           <div>
-            {rawQuery && <button type="button" data-testid="library-clear-search" onClick={onClearSearch}>清除搜索</button>}
+            {rawQuery && <button type="button" data-testid="library-clear-search" onClick={onClearSearch}>{t("library.action.clearSearch")}</button>}
             {hasFilters && <button type="button" data-testid="library-clear-filters" onClick={clearFilters}>
-              {activeKind || activeThreadId || activeDate ? "清除筛选" : "查看全部资料"}
+              {activeKind || activeThreadId || activeDate ? t("library.action.clearFilters") : t("library.action.viewAll")}
             </button>}
             {!rawQuery && !activeKind && !activeThreadId && !activeDate && activeScope !== "favorites" &&
-              <button type="button" data-testid="library-start-group" onClick={onCreate}>发起共创群聊</button>}
+              <button type="button" data-testid="library-start-group" onClick={onCreate}>{t("library.action.startGroup")}</button>}
           </div>
         </div>}
       </>}
@@ -318,21 +318,22 @@ function LibrarySelect({ icon, label, active, value, selectedLabel, testId, onCh
 }
 
 function InferredChip({ facet, label, onRemove }: { facet: InferredFacet; label: string; onRemove: () => void }) {
+  useI18n();
   return <button type="button" className="material-interpretation-chip" data-testid={`library-inferred-${facet}`}
-    aria-label={`移除筛选「${label}」`} title={label} onClick={onRemove}>
+    aria-label={t("library.aria.removeFilter", { label })} title={label} onClick={onRemove}>
     <span>{label}</span><X size={12} aria-hidden />
   </button>;
 }
 
-function groupMaterials(items: LibraryMaterial[]) {
+function groupMaterials(items: LibraryMaterial[], monthDate: Intl.DateTimeFormat) {
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const groups = new Map<string, LibraryMaterial[]>();
   for (const item of items) {
     const date = new Date(item.createdAt);
     const day = date.toDateString();
-    const label = day === today.toDateString() ? "今天" : day === yesterday.toDateString() ? "昨天"
-      : Number.isNaN(date.valueOf()) ? "日期未知" : monthDate.format(date);
+    const label = day === today.toDateString() ? t("library.date.today") : day === yesterday.toDateString() ? t("time.yesterday")
+      : Number.isNaN(date.valueOf()) ? t("library.date.unknown") : monthDate.format(date);
     const group = groups.get(label);
     if (group) group.push(item);
     else groups.set(label, [item]);
@@ -360,9 +361,12 @@ function highlightText(value: string, pattern?: RegExp) {
 function MaterialRow({ item, favorite, highlight, selected, saving, disabled, onOpen, onFavorite }: {
   item: LibraryMaterial; favorite: boolean; highlight?: RegExp; selected: boolean; saving?: boolean; disabled?: boolean; onOpen: (item: LibraryMaterial) => void; onFavorite: (item: LibraryMaterial) => Promise<void>;
 }) {
+  useI18n();
   const Icon = kindIcon[item.kind] ?? File;
   const isWork = item.type === "artifact";
-  const type = item.type === "report" ? "报告" : item.kind === "file" ? "文件" : libraryKinds[item.kind];
+  const type = item.type === "report" ? t("library.type.report") : item.kind === "file" ? t("library.type.file") : t(libraryKindIds[item.kind]);
+  const shortDate = dateTimeFormat(activeLocale(), { month: "short", day: "numeric" });
+  const fullDate = dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" });
   const size = materialSize(item.size);
   const date = new Date(item.createdAt);
   const validDate = !Number.isNaN(date.valueOf());
@@ -378,20 +382,20 @@ function MaterialRow({ item, favorite, highlight, selected, saving, disabled, on
         <span className="material-row-meta">
           {source && <span title={source} className="material-row-source" data-testid={`library-material-source-${item.id}`}><MessageCircle size={12} aria-hidden /><span>{source}</span></span>}
           {separateAuthor && <span title={separateAuthor} className="material-row-author">{separateAuthor}</span>}
-          {isWork && <span className="material-row-work">作品</span>}
+          {isWork && <span className="material-row-work">{t("creation.scope.artifact")}</span>}
           {validDate && <time dateTime={item.createdAt} title={fullDate.format(date)} data-testid={`library-material-date-${item.id}`}>{shortDate.format(date)}</time>}
         </span>
         {item.snippet && <span className="material-row-snippet">{highlightText(item.snippet, highlight)}</span>}
         <span className="material-row-meta">
           {(!isWork || item.kind === "website") && <span>{type}</span>}
-          {!isWork && item.promotedArtifactId && <span title="已存为作品">原文件</span>}
+          {!isWork && item.promotedArtifactId && <span title={t("library.title.savedAsWork")}>{t("library.type.original")}</span>}
           {size && <span>{size}</span>}
-          {item.archived && <span className="material-row-source"><Archive size={11} aria-hidden />已归档</span>}
+          {item.archived && <span className="material-row-source"><Archive size={11} aria-hidden />{t("chatlist.archive.showArchived")}</span>}
         </span>
       </span>
     </button>
     <button type="button" className="material-row-favorite" aria-pressed={favorite} aria-busy={saving} aria-disabled={saving || disabled}
-      aria-label={`${favorite ? "取消收藏" : "收藏"}「${item.title}」`} title={favorite ? "取消收藏" : "收藏"}
+      aria-label={t(favorite ? "library.aria.unfavorite" : "library.aria.favorite", { title: item.title })} title={t(favorite ? "library.action.unfavorite" : "library.action.favorite")}
       data-testid={`library-favorite-${item.id}`} onClick={() => { if (!saving && !disabled) void onFavorite(item); }}>
       <Star size={16} strokeWidth={1.8} fill={favorite ? "currentColor" : "none"} aria-hidden />
     </button>
@@ -399,11 +403,12 @@ function MaterialRow({ item, favorite, highlight, selected, saving, disabled, on
 }
 
 export function LibraryWelcome({ hasArtifacts, onCreate, toolbar }: { hasArtifacts: boolean; onCreate: () => void; toolbar?: ReactNode }) {
+  useI18n();
   return <div className="im-welcome material-library-welcome" data-testid="library-welcome">
     <div className="im-welcome-toolbar">{toolbar}</div>
     <div className="im-welcome-symbol"><FolderOpen size={33} strokeWidth={1.5} aria-hidden /></div>
-    <h2>{hasArtifacts ? "打开一项资料" : "聊天资料和共创作品"}</h2>
-    <p>{hasArtifacts ? "从列表选择资料，查看内容或回到来源会话。" : "聊天里的附件和共创作品会自动收录。在这里搜索、收藏，或回到原对话。"}</p>
-    {!hasArtifacts && <button type="button" className="im-primary" data-testid="library-welcome-start" onClick={onCreate}><Users size={17} aria-hidden />发起共创群聊</button>}
+    <h2>{hasArtifacts ? t("library.welcome.open") : t("library.welcome.title")}</h2>
+    <p>{hasArtifacts ? t("library.welcome.openHint") : t("library.welcome.hint")}</p>
+    {!hasArtifacts && <button type="button" className="im-primary" data-testid="library-welcome-start" onClick={onCreate}><Users size={17} aria-hidden />{t("library.action.startGroup")}</button>}
   </div>;
 }

@@ -1,3 +1,5 @@
+import type { MessageId } from "@agentstudio/i18n";
+
 export type LibraryScope = "all" | "favorites" | "works";
 export type LibraryKind = "document" | "image" | "audio" | "file" | "website";
 export type LibraryThread = { id: string; title: string };
@@ -21,16 +23,23 @@ export type LibraryMaterial = {
   promotedArtifactId?: string;
 };
 
-export const libraryScopes: Record<LibraryScope, string> = { all: "全部", favorites: "收藏", works: "作品" };
-export const libraryKinds: Record<LibraryKind, string> = {
-  document: "文档", image: "图片", audio: "音频", file: "其他文件", website: "网页",
+/**
+ * The visible labels live in the library catalog; these maps hold the message
+ * ids so a component can resolve them with t() while it renders.
+ */
+export const libraryScopeIds: Record<LibraryScope, MessageId> = {
+  all: "contacts.group.filterAll", favorites: "library.scope.favorites", works: "creation.scope.artifact",
 };
-export const libraryDates = {
-  today: "今天", yesterday: "昨天", thisWeek: "本周", lastWeek: "上周",
-  last7: "最近 7 天", thisMonth: "本月", lastMonth: "上个月", last30: "最近 30 天",
+export const libraryKindIds: Record<LibraryKind, MessageId> = {
+  document: "library.kind.document", image: "webworkspace.preview.image", audio: "library.kind.audio",
+  file: "library.kind.file", website: "library.kind.website",
+};
+export type LibraryDatePreset = "today" | "yesterday" | "thisWeek" | "lastWeek" | "last7" | "thisMonth" | "lastMonth" | "last30";
+export const libraryDateIds: Record<LibraryDatePreset, MessageId> = {
+  today: "library.date.today", yesterday: "time.yesterday", thisWeek: "library.date.thisWeek", lastWeek: "library.date.lastWeek",
+  last7: "library.date.last7", thisMonth: "library.date.thisMonth", lastMonth: "library.date.lastMonth", last30: "library.date.last30",
 };
 
-export type LibraryDatePreset = keyof typeof libraryDates;
 export type LibraryDateFilter = LibraryDatePreset | "custom" | "";
 export type LibrarySearch = {
   query?: string;

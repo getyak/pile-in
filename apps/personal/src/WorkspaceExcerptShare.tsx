@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { FriendRoomSummary } from "./FriendsGroups";
@@ -11,7 +13,7 @@ type GroupAudience = {
 };
 type FriendsState = { origin?: string; profile: { code: string } | null; auth?: { signedIn: boolean }; rooms?: FriendRoomSummary[] };
 type ExcerptReview = { audience: GroupAudience; clientId: string; storageKey: string };
-const errorText = (error: unknown) => error instanceof Error ? error.message : "暂时无法确认是否已分享。";
+const errorText = (error: unknown) => error instanceof Error ? error.message : t("workdirs.excerpt.shareUnconfirmed");
 
 async function approvalStorageKey(approval: unknown) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(approval)));
@@ -35,6 +37,7 @@ export function WorkspaceExcerptShare({ endpoint, excerpt, onClose, onShared, on
   onShared: (title: string) => void;
   onSourceChanged: () => void;
 }) {
+  useI18n();
   const [friends, setFriends] = useState<FriendsState | null>(null);
   const [groupId, setGroupId] = useState("");
   const [review, setReview] = useState<ExcerptReview | null>(null);
@@ -65,7 +68,7 @@ export function WorkspaceExcerptShare({ endpoint, excerpt, onClose, onShared, on
     void api<GroupAudience>("/friends", { action: "group-view", groupId, actorCode }).then(async audience => {
       if (cancelled) return;
       if (audience.room.id !== groupId || !audience.shareAudience || !audience.people.some(person => person.code === actorCode)) {
-        setError("好友服务暂时无法核对群成员。");
+        setError(t("workdirs.excerpt.membersUnverified"));
         return;
       }
       // Persist only an opaque digest and request ID. The selected text stays in the workspace.
@@ -112,32 +115,32 @@ export function WorkspaceExcerptShare({ endpoint, excerpt, onClose, onShared, on
     }
   }
 
-  return <Modal title="分享记忆片段" className="im-dialog im-workspace-excerpt-dialog" onClose={() => { if (!busyRef.current) onClose(); }}>
+  return <Modal title={t("workdirs.excerpt.title")} className="im-dialog im-workspace-excerpt-dialog" onClose={() => { if (!busyRef.current) onClose(); }}>
     <div className="im-form im-workspace-excerpt" data-testid="im-workspace-excerpt">
       <pre dir="auto" data-testid="im-workspace-excerpt-preview">{excerpt.text}</pre>
-      {!friends && !error && <p role="status">正在读取好友群…</p>}
-      {friends && !actorCode && <p role="status">登录 Pile In 账号后即可分享。</p>}
-      {actorCode && (rooms.length ? <label className="im-agent-field">分享至群聊
+      {!friends && !error && <p role="status">{t("workdirs.excerpt.loadingRooms")}</p>}
+      {friends && !actorCode && <p role="status">{t("workdirs.excerpt.signInRequired")}</p>}
+      {actorCode && (rooms.length ? <label className="im-agent-field">{t("workdirs.excerpt.shareTo")}
         <select value={groupId} data-testid="im-workspace-excerpt-room" disabled={busy || uncertain || staleSource}
           onChange={event => { setReview(null); setError(""); setLoadingAudience(false); setGroupId(event.target.value); }}>
-          <option value="">选择好友群</option>
+          <option value="">{t("workdirs.excerpt.pickRoom")}</option>
           {rooms.map(room => <option key={room.id} value={room.id}>{room.title}</option>)}
         </select>
-      </label> : <p role="status">加入好友群后即可分享。</p>)}
-      {loadingAudience && <p role="status">正在核对群成员…</p>}
+      </label> : <p role="status">{t("workdirs.excerpt.noRoom")}</p>)}
+      {loadingAudience && <p role="status">{t("workdirs.excerpt.checkingMembers")}</p>}
       {review && <div className="im-workspace-excerpt-audience">
-        <p>片段将作为群消息发送。下列成员和有权读取群聊的 Agent 可见。</p>
+        <p>{t("workdirs.excerpt.audience")}</p>
         <ul data-testid="im-workspace-excerpt-audience">
           {review.audience.people.map(person => <li key={person.code}><bdi>{person.name}</bdi> <small>{person.code}</small></li>)}
         </ul>
       </div>}
       {error && <p className="im-agent-error" role="alert" data-testid="im-workspace-excerpt-error">{error}</p>}
-      {uncertain && <p role="status">发送状态待确认。用当前请求重试可核对结果。</p>}
+      {uncertain && <p role="status">{t("workdirs.excerpt.uncertain")}</p>}
       <div className="im-agent-actions">
         {groupId && !loadingAudience && !review && error && <button className="im-secondary" type="button" data-testid="im-workspace-excerpt-refresh"
-          onClick={() => { setError(""); setRefresh(value => value + 1); }}>重新核对成员</button>}
+          onClick={() => { setError(""); setRefresh(value => value + 1); }}>{t("workdirs.excerpt.recheckMembers")}</button>}
         <button className="im-primary" type="button" data-testid="im-workspace-excerpt-confirm"
-          disabled={!review || busy || staleSource} onClick={() => void publish()}>{busy ? "正在发送…" : uncertain ? "重试并核对" : "确认分享"}</button>
+          disabled={!review || busy || staleSource} onClick={() => void publish()}>{busy ? t("matrixagentcard.action.sending") : uncertain ? t("workdirs.excerpt.retryAndCheck") : t("workdirs.excerpt.confirm")}</button>
       </div>
     </div>
   </Modal>;

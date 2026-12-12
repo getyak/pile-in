@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { ChevronDown, Folder, Monitor } from "lucide-react";
 import { useFriendsAccount } from "./FriendsAccount";
 import { Modal } from "./ConversationPanels";
@@ -7,6 +9,7 @@ import { WebOwnedWorkspaceChat } from "./WebOwnedWorkspaceChat";
 import { readOwnedAgentSources, readOwnedDirectories, type OwnedAgentSource } from "./web-agent-api";
 
 export function OtherWorkspaceDirectories({ revision }: { revision: number }) {
+  useI18n();
   const { state, ownedWorkspaceHistory } = useFriendsAccount();
   const owner = state?.auth?.signedIn ? state.profile?.code : undefined;
   const local = state?.localOwnedWorkspaceId;
@@ -23,15 +26,16 @@ export function OtherWorkspaceDirectories({ revision }: { revision: number }) {
     return () => controller.abort();
   }, [owner, local, ownedWorkspaceHistory, revision]);
   if (!owner) return null;
-  if (failed) return <small>暂时无法读取其他电脑，请刷新。</small>;
+  if (failed) return <small>{t("workdirs.others.unavailable")}</small>;
   if (!sources.length) return null;
   return <>
-    <strong>我的其他工作区</strong>
+    <strong>{t("workdirs.others.heading")}</strong>
     {sources.map(source => <SourceDirectories key={JSON.stringify([owner, state?.origin, source.id])} source={source} owner={owner} />)}
   </>;
 }
 
 function SourceDirectories({ source, owner }: { source: OwnedAgentSource; owner: string }) {
+  useI18n();
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof readOwnedDirectories>>>();
   const [failed, setFailed] = useState(false);
@@ -53,17 +57,17 @@ function SourceDirectories({ source, owner }: { source: OwnedAgentSource; owner:
   return <div className="im-dir-entry">
     <button type="button" className="im-dir-row" data-testid={id} aria-expanded={open} disabled={!source.webChat?.online}
       onClick={() => setOpen(!open)}><Monitor size={16} /><span>{source.name}</span>
-      {source.webChat?.online ? <ChevronDown size={15} /> : <small>离线</small>}</button>
+      {source.webChat?.online ? <ChevronDown size={15} /> : <small>{t("contacts.presence.offline")}</small>}</button>
     {open && <div className="im-dir-detail">
-      {failed ? <small>读取失败，请检查来源电脑和服务版本后重试。</small> :
-        !catalog ? <small>正在读取…</small> :
-        !catalog.directories.length ? <small>在来源电脑的「工作目录」中允许其他设备使用即可。</small> :
-        !catalog.agents.length ? <small>这个工作区暂无可用的本机 Agent。</small> : <>
-          {catalog.agents.length > 1 ? <select data-testid={id+"-agent"} aria-label="执行任务的 Agent" value={agent}
+      {failed ? <small>{t("workdirs.others.readFailed")}</small> :
+        !catalog ? <small>{t("mcp.toolsReading")}</small> :
+        !catalog.directories.length ? <small>{t("workdirs.others.shareHint")}</small> :
+        !catalog.agents.length ? <small>{t("workdirs.others.noAgents")}</small> : <>
+          {catalog.agents.length > 1 ? <select data-testid={id+"-agent"} aria-label={t("workdirs.others.agentLabel")} value={agent}
             onChange={event => setAgent(event.target.value)}>
-            <option value="">选择这台电脑上的 Agent</option>
+            <option value="">{t("workdirs.others.agentPlaceholder")}</option>
             {catalog.agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select> : <small>使用 {catalog.agents[0]?.name} 打开对话</small>}
+          </select> : <small>{t("workdirs.others.openWith", { name: catalog.agents[0]?.name ?? "" })}</small>}
           {catalog.directories.map(item => <button type="button" data-testid={id+"-open"} key={item.tag}
             disabled={!agent} onClick={event => setTarget({ tag: item.tag, parent: event.currentTarget.closest(".im-app") ?? document.body })}><Folder size={16} />{item.name}</button>)}
         </>}
