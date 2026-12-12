@@ -160,3 +160,87 @@ export async function askAgent(
   const send = await deps.matrix.sendContent(roomId, content);
   return { task, send };
 }
+
+/** A sheet can pick a default once. Losing it requires an explicit new choice. */
+export type AskRecipient = { id: string; room_id: string; dontAsk: boolean };
+export type AskSelection = AskRecipient | "unavailable" | null;
+
+export function selectAskAgent(agent: Agent): AskRecipient {
+  if (!agent.room_id || !agent.capabilities.includes("ask")) throw new Error("Choose an available agent.");
+  return { id: agent.id, room_id: agent.room_id, dontAsk: false };
+}
+
+export function selectedAskAgent(selection: AskSelection, agents: readonly Agent[]): Agent | undefined {
+  if (!selection || selection === "unavailable") return undefined;
+  return agents.find((a) => a.id === selection.id && a.room_id === selection.room_id && a.capabilities.includes("ask"));
+}
+
+export function syncAskSelection(selection: AskSelection, agents: readonly Agent[]): AskSelection {
+  if (selection !== null) return selectedAskAgent(selection, agents) ? selection : "unavailable";
+  const first = agents.find((a) => a.room_id && a.capabilities.includes("ask"));
+  return first ? selectAskAgent(first) : null;
+}
+
+type ReviewedAskDeps = AskAgentDeps & {
+  tasks: { cancel(id: string): Promise<Task> };
+  agents: {
+    readonly items: readonly Agent[];
+    subscribe(listener: () => void): () => void;
+    setConsent(id: string, enabled: boolean): Promise<Agent>;
+  };
+};
+
+type ReviewedAskInput = Omit<AskAgentInput, "agent" | "title"> & {
+  recipient: AskRecipient;
+  included: readonly boolean[];
+  skipPreview: boolean;
+};
+
+/**
+ * The reviewed lines are authoritative even after switching to an agent with
+ * preview disabled. Derive the task title from those lines, never the raw anchor.
+ * A null result means delivery succeeded but the destination is no longer current.
+ */
+export async function submitReviewedAsk(
+  deps: ReviewedAskDeps,
+  input: ReviewedAskInput,
+  isCurrent: () => boolean,
+): Promise<string | null> {
+  const { recipient, included, skipPreview } = input;
+  const lines = input.lines.filter((_, index) => included[index]);
+  if (!lines.length) throw new Error("Select a message to share.");
+  const changed = new Error("The agent or its permissions changed. Review your selection and try again.");
+  let invalidated = false;
+  const current = () => {
+    const agent = selectedAskAgent(recipient, deps.agents.items);
+    return !invalidated && isCurrent() && !!agent && (!skipPreview || agent.consent.ask_without_preview);
+  };
+  if (!current()) throw changed;
+  // Remember even a temporary loss between task creation and Matrix delivery.
+  const unsubscribe = deps.agents.subscribe(() => { if (!current()) invalidated = true; });
+  try {
+    let withheld = false;
+    const { task, send } = await askAgent(
+      {
+        tasks: deps.tasks,
+        matrix: {
+          sendContent: async (roomId, content) => {
+            if (!current()) {
+              withheld = true;
+              return { ok: false, error: changed };
+            }
+            return deps.matrix.sendContent(roomId, content);
+          },
+        },
+      },
+      { agent: recipient, request: input.request, origin: input.origin, app: input.app, lines },
+    );
+    if (withheld) await deps.tasks.cancel(task.id).catch(() => undefined);
+    if (!send.ok) throw send.error;
+    if (!current()) return null;
+    if (recipient.dontAsk && !skipPreview) await deps.agents.setConsent(recipient.id, true).catch(() => undefined);
+    return current() ? recipient.room_id : null;
+  } finally {
+    unsubscribe();
+  }
+}

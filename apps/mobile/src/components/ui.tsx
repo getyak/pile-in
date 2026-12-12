@@ -168,12 +168,14 @@ export function Empty({ title, text, children, testID }: { title: string; text: 
 /** A checkbox row. Renders role=checkbox with aria-checked on web. */
 export function Checkbox({
   checked,
+  disabled = false,
   onChange,
   label,
   testID,
   children,
 }: {
   checked: boolean;
+  disabled?: boolean;
   onChange(v: boolean): void;
   label: string;
   testID?: string;
@@ -185,7 +187,8 @@ export function Checkbox({
       testID={testID}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
-      accessibilityState={{ checked }}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
       aria-checked={checked}
       onPress={() => onChange(!checked)}
       style={({ pressed }) => [s.checkRow, pressed && s.pressed]}

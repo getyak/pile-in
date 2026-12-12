@@ -1,14 +1,18 @@
 import { RoomAvatar } from "./RoomAvatar";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   DEFAULT_ASK_REQUEST,
-  askAgent,
   buildAskQuote,
   classifyRoom,
   roomDisplayName,
   roomMessages,
+  selectAskAgent,
+  selectedAskAgent,
+  submitReviewedAsk,
+  syncAskSelection,
+  type AskSelection,
 } from "@agentstudio/core";
 import { errorText } from "../lib/errors";
 import { useStore } from "../lib/hooks";
@@ -18,27 +22,36 @@ import { useWorkspace } from "../lib/workspace";
 import { Button, Checkbox, ErrorText } from "./ui";
 
 /** "Ask an agent" bottom sheet: pick an agent, edit the request, review the quoted context. */
-export function AskSheet({
-  roomId,
-  messageId,
-  onClose,
-  onSent,
-}: {
+type AskSheetProps = {
   roomId: string;
   messageId: string;
   onClose(): void;
   onSent(agentRoomId: string): void;
-}) {
+};
+
+export function AskSheet(props: AskSheetProps) {
+  return <AskReview key={JSON.stringify([props.roomId, props.messageId])} {...props} />;
+}
+
+function AskReview({ roomId, messageId, onClose, onSent }: AskSheetProps) {
   const s = useStyles();
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { rt, goTab } = useWorkspace();
   const agentsSnap = useStore(rt.agents);
   const agents = askableAgents(agentsSnap.items);
-  const [agentId, setAgentId] = useState<string | null>(null);
-  const agent = agents.find((a) => a.id === agentId) ?? agents[0] ?? null;
+  const [selection, setSelection] = useState<AskSelection>(() => syncAskSelection(null, agents));
+  const choice = syncAskSelection(selection, agents);
+  if (choice !== selection) setSelection(choice);
+  const recipient = choice === "unavailable" ? null : choice;
+  const agent = selectedAskAgent(recipient, agents);
   const [request, setRequest] = useState(DEFAULT_ASK_REQUEST);
-  const [dontAsk, setDontAsk] = useState(false);
+  const submitting = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +65,7 @@ export function AskSheet({
     if (idx < 0) return null;
     const cls = classifyRoom(room, me);
     return {
-      anchor: messages[idx]!,
+      anchorEventId: messages[idx]!.id,
       lines: buildAskQuote(messages, idx),
       chatName: roomDisplayName(room, me),
       network: cls.network,
@@ -61,44 +74,52 @@ export function AskSheet({
   }, [rt, roomId, messageId]);
   const [included, setIncluded] = useState<boolean[]>(() => ctx?.lines.map(() => true) ?? []);
 
-  const skipPreview = agent?.consent.ask_without_preview ?? false;
+  const skipPreview = !!agent?.consent.ask_without_preview && included.every(Boolean);
+  const dismiss = () => { if (!submitting.current) onClose(); };
 
   async function send() {
-    if (!agent || !ctx) return;
+    if (submitting.current || !recipient || !agent || !ctx || !included.some(Boolean)) return;
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      const lines = skipPreview ? ctx.lines : ctx.lines.filter((_, i) => included[i]);
-      const { send: sent } = await askAgent(
-        { tasks: rt.tasks, matrix: rt.matrix },
+      const room = await submitReviewedAsk(
+        { tasks: rt.tasks, matrix: rt.matrix, agents: rt.agents },
         {
-          agent,
+          recipient,
           request,
-          origin: { room_id: roomId, network: ctx.network, chat_name: ctx.chatName, anchor_event_id: ctx.anchor.id },
+          origin: { room_id: roomId, network: ctx.network, chat_name: ctx.chatName, anchor_event_id: ctx.anchorEventId },
           app: ctx.app,
-          lines,
-          title: ctx.anchor.body,
+          lines: ctx.lines,
+          included,
+          skipPreview,
         },
+        () => mounted.current,
       );
-      if (dontAsk && !skipPreview) await rt.agents.setConsent(agent.id, true).catch(() => undefined);
-      if (!sent.ok) throw sent.error;
-      onSent(agent.room_id!);
+      if (!mounted.current) return;
+      if (room) onSent(room);
+      else onClose();
     } catch (e) {
+      submitting.current = false;
+      if (!mounted.current) return;
       setError(errorText(e));
       setBusy(false);
     }
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" onRequestClose={dismiss}>
       <KeyboardAvoidingView style={s.backdrop} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Pressable style={s.flex} accessibilityLabel="Close" onPress={onClose} />
+        <Pressable style={s.flex} accessibilityLabel="Close" disabled={busy} onPress={dismiss} />
         <View accessibilityViewIsModal style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
           <View style={s.grabber} />
           <Text accessibilityRole="header" style={s.title}>
             Ask an agent
           </Text>
           <ScrollView style={s.scroll} contentContainerStyle={s.scrollBody} keyboardShouldPersistTaps="handled">
+            {choice === "unavailable" && !busy && (
+              <ErrorText text="The selected agent is no longer available. Choose an agent to continue." />
+            )}
             {agents.length === 0 ? (
               <View style={s.emptyBox}>
                 <Text style={s.muted}>
@@ -107,6 +128,7 @@ export function AskSheet({
                 {!agentsSnap.loading && agentsSnap.error == null && (
                   <Button
                     title="Connect an agent"
+                    disabled={busy}
                     onPress={() => {
                       onClose();
                       goTab("Connect");
@@ -118,15 +140,20 @@ export function AskSheet({
               <>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.agents} accessibilityRole="radiogroup">
                   {agents.map((a) => {
-                    const on = a.id === agent?.id;
+                    const on = a === agent;
                     return (
                       <Pressable
                         key={a.id}
                         testID={`ask-agent-${a.name}`}
                         accessibilityRole="radio"
-                        accessibilityState={{ checked: on }}
+                        accessibilityState={{ checked: on, disabled: busy }}
+                        disabled={busy}
                         aria-checked={on}
-                        onPress={() => setAgentId(a.id)}
+                        onPress={() => {
+                          if (submitting.current || on) return;
+                          setSelection(selectAskAgent(a));
+                          setError(null);
+                        }}
                         style={[s.agent, on && s.agentOn]}
                       >
                         <RoomAvatar roomId={a.room_id} name={a.name} agent size={26} />
@@ -141,6 +168,7 @@ export function AskSheet({
                   accessibilityLabel="What should the agent do?"
                   style={s.input}
                   value={request}
+                  editable={!busy}
                   onChangeText={setRequest}
                   placeholderTextColor={c.muted}
                 />
@@ -162,6 +190,7 @@ export function AskSheet({
                             testID="ask-line-toggle"
                             label={`${l.speaker}: ${l.text}`}
                             checked={!!included[i]}
+                            disabled={busy}
                             onChange={(v) => setIncluded((xs) => xs.map((x, j) => (j === i ? v : x)))}
                           >
                             <Text style={s.lineText}>
@@ -172,7 +201,15 @@ export function AskSheet({
                         </View>
                       ))}
                     </View>
-                    <Checkbox testID="ask-dont-ask" label="Don't ask again for this agent" checked={dontAsk} onChange={setDontAsk} />
+                    {recipient && agent && !agent.consent.ask_without_preview && (
+                      <Checkbox
+                        testID="ask-dont-ask"
+                        label="Don't ask again for this agent"
+                        checked={recipient.dontAsk}
+                        disabled={busy}
+                        onChange={(dontAsk) => setSelection({ ...recipient, dontAsk })}
+                      />
+                    )}
                   </>
                 )}
               </>
@@ -180,12 +217,12 @@ export function AskSheet({
             <ErrorText text={error} />
           </ScrollView>
           <View style={s.actions}>
-            <Button testID="ask-cancel" variant="secondary" title="Cancel" onPress={onClose} style={s.flex} />
+            <Button testID="ask-cancel" variant="secondary" title="Cancel" disabled={busy} onPress={dismiss} style={s.flex} />
             <Button
               testID="ask-send"
               title="Send"
               busy={busy}
-              disabled={!agent || !ctx || (!skipPreview && !included.some(Boolean))}
+              disabled={!agent || !ctx || !included.some(Boolean)}
               onPress={() => void send()}
               style={s.flex}
             />

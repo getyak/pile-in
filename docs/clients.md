@@ -532,9 +532,10 @@ Opening a message's actions (hover menu on desktop, long-press on mobile) shows 
 | Send | `ask-send` |
 | Cancel | `ask-cancel` |
 
-- The preview is skipped when the agent's consent says `ask_without_preview`.
+- The first eligible Agent can be selected automatically once. If the selected Agent disappears, loses the Ask capability or changes rooms, select a recipient again. The consent checkbox resets on a recipient change.
+- The preview can be skipped with `ask_without_preview` only when all lines are included. Excluded lines stay excluded across recipient changes. The task title comes from the last included preview line. The client saves a new consent preference only after a successful send to the still-selected Agent.
 - Lines from senders known only by a phone number or email are shown already anonymized (`Person 1`).
-- After sending, the app navigates to the agent's chat.
+- After sending, the app opens the Agent’s chat if that destination is still current.
 
 ### Approvals screen
 

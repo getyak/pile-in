@@ -154,8 +154,19 @@ test("ask Concierge about a message, use a draft, task done", async () => {
   await anchor.hover();
   await anchor.getByTestId("message-ask").click();
   await expect(page.getByTestId("ask-agent-Concierge")).toBeVisible();
+  await expect(page.getByTestId("ask-agent-Concierge")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("ask-request")).toHaveValue("Draft a reply");
   await expect(page.getByTestId("ask-line").last()).toContainText("Are we still on for 7:15?");
+  const toggles = page.getByTestId("ask-line-toggle");
+  for (const toggle of await toggles.all()) await toggle.uncheck();
+  await expect(page.getByTestId("ask-send")).toBeDisabled();
+  await page.getByTestId("ask-dont-ask").check();
+  await page.getByTestId("ask-cancel").click();
+  await anchor.hover();
+  await anchor.getByTestId("message-ask").click();
+  await expect(page.getByTestId("ask-dont-ask")).not.toBeChecked();
+  await expect(toggles.last()).toBeChecked();
+  await expect(page.getByTestId("ask-send")).toBeEnabled();
   await shot("04-ask-modal");
   await page.getByTestId("ask-send").click();
 

@@ -166,7 +166,8 @@ try {
   // Force an overflowed menu and verify that keyboard focus can scroll within it.
   await menu.evaluate(node => { node.style.maxHeight = '44px'; });
   await page.keyboard.press('End');
-  await expect(menu.getByTestId('im-pin-later')).toBeFocused();
+  // The Mac host also provides notification modes after the pin actions.
+  await expect(menu.getByTestId(native ? 'im-notify-mute' : 'im-pin-later')).toBeFocused();
   await expect.poll(() => menu.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await listScroller.evaluate(node => {
     node.style.paddingBottom = '100vh';

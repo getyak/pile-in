@@ -18,6 +18,10 @@ Press ⌘K to focus search. Press ↓ to focus the first result and use ↑, ↓
 
 In Chats, Contacts and Approvals, the current type filter appears below search. Click its × to clear the filter while keeping the query. The filter control also supports ↑, ↓, Return and Escape. In Approvals → Agent 工作, search matches task names, handlers, progress and unseen delivery titles. Returning to an approval tab restores the approval query and type filter.
 
+## Review a Matrix ask
+
+In the retained Matrix inbox, the Ask sheet keeps the selected agent and its room together. If either becomes unavailable, choose a recipient again. Switching agents clears the pending “Don't ask again” choice while retaining any lines you excluded. Only checked lines contribute to the quote and task title. The app saves the preview preference after delivery succeeds for the selected agent.
+
 ## Build and run the Mac app
 
 Packaged macOS builds check [GitHub Releases](https://github.com/getyak/pile-in/releases). See [macOS updates](#macos-updates) for eligibility and the release workflow.
