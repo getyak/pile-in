@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
@@ -43,7 +43,7 @@ export function NavigationRail({ page, owner, ownerContact, pending, unread = 0,
         <span aria-hidden="true"><Icon size={21} strokeWidth={1.7} />
           {id === "chats" && <UnreadBadge count={unread} testId="im-unread-total" />}
           {id === "chats" && friendsUnread && unread === 0 && <i className="friends-unread-dot" data-testid="im-friends-unread-total" />}
-          {id === "approvals" && pending > 0 && <b data-testid="im-approval-count">{pending}</b>}
+          {id === "approvals" && pending > 0 && <b data-testid="im-approval-count">{pending > 99 ? "99+" : pending}</b>}
         </span>
       </button>;
     })}</div>
@@ -51,23 +51,71 @@ export function NavigationRail({ page, owner, ownerContact, pending, unread = 0,
   </nav>;
 }
 
-export function ListToolbar({ screen, search, filter, attention = 0, inputRef, onSearch, onFilter, onNew }: {
+// Move focus in rendered order without opening a conversation, marking it read,
+// or firing the action alongside a task. Keep modified keys for pinning and text editing.
+export function navigateList(event: ReactKeyboardEvent<HTMLElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const { currentTarget: panel, key, target } = event;
+  if (!["ArrowDown", "ArrowUp", "Home", "End", "Escape"].includes(key)) return;
+  const search = panel.querySelector<HTMLInputElement>(".im-search input");
+  const rowSelector = ".im-list-scroll button:is(.im-chat-row, .im-agent-work-main, .material-row-open):enabled";
+  const fromSearch = target === search;
+  if (fromSearch ? key !== "ArrowDown" : !(target instanceof HTMLButtonElement && target.matches(rowSelector))) return;
+  const rows = [...panel.querySelectorAll<HTMLButtonElement>(rowSelector)]
+    .filter(row => !row.closest("details:not([open])"));
+  const index = rows.indexOf(target as HTMLButtonElement);
+  const next = key === "Escape" || (index === 0 && key === "ArrowUp") ? search
+    : key === "Home" ? rows[0] : key === "End" ? rows.at(-1)
+    : rows[index + (key === "ArrowDown" ? 1 : -1)];
+  if (next || !fromSearch) event.preventDefault();
+  next?.focus();
+}
+
+function navigateFilters(event: ReactKeyboardEvent<HTMLDetailsElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const { currentTarget: menu, key } = event;
+  if (key === "Escape" && menu.open) {
+    event.preventDefault();
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+    return;
+  }
+  if (key !== "ArrowDown" && key !== "ArrowUp") return;
+  event.preventDefault();
+  menu.open = true;
+  const options = [...menu.querySelectorAll("button")];
+  const index = options.findIndex(button => button === event.target);
+  const start = key === "ArrowDown" ? 0 : options.length - 1;
+  options[index < 0 ? start : (index + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length]?.focus();
+}
+
+export function ListToolbar({ screen, work, search, filter, attention = 0, inputRef, onSearch, onFilter, onNew }: {
+  work?: boolean;
   screen: MessengerScreen; search: string; filter: string; attention?: number; inputRef: RefObject<HTMLInputElement | null>;
   onSearch: (value: string) => void; onFilter: (value: string) => void; onNew: () => void;
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const options = screen === "chats" ? [["all", "全部会话"], ["unread", "未读消息"], ["agent", "Agent"], ["human", "人"], ["group", "群聊"], ["pinned", "已置顶"], ["attention", attention ? `待关注 · ${attention}` : "待关注"]] : screen === "contacts" ? [["all", "全部联系人"], ["agent", "Agent"], ["human", "人"]] : approvalCategories;
   const activeLabel = options.find(([id]) => id === filter)?.[1];
-  useEffect(() => { if (disclosure.current) disclosure.current.open = false; }, [screen]);
+  const canFilter = screen !== "library" && !work;
+  const placeholder = work ? "搜索 Agent 工作" : screen === "chats" ? "搜索会话" : screen === "contacts" ? "搜索联系人" : screen === "library" ? "搜索资料或描述你要找的内容" : "搜索审批";
+  useEffect(() => { if (disclosure.current) disclosure.current.open = false; }, [screen, work]);
   return <div className="im-list-toolbar" data-testid="im-list-toolbar">
     <div className="im-search-group" data-testid="im-search-group">
-      <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={screen === "chats" ? "搜索" : screen === "contacts" ? "搜索联系人" : screen === "library" ? "搜索资料或描述你要找的内容" : "搜索审批"} aria-label={screen === "library" ? "搜索资料库" : "搜索"} data-testid="im-search" /></label>
-      {screen !== "library" && <details className="im-filter" ref={disclosure} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }} onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
-        <summary aria-label={`筛选：${activeLabel}`} title={`筛选：${activeLabel}`} data-testid="im-filter-toggle"><SlidersHorizontal size={16} />{filter !== "all" && <span className="im-filter-active" />}</summary>
+      <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={placeholder} aria-label={screen === "library" ? "搜索资料库" : placeholder} aria-keyshortcuts="Meta+k Control+k" data-testid="im-search" /></label>
+      {canFilter && <details className="im-filter" ref={disclosure} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }} onKeyDown={navigateFilters}>
+        <summary aria-label={`筛选：${activeLabel}`} title={`筛选：${activeLabel}`} data-testid="im-filter-toggle"><SlidersHorizontal size={16} /></summary>
         <div className="im-filter-options" aria-label="列表筛选" data-testid="im-filter-options">{options.map(([id, label]) => <button key={id} aria-pressed={filter === id} data-testid={`im-filter-${id}`} onClick={() => { onFilter(id!); if (disclosure.current) { disclosure.current.open = false; disclosure.current.querySelector("summary")?.focus(); } }}><span>{label}</span>{filter === id && <Check size={15} />}</button>)}</div>
       </details>}
     </div>
     {(screen === "chats" || screen === "contacts") && <button className="im-new-button" aria-label={screen === "contacts" ? "添加联系人" : "发起聊天"} title={screen === "contacts" ? "添加联系人" : "发起聊天 (⌘N)"} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
+    {canFilter && filter !== "all" && activeLabel && <div className="im-filter-applied">
+      <button type="button" aria-label={`清除筛选：${activeLabel}`} data-testid="im-filter-clear"
+        onClick={() => { onFilter("all"); inputRef.current?.focus(); }}>
+        {activeLabel}<X size={13} aria-hidden="true" />
+      </button>
+    </div>}
   </div>;
 }
 
@@ -172,7 +220,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   const pinnedIds = new Set(allConversations.filter(chat => preference(chat)?.pinned ?? pinnedOnDevice.has(chat.id)).map(chat => chat.id));
   const archiveAvailable = allConversations.some(chat => preference(chat)?.archived) ||
     [...organization?.preferences?.values() ?? []].some(value => value.archived && value.key.startsWith("shared/"));
-  const query = search.toLowerCase();
+  const query = search.trim().toLowerCase();
   const chats = allConversations.filter(chat => {
     if (showArchive !== Boolean(preference(chat)?.archived)) return false;
     if (!`${chat.title} ${chat.searchTerms || ""}`.toLowerCase().includes(query)) return false;

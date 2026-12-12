@@ -197,6 +197,12 @@ try {
   await expect(workspace).toBeVisible();
   await expect(preview).toContainText('第二版已加入应急交通');
   expect(await workspace.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const budgetTable = preview.getByTestId('markdown-table-scroll');
+  await expect(budgetTable).toBeVisible();
+  expect(await budgetTable.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(budgetTable).not.toHaveAttribute('tabindex', '0');
+  await expect(budgetTable).not.toHaveAttribute('role', 'region');
+  checks.push('a two-column table fits the narrow reader without a redundant scrolling region');
   await page.screenshot({ path: join(output, 'library-work-narrow.png') });
   await page.getByTestId('artifact-tab-activity').click();
   await expect(page.getByTestId('artifact-tab-activity')).toHaveAttribute('aria-current', 'page');

@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } fro
 import { useFocusEffect } from "@react-navigation/native";
 import type { Connection, LoginStep, Network } from "@agentstudio/core";
 import { LoginStepView } from "../components/LoginStepView";
-import { Button, ErrorText, ScreenHeader } from "../components/ui";
+import { Button, ErrorText, RefreshError, ScreenHeader } from "../components/ui";
 import { errorText } from "../lib/errors";
 import { api } from "../lib/services";
 import { tid } from "../lib/testProps";
@@ -24,7 +24,9 @@ export function ConnectScreen() {
   const s = useStyles();
   const { rt } = useWorkspace();
   const [networks, setNetworks] = useState<Network[] | null>(null);
-  const [connections, setConnections] = useState<Connection[]>([]);
+  const [connections, setConnections] = useState<Connection[] | null>(null);
+  const [connectionsFailed, setConnectionsFailed] = useState(false);
+  const [networksFailed, setNetworksFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [login, setLogin] = useState<LoginState | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
@@ -33,14 +35,22 @@ export function ConnectScreen() {
   const loadConnections = useCallback(async () => {
     try {
       setConnections(await api.connections());
+      setConnectionsFailed(false);
     } catch {
-      // Keep the last list; the next poll retries.
+      setConnectionsFailed(true);
     }
   }, []);
 
-  useEffect(() => {
-    api.networks().then(setNetworks, (e) => setError(errorText(e)));
+  const loadNetworks = useCallback(async () => {
+    try {
+      setNetworks(await api.networks());
+      setNetworksFailed(false);
+    } catch {
+      setNetworksFailed(true);
+    }
   }, []);
+
+  useEffect(() => { void loadNetworks(); }, [loadNetworks]);
 
   // Poll connection states only while this tab is focused.
   useFocusEffect(
@@ -83,13 +93,14 @@ export function ConnectScreen() {
     }
   }
 
-  const visible = connections.filter((c) => c.state !== "logged_out");
+  const visible = (connections ?? []).filter((c) => c.state !== "logged_out");
 
   return (
     <KeyboardAvoidingView style={s.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScreenHeader title="Connect" subtitle="Bring your chat accounts and AI agents into Pile In." />
       <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
         <ErrorText text={error} />
+        {networksFailed && <RefreshError testID="networks-retry" title="Couldn’t load networks." retry={loadNetworks} />}
         <View style={s.grid}>
           {(networks ?? []).map((n) => (
             <Pressable
@@ -101,14 +112,14 @@ export function ConnectScreen() {
                 setSelected(n.id);
                 setLogin(null);
               }}
-              style={[s.network, selected === n.id && s.networkOn]}
+              style={({ pressed }) => [s.network, selected === n.id && s.networkOn, pressed && s.pressed]}
             >
               <Text style={s.networkName}>{n.name}</Text>
               <Text style={s.muted}>{n.kind === "agent" ? "AI agents" : "Chat network"}</Text>
               {!n.available && <Text style={s.unavailable}>Unavailable</Text>}
             </Pressable>
           ))}
-          {networks === null && !error && <Text style={s.muted}>Loading networks…</Text>}
+          {networks === null && !networksFailed && <Text style={s.muted}>Loading networks…</Text>}
         </View>
 
         {network && !login && (
@@ -157,7 +168,9 @@ export function ConnectScreen() {
 
         <View style={s.panel}>
           <Text style={s.panelTitle}>Connected accounts</Text>
-          {visible.length === 0 ? (
+          {connectionsFailed && <Text accessibilityRole="alert" style={s.muted}>Couldn’t refresh accounts. Retrying…</Text>}
+          {connections === null && !connectionsFailed && <Text style={s.muted}>Loading accounts…</Text>}
+          {connections && !connectionsFailed && visible.length === 0 ? (
             <Text style={s.muted}>Nothing connected yet.</Text>
           ) : (
             visible.map((c) => (
@@ -195,12 +208,12 @@ const useStyles = makeStyles((c) => ({
     padding: space.md,
     gap: 2,
   },
-  networkOn: { borderColor: c.accent },
+  networkOn: { borderColor: c.accent, backgroundColor: c.accentSoft },
   networkName: { color: c.text, fontSize: font.body, fontWeight: "600", fontFamily: font.family },
   unavailable: { color: c.danger, fontSize: font.tiny, fontWeight: "600", marginTop: 4, fontFamily: font.family },
   panel: { backgroundColor: c.surface, borderRadius: 14, padding: space.lg, gap: space.md, borderWidth: 1, borderColor: c.border },
   panelHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  panelTitle: { color: c.text, fontSize: font.heading, fontWeight: "600", fontFamily: font.family },
+  panelTitle: { flexShrink: 1, color: c.text, fontSize: font.heading, fontWeight: "600", fontFamily: font.family },
   flow: { backgroundColor: c.bg, borderRadius: 12, padding: space.md, gap: 2 },
   flowName: { color: c.text, fontSize: font.body, fontWeight: "600", fontFamily: font.family },
   pressed: { opacity: 0.7 },

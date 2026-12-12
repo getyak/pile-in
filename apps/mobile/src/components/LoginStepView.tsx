@@ -103,6 +103,7 @@ function UserInputForm({ step, busy, onSubmit }: { step: LoginStep; busy: boolea
           ) : (
             <TextInput
               testID={`login-field-${f.id}`}
+              accessibilityLabel={f.name}
               style={s.input}
               value={values[f.id] ?? ""}
               onChangeText={(v) => set(f.id, v)}
@@ -206,19 +207,20 @@ const useStyles = makeStyles((c) => ({
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: space.md,
-    height: 46,
+    minHeight: 48,
+    paddingVertical: 10,
     fontSize: font.body,
     color: c.text,
     fontFamily: font.family,
   },
   options: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  option: { borderWidth: 1.5, borderColor: c.border, borderRadius: 10, paddingHorizontal: space.md, paddingVertical: 8 },
+  option: { minHeight: 44, justifyContent: "center", borderWidth: 1.5, borderColor: c.border, borderRadius: 10, paddingHorizontal: space.md, paddingVertical: 8 },
   optionOn: { borderColor: c.accent, backgroundColor: c.accentSoft },
   optionText: { color: c.text, fontSize: font.small + 1, fontFamily: font.family },
   optionTextOn: { fontWeight: "600" },
   complete: { flexDirection: "row", alignItems: "center", gap: space.md },
   doneMark: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.success, alignItems: "center", justifyContent: "center" },
-  doneTick: { color: "#fff", fontSize: 18, fontWeight: "700" },
+  doneTick: { color: c.surface, fontSize: 18, fontWeight: "700" },
   wait: { alignItems: "center", gap: space.md, paddingVertical: space.sm },
   code: { color: c.text, fontSize: 28, fontWeight: "700", letterSpacing: 4, fontFamily: font.family },
 }));

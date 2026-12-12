@@ -30,6 +30,14 @@ export type ComposerDraft = {
   fromDraft: { taskId: string; draftIndex: number } | null;
 };
 
+/** Keep server-provided detail, with the same fallback in the list and chat. */
+export function agentActivity(status: Agent["status"] | null, detail: string | null | undefined): string | null {
+  if (detail?.trim()) return detail.trim();
+  if (status === "offline") return "Offline";
+  if (status === "working") return "Working";
+  return null;
+}
+
 /** One-line preview under a chat row's name. */
 export function rowPreview(row: Pick<ChatRow, "lastMessage" | "lastOwn">): string {
   if (!row.lastMessage) return "";
@@ -43,7 +51,7 @@ export function initials(name: string): string {
   if (words.length === 0) return "#";
   return words
     .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
+    .map((w) => Array.from(w)[0]!.toUpperCase())
     .join("");
 }
 
@@ -62,4 +70,17 @@ export function formatTime(ts: number, now: number = Date.now()): string {
 /** Badge text for a count (caps at 99+). */
 export function badgeText(n: number): string {
   return n > 99 ? "99+" : String(n);
+}
+
+/** Match a name or a pasted friend code locally, preserving server order. */
+export function matchingFriends<T extends { state: string; person: { name: string; code: string } }>(
+  relationships: readonly T[],
+  search: string,
+): T[] {
+  const query = search.trim().normalize("NFKC").toLowerCase();
+  const code = query.replace(/[\s-]/g, "");
+  return relationships.filter(({ state, person }) => state === "accepted" && (
+    !query || person.name.normalize("NFKC").toLowerCase().includes(query) ||
+    (!!code && person.code.toLowerCase().replace(/[\s-]/g, "").includes(code))
+  ));
 }

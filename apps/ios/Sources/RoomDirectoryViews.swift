@@ -81,13 +81,53 @@ extension View {
 
 struct RoomDirectoryHeading: View {
     let title: LocalizedStringKey
+    var activeFilter: String?
+    var clearFilters: (() -> Void)?
 
     var body: some View {
+        if let activeFilter, let clearFilters {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    heading.fixedSize()
+                    Spacer(minLength: 0)
+                    reset(activeFilter, action: clearFilters).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    heading
+                    reset(activeFilter, action: clearFilters)
+                }
+            }
+        } else {
+            heading
+        }
+    }
+
+    private var heading: some View {
         Text(title)
             .font(.largeTitle.weight(.bold))
             .tracking(-0.8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private func reset(_ selection: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Text(selection)
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "xmark.circle.fill")
+                    .symbolRenderingMode(.hierarchical)
+            }
+            .foregroundStyle(RoomTheme.accent)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear filters")
+        .accessibilityValue(selection)
+        .accessibilityIdentifier("room-directory-clear-filters")
     }
 }
 
@@ -189,7 +229,7 @@ struct RoomPinnedStrip<Content: View>: View {
                 Text("Pinned")
             }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RoomTheme.secondaryText)
                 .padding(.leading, 21)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
@@ -289,7 +329,7 @@ struct RoomDirectoryRow<Avatar: View>: View {
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RoomTheme.secondaryText)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 }
             }

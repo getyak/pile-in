@@ -1,5 +1,5 @@
 // Small shared UI primitives.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { initials } from "../lib/logic";
@@ -30,7 +30,7 @@ export function Button({ title, onPress, variant = "primary", small, disabled, b
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: !!(disabled || busy) }}
+      accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
       disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => [
@@ -72,6 +72,7 @@ export function Avatar({ name, agent, size = 44, attention }: { name: string; ag
         }}
       >
         <Text
+          allowFontScaling={false}
           style={{
             color: agent ? c.accentText : `hsl(${h}, 40%, ${dark ? 85 : 28}%)`,
             fontWeight: "700",
@@ -167,12 +168,14 @@ export function Empty({ title, text, children, testID }: { title: string; text: 
 /** A checkbox row. Renders role=checkbox with aria-checked on web. */
 export function Checkbox({
   checked,
+  disabled = false,
   onChange,
   label,
   testID,
   children,
 }: {
   checked: boolean;
+  disabled?: boolean;
   onChange(v: boolean): void;
   label: string;
   testID?: string;
@@ -184,10 +187,11 @@ export function Checkbox({
       testID={testID}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
-      accessibilityState={{ checked }}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
       aria-checked={checked}
       onPress={() => onChange(!checked)}
-      style={s.checkRow}
+      style={({ pressed }) => [s.checkRow, pressed && s.pressed]}
     >
       <View style={[s.box, checked && s.boxOn]}>{checked && <Text style={s.tick}>✓</Text>}</View>
       <View style={s.flex}>{children ?? <Text style={s.body}>{label}</Text>}</View>
@@ -205,28 +209,45 @@ export function ErrorText({ text, testID }: { text: string | null; testID?: stri
   );
 }
 
+/** A failed refresh is distinct from a successful, empty list. */
+export function RefreshError({ title, retry, testID }: { title: string; retry(): Promise<void>; testID: string }) {
+  const s = useStyles();
+  const [busy, setBusy] = useState(false);
+  return (
+    <View style={s.refreshError}>
+      <Text accessibilityRole="alert" style={s.error}>{title}</Text>
+      <Button testID={testID} title="Try again" small variant="secondary" busy={busy}
+        onPress={() => {
+          setBusy(true);
+          void retry().finally(() => setBusy(false));
+        }} />
+    </View>
+  );
+}
+
 export const useStyles = makeStyles((c) => ({
   btn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    minHeight: 44,
+    minHeight: 48,
+    paddingVertical: 8,
     paddingHorizontal: space.lg + 2,
     borderRadius: 999,
   },
-  btnSmall: { minHeight: 32, paddingHorizontal: space.md + 2, borderRadius: 999 },
+  btnSmall: { minHeight: 44, paddingHorizontal: space.md + 2, borderRadius: 999 },
   primary: { backgroundColor: c.ink },
   secondary: { backgroundColor: c.surfaceAlt },
   dangerBtn: { backgroundColor: c.surfaceAlt },
   link: { backgroundColor: "transparent", paddingHorizontal: space.sm },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.75 },
-  btnText: { fontSize: font.body, fontWeight: "600", fontFamily: font.family },
+  btnText: { flexShrink: 1, textAlign: "center", fontSize: font.body, fontWeight: "600", fontFamily: font.family },
   btnTextSmall: { fontSize: font.small },
   badge: {
     minWidth: 20,
-    height: 20,
+    minHeight: 20,
     paddingHorizontal: 6,
     borderRadius: 10,
     backgroundColor: c.accent,
@@ -241,8 +262,8 @@ export const useStyles = makeStyles((c) => ({
   body: { color: c.text, fontSize: font.body, fontFamily: font.family },
   center: { textAlign: "center" },
   empty: { alignItems: "center", gap: space.sm, padding: space.xl, marginTop: space.xl },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: c.text, fontFamily: font.display ?? font.family, letterSpacing: -0.3 },
-  checkRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingVertical: 6 },
+  emptyTitle: { textAlign: "center", fontSize: 20, fontWeight: "700", color: c.text, fontFamily: font.display ?? font.family, letterSpacing: -0.3 },
+  checkRow: { minHeight: 44, flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingVertical: 6 },
   box: {
     width: 22,
     height: 22,
@@ -256,6 +277,7 @@ export const useStyles = makeStyles((c) => ({
   boxOn: { backgroundColor: c.accent, borderColor: c.accent },
   tick: { color: c.accentText, fontSize: 14, fontWeight: "700" },
   flex: { flex: 1 },
+  refreshError: { backgroundColor: c.surface, padding: space.md, gap: space.sm, borderRadius: 14 },
   error: { color: c.danger, fontSize: font.small, fontFamily: font.family },
 }));
 

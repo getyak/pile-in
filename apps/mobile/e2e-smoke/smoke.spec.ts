@@ -177,6 +177,25 @@ test("approval card: flight request, approve, badge clears", async () => {
   await shot("12-approved-in-chat");
 });
 
+test("failed refresh keeps tasks visible and never reports approvals as caught up", async () => {
+  for (const tab of ["tasks", "approvals"]) {
+    const route = `**/v1/${tab}?*`;
+    await page.route(route, (request) => request.abort("failed"));
+    const retry = page.getByTestId(`${tab}-retry`);
+    try {
+      await page.getByTestId(`nav-${tab}`).click();
+      await expect(retry).toBeVisible();
+      if (tab === "tasks") await expect(page.getByTestId("tasks-col-done")).toBeVisible();
+      else await expect(page.getByTestId("approvals-empty")).toHaveCount(0);
+    } finally {
+      await page.unroute(route);
+    }
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+  }
+  await expect(page.getByTestId("approvals-empty")).toBeVisible();
+});
+
 test("settings; session survives a reload; sign out", async () => {
   await page.getByTestId("nav-settings").click();
   await expect(page.getByTestId("settings-email")).toHaveText(EMAIL);

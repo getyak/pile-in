@@ -1,10 +1,11 @@
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import type { ConversationRead, ConversationReadHead } from "./conversation-reading";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, Check, Ellipsis, Hand, ImagePlus, Link2, RefreshCw, UserPlus } from "lucide-react";
+import { ArrowLeft, Check, Ellipsis, Hand, ImagePlus, Link2, RefreshCw, Search, UserPlus } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { FriendMessageReactions, FriendRoom, FriendRooms, type FriendReaction, type FriendRoomSummary, type SourceAgent } from "./FriendsGroups";
 import { FriendReplyButton, FriendReplyPreview, FriendReplyQuote, jumpToFriendMessage, type FriendReplyTarget } from "./FriendReply";
+import { groupHints } from "./group-hints";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { ConversationIdentity } from "./MessengerIdentity";
 import { abandonFriendMedia, friendMediaNeedsReselection } from "./friend-media";
@@ -796,6 +797,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const [shareRetry, setShareRetry] = useState(0);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [responding, setResponding] = useState(false);
+  const [directorySearch, setDirectorySearch] = useState("");
+  const addFriendInput = useRef<HTMLInputElement>(null);
   const [showHiddenContacts, setShowHiddenContacts] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown; step: string; retryQuery?: string }>();
@@ -828,6 +831,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     }
     setConfirmRemove(null);
     setShowHiddenContacts(false);
+    setDirectorySearch("");
     setCandidate(current => current?.token ? { person: current.person, token: current.token, socialProfile: current.socialProfile } : null);
     setMatrixCandidate(undefined);
     setCardLink("");
@@ -1208,7 +1212,14 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const activeLink = link && state?.invitation?.id === link.id ? link : null;
   const socialContacts = state?.socialContacts ?? [];
   const preferences = new Map(state?.contactPreferences?.map(item => [item.code, item]));
-  const contactVisible = (item: { person: Person }) => showHiddenContacts || !preferences.get(item.person.code)?.hidden;
+  const webDirectory = Boolean(webWorkspace && !webWorkspace.groupId && !sharedContactCode);
+  const directoryTerm = webDirectory ? directorySearch.trim().toLocaleLowerCase() : "";
+  const contactVisible = ({ person }: { person: Person }) => {
+    const preference = preferences.get(person.code);
+    if (!showHiddenContacts && preference?.hidden) return false;
+    return !directoryTerm || [person.name, person.code, preference?.alias, ...(preference?.labels ?? [])]
+      .some(value => value?.toLocaleLowerCase().includes(directoryTerm));
+  };
   const favoriteFirst = (a: { person: Person }, b: { person: Person }) =>
     Number(Boolean(preferences.get(b.person.code)?.favorite)) - Number(Boolean(preferences.get(a.person.code)?.favorite));
   const listedFriends = accepted.filter(contactVisible).sort(favoriteFirst);
@@ -1287,10 +1298,46 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     origin={state?.origin || (browser ? location.origin : undefined)} retry={retryFailure}
     retryLabel={!failure || retryShare || retrySearch ? "重试" : "刷新状态"}
     testId={visibleError ? "friends-error" : "friends-unconfigured"} />;
+  const contactLists = () => <>
+      {webDirectory && <div className="web-directory-tools">
+        <label className="web-search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" data-testid="web-contact-search" aria-label="搜索已有联系人" placeholder="搜索已有联系人"
+            value={directorySearch} onChange={event => {
+              setDirectorySearch(event.target.value);
+              setConfirmRemove(null);
+            }} />
+        </label>
+        <button type="button" className="web-button" data-testid="web-contact-add" aria-label="添加好友" title="添加好友"
+          onClick={() => addFriendInput.current?.focus()}><UserPlus size={18} aria-hidden="true" /></button>
+      </div>}
+      {hasHiddenContacts && <button type="button" className="friends-text" onClick={() => setShowHiddenContacts(value => !value)}
+        aria-pressed={showHiddenContacts} data-testid="friend-contact-show-hidden">{showHiddenContacts ? "收起隐藏联系人" : "显示隐藏联系人"}</button>}
+      {!!listedSocialContacts.length && <section className="friends-list" aria-label="关注与关注者"><h3>关注与关注者</h3>
+        {listedSocialContacts.map(item => <div key={item.person.code} className="friends-row" data-testid={`friends-social-${item.person.code}`}>
+          <button type="button" className="friends-person" onClick={() => setViewedProfile(item.person)}>
+            <strong>{contactName(item.person)}</strong><small>{item.following && item.followsYou ? "互相关注" : item.following ? "已关注" : "关注了你"}</small>
+          </button>
+          <ProfileActions profile={item} busy={busy} onFollow={following => followPerson(item.person, following)} onMessage={() => openMessage(item.person)} />
+        </div>)}
+      </section>}
+      {(!directoryTerm || listedFriends.length > 0) && <section className="friends-list" aria-label="好友列表"><h3>{matrix ? "旧版好友" : "好友"}</h3>
+        {listedFriends.length ? listedFriends.map(item => <div key={item.person.code} className="friends-row">
+          <button type="button" className="friends-person" onClick={() => openMessage(item.person)} data-testid={`friends-open-${item.person.code}`}><span className="friends-portrait-label"><Avatar contact={friendPersonPortrait(item.person.code, contactName(item.person))} size="small" /><span><strong>{contactName(item.person)}</strong><small>{item.person.code}</small></span></span></button>
+          {confirmRemove === item.person.code ? <div className="friends-actions"><button type="button" className="friends-text" onClick={() => setConfirmRemove(null)}>取消</button><button type="button" className="friends-button" disabled={busy} onClick={() => void respond(item, "remove")}>确认移除</button></div> :
+            <div className="friends-actions">
+              {(socialEnabled || supportsAgentProfiles) && <button type="button" className="friends-text" data-testid={`friends-profile-open-${item.person.code}`} onClick={() => setViewedProfile(item.person)}>名片</button>}
+              <button type="button" className="friends-text" onClick={() => setConfirmRemove(item.person.code)}>移除</button>
+            </div>}
+        </div>) : <p className="friends-muted">{matrix ? "还没有旧版好友。" : "还没有好友。"}</p>}
+      </section>}
+      {directoryTerm && !listedFriends.length && !listedSocialContacts.length &&
+        <p role="status" className="friends-muted" data-testid="web-contact-empty">没有匹配的联系人。</p>}
+    </>;
   const addFriend = <form className="friends-field" onSubmit={search}>
     <label htmlFor="friend-search">添加好友</label>
     <div className="friends-row">
-      <input id="friend-search" ref={focusAddFriend ? focusFriendsInput : undefined} value={query} maxLength={500}
+      <input id="friend-search" ref={focusAddFriend ? focusFriendsInput : addFriendInput} value={query} maxLength={500}
         placeholder={matrix ? "粘贴名片链接、好友码或完整账号" : supportsEmailDiscovery ? "输入完整邮箱、好友码或邀请链接" : "输入好友码或粘贴邀请链接"}
         onChange={event => {
           setQuery(event.target.value);
@@ -1452,9 +1499,10 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       <p role="status" data-testid="friends-contact-share-loading">正在查找联系人…</p>}
     {!accountOnly && state?.profile && (groupInvite ? <>
       <button type="button" className="friends-button" onClick={webWorkspace?.onCloseChat} data-testid="friends-group-back"><ArrowLeft size={16} />会话</button>
-      <FriendRooms rooms={[groupInvite]} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
+      <FriendRooms rooms={[groupInvite]} allRooms={state.rooms} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
     </> : room ?
       <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId])} groupId={room.groupId} requestedAgent={room.agentId}
+        groupHint={groupHints(state.rooms ?? []).get(room.groupId)}
         revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} webThread={Boolean(webWorkspace?.groupId)} sourceAgents={sourceAgents}
         listed={state.rooms?.some(candidate => candidate.id === room.groupId && candidate.membership === "joined")}
         messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} requestActors={state.requestActors}
@@ -1463,6 +1511,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         onSwitchAccount={state.auth?.signedIn && room.agentId ? () => void signOut() : undefined}
         back={webWorkspace?.groupId && webWorkspace.onCloseChat ? webWorkspace.onCloseChat : () => setOpenedRoom(null)} refreshState={refresh} />
       : directView || <>
+      {webDirectory && contactLists()}
       {!sharedContactCode && !matrix && focusAddFriend && addFriend}
       {agentToShare ? <SharedAgentIdentity name={agentToShare.name} owner={state.profile.name}>
         <p>选择或新建好友群，在群内确认可以使用这位 Agent 的账号。</p>
@@ -1512,26 +1561,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       </div>)}</section>}
       {state.rooms && <FriendRooms rooms={state.rooms} friends={accepted.map(item => item.person)} open={openGroup} refresh={refresh}
         legacy={Boolean(matrix)} unreadGroups={state.friendInbox?.groupUnread} />}
-      {hasHiddenContacts && <button type="button" className="friends-text" onClick={() => setShowHiddenContacts(value => !value)}
-        aria-pressed={showHiddenContacts} data-testid="friend-contact-show-hidden">{showHiddenContacts ? "收起隐藏联系人" : "显示隐藏联系人"}</button>}
-      {!!listedSocialContacts.length && <section className="friends-list" aria-label="关注与关注者"><h3>关注与关注者</h3>
-        {listedSocialContacts.map(item => <div key={item.person.code} className="friends-row" data-testid={`friends-social-${item.person.code}`}>
-          <button type="button" className="friends-person" onClick={() => setViewedProfile(item.person)}>
-            <strong>{contactName(item.person)}</strong><small>{item.following && item.followsYou ? "互相关注" : item.following ? "已关注" : "关注了你"}</small>
-          </button>
-          <ProfileActions profile={item} busy={busy} onFollow={following => followPerson(item.person, following)} onMessage={() => openMessage(item.person)} />
-        </div>)}
-      </section>}
-      <section className="friends-list" aria-label="好友列表"><h3>{matrix ? "旧版好友" : "好友"}</h3>
-        {listedFriends.length ? listedFriends.map(item => <div key={item.person.code} className="friends-row">
-          <button type="button" className="friends-person" onClick={() => openMessage(item.person)} data-testid={`friends-open-${item.person.code}`}><span className="friends-portrait-label"><Avatar contact={friendPersonPortrait(item.person.code, contactName(item.person))} size="small" /><span><strong>{contactName(item.person)}</strong><small>{item.person.code}</small></span></span></button>
-          {confirmRemove === item.person.code ? <div className="friends-actions"><button type="button" className="friends-text" onClick={() => setConfirmRemove(null)}>取消</button><button type="button" className="friends-button" disabled={busy} onClick={() => void respond(item, "remove")}>确认移除</button></div> :
-            <div className="friends-actions">
-              {(socialEnabled || supportsAgentProfiles) && <button type="button" className="friends-text" data-testid={`friends-profile-open-${item.person.code}`} onClick={() => setViewedProfile(item.person)}>名片</button>}
-              <button type="button" className="friends-text" onClick={() => setConfirmRemove(item.person.code)}>移除</button>
-            </div>}
-        </div>) : <p className="friends-muted">{matrix ? "还没有旧版好友。" : "还没有好友。"}</p>}
-      </section>
+      {!webDirectory && contactLists()}
       {browser && !webWorkspace && !shareTarget && state.auth?.signedIn && <PairedRunnerPanel key={state.profile.code} accountScope={state.profile.code}
         onSessionChanged={runnerSessionChanged} />}
       </>}

@@ -697,3 +697,16 @@
 .im-agent-work-main strong { font-size: 14px; overflow-wrap: anywhere; }
 .im-agent-work-main span { font-size: 12px; color: var(--im-muted); overflow-wrap: anywhere; }
 .im-agent-work-new { justify-self: start; padding: 1px 8px; border-radius: 999px; background: #e8f1f6; color: #294f68; font-size: 11px; }
+
+
+/* A short window still needs space to read the message being answered.
+   Narrow native windows keep their separate title bar above the chat. */
+@media (max-height: 500px) {
+  .im-app:not(.im-native) .im-conversation-header { min-height: 56px; padding-block: 6px; }
+  .im-timeline { padding-block: 8px 12px; }
+  .im-date { margin-block: 4px 10px; }
+  .im-composer-area { padding-block: 5px 8px; }
+}
+@media (max-height: 500px) and (min-width: 761px) {
+  .im-native .im-conversation-header { min-height: 60px; padding-block: 8px; }
+}

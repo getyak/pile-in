@@ -64,8 +64,11 @@
   text-decoration-thickness: 2px;
 }
 
-.platform-grid .text-link {
-  margin-top: 4px;
+.platform-grid > li > .text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
 }
 
 .iphone-download {
@@ -206,7 +209,7 @@
   font-size: clamp(2rem, 4.1vw, 4.75rem);
   font-weight: 850;
   line-height: .98;
-  letter-spacing: -.065em;
+  letter-spacing: -.035em;
 }
 
 .start-index nav {
@@ -385,9 +388,11 @@
   transition: transform .25s ease;
 }
 
-.setup-route:focus-within .route-art i,
-.setup-route:hover .route-art i {
-  transform: translateY(-3px);
+@media (prefers-reduced-motion: no-preference) {
+  .setup-route:focus-within .route-art i,
+  .setup-route:hover .route-art i {
+    transform: translateY(-3px);
+  }
 }
 
 .account-art i {

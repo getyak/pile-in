@@ -18,8 +18,9 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { classifyRoom, roomDisplayName, type ChatMessage } from "@agentstudio/core";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { DraftsCard } from "../components/DraftsCard";
-import { Avatar, Button } from "../components/ui";
+import { Button } from "../components/ui";
 import { useStore, useVersion } from "../lib/hooks";
+import { agentActivity } from "../lib/logic";
 import { tid } from "../lib/testProps";
 import { font, makeStyles, space, useColors } from "../lib/theme";
 import { useWorkspace } from "../lib/workspace";
@@ -45,6 +46,7 @@ function ChatView({ roomId, onBack }: { roomId: string; onBack(): void }) {
   const room = rt.matrix.getRoom(roomId);
   const cls = room ? classifyRoom(room, me) : null;
   const agent = agents.items.find((a) => a.room_id === roomId);
+  const activity = agent ? agentActivity(agent.status, agent.status_text) : null;
   const name = agent?.name ?? (room ? roomDisplayName(room, me) : "");
   // Show sender names when more than one other person speaks (bridged DMs
   // also contain the bridge bot, so member counts are misleading).
@@ -53,6 +55,8 @@ function ChatView({ roomId, onBack }: { roomId: string; onBack(): void }) {
   // ---- composer (text survives leaving the chat; "Use" can prefill it) ----
   const initial = rt.composer.get(roomId);
   const [text, setText] = useState(initial?.text ?? "");
+  const [focused, setFocused] = useState(false);
+  const canSend = !!room && !!text.trim();
   const fromDraft = useRef(initial?.fromDraft ?? null);
   useEffect(() => {
     if (text || fromDraft.current) rt.composer.set(roomId, { text, fromDraft: fromDraft.current });
@@ -61,7 +65,7 @@ function ChatView({ roomId, onBack }: { roomId: string; onBack(): void }) {
 
   async function send() {
     const body = text.trim();
-    if (!body) return;
+    if (!canSend) return;
     const draft = fromDraft.current;
     fromDraft.current = null;
     setText("");
@@ -108,35 +112,31 @@ function ChatView({ roomId, onBack }: { roomId: string; onBack(): void }) {
   return (
     <KeyboardAvoidingView style={s.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable testID="chat-back" accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} hitSlop={10} style={s.back}>
-          <Ionicons name="chevron-back" size={24} color={c.accent} />
-          <Text style={s.backText}>Chats</Text>
+        <Pressable testID="chat-back" accessibilityRole="button" accessibilityLabel="Back to chats" onPress={onBack}
+          style={({ pressed }) => [s.back, pressed && s.pressed]}>
+          <Ionicons name={Platform.OS === "android" ? "arrow-back" : "chevron-back"} size={26} color={c.accent} />
         </Pressable>
+        <RoomAvatar roomId={roomId} name={name} agent={cls?.isAgentRoom} size={40} />
         <View style={s.identity}>
-          <RoomAvatar roomId={roomId} name={name} agent={cls?.isAgentRoom} size={52} attention={!!agent && agent.pending_approvals > 0} />
-          <View style={s.namePill}>
-            <Text testID="chat-title" numberOfLines={1} style={s.title}>
-              {name}
-            </Text>
-          </View>
+          <Text testID="chat-title" accessibilityRole="header" numberOfLines={1} style={s.title}>{name}</Text>
           <View style={s.headerSub}>
-            <Text testID="chat-network" style={s.network}>
-              {cls?.networkLabel ?? ""}
-            </Text>
-            {agent && (agent.status_text || agent.status === "working") ? (
-              <Text numberOfLines={1} style={s.status}>
-                {agent.status_text || "Working"}
+            <Text testID="chat-network" numberOfLines={1} style={s.network}>{cls?.networkLabel ?? ""}</Text>
+            {activity ? (
+              <Text numberOfLines={1} style={[s.status, agent?.status === "offline" && s.offline]}>
+                {activity}
               </Text>
             ) : null}
           </View>
         </View>
-        <View style={s.headerSide}>
-          {agent && agent.pending_approvals > 0 && (
-            <Pressable accessibilityRole="button" onPress={() => goTab("Approvals")} style={s.porchPill}>
-              <Text style={s.porchPillText}>{agent.pending_approvals} waiting</Text>
-            </Pressable>
-          )}
-        </View>
+        {agent && agent.pending_approvals > 0 && (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${agent.pending_approvals} pending approvals. Open Approvals`}
+            onPress={() => goTab("Approvals")} style={({ pressed }) => [s.waiting, pressed && s.pressed]}>
+            <View style={s.porchPill}>
+              <Ionicons name="shield-checkmark-outline" size={18} color={c.porchInk} />
+              <Text style={s.porchPillText}>{agent.pending_approvals}</Text>
+            </View>
+          </Pressable>
+        )}
       </View>
 
       {!room ? (
@@ -174,7 +174,7 @@ function ChatView({ roomId, onBack }: { roomId: string; onBack(): void }) {
         />
       )}
 
-      <View style={[s.composer, { marginBottom: Math.max(insets.bottom, space.sm), paddingBottom: 5 }]}>
+      <View style={[s.composer, focused && s.composerFocused]}>
         <TextInput
           testID="composer-input"
           style={s.input}
@@ -183,18 +183,23 @@ function ChatView({ roomId, onBack }: { roomId: string; onBack(): void }) {
           value={text}
           onChangeText={setText}
           onKeyPress={onKeyPress}
-          placeholder={`Message ${name}`}
+          editable={!!room}
+          accessibilityLabel={name ? `Message ${name}` : "Message"}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          placeholder="Message"
           placeholderTextColor={c.muted}
         />
         <Pressable
           testID="composer-send"
           accessibilityRole="button"
           accessibilityLabel="Send"
-          disabled={!text.trim()}
+          disabled={!canSend}
+          accessibilityState={{ disabled: !canSend }}
           onPress={() => void send()}
-          style={[s.send, !text.trim() && s.sendDisabled]}
+          style={({ pressed }) => [s.send, !canSend && s.sendDisabled, pressed && s.pressed]}
         >
-          <Ionicons name="arrow-up" size={20} color={c.accentText} />
+          <Ionicons name="arrow-up" size={22} color={canSend ? c.accentText : c.muted} />
         </Pressable>
       </View>
 
@@ -241,7 +246,7 @@ function MessageItem({
   const s = useStyles();
   const c = useColors();
   return (
-    <View {...tid("message", { sender: m.senderName, own: String(m.own) })} style={[s.msg, m.own ? s.msgOwn : s.msgOther]}>
+    <View {...tid("message", { sender: m.senderName, own: String(m.own) })} style={[s.msg, (m.approval || m.drafts) && s.cardMessage, m.own ? s.msgOwn : s.msgOther]}>
       {showName && <Text style={s.sender}>{m.senderName}</Text>}
       {m.approval ? (
         <ApprovalCard approvalId={m.approval.approval_id} />
@@ -263,7 +268,7 @@ function MessageItem({
                 m.ask && s.bubbleAsk,
               ]}
             >
-              <Text testID="message-body" selectable style={[s.body, m.own && !m.ask && s.bodyOwn]}>
+              <Text testID="message-body" selectable style={[s.body, m.own && !m.ask && m.msgtype !== "m.notice" && s.bodyOwn]}>
                 {m.body}
               </Text>
             </View>
@@ -297,40 +302,34 @@ const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.canvas },
   header: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    paddingHorizontal: space.sm,
+    alignItems: "center",
+    paddingRight: space.md,
     paddingBottom: space.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: c.border,
+    backgroundColor: c.glass,
   },
-  back: { flexDirection: "row", alignItems: "center", width: 84, paddingTop: 4 },
-  backText: { color: c.accent, fontSize: font.body, fontFamily: font.family },
-  identity: { flex: 1, alignItems: "center", gap: 5, minWidth: 0 },
-  namePill: {
-    backgroundColor: c.surface,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    maxWidth: "100%",
-    shadowColor: "#1A2233",
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-  },
-  title: { color: c.text, fontSize: 15, fontWeight: "700", fontFamily: font.display ?? font.family, letterSpacing: -0.2 },
-  headerSub: { flexDirection: "row", gap: space.sm, alignItems: "center" },
-  headerSide: { width: 84, alignItems: "flex-end", paddingTop: 4 },
-  porchPill: { backgroundColor: c.porchSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  porchPillText: { color: c.porchInk, fontSize: font.tiny + 1, fontWeight: "700", fontFamily: font.family },
-  network: { color: c.muted, fontSize: font.small - 1, fontFamily: font.family },
-  status: { color: c.success, fontSize: font.small - 1, fontWeight: "600", flexShrink: 1, fontFamily: font.family },
+  back: { alignItems: "center", justifyContent: "center", width: 48, minHeight: 48 },
+  pressed: { opacity: 0.6 },
+  identity: { flex: 1, gap: 3, minWidth: 0, marginHorizontal: space.sm },
+  title: { color: c.text, fontSize: font.heading, fontWeight: "700", fontFamily: font.display ?? font.family },
+  headerSub: { flexDirection: "row", flexWrap: "wrap", columnGap: space.sm, rowGap: 2, alignItems: "center" },
+  waiting: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  porchPill: { flexDirection: "row", gap: 4, alignItems: "center", backgroundColor: c.porchSoft, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 7 },
+  porchPillText: { color: c.porchInk, fontSize: font.small, fontWeight: "700", fontFamily: font.family },
+  network: { maxWidth: "100%", color: c.muted, fontSize: font.small - 1, fontFamily: font.family },
+  status: { maxWidth: "100%", color: c.agent, fontSize: font.small - 1, fontWeight: "600", flexShrink: 1, fontFamily: font.family },
+  offline: { color: c.muted },
   unavailable: { color: c.muted, textAlign: "center", padding: space.xl, flex: 1, fontFamily: font.family },
   timeline: { paddingHorizontal: space.md, paddingVertical: space.md, gap: 6 },
   msg: { maxWidth: "86%", gap: 3 },
+  cardMessage: { width: "100%", maxWidth: 360 },
   msgOwn: { alignSelf: "flex-end", alignItems: "flex-end" },
   msgOther: { alignSelf: "flex-start", alignItems: "flex-start" },
   sender: { color: c.muted, fontSize: font.tiny, fontWeight: "600", marginLeft: space.sm, fontFamily: font.family },
   bubble: { borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
   bubbleOwn: { backgroundColor: c.bubbleOwn, borderBottomRightRadius: 6 },
-  bubbleOther: { backgroundColor: c.bubbleOther, borderBottomLeftRadius: 6, borderWidth: 1, borderColor: "rgba(255,255,255,0.8)" },
+  bubbleOther: { backgroundColor: c.bubbleOther, borderBottomLeftRadius: 6, borderWidth: 1, borderColor: c.border },
   bubbleNotice: { backgroundColor: c.surfaceAlt, borderColor: c.surfaceAlt },
   bubbleAsk: { backgroundColor: c.accentSoft, borderColor: c.accentSoft },
   body: { color: c.text, fontSize: font.body, lineHeight: 21, fontFamily: font.family },
@@ -347,7 +346,7 @@ const useStyles = makeStyles((c) => ({
   },
   askBtnPressed: { backgroundColor: c.accentSoft },
   meta: { color: c.muted, fontSize: font.tiny, fontFamily: font.family },
-  failed: { paddingVertical: 2 },
+  failed: { minHeight: 44, justifyContent: "center" },
   failedText: { color: c.danger, fontSize: font.small, fontWeight: "600", fontFamily: font.family },
   composer: {
     flexDirection: "row",
@@ -356,30 +355,34 @@ const useStyles = makeStyles((c) => ({
     marginHorizontal: space.md,
     marginBottom: space.sm,
     paddingLeft: space.md,
-    paddingRight: 5,
-    paddingTop: 5,
-    borderRadius: 26,
+    paddingRight: 4,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 28,
     backgroundColor: c.surface,
     shadowColor: "#1A2233",
     shadowOpacity: 0.1,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
   },
+  composerFocused: { borderColor: c.accent },
   input: {
     flex: 1,
-    minHeight: 40,
+    minWidth: 0,
+    minHeight: 48,
     maxHeight: 120,
     paddingHorizontal: 4,
     // The composer pill is the focus affordance; no inner web outline.
     ...(Platform.OS === "web" ? ({ outlineWidth: 0 } as object) : {}),
-    paddingTop: 10,
-    paddingBottom: 10,
+    paddingVertical: 13,
+    lineHeight: 22,
     fontSize: font.body,
     color: c.text,
     fontFamily: font.family,
   },
-  send: { width: 38, height: 38, borderRadius: 19, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" },
-  sendDisabled: { opacity: 0.25 },
+  send: { width: 48, height: 48, borderRadius: 24, backgroundColor: c.accent, alignItems: "center", justifyContent: "center" },
+  sendDisabled: { backgroundColor: c.surfaceAlt },
   menuBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end", paddingHorizontal: space.md },
   menu: { backgroundColor: c.surface, borderRadius: 16, padding: space.lg, gap: space.sm },
   menuQuote: { color: c.muted, fontSize: font.small, marginBottom: space.xs, fontFamily: font.family },

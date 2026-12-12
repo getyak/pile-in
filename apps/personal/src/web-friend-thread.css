@@ -270,9 +270,10 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   --im-paper: var(--web-panel);
   --im-line: var(--web-line);
 }
-.web-peer-roster { margin-inline-start: auto; }
+.web-peer-roster { flex: none; margin-inline-start: auto; }
 .web-peer-roster > summary {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
@@ -301,6 +302,9 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   overflow-wrap: anywhere;
 }
 .web-peer-roster:not([open]) .web-peer-roster-content { display: none; }
+@media (max-width: 760px) {
+  .web-peer-roster > summary { min-height: 44px; }
+}
 @media (max-width: 440px) {
   :is(.web-peer-pane, .web-peer-chat) { --web-peer-gutter: 12px; }
   .web-peer-header { min-height: 57px; gap: 6px; }

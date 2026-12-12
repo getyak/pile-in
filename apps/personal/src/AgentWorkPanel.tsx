@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
-import { agentWorkGroups, agentWorkRows, withSeen, type AgentWorkRow, type AgentWorkTask } from "./agent-work";
-import type { Contact } from "./types";
+import { agentWorkGroups, filterAgentWorkRows, withSeen, type AgentWorkRow, type AgentWorkTask } from "./agent-work";
 
 export function useAgentWork(refreshToken?: unknown) {
   const [data, setData] = useState<{ tasks: AgentWorkTask[]; seen: string[] }>({ tasks: [], seen: [] });
@@ -32,17 +31,16 @@ export function useAgentWork(refreshToken?: unknown) {
   return { ...data, error, loading, reload, markSeen };
 }
 
-export function AgentWorkPanel({ tasks, seen, contacts, loading, error, onOpen, onRead }: {
-  tasks: readonly AgentWorkTask[];
-  seen: readonly string[];
-  contacts: readonly Contact[];
+export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead }: {
+  allRows: readonly AgentWorkRow[];
+  search: string;
   loading: boolean;
   error: string;
   onOpen(row: AgentWorkRow): void | Promise<void>;
   onRead(row: AgentWorkRow): void | Promise<void>;
 }) {
   const [busy, setBusy] = useState("");
-  const rows = agentWorkRows(tasks, contacts, seen);
+  const rows = filterAgentWorkRows(allRows, search);
   // Re-reading the list before following a row takes a moment; keep the row from being clicked twice meanwhile.
   const run = async (row: AgentWorkRow, action: (row: AgentWorkRow) => void | Promise<void>) => {
     if (busy) return;
@@ -50,11 +48,14 @@ export function AgentWorkPanel({ tasks, seen, contacts, loading, error, onOpen, 
     try { await action(row); } finally { setBusy(""); }
   };
   if (error) return <p className="im-list-empty" role="alert" data-testid="im-agent-work-error">{error}</p>;
-  if (loading && rows.length === 0) return <p className="im-list-empty" role="status">正在读取 Agent 工作…</p>;
-  if (rows.length === 0) return <p className="im-list-empty" data-testid="im-agent-work-empty">现在没有需要你处理、正在运行或刚交付的任务。</p>;
+  if (loading && allRows.length === 0) return <p className="im-list-empty" role="status">正在读取 Agent 工作…</p>;
+  if (rows.length === 0) return <p className="im-list-empty" role="status" data-testid="im-agent-work-empty">
+    {search.trim() ? "没有找到匹配的 Agent 工作" : "现在没有需要你处理、正在运行或刚交付的任务。"}
+  </p>;
   return <div className="im-agent-work" data-testid="im-agent-work">
     {agentWorkGroups.map(([group, label]) => {
       const items = rows.filter(row => row.group === group);
+      if (search.trim() && items.length === 0) return null;
       return <section key={group} data-testid={`im-agent-work-group-${group}`}>
         <h3 className="im-agent-work-title">{label}<span>{items.length}</span></h3>
         {items.length === 0 ? <p className="im-agent-work-none">暂无</p> : <ul>
