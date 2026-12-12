@@ -1,4 +1,5 @@
 import type { PersonalNotificationPreferences, PersonalNotificationTarget } from "@agentstudio/personal/desktop-contract";
+import { t } from "../shared/locale";
 
 type AttentionEvent = PersonalNotificationTarget & { at?: number };
 type Result = AttentionEvent & { at: number };
@@ -8,16 +9,17 @@ export type PersonalNotice = { title: string; body: string; silent: boolean; tar
 const groupDelayMs = 5_000;
 const resultLifetimeMs = 15 * 60_000;
 const seenLimit = 5_000;
+// The copy is rendered per language, so the map holds message ids and not text.
 const inboxCopy = {
-  approval: "有一项操作等待审批。",
-  decision: "Agent 正在等你确认。",
-  "decision-recovery": "有一项操作的结果需要核查。",
-  input: "Agent 需要你补充信息。",
-  "message-input": "Agent 需要你补充信息。",
-  recovery: "有一项任务需要你处理。",
-  "work-recovery": "有一件作品需要你处理。",
-  result: "有一个新结果可以查看。",
-};
+  approval: "desktopnotification.inbox.approval",
+  decision: "desktopnotification.inbox.decision",
+  "decision-recovery": "desktopnotification.inbox.decisionRecovery",
+  input: "desktopnotification.inbox.input",
+  "message-input": "desktopnotification.inbox.input",
+  recovery: "desktopnotification.inbox.recovery",
+  "work-recovery": "desktopnotification.inbox.workRecovery",
+  result: "desktopnotification.inbox.result",
+} as const;
 
 const key = (event: PersonalNotificationTarget) => `${event.threadId}:${event.kind}:${event.id}`;
 const allowed = (prefs: PersonalNotificationPreferences, target: PersonalNotificationTarget) =>
@@ -27,7 +29,7 @@ const allowed = (prefs: PersonalNotificationPreferences, target: PersonalNotific
 function notice(thread: NotificationThread, target: PersonalNotificationTarget, prefs: PersonalNotificationPreferences, count = 1): PersonalNotice {
   return {
     title: (prefs.showName && thread.title.replace(/\s+/g, " ").trim().slice(0, 64)) || "Pile In",
-    body: count > 1 ? `有 ${count} 个新结果。` : inboxCopy[target.kind],
+    body: count > 1 ? t("desktopnotification.results.batched", { count }) : t(inboxCopy[target.kind]),
     silent: target.kind === "result",
     target: { kind: target.kind, id: target.id, threadId: target.threadId },
   };

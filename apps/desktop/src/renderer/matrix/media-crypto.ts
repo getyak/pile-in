@@ -1,10 +1,13 @@
+// The plain-Node test runner loads this module directly, so the specifier needs its extension.
+// @ts-ignore -- TypeScript resolves the same module; only the extension trips TS5097.
+import { t } from "../../shared/locale.ts";
 import type { MatrixMedia } from "../../../../personal/src/matrix-contract";
 
 const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, "");
 const decode = (value: string) => Uint8Array.from(atob(value), char => char.charCodeAt(0));
 
 export function matrixMediaName(name: string) {
-  return name.replace(/[\\/:*?"<>|\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "_").trim().replace(/^\.+/, "").slice(0, 160) || "附件";
+  return name.replace(/[\\/:*?"<>|\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "_").trim().replace(/^\.+/, "").slice(0, 160) || t("matrixclient.media.fallbackName");
 }
 
 export function matrixMediaLocation(value: unknown) {
@@ -64,23 +67,23 @@ export async function encryptMatrixMedia(input: ArrayBuffer) {
 
 export async function decryptMatrixMedia(input: ArrayBuffer, file: FileEncryption): Promise<ArrayBuffer> {
   const digest = encode(new Uint8Array(await crypto.subtle.digest("SHA-256", input)));
-  if (digest !== file.hashes.sha256) throw new Error("附件未通过完整性校验");
+  if (digest !== file.hashes.sha256) throw new Error(t("matrixclient.media.integrityFailed"));
   const key = await crypto.subtle.importKey("jwk", file.key, "AES-CTR", false, ["decrypt"]);
   return crypto.subtle.decrypt({ name: "AES-CTR", counter: decode(file.iv), length: 64 }, key, input);
 }
 
 export async function readMediaBytes(response: Response, limit: number) {
-  if (!response.ok || !response.body) throw new Error("无法下载附件");
+  if (!response.ok || !response.body) throw new Error(t("chatmedia.media.error.download"));
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
-    if (Number(response.headers.get("Content-Length")) > limit) throw new Error("附件太大");
+    if (Number(response.headers.get("Content-Length")) > limit) throw new Error(t("matrixclient.media.attachmentTooLarge"));
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > limit) throw new Error("附件太大");
+      if (length > limit) throw new Error(t("matrixclient.media.attachmentTooLarge"));
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }

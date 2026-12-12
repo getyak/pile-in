@@ -4,7 +4,9 @@ import type { DesktopLocaleCommand, PersonalDesktopBridge } from "./desktop-cont
 export type LocalePreference = Locale | "system";
 
 // Re-exported for a caller that sets the language directly; the app itself uses setLocalePreference.
-export { setActiveLocale } from "@agentstudio/i18n";
+// `t` belongs here too: a desktop entry that renders this app's copy must read the language this
+// module owns, not pin one of its own.
+export { setActiveLocale, t } from "@agentstudio/i18n";
 
 const STORAGE_KEY = "pile-in.locale";
 

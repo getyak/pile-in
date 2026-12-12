@@ -455,6 +455,36 @@
 | 来源 Mac 未执行此操作。 | The source Mac did not carry out this action. | 來源 Mac 未執行此操作。 | 元の Mac はこの操作を実行しませんでした。 | 被 `dev/` 两个验收脚本断言 |
 | 登录状态或原对话已改变。 | The sign-in state or the original conversation has changed. | 登入狀態或原對話已改變。 | サインインの状態か元の会話が変わりました。 | 「登录状态」统一译 sign-in，与 `friendsign` 一致 |
 
+### 1.22 阶段 2：桌面端（`desktopmenu` / `desktopdialog` / `desktopnotification` / `desktopupdate` / `desktopstatus` / `matrixsetup` / `matrixclient`）
+
+桌面端 26 个文件的 544 行中文已迁入七个新命名空间（目录共 61 个命名空间 / 4498 键）。沿用既有取值的写法：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 配对码 | Pairing code | 配對碼 | ペアリングコード | 与既有术语一致 |
+| 作品 / 工作区 / 审批 / 项目 | Artifact / Workspace / Approval / Project | 作品 / 工作區 / 審批 / 專案 | 成果物 / ワークスペース / 承認 / プロジェクト | 沿用术语表既有取值 |
+| 邀请 | An invitation | 邀請 | 招待 | 沿用术语表既有取值 |
+| 无效的 {name} | Invalid {name} | 無效的 {name} | 無効な {name} | `field()` 的段名本身也是消息 id |
+| 已退出本机，服务器注销尚未确认 | Signed out on this device; the server sign-out is not confirmed yet | 已登出本機，伺服器註銷尚未確認 | 本機からはサインアウトしましたが、サーバーのサインアウトは未確認です | 复用 `matrixclient.notice.signedOutLocally` |
+| 附件 | Attachment | 附件 | 添付ファイル | 兜底文件名 `matrixclient.media.fallbackName` |
+
+存疑（暂按此执行，待确认）：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 存疑点 |
+| --- | --- | --- | --- | --- |
+| 本机后台 | The local background service | 本機背景服務 | ローカルバックグラウンド | 繁体「背景服務」不自然；备选「本機背景行程」 |
+| 本机助手 | The local assistant | 本機助理 | ローカルアシスタント | 繁体「助理」与「助手」二选一 |
+| 访客 | A visitor | 訪客 | 訪問者 | 术语表未收 |
+| Matrix 后台 | The Matrix background | Matrix 背景服務 | Matrix のバックグラウンド | 实际是渲染进程，备选「Matrix 執行環境」 |
+| 迎新群 | The welcome group | 迎新群組 | ウェルカムグループ | 产品词未入表，备选「歡迎群」 |
+| 标识 | ID / identifier | 標識 | ID・識別子 | 既有目录混用「標識／識別碼／識別子／ID」，未统一 |
+| 回应表情 | Reaction emoji | 回應表情 | リアクションの絵文字 | 「回应」未入表 |
+| 自动化验收 | Automation acceptance | 自動化驗收 | 自動受け入れテスト | 日语措辞待定 |
+| 服务返回内容 | Service response | 服務回傳內容 | サービスからの応答 | 繁体是否改「服務回應內容」 |
+| 原服务 | The original service | 原服務 | 原サービス | 日语「元のサービス」更自然 |
+| 退出 Pile In / 窗口 / 检查更新… / 关于 Pile In | Quit Pile In / Window / Check for Updates… / About Pile In | 結束 Pile In / 視窗 / 檢查更新… / 關於 Pile In | Pile In を終了 / ウインドウ / アップデートを確認… / Pile In について | 是否照抄 macOS 各语言菜单原文 |
+| 工作间没有启动 | The workspace did not start | 工作間沒有啟動 | ワークスペースが起動しませんでした | 简中「工作间」是历史遗留，见 §1.21 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
@@ -468,6 +498,11 @@
 - 聊天正文里的线缆占位符 `[图片]` / `[附件]`（`apps/personal/server/friends-message-content.mjs` 等）随消息持久化，改动会破坏历史消息与客户端解析。
 - `apps/personal/server/group-routing.mjs` 的中文路由正则与 `agent-avatar.mjs` 按中文角色词取头像色：中文在这里是行为依据。
 - `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 中文键名（操作 / 发起人 / 群名 / 成员 / 分工 / 附件）由界面与模型共读，改名需要单独设计。
+
+### 2.2 构建或运行时约束下保留的中文
+
+- `apps/desktop/src/main/worker.mjs` 的启动失败提示：utility process 的纯 `.mjs`，构建只复制它本身、运行时不带 `packages/i18n/dist`，且该串经 `startup_error` IPC 传给主进程；要翻译必须同时改 IPC 契约与构建脚本。
+- `apps/desktop/src/renderer/guest/index.html` 的静态 `<title>`：该页运行 `apps/personal/src/guest.tsx`，它在运行时用 `playrooms.page.title` 覆盖标题，与 `friends.html` 的做法一致。
 
 ## 3. 语气与写法
 

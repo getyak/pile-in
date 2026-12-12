@@ -4,6 +4,7 @@ import { basename, dirname, join, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { UtilityProcess } from "electron";
 import { isArtifactId, readPersonalRequest, type ExecutionProjectChoice, type PersonalChange, type PersonalRequest, type PersonalResponse, type PersonalSaveResult } from "../shared/personal-api";
+import { t } from "../shared/locale";
 import type { readReceivedAgentCard } from "./received-agent-card";
 
 import type { NativeIntegrationReply } from "@agentstudio/personal/desktop-contract";
@@ -112,11 +113,11 @@ export type FederatedReply = {
 
 export class FederatedAgentBridgeError extends Error {
   constructor(readonly status: number, readonly code: string) {
-    super(code === "folder_changed" ? "原文件已变化，未覆盖本地修改。请重新发起任务。" :
-      code === "folder_empty" ? "没有可供读取的小型文本文件，请选择其他目录。" :
-      code === "folder_unavailable" ? "授权已失效或目录不可用，请重新选择。" :
-      code === "project_scope" ? "请选择你在当前账号下登记的项目目录" :
-      code === "project_export_changed" ? "原保存请求或项目文件已变化，请核对后重试" : "联邦 Agent 操作未确认，请刷新后重试");
+    super(code === "folder_changed" ? t("desktopstatus.artifact.folderChanged") :
+      code === "folder_empty" ? t("desktopstatus.artifact.folderEmpty") :
+      code === "folder_unavailable" ? t("desktopstatus.artifact.folderUnavailable") :
+      code === "project_scope" ? t("desktopstatus.project.scope") :
+      code === "project_export_changed" ? t("desktopstatus.project.exportChanged") : t("desktopstatus.federated.unconfirmed"));
   }
 }
 
@@ -166,12 +167,15 @@ export class PersonalHost {
   private autoRestarts = 0;
   private expected = new WeakSet<object>();
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
-  private error = "本机后台尚未启动";
+  private error: string | undefined;
   private runtime: RuntimeInfo | null = null;
   private ownerId: string | null = null;
   private friendsAccountGeneration = 0;
   private nativeSources = new Map<string, { connectionId: string; instanceId: string; service?: string }>();
   private federatedPublishes = new Map<string, AbortController>();
+
+  /** The last failure, rendered in the language the main process owns. */
+  private get errorText(): string { return this.error ?? t("desktopstatus.host.notStarted"); }
 
   constructor(private readonly options: HostOptions) {}
 
@@ -197,10 +201,10 @@ export class PersonalHost {
   }
 
   async start(): Promise<void> {
-    if (this.shutdownRequested) throw new Error("本机后台正在关闭");
+    if (this.shutdownRequested) throw new Error(t("desktopstatus.host.closing"));
     if (this.state === "ready") return;
     if (this.startPromise) return this.startPromise;
-    if (this.state === "failed" || this.state === "stopping") throw new Error(this.error);
+    if (this.state === "failed" || this.state === "stopping") throw new Error(this.errorText);
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     this.state = "starting";
     mkdirSync(this.options.dataDir, { recursive: true, mode: 0o700 });
@@ -208,7 +212,7 @@ export class PersonalHost {
     const ownerId = randomUUID(); this.ownerId = ownerId;
     let child: OwnedChild;
     try { child = this.options.fork(this.options.workerPath, [], { cwd: this.options.dataDir, env, stdio: "ignore", serviceName: "AgentRoom Personal Runtime" }); }
-    catch { this.state = "failed"; this.error = "本机后台无法启动，请重试"; throw new Error(this.error); }
+    catch { this.state = "failed"; this.error = t("desktopstatus.host.startFailed"); throw new Error(this.errorText); }
     this.child = child;
     child.once("spawn", () => this.captureIdentity(child));
     const pending = new Promise<void>((resolve, reject) => {
@@ -218,21 +222,21 @@ export class PersonalHost {
         settled = true; clearTimeout(timer); this.origin = null; this.state = "failed"; this.error = message;
         this.expected.add(child); child.kill(); reject(new Error(message));
       };
-      const timer = setTimeout(() => fail("本机后台启动超时，请检查后重试"), this.options.startTimeoutMs || 15_000);
+      const timer = setTimeout(() => fail(t("desktopstatus.host.startTimeout")), this.options.startTimeoutMs || 15_000);
       timer.unref();
       child.on("message", (message: unknown) => {
         if (this.child !== child || !message || typeof message !== "object") return;
         const data = message as Record<string, unknown>;
         if (data.ownerId !== ownerId) return;
         if (data.type === "ready" && !settled && this.state === "starting") {
-          if (data.workspace !== this.options.dataDir || !Number.isInteger(data.port) || Number(data.port) < 1 || Number(data.port) > 65535) { fail("本机后台返回了无效工作区或地址"); return; }
+          if (data.workspace !== this.options.dataDir || !Number.isInteger(data.port) || Number(data.port) < 1 || Number(data.port) > 65535) { fail(t("desktopstatus.host.invalidWorkspace")); return; }
           this.captureIdentity(child);
           settled = true; clearTimeout(timer); this.origin = `http://127.0.0.1:${data.port}`; this.state = "ready";
           this.friendsAccountGeneration = typeof data.friendsAccountGeneration === "number" ? data.friendsAccountGeneration : 0;
           this.runtime = data.runtime as RuntimeInfo; resolve();
           this.options.onFederatedReady?.();
           for (const source of this.nativeSources.values()) void this.registerNativeSource(source).catch(() => {}); this.options.onChanged({});
-        } else if (data.type === "startup_error") fail(typeof data.message === "string" ? data.message.slice(0, 600) : "本机后台无法启动");
+        } else if (data.type === "startup_error") fail(typeof data.message === "string" ? data.message.slice(0, 600) : t("desktopstatus.host.cannotStart"));
         else if (data.type === "changed" && this.state === "ready") {
           const event = data.event && typeof data.event === "object" ? data.event as PersonalChange : {};
           if (event.friendsAccountChanged === true) this.friendsAccountGeneration++;
@@ -270,13 +274,13 @@ export class PersonalHost {
         }
       });
       child.once("exit", () => {
-        if (!settled) { settled = true; clearTimeout(timer); reject(new Error("本机后台在启动时退出")); }
+        if (!settled) { settled = true; clearTimeout(timer); reject(new Error(t("desktopstatus.host.exitedDuringStart"))); }
         if (this.child !== child) return;
         this.abortFederatedPublishes();
         this.options.onMobilePairingPrompt?.(null);
         this.child = null; this.origin = null;
         if (this.expected.has(child) || this.state === "stopping" || this.shutdownRequested) return;
-        this.error = "本机后台已停止，任务与决定已保留；可重新启动后台核查";
+        this.error = t("desktopstatus.host.stopped");
         if (this.autoRestarts < 1) {
           this.autoRestarts++; this.state = "idle";
           this.restartTimer = setTimeout(() => { this.restartTimer = null; void this.start().catch(() => this.options.onChanged({})); }, 250);
@@ -287,7 +291,7 @@ export class PersonalHost {
       });
       try { child.postMessage({ type: "start", ownerId, dataDir: this.options.dataDir, staticDir: this.options.staticDir,
         buildRef: this.options.buildRef, codexCommand: this.options.codexCommand }); }
-      catch { fail("无法与本机后台建立连接"); }
+      catch { fail(t("desktopstatus.host.unreachable")); }
     });
     const tracked = pending.finally(() => { if (this.startPromise === tracked) this.startPromise = null; });
     this.startPromise = tracked;
@@ -309,7 +313,7 @@ export class PersonalHost {
   }
 
   async notificationSnapshot(): Promise<PersonalResponse> {
-    if (this.state !== "ready") return unavailable(this.error);
+    if (this.state !== "ready") return unavailable(this.errorText);
     return this.sendRequest({ path: "/api/workspace/notification-snapshot", method: "GET" });
   }
 
@@ -321,8 +325,8 @@ export class PersonalHost {
 
   /** Persist the native choice using the exact utility and account that opened the picker. */
   async chooseExecutionProject(chooseDirectory: () => Promise<string | null>, workspaceCurrent: () => boolean): Promise<ExecutionProjectChoice> {
-    const changed = () => new Error("账号或工作区已变化，请重新选择目录");
-    const unavailable = () => new Error("无法保存工作目录，请确认目录可用后重试");
+    const changed = () => new Error(t("desktopstatus.workspace.directoryChanged"));
+    const unavailable = () => new Error(t("desktopstatus.workspace.directoryUnsaveable"));
     const generation = this.generation;
     try { await this.start(); } catch { throw unavailable(); }
     const { child, ownerId, friendsAccountGeneration } = this;
@@ -355,9 +359,9 @@ export class PersonalHost {
   }
 
   private async sendRequest(request: PersonalRequest): Promise<PersonalResponse> {
-    try { await this.start(); } catch { return unavailable(this.error); }
+    try { await this.start(); } catch { return unavailable(this.errorText); }
     const origin = this.origin;
-    if (!origin || this.state !== "ready") return unavailable(this.error);
+    if (!origin || this.state !== "ready") return unavailable(this.errorText);
     try {
       const response = await fetch(`${origin}${request.path}`, {
         method: request.method, redirect: "error", signal: AbortSignal.timeout(45_000),
@@ -369,7 +373,7 @@ export class PersonalHost {
       return { status: response.status, body };
     } catch {
       // The original POST may already be accepted. Never repeat it here.
-      return unavailable("本次响应未能确认。已接受的任务会保留；请使用原请求标识核查或重试");
+      return unavailable(t("desktopstatus.workspace.responseUnconfirmed"));
     }
   }
 
@@ -401,7 +405,7 @@ export class PersonalHost {
   managedMatrix(): Promise<ManagedMatrixAccount>;
   managedMatrix(deviceId: string): Promise<ManagedMatrixSession>;
   async managedMatrix(deviceId?: string): Promise<ManagedMatrixAccount | ManagedMatrixSession> {
-    const unavailable = () => new Error("托管 Matrix 暂时无法连接，请稍后重试");
+    const unavailable = () => new Error(t("desktopstatus.matrix.managedUnavailable"));
     try { await this.start(); } catch { throw unavailable(); }
     const child = this.child, ownerId = this.ownerId, requestId = randomUUID();
     if (!child || !ownerId || this.state !== "ready") throw unavailable();
@@ -426,7 +430,7 @@ export class PersonalHost {
 
   /** Mint a card handoff through the owner-bound utility channel. */
   async receivedAgentCardHandoff(input: ReturnType<typeof readReceivedAgentCard>): Promise<string> {
-    const unavailable = () => new Error("暂时无法打开对话，请刷新邀请后重试");
+    const unavailable = () => new Error(t("desktopstatus.matrix.conversationUnavailable"));
     try { await this.start(); } catch { throw unavailable(); }
     const child = this.child, ownerId = this.ownerId, requestId = randomUUID();
     if (!child || !ownerId || this.state !== "ready") throw unavailable();
@@ -540,7 +544,7 @@ export class PersonalHost {
     if (!isArtifactId(id)) throw new Error("Invalid artifact ID");
     const response = await this.request({ path: `/api/artifacts/${id}`, method: "GET" });
     const artifact = response.body as { title?: unknown; body?: unknown; sha256?: unknown } | null;
-    if (response.status !== 200 || !artifact || typeof artifact.body !== "string" || typeof artifact.sha256 !== "string" || hash(artifact.body) !== artifact.sha256) throw new Error("成果无法读取或校验，请重新打开后保存");
+    if (response.status !== 200 || !artifact || typeof artifact.body !== "string" || typeof artifact.sha256 !== "string" || hash(artifact.body) !== artifact.sha256) throw new Error(t("desktopstatus.artifact.unreadable"));
     const title = typeof artifact.title === "string" ? artifact.title.replace(/[\\/<>:"|?*\x00-\x1f]/g, "-").slice(0, 100) : id;
     const defaultName = `${title || id}.md`;
     let file: string | null;
@@ -552,7 +556,7 @@ export class PersonalHost {
     try {
       fd = openSync(temporary, "wx", 0o600); writeFileSync(fd, artifact.body); fsyncSync(fd); closeSync(fd); fd = undefined;
       renameSync(temporary, file);
-      if (hash(readFileSync(file)) !== artifact.sha256) throw new Error("保存后的成果校验未通过，文件已保留供核查");
+      if (hash(readFileSync(file)) !== artifact.sha256) throw new Error(t("desktopstatus.artifact.savedVerificationFailed"));
       return { cancelled: false, fileName: basename(file), path: file, sha256: artifact.sha256 };
     } finally {
       if (fd !== undefined) closeSync(fd);
@@ -600,31 +604,31 @@ export class PersonalHost {
         void this.restart().catch(() => this.options.onChanged({}));
       });
     }
-    throw new Error("原后台尚未确认停止，请在重新启动后核查。");
+    throw new Error(t("desktopstatus.workspace.hostNotStopped"));
   }
 
   async prepareWorkspaceSwitch(): Promise<void> {
-    if (!await this.tryPrepareWorkspaceSwitch()) throw new Error("仍有执行、待审批或待核查结果。请先在原对话处理，再切换工作区。");
+    if (!await this.tryPrepareWorkspaceSwitch()) throw new Error(t("desktopstatus.workspace.pendingResults"));
   }
 
   async tryPrepareWorkspaceSwitch(): Promise<boolean> {
-    if (this.state !== "ready" || !this.child) throw new Error("后台尚未就绪，工作区没有切换");
+    if (this.state !== "ready" || !this.child) throw new Error(t("desktopstatus.workspace.switchHostNotReady"));
     const child = this.child, requestId = randomUUID();
     return new Promise<boolean>((resolveReady, reject) => {
       const cleanup = () => { clearTimeout(timer); child.removeListener("message", received); child.removeListener("exit", exited); };
-      const exited = () => { cleanup(); reject(new Error("后台已停止，请恢复后再切换工作区")); };
+      const exited = () => { cleanup(); reject(new Error(t("desktopstatus.workspace.switchHostStopped"))); };
       const received = (value: unknown) => {
         const data = value as { type?: string; requestId?: string; blockingRuns?: number; error?: boolean };
         if (data?.type !== "switch-ready" || data.requestId !== requestId) return;
         cleanup();
         if (data.error || !Number.isSafeInteger(data.blockingRuns) || data.blockingRuns! < 0) {
           this.cancelWorkspaceSwitch();
-          reject(new Error("无法核查后台状态"));
+          reject(new Error(t("desktopstatus.workspace.switchStatusUnknown")));
         } else resolveReady(data.blockingRuns === 0);
       };
-      const timer = setTimeout(() => { cleanup(); this.cancelWorkspaceSwitch(); reject(new Error("未能确认后台空闲，工作区没有切换")); }, 10_000);
+      const timer = setTimeout(() => { cleanup(); this.cancelWorkspaceSwitch(); reject(new Error(t("desktopstatus.workspace.switchIdleUnconfirmed"))); }, 10_000);
       child.on("message", received); child.once("exit", exited);
-      try { child.postMessage({ type: "prepare-switch", requestId }); } catch { cleanup(); reject(new Error("无法核查后台状态")); }
+      try { child.postMessage({ type: "prepare-switch", requestId }); } catch { cleanup(); reject(new Error(t("desktopstatus.workspace.switchStatusUnknown"))); }
     });
   }
 
@@ -636,11 +640,11 @@ export class PersonalHost {
     this.restartGeneration = generation; this.shutdownRequested = false;
     const pending = (async () => {
       await this.stopOwned();
-      if (this.shutdownRequested || generation !== this.generation) throw new Error("重新启动已被后续关闭操作取消");
-      if (this.child) throw new Error("原后台仍在关闭，未启动重叠实例；请稍后重试");
+      if (this.shutdownRequested || generation !== this.generation) throw new Error(t("desktopstatus.workspace.restartCancelled"));
+      if (this.child) throw new Error(t("desktopstatus.workspace.hostStillClosing"));
       this.autoRestarts = 0; this.state = "idle";
       await this.start();
-      if (this.shutdownRequested || generation !== this.generation) throw new Error("重新启动已被后续关闭操作取消");
+      if (this.shutdownRequested || generation !== this.generation) throw new Error(t("desktopstatus.workspace.restartCancelled"));
       this.options.onChanged({});
     })();
     const tracked = pending.finally(() => { if (this.restartPromise === tracked) this.restartPromise = null; });

@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { setActiveLocale, t } from '../packages/i18n/dist/index.js';
 
 function sourceBetween(source, start, end) {
   const first = source.indexOf(start), last = source.indexOf(end, first);
@@ -27,6 +28,9 @@ const compiled = stripTypeScriptTypes([
   sourceBetween(main, 'function registerPersonalIpc()', '\nfunction sendPersonalCommand('),
 ].join('\n'), { mode: 'strip' });
 
+// The handlers render their copy through the shared translator; Pile In ships in Simplified Chinese.
+setActiveLocale('zh-Hans');
+
 function deferred() {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
@@ -44,6 +48,9 @@ function fixture(outcomes = ['success'], service = 'cue') {
   const context = vm.createContext({
     ipcMain: { on() {}, handle: (name, callback) => handlers.set(name, callback) },
     fromPersonal: () => !context.quitting,
+    // The language channel handlers read and write the settings file; this fixture never calls them.
+    t, localeStore: { readSettings: () => ({}), writeSettings() {} },
+    readDesktopLocalePreference: value => value, setDesktopLocalePreference() {},
     personalStartup: Promise.resolve(), personalStartupFailed: false, quitting: false, switchingWorkspace: false, nativeOperations: 0,
     createHash, localLogin: {}, mainWindow: { webContents: { send() {} } },
     personalServices: {

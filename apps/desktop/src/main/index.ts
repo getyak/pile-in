@@ -54,7 +54,7 @@ import { artifactFileAction, readArtifactFileAction } from "./artifact-files";
 import { artifactPreviewResponse } from "./artifact-preview";
 import { MatrixHost } from "./matrix-host";
 // The shared personal modules read the active language, so the main process owns it before anything else runs.
-import { defaultDesktopLocale, desktopLocale, ownDesktopLocale, readDesktopLocalePreference, resolveDesktopSystemLocale, setDesktopLocalePreference, subscribeDesktopLocale } from "../shared/locale";
+import { defaultDesktopLocale, desktopLocale, ownDesktopLocale, readDesktopLocalePreference, resolveDesktopSystemLocale, setDesktopLocalePreference, subscribeDesktopLocale, t } from "../shared/locale";
 import { MATRIX_IPC, readMxid } from "../shared/federated-matrix";
 import { readOfficialWelcomeRoom } from "../shared/official-welcome";
 import { DesktopUpdater } from "./desktop-updater";
@@ -210,7 +210,7 @@ function createWindow() {
     minWidth: 760,
     minHeight: 520,
     show: false,
-    title: automation.title || (workspaceProfile.testMode ? "Pile In · 测试模式" : "Pile In"),
+    title: automation.title || (workspaceProfile.testMode ? t("desktopstatus.window.testModeTitle") : "Pile In"),
     ...(automation.enabled && !automation.visible ? { focusable: false, skipTaskbar: true } : {}),
     icon: appIcon, // Windows and Linux; macOS uses the Dock icon below
     titleBarStyle: "hiddenInset",
@@ -239,7 +239,7 @@ function createWindow() {
     deliverFriendShare();
   });
   if (automation.title) win.on("page-title-updated", event => { event.preventDefault(); win.setTitle(automation.title!); });
-  if (workspaceProfile.testMode && !automation.enabled) win.on("page-title-updated", event => { event.preventDefault(); win.setTitle("Pile In · 测试模式"); });
+  if (workspaceProfile.testMode && !automation.enabled) win.on("page-title-updated", event => { event.preventDefault(); win.setTitle(t("desktopstatus.window.testModeTitle")); });
 
   windowShown = false;
   win.once("ready-to-show", () => {
@@ -364,9 +364,9 @@ function showMobilePairingPrompt(prompt: MobilePairingPrompt | null) {
   mobilePairingDialog = dialogRequest;
   const device = prompt.deviceName.replace(/\s+/g, " ").trim();
   void dialog.showMessageBox(mainWindow, {
-    title: "Pile In", type: "info", message: `${device} 请求连接此工作区`,
-    detail: `在 iPhone 上输入配对码 ${prompt.code}。此码仅用于这次请求，两分钟内有效。`,
-    buttons: ["关闭"], signal: dialogRequest.signal,
+    title: "Pile In", type: "info", message: t("desktopdialog.pairing.request", { device }),
+    detail: t("desktopdialog.pairing.code", { code: prompt.code }),
+    buttons: [t("common.close")], signal: dialogRequest.signal,
   }).catch(() => {}).finally(() => {
     if (mobilePairingDialog === dialogRequest) mobilePairingDialog = undefined;
   });
@@ -530,7 +530,7 @@ function registerPersonalIpc() {
     const activeSession = receivedAgentCardSession;
     const handoff = await personalHost.receivedAgentCardHandoff(command);
     if (!fromPersonal(event) || switchingWorkspace || activeSession !== receivedAgentCardSession) {
-      throw new Error("登录状态已改变，请刷新邀请后重试");
+      throw new Error(t("desktopstatus.invitation.signInChanged"));
     }
     openAgentCardWindow({ kind: "card", token: command.token, handoff, openReadVersion }, true);
   });
@@ -577,7 +577,7 @@ function registerPersonalIpc() {
         const reply = await host?.request({ method: "GET", path: "/api/bootstrap?discover=0" });
         const workspace = (reply?.body as { workspace?: { guide?: { communityWelcome?: boolean } } } | undefined)?.workspace;
         if (reply?.status !== 200 || workspace?.guide?.communityWelcome !== true || host !== personalHost ||
-            matrix !== matrixHost || switchingWorkspace || quitting || !fromPersonal(event)) throw new Error("当前工作区没有迎新资格");
+            matrix !== matrixHost || switchingWorkspace || quitting || !fromPersonal(event)) throw new Error(t("desktopstatus.invitation.noWelcomeEligibility"));
       }
       const parent = action === "connect-managed" || action === "keys-import" || action === "keys-export" || action === "media-save" || (action === "agent-project-save" || action === "agent-call" || action === "agent-folder-review")
         ? BrowserWindow.fromWebContents(event.sender) : null;
@@ -595,12 +595,12 @@ function registerPersonalIpc() {
       const projectOwner = matrix?.callerProjectOwner();
       const sameContext = () => fromPersonal(event) && !switchingWorkspace && !quitting && host === personalHost &&
         matrix === matrixHost && Boolean(matrix?.callerProjectOwner(projectOwner)) === Boolean(projectOwner);
-      const result = await dialog.showOpenDialog(mainWindow!, { title: "选择向导可以读取的项目目录", properties: ["openDirectory"] });
+      const result = await dialog.showOpenDialog(mainWindow!, { title: t("desktopdialog.project.chooseTitle"), properties: ["openDirectory"] });
       if (result.canceled || !result.filePaths[0]) return { cancelled: true };
-      if (!sameContext()) throw new Error("账号或工作区已变化，请重新选择项目");
+      if (!sameContext()) throw new Error(t("desktopstatus.project.contextChanged"));
       const reply = await host.registerProject(result.filePaths[0]);
-      if (reply.status >= 400) throw new Error((reply.body as { error?: { message?: string } })?.error?.message || "项目目录尚未保存");
-      if (!sameContext()) throw new Error("账号或工作区已变化，请重新选择项目");
+      if (reply.status >= 400) throw new Error((reply.body as { error?: { message?: string } })?.error?.message || t("desktopstatus.project.notSaved"));
+      if (!sameContext()) throw new Error(t("desktopstatus.project.contextChanged"));
       if (projectOwner) await matrix?.bindCallerProject(projectOwner, result.filePaths[0]);
       return { cancelled: false };
     } finally { nativeOperations--; }
@@ -611,12 +611,12 @@ function registerPersonalIpc() {
     nativeOperations++;
     try {
       await personalStartup;
-      if (personalStartupFailed) throw new Error("个人服务尚未恢复，请先重新启动后台");
+      if (personalStartupFailed) throw new Error(t("desktopstatus.services.notRestored"));
       return await host.chooseExecutionProject(async () => {
         const result = await dialog.showOpenDialog(window, {
-          title: "选择本机 Agent 的工作目录",
-          message: "本机 Agent 将从这个目录启动。",
-          buttonLabel: "选择目录",
+          title: t("desktopdialog.workingDirectory.chooseTitle"),
+          message: t("desktopdialog.workingDirectory.message"),
+          buttonLabel: t("desktopdialog.workingDirectory.button"),
           properties: ["openDirectory"],
         });
         return result.canceled ? null : result.filePaths[0] ?? null;
@@ -634,7 +634,7 @@ function registerPersonalIpc() {
   ipcMain.handle(PERSONAL_IPC.request, async (event, input: unknown) => {
     if (!fromPersonal(event) || !personalHost || switchingWorkspace) throw new Error("forbidden");
     await personalStartup;
-    if (personalStartupFailed) return { status: 503, body: { error: { code: "native_restore_failed", message: "已保存的个人服务尚未恢复，任务已保留且没有再次发送。请重新启动后台重试。" } } };
+    if (personalStartupFailed) return { status: 503, body: { error: { code: "native_restore_failed", message: t("desktopstatus.services.savedNotRestored") } } };
     const request = readPersonalRequest(input);
     const host = personalHost;
     const body = request.body;
@@ -654,7 +654,7 @@ function registerPersonalIpc() {
     try {
       return await artifactFileAction(action, { dataDir: workspaceProfile.personalData, request: input => personalHost!.request(input),
         reveal: path => shell.showItemInFolder(path), chooseDirectory: async () => {
-          const result = await dialog.showOpenDialog(mainWindow!, { title: "导出所选作品版本", properties: ["openDirectory", "createDirectory"] });
+          const result = await dialog.showOpenDialog(mainWindow!, { title: t("desktopdialog.artifact.exportTitle"), properties: ["openDirectory", "createDirectory"] });
           return result.canceled ? null : result.filePaths[0] || null;
         } });
     } finally { nativeOperations--; }
@@ -666,7 +666,7 @@ function registerPersonalIpc() {
     try {
       const response = await personalHost.request({ path: "/api/sharing/invite", method: "POST", body: grantId ? { grantId } : {} });
       const invitation = response.body as { url?: string; token?: string };
-      if (switchingWorkspace || quitting || !fromPersonal(event) || response.status !== 200 || typeof invitation?.url !== "string" || typeof invitation.token !== "string") throw new Error("连接信息暂时不可用");
+      if (switchingWorkspace || quitting || !fromPersonal(event) || response.status !== 200 || typeof invitation?.url !== "string" || typeof invitation.token !== "string") throw new Error(t("desktopstatus.connection.unavailable"));
       clipboard.writeText(JSON.stringify({ url: invitation.url, token: invitation.token }));
     } finally { nativeOperations--; }
   });
@@ -683,9 +683,9 @@ function registerPersonalIpc() {
       const response = await personalHost.request({ path: `/api/playrooms/${value.roomId}/invite`, method: "POST", body: {} });
       const invitation = response.body as { roomId?: string; url?: string; localUrl?: string };
       const raw = value.local ? invitation.localUrl : invitation.url;
-      if (switchingWorkspace || quitting || !fromPersonal(event) || response.status !== 200 || invitation.roomId !== value.roomId || typeof raw !== "string") throw new Error("邀请暂时不可用，请重新打开房间");
+      if (switchingWorkspace || quitting || !fromPersonal(event) || response.status !== 200 || invitation.roomId !== value.roomId || typeof raw !== "string") throw new Error(t("desktopstatus.invitation.unavailable"));
       const url = new URL(raw);
-      if (url.username || url.password || url.search || url.pathname !== `/g/${value.roomId}` || !/^#[A-Za-z0-9_-]{43}$/.test(url.hash) || (value.local ? url.protocol !== "http:" || url.hostname !== "127.0.0.1" : url.protocol !== "https:")) throw new Error("邀请地址不符合当前房间");
+      if (url.username || url.password || url.search || url.pathname !== `/g/${value.roomId}` || !/^#[A-Za-z0-9_-]{43}$/.test(url.hash) || (value.local ? url.protocol !== "http:" || url.hostname !== "127.0.0.1" : url.protocol !== "https:")) throw new Error(t("desktopstatus.invitation.addressMismatch"));
       clipboard.writeText(raw);
     } finally { nativeOperations--; }
   });
@@ -707,7 +707,7 @@ function registerPersonalIpc() {
     nativeOperations++;
     try {
       await personalStartup;
-      if (quitting || switchingWorkspace || !fromPersonal(event)) return { state: "failed", message: "应用正在退出或切换，没有开始新的连接。" };
+      if (quitting || switchingWorkspace || !fromPersonal(event)) return { state: "failed", message: t("desktopstatus.connection.quitting") };
       if (action.kind === "local-login") return localLogin.begin(action.agentId);
       if (action.kind === "local-login-status") return localLogin.status(action.flowId);
       if (action.kind === "local-login-cancel") return localLogin.cancel(action.flowId);
@@ -720,14 +720,14 @@ function registerPersonalIpc() {
           ...live, ...(saved || []).filter(instance => !live.some(item => item.id === instance.id)),
         ] };
       }
-      if (action.kind === "connect") return { state: "waiting", flowId: await personalServices.begin(action.serviceId), message: "请按提示完成你自己的账号登录" };
+      if (action.kind === "connect") return { state: "waiting", flowId: await personalServices.begin(action.serviceId), message: t("desktopstatus.connection.completeSignIn") };
       if (action.kind === "progress") {
         const progress = await personalServices.progress(action.flowId);
         if (progress.state === "ready") {
           const connectionIds = [];
           const instances = progress.instances.length ? progress.instances : await personalServices.registrations();
           for (const instance of instances) connectionIds.push(await registerNativeInstance(instance));
-          if (instances.some(instance => nativeRemovals.has(instance.instanceId))) return { state: "failed", flowId: action.flowId, message: "这项连接正在断开，没有重新启用。" };
+          if (instances.some(instance => nativeRemovals.has(instance.instanceId))) return { state: "failed", flowId: action.flowId, message: t("desktopstatus.connection.disconnecting") };
           return { state: "ready", flowId: action.flowId, instances: progress.instances.map(instance => ({ instanceId: instance.instanceId, name: instance.name })), connectionIds };
         }
         return { ...await personalServices.publicProgress(action.flowId), flowId: action.flowId };
@@ -739,18 +739,18 @@ function registerPersonalIpc() {
         if (latest.state === "ready") {
           const connectionIds = [];
           for (const instance of latest.instances) connectionIds.push(await registerNativeInstance(instance));
-          return { state: "ready", flowId: action.flowId, message: "登录已经完成；你可以在已连接列表中断开。", connectionIds };
+          return { state: "ready", flowId: action.flowId, message: t("desktopstatus.connection.signInComplete"), connectionIds };
         }
         await personalServices.cancel(action.flowId); return { state: "cancelled", flowId: action.flowId };
       }
       if (action.kind === "open") {
         const instance = (await personalServices.list()).find(item => item.id === action.instanceId);
-        if (!instance?.canOpen) return { state: "failed", message: "请到原服务的 App 中处理，再回来核查这件事；本机不会代你批准。" };
+        if (!instance?.canOpen) return { state: "failed", message: t("desktopstatus.connection.handleInOriginalApp") };
         await personalServices.open(action.instanceId); return { state: "ready" };
       }
       if (action.kind === "reconnect") {
         const instance = (await personalServices.registrations()).find(item => item.instanceId === action.instanceId);
-        if (!instance) return { state: "failed", message: "登录记录已不存在，请重新连接这个账号。" };
+        if (!instance) return { state: "failed", message: t("desktopstatus.connection.recordGone") };
         return { state: "ready", connectionIds: [await registerNativeInstance(instance)] };
       }
       if (action.kind === "remove") {
@@ -763,7 +763,7 @@ function registerPersonalIpc() {
           if (!connectionId && registration) connectionId = await registerNativeInstance(registration, true);
           if (connectionId) {
             const response = await personalHost.request({ path: `/api/connections/${connectionId}`, method: "DELETE" });
-            if (response.status >= 300) return { state: "failed", message: "这项连接还有进行中或待核查的事情，请先处理原任务。" };
+            if (response.status >= 300) return { state: "failed", message: t("desktopstatus.connection.pendingWork") };
             nativeConnections.delete(action.instanceId);
           }
           await personalServices.remove(action.instanceId); removed = true; nativeConnections.delete(action.instanceId);
@@ -773,7 +773,7 @@ function registerPersonalIpc() {
       }
       return { state: "waiting", ...("flowId" in action ? { flowId: action.flowId } : {}) };
     } catch {
-      return { state: "failed", ...("flowId" in action ? { flowId: action.flowId } : {}), message: "连接暂时未完成。已有任务与登录信息保留，请重试或到原服务检查账号。" };
+      return { state: "failed", ...("flowId" in action ? { flowId: action.flowId } : {}), message: t("desktopstatus.connection.incomplete") };
     } finally { nativeOperations--; }
   });
 }
@@ -812,27 +812,27 @@ function sendPersonalCommand(command: PersonalCommand) {
 }
 
 async function switchTestWorkspace(action: unknown) {
-  if (!personalMode || !personalHost || !personalServices || !localLogin || switchingWorkspace || quitting) throw new Error("工作区尚未就绪，请稍后重试");
-  if (action !== "enter" && action !== "reset" && action !== "leave") throw new Error("未知测试模式操作");
-  if (action === "enter" ? workspaceProfile.testMode : !workspaceProfile.testMode) throw new Error("当前工作区不支持这项操作");
+  if (!personalMode || !personalHost || !personalServices || !localLogin || switchingWorkspace || quitting) throw new Error(t("desktopstatus.workspace.notReady"));
+  if (action !== "enter" && action !== "reset" && action !== "leave") throw new Error(t("desktopstatus.workspace.testActionUnknown"));
+  if (action === "enter" ? workspaceProfile.testMode : !workspaceProfile.testMode) throw new Error(t("desktopstatus.workspace.testActionUnsupported"));
   // Reserve before showing a dialog, so repeated requests cannot schedule two relaunches.
   switchingWorkspace = true;
   showMobilePairingPrompt(null);
   try {
     await personalStartup;
-    if (personalStartupFailed) throw new Error("个人服务尚未恢复，请先重新启动后台核查");
-    if (nativeOperations || localLogin.hasPendingLogin() || personalServices.hasPendingLogin() || personalServices.hasUnresolvedTasks()) throw new Error("仍有登录、执行或待核查结果，请先处理后再切换");
+    if (personalStartupFailed) throw new Error(t("desktopstatus.services.notRestoredForSwitch"));
+    if (nativeOperations || localLogin.hasPendingLogin() || personalServices.hasPendingLogin() || personalServices.hasUnresolvedTasks()) throw new Error(t("desktopstatus.workspace.switchPendingWork"));
     const options: Electron.MessageBoxOptions = {
       type: "question", title: "Pile In",
-      message: action === "enter" ? "进入独立测试模式？" : action === "reset" ? "清空本轮测试并重新引导？" : "返回你的工作区？",
-      detail: action === "leave" ? "会重新打开原工作区，当前测试资料保留。本机助手的 CLI 登录不会改变。" : "应用会重新打开一个空白测试工作区。原工作区不受影响；旧测试资料保留用于恢复。本机助手的 CLI 登录仍然沿用。",
-      buttons: [action === "leave" ? "返回我的工作区" : action === "reset" ? "清空并重新引导" : "进入测试模式", "取消"], defaultId: 0, cancelId: 1, noLink: true,
+      message: action === "enter" ? t("desktopdialog.testMode.enterQuestion") : action === "reset" ? t("desktopdialog.testMode.resetQuestion") : t("desktopdialog.testMode.leaveQuestion"),
+      detail: action === "leave" ? t("desktopdialog.testMode.leaveDetail") : t("desktopdialog.testMode.resetDetail"),
+      buttons: [action === "leave" ? t("workdirs.tools.leaveTest") : action === "reset" ? t("desktopdialog.testMode.resetButton") : t("workdirs.tools.enterTest"), t("common.cancel")], defaultId: 0, cancelId: 1, noLink: true,
     };
     const answer = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
     if (answer.response !== 0) { switchingWorkspace = false; return { restarting: false }; }
     await personalHost.prepareWorkspaceSwitch();
     if (nativeOperations || localLogin.hasPendingLogin() || personalServices.hasPendingLogin() || personalServices.hasUnresolvedTasks()) {
-      personalHost.cancelWorkspaceSwitch(); throw new Error("确认期间出现新的执行或登录，请先处理后再切换");
+      personalHost.cancelWorkspaceSwitch(); throw new Error(t("desktopstatus.workspace.switchNewWork"));
     }
     await personalHost.stop(true);
     await personalServices.stop();
@@ -898,11 +898,11 @@ function configureUpdates() {
     install: async (release, file, signal, preparing) => {
       await personalStartup;
       const host = personalHost;
-      if (!host || personalStartupFailed || quitting) throw new Error("本机后台尚未就绪");
+      if (!host || personalStartupFailed || quitting) throw new Error(t("desktopstatus.host.notReady"));
       if (signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
       const status = await host.request({ path: "/api/workspace/status", method: "GET" });
       const blockingRuns = (status.body as { blockingRuns?: number } | null)?.blockingRuns;
-      if (status.status !== 200 || !Number.isSafeInteger(blockingRuns) || blockingRuns! < 0) throw new Error("无法核查任务状态");
+      if (status.status !== 200 || !Number.isSafeInteger(blockingRuns) || blockingRuns! < 0) throw new Error(t("desktopstatus.workspace.taskStatusUnknown"));
       await checkWritableBundle(bundle);
       if (blockingRuns || signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
       switchingWorkspace = updatePreparing = true;
@@ -943,20 +943,20 @@ function configureUpdates() {
 
 function installMenu() {
   const personalItems: Electron.MenuItemConstructorOptions[] = personalMode ? [
-    { label: "新聊天", accelerator: "CmdOrCtrl+N", click: () => sendPersonalCommand("new") },
-    { label: "搜索", accelerator: "CmdOrCtrl+K", click: () => sendPersonalCommand("search") },
+    { label: t("desktopmenu.newChat"), accelerator: "CmdOrCtrl+N", click: () => sendPersonalCommand("new") },
+    { label: t("desktopmenu.search"), accelerator: "CmdOrCtrl+K", click: () => sendPersonalCommand("search") },
   ] : [];
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: "Pile In", submenu: [
-      { role: "about", label: "关于 Pile In" },
-      ...(updater && updater.snapshot().phase !== "unsupported" ? [{ label: "检查更新…", click: () => { focusWindow(); void updater?.check(true); } }] : []),
-      ...(personalMode ? [{ label: "设置…", accelerator: "CmdOrCtrl+,", click: () => sendPersonalCommand("settings") }, { type: "separator" as const }] : []),
-      { role: "services" }, { type: "separator" }, { role: "hide", label: "隐藏 Pile In" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit", label: "退出 Pile In" },
+      { role: "about", label: t("desktopmenu.about") },
+      ...(updater && updater.snapshot().phase !== "unsupported" ? [{ label: t("desktopmenu.checkForUpdates"), click: () => { focusWindow(); void updater?.check(true); } }] : []),
+      ...(personalMode ? [{ label: t("desktopmenu.settings"), accelerator: "CmdOrCtrl+,", click: () => sendPersonalCommand("settings") }, { type: "separator" as const }] : []),
+      { role: "services" }, { type: "separator" }, { role: "hide", label: t("desktopmenu.hideApp") }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit", label: t("desktopmenu.quitApp") },
     ] },
-    { label: "文件", submenu: [...personalItems, ...(personalItems.length ? [{ type: "separator" as const }] : []), { role: "close" }] },
-    { label: "编辑", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    { label: "显示", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
-    { label: "窗口", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "front" }] },
+    { label: t("desktopmenu.file"), submenu: [...personalItems, ...(personalItems.length ? [{ type: "separator" as const }] : []), { role: "close" }] },
+    { label: t("desktopmenu.edit"), submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+    { label: t("desktopmenu.view"), submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }] },
+    { label: t("desktopmenu.window"), submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "front" }] },
   ]));
 }
 
@@ -1007,22 +1007,22 @@ if (!gotLock) {
         personalHost?.updateWorkspaceMatrixConnection(matrixHost?.workspaceMatrixConnection(matrixDiscoveryOrigin));
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(MATRIX_IPC.changed);
       }, snapshot => {
-        if (!personalHost || switchingWorkspace) return Promise.reject(new Error("本机 Agent 来源不可用"));
+        if (!personalHost || switchingWorkspace) return Promise.reject(new Error(t("desktopstatus.federated.agentSourceUnavailable")));
         return personalHost.federated({ action: "replace-authority", snapshot });
       }, async packet => {
         if (!personalHost || switchingWorkspace) return false;
         try { await personalHost.federated({ action: "receive-device", packet }); return true; }
         catch (error) { return error instanceof FederatedAgentBridgeError && [400, 403, 409].includes(error.status); }
       }, command => {
-        if (!personalHost || switchingWorkspace) return Promise.reject(new Error("本机 Agent 来源不可用"));
+        if (!personalHost || switchingWorkspace) return Promise.reject(new Error(t("desktopstatus.federated.agentSourceUnavailable")));
         return personalHost.federated(command);
       }, {
         account: () => {
-          if (!personalHost || switchingWorkspace || quitting) throw new Error("本机 Pile In 账号不可用");
+          if (!personalHost || switchingWorkspace || quitting) throw new Error(t("desktopstatus.federated.accountUnavailable"));
           return personalHost.managedMatrix();
         },
         open: deviceId => {
-          if (!personalHost || switchingWorkspace || quitting) throw new Error("本机 Pile In 账号不可用");
+          if (!personalHost || switchingWorkspace || quitting) throw new Error(t("desktopstatus.federated.accountUnavailable"));
           return personalHost.managedMatrix(deviceId);
         },
       }, welcomeRoom);
@@ -1065,7 +1065,7 @@ if (!gotLock) {
           return bytes.length > 0 && bytes.length <= 32_000 ? bytes.toString("base64") : undefined;
         },
         publishFederatedAgentReceipt: (receipt, signal) => {
-          if (!matrixHost || switchingWorkspace) throw new Error("Matrix Agent 回执来源不可用");
+          if (!matrixHost || switchingWorkspace) throw new Error(t("desktopstatus.federated.receiptSourceUnavailable"));
           return matrixHost.publishAgentReceipt(receipt, signal);
         },
         checkMatrixGroupDispatch: async (scope, signal) => {
@@ -1083,7 +1083,7 @@ if (!gotLock) {
           if (event.previewCheck) artifactPreviewChecker?.enqueue(event.previewCheck);
           if (!event.progressOnly && !quitting && !switchingWorkspace) personalNotifications?.invalidate();
           if (event.agentCardPending && personalNotifications?.enabled && !automation.enabled && !BrowserWindow.getFocusedWindow() && Notification.isSupported()) {
-            const request = new Notification({ title: "Pile In", body: "有访客请求与 Agent 对话。打开审批即可处理。" });
+            const request = new Notification({ title: "Pile In", body: t("desktopnotification.visitorCard.body") });
             request.on("click", () => {
               focusWindow();
               const contents = mainWindow?.webContents;

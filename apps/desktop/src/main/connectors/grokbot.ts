@@ -14,6 +14,7 @@
 // returns, so the parser can be calibrated.
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { t } from "../../shared/locale";
 import { decode, encode, type ProtoMessage, type Schema } from "./proto";
 import { askPrompt, parseDrafts, truncate, HISTORY_ON_CONNECT, MAX_TEXT, type AgentEvent, type AgentInfo, type InboundMessage, type Choice } from "./protocol";
 import { NotSentError, UnknownApprovalError, type Connector, type ConnectorState, type Emitter, type Trace, type NativeApproval } from "./types";
@@ -719,11 +720,11 @@ export class GrokBotConnector implements Connector {
       }
       const answer = body.respondedValue ?? body.answer;
       const rawAnswer = typeof answer === "string" ? answer : (answer as { value?: unknown } | undefined)?.value;
-      const card: NativeApproval = { id, revision, requestGeneration, title: permission ? `Grok Bot 请求本机权限：${textOf(permission.action) || "使用电脑"}` : textOf(widget.prompt) || textOf(widget.title) || "Grok Bot needs your answer",
+      const card: NativeApproval = { id, revision, requestGeneration, title: permission ? t("desktopstatus.grok.permissionRequest", { action: textOf(permission.action) || t("desktopstatus.grok.useComputer") }) : textOf(widget.prompt) || textOf(widget.title) || "Grok Bot needs your answer",
         ...(permission ? { originalAppOnly: true } : {}),
         choices: options.map((o, i) => ({ key: `g${revision}_${i}`, label: o.label })), state: answered ? "resolved" : "pending",
         ...(related ? { replyTo: reply.messageId } : sameRequest && prior?.card.replyTo ? { replyTo: prior.card.replyTo } : {}),
-        ...(answered ? { source: sameRequest && prior?.card.source === "agentroom" ? "agentroom" : "original", choiceLabel: permission ? ({ once: "允许一次", always: "已在原应用设置持续允许", denied: "已拒绝", expired: "已过期" }[permissionState!] || "已在 Grok Bot 处理") : body.widgetSkipped === true || body.widgetDismissed === true ? "已跳过" : options.find(o => o.value === rawAnswer)?.label || "已在 Grok Bot 处理" } : {}) };
+        ...(answered ? { source: sameRequest && prior?.card.source === "agentroom" ? "agentroom" : "original", choiceLabel: permission ? ({ once: t("desktopstatus.grok.allowOnce"), always: t("desktopstatus.grok.alwaysAllowed"), denied: t("approvals.status.rejected"), expired: t("matrixagents.status.expired") }[permissionState!] || t("desktopstatus.grok.handledElsewhere")) : body.widgetSkipped === true || body.widgetDismissed === true ? t("desktopstatus.grok.skipped") : options.find(o => o.value === rawAnswer)?.label || t("desktopstatus.grok.handledElsewhere") } : {}) };
       if (answered) this.widgets.delete(id); else this.widgets.add(id);
       if (related && !answered) { reply.waiting = true; reply.settled = false; reply.runningObserved = false; this.terminalCandidate = ""; reply.resumeAfter = Math.max(reply.resumeAfter ?? 0, ...entries.map(item => Number(item.seq ?? 0))); reply.resumeUpdated = Math.max(reply.resumeUpdated ?? 0, ...entries.map(item => Number(item.updated_seq ?? 0))); if (!reply.cards.includes(id)) reply.cards.push(id); this.persistTurn(); }
       this.nativeCards.set(id, { card, options, updated: Number(entry.updated_seq ?? 0), seq, requestId: operation }); observed.add(id);
@@ -761,7 +762,7 @@ export class GrokBotConnector implements Connector {
       this.ownTexts.add(value.trim()); if (current.card.replyTo === this.personalReply?.messageId) this.rememberWidgetAnswer(externalId, value);
     }
     this.widgets.delete(externalId);
-    current.card = { ...current.card, state: "resolved", source: "agentroom", choiceLabel: current.options.find(option => option.value === value)?.label || "已跳过" };
+    current.card = { ...current.card, state: "resolved", source: "agentroom", choiceLabel: current.options.find(option => option.value === value)?.label || t("desktopstatus.grok.skipped") };
     this.emitter?.approval?.(current.card);
     this.emitter?.emit({ type: "approval_cancel", external_id: externalId });
     if (this.personalReply?.waiting && !this.widgets.size) {

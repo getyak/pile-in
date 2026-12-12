@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { t } from '../shared/locale';
 
 export function backgroundAutomation() { return process.env.AGENTROOM_AUTOMATION_MODE === 'background'; }
 export function automationWindowOptions() {
@@ -12,5 +13,9 @@ export function resolveAutomation(env: NodeJS.ProcessEnv, revision: string) {
   if (mode !== 'background' && mode !== 'visible') throw new Error('Invalid native automation mode');
   if (!env.AGENTSTUDIO_USER_DATA_DIR || !isAbsolute(env.AGENTSTUDIO_USER_DATA_DIR)) throw new Error('Native automation requires an isolated absolute profile');
   if (env.AGENTROOM_EXPECTED_BUILD_REF !== revision) throw new Error(`Native automation build mismatch: expected ${env.AGENTROOM_EXPECTED_BUILD_REF || 'missing'}, actual ${revision}`);
-  return { enabled: true, visible: mode === 'visible', title: `Pile In · 自动化验收 · ${revision.slice(0, 8)}` };
+  return {
+    enabled: true, visible: mode === 'visible',
+    // The window title follows the language the main process owns, so read it on access.
+    get title() { return t('desktopstatus.window.automationTitle', { revision: revision.slice(0, 8) }); },
+  };
 }
