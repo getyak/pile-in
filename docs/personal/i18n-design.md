@@ -184,8 +184,8 @@ resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
 已交付（分支 `codex/i18n-foundation`）：
 
 - `packages/i18n`：语言表与元数据、检测与回退、翻译器（插值与复数）、Intl 格式化缓存、覆盖检查、七个命名空间（`nav`、`common`、`settings`、`time`、`preferences`、`chatlist`、`approvals`）的四语言文案、单元测试、iOS 生成脚本。
-- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签；阶段 1 的第一个命名空间「设置与偏好」（偏好对话框的标题、页签、聊天回应、记忆、运行说明、桌面通知）已四语言化；阶段 1 的第二个命名空间「会话列表」（筛选与搜索、行状态与无障碍标签、置顶、归档、空状态、会话菜单）已四语言化，`MessengerNavigation.tsx` 不再含硬编码中文；阶段 1 的第三个命名空间「审批收件箱」（分类筛选、状态页签、审批与访客状态、来源会话、时间标签、发送者身份、空状态）已四语言化；阶段 1 的第四个命名空间「审批详情」（来源卡片、决定标题、范围与字段标签、回执、授权状态、审批说明）已四语言化，日期与字符计数改用当前语言的 Intl 格式化。
+- `apps/personal`：`i18n.ts`、`use-i18n.ts`、`LanguageSettings.tsx`；导航栏与时间模块改为按语言渲染；设置新增"语言"页签；阶段 1 的第一个命名空间「设置与偏好」（偏好对话框的标题、页签、聊天回应、记忆、运行说明、桌面通知）已四语言化；阶段 1 的第二个命名空间「会话列表」（筛选与搜索、行状态与无障碍标签、置顶、归档、空状态、会话菜单）已四语言化，`MessengerNavigation.tsx` 不再含硬编码中文；阶段 1 的第三个命名空间「审批收件箱」（分类筛选、状态页签、审批与访客状态、来源会话、时间标签、发送者身份、空状态）已四语言化；阶段 1 的第四个命名空间「审批详情」（来源卡片、决定标题、范围与字段标签、回执、授权状态、审批说明）已四语言化，日期与字符计数改用当前语言的 Intl 格式化；关系审批（好友申请、群聊邀请、Agent 授权的条目与详情）也已四语言化，`RelationshipApprovals.tsx` 不再含硬编码中文。
 - `apps/marketing`：`locales.mjs`、`locales.test.mjs` 与 `test` 脚本。
 - 本设计文档与文档索引、client test ID 的更新。
 
-未交付：其余命名空间的翻译（关系审批 `RelationshipApprovals`、访客申请 `AgentShareControls` 等仍是简体中文）、服务端与桌面主进程、iOS 的 `.lproj`、移动端、账号级同步、官网繁体与日文页面、lint 规则。
+未交付：其余命名空间的翻译（访客申请 `AgentShareControls`、作品提议 `CreationCard` 等仍是简体中文）、服务端与桌面主进程、iOS 的 `.lproj`、移动端、账号级同步、官网繁体与日文页面、lint 规则。
