@@ -302,7 +302,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let decided: Status = try await read("check-approval", at: endpoint)
         XCTAssertTrue(decided.ok)
 
-        back(in: app)
+        tap(app.buttons["room-approval-close"])
         wait(identified("room-inbox-empty", in: app))
         tap(identified("room-inbox-history", in: app))
         wait(request)
@@ -592,6 +592,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(accepted.ok)
         let released: Status = try await read("release-account-state", at: endpoint)
         XCTAssertTrue(released.ok)
+        tap(app.buttons["room-approval-close"])
         tap(tab("Friends", in: app))
         wait(identified("room-friend-" + fixture.peerCode, in: app))
     }
@@ -832,6 +833,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertTrue(receipt.ok)
         }
 
+        tap(app.buttons["room-approval-close"])
         tap(tab("Agents", in: app))
         tap(app.buttons["room-manage-shares"])
         for audience in ["friend", "email", "public"] {
@@ -1904,8 +1906,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             tap(tab("Inbox", in: app))
             tap(identified("room-sent-agent-requests", in: app))
             wait(identified("room-sent-agent-list", in: app))
-            wait(app.staticTexts["Request withdrawn"].firstMatch)
-            wait(app.staticTexts["Request approved"].firstMatch)
+            wait(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-sent-agent-expand-withdrawn-")).firstMatch)
+            tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-sent-agent-expand-approved-")).firstMatch)
             tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-sent-agent-open-")).firstMatch)
             wait(message(inference.reply, in: app))
             back(in: app)

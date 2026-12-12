@@ -2995,7 +2995,7 @@ struct RoomApprovalView: View {
                 }
             }
         }
-        .background(RoomTheme.page.ignoresSafeArea())
+        .background(RoomTheme.surface.ignoresSafeArea())
         .navigationTitle("Request")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
@@ -3012,24 +3012,22 @@ struct RoomApprovalView: View {
 
     private func approvalContent(_ approval: RoomApproval, review: @escaping (RoomApprovalChoice, RoomApproval) -> Void,
                                  submitting: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
                 approval.inboxGlyph
-                Text(approval.displayTitle)
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("room-approval-title")
-                if !approval.source.isEmpty {
-                    Text(approval.source)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(approval.displayTitle)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("room-approval-title")
+                    if !approval.source.isEmpty {
+                        Text(approval.source).font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
             }
             if !approval.summary.isEmpty {
                 Text(approval.summary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(RoomTheme.surface, in: .rect(cornerRadius: 17))
                     .textSelection(.enabled)
             }
             if let preview = approval.preview, !preview.isEmpty {
@@ -3039,12 +3037,13 @@ struct RoomApprovalView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(RoomTheme.surface, in: .rect(cornerRadius: 17))
+                .background(RoomTheme.page, in: .rect(cornerRadius: 12))
             }
             if approval.sourceConsent == .unavailable {
                 Label("Request unavailable", systemImage: "tray")
                     .font(.subheadline)
             } else if approval.isRoomPending && !approval.choices.isEmpty {
+                Divider()
                 approvalActions(approval, review: review).disabled(submitting)
             } else {
                 Label(approval.roomStateTitle, systemImage: approval.roomStateSymbol)
@@ -3068,7 +3067,7 @@ struct RoomApprovalView: View {
             }
             if submitting { ProgressView("Recording decision") }
         }
-        .padding(24)
+        .padding(20)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
     }
@@ -3108,7 +3107,8 @@ struct RoomApprovalView: View {
                     }
                 } label: {
                     Label("Choose access duration", systemImage: "clock")
-                        .frame(minHeight: 44)
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .accessibilityIdentifier("room-approval-duration")
             }
@@ -3125,11 +3125,11 @@ struct RoomApprovalView: View {
             review(choice, approval)
         } label: {
             Text(approval.displayTitle(for: choice))
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 13)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 36)
         }
         .buttonStyle(.bordered)
+        .tint(choice.reviewRole == .destructive || choice.id == "decline" ? RoomTheme.danger : RoomTheme.accent)
         .accessibilityIdentifier("room-choice-\(choice.id)")
     }
 }
