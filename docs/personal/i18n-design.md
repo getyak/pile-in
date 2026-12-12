@@ -158,7 +158,7 @@ resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
 - 类型门禁：`satisfies NamespaceCatalogs<keyof typeof en>` 让缺键在编译期失败。
 - 新增 lint：禁止在 personal、mobile、desktop 源码里出现中文字面量，迁移期间按目录逐步收紧。
 - e2e 继续只按 `data-testid` 选择；语言相关断言只检查 testid 与 `document.documentElement.lang`。
-- 术语表 `docs/personal/i18n-glossary.md` 与翻译记忆在阶段 1 之前建立。
+- 术语表 [`docs/personal/i18n-glossary.md`](i18n-glossary.md) 已建立，机器初稿与人工校对都以它为准；翻译记忆随阶段 1 补充。
 
 ## 10. 验收标准
 
