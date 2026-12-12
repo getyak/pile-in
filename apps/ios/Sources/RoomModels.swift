@@ -1943,3 +1943,15 @@ struct RoomSharedConversation: Decodable, Sendable {
     let readSequence: Int?
     let readBaseline: Int?
 }
+
+extension RoomSentAgentRequest.Status {
+    var activityPhase: SentRequestPhase {
+        switch self {
+        case .pending: .pending
+        case .approved: .approved
+        case .denied: .denied
+        case .withdrawn: .withdrawn
+        case .expired: .expired
+        }
+    }
+}

@@ -85,7 +85,11 @@ struct RoomRootView: View {
         }
         .onOpenURL { url in
             Task {
-                if let routeID = AgentRunActivityAttributes.routeID(for: url) {
+                if url == SentRequestAttributes.url, store.session != nil, store.sentAgentRequestsRevision != nil {
+                    sheet = nil
+                    tab = .inbox
+                    inboxPath = [.sentRequests]
+                } else if let routeID = AgentRunActivityAttributes.routeID(for: url) {
                     if let chat = await store.openAgentRunActivity(routeID) { showChat(chat) }
                 } else if store.session != nil, RoomMatrixFriendAddress.peer(in: url.absoluteString) != nil {
                     sheet = .matrixInvite(url.absoluteString)
@@ -145,7 +149,7 @@ struct RoomRootView: View {
             }
             Tab("Inbox", systemImage: "tray", value: RoomTab.inbox) {
                 NavigationStack(path: $inboxPath) {
-                    RoomInboxView(store: store, pendingRequests: pendingRequests, invitationCount: invitationCount) {
+                    RoomInboxView(store: store, pendingRequests: pendingRequests, invitationCount: invitationCount, navigate: { inboxPath.append($0) }) {
                         friendPath.removeAll()
                         tab = .friends
                     }
@@ -368,6 +372,10 @@ struct RoomRootView: View {
     private func showNotice(_ notice: RoomPushNotice) {
         guard store.session != nil else { return }
         switch notice.kind {
+        case "request-result":
+            sheet = nil
+            tab = .inbox
+            inboxPath = [.sentRequests]
         case "approval":
             guard let approval = store.approval(for: notice) else { return }
             sheet = nil
@@ -1137,6 +1145,8 @@ private struct RoomInboxView: View {
     let store: RoomStore
     let pendingRequests: [RoomApproval]
     let invitationCount: Int
+    let navigate: (RoomInboxDestination) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     let showAgentInvitations: () -> Void
 
     private var hasInvitations: Bool {
@@ -1149,75 +1159,159 @@ private struct RoomInboxView: View {
 
     var body: some View {
         List {
-            RoomDirectoryHeading(title: "Inbox")
-                .roomDirectoryHeadingRow()
-            if !pendingRequests.isEmpty || hasInvitations {
-                Section("Needs your attention") {
-                    if hasInvitations { agentInvitations }
-                    ForEach(pendingRequests) { RoomInboxRequestRow(approval: $0) }
-                }
-            } else {
-                if store.busy && !hasHistory {
-                    RoomLoadingView(title: "Loading requests")
-                        .listRowBackground(Color.clear)
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 38, weight: .medium))
-                            .foregroundStyle(RoomTheme.online)
-                            .accessibilityHidden(true)
-                            .padding(.bottom, 4)
-                        Text("You're all caught up").font(.title3.bold())
-                        Text("New requests and invitations will appear here.")
-                            .font(.subheadline)
-                            .foregroundStyle(RoomTheme.secondaryText)
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                    .listRowBackground(Color.clear)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("room-inbox-empty")
-                }
-            }
             if store.sentAgentRequestsRevision != nil || hasHistory {
-                Section {
-                    if store.sentAgentRequestsRevision != nil {
-                        NavigationLink(value: RoomInboxDestination.sentRequests) {
-                            Label("Sent Agent requests", systemImage: "paperplane")
-                        }
-                        .listRowBackground(RoomTheme.surface)
-                        .accessibilityIdentifier("room-sent-agent-requests")
+                let layout = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                layout { shortcuts }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 12, trailing: 18))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
+            if hasInvitations {
+                Button(action: showAgentInvitations) {
+                    HStack(spacing: 13) {
+                        RoomRequestGlyph(symbol: "sparkles", tint: RoomTheme.accent)
+                        Text("Agent invitations").font(.headline)
+                        Spacer()
+                        if invitationCount > 0 { RoomChatUnreadIndicator(count: invitationCount) }
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
                     }
-                    if hasHistory {
-                        NavigationLink(value: RoomInboxDestination.history) {
-                            Label("Request history", systemImage: "clock.arrow.circlepath")
-                        }
-                        .listRowBackground(RoomTheme.surface)
-                        .accessibilityIdentifier("room-inbox-history")
+                    .padding(15)
+                }
+                .buttonStyle(.plain)
+                .roomDirectoryListRow()
+                .accessibilityIdentifier("room-received-agent-inbox")
+            }
+            if !pendingRequests.isEmpty {
+                HStack(spacing: 7) {
+                    Text("Needs your attention")
+                    Text(pendingRequests.count.formatted()).monospacedDigit()
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(RoomTheme.secondaryText)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .accessibilityAddTraits(.isHeader)
+                ForEach(pendingRequests) { RoomInboxRequestRow(approval: $0) }
+            } else if !hasInvitations {
+                Group {
+                    if store.busy && !hasHistory {
+                        RoomLoadingView(title: "Loading requests")
+                    } else {
+                        RoomClearInbox()
+                            .accessibilityIdentifier("room-inbox-empty")
                     }
                 }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(RoomTheme.page.ignoresSafeArea())
+        .roomList()
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh() }
         .accessibilityIdentifier("room-approval-list")
     }
 
-    private var agentInvitations: some View {
-        Button(action: showAgentInvitations) {
-            LabeledContent {
-                if invitationCount > 0 { Text(invitationCount.formatted()) }
-            } label: {
-                Label("Agent invitations", systemImage: "sparkles")
+    @ViewBuilder private var shortcuts: some View {
+        if store.sentAgentRequestsRevision != nil {
+            Button { navigate(.sentRequests) } label: {
+                shortcut("Sent requests", "paperplane.fill")
             }
+            .accessibilityIdentifier("room-sent-agent-requests")
         }
-        .listRowBackground(RoomTheme.surface)
-        .accessibilityIdentifier("room-received-agent-inbox")
+        if hasHistory {
+            Button { navigate(.history) } label: {
+                shortcut("History", "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("room-inbox-history")
+        }
+    }
+
+    private func shortcut(_ title: LocalizedStringKey, _ icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).foregroundStyle(RoomTheme.accent)
+            Text(title)
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .background(RoomTheme.surface, in: .capsule)
+        .contentShape(.capsule)
+    }
+}
+
+private struct RoomClearInbox: View {
+    var body: some View {
+        VStack(spacing: 9) {
+            Canvas { context, _ in
+                let ink = Color(red: 0.33, green: 0.31, blue: 0.91)
+                let center = CGPoint(x: 120, y: 76)
+                context.fill(Path(ellipseIn: CGRect(x: 6, y: -32, width: 228, height: 216)),
+                             with: .radialGradient(Gradient(colors: [ink.opacity(0.17), .clear]),
+                                                   center: center, startRadius: 0, endRadius: 108))
+                var trail = Path()
+                trail.move(to: .init(x: 13, y: 107))
+                trail.addCurve(to: .init(x: 75, y: 94), control1: .init(x: 61, y: 150), control2: .init(x: 111, y: 92))
+                trail.addCurve(to: .init(x: 117, y: 76), control1: .init(x: 45, y: 98), control2: .init(x: 91, y: 142))
+                context.stroke(trail, with: .color(RoomTheme.accent.opacity(0.43)),
+                               style: .init(lineWidth: 1.6, lineCap: .round, dash: [3, 5]))
+                func fold(_ points: [CGPoint], _ colors: [Color]) {
+                    var path = Path()
+                    path.addLines(points)
+                    path.closeSubpath()
+                    context.fill(path, with: .linearGradient(Gradient(colors: colors),
+                        startPoint: .init(x: 90, y: 95), endPoint: .init(x: 168, y: 20)))
+                }
+                let tip = CGPoint(x: 173, y: 22)
+                let crease = CGPoint(x: 112, y: 78)
+                fold([.init(x: 74, y: 61), tip, crease], [.init(red: 0.57, green: 0.64, blue: 1), .cyan])
+                fold([crease, tip, .init(x: 111, y: 105)], [Color.indigo, ink])
+                fold([.init(x: 111, y: 105), .init(x: 123, y: 81), .init(x: 137, y: 87)], [.indigo, .white])
+                fold([.init(x: 120, y: 81), tip, .init(x: 156, y: 106)], [ink, .init(red: 0.54, green: 0.59, blue: 1)])
+                for (x, y, r) in [(64.0, 37.0, 5.0), (198, 72, 7), (182, 111, 3)] {
+                    var mark = context.resolve(Image(systemName: "sparkle"))
+                    mark.shading = .color(RoomTheme.accent.opacity(0.6))
+                    context.draw(mark,
+                                 in: CGRect(x: x-r, y: y-r, width: r*2, height: r*2))
+                }
+            }
+            .frame(width: 240, height: 150)
+            .accessibilityHidden(true)
+            Text("You're all caught up").font(.title3.bold())
+            Text("New requests and invitations will appear here.")
+                .font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                .frame(maxWidth: 258)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 42)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct RoomRequestGlyph: View {
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: 44, height: 44)
+            .background(tint.opacity(0.10), in: .circle)
+            .accessibilityHidden(true)
+    }
+}
+
+extension RoomApproval {
+    var inboxGlyph: RoomRequestGlyph {
+        if id.hasPrefix("request/") { return .init(symbol: "person.badge.plus", tint: RoomTheme.online) }
+        if id.hasPrefix("group-invite/") { return .init(symbol: "person.2.fill", tint: .blue) }
+        if isCardAccessRequest { return .init(symbol: "bubble.left.and.text.bubble.right.fill", tint: RoomTheme.accent) }
+        return .init(symbol: "lock.shield.fill", tint: RoomTheme.attention)
     }
 }
 
@@ -1246,10 +1340,27 @@ private struct RoomInboxRequestRow: View {
 
     var body: some View {
         NavigationLink(value: RoomInboxDestination.request(approval)) {
-            RoomIdentityRow(name: approval.displayTitle, detail: approval.summary, kind: .inbox,
-                            status: approval.isRoomPending ? approval.source : "\(approval.source) · \(approval.roomStateTitle)")
-                .padding(.horizontal, 11)
-                .padding(.vertical, 3)
+            HStack(alignment: .top, spacing: 13) {
+                approval.inboxGlyph
+                VStack(alignment: .leading, spacing: 5) {
+                    if !approval.source.isEmpty && !approval.id.hasPrefix("request/") {
+                        Text(approval.source).font(.caption.weight(.medium)).foregroundStyle(RoomTheme.secondaryText)
+                    }
+                    Text(approval.displayTitle).font(.headline).lineLimit(3)
+                    if !approval.summary.isEmpty {
+                        Text(approval.summary).font(.subheadline).foregroundStyle(RoomTheme.secondaryText).lineLimit(2)
+                    }
+                    if !approval.isRoomPending {
+                        Text(approval.roomStateTitle).font(.caption.weight(.semibold)).foregroundStyle(RoomTheme.accent)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    .padding(.top, 14)
+            }
+            .padding(16)
+            .contentShape(.rect)
+            .accessibilityElement(children: .combine)
         }
         .roomDirectoryListRow()
         .accessibilityIdentifier("room-approval-\(approval.id)")
@@ -1287,6 +1398,8 @@ private struct RoomSentAgentRequestsView: View {
                         Text(value.title).tag(Optional(value))
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 .accessibilityIdentifier("room-sent-agent-status-filter")
                 if let problem { Text(problem).foregroundStyle(.secondary) }
                 if let loadedPage = page {
@@ -1311,10 +1424,8 @@ private struct RoomSentAgentRequestsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(RoomTheme.page.ignoresSafeArea())
-        .navigationTitle("Sent Agent requests")
+        .roomList()
+        .navigationTitle("Sent requests")
         .searchable(text: $query, prompt: "Agent or sender")
         .onChange(of: query) { _, _ in pageReset() }
         .onChange(of: status) { _, _ in pageReset() }
@@ -1332,45 +1443,13 @@ private struct RoomSentAgentRequestsView: View {
     }
 
     private func requestRow(_ item: RoomSentAgentRequest) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            RoomIdentityRow(name: item.agentName, detail: item.owner.name, kind: .agent)
-            if let summary = item.summary {
-                Text(summary).font(.subheadline).lineLimit(2)
-            }
-            Text(item.status.title)
-                .font(.subheadline.weight(.medium))
-                .accessibilityIdentifier("room-sent-agent-status-\(item.id)")
-            Text(item.requestedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let expiresAt = item.expiresAt {
-                Text("Access until \(expiresAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if item.canOpen {
-                Button {
-                    Task { await act(item, withdraw: false) }
-                } label: {
-                    Text("Open original conversation").frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("room-sent-agent-open-\(item.id)")
-                if item.status == .pending {
-                    Button {
-                        Task { await act(item, withdraw: true) }
-                    } label: {
-                        Text("Withdraw request").frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("room-sent-agent-withdraw-\(item.id)")
-                }
-            } else {
-                Text("Conversation access ended")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(.borderless)
-        .disabled(busy)
+        RoomSentRequestCard(item: item, tracked: store.requestActivity.requestID == item.id,
+                            open: { Task { await act(item, withdraw: false) } },
+                            withdraw: { Task { await act(item, withdraw: true) } },
+                            track: { store.toggleRequestActivity(item, sessionID: sessionID) })
+            .disabled(busy)
+            .padding(.horizontal, 16)
+            .roomDirectoryListRow()
     }
 
     private func pageReset() {
@@ -1384,6 +1463,7 @@ private struct RoomSentAgentRequestsView: View {
             let result = try await store.sentAgentRequests(sessionID: sessionID, query: load.query, status: load.status, before: load.cursor)
             guard !Task.isCancelled, store.accountSessionID == sessionID, load.query == query, load.status == status,
                   load.cursor == before, load.refreshVersion == refreshVersion, load.revision == store.sentAgentRequestsRevision else { return }
+            store.reconcileRequests(result.requests, sessionID: sessionID)
             page = result
             problem = nil
         } catch is CancellationError {
@@ -1410,6 +1490,79 @@ private struct RoomSentAgentRequestsView: View {
             problem = error.localizedDescription
             if let status = (error as? RoomServerError)?.status, [404, 409].contains(status) { refreshVersion += 1 }
         }
+    }
+}
+
+private struct RoomSentRequestCard: View {
+    let item: RoomSentAgentRequest
+    let tracked: Bool
+    let open: () -> Void
+    let withdraw: () -> Void
+    let track: () -> Void
+    @State private var confirming = false
+
+    private var tint: Color {
+        switch item.status {
+        case .pending: RoomTheme.attention
+        case .approved: RoomTheme.online
+        case .denied: RoomTheme.danger
+        case .expired, .withdrawn: RoomTheme.secondaryText
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                RoomRequestGlyph(symbol: item.status.activityPhase.symbol, tint: tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.agentName).font(.headline)
+                    Text(item.owner.name).font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                }
+                Spacer(minLength: 0)
+                if item.status == .pending {
+                    Button(action: track) {
+                        Image(systemName: tracked ? "bell.fill" : "bell").frame(width: 44, height: 44)
+                    }
+                    .contentTransition(.symbolEffect(.replace))
+                    .accessibilityLabel(tracked ? "Stop tracking request" : "Track request")
+                    .accessibilityIdentifier("room-sent-agent-track-\(item.id)")
+                }
+            }
+            if let summary = item.summary, !summary.isEmpty {
+                Text(summary).font(.subheadline).lineLimit(3)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.status.title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                    .accessibilityIdentifier("room-sent-agent-status-\(item.id)")
+                Text(item.requestedAt.formatted(date: Calendar.current.isDateInToday(item.requestedAt) ? .omitted : .abbreviated, time: .shortened))
+                if let expiresAt = item.expiresAt {
+                    Text("Access until \(expiresAt.formatted(date: .abbreviated, time: .shortened))")
+                }
+                if !item.canOpen { Text("Conversation access ended") }
+            }
+            .font(.caption).foregroundStyle(RoomTheme.secondaryText)
+            if item.canOpen {
+                Divider()
+                HStack {
+                    Button(action: open) { Label("Open chat", systemImage: "bubble.left").frame(minHeight: 44) }
+                        .accessibilityIdentifier("room-sent-agent-open-\(item.id)")
+                    Spacer()
+                    if item.status == .pending {
+                        Button(role: .destructive) { confirming = true } label: {
+                            Text("Withdraw").frame(minHeight: 44)
+                        }
+                            .accessibilityIdentifier("room-sent-agent-withdraw-\(item.id)")
+                            .confirmationDialog("Withdraw request?", isPresented: $confirming, titleVisibility: .visible) {
+                                Button("Withdraw request", role: .destructive, action: withdraw)
+                            }
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+            }
+        }
+        .padding(.top, 15)
+        .padding(.bottom, item.canOpen ? 4 : 15)
+        .buttonStyle(.borderless)
     }
 }
 

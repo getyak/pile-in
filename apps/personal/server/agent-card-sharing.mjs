@@ -12,7 +12,7 @@ export const agentCardActions = {
   'card-access-requests': ['actorCode', 'before', 'status'],
   'card-access-answer': ['actorCode', 'conversationId', 'requestId', 'decision', 'expectedShareExpiresAt'],
   'card-received': ['actorCode', 'before', 'verifyConversationIds', 'scope', 'ownerCode'],
-  'card-sent-requests': ['actorCode', 'before', 'query', 'status'],
+  'card-sent-requests': ['actorCode', 'before', 'query', 'status', 'requestId'],
   'card-sent-request-open': ['actorCode', 'requestId'],
   'card-sent-request-withdraw': ['actorCode', 'requestId'],
   'card-received-answer': ['actorCode', 'cardId', 'decision'],
@@ -634,7 +634,8 @@ export class AgentCardSharing {
     if (status !== undefined && !sentRequestStatuses.has(status)) throw invalid();
     const query = input.query === undefined ? '' : draftField(input.query, 80, true);
     return this.directory.transaction(() => {
-      const rows = this.sentRequestRows(session.code, { before, query, status });
+      const requestId = input.requestId === undefined ? null : validate(uuidPattern, input.requestId);
+      const rows = this.sentRequestRows(session.code, { before, query, status, requestId });
       const page = rows.slice(0, receivedPageSize);
       const last = page.at(-1);
       return {
@@ -1343,6 +1344,9 @@ export class AgentCardSharing {
       for (const job of cancelled) this.setMessage(job.id, 'denied');
     }
     this.directory.bump(card.owner, ...(conversation.account ? [conversation.account] : []));
+    if (access === 'pending' && conversation.account && card.audience !== 'public') {
+      this.directory.mobilePush?.enqueue(conversation.account, { kind: 'request-result', noticeId: 'sent', eventId: requestId });
+    }
     return expiresAt;
   }
 

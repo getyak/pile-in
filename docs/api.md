@@ -733,7 +733,9 @@ Explicit role planning now accepts 0–3 model-authored roles; a proposed group 
 
 待批准的会话响应带有 `pendingRequestId`。当前获准访问该会话的收件人或原访客可调用 `card-withdraw`，传入 `token`、`conversationId` 和该请求 ID。撤回会清除待批请求、保留原会话及标记为 `withdrawn` 的本条消息，之后可再次申请。重放已撤回的请求返回当前会话且不影响后来发起的申请。主人先批准或请求已变更时返回 `409 card_request_changed`。过期、撤销和会话身份使用现有校验。撤回内容不进入 Agent 执行上下文。
 
-好友服务通过 `cardSentRequests` 公布申请记录能力。`card-sent-requests` 要求当前已验证登录及其 `actorCode`，可选 `query` 匹配 Agent 或分享者、`status` 过滤待批、批准、拒绝、撤回或过期、`before` 续页。每条记录独立保留 `requestId`、`conversationId`、`requestedAt` 和已知决定时间或授权期限。同一会话后来发出的申请不会覆盖原回执。旧库恢复仍能识别的旧请求，缺少的历史决定时间保持为空。通过 `card-sent-request-open` 或 `card-sent-request-withdraw` 传入当前 `actorCode` 和准确 `requestId` 后复核原始会话权限，撤销或已移除的好友关系不再提供可打开的链接。匿名访客仍可在自己原会话中撤回。
+好友服务通过 `cardSentRequests` 公布申请记录能力。`card-sent-requests` 要求当前已验证登录及其 `actorCode`，可选 `requestId` 精确查询本人某条申请、`query` 匹配 Agent 或分享者、`status` 过滤待批、批准、拒绝、撤回或过期、`before` 续页。每条记录独立保留 `requestId`、`conversationId`、`requestedAt` 和已知决定时间或授权期限。同一会话后来发出的申请不会覆盖原回执。旧库恢复仍能识别的旧请求，缺少的历史决定时间保持为空。通过 `card-sent-request-open` 或 `card-sent-request-withdraw` 传入当前 `actorCode` 和准确 `requestId` 后复核原始会话权限，撤销或已移除的好友关系不再提供可打开的链接。匿名访客仍可在自己原会话中撤回。
+
+已登录访客的定向 Agent 申请首次获批或被拒后，好友服务向申请人已注册的设备投递一次结果提醒（`kind=request-result`，`noticeId=sent`）。推送按申请去重，只包含通用提醒及账号、服务校验字段。iOS 核对身份后重新拉取已发送列表，不从提醒推断结果。
 
 网页通过验证账号的 Cookie 调用同源 `POST /api/agent-runner`，并附当前页面的 `actorCode`。账号已切换时返回 `409 friend_login_changed`，旧客户端可以省略该字段。`start-pair` 可同时传入 `platform`（`darwin`、`linux`、`wsl2`）和 `harness`（`codex`、`pi`），将一次性码绑定到所选运行环境。两项均省略时兼容旧网页。CLI 上报的系统或助手与绑定不一致时返回 `409 runner_pair_target_mismatch`，保留配对码供正确的运行器使用。`chat` 接受 `runnerId`、可选的 `limit` 和 `before`，返回 `turns`、`runner` 和下一页的 `nextBefore`。`send` 接受 `runnerId`、`clientId` 和正文。`cancel` 接受 `runnerId` 和 `jobId`，正在运行的任务须等运行器回执才显示已取消。
 

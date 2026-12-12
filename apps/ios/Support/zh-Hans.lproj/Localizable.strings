@@ -13,7 +13,7 @@
 "Microphone ready. Hold again to speak." = "麦克风已就绪，再按住说话。";
 "Agents" = "Agent";
 "Agent" = "Agent";
-"Inbox" = "待办";
+"Inbox" = "收件箱";
 "Needs your attention" = "待处理";
 "You're all caught up" = "没有待处理的请求";
 "New requests and invitations will appear here." = "新请求和邀请会显示在这里。";
@@ -839,3 +839,13 @@
 "View contact" = "查看联系人";
 "The sender provided this name. Check with the contact before requesting access." = "名称由分享者提供。申请使用前，请先与联系人确认。";
 "Agent card · %@" = "Agent 名片 · %@";
+"Sent requests" = "已发送";
+"History" = "历史记录";
+"Track request" = "跟踪申请";
+"Stop tracking request" = "停止跟踪申请";
+"Withdraw" = "撤回";
+"Withdraw request?" = "撤回这条申请？";
+"Awaiting approval" = "等待审批";
+"Pile In · Agent request" = "Pile In · Agent 申请";
+"Open to check status" = "打开查看最新状态";
+"Live Activities are unavailable. Check Settings and try again." = "实时活动暂不可用，请检查系统设置后重试。";

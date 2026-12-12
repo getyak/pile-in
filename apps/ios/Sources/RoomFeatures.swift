@@ -3014,7 +3014,7 @@ struct RoomApprovalView: View {
                                  submitting: Bool) -> some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                RoomAvatar(name: approval.displayTitle, kind: .inbox, size: 54)
+                approval.inboxGlyph
                 Text(approval.displayTitle)
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)

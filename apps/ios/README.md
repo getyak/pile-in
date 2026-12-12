@@ -90,7 +90,7 @@ Inbox shows pending friend requests, group invitations, Agent invitations and ap
 
 A conversation can offer approval choices directly when the card shows the full summary. Requests with a separate operation preview open the full review before any choice is available. Both surfaces use the same confirmation and session checks.
 
-**Request history** shows the recorded decision alongside the delivery, execution and verification facts the source provides. **Sent Agent requests** tracks requests you made. Provider approval cards such as Grok Bot’s internal requests stay with the original workflow, including when an older Mac still sends those cards to the phone.
+**Request history** shows the recorded decision alongside the delivery, execution and verification facts the source provides. **Sent requests** tracks requests you made. After the server confirms a new pending Agent request, Pile In starts a local Live Activity when available. The bell on a pending request switches or stops tracking. Only one request is tracked at a time, separately from Agent runs. The Island and Lock Screen show generic status and elapsed time. Tap to return to Sent requests. The app rechecks in the foreground every 30 seconds. After 90 seconds without confirmation, the activity asks you to open the app. Approval and denial alerts use regular APNs notifications, independent of the local activity. Provider approval cards such as Grok Bot’s internal requests stay with the original workflow, including when an older Mac still sends those cards to the phone.
 
 ## Send text files to your Agent
 

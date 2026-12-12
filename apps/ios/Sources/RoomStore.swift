@@ -339,6 +339,7 @@ final class RoomStore {
     @ObservationIgnored private var lastCachedAgents: CachedAgentDirectory?
     @ObservationIgnored private var needsSourceDirectoryRefresh = false
     private let agentRunActivities = RoomAgentRunActivities()
+    let requestActivity = RoomRequestActivity()
     private var waitingForProtectedActivityData = !UIApplication.shared.isProtectedDataAvailable
     @ObservationIgnored private var agentRunPushUploads: Set<UUID> = []
     @ObservationIgnored private var agentRunPushStopTasks: [String: (id: UUID, task: Task<Bool, Never>)] = [:]
@@ -2985,7 +2986,7 @@ final class RoomStore {
             guard self.accountSessionID == route.origin.sessionID, self.account?.token == current.token,
                   result.conversation.id == card.conversationId else { return .unconfirmed }
             if isActive(), !Task.isCancelled, self.isCurrentAgentExcerptRoute(route) {
-                self.retainSharedMessages(result, card: card)
+                self.retainSharedMessages(result, card: card, outgoingClientID: submission.clientID)
             }
             return .sent
         }
@@ -3509,6 +3510,7 @@ final class RoomStore {
                     .action(RoomSharedConversation.self, "card-withdraw", token: current.token,
                             fields: ["token": card.token, "conversationId": card.conversationId, "requestId": requestId])
                 guard self.account?.token == current.token, result.conversation.id == card.conversationId else { return false }
+                if self.requestActivity.requestID == requestId { self.requestActivity.stop(result: .withdrawn) }
                 if let live = self.invalidateSharedMessageReads(chat.id, matching: card) {
                     if live.version == cached.version && self.sharedCardRevision == revision {
                         self.retainSharedMessages(result, card: live.card)
@@ -4464,10 +4466,45 @@ final class RoomStore {
         }
     }
 
+    func toggleRequestActivity(_ item: RoomSentAgentRequest, sessionID: UUID) {
+        guard accountSessionID == sessionID, item.status == .pending else { return }
+        if requestActivity.requestID == item.id {
+            requestActivity.stop()
+        } else if !requestActivity.start(request: item.id, conversation: item.conversationId, date: item.requestedAt) {
+            errorMessage = String(localized: "Live Activities are unavailable. Check Settings and try again.")
+        }
+    }
+
+    func reconcileRequests(_ items: [RoomSentAgentRequest], sessionID: UUID) {
+        guard sessionID == accountSessionID else { return }
+        requestActivity.reconcile(items)
+    }
+
+    func watchSentRequest() async {
+        let session = accountSessionID
+        guard let id = requestActivity.requestID else { return }
+        var filter: String? = id
+        while !Task.isCancelled, accountSessionID == session, requestActivity.requestID == id {
+            do {
+                let page = try await sentAgentRequests(sessionID: session, query: "", status: nil, before: nil, requestID: filter)
+                guard requestActivity.requestID == id else { return }
+                reconcileRequests(page.requests, sessionID: session)
+            } catch let error as RoomServerError where error.status == 400 && filter != nil {
+                // Older services only support the unfiltered first page.
+                filter = nil
+                continue
+            } catch {
+                // Leave freshness unchanged until a verified response arrives.
+            }
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        }
+    }
+
     func sentAgentRequests(sessionID: UUID, query: String, status: RoomSentAgentRequest.Status?,
-                           before: RoomReceivedAgentPage.Cursor?) async throws -> RoomSentAgentRequestsPage {
+                           before: RoomReceivedAgentPage.Cursor?, requestID: String? = nil) async throws -> RoomSentAgentRequestsPage {
         guard accountSessionID == sessionID, let current = account else { throw CancellationError() }
         var fields = ["actorCode": current.profile.code, "query": String(decoding: query.utf16.prefix(80), as: UTF16.self)]
+        fields["requestId"] = requestID
         fields["status"] = status?.rawValue
         var objects: [String: [String: any Sendable]] = [:]
         if let before { objects["before"] = ["createdAt": before.createdAt, "id": before.id] }
@@ -4483,6 +4520,7 @@ final class RoomStore {
             .action(Success.self, "card-sent-request-withdraw", token: current.token,
                     fields: ["actorCode": current.profile.code, "requestId": item.id])
         guard accountSessionID == sessionID, !Task.isCancelled else { throw CancellationError() }
+        if requestActivity.requestID == item.id { requestActivity.stop(result: .withdrawn) }
     }
 
     func openSentAgentRequest(_ item: RoomSentAgentRequest, sessionID: UUID) async throws -> RoomChat? {
@@ -4589,7 +4627,9 @@ final class RoomStore {
         openingNotice = notice.presentationId
         noticeApprovalAuthority = nil
         var approvalAuthority: RoomApprovalNoticeAuthority?
-        if notice.kind == "friend" {
+        if notice.kind == "request-result" {
+            guard await refreshFriendsState(current) != nil, sentAgentRequestsRevision != nil else { return }
+        } else if notice.kind == "friend" {
             guard let state = await refreshFriendsState(current), !Task.isCancelled, accountSessionID == sessionID,
                   account?.token == current.token, openingNotice == notice.presentationId,
                   let access = state.directMessageAccess(for: notice.id),
@@ -4635,6 +4675,9 @@ final class RoomStore {
             noticeApprovalAuthority = nil
         }
         guard openingNotice == notice.presentationId else { return false }
+        if notice.kind == "request-result" {
+            return noticeAccount(notice) != nil && sentAgentRequestsRevision != nil
+        }
         if notice.kind == "approval" {
             guard noticeAccount(notice) != nil, let target = notice.approvalTarget, let authority = noticeApprovalAuthority,
                   approval(for: target, expected: authority) != nil else { return false }
@@ -4667,7 +4710,10 @@ final class RoomStore {
     }
 
     private func noticeAccount(_ notice: RoomPushNotice) -> AccountCredentials? {
-        guard let current = account, ["friend", "group", "approval"].contains(notice.kind),
+        if notice.kind == "request-result" && (notice.id != "sent" || notice.recipientService == nil || notice.recipientCode == nil) {
+            return nil
+        }
+        guard let current = account, ["friend", "group", "approval", "request-result"].contains(notice.kind),
               notice.recipientCode.map({ $0 == current.profile.code }) ?? (notice.kind != "group") else { return nil }
         if let fingerprint = notice.recipientService {
             guard notice.recipientCode == current.profile.code,
@@ -4763,6 +4809,7 @@ final class RoomStore {
         portraitLoads.removeAll()
         portraitCache.removeAll()
         startingAgentRunActivity = nil
+        requestActivity.stop()
         stopAgentRunActivity()
         if let current = account {
             let partition = localPartition(current)
@@ -5284,6 +5331,10 @@ final class RoomStore {
         let key = sharedChat(card).id
         if result.shareExpired == true || sharedAccess[key] != "expired" {
             sharedAccess[key] = result.shareExpired == true ? "expired" : result.access
+        }
+        if outgoingClientID != nil, result.access == "pending", result.shareExpired != true,
+           let id = result.pendingRequestId, id == result.sentMessageId, id != pendingSharedRequests[key], sentAgentRequestsRevision != nil {
+            requestActivity.start(request: id, conversation: card.conversationId, date: Date())
         }
         pendingSharedRequests[key] = result.pendingRequestId
         let previousHead = sharedReadHeads[key]

@@ -30,6 +30,9 @@ struct AgentRoomApp: App {
                     guard phase == .active else { return }
                     await store.watchFriends()
                 }
+                .task(id: phase == .active ? store.requestActivity.requestID : nil) {
+                    if phase == .active { await store.watchSentRequest() }
+                }
                 .task(id: AgentRunActivitySyncKey(phase: phase, routeID: store.agentRunActivityRouteID)) {
                     guard phase == .active else { return }
                     await store.watchAgentRunActivity()

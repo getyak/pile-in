@@ -3,6 +3,9 @@ import Foundation
 @main
 struct RoomLiveActivityModelsTest {
     static func main() throws {
+        let statuses = RoomSentAgentRequest.Status.allCases
+        precondition(statuses.map { $0.activityPhase.rawValue } == statuses.map(\.rawValue))
+        precondition(Set(statuses.map { $0.activityPhase.symbol }).count == statuses.count)
         let freshPresentations = AgentRunPhase.allCases.map { AgentRunActivityPresentation(phase: $0, isStale: false) }
         precondition(Set(freshPresentations.map(\.symbol)).count == AgentRunPhase.allCases.count)
         for phase in AgentRunPhase.allCases {
