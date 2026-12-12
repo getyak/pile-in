@@ -1,7 +1,7 @@
 # @agentstudio/mobile
 
 The Pile In mobile app uses Expo SDK 58, React Native 0.88 and React Navigation 7 on top of `@agentstudio/core`.
-The web and Android entries use the retained Matrix stack. iOS also offers the Pile In account and Friends directory. A signed-in Matrix workspace can open it from Settings.
+iOS and Android offer the Pile In account and Friends directory with Apple and Google sign-in. Both can also connect to the retained Matrix stack. A signed-in Matrix workspace can open Friends from Settings. The Expo Web entry uses the retained Matrix stack. The [Pile In Web workspace](https://app.pilein.im) offers Apple and Google sign-in.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Run from this directory, or with `pnpm --filter @agentstudio/mobile <script>`. T
 
 The Matrix server URL is baked in at bundle time from `EXPO_PUBLIC_AGENTSTUDIO_SERVER_URL` (default `http://127.0.0.1:18090`).
 
-iOS uses `EXPO_PUBLIC_AGENTROOM_FRIENDS_URL` for the [Friends service](../../docs/personal/friends.md) (default `https://agentroom-friends.roamorrow.com`). It stores the Friends session in Keychain and displays the signed-in name, friend code and accepted relationships. Enter the same verified email used on Mac to see the same roster. The app refreshes it when returning to the foreground or when pulled to refresh. Apple and Google use the system browser authentication session and the `agentstudio://friends-auth` callback, which requires a native development or distribution build. The configured HTTPS Friends service owns the provider callbacks.
+On iOS and Android, the app uses `EXPO_PUBLIC_AGENTROOM_FRIENDS_URL` for the [Friends service](../../docs/personal/friends.md) (default `https://agentroom-friends.roamorrow.com`). It stores the Friends session with Expo SecureStore and displays the signed-in name, friend code and accepted relationships. Enter the same verified email used on Mac to see the same roster. The app refreshes it when returning to the foreground or when pulled to refresh. Apple and Google use the system browser authentication session and the `agentstudio://friends-auth` callback, which requires a native development or distribution build. The configured HTTPS Friends service owns the provider callbacks.
 
 ## Layout
 
