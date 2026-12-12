@@ -3413,6 +3413,7 @@ struct RoomShareAgentView: View {
                     RoomAgentCardIdentityView(name: trimmedName, description: trimmedDescription,
                                               profile: nil, size: 52, avatar: store.agentAvatar(agent.id),
                                               store: store, shareAvatarEffect: guide?.motion?.avatar)
+                        .modifier(RoomIdentitySurface())
                         .frame(maxWidth: .infinity)
                     if let guide { RoomShareGuideContent(guide: guide) }
                     Label("Open conversation", systemImage: "bubble.left")

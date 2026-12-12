@@ -4654,15 +4654,35 @@ final class RoomStore {
         sourceStates[sourceID]?.mcpConnections == true
     }
 
+    func connectMCPPreset(_ sourceID: String, presetID: String, token: String? = nil) async throws -> RoomMCPCatalog {
+        var input = ["presetId": presetID]
+        if let token { input["token"] = token }
+        do {
+            return try await mcpRequest(RoomMCPCatalog.self, sourceID, "mcp/connect", body: input)
+        } catch let error as URLError where error.code == .timedOut || error.code == .networkConnectionLost {
+            // The Mac may have saved the connection before the reply was lost.
+            // Read its catalog once without replaying the credential or POST.
+            let catalog = try await mcpRequest(RoomMCPCatalog.self, sourceID, "mcp")
+            guard catalog.presets.contains(where: { $0.id == presetID && $0.isConnected }) else { throw error }
+            return catalog
+        }
+    }
+
     func mcpRequest<Value: Decodable & Sendable>(
         _ type: Value.Type, _ sourceID: String, _ path: String, body: [String: String]? = nil
     ) async throws -> Value {
+        try Task.checkCancellation()
         guard let transport = source(sourceID) else {
             throw RoomServerError(status: 0, message: String(localized: "Workspace unavailable"))
         }
-        let result = try await transport.call(type, path, body: body)
-        guard isCurrentSource(transport), !Task.isCancelled else { throw CancellationError() }
-        return result
+        do {
+            let result = try await transport.call(type, path, body: body)
+            guard isCurrentSource(transport), !Task.isCancelled else { throw CancellationError() }
+            return result
+        } catch {
+            guard isCurrentSource(transport), !Task.isCancelled else { throw CancellationError() }
+            throw error
+        }
     }
 
     private func source(_ id: String) -> SourceTransport? {

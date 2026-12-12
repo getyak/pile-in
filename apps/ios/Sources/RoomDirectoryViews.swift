@@ -66,6 +66,13 @@ extension View {
             .navigationLinkIndicatorVisibility(.hidden)
     }
 
+    func roomDirectoryGroupedRow() -> some View {
+        listRowInsets(EdgeInsets(top: 3, leading: 9, bottom: 3, trailing: 9))
+            .listRowBackground(RoomTheme.surface)
+            .listRowSeparatorTint(RoomTheme.incomingOutline)
+            .navigationLinkIndicatorVisibility(.hidden)
+    }
+
     func roomDirectoryHeadingRow() -> some View {
         listRowInsets(EdgeInsets(top: 6, leading: 21, bottom: 8, trailing: 21))
             .listRowBackground(Color.clear)
@@ -188,13 +195,45 @@ struct RoomDirectoryRowLayout<Avatar: View, Details: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             avatar.roomDirectoryPresence(presence)
-            details.frame(maxWidth: .infinity, alignment: .leading)
+            details
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
         .frame(minHeight: RoomDirectoryMetrics.rowHeight)
         .contentShape(.rect(cornerRadius: 17))
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct RoomDirectorySubtitle: View {
+    let source: String
+    let detail: String
+    var unread = false
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if !source.isEmpty || !detail.isEmpty {
+            Group {
+                if !source.isEmpty && !detail.isEmpty && source != detail {
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(Text(source).fontWeight(.medium)) · \(detail)")
+                            .fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source).fontWeight(.medium)
+                            Text(detail)
+                        }
+                    }
+                } else {
+                    Text(source.isEmpty ? detail : source)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(unread ? Color.primary : RoomTheme.secondaryText)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+        }
     }
 }
 
@@ -218,10 +257,8 @@ struct RoomDirectoryActionLabel: View {
 struct RoomPinnedStrip<Content: View>: View {
     @ViewBuilder let content: Content
 
-    @ScaledMetric(relativeTo: .caption) private var captionHeight: CGFloat = 18
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "pin.fill")
                     .imageScale(.small)
@@ -233,11 +270,11 @@ struct RoomPinnedStrip<Content: View>: View {
                 .padding(.leading, 21)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 8) { content }
+                HStack(alignment: .top, spacing: 10) { content }
                     .padding(.horizontal, 15)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 4)
             }
-            .frame(height: RoomDirectoryMetrics.pinnedPortraitSize + 26 + captionHeight)
+            .fixedSize(horizontal: false, vertical: true)
             .scrollIndicators(.hidden)
         }
     }
@@ -250,10 +287,11 @@ struct RoomPinnedIdentity<Avatar: View>: View {
     var presence: RoomDirectoryPresence? = nil
     @ViewBuilder let avatar: Avatar
 
-    @ScaledMetric(relativeTo: .caption) private var width: CGFloat = 81
+    @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 106
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 7) {
             avatar
                 .roomDirectoryPresence(presence)
                 .overlay(alignment: .topTrailing) {
@@ -265,15 +303,15 @@ struct RoomPinnedIdentity<Avatar: View>: View {
                     }
                 }
             Text(name)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .padding(.horizontal, 5)
+                .font(.footnote.weight(.medium))
+                .multilineTextAlignment(.center)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: width)
-        .padding(.vertical, 6)
+        .padding(.vertical, 3)
         .foregroundStyle(.primary)
-        .background(RoomTheme.surface, in: .rect(cornerRadius: 18))
-        .contentShape(.rect(cornerRadius: 18))
+        .contentShape(.rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue([String(localized: "Pinned"), unread, presence?.label]

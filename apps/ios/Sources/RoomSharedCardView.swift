@@ -6,26 +6,64 @@ import SwiftUI
 import UIKit
 import WebKit
 
+struct RoomProfileCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(RoomTheme.surface, in: .rect(cornerRadius: 22))
+    }
+}
+
+private struct RoomIdentityHeading<Avatar: View, Details: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @ViewBuilder let avatar: () -> Avatar
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
+        let layout = dynamicType.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 14))
+        layout {
+            avatar()
+            VStack(alignment: .leading, spacing: 4, content: details)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct RoomAgentCardIdentityView: View {
     let name: String
     let description: String
     let profile: RoomAgentCardProfile?
-    var size: CGFloat = 72
+    var size: CGFloat = 56
     var avatar: RoomAvatarContent? = nil
     var store: RoomStore? = nil
     var shareAvatarEffect: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            RoomAvatar(name: name, kind: .agent, size: size,
-                       content: avatar ?? .init(profile: profile), store: store)
-                .modifier(RoomShareMotionEffect(value: shareAvatarEffect))
-            Text(name)
-                .font(.largeTitle.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("room-agent-card-name")
+            RoomIdentityHeading {
+                RoomAvatar(name: name, kind: .agent, size: size,
+                           content: avatar ?? .init(profile: profile), store: store)
+                    .modifier(RoomShareMotionEffect(value: shareAvatarEffect))
+            } details: {
+                Text(name)
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("room-agent-card-name")
+                if let harness = profile?.harness, harness.caseInsensitiveCompare(name) != .orderedSame {
+                    Text(harness == "codex" ? "Codex" : harness == "pi" ? "Pi" : harness)
+                        .font(.subheadline)
+                        .foregroundStyle(RoomTheme.secondaryText)
+                }
+            }
             if !description.isEmpty {
-                Text(description).font(.body).foregroundStyle(.secondary)
+                Text(description).font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("room-agent-card-description")
             }
             if let model = profile?.model {
@@ -38,14 +76,8 @@ struct RoomAgentCardIdentityView: View {
                 .foregroundStyle(RoomTheme.accent)
                 .accessibilityIdentifier("room-agent-card-model")
             }
-            if let harness = profile?.harness, harness.caseInsensitiveCompare(name) != .orderedSame {
-                Text(harness == "codex" ? "Codex" : harness == "pi" ? "Pi" : harness)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
         }
         .multilineTextAlignment(.leading)
-        .modifier(RoomIdentitySurface())
     }
 
 }
@@ -299,7 +331,6 @@ struct RoomContactAgentsView: View {
             if let profile {
                 Section {
                     identity(profile, bio: content?.bio)
-                        .modifier(RoomIdentitySurface())
                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
                 }
                 .listRowBackground(Color.clear)
@@ -404,13 +435,14 @@ struct RoomContactAgentsView: View {
     }
 
     private func identity(_ profile: RoomContactProfile, bio: String?) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 9) {
-                RoomAvatar(name: profile.person.name, kind: .person, size: 72, content: .init(personID: profile.person.code))
-                Text(verbatim: profile.person.name).font(.largeTitle.weight(.bold))
+        RoomProfileCard {
+            RoomIdentityHeading {
+                RoomAvatar(name: profile.person.name, kind: .person, size: 56, content: .init(personID: profile.person.code))
+            } details: {
+                Text(verbatim: profile.person.name).font(.title3.weight(.semibold))
                 if let relationship = profile.relationship.title {
                     Text(relationship)
-                        .font(.footnote.weight(.medium))
+                        .font(.subheadline)
                         .foregroundStyle(RoomTheme.accent)
                 }
             }
@@ -420,7 +452,7 @@ struct RoomContactAgentsView: View {
             if let bio, !bio.isEmpty {
                 Text(verbatim: bio)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RoomTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("room-contact-bio")
             }
@@ -431,10 +463,9 @@ struct RoomContactAgentsView: View {
                     }
                 }
                 .accessibilityIdentifier("room-agent-owner-message")
+                .frame(maxWidth: .infinity)
             }
         }
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func technicalDetails(_ profile: RoomContactProfile) -> some View {
@@ -896,6 +927,7 @@ struct RoomSharedCardView: View {
                     if let current = preview ?? initialPreview {
                         RoomAgentCardIdentityView(name: current.name, description: current.description, profile: current.profile,
                                                   shareAvatarEffect: current.onboarding?.motion?.avatar)
+                            .modifier(RoomIdentitySurface())
                             .modifier(RoomShareMotionEffect(value: current.onboarding?.motion?.entrance))
                         if let guide = current.onboarding, guide.hasContent {
                             RoomShareGuideContent(guide: guide)
