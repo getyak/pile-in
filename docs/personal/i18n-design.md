@@ -189,3 +189,38 @@ resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
 - 本设计文档与文档索引、client test ID 的更新。
 
 未交付：其余命名空间的翻译（会话外壳 `Messenger`、Agent 列表 `MatrixAgents`、好友 `Friends` 等仍是简体中文）、服务端与桌面主进程、iOS 的 `.lproj`、移动端、账号级同步、lint 规则。
+
+## 13. 阶段 2 范围盘点
+
+盘点基线 `44703418`，只读统计，按"含中文的行"计（不是汉字数）。
+
+### 13.1 `apps/personal/server`
+
+- 189 个文件含中文：3,207 行（36,209 个汉字）。其中 **104 个源文件 / 1,949 行**，**85 个 `*.test.mjs` / 1,258 行**。
+- 面向用户的运行时文案约 **1,890 行 / 96 个文件**，主体是 `APIError(status, code, message)`（约 556 处）以及 `thread.summary`、`run.error`、`step.error`、审批卡片文字与默认文案。
+- 真正给模型的中文只有约 **30 行 / 16 个文件**（`workspace-guide.mjs`、`agent-scheduler.mjs`、`playrooms.mjs`、`creation-service.mjs`、`roomie.mjs` 等）；大段系统提示本身已是英文（`runtime.mjs`、`play-executor.mjs`、`pile-in-ai.mjs`、`agent-node.mjs`）。`runtime.mjs:142` 的"默认用中文回答"是语言策略，不是文案。
+- 建议命名空间：新增 `apierror`（约 140 键）、`groupchat`（约 70）、`workspace`（约 50）、`mobile`（约 45）、`onboarding`（约 45）、`federation`（约 40）、`cloudagent`（约 30）、`email`（约 8），并扩展 `message`、`contacts`、`assistants`、`connections`、`mcp`、`approvals`、`creation` / `artifactworkspace`、`runner`。合计约 **900 键**。
+- 语言来源：请求与账号同时在作用域的入口是 `index.mjs:764`（主 HTTP 服务）与 `index.mjs:1667`（通用错误体）；只有请求的入口是 `playrooms.mjs:190-249`、`desktop-sharing.mjs:320-433`、`mcp-oauth.mjs:77-81`、`friends-provider.mjs:286`（后两者的 HTML 写死 `lang="zh-CN"`）、`tool-sessions.mjs:41-69`；**既无请求也无账号**的是 `friends-mobile-push.mjs:127`、`agent-scheduler.mjs:136-201`、`web-agents.mjs:463-613`、`assistant-manager.mjs`、`store.mjs:384-430`、`mcp-access.mjs:361-373`、`decisions.mjs:50-78`。
+- 服务端目前**没有账号级语言字段**，设计 §7 的"账号语言偏好"这一段没有数据来源；阶段 2 只能按请求语言与默认回退实现，账号级同步需要单独设计与兼容策略。
+- 持久化字符串（`thread.summary`、`run.error`、`step.error`、`decision.title/summary/choices[].label`、`contribution.summary`、`play_job.error`、`agent_control.lastReason`）需要先决定"写入时冻结语言"还是"读取时按语言渲染"。
+- 不翻译的中文见术语表 §2.1（路由正则、头像取色、线缆占位符、工具参数中文键名、`agent-card-profile.mjs:7` 的默认文案相等判断）。
+
+### 13.2 `apps/desktop/src`
+
+- 26 个文件 / 530 行含中文，几乎全是面向用户的文案（菜单、对话框、通知、更新提示、Matrix 渲染层错误）；桌面端没有给模型的提示词。
+- 偏好归属 `main/storage.ts:19-40`（`settings.json`）。渲染层目前只写通知偏好；个人工作间的语言存在 Chromium 管的 `localStorage["pile-in.locale"]`，主进程读不到，`preload/personal.ts` 与 `shared/personal-api.ts` 也没有语言通道。
+- 因此需要：`Settings.locale` 字段、新的 IPC 语言通道、主进程 `app.getLocale()` 回退，以及菜单重建（`main/index.ts:930-946`）、配对对话框、目录对话框、测试模式确认、`Notification`、通知策略文案（`main/personal-notification-policy.ts:12-19,30`）与更新提示（`main/desktop-updater.ts:130`）。
+- 建议命名空间：`desktopmenu`、`desktopdialog`、`desktopnotification`、`desktopupdate`、`desktopstatus`、`matrixsetup`、`matrixclient`。
+
+### 13.3 `apps/matrix-web` 与 `apps/mobile`
+
+- `apps/matrix-web`：10 个文件 / 105 行，全部面向用户。需要新增 `@agentstudio/i18n` 依赖，并在运行时设置 `document.documentElement.lang`（`index.html:2` 写死 `lang="zh-CN"`）；`localStorage` 已在用。
+- `apps/mobile`：7 个文件 / 43 行，面向用户；其余界面本就是英文，是混合语言应用。需要新增 `@agentstudio/i18n` 与 `expo-localization` 依赖，并在 `app.json` 登记 `CFBundleLocalizations`（en / zh-Hans / zh-Hant / ja）；Hermes 的 Intl 需要真机验证。
+- 两个应用目前都不依赖 `@agentstudio/i18n`。
+
+### 13.4 阶段 2 的建议顺序
+
+1. 桌面主进程的语言通道（`Settings.locale` + IPC）与 `desktop*` 命名空间——它同时解锁菜单与通知。
+2. 服务端 `apierror` 与既有命名空间扩展，先做有请求作用域的入口，再处理无请求的后台任务。
+3. `matrix-web` 与 `mobile` 的依赖与构建配置。
+4. 账号级语言同步（需要协议变更，单独设计）。
