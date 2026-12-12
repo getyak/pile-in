@@ -191,6 +191,7 @@ export function MatrixFriendAgentProfile({ roomId, act, bridge, legacyPreviewNam
 export function MatrixApprovalHistory({ request, decision }: { request: FederatedOwnerRequest; decision: AgentCallDecision }) {
   return <article className="friends-card contact-agent-approval" data-testid="matrix-agent-approval-history">
     <strong>申请消息</strong>
+    {request.callerFolder && <small data-testid="matrix-agent-approval-folder">Pi 将按需读取申请人提供的文件，修改由申请人确认。</small>}
     <div className="contact-approval-message"><RichText text={request.purpose} /></div>
     {decision.duration && <small>允许期限 · {durationLabels[decision.duration]}</small>}
     <small>处理时间 · <time dateTime={decision.decidedAt}>{new Date(decision.decidedAt).toLocaleString()}</time></small>
@@ -607,8 +608,9 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       {!groupRoomId && card?.availability === "ready" && !sharedDirect && <p className="im-composer-hint">
         这台设备暂不支持共享 Agent 对话。需要授权时，好友可以在审批中查看发出的请求。
       </p>}
+      {projectId && !canUseFolder && <button type="button" data-testid="matrix-agent-folder-clear" className="im-text-button"
+        onClick={() => setProjectId("")}>目录暂不可用，移除选择</button>}
       {card?.availability === "ready" ? <>
-        {projectId && !canUseFolder && <button type="button" className="im-text-button" onClick={() => setProjectId("")}>当前无法访问目录，移除选择</button>}
         {canPickChecklist && checklist && <section className="matrix-agent-checklist" data-testid="matrix-agent-checklist-preview">
           <div><strong>{checklist.name}</strong><button type="button" className="im-text-button" data-testid="matrix-agent-checklist-remove"
             disabled={pending || readingChecklist} onClick={() => { setChecklist(undefined); setChecklistError(""); }}>移除</button></div>

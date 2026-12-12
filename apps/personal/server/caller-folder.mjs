@@ -143,10 +143,24 @@ export class CallerFolders {
 
   accept(token, call, targetKey) {
     const entry = this.#offers.get(token);
-    if (!this.#current(entry) || entry.scopeKey !== call.scopeKey || entry.targetKey !== targetKey || this.#grants.size >= 16) throw denied();
+    if (!this.#current(entry) || entry.scopeKey !== call.scopeKey || entry.targetKey !== targetKey || this.#grants.size >= 100 ||
+        [...this.#grants.values()].filter(grant => !grant.controller.signal.aborted).length >= 16) throw denied();
     this.#offers.delete(token);
-    this.#grants.set(call.id, { ...entry, until: this.clock() + 900_000, read: new Set(), drafts: new Map(), replies: new Map(), budget: 32 });
-    setTimeout(() => this.#grants.delete(call.id), 900_000).unref();
+    this.#grants.set(call.id, { ...entry, controller: new AbortController(), until: this.clock() + 900_000, read: new Set(), drafts: new Map(), replies: new Map(), budget: 32 });
+    setTimeout(() => this.finish(call.id, false), 900_000).unref();
+  }
+
+  finish(callId, keepReview) {
+    const entry = this.#grants.get(callId);
+    if (!entry) return;
+    entry.controller.abort();
+    entry.files.clear();
+    entry.replies.clear();
+    if (!keepReview) this.#grants.delete(callId);
+  }
+
+  signal(callId) {
+    return this.#grants.get(callId)?.controller.signal;
   }
 
   view(call) {
@@ -158,7 +172,7 @@ export class CallerFolders {
 
   review(call, choice, id) {
     const entry = this.#grants.get(call.id);
-    if (choice === 'stop') { this.#grants.delete(call.id); return; }
+    if (choice === 'stop') { this.finish(call.id, false); return; }
     if (!this.#current(entry) || call.receipt?.state !== 'succeeded') throw denied();
     const edit = [...entry.drafts.values()].find(item => item.id === id);
     if (!edit || edit.applied) throw denied();
@@ -169,7 +183,7 @@ export class CallerFolders {
 
   execute(call, event) {
     const entry = this.#grants.get(call.id);
-    if (!this.#current(entry) || (call.receipt && !['pending', 'allowed', 'running'].includes(call.receipt.state))) throw denied();
+    if (!this.#current(entry) || entry.controller.signal.aborted || (call.receipt && !['pending', 'allowed', 'running'].includes(call.receipt.state))) throw denied();
     const { name, args, nonce } = event;
     const signature = digest(JSON.stringify([name, args]));
     const previous = entry.replies.get(nonce);

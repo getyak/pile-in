@@ -136,6 +136,7 @@ function readSnapshot(input, time) {
 
 const requestView = record => ({ id: record.id, version: record.version, state: record.state, requestId: record.request.requestId,
   requesterMxid: record.scope.callerMxid, roomId: record.scope.roomId, publicationId: record.scope.publicationId, agentId: record.scope.agentId,
+  ...(record.request.callerFolder && { callerFolder: true }),
   purpose: record.request.purpose, grantId: record.grantId, receivedAt: record.receivedAt, updatedAt: record.updatedAt, expiresAt: record.expiresAt,
   ...(record.reason ? { reason: record.reason } : {}) });
 const grantView = grant => ({ id: grant.id, version: grant.version, status: grant.status, duration: grant.duration, expiresAt: grant.expiresAt,
@@ -406,6 +407,8 @@ export class FederatedAgentUtility {
     if (!call?.callerFolder || call.publicationId !== publicationId || canonical(call.device) !== canonical(device) ||
         !this.#deviceCards(channel, scopeKey).some(item => item.callerFolder && item.card.publicationId === publicationId &&
           canonical(item.device) === canonical(device))) throw changed();
+    const grantSignal = this.folders.signal(call.id);
+    if (!grantSignal || grantSignal.aborted) throw changed();
     let value = null;
     try { value = this.folders.execute(call, event); } catch { /* Never disclose local errors. */ }
     this.host.options.onChange?.({});
@@ -414,7 +417,7 @@ export class FederatedAgentUtility {
     void this.#publish({ transactionId: digest(canonical(['folder-reply', call.id, nonce])), channelRoomId: channel.roomId,
       roomId: channel.roomId, recipientMxid: channel.peerMxid, recipientIdentityKey: channel.peerIdentityKey,
       ownerMxid: owner.ownerMxid, channelGeneration: channelEpoch(owner, channel), membershipGeneration: channel.membershipGeneration,
-      publicationVersion: 1, createdAt: this.clock(), recipientDevice: device, event: response, signal: this.host.stop.signal })
+      publicationVersion: 1, createdAt: this.clock(), recipientDevice: device, event: response, signal: AbortSignal.any([this.host.stop.signal, grantSignal]) })
       .catch(() => {});
     return { accepted: true };
   }
@@ -576,13 +579,18 @@ export class FederatedAgentUtility {
         (event.reason !== undefined && (event.state !== 'revoked' || event.reason !== 'scope-changed')) ||
         (event.result !== undefined && (event.state !== 'succeeded' || typeof event.result !== 'string' || event.result.length > 8192))) throw invalid();
     const call = this.store.get(outgoingCalls, digest(canonical([scopeKey, event.requestId])));
-    if (!call || (friendshipOnly && call.group) || (call.roomEventId && event.result !== undefined) ||
+    if (!call || (friendshipOnly && (call.group || call.callerFolder)) || (call.roomEventId && event.result !== undefined) ||
         canonical(call.device) !== canonical(device) || call.publicationId !== event.publicationId) throw changed();
     const previous = call.receipt;
     const accessEnded = event.state === 'revoked' || event.state === 'expired';
     if (previous && (event.requestVersion <= previous.requestVersion ||
         (previous.state === 'revoked' && event.state !== 'revoked') || (previous.state === 'expired' && !accessEnded))) {
       return { accepted: true };
+    }
+    if (call.callerFolder) {
+      const live = state => ['pending', 'allowed', 'running'].includes(state);
+      if (previous && !live(previous.state) && live(event.state)) return { accepted: true };
+      if (!live(event.state)) this.folders.finish(call.id, event.state === 'succeeded');
     }
     // An acknowledgement can be lost after this device has committed the reply.
     const received = accessEnded && previous?.state === 'succeeded' ? previous.result : undefined;
@@ -898,7 +906,7 @@ export class FederatedAgentUtility {
       .filter(record => !state || record.state === state).map(current => {
         const view = requestView(current);
         if (current.request.ownerReadable) view.activityConversationId = current.scopeId;
-        if (current.state !== 'pending' || channel.friendshipOnly) return view;
+        if (current.state !== 'pending' || channel.friendshipOnly || current.request.callerFolder) return view;
         try {
           return { ...view, workspaceChoices: this.workspaces.index(current.scope.agentId) };
         } catch (error) {

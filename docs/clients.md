@@ -965,4 +965,4 @@ The interactive demo uses `marketing-scenario-weekend`, `marketing-scenario-opin
 
 ### Caller folder controls in verified Pi conversations
 
-The optional native project selector uses `matrix-agent-folder`. A granted turn has `matrix-agent-folder-review` and, while running, `matrix-agent-folder-stop`. Each proposed change is a `matrix-agent-folder-draft` with `matrix-agent-folder-preview`, `matrix-agent-folder-apply` and `matrix-agent-folder-dismiss`. The native consent prompt is owned by Electron.
+The optional native project selector uses `matrix-agent-folder`. A granted turn has `matrix-agent-folder-review` and, while running, `matrix-agent-folder-stop`. Each proposed change is a `matrix-agent-folder-draft` with `matrix-agent-folder-preview`, `matrix-agent-folder-apply` and `matrix-agent-folder-dismiss`. The native consent prompt is owned by Electron. The owner sees `matrix-agent-approval-folder`. A stale selection can be removed with `matrix-agent-folder-clear`.

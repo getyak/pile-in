@@ -102,6 +102,9 @@ async function setup(t, live = false) {
   const run = async () => {
     const request = await host.packet(delivery.envelope);
     assert.equal(request.state, 'pending');
+    const approval = (await host.command({ action: 'device-view' })).requests.find(item => item.id === request.id);
+    assert.equal(approval.callerFolder, true);
+    assert.equal(approval.workspaceChoices, undefined);
     await host.command({ action: 'decide', requestKey: request.id, decision: { action: 'allow', version: request.version, duration: 'once' } });
     await host.application.worker.promise;
     await host.application.federatedAgentHost.flush();
@@ -176,3 +179,16 @@ test('one-use local approval is bound to exact scope, expires, and cannot follow
     f.store.put('agent_execution_project', { id: f.project.id, registration: randomUUID() });
     assert.throws(() => tool('folder_read', { path }));
   });
+
+test('later receipts cannot reopen caller file access after any terminal state', { skip: process.platform === 'win32' }, async t => {
+  for (const state of ['succeeded', 'denied', 'failed', 'unknown']) {
+    const f = await setup(t);
+    const { requestId, publicationId } = f.input;
+    const receipt = (state, requestVersion) => f.caller.packet({ kind: 'receipt', event: { version: 1, requestId, publicationId, state, requestVersion } });
+    await receipt(state, 10);
+    await receipt(state === 'denied' ? 'pending' : 'running', 11);
+    assert.equal((await f.view()).state, state);
+    await assert.rejects(f.caller.packet({ kind: 'folder', event: { version: 1, kind: 'folder', requestId, publicationId,
+      name: 'folder_read', args: { path: 'src/note.md' }, nonce: randomUUID() } }), { code: 'agent_call_access_changed' });
+  }
+});
