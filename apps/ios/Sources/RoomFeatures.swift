@@ -159,8 +159,11 @@ struct RoomChatView: View {
         let submission: RoomAgentExcerptSubmission
     }
 
+    // A member sheet can obscure the newest message without removing the timeline.
+    private var showingGroupDetails: Bool { showsGroupRoster || selectedMember != nil }
+
     private var reactionAccess: RoomFriendReactionContext? {
-        guard isActiveChat, allowReadObservation, scenePhase == .active, !showsGroupRoster, viewingPhoto == nil else { return nil }
+        guard isActiveChat, allowReadObservation, scenePhase == .active, !showingGroupDetails, viewingPhoto == nil else { return nil }
         return store.friendReactionContext(in: chat)
     }
 
@@ -189,7 +192,7 @@ struct RoomChatView: View {
     }
 
     private var canObserveTimeline: Bool {
-        allowReadObservation && scenePhase == .active && !showsGroupRoster && viewingPhoto == nil && composerSheet == nil
+        allowReadObservation && scenePhase == .active && !showingGroupDetails && viewingPhoto == nil && composerSheet == nil
             && excerptReview == nil && !showsTextFileImporter && !confirmsDiscardingAttachmentRetry && uncertainTextRemoval == nil
             && groupPinContext == nil
     }
@@ -539,6 +542,7 @@ struct RoomChatView: View {
             }
         }
         .onChange(of: store.accountSessionID) { _, _ in
+            selectedMember = nil
             sendingAgentID = nil
             uncertainAgentRemoval = nil
             opensFilesAfterPanel = false
