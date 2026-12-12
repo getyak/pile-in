@@ -179,6 +179,22 @@
 | 方案 | Plan | 方案 | プラン | 每轮的修改范围由对应方案授权 |
 | 归档 | Archived | 封存 | アーカイブ | 复用 chatlist.archive.showArchived，繁中渲染为「已封存」 |
 
+### 1.8 「Matrix Agent 名片」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 名片 | Card | 名片 | カード | Agent 名片 / 联系人名片 |
+| 简介 | Bio | 簡介 | 自己紹介 | 复用 contacts.editor.description；日语用于 Agent 名片略生硬，待确认 |
+| 技能 | Skills | 技能 | スキル | 已分享的技能 |
+| 运行信息 | Runtime information | 執行資訊 | 実行情報 | |
+| 运行位置 | Where it runs | 執行位置 | 実行場所 | |
+| 配置模型 | Configured model | 設定模型 | 設定モデル | |
+| 服务提供方 | Service provider | 服務提供商 | サービス提供元 | |
+| 分享者 | Sharer | 分享者 | 共有者 | |
+| 申请对话 | Request a chat | 申請對話 | 会話申請 | 复用 social.card.requestChat |
+| 继续对话 | Continue the conversation | 繼續對話 | 会話を続ける | |
+| 只读协作 | Read-only collaboration | 唯讀協作 | 読み取り専用の協作 | |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。

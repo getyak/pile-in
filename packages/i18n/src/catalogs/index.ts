@@ -11,6 +11,7 @@ import contacts from "./contacts.js";
 import creation from "./creation.js";
 import discovery from "./discovery.js";
 import friends from "./friends.js";
+import matrixagentcard from "./matrixagentcard.js";
 import matrixchat from "./matrixchat.js";
 import mcp from "./mcp.js";
 import message from "./message.js";
@@ -31,6 +32,6 @@ import webchat from "./webchat.js";
 import webworkspace from "./webworkspace.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { approvals, artifactworkspace, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, matrixchat, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat, webworkspace };
+export const namespaces = { approvals, artifactworkspace, assistants, card, chatlist, common, composer, connections, contacts, creation, discovery, friends, matrixagentcard, matrixchat, mcp, message, nav, nodes, preferences, profile, quicktools, runner, runs, settings, sharing, social, task, time, timeline, webchat, webworkspace };
 
 export type MessageId = MessageIdOf<typeof namespaces>;
