@@ -80,6 +80,16 @@
 | 内存 | Memory | 記憶體 | メモリ | |
 | 磁盘 | Disk | 磁碟 | ディスク | |
 
+### 1.2 「连接与集成」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 凭据 | Credentials | 憑證 | 認証情報 | 访问凭据 |
+| 认证 | Authentication | 認證 | 認証 | 与授权区分 |
+| 授权 | Authorization | 授權 | 認可 | 浏览器授权 |
+| 范围 | Scope | 範圍 | 範囲 | MCP 访问范围 |
+| 资料整理 | Document organizing | 資料整理 | 資料整理 | 本地资料整理 |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
