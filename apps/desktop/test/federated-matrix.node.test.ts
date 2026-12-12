@@ -515,3 +515,28 @@ test("in-room friend Agent calls require their own wire kind and a Matrix questi
   assert.throws(() => readMatrixCommand({ ...mixed, text: "帮我运行没写在原文中的任务" }));
   assert.throws(() => readMatrixCommand({ ...mixed, message: { ...message, mentionMxids: [carol] } }));
 });
+
+test("caller folder traffic requires verified devices and cannot be downgraded to an ordinary call", () => {
+  const requestId = "a".repeat(32), targetKey = "b".repeat(64), publicationId = "pi-shared";
+  const frame = { version: 1, transactionId: "b".repeat(64), addressedTo: bob, createdAt: Date.now(),
+    roomId, membershipGeneration: "d".repeat(64), channelGeneration: "$channel" };
+  const call = { ...frame, kind: "folder-call", requestId, publicationId, purpose: "Review this draft" };
+  const tool = { ...frame, kind: "folder", event: { version: 1, kind: "folder", requestId, publicationId, nonce: requestId,
+    name: "folder_read", args: { path: "note.md" } } };
+  const response = { ...frame, kind: "folder", event: { version: 1, kind: "folder", requestId, publicationId, nonce: requestId,
+    reply: true, value: { path: "note.md", text: "Synthetic" } } };
+  for (const item of [call, tool, response]) {
+    const packet = readAgentDeviceEnvelope(item);
+    assert.deepEqual(packet, item);
+    assert(packet && !isFriendshipAgentEnvelope(packet));
+  }
+  assert(!readAgentDeviceEnvelope({ ...tool, event: { ...tool.event, name: "exec" } }));
+  assert(!readAgentDeviceEnvelope({ ...tool, createdAt: Date.now() - 65000 }));
+  assert(!readAgentDeviceEnvelope({ ...response, event: { ...response.event, value: "a".repeat(24000) } }));
+  const command = { action: "agent-call", requestId, roomId, targetKey, publicationId, purpose: "Review",
+    ownerReadable: true, folderProjectId: "project_12345678-1111-1111-1111-123456789012" };
+  assert.deepEqual(readMatrixCommand(command), command);
+  for (const change of [{ folderProjectId: "/private" }, { groupRoomId: "!g" }, { ownerReadable: undefined }, { folderToken: requestId }])
+    assert.throws(() => readMatrixCommand({ ...command, ...change }));
+  assert.throws(() => readMatrixCommand({ action: "agent-folder-review", requestId, roomId, targetKey, choice: "apply" }));
+});

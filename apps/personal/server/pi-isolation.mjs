@@ -1,4 +1,5 @@
-import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtemp, open, rm, writeFile, lstat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -47,6 +48,8 @@ const headers = value => record(value) && Object.entries(value).every(([name, he
 const api = value => supportedApis.has(value);
 const modelFields = {
   id: modelId, name: value => literal(value) && value.length <= 160, api, baseUrl: endpoint, headers, authHeader: boolean,
+  thinkingLevelMap: value => record(value) && Object.entries(value).every(([key, level]) =>
+    ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(key) && (level === null || level === key)),
   reasoning: boolean, input: value => Array.isArray(value) && value.every(type => ['text', 'image'].includes(type)),
   contextWindow: positive, maxTokens: positive,
   cost: value => fields(value, { input: finite, output: finite, cacheRead: finite, cacheWrite: finite }),
@@ -55,6 +58,7 @@ const modelFields = {
 };
 const modelOverrides = Object.fromEntries(Object.entries(modelFields).filter(([key]) => !['id', 'api', 'baseUrl'].includes(key)));
 const providerFields = {
+  name: value => literal(value) && value.length <= 160,
   api, baseUrl: endpoint, apiKey: literal, headers, authHeader: boolean,
   models: value => Array.isArray(value) && value.length <= 1000 && value.every(model => fields(model, modelFields) && modelId(model.id)),
   modelOverrides: value => record(value) && Object.entries(value).every(([id, model]) => modelId(id) && !unsafeKeys.has(id) && fields(model, modelOverrides)),
@@ -67,6 +71,32 @@ function route(provider, definition, model) {
   if (supportedApis.has(api) && endpoint(baseUrl)) return { api, baseUrl: new URL(baseUrl).href };
 }
 
+// Some CC Switch profiles refer to a shared-credential helper. Never execute it.
+// Accept only a private, declarative Pi route identical to the provider record.
+// The database returns a boolean, never credentials or provider configuration.
+async function pinnedCatalogKey(home, directory, provider, definition, credential) {
+  if (directory !== join(home, '.pi/agent') || !provider.startsWith('cc-switch-') ||
+      !literal(definition?.apiKey) || credential?.type !== 'api_key' || typeof credential.key !== 'string' ||
+      Object.keys(credential).length !== 2) return false;
+  const prefix = '!' + join(directory, 'bin/shared-credential') + ' ';
+  if (!credential.key.startsWith(prefix) || !providerId.test(credential.key.slice(prefix.length))) return false;
+  let db;
+  try {
+    const path = join(home, '.cc-switch/cc-switch.db');
+    for (const file of [path, join(directory, 'models.json')]) {
+      const info = await lstat(file);
+      if (!info.isFile() || info.uid !== process.getuid() || (info.mode & (file === path ? 0o022 : 0o077)) ||
+          info.size > 128 * 1024 * 1024) return false;
+    }
+    db = new DatabaseSync(path, { readOnly: true, enableLoadExtension: false });
+    db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=80; BEGIN');
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='providers'").get()) return false;
+    return Boolean(db.prepare("SELECT 1 FROM providers WHERE app_type='pi' AND id=? AND json(settings_config)=json(?)")
+      .get(provider, JSON.stringify(definition)));
+  } catch { return false; }
+  finally { db?.close(); }
+}
+
 async function guestConfigs(deps) {
   const env = deps.env || process.env;
   const directory = env.PI_CODING_AGENT_DIR || join(deps.home || homedir(), '.pi/agent');
@@ -75,12 +105,15 @@ async function guestConfigs(deps) {
   const configs = new Map();
   for (const provider of new Set([...Object.keys(auth), ...Object.keys(definitions)])) {
     if (!providerId.test(provider) || unsafeKeys.has(provider)) continue;
-    const credential = Object.hasOwn(auth, provider) ? auth[provider] : undefined;
+    let credential = Object.hasOwn(auth, provider) ? auth[provider] : undefined;
     const definition = Object.hasOwn(definitions, provider) ? definitions[provider] : undefined;
     if (definition !== undefined && !fields(definition, providerFields)) continue;
     if (!catalogRoutes.has(provider) && !definition?.models?.length) continue;
     if ((definition?.models ?? []).some(model => !route(provider, definition, model)) ||
         (catalogRoutes.has(provider) && !route(provider, definition))) continue;
+    if (await pinnedCatalogKey(deps.home || homedir(), directory, provider, definition, credential)) {
+      credential = { type: 'api_key', key: definition.apiKey };
+    }
     // Pin the same credential precedence as Pi, with file-backed API keys.
     if (credential !== undefined && (!record(credential) || credential.type !== 'api_key' || Object.keys(credential).some(key => !['type', 'key'].includes(key)) || !literal(credential.key))) continue;
     if (!credential && !literal(definition?.apiKey)) continue;

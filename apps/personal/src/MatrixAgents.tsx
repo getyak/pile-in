@@ -10,6 +10,7 @@ import { ChatComposer } from "./ChatComposer";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { ChatBubble, ChatSendButton, CopyMessageButton } from "./ChatMessage";
 import { RichText } from "./Markdown";
+import { CallerFolderPicker, CallerFolderReview } from "./CallerFolder";
 import { TemplateDirectory } from "./WorkingDirectories";
 import { desktopBridge } from "./native";
 import { Modal } from "./ConversationPanels";
@@ -86,7 +87,7 @@ function useRoomAgents({ roomId, act, bridge }: AgentRoom, open: boolean, target
     commandInFlight.current = true;
     commandVersion.current++;
     setPending(true); setError("");
-    try { setView((await act(command)).agents); return true; }
+    try { const result = await act(command); setView(result.agents); return !result.folderCancelled; }
     catch (failure) { setError(failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : t("matrixconversations.error.actionFailed")); return false; }
     finally { commandInFlight.current = false; setPending(false); }
   }
@@ -203,6 +204,7 @@ export function MatrixApprovalHistory({ request, decision }: { request: Federate
   useI18n();
   return <article className="friends-card contact-agent-approval" data-testid="matrix-agent-approval-history">
     <strong>{t("matrixagents.approval.requestMessage")}</strong>
+    {request.callerFolder && <small>{t("matrixagents.approval.callerFolderUsed")}</small>}
     <div className="contact-approval-message"><RichText text={request.purpose} /></div>
     {decision.duration && <small>{t("matrixagents.approval.durationLabel")}{t("connections.run.separator")}{durationLabel(decision.duration)}</small>}
     <small>{t("approvals.time.decided")}{t("connections.run.separator")}<time dateTime={decision.decidedAt}>{new Date(decision.decidedAt).toLocaleString()}</time></small>
@@ -223,6 +225,7 @@ export function MatrixApprovalCard({ request, agentName, pending, decide, showId
   const olderSelectedFiles = selectedFiles.filter(selected => !choices.some(file => file.path === selected.path && file.revision === selected.revision));
   return <article className="friends-card contact-agent-approval" data-testid="matrix-agent-approval">
     {showIdentity ? <><strong>{t("matrixagents.conversation.title", { name: agentName })}</strong><small>{t("matrixagents.approval.requestReceived", { requester: request.requesterMxid })}</small></> : <strong>{t("matrixagents.approval.messageWaiting")}</strong>}
+    {request.callerFolder && <small data-testid="matrix-agent-approval-folder">{t("matrixagents.approval.callerFolderConsent")}</small>}
     <div className="contact-approval-message"><RichText text={request.purpose} /></div>
     {!showIdentity && <small>{t("matrixagents.approval.replyDeviceOnly")}</small>}
     <label className="friends-field contact-approval-duration">{t("matrixagents.approval.durationLabel")} <select data-testid="matrix-agent-duration" disabled={pending} value={duration} onChange={event => setDuration(event.target.value as AgentCallDuration)}>
@@ -447,6 +450,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const { roomId, publicationId, targetKey, groupRoomId } = target;
   const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, true, targetKey, groupRoomId);
   const [purpose, setPurpose] = useState("");
+  const [projectId, setProjectId] = useState("");
   const [checklist, setChecklist] = useState<MatrixAgentChecklist>();
   const [readingChecklist, setReadingChecklist] = useState(false);
   const [checklistError, setChecklistError] = useState("");
@@ -475,6 +479,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const application = !groupRoomId && (!last || last.state === "denied" || last.state === "revoked" || last.state === "expired");
   const binding = callerAccount ? { expectedAccount: callerAccount, expectedDeviceId: callerDeviceId } : {};
   const canPickChecklist = Boolean(bridge && callerAccount && callerDeviceId && !groupRoomId);
+  const canUseFolder = canPickChecklist && card?.callerFolder && !view?.friendshipOnly && !!desktopBridge()?.chooseExecutionProject;
   const requestText = matrixAgentRequestText(purpose, canPickChecklist ? checklist : undefined);
   const controlDraft = hasControlCharacters(purpose);
   const requestTooLong = requestText.length > matrixAgentRequestLimit;
@@ -482,7 +487,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const hasSharedCalls = calls.some(call => call.ownerReadable);
   const needsShareAcknowledgement = sharedDirect && !hasSharedCalls;
   const canShareOwnerActivity = !sharedDirect || !needsShareAcknowledgement || shareAcknowledged;
-  const canSend = card?.availability === "ready" && canShareOwnerActivity && !waiting && !pending &&
+  const canSend = (!projectId || canUseFolder) && card?.availability === "ready" && canShareOwnerActivity && !waiting && !pending &&
     !attempt && !readingChecklist && !requestTooLong && !controlDraft && Boolean(requestText);
   useEffect(() => {
     if (timeline.current && nearBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
@@ -502,7 +507,13 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
     if (inFlight.current || !canShareOwnerActivity || card?.availability !== "ready") return;
     inFlight.current = true;
     try {
-      if (await perform({ ...command, ...binding })) setAttempt(undefined);
+      const accepted = await perform({ ...command, ...binding });
+      if (accepted || command.folderProjectId) setAttempt(undefined);
+      if (accepted && command.folderProjectId) {
+        setPurpose("");
+        setChecklist(undefined);
+        setProjectId("");
+      }
       void act({ action: "status" }).catch(() => {});
     } finally {
       inFlight.current = false;
@@ -513,12 +524,14 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
     if (!canSend || inFlight.current || controlDraft) return;
     const command: Draft = {
       action: "agent-call", roomId, groupRoomId, publicationId, targetKey, requestId: crypto.randomUUID(),
-      purpose: requestText, ownerReadable: sharedDirect ? true : undefined,
+      ...(projectId && { folderProjectId: projectId }), purpose: requestText, ownerReadable: sharedDirect ? true : undefined,
     };
     nearBottom.current = true;
     setAttempt(command);
-    setPurpose("");
-    setChecklist(undefined);
+    if (!projectId) {
+      setPurpose("");
+      setChecklist(undefined);
+    }
     void transmit(command);
   }
 
@@ -578,18 +591,20 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
           <div data-testid="matrix-agent-result-text"><RichText text={call.result} /></div>
           {call.projectSave ? <small className="im-field-hint" data-testid="matrix-agent-project-receipt">
             {t("matrixagents.chat.savedToProject", { project: call.projectSave.projectName, file: call.projectSave.filename })}
-          </small> : bridge && callerAccount && !groupRoomId && view?.ready && call.state === "succeeded" &&
+          </small> : !call.folder && bridge && callerAccount && !groupRoomId && view?.ready && call.state === "succeeded" &&
             <button type="button" className="im-text-button" data-testid="matrix-agent-project-save" disabled={pending}
               onClick={() => void perform({ action: "agent-project-save", roomId, requestId: call.id, targetKey, ...binding })}>
               {t("matrixagents.chat.saveToProject")}
             </button>}
         </ChatBubble>}
+        {call.folder && <CallerFolderReview call={call} pending={pending} review={(choice, draftId) =>
+          void perform({ action: "agent-folder-review", roomId, requestId: call.id, targetKey, choice, draftId, ...binding })} />}
         {view?.ready && call.canRetry !== false && (!call.state || retryableCallStates.includes(call.state)) && Date.now() - call.createdAt <= 86_400_000 &&
           (!call.sentAt || Date.now() - call.sentAt >= 30_000) &&
           <button type="button" className="im-text-button matrix-agent-retry" data-testid="matrix-agent-retry" disabled={pending}
             onClick={() => void perform({ action: "agent-call", roomId, groupRoomId, requestId: call.id, publicationId, targetKey, purpose: call.purpose, ownerReadable: call.ownerReadable, ...binding })}>{call.state ? t("matrixagents.chat.checkStatusAgain") : t("card.pending.retry")}</button>}
       </div>)}
-      {attempt && !calls.some(call => call.id === attempt.requestId) && <ChatBubble incoming={false} label={t("card.pending.label")} testId="matrix-agent-pending-message">
+      {attempt && !attempt.folderProjectId && !calls.some(call => call.id === attempt.requestId) && <ChatBubble incoming={false} label={t("card.pending.label")} testId="matrix-agent-pending-message">
         <p className="im-pending-chat-text">{attempt.purpose}</p>
         {!pending && <p className="im-message-notice" role="status">{t("card.pending.unconfirmed")}</p>}
         {!pending && <>
@@ -613,6 +628,8 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       {!groupRoomId && card?.availability === "ready" && !sharedDirect && <p className="im-composer-hint">
         {t("matrixagents.chat.shareUnsupported")}
       </p>}
+      {projectId && !canUseFolder && <button type="button" data-testid="matrix-agent-folder-clear" className="im-text-button"
+        onClick={() => setProjectId("")}>{t("matrixagents.folder.clearUnavailable")}</button>}
       {card?.availability === "ready" ? <>
         {canPickChecklist && checklist && <section className="matrix-agent-checklist" data-testid="matrix-agent-checklist-preview">
           <div><strong>{checklist.name}</strong><button type="button" className="im-text-button" data-testid="matrix-agent-checklist-remove"
@@ -627,6 +644,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
           }}>{t("friends.chat.cleanControl")}</button></p>}
         <form data-testid="matrix-agent-call-form" onSubmit={event => { event.preventDefault(); void send(); }}>
           <ChatComposer tools={<>
+            {canUseFolder && <CallerFolderPicker value={projectId} onChange={setProjectId} disabled={!!waiting || pending || !!attempt} />}
             {canPickChecklist && <>
               <input hidden type="file" accept=".txt,.md" ref={checklistPicker} data-testid="matrix-agent-checklist-file"
                 onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectChecklist(file); }} />
@@ -636,7 +654,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
             <ComposerEmojiButton input={composerInput} onChange={setPurpose} disabled={Boolean(waiting)} />
           </>} send={<ChatSendButton testId="matrix-agent-call-submit" label={application ? t("matrixagents.chat.sendRequest") : t("message.send.label")} disabled={!canSend} sending={pending} />}>
             <textarea ref={composerInput} aria-label={t("matrixagents.chat.messageLabel", { name: card.name })} placeholder={waiting ? t("matrixagents.chat.placeholderWaiting") : application ? calls.length ? t("matrixagents.chat.placeholderAskAgain") : t("matrixagents.chat.placeholderFirst") : t("friends.chat.composerPlaceholder")}
-              data-testid="matrix-agent-call-purpose" value={purpose} maxLength={matrixAgentRequestLimit} rows={1} disabled={Boolean(waiting)}
+              data-testid="matrix-agent-call-purpose" value={purpose} maxLength={matrixAgentRequestLimit} rows={1} disabled={Boolean(waiting || attempt?.folderProjectId)}
               onChange={event => setPurpose(event.target.value)} onKeyDown={submitComposerOnEnter} />
           </ChatComposer>
         </form>

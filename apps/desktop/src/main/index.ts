@@ -565,9 +565,9 @@ function registerPersonalIpc() {
         if (reply?.status !== 200 || workspace?.guide?.communityWelcome !== true || host !== personalHost ||
             matrix !== matrixHost || switchingWorkspace || quitting || !fromPersonal(event)) throw new Error("当前工作区没有迎新资格");
       }
-      const parent = action === "connect-managed" || action === "keys-import" || action === "keys-export" || action === "media-save" || action === "agent-project-save"
+      const parent = action === "connect-managed" || action === "keys-import" || action === "keys-export" || action === "media-save" || (action === "agent-project-save" || action === "agent-call" || action === "agent-folder-review")
         ? BrowserWindow.fromWebContents(event.sender) : null;
-      const isTrustedParent = action === "connect-managed" || action === "agent-project-save"
+      const isTrustedParent = action === "connect-managed" || (action === "agent-project-save" || action === "agent-call" || action === "agent-folder-review")
         ? () => Boolean(parent && !parent.isDestroyed() && !switchingWorkspace && !quitting && fromPersonal(event)) : undefined;
       return await matrix.request(input, parent ?? undefined, isTrustedParent);
     }

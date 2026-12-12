@@ -19,8 +19,9 @@ export type MatrixAgentCommand =
   | { action: "agent-share"; roomId: string; expectedVersion: number; selections?: FederatedAgentSelection[]; showAllFriendProfiles?: boolean }
   | { action: "agent-share-one"; roomId: string; expectedVersion: number; agentId: string; enabled: boolean }
   | { action: "agent-template-import"; roomId: string; input: AgentTemplateImport }
-  | { action: "agent-call"; roomId: string; requestId: string; publicationId: string; targetKey: string; purpose: string; groupRoomId?: string; ownerReadable?: true }
+  | { action: "agent-call"; roomId: string; requestId: string; publicationId: string; targetKey: string; purpose: string; folderProjectId?: string; groupRoomId?: string; ownerReadable?: true }
   | { action: "agent-ask-in-room"; roomId: string; publicationId: string; targetKey: string; text: string; transactionId: string; replyTo?: string; message?: MatrixFriendAgentMessage }
+  | { action: "agent-folder-review"; roomId: string; requestId: string; targetKey: string; choice: "apply" | "dismiss" | "stop"; draftId?: string }
   | { action: "agent-project-save"; roomId: string; requestId: string; targetKey: string }
   | { action: "agent-identity-propose"; roomId: string; targetKey: string; proposal: AgentIdentityProposalInput }
   | { action: "agent-identity-review"; roomId: string; proposalId: string; version: number; choice: "approve" | "reject" }
@@ -274,7 +275,7 @@ export interface MatrixSnapshot {
   groupAgents?: FederatedGroupAgents;
   groupParticipation?: MatrixGroupParticipation;
   workspaceEdit?: FederatedWorkspaceEdit;
-  importedAgent?: ImportedAgent;
+  folderCancelled?: boolean; importedAgent?: ImportedAgent;
   agentConversations?: FederatedAgentConversation[];
   agentApprovals?: FederatedApproval[];
   ownerAgentActivity?: OwnerAgentActivity;

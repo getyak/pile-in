@@ -52,3 +52,31 @@ test('Pi guest requires declarative credentials and endpoint configuration', asy
   const bindings = await piGuestBindings({ env: { PI_CODING_AGENT_DIR: root } });
   assert.deepEqual([...bindings.keys()], ['declarative']);
 });
+
+test('Pi can pin a matching private CC Switch catalog without executing any credential helper', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const home = await mkdtemp(join(tmpdir(), 'pile-catalog-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const directory = join(home, '.pi/agent');
+  await mkdir(directory, { recursive: true });
+  await mkdir(join(home, '.cc-switch'));
+  const id = 'cc-switch-fixture';
+  const definition = { name: 'Test provider', apiKey: 'synthetic-key', api: 'openai-completions',
+    baseUrl: 'https://provider.test/v1', models: [{ id: 'demo', thinkingLevelMap: { medium: null, high: 'high' } }] };
+  const key = '!' + join(directory, 'bin/shared-credential') + ' synthetic';
+  const auth = value => writeFile(join(directory, 'auth.json'), JSON.stringify({ [id]: { type: 'api_key', key: value } }), { mode: 0o600 });
+  await auth(key);
+  await writeFile(join(directory, 'models.json'), JSON.stringify({ providers: { [id]: definition } }), { mode: 0o600 });
+  const check = async () => (await piGuestBindings({ home, env: {} })).get(id);
+  assert.equal(await check(), undefined);
+  const db = new DatabaseSync(join(home, '.cc-switch/cc-switch.db'));
+  t.after(() => db.close());
+  db.exec('CREATE TABLE providers(id TEXT, app_type TEXT, settings_config TEXT)');
+  db.prepare("INSERT INTO providers VALUES(?, 'pi', ?)").run(id, JSON.stringify(definition));
+  assert.match(await check(), /^[a-f0-9]{64}$/);
+  await auth(key + ' extra');
+  assert.equal(await check(), undefined);
+  await auth(key);
+  db.prepare('UPDATE providers SET settings_config=?').run(JSON.stringify({ ...definition, apiKey: 'rotated' }));
+  assert.equal(await check(), undefined);
+});
