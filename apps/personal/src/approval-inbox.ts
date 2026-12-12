@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import { approvalContact, approvalSender } from "./approval-identity";
 import type { VisitorRequest } from "./AgentShareControls";
 import type { RelationshipApproval } from "./RelationshipApprovals";
@@ -6,15 +7,12 @@ import type { Approval, Contact } from "./types";
 export type ApprovalMode = "pending" | "outgoing" | "history";
 export type ApprovalScreenMode = ApprovalMode | "work";
 
-export const approvalCategories = [
-  ["all", "全部类型"],
-  ["people", "好友申请"],
-  ["groups", "群聊与作品"],
-  ["agents", "Agent 授权"],
-  ["operations", "操作授权"],
-] as const;
+const categoryIds = ["all", "people", "groups", "agents", "operations"] as const;
 
-type Category = Exclude<(typeof approvalCategories)[number][0], "all">;
+type Category = Exclude<(typeof categoryIds)[number], "all">;
+
+/** The approval filters with their labels in the active language; the ids stay stable for test ids. */
+export const approvalCategories = () => categoryIds.map(id => [id, t(`approvals.category.${id}`)] as const);
 type Origin =
   | { kind: "operation"; item: Approval; contact?: Contact }
   | { kind: "relationship"; item: RelationshipApproval }
@@ -44,17 +42,17 @@ function timestamp(value?: string | number) {
 }
 
 function operationStatus(item: Approval) {
-  if (item.state === "pending") return "待你决定";
-  if (item.state === "sending") return "正在回传";
-  if (item.state === "unknown") return "回传待核查";
-  if (item.state === "cancelled") return "请求已失效";
-  if (item.decision?.choice === "approve") return "已同意";
-  if (item.decision?.choice === "reject") return "已拒绝";
-  return item.choiceLabel || item.choices.find(choice => choice.key === item.decision?.choice)?.label || "已记录";
+  if (item.state === "pending") return t("approvals.status.pending");
+  if (item.state === "sending") return t("approvals.status.sending");
+  if (item.state === "unknown") return t("approvals.status.unknown");
+  if (item.state === "cancelled") return t("approvals.status.cancelled");
+  if (item.decision?.choice === "approve") return t("approvals.status.approved");
+  if (item.decision?.choice === "reject") return t("approvals.status.rejected");
+  return item.choiceLabel || item.choices.find(choice => choice.key === item.decision?.choice)?.label || t("approvals.status.recorded");
 }
 
 function visitorApprovalStatus(item: VisitorRequest) {
-  return { pending: "待你决定", allowed: item.decision ? "已同意" : "已允许访问", expired: "授权已到期", denied: "当前不允许" }[item.status] ?? "状态待核查";
+  return { pending: t("approvals.status.pending"), allowed: item.decision ? t("approvals.status.approved") : t("approvals.visitor.allowed"), expired: t("approvals.visitor.expired"), denied: t("approvals.visitor.denied") }[item.status] ?? t("approvals.visitor.unknown");
 }
 
 export function approvalInboxItems(approvals: readonly Approval[], relationships: readonly RelationshipApproval[],
@@ -63,7 +61,7 @@ export function approvalInboxItems(approvals: readonly Approval[], relationships
     const contact = approvalContact(item, contacts);
     const { name } = approvalSender(item, contact);
     const source = item.source?.label;
-    const threadKind = item.source?.threadKind === "group" ? "群聊" : item.source?.threadKind === "direct" ? "私聊" : "任务对话";
+    const threadKind = item.source?.threadKind === "group" ? t("approvals.thread.group") : item.source?.threadKind === "direct" ? t("approvals.thread.direct") : t("approvals.thread.task");
     const context = `${threadKind} · ${item.threadTitle}`;
     const identity = [source !== name && source, contact?.handle && `@${contact.handle}`, item.source?.botId].filter(Boolean).join(" · ");
     return {
@@ -71,13 +69,13 @@ export function approvalInboxItems(approvals: readonly Approval[], relationships
       category: "operations", mode: unresolvedApproval(item) ? "pending" : "history", needsDecision: item.state === "pending",
       actor: name, title: item.title, context, status: operationStatus(item), agentId: item.contact?.id, identity,
       query: [identity, item.contact?.name, item.source?.name, item.source?.requestText, item.source?.matrix?.requesterMxid].filter(Boolean).join(" "),
-      occurredAt: timestamp(item.decision?.decidedAt ?? item.createdAt), timeLabel: item.decision?.decidedAt ? "处理时间" : "申请时间",
+      occurredAt: timestamp(item.decision?.decidedAt ?? item.createdAt), timeLabel: item.decision?.decidedAt ? t("approvals.time.decided") : t("approvals.time.requested"),
     };
   });
   const relationshipItems = relationships.map((item): ApprovalInboxItem => ({
     kind: "relationship", key: `relationship:${item.id}`, testId: `im-approval-relationship-${item.category}`, item,
     category: item.category, mode: item.state === "incoming" ? "pending" : item.state, needsDecision: item.state === "incoming",
-    actor: item.actor ?? item.label ?? approvalCategories.find(([id]) => id === item.category)?.[1] ?? "",
+    actor: item.actor ?? item.label ?? approvalCategories().find(([id]) => id === item.category)?.[1] ?? "",
     title: item.title, context: item.description, status: item.status, agentId: item.agentId,
     query: [item.label, item.requestText, item.matrixId].filter(Boolean).join(" "),
     occurredAt: timestamp(item.occurredAt), timeLabel: item.timeLabel,
@@ -85,8 +83,8 @@ export function approvalInboxItems(approvals: readonly Approval[], relationships
   const visitorItems = visitors.map((item): ApprovalInboxItem => ({
     kind: "visitor", key: `visitor:${item.id}:${item.requestId}`, testId: `im-agent-visitor-request-${item.id}`, item,
     category: "agents", mode: item.status === "pending" ? "pending" : "history", needsDecision: item.status === "pending",
-    actor: item.nickname, title: `申请与 ${item.agentName} 对话`, context: "Agent 名片访客", status: visitorApprovalStatus(item),
-    agentId: item.localAgentId, occurredAt: timestamp(item.requestedAt), timeLabel: "申请时间", query: item.text,
+    actor: item.nickname, title: t("approvals.visitor.title", { agent: item.agentName }), context: t("approvals.visitor.context"), status: visitorApprovalStatus(item),
+    agentId: item.localAgentId, occurredAt: timestamp(item.requestedAt), timeLabel: t("approvals.time.requested"), query: item.text,
   }));
   return [...operations, ...relationshipItems, ...visitorItems].sort((a, b) =>
     (b.occurredAt ?? "").localeCompare(a.occurredAt ?? "") || a.key.localeCompare(b.key));

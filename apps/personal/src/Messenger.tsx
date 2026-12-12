@@ -72,6 +72,7 @@ import { AgentWorkPanel, useAgentWork } from "./AgentWorkPanel";
 import { appendActions, appendBlocked, appendScopeLimits, appendScopeNote, appendText, claimAppend, type AppendClaim, type AppendOptions } from "./append-options";
 import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, type AgentWorkRow } from "./agent-work";
 import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
+import { useI18n } from "./use-i18n";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
 import { VoiceRecording } from "./VoiceRecording";
 import { attachmentData, attachmentPath, ChatAttachmentContent } from "./ChatAttachmentContent";
@@ -136,6 +137,8 @@ export function App() {
 
 function Messenger() {
   const desktop = desktopBridge();
+  // The inbox labels follow the active language, so its memo has to depend on it.
+  const { locale } = useI18n();
   const labels = useContactLabels();
   const hasLabelFilter = Boolean(labels?.active.length);
   const matrix = useMatrix(desktop);
@@ -393,7 +396,7 @@ function Messenger() {
   const inbox = useMemo(() => approvalInboxItems(approvals,
     relationshipApprovals(friendsState, matrix.snapshot, matrix.agentApprovals, collaborationApprovals, contacts),
     visitorApprovals.requests, contacts),
-  [approvals, friendsState, matrix.snapshot, matrix.agentApprovals, collaborationApprovals, contacts, visitorApprovals.requests]);
+  [approvals, friendsState, matrix.snapshot, matrix.agentApprovals, collaborationApprovals, contacts, visitorApprovals.requests, locale]);
   const actionableApprovals = inbox.filter(item => item.needsDecision);
   const pendingCount = actionableApprovals.length;
   const toggleList = useCallback(() => {

@@ -105,7 +105,7 @@ export function ListToolbar({ screen, work, search, filter, attention = 0, input
   const disclosure = useRef<HTMLDetailsElement>(null);
   const options: ReadonlyArray<readonly [string, string]> = screen === "chats"
     ? [["all", t("chatlist.filter.all")], ["unread", t("chatlist.filter.unread")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")], ["group", t("chatlist.filter.group")], ["pinned", t("chatlist.filter.pinned")], ["attention", attention ? t("chatlist.filter.attentionCount", { count: attention }) : t("chatlist.filter.attention")]]
-    : screen === "contacts" ? [["all", t("chatlist.filter.contactsAll")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")]] : approvalCategories;
+    : screen === "contacts" ? [["all", t("chatlist.filter.contactsAll")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")]] : approvalCategories();
   const activeLabel = options.find(([id]) => id === filter)?.[1] ?? "";
   const canFilter = screen !== "library" && !work;
   const placeholder = work ? t("chatlist.search.agentWork") : screen === "chats" ? t("chatlist.search.chats") : screen === "contacts" ? t("chatlist.search.contacts") : screen === "library" ? t("chatlist.search.library") : t("chatlist.search.approvals");
