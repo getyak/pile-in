@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+import { setActiveLocale } from '@agentstudio/i18n';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
+
+// The badge label follows the active language, so every case states which language it asserts.
+beforeEach(() => setActiveLocale('zh-Hans'));
 import { contactPresenceBadge } from '../src/contact-presence.ts';
 
 const connection = { id: 'a2a', type: 'a2a', url: 'http://127.0.0.1:18100/a2a', agentCardURL: 'http://127.0.0.1:18100/a2a',

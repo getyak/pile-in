@@ -1,6 +1,10 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { setActiveLocale } from '@agentstudio/i18n';
 import { contactStatus, presenceText } from '../src/contact-presence.ts';
+
+// The copy follows the active language, so every case states which language it asserts.
+beforeEach(() => setActiveLocale('zh-Hans'));
 
 const local = { kind: 'agent', binding: { type: 'local', localAgentId: 'codex' }, availability: 'ready',
   presence: { state: 'online', deviceName: '这台 Mac' } };
@@ -34,4 +38,10 @@ test('tracked Agent activity is shown without requiring an Agent presence signal
 
 test('a locally saved person does not inherit Agent presence', () => {
   assert.equal(presenceText({ kind: 'human', availability: 'local_only', presence: peer.presence }), '本地联系人');
+});
+
+test('the status text follows the active language', () => {
+  setActiveLocale('en');
+  assert.equal(presenceText(peer), 'Online · 工作室 Mac mini');
+  assert.equal(presenceText({ ...peer, presence: { ...peer.presence, running: 2 } }), 'Working on 2 tasks · 工作室 Mac mini');
 });
