@@ -195,6 +195,29 @@
 | 继续对话 | Continue the conversation | 繼續對話 | 会話を続ける | |
 | 只读协作 | Read-only collaboration | 唯讀協作 | 読み取り専用の協作 | |
 
+### 1.9 「Matrix 会话」新增术语
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 房间密钥 | Room keys | 房間金鑰 | ルームキー | |
+| 加密历史 | Encrypted history | 加密歷史 | 暗号化履歴 | |
+| 密钥文件密码 | Key file passphrase | 金鑰檔案密碼 | キーファイルのパスフレーズ | |
+| 聊天邀请 | Chat invitation | 聊天邀請 | チャットへの招待 | |
+| 显示名 | Display name | 顯示名稱 | 表示名 | |
+| 待确认 | Pending confirmation | 待確認 | 確認待ち | 英文为避开 runs.activity.waitingInput.label 而改写 |
+| 撤回 | Withdraw | 撤回 | 取り消す | 与 iOS 既有键同文 |
+| 尚未退出的会话 | Chats you have not left yet | 尚未退出的對話 | まだ退出していない会話 | |
+| 已归档联系人 | Archived contacts | 已封存的聯絡人 | アーカイブ済みの連絡先 | |
+| 加密群聊 | Encrypted group chat | 加密群組聊天 | 暗号化されたグループチャット | |
+| 核验 | Verification | 核驗 | 検証 | 繁中「核對／核驗」混用，待统一 |
+| 验证码 | Verification code | 驗證碼 | 認証コード | |
+| 置顶消息 | Pinned message | 置頂訊息 | ピン留めメッセージ | 与 iOS 既有键同文 |
+| 加密附件 | Encrypted attachment | 加密附件 | 暗号化された添付ファイル | |
+| 托管服务器 | Managed server | 託管伺服器 | 托管サーバー | 日语「托管」偏直译，建议「管理サーバー」 |
+| 暂离 | Away | 暫離 | 離席中 | Matrix unavailable；日语建议「不在」 |
+| 群 Agent | Group Agent | 群組 Agent | グループ Agent | 与 iOS 既有键同文 |
+| 聊天内调用授权 | In-chat call permission | 聊天內呼叫授權 | チャット内の呼び出し許可 | |
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
