@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, withSeen } from "../../personal/src/agent-work";
+import { agentWorkCounts, agentWorkRows, filterAgentWorkRows, lookupAgentWorkRow, withSeen } from "../../personal/src/agent-work";
 import type { TaskCardProposal, TaskCardTeam } from "../../personal/src/task-card";
 import type { Contact } from "../../personal/src/types";
 
@@ -30,6 +30,17 @@ it("keeps one row per task whichever chat follows it, and reads the same state a
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ teamId: "team", group: "running", handler: "旅行助手", detail: "正在核对冬季路况" });
   expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec", messageId: "receipt" });
+});
+
+it("searches work by title, handler, progress and delivery without changing task counts or targets", () => {
+  const rows = agentWorkRows([{ team: team({ title: "Trip Plan" }), origin: { threadId: "origin" } }], contacts, []);
+  expect(rows).toHaveLength(1);
+  for (const query of [" trip ", "旅行助手", "冬季路况", "青海过年"]) {
+    expect(filterAgentWorkRows(rows, query)[0]).toBe(rows[0]);
+  }
+  expect(filterAgentWorkRows(rows, "missing")).toEqual([]);
+  expect(filterAgentWorkRows(rows, "  ")).toBe(rows);
+  expect(agentWorkCounts(rows).running).toBe(1);
 });
 
 it("opens a task the owner built by hand in its own chat when no card exists", () => {

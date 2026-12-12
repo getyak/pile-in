@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_ASK_REQUEST,
-  askAgent,
+  type AskSelection,
   buildAskQuote,
   classifyRoom,
   roomDisplayName,
   roomMessages,
+  selectAskAgent,
+  selectedAskAgent,
+  submitReviewedAsk,
+  syncAskSelection,
 } from "@agentstudio/core";
 import { errorText } from "../lib/errors";
 import { useStore } from "../lib/hooks";
@@ -14,28 +18,36 @@ import { useWorkspace } from "../lib/workspace";
 import { agentMark, useLocalConnectors } from "../lib/marks";
 import { RoomAvatar } from "./Avatar";
 
-/** "Ask an agent" sheet: pick an agent, edit the request, review the quoted context. */
-export function AskModal({
-  roomId,
-  messageId,
-  onClose,
-  onSent,
-}: {
+type AskModalProps = {
   roomId: string;
   messageId: string;
   onClose(): void;
   onSent(agentRoomId: string): void;
-}) {
+};
+
+/** A different source must never inherit a previously reviewed quote or consent. */
+export function AskModal(props: AskModalProps) {
+  return <AskReview key={JSON.stringify([props.roomId, props.messageId])} {...props} />;
+}
+
+function AskReview({ roomId, messageId, onClose, onSent }: AskModalProps) {
   const { rt, go } = useWorkspace();
   const agentsSnap = useStore(rt.agents);
   const local = useLocalConnectors();
   const agents = askableAgents(agentsSnap.items);
-  const [agentId, setAgentId] = useState<string | null>(null);
-  const agent = agents.find((a) => a.id === agentId) ?? agents[0] ?? null;
+  const [selection, setSelection] = useState<AskSelection>(() => syncAskSelection(null, agents));
+  const recipient = syncAskSelection(selection, agents);
+  if (selection !== recipient) setSelection(recipient);
+  const agent = selectedAskAgent(recipient, agents);
   const [request, setRequest] = useState(DEFAULT_ASK_REQUEST);
-  const [dontAsk, setDontAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const sending = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   // Snapshot the context once, when the sheet opens.
   const ctx = useMemo(() => {
@@ -47,7 +59,7 @@ export function AskModal({
     if (idx < 0) return null;
     const cls = classifyRoom(room, me);
     return {
-      anchor: messages[idx]!,
+      anchorEventId: messages[idx]!.id,
       lines: buildAskQuote(messages, idx),
       chatName: roomDisplayName(room, me),
       network: cls.network,
@@ -58,57 +70,65 @@ export function AskModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !sending.current) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const skipPreview = agent?.consent.ask_without_preview ?? false;
+  const skipPreview = !!agent?.consent.ask_without_preview && included.every(Boolean);
+  const canSend = !!agent && !!ctx && included.some(Boolean) && !busy;
 
   async function send() {
-    if (!agent || !ctx) return;
+    if (!canSend || !ctx || !recipient || recipient === "unavailable" || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
-      const lines = skipPreview ? ctx.lines : ctx.lines.filter((_, i) => included[i]);
-      const { send: sent } = await askAgent(
-        { tasks: rt.tasks, matrix: rt.matrix },
+      const destination = await submitReviewedAsk(
+        { tasks: rt.tasks, matrix: rt.matrix, agents: rt.agents },
         {
-          agent,
+          recipient,
           request,
           origin: {
             room_id: roomId,
             network: ctx.network,
             chat_name: ctx.chatName,
-            anchor_event_id: ctx.anchor.id,
+            anchor_event_id: ctx.anchorEventId,
           },
           app: ctx.app,
-          lines,
-          title: ctx.anchor.body,
+          lines: ctx.lines,
+          included,
+          skipPreview,
         },
+        () => mounted.current,
       );
-      if (dontAsk && !skipPreview) await rt.agents.setConsent(agent.id, true).catch(() => undefined);
-      if (!sent.ok) throw sent.error;
-      onSent(agent.room_id!);
+      if (!mounted.current) return;
+      if (destination) onSent(destination);
+      else onClose();
     } catch (e) {
+      if (!mounted.current) return;
+      sending.current = false;
       setError(errorText(e));
       setBusy(false);
     }
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !sending.current && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="ask-title">
         <h2 id="ask-title">Ask an agent</h2>
         {agents.length === 0 ? (
           <div className="empty small-empty">
-            <p className="muted">
-              {agentsSnap.loading ? "Loading agents…" : "No agents connected yet. Connect one to ask for help."}
+            <p className="muted" role="status">
+              {agentsSnap.loading ? "Loading agents…" : agentsSnap.error != null
+                ? "Couldn’t refresh agents. Retrying…"
+                : "No agents connected yet. Connect one to ask for help."}
             </p>
-            {!agentsSnap.loading && (
+            {!agentsSnap.loading && agentsSnap.error == null && (
               <button
                 className="btn primary"
+                disabled={busy}
                 onClick={() => {
                   onClose();
                   go("connect");
@@ -125,19 +145,27 @@ export function AskModal({
                 <button
                   key={a.id}
                   role="radio"
-                  aria-checked={a.id === agent?.id}
+                  aria-checked={a === agent}
+                  disabled={busy}
                   data-testid={`ask-agent-${a.name}`}
-                  className={`agent-choice${a.id === agent?.id ? " selected" : ""}`}
-                  onClick={() => setAgentId(a.id)}
+                  className={`agent-choice${a === agent ? " selected" : ""}`}
+                  onClick={() => {
+                    if (a === agent || sending.current) return;
+                    setSelection(selectAskAgent(a));
+                    setError(null);
+                  }}
                 >
                   <RoomAvatar roomId={a.room_id} name={a.name} agent mark={agentMark(a, local)} size={28} />
                   <span>{a.name}</span>
                 </button>
               ))}
             </div>
+            {recipient === "unavailable" && !busy && (
+              <p className="error small" role="alert">The selected agent is no longer available. Choose an agent to continue.</p>
+            )}
             <label className="field">
               <span>What should it do?</span>
-              <input data-testid="ask-request" value={request} onChange={(e) => setRequest(e.target.value)} />
+              <input data-testid="ask-request" disabled={busy} value={request} onChange={(e) => setRequest(e.target.value)} />
             </label>
             {!ctx ? (
               <p className="error small">This message is no longer available.</p>
@@ -158,6 +186,7 @@ export function AskModal({
                         <input
                           type="checkbox"
                           data-testid="ask-line-toggle"
+                          disabled={busy}
                           checked={!!included[i]}
                           onChange={(e) => setIncluded((v) => v.map((x, j) => (j === i ? e.target.checked : x)))}
                         />
@@ -166,15 +195,18 @@ export function AskModal({
                     </li>
                   ))}
                 </ul>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    data-testid="ask-dont-ask"
-                    checked={dontAsk}
-                    onChange={(e) => setDontAsk(e.target.checked)}
-                  />
-                  Don't ask again for this agent
-                </label>
+                {recipient && recipient !== "unavailable" && !agent?.consent.ask_without_preview && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      data-testid="ask-dont-ask"
+                      disabled={busy}
+                      checked={recipient.dontAsk}
+                      onChange={(e) => setSelection({ ...recipient, dontAsk: e.target.checked })}
+                    />
+                    Don't ask again for this agent
+                  </label>
+                )}
               </>
             )}
           </>
@@ -185,13 +217,13 @@ export function AskModal({
           </p>
         )}
         <div className="modal-actions">
-          <button data-testid="ask-cancel" className="btn secondary" onClick={onClose}>
+          <button data-testid="ask-cancel" className="btn secondary" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <button
             data-testid="ask-send"
             className="btn primary"
-            disabled={busy || !agent || !ctx || (!skipPreview && !included.some(Boolean))}
+            disabled={!canSend}
             onClick={() => void send()}
           >
             {busy ? "Sending…" : "Send"}

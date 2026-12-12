@@ -21,11 +21,17 @@ The Matrix server URL is baked in at bundle time from `EXPO_PUBLIC_AGENTSTUDIO_S
 
 On iOS and Android, the app uses `EXPO_PUBLIC_AGENTROOM_FRIENDS_URL` for the [Friends service](../../docs/personal/friends.md) (default `https://agentroom-friends.roamorrow.com`). It stores the Friends session with Expo SecureStore and displays the signed-in name, friend code and accepted relationships. Enter the same verified email used on Mac to see the same roster. The app refreshes it when returning to the foreground or when pulled to refresh. Apple and Google use the system browser authentication session and the `agentstudio://friends-auth` callback, which requires a native development or distribution build. The configured HTTPS Friends service owns the provider callbacks.
 
+## Mobile interactions
+
+- On iOS and Android, the Friends directory searches accepted contacts by name or friend code. Search runs on the device, ignores case and tolerates pasted codes with spaces or hyphens. Clearing the search restores the service order. Changing accounts clears the search.
+- The Matrix Inbox keeps an Agent’s status on its own line below the message preview. In chat, the shield count opens Approvals. An unavailable room keeps its draft and disables sending until the room is available.
+- Approvals and Tasks keep the last successful results when a refresh fails and offer a retry. Connect distinguishes loading, failed requests and a confirmed empty list. The mobile Tasks board only shows sections with tasks.
+
 ## Layout
 
 - `index.ts`: entry; loads `src/polyfills.ts` first.
 - `src/App.tsx`: session gate (sign in or workspace).
-- `src/screens/`: `SignIn`, `Workspace` (navigation), `Inbox`, `Chat`, `Approvals`, `Tasks`, `Connect`, `Settings`.
+- `src/screens/`: `Friends`, `SignIn`, `Workspace` (navigation), `Inbox`, `Chat`, `Approvals`, `Tasks`, `Connect`, `Settings`.
 - `src/components/`: `TabBar`, `AskSheet`, `ApprovalCard`, `DraftsCard`, `LoginStepView`, `QrCode` (drawn with Views), `ui` primitives.
 - `src/lib/`: `services` (ApiClient, SessionManager), `sessionStore` (secure store or localStorage), `runtime` (Matrix client and stores per session), `theme` (light/dark), `logic` (pure, unit tested), `testProps` (`tid()` helper for `data-*` attributes).
 
@@ -33,7 +39,7 @@ Navigation: bottom tabs Inbox / Approvals / Tasks / Connect / Settings (custom t
 
 ## Test ids on React Native
 
-`testID` becomes `data-testid` on web. Extra attributes from `docs/clients.md` (`data-room-name`, `data-sender`, `data-own`, `data-step-type`, `data-network`, `data-state`) are passed through react-native-web's `dataSet` via `tid(id, data)`, so the mobile web DOM matches desktop. Chat rows also set `accessibilityLabel` to the room name and contain a `chat-row-name` element. Mobile adds `chat-back` (back to the list). On web every askable message has a small visible `message-ask` button; on native, long-press opens a menu with `message-ask`.
+`testID` becomes `data-testid` on web. Extra attributes from `docs/clients.md` (`data-room-name`, `data-sender`, `data-own`, `data-step-type`, `data-network`, `data-state`) are passed through react-native-web's `dataSet` via `tid(id, data)`, so the mobile web DOM matches desktop. Chat rows also set `accessibilityLabel` to the room name and contain a `chat-row-name` element. Mobile adds `chat-back` (back to the list). Use `friends-mobile-search` and `friends-mobile-clear-search` in the native directory, and `approvals-retry`, `tasks-retry` and `networks-retry` for failed Matrix requests. On web every askable message has a small visible `message-ask` button; on native, long-press opens a menu with `message-ask`.
 
 ## Native runtime
 

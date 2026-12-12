@@ -1,6 +1,6 @@
 .im-approval-modes {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px;
   flex: none;
   margin: 12px 12px 0;
@@ -28,7 +28,24 @@
   box-shadow: var(--im-row-shadow);
   font-weight: 650;
 }
-.im-approval-modes button > span { color: var(--im-blue); font-variant-numeric: tabular-nums; }
+.im-approval-modes button > span {
+  color: var(--im-blue);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+}
+.im-agent-work .im-agent-work-row { gap: 4px; padding: 3px; }
+.im-agent-work .im-agent-work-main {
+  flex: 1; border-radius: 7px; padding: 7px 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.im-agent-work .im-agent-work-main:hover:not(:disabled) { background: var(--im-hover); }
+.im-agent-work-row > .im-text-button {
+  flex: none; min-height: 32px; padding-inline: 6px; border-radius: 7px;
+  white-space: nowrap;
+}
+.im-agent-work-row > .im-text-button:hover:not(:disabled) { background: var(--im-blue-soft); }
+.im-agent-work-main .im-agent-work-new { color: var(--im-blue); background: var(--im-blue-soft); }
 .im-approval-entry { align-items: flex-start; }
 .im-approval-entry .im-row-copy { gap: 3px; }
 .im-approval-entry-primary { display: flex; align-items: baseline; gap: 6px; }
@@ -61,7 +78,7 @@
 
 @media (max-width: 760px) {
   .im-approval-modes { margin-inline: 10px; }
-  .im-approval-modes button { min-height: 44px; }
+  .im-app .im-approval-modes button { min-height: 44px; }
 }
 @media (forced-colors: active) {
   .im-approval-modes button[aria-pressed="true"] { outline: 1px solid Highlight; }

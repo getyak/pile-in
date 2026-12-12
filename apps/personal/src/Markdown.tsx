@@ -110,9 +110,10 @@ function TableBlock({ children }: { children?: React.ReactNode }) {
       <div
         ref={ref}
         className="table-scroll"
-        tabIndex={0}
-        role="region"
-        aria-label="表格，可横向滚动"
+        data-testid="markdown-table-scroll"
+        tabIndex={overflow ? 0 : undefined}
+        role={overflow ? "region" : undefined}
+        aria-label={overflow ? "表格，可横向滚动" : undefined}
       >
         <table>{children}</table>
       </div>

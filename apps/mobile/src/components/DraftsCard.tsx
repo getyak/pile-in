@@ -55,7 +55,7 @@ const useStyles = makeStyles((c) => ({
     borderColor: c.border,
     padding: space.md,
     gap: space.sm,
-    minWidth: 260,
+    width: "100%",
     maxWidth: 360,
   },
   kicker: { color: c.agent, fontSize: font.tiny, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5, fontFamily: font.family },

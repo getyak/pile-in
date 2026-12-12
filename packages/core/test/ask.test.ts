@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { askAgent, buildAskContent, buildAskQuote, isContactAddressOnly, type AskSourceMessage } from "../src/ask.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  askAgent, buildAskContent, buildAskQuote, isContactAddressOnly, selectAskAgent, selectedAskAgent,
+  submitReviewedAsk, syncAskSelection, type AskSourceMessage,
+} from "../src/ask.js";
+import type { Agent, Task } from "../src/types.js";
+import type { SendResult } from "../src/matrix.js";
 
 const T0 = 1_762_070_000_000;
 const MIN = 60_000;
@@ -120,5 +125,112 @@ describe("askAgent", () => {
     );
     expect(order).toEqual(["create:ag:Draft a reply:!leo:Are we still on for 7:15?", "send:!agent:tsk_9"]);
     expect(res.send).toEqual({ ok: true, eventId: "$ask" });
+  });
+});
+
+describe("reviewed asks", () => {
+  const agent = (id: string, skip = false): Agent => ({
+    id, connection_id: id, name: id, room_id: "!" + id, capabilities: ["ask"],
+    status: "idle", pending_approvals: 0, consent: { ask_without_preview: skip },
+  });
+  const a = agent("a");
+  const b = agent("b", true);
+  const origin = { room_id: "!leo", network: "demo", chat_name: "Leo", anchor_event_id: "$a" };
+  const review = {
+    recipient: { ...selectAskAgent(a), dontAsk: true },
+    request: "Summarize",
+    origin,
+    app: "Demo",
+    lines: buildAskQuote([msg("Leo", "keep", T0), msg("Leo", "omit", T0 + 1)], 1),
+    included: [true, false],
+    skipPreview: false,
+  };
+
+  function stores() {
+    const listeners = new Set<() => void>();
+    const task = { id: "task", agent_id: "a" } as Task;
+    const agents = {
+      items: [a, b],
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      setConsent: vi.fn(async () => a),
+    };
+    const replace = (items: Agent[]) => {
+      agents.items = items;
+      for (const listener of listeners) listener();
+    };
+    const tasks = { create: vi.fn(async () => task), cancel: vi.fn(async () => task) };
+    const matrix = { sendContent: vi.fn(async (): Promise<SendResult> => ({ ok: true, eventId: "$ask" })) };
+    return { agents, tasks, matrix, listeners, replace };
+  }
+
+  it("pins the first available pair across reordering and clears consent on explicit reselection", () => {
+    expect(syncAskSelection(null, [])).toBeNull();
+    expect(syncAskSelection(null, [a, b])).toEqual(selectAskAgent(a));
+    expect(syncAskSelection(review.recipient, [b, a])).toBe(review.recipient);
+    expect(selectedAskAgent(review.recipient, [b, a])).toBe(a);
+    expect(selectAskAgent(b).dontAsk).toBe(false);
+    for (const items of [[b], [{ ...a, room_id: "!new" }], [{ ...a, capabilities: [] }]]) {
+      const lost = syncAskSelection(review.recipient, items);
+      expect(lost).toBe("unavailable");
+      expect(syncAskSelection(lost, [a, b])).toBe("unavailable");
+      expect(selectedAskAgent(lost, [a, b])).toBeUndefined();
+    }
+  });
+
+  it("never restores excluded text in the title or payload even for a preview-free recipient", async () => {
+    const deps = stores();
+    const input = { ...review, recipient: selectAskAgent(b), skipPreview: true };
+    expect(await submitReviewedAsk(deps, input, () => true)).toBe("!b");
+    expect(deps.tasks.create).toHaveBeenCalledWith("b", "Summarize", origin, "keep");
+    expect(deps.matrix.sendContent).toHaveBeenCalledWith("!b", expect.objectContaining({
+      "com.agentstudio.ask": expect.objectContaining({ lines: [review.lines[0]] }),
+    }));
+    expect(JSON.stringify(deps.matrix.sendContent.mock.calls)).not.toContain("omit");
+    expect(deps.agents.setConsent).not.toHaveBeenCalled();
+    expect(deps.listeners.size).toBe(0);
+  });
+
+  it("refuses an empty quote, missing target or revoked preview consent before creating a task", async () => {
+    const deps = stores();
+    await expect(submitReviewedAsk(deps, { ...review, included: [false, false] }, () => true)).rejects.toThrow();
+    await expect(submitReviewedAsk(deps, { ...review, skipPreview: true }, () => true)).rejects.toThrow();
+    deps.replace([b]);
+    await expect(submitReviewedAsk(deps, review, () => true)).rejects.toThrow();
+    expect(deps.tasks.create).not.toHaveBeenCalled();
+  });
+
+  it("withholds delivery after temporary loss during task creation, even if the agent returns", async () => {
+    const deps = stores();
+    const sending = submitReviewedAsk(deps, review, () => true);
+    deps.replace([b]);
+    deps.replace([a, b]);
+    await expect(sending).rejects.toThrow("changed");
+    expect(deps.matrix.sendContent).not.toHaveBeenCalled();
+    expect(deps.tasks.cancel).toHaveBeenCalledWith("task");
+    expect(deps.agents.setConsent).not.toHaveBeenCalled();
+    expect(deps.listeners.size).toBe(0);
+  });
+
+  it("does not grant consent on failure or after a room change during delivery", async () => {
+    const deps = stores();
+    deps.matrix.sendContent.mockResolvedValueOnce({ ok: false, error: new Error("not sent") });
+    await expect(submitReviewedAsk(deps, review, () => true)).rejects.toThrow("not sent");
+    deps.matrix.sendContent.mockImplementationOnce(async () => {
+      deps.replace([{ ...a, room_id: "!replacement" }]);
+      return { ok: true, eventId: "$sent" };
+    });
+    expect(await submitReviewedAsk(deps, review, () => true)).toBeNull();
+    expect(deps.agents.setConsent).not.toHaveBeenCalled();
+    expect(deps.tasks.cancel).not.toHaveBeenCalled();
+  });
+
+  it("sets per-agent consent only after a successful delivery to the reviewed room", async () => {
+    const deps = stores();
+    expect(await submitReviewedAsk(deps, review, () => true)).toBe("!a");
+    expect(deps.agents.setConsent).toHaveBeenCalledWith("a", true);
+    expect(deps.agents.setConsent).toHaveBeenCalledAfter(deps.matrix.sendContent);
   });
 });

@@ -12,6 +12,16 @@ Pile In is the display name in macOS, including the system menu, and Scout is th
 
 The macOS Electron app opens the personal messenger by default: contacts, direct/group chats, and unified approvals. It preserves the existing `hiddenInset` window, traffic lights, draggable regions and Mac menus. Conversations own their progress, versioned decisions and Markdown results. Existing task threads continue directly in the same Messenger shell, preserving their original drafts, execution mode, connection and exact pending request identity. Old `?workspace=tasks` links remain compatible; they no longer select a different renderer. The original Matrix inbox is retained with `AGENTSTUDIO_WORKSPACE=matrix`.
 
+## Browse the personal sidebar
+
+Press ⌘K to focus search. Press ↓ to focus the first result and use ↑, ↓, Home or End to browse visible entries. Moving focus leaves the conversation and its read position unchanged. Return opens the focused entry and Escape returns to search. Option plus an arrow still reorders local pins.
+
+In Chats, Contacts and Approvals, the current type filter appears below search. Click its × to clear the filter while keeping the query. The filter control also supports ↑, ↓, Return and Escape. In Approvals → Agent 工作, search matches task names, handlers, progress and unseen delivery titles. Returning to an approval tab restores the approval query and type filter.
+
+## Review a Matrix ask
+
+In the retained Matrix inbox, the Ask sheet keeps the selected agent and its room together. If either becomes unavailable, choose a recipient again. Switching agents clears the pending “Don't ask again” choice while retaining any lines you excluded. Only checked lines contribute to the quote and task title. The app saves the preview preference after delivery succeeds for the selected agent.
+
 ## Build and run the Mac app
 
 Packaged macOS builds check [GitHub Releases](https://github.com/getyak/pile-in/releases). See [macOS updates](#macos-updates) for eligibility and the release workflow.

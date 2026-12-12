@@ -248,7 +248,9 @@ try {
   await expect(reader.locator("del").filter({ hasText: "旧结论。" })).toHaveCount(1);
   verify(await reader.locator("table").count() >= 2 && await reader.locator("pre code").count() >= 1,
     "long local report renders structured tables, code and CJK emphasis");
-  const table = reader.locator(".table-scroll").last();
+  const table = reader.getByTestId("markdown-table-scroll").last();
+  await expect(table).toHaveAttribute("tabindex", "0");
+  await expect(table).toHaveAttribute("role", "region");
   const code = reader.locator("pre").last();
   await expect.poll(() => table.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   await table.focus(); await table.press("ArrowRight");

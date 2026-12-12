@@ -9,10 +9,10 @@ const modes = [["pending", "待处理"], ["outgoing", "已发出"], ["history", 
 export function ApprovalModes({ mode, pending, work = 0, onChange }: { mode: ApprovalScreenMode; pending: number; work?: number; onChange(mode: ApprovalScreenMode): void }) {
   return <div className="im-approval-modes" role="group" aria-label="审批状态" data-testid="im-approval-modes">
     {modes.map(([id, label]) => <button type="button" key={id} aria-pressed={id === mode} data-testid={id === "pending" ? "im-approval-pending" : `im-filter-${id}`} onClick={() => onChange(id)}>
-      {label}{id === "pending" && pending > 0 && <span aria-label={`${pending} 项待决定`}>{pending}</span>}
+      {label}{id === "pending" && pending > 0 && <span aria-label={`${pending} 项待决定`}>{pending > 99 ? "99+" : pending}</span>}
     </button>)}
     <button type="button" aria-pressed={mode === "work"} data-testid="im-approval-work" onClick={() => onChange("work")}>
-      Agent 工作{work > 0 && <span aria-label={`${work} 项需要你处理`}>{work}</span>}
+      Agent 工作{work > 0 && <span aria-label={`${work} 项需要你处理`}>{work > 99 ? "99+" : work}</span>}
     </button>
   </div>;
 }

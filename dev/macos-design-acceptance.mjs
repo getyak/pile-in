@@ -59,6 +59,11 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}`);
   }
   page.on('pageerror', error => errors.push(error.message));
+  const appendRequests = new Set();
+  if (!native) page.on('request', request => {
+    const match = new URL(request.url()).pathname.match(/^\/api\/threads\/([^/]+)\/append-options$/);
+    if (match) appendRequests.add(match[1]);
+  });
   await expect(page.getByTestId('im-list-panel')).toHaveAttribute('aria-label', '会话列表');
   const scoutChat = (await request('/bootstrap')).workspace.guideThreadId;
   await expect(page.getByTestId('im-pinned').getByTestId(`im-chat-${scoutChat}`)).toContainText('Scout');
@@ -116,9 +121,26 @@ try {
   }
   const pinnedOrder = () => page.getByTestId('im-pinned').evaluate(node => [...node.querySelectorAll('.im-chat-row')].map(item => item.dataset.testid));
   await expect.poll(pinnedOrder).toEqual([scoutChat, first.id, group.id, direct.id].map(id => `im-chat-${id}`));
+  const search = page.getByTestId('im-search');
+  await search.focus();
+  await search.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
+  await expect(search).toBeFocused();
+  await search.press('ArrowDown');
+  await expect(page.getByTestId(`im-chat-${scoutChat}`)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId(`im-chat-${first.id}`)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await expect(page.getByTestId('im-message-input')).toHaveValue(draft);
+  check('sidebar arrows respect composition and browse without opening a different chat');
   await expect(page.getByTestId(`im-chat-${direct.id}`)).toHaveCount(1);
   await page.getByTestId(`im-chat-${direct.id}`).click();
   await expect(page.getByTestId(`im-chat-${direct.id}`)).toBeFocused();
+  if (!native) {
+    await expect.poll(() => appendRequests.has(direct.id)).toBe(true);
+    expect(appendRequests.has(first.id)).toBe(false);
+    check('only conversations with membership request append options');
+  }
   await page.getByTestId(`im-chat-${direct.id}`).press('Alt+ArrowUp');
   await expect.poll(pinnedOrder).toEqual([scoutChat, first.id, direct.id, group.id].map(id => `im-chat-${id}`));
   await page.reload();
@@ -144,7 +166,8 @@ try {
   // Force an overflowed menu and verify that keyboard focus can scroll within it.
   await menu.evaluate(node => { node.style.maxHeight = '44px'; });
   await page.keyboard.press('End');
-  await expect(menu.getByTestId('im-pin-later')).toBeFocused();
+  // The Mac host also provides notification modes after the pin actions.
+  await expect(menu.getByTestId(native ? 'im-notify-mute' : 'im-pin-later')).toBeFocused();
   await expect.poll(() => menu.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await listScroller.evaluate(node => {
     node.style.paddingBottom = '100vh';
@@ -185,8 +208,10 @@ try {
   await page.getByTestId(`im-pin-${direct.id}`).click();
   await expect(page.getByTestId('im-filter-toggle')).toBeFocused();
   await expect(page.getByTestId(`im-chat-${direct.id}`)).toHaveCount(0);
-  await page.getByTestId('im-filter-toggle').click();
-  await page.getByTestId('im-filter-all').click();
+  await page.getByTestId('im-filter-clear').click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Codex');
+  await expect(page.getByTestId(`im-chat-${direct.id}`)).toBeVisible();
   await page.getByTestId('im-search').fill('');
   await page.getByTestId(`im-chat-${direct.id}`).hover();
   await page.getByTestId(`im-pin-${direct.id}`).click();
@@ -214,6 +239,22 @@ try {
   await page.getByTestId('im-focus-toggle').click();
   await page.getByTestId('im-nav-contacts').click();
   await expect(page.getByTestId('im-list-panel')).toBeVisible();
+  await page.getByTestId('im-nav-approvals').click();
+  await search.fill('审批测试');
+  await page.getByTestId('im-filter-toggle').press('ArrowDown');
+  await expect(page.getByTestId('im-filter-all')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('im-filter-clear')).toHaveText('好友申请');
+  await page.getByTestId('im-approval-work').click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByTestId('im-filter-toggle')).toHaveCount(0);
+  await search.fill('没有这项工作');
+  await expect(page.getByTestId('im-agent-work-empty')).toContainText('没有找到');
+  await page.getByTestId('im-approval-pending').click();
+  await expect(search).toHaveValue('审批测试');
+  await expect(page.getByTestId('im-filter-clear')).toHaveText('好友申请');
+  check('Agent work has independent search and preserves the approval query and category');
   await page.getByTestId('im-nav-chats').click();
   await page.getByTestId(`im-chat-${first.id}`).click();
   check('search and navigation restore the list; hiding a focused list restores keyboard focus');
@@ -270,6 +311,13 @@ try {
   expect(await page.getByTestId('im-app').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   check('saved focus preference cannot hide narrow navigation; Back and draft remain intact');
   if (!native) {
+    await page.setViewportSize({ width: 860, height: 360 });
+    await expect(page.getByTestId('im-settings')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('im-nav-library')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('im-message-input')).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await timeline.boundingBox())?.height ?? 0).toBeGreaterThan(120);
+    await shot('short-conversation');
+    check('short windows keep the main rail, settings, conversation and composer reachable');
     const touch = await browser.newPage({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     touch.on('pageerror', error => errors.push(error.message));
     await touch.goto(page.url());

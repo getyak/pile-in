@@ -983,7 +983,6 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-contacts-archive", in: app))
 
         pairWorkspace(fixture, in: app)
-        tap(tab("Agents", in: app))
         let agent = prefix("room-agent-", ending: "/agent_pi", in: app)
         wait(agent)
         agent.press(forDuration: 1)
@@ -1079,6 +1078,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(personChat.waitForNonExistence(timeout: 10))
         wait(agentChat)
         XCTAssertEqual(chatFilter.value as? String, "Agents")
+        let clearFilters = identified("room-directory-clear-filters", in: app)
+        wait(clearFilters)
+        XCTAssertEqual(clearFilters.value as? String, "Agents")
+        XCTAssertGreaterThanOrEqual(clearFilters.frame.height, 44)
+        capture("Chats showing the active Agent filter", in: app)
+        tap(clearFilters)
+        wait(personChat)
+        XCTAssertTrue(clearFilters.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(chatFilter.value as? String, "All")
 
         tap(chatFilter)
         tap(identified("room-chat-scope-people", in: app))
@@ -1125,6 +1133,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-show-hidden-contacts", in: app))
         wait(hidden)
         XCTAssertFalse(other.exists)
+        XCTAssertTrue((clearFilters.value as? String ?? "").contains("Favorites"))
+        XCTAssertTrue((clearFilters.value as? String ?? "").contains("Including archived contacts"))
         capture("Favorite and hidden contacts", in: app)
         tap(contactFilter)
         tap(identified("room-contact-filter-reset", in: app))
@@ -1155,6 +1165,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-agent-scope-shared", in: app))
         wait(identified("room-agent-filter-empty", in: app))
         XCTAssertFalse(agent.exists)
+        XCTAssertEqual(clearFilters.value as? String, "Shared with me")
         tap(agentFilter)
         tap(identified("room-agent-filter-reset", in: app))
         wait(agent)
@@ -1683,6 +1694,10 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["room-source-submit"])
         wait(identified("room-pair-workspace", in: app))
         tap(app.buttons["Done"].firstMatch)
+        // Adding a source can refresh the account session and return to Chats.
+        // All journeys that look for a paired Agent start from its directory.
+        tap(tab("Agents", in: app))
+        wait(identified("room-agent-list", in: app))
     }
 
     @MainActor

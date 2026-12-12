@@ -21,7 +21,7 @@ export function SettingsScreen() {
           <View style={s.sep} />
           <Row label="Server">
             {/* Read-only input, like desktop, so tests can read it with toHaveValue. */}
-            <TextInput testID="settings-server" value={serverUrl} editable={false} style={[s.value, s.input]} />
+            <TextInput testID="settings-server" accessibilityLabel="Server" value={serverUrl} editable={false} style={[s.value, s.input]} />
           </Row>
           <View style={s.sep} />
           <Row label="Version">
@@ -30,7 +30,7 @@ export function SettingsScreen() {
             </Text>
           </Row>
         </View>
-        <Text style={s.note}>The server is set at build time with EXPO_PUBLIC_AGENTSTUDIO_SERVER_URL.</Text>
+        <Text style={s.note}>This version of Pile In connects to the server shown above.</Text>
         {openFriends && <Button title="Pile In 账号和联系人" variant="secondary" testID="settings-open-friends" onPress={openFriends} />}
         <Button testID="settings-signout" variant="danger" title="Sign out" onPress={() => void sessions.logout()} />
       </ScrollView>
@@ -52,11 +52,11 @@ const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.canvas },
   body: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg },
   group: { backgroundColor: c.surface, borderRadius: 14, borderWidth: 1, borderColor: c.border },
-  row: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.lg, minHeight: 50 },
-  rowValue: { flex: 1, alignItems: "flex-end" },
-  label: { color: c.text, fontSize: font.body, fontFamily: font.family },
-  value: { color: c.muted, fontSize: font.body, fontFamily: font.family },
-  input: { textAlign: "right", alignSelf: "stretch", padding: 0 },
+  row: { gap: space.xs, paddingHorizontal: space.lg, paddingVertical: space.md },
+  rowValue: { minWidth: 0 },
+  label: { color: c.muted, fontSize: font.small, fontWeight: "600", fontFamily: font.family },
+  value: { color: c.text, fontSize: font.body, fontFamily: font.family },
+  input: { textAlign: "left", alignSelf: "stretch", padding: 0 },
   sep: { height: 1, backgroundColor: c.border, marginLeft: space.lg },
   note: { color: c.muted, fontSize: font.small, paddingHorizontal: space.xs, fontFamily: font.family },
 }));

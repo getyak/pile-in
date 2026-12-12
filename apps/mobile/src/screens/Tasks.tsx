@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import type { Task } from "@agentstudio/core";
-import { Button, ErrorText, ScreenHeader } from "../components/ui";
+import { Button, Empty, ErrorText, RefreshError, ScreenHeader } from "../components/ui";
 import { errorText } from "../lib/errors";
 import { useNow, useStore } from "../lib/hooks";
 import { formatTime, groupTasks, type TaskColumn } from "../lib/logic";
@@ -41,7 +41,14 @@ export function TasksScreen() {
     <View style={s.root}>
       <ScreenHeader title="Tasks" subtitle="Things you asked your agents to help with." />
       <ScrollView testID="tasks-board" contentContainerStyle={s.board}>
-        {COLUMNS.map((col) => (
+        {snap.error != null && (
+          <RefreshError testID="tasks-retry" title="Couldn’t refresh tasks." retry={() => rt.tasks.refresh()} />
+        )}
+        {snap.loading && <Text style={s.muted}>Loading tasks…</Text>}
+        {!snap.loading && snap.error == null && !snap.items.length && (
+          <Empty title="No tasks yet" text="Open a message and choose Ask an agent to request a draft." />
+        )}
+        {COLUMNS.filter(col => cols[col.id].length > 0).map((col) => (
           <View key={col.id} testID={`tasks-col-${col.id}`} style={s.col}>
             <Text style={s.colTitle}>
               {col.label} <Text style={s.count}>{cols[col.id].length}</Text>
@@ -49,7 +56,6 @@ export function TasksScreen() {
             {cols[col.id].map((t) => (
               <TaskCard key={t.id} task={t} now={now} />
             ))}
-            {cols[col.id].length === 0 && <Text style={s.muted}>Nothing here.</Text>}
           </View>
         ))}
       </ScrollView>
@@ -73,16 +79,14 @@ function TaskCard({ task, now }: { task: Task; now: number }) {
   const target = task.state === "answered" ? agent?.room_id : task.origin.room_id;
   return (
     <View {...tid("task-card", { state: task.state })} style={s.card}>
-      <Pressable accessibilityRole="button" disabled={!target} onPress={() => target && openRoom(target)} style={s.cardMain}>
+      <Pressable accessibilityRole="button" disabled={!target} onPress={() => target && openRoom(target)} style={({ pressed }) => [s.cardMain, pressed && s.pressed]}>
         <Text numberOfLines={2} style={s.cardTitle}>
           {task.title || task.request_text}
         </Text>
         <Text style={s.muted}>
           {task.agent_name} · {task.origin.chat_name} · {formatTime(Date.parse(task.updated_at), now)}
         </Text>
-        <Text numberOfLines={2} style={s.muted}>
-          “{task.request_text}”
-        </Text>
+        {task.title && task.title !== task.request_text && <Text numberOfLines={2} style={s.muted}>“{task.request_text}”</Text>}
       </Pressable>
       <View style={s.foot}>
         <Text style={[s.pill, { color: pillColor(c, task.state), borderColor: pillColor(c, task.state) }]}>{STATE_LABEL[task.state]}</Text>
@@ -103,7 +107,8 @@ const useStyles = makeStyles((c) => ({
   count: { color: c.muted, fontWeight: "400" },
   muted: { color: c.muted, fontSize: font.small, fontFamily: font.family },
   card: { backgroundColor: c.surface, borderRadius: 14, borderWidth: 1, borderColor: c.border, padding: space.md, gap: space.sm },
-  cardMain: { gap: 3 },
+  cardMain: { gap: 4 },
+  pressed: { opacity: 0.65 },
   cardTitle: { color: c.text, fontSize: font.body, fontWeight: "600", fontFamily: font.family },
   foot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   pill: {

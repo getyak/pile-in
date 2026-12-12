@@ -343,6 +343,46 @@ async function returningScreen() {
       await unavailable.getByRole('button', { name: '返回会话列表' }).click();
       await expect(page.getByTestId('web-conversations')).not.toHaveAttribute('data-detail', 'true');
     }
+    // Browsing the filtered list must not navigate or mark a conversation read.
+    const search = page.getByTestId('web-conversation-search');
+    const friend = page.getByTestId('web-friend-conversation');
+    await search.fill('回访好友');
+    await search.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
+    await expect(search).toBeFocused();
+    await search.press('ArrowDown');
+    await expect(friend).toBeFocused();
+    await expect(page.getByTestId('web-conversations')).not.toHaveAttribute('data-detail', 'true');
+    await friend.press('Escape');
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('回访好友');
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await page.setViewportSize(viewports[2]);
+    await search.fill('不存在的联系人');
+    await page.getByTestId('web-chat-filter-unread').click();
+    await expect(page.getByTestId('web-inbox-empty')).toBeVisible();
+    await page.getByTestId('web-chat-clear-unread').click();
+    await expect(search).toHaveValue('不存在的联系人');
+    await page.getByTestId('web-chat-filter-unread').click();
+    await page.getByTestId('web-chat-reset-filters').click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(page.getByTestId('web-chat-filter-unread')).toHaveAttribute('aria-pressed', 'false');
+    await expect(friend).toBeVisible();
+
+    await page.getByTestId('web-nav-contacts').click();
+    const directory = page.getByTestId('web-contact-search');
+    const contact = page.getByTestId('friends-open-' + peerCode);
+    await directory.fill('不存在的联系人');
+    await expect(page.getByTestId('web-contact-empty')).toBeVisible();
+    await expect(contact).toHaveCount(0);
+    await directory.fill(peerCode.toLowerCase());
+    await expect(contact).toBeVisible();
+    await page.getByTestId('web-contact-add').click();
+    await expect(page.getByTestId('friends-search')).toBeFocused();
+    await directory.fill('回访好友');
+    await contact.click();
+    await expect(page.getByTestId('friends-message-input')).toBeVisible();
     assert.deepEqual(errors, [], 'the returning account raised page errors');
     console.log('PASS returning: an account with conversations keeps two columns on a wide screen, one on a phone, and restores a deep link');
   } finally {

@@ -64,6 +64,7 @@ export function bindAttachmentComposer<Upload>(kind: keyof typeof labels,
     room.textContent = target.name;
     status.textContent = '正在准备预览…';
     dialog.showModal();
+    cancel.focus({ preventScroll: true });
     try {
       const prepared = await prepare(selected, next.lifetime.signal);
       if (draft !== next || next.lifetime.signal.aborted) return;

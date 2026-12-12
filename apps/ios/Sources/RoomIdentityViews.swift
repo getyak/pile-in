@@ -694,19 +694,21 @@ private struct RoomSettingsRow: View {
     let title: LocalizedStringKey
     var detail: LocalizedStringKey? = nil
     let symbol: String
+    @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 34
 
     var body: some View {
         HStack(spacing: 11) {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(RoomTheme.accent)
-                .frame(width: 34, height: 34)
+                .frame(width: min(iconSize, 48), height: min(iconSize, 48))
                 .background(RoomTheme.avatarSurface, in: .rect(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).foregroundStyle(.primary)
                 if let detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    Text(detail).font(.caption).foregroundStyle(RoomTheme.secondaryText)
                 }
             }
             Spacer(minLength: 4)
@@ -723,6 +725,7 @@ private struct RoomAccountSessionsView: View {
     let route: RoomAccountSessionsRoute
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var visible = false
     @State private var revision = UUID()
     @State private var result: (id: UUID, state: State)?
@@ -812,37 +815,41 @@ private struct RoomAccountSessionsView: View {
     private func sessionRow(_ row: RoomAccountLoginSession) -> some View {
         let type = sessionType(row)
         let name = sessionName(row)
-        return HStack(alignment: .top, spacing: 12) {
+        let stacked = dynamicTypeSize >= .xxLarge
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
             Image(systemName: type.symbol)
                 .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 24)
+                .foregroundStyle(row.current ? RoomTheme.accent : RoomTheme.secondaryText)
+                .frame(minWidth: 24)
                 .padding(.top, 2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 name.font(.body.weight(.medium))
                 if row.deviceName != nil {
-                    type.name.font(.caption).foregroundStyle(.secondary)
+                    type.name.font(.caption).foregroundStyle(RoomTheme.secondaryText)
                 }
                 if row.current {
-                    Text("Current device").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Current device").font(.caption.weight(.semibold)).foregroundStyle(RoomTheme.accent)
                 }
                 if let created = row.createdAt {
                     Text("Signed in on \(created.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RoomTheme.secondaryText)
                 }
                 Text("Expires on \(row.expiresAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RoomTheme.secondaryText)
                 Text("Session \(row.reference)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RoomTheme.secondaryText)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(row.current ? "room-account-session-current" : "room-account-session-other")
             if !row.current {
-                Spacer(minLength: 4)
+                if !stacked { Spacer(minLength: 4) }
                 Button(role: .destructive) { confirmation = row } label: {
                     Text("Sign out device").frame(minHeight: 44)
                 }

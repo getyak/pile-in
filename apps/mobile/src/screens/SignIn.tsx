@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, ErrorText } from "../components/ui";
 import { errorText } from "../lib/errors";
 import { serverUrl, sessions } from "../lib/services";
 import { font, makeStyles, space, useColors } from "../lib/theme";
+
+const appMark = require("@agentstudio/brand/assets/pile-in-favicon.png");
 
 export function SignInScreen({ notice, openFriends }: { notice: string | null; openFriends?: () => void }) {
   const s = useStyles();
@@ -49,16 +51,15 @@ export function SignInScreen({ notice, openFriends }: { notice: string | null; o
         contentContainerStyle={[s.scroll, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + space.xl }]}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={s.mark}>
-          <Text style={s.markText}>P</Text>
-        </View>
-        <Text style={s.title}>Pile In</Text>
+        <Image source={appMark} style={s.mark} accessible={false} />
+        <Text accessibilityRole="header" style={s.title}>Pile In</Text>
         <Text style={s.lead}>Your chats and your AI agents, in one inbox.</Text>
 
         <View style={s.form}>
           <Text style={s.label}>Email</Text>
           <TextInput
             testID="signin-email"
+            accessibilityLabel="Email"
             style={[s.input, sent && s.inputDisabled]}
             value={email}
             onChangeText={setEmail}
@@ -80,6 +81,7 @@ export function SignInScreen({ notice, openFriends }: { notice: string | null; o
               <Text style={s.label}>6-digit code</Text>
               <TextInput
                 testID="signin-code"
+                accessibilityLabel="6-digit code"
                 style={s.input}
                 value={code}
                 onChangeText={setCode}
@@ -98,6 +100,7 @@ export function SignInScreen({ notice, openFriends }: { notice: string | null; o
               <Button
                 variant="link"
                 title="Use a different email"
+                disabled={busy}
                 onPress={() => {
                   setSent(false);
                   setCode("");
@@ -108,7 +111,7 @@ export function SignInScreen({ notice, openFriends }: { notice: string | null; o
           )}
           <ErrorText testID="signin-error" text={error} />
         </View>
-        {openFriends && <Button title="使用 Pile In 账号" variant="link" testID="signin-open-friends" onPress={openFriends} />}
+        {openFriends && <Button disabled={busy} title="使用 Pile In 账号" variant="link" testID="signin-open-friends" onPress={openFriends} />}
         <Text style={s.server}>Server: {serverUrl}</Text>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -117,17 +120,13 @@ export function SignInScreen({ notice, openFriends }: { notice: string | null; o
 
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.canvas },
-  scroll: { paddingHorizontal: space.xl, alignItems: "stretch", flexGrow: 1 },
+  scroll: { width: "100%", maxWidth: 488, alignSelf: "center", paddingHorizontal: space.xl, alignItems: "stretch", flexGrow: 1 },
   mark: {
     width: 64,
     height: 64,
     borderRadius: 20,
-    backgroundColor: c.accent,
     alignSelf: "center",
-    alignItems: "center",
-    justifyContent: "center",
   },
-  markText: { color: c.accentText, fontSize: 32, fontWeight: "700" },
   title: { fontSize: 32, fontWeight: "700", color: c.text, textAlign: "center", marginTop: space.lg, fontFamily: font.family },
   lead: { color: c.muted, textAlign: "center", fontSize: font.body, marginTop: space.xs, fontFamily: font.family },
   form: { marginTop: 40, gap: space.md },
@@ -138,11 +137,12 @@ const useStyles = makeStyles((c) => ({
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: space.md,
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 10,
     fontSize: font.body,
     color: c.text,
     fontFamily: font.family,
   },
   inputDisabled: { opacity: 0.6 },
-  server: { color: c.muted, fontSize: font.tiny, textAlign: "center", marginTop: "auto", paddingTop: space.xl, fontFamily: font.family },
+  server: { color: c.muted, fontSize: font.small, textAlign: "center", marginTop: "auto", paddingTop: space.xl, fontFamily: font.family },
 }));
