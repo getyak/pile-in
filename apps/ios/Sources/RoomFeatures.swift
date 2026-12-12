@@ -328,6 +328,11 @@ struct RoomChatView: View {
         }
     }
 
+    private struct TimelineViewport: Equatable {
+        let height: CGFloat
+        let atEnd: Bool
+    }
+
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
     private func timelineScroll(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
         ScrollView {
@@ -343,12 +348,15 @@ struct RoomChatView: View {
         .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .sensoryFeedback(.impact(weight: .light), trigger: incomingFeedback)
-        // A growing composer can hide the last pixel without taking the reader away from the end.
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            let bottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-            return geometry.contentSize.height - bottom <= 36
-        } action: { _, current in
-            nearBottom = current
+        // Use the position before the viewport shrinks. By the time a keyboard animation
+        // finishes, the old last row may be well outside the visible region.
+        .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
+            TimelineViewport(height: geometry.containerSize.height,
+                             atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40)
+        } action: { previous, current in
+            if previous.atEnd, current.height < previous.height, !current.atEnd {
+                withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+            }
         }
         .onChange(of: sendFeedback) {
             withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
@@ -879,6 +887,10 @@ struct RoomChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Color.clear.frame(height: 1)
+                .overlay(alignment: .bottom) {
+                    Color.clear.frame(height: 36)
+                        .onScrollVisibilityChange(threshold: 0.1) { nearBottom = $0 }
+                }
                 .id("timeline-bottom")
                 .accessibilityHidden(true)
         }
