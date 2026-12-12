@@ -8,7 +8,7 @@
   <a href="README.md">English</a>
 </p>
 <p align="center">
-  <a href="https://pilein.im/#demo"><img src="docs/media/readme-hero.webp" alt="三把彩色椅子围着蓝色圆桌，邀请朋友和 AI 一起聊天。" width="780"></a>
+  <a href="https://pilein.im/#demo"><img src="docs/media/github-social.png" alt="四把彩色椅子围着蓝色圆桌，Route Scout 保存了周六的计划。" width="780"></a>
   <br>
   <a href="https://pilein.im/">官网</a> · <a href="https://pilein.im/pile-in-film.mp4">观看 15 秒产品短片</a> · <a href="docs/getting-started.zh-CN.md">上手与部署</a>
 </p>

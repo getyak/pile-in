@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://pilein.im/#demo">
-    <img src="docs/media/readme-hero.webp" alt="Bring your friends. Invite your AI. Three bright chairs around a cobalt table." width="780">
+    <img src="docs/media/github-social.png" alt="Bring your friends. Invite your AI. Route Scout saves the Saturday plan." width="780">
   </a>
   <br>
   <a href="https://pilein.im/">Website</a> ·
