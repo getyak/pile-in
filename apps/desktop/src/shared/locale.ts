@@ -9,6 +9,10 @@
 // personal modules without an owner still gets the language Pile In shipped in.
 import { activeLocale, isLocale, resolveLocale, setActiveLocale, subscribeActiveLocale, type Locale } from "../../../../packages/i18n/dist/index.js";
 
+// The desktop cannot resolve the package by name, so this module is also where its own
+// modules import the translator; that keeps every entry on the instance this module owns.
+export { activeLocale, dateTimeFormat, numberFormat, t } from "../../../../packages/i18n/dist/index.js";
+
 export type DesktopLocalePreference = Locale | "system";
 
 /** Pile In ships in Simplified Chinese; a profile that never chose a language keeps it. */
