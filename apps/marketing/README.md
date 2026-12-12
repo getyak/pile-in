@@ -15,14 +15,23 @@ through messages and use Escape to return from the Mac installation dialog.
 The platform links and setup routes describe the official Web
 workspace, native apps, paired runners, and custom Friends or Matrix servers.
 
-The English and Simplified Chinese guides are rendered from the Markdown in
-`docs/getting-started*.md` during the Vite build. The site publishes them at
-`/guide/` and `/guide/zh-cn/`. Edits to either guide trigger the Pages workflow.
+The guides are rendered from the Markdown in `docs/getting-started*.md` during
+the Vite build, one page per language: `/guide/`, `/guide/zh-cn/`,
+`/guide/zh-tw/` and `/guide/ja/`. Edits to any guide trigger the Pages
+workflow.
 
-The English and Simplified Chinese Agent pages at `/agents/` and
-`/agents/zh-cn/` explain how to manage agents, use a friend’s agent, and
-share one with a friend. Keep their platform and approval details aligned
-with `docs/getting-started*.md` and `docs/personal/friends.md`.
+The Agent pages at `/agents/`, `/agents/zh-cn/`, `/agents/zh-tw/` and
+`/agents/ja/` explain how to manage agents, use a friend’s agent, and share
+one with a friend. Keep their platform and approval details aligned with
+`docs/getting-started*.md` and `docs/personal/friends.md`.
+
+The homepage is published in the same four languages at `/`, `/zh-cn/`,
+`/zh-tw/` and `/ja/`. Its demo conversation, poll and status messages come
+from `src/demo-copy.js`, which the page’s `<html lang>` selects; the static
+HTML carries the translated fallback text. Adding a language means adding its
+entry there, a page for every route in `locales.mjs`, and the matching
+`sitemap.mjs`, `public/sitemap.xml`, `public/llms.txt` and `vite.config.js`
+entries.
 
 The homepage and guides declare canonical URLs on `https://pilein.im`.
 `sitemap.mjs` lists every indexable page with the sources that carry its

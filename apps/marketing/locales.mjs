@@ -12,9 +12,9 @@ export const locales = [
 ];
 
 export const pages = [
-  { path: "", locales: ["en"] },
-  { path: "guide/", locales: ["en", "zh-CN"] },
-  { path: "agents/", locales: ["en", "zh-CN"] },
+  { path: "", locales: ["en", "zh-CN", "zh-TW", "ja"] },
+  { path: "guide/", locales: ["en", "zh-CN", "zh-TW", "ja"] },
+  { path: "agents/", locales: ["en", "zh-CN", "zh-TW", "ja"] },
 ];
 
 const localeEntry = (hreflang) => locales.find((entry) => entry.hreflang === hreflang);

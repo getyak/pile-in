@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
+import { pagePath, pages, pageUrl } from "./locales.mjs";
 import { lastChanged, origin, routes as sitemapRoutes } from "./sitemap.mjs";
 
 const routes = sitemapRoutes.map((route) => route.path);
@@ -83,18 +84,19 @@ test("the homepage declares the site and its publisher as structured data", asyn
   assert.ok(width >= 112 && height >= 112, `the logo is ${width} x ${height}`);
 });
 
-test("both language pairs expose reciprocal language alternatives", async () => {
-  for (const section of ["guide", "agents"]) {
-    for (const route of [`${section}/`, `${section}/zh-cn/`]) {
-      const html = await readOutput(`${route}index.html`);
+test("every page links every one of its languages, and x-default to English", async () => {
+  for (const page of pages) {
+    const expected = Object.fromEntries([
+      ...page.locales.map((hreflang) => [hreflang, pageUrl(page, hreflang)]),
+      ["x-default", pageUrl(page, "en")],
+    ]);
+    for (const hreflang of page.locales) {
+      const html = await readOutput(`${pagePath(page, hreflang)}index.html`);
       assert.deepEqual(
         Object.fromEntries([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)]
           .map((match) => [match[1], match[2]])),
-        {
-          en: `${origin}/${section}/`,
-          "zh-CN": `${origin}/${section}/zh-cn/`,
-          "x-default": `${origin}/${section}/`,
-        },
+        expected,
+        pagePath(page, hreflang),
       );
     }
   }
@@ -106,16 +108,26 @@ test("the legacy app redirect is excluded from the search index", async () => {
   assert.ok(html.includes('location.replace("https://app.pilein.im/app" + location.search + location.hash)'));
 });
 
-test("the homepage links to all three answer sections in static HTML", async () => {
-  const home = await readOutput("index.html");
-  for (const route of ["agents/", "agents/zh-cn/"]) {
-    const html = await readOutput(`${route}index.html`);
+test("every homepage links its own and every other language's agent workflows in static HTML", async () => {
+  const home = pages.find((page) => page.path === "");
+  const agents = pages.find((page) => page.path === "agents/");
+  const relative = (homePath, target) => (homePath === "" ? `./${target}` : `../${target}`);
+  for (const hreflang of home.locales) {
+    const homePath = pagePath(home, hreflang);
+    const html = await readOutput(`${homePath}index.html`);
+    const own = relative(homePath, pagePath(agents, hreflang));
     for (const id of ["manage", "use-a-friends-agent", "share"]) {
-      assert.ok(html.includes(`<h2 id="${id}">`), `${route}#${id}`);
-      if (route === "agents/") assert.ok(home.includes(`href="./agents/#${id}"`));
+      assert.ok(html.includes(`href="${own}#${id}"`), `${homePath} does not link #${id}`);
+    }
+    for (const other of home.locales.filter((entry) => entry !== hreflang)) {
+      const target = relative(homePath, pagePath(agents, other));
+      assert.ok(html.includes(`href="${target}"`), `${homePath} does not link ${other}`);
+    }
+    const agentsHtml = await readOutput(`${pagePath(agents, hreflang)}index.html`);
+    for (const id of ["manage", "use-a-friends-agent", "share"]) {
+      assert.ok(agentsHtml.includes(`<h2 id="${id}">`), `${pagePath(agents, hreflang)}#${id}`);
     }
   }
-  assert.ok(home.includes('href="./agents/zh-cn/"'));
 });
 
 test("the group demo precedes setup and all native captures ship with the site", async () => {

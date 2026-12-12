@@ -7,10 +7,17 @@ export const origin = "https://pilein.im";
 // public/ lists the same paths in the same order.
 export const routes = [
   { path: "", sources: ["apps/marketing/index.html"] },
+  { path: "zh-cn/", sources: ["apps/marketing/zh-cn/index.html"] },
+  { path: "zh-tw/", sources: ["apps/marketing/zh-tw/index.html"] },
+  { path: "ja/", sources: ["apps/marketing/ja/index.html"] },
   { path: "guide/", sources: ["apps/marketing/guide/index.html", "docs/getting-started.md"] },
   { path: "guide/zh-cn/", sources: ["apps/marketing/guide/zh-cn/index.html", "docs/getting-started.zh-CN.md"] },
+  { path: "guide/zh-tw/", sources: ["apps/marketing/guide/zh-tw/index.html", "docs/getting-started.zh-TW.md"] },
+  { path: "guide/ja/", sources: ["apps/marketing/guide/ja/index.html", "docs/getting-started.ja.md"] },
   { path: "agents/", sources: ["apps/marketing/agents/index.html"] },
   { path: "agents/zh-cn/", sources: ["apps/marketing/agents/zh-cn/index.html"] },
+  { path: "agents/zh-tw/", sources: ["apps/marketing/agents/zh-tw/index.html"] },
+  { path: "agents/ja/", sources: ["apps/marketing/agents/ja/index.html"] },
 ];
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));

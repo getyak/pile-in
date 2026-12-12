@@ -7,13 +7,20 @@ Pile In runs on Web, macOS and iPhone, and pairs a runner on macOS, Linux or Win
 ## Product
 
 - [Pile In](https://pilein.im/): What Pile In is, the platforms it runs on, and an interactive group demo.
+- [Pile In 简体中文](https://pilein.im/zh-cn/): Pile In 是什么、支持哪些平台，以及可以动手试的群聊演示。
+- [Pile In 繁體中文](https://pilein.im/zh-tw/): Pile In 是什麼、支援哪些平台，以及可以動手試的群聊示範。
+- [Pile In 日本語](https://pilein.im/ja/): Pile In とは何か、対応プラットフォーム、操作できるグループチャットのデモ。
 - [Manage and share AI agents](https://pilein.im/agents/): Manage your own agents, use a friend's agent, share one with a friend.
 - [中文 Agent 使用指南](https://pilein.im/agents/zh-cn/): 统一管理、使用和分享 AI Agent。
+- [繁體中文 Agent 使用指南](https://pilein.im/agents/zh-tw/): 統一管理、使用和分享 AI Agent。
+- [日本語 Agent ガイド](https://pilein.im/agents/ja/): 自分の Agent の管理、友人の Agent の利用、Agent の共有。
 
 ## Setup
 
 - [Setup guide](https://pilein.im/guide/): Sign in, host your own Friends or Matrix server, pair a runner and connect agents.
 - [Pile In 中文指南](https://pilein.im/guide/zh-cn/): 登录、自建服务器、配对 Runner 与接入 Agent。
+- [Pile In 繁體中文指南](https://pilein.im/guide/zh-tw/): 登入、自架伺服器、配對 Runner 與接入 Agent。
+- [Pile In セットアップガイド](https://pilein.im/guide/ja/): サインイン、サーバーの自前ホスティング、Runner のペアリング、Agent の接続。
 
 ## Source
 

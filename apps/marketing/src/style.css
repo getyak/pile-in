@@ -147,6 +147,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .film-play span { display: grid; place-items: center; background: white; width: 43px; height: 43px; border-radius: 50%; color: var(--blue); transition: transform .18s ease; }
 .film-play:hover span { transform: scale(1.09); }
 .bottom { min-height: 72px; }
+.bottom nav { display: flex; gap: 14px; align-items: center; font-size: .82rem; font-weight: 650; }
 .bottom .wordmark { font-size: 1.3rem; }
 .bottom > a:last-child { font-size: .82rem; }
 dialog { border: 1px solid #c6bfe0; padding: 0; color: var(--ink); background: var(--paper); border-radius: 17px; box-shadow: 0 24px 90px #1813274c; width: min(700px, 100% - 30px); }
