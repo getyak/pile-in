@@ -1,6 +1,5 @@
 import { mkdir, readdir, lstat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { callerFolderTools } from './caller-folder.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
 import { guestCodexSession } from './codex-isolation.mjs';
@@ -59,12 +58,13 @@ export function createPlayExecutor(store, options = {}) {
       const workspace = join(workspaceRoot, job.roomId); await mkdir(workspace, { recursive: true, mode: 0o700 });
       signal.throwIfAborted();
       const callerFolder = context.callerFolder === true && options.callerTool && job.backend === 'pi';
+      const callerFolderTools = callerFolder ? options.callerFolderTools : [];
       const canReadWorkspace = !callerFolder && Boolean(options.readWorkspaceFile && context.workspaceFiles?.length);
       const canProposeEdit = !callerFolder && Boolean(options.proposeWorkspaceEdit && context.workspaceFiles?.some(file => editableWorkspaceDocument(file.path)));
       const canRequestMCP = !callerFolder && Boolean(options.scopedMCP && context.externalToolsAvailable);
       const canAttachReplyFile = options.groupReplyFiles === true && context.acceptsReplyFiles === true;
       const replyFiles = [];
-      const available = [...tools, ...(callerFolder ? callerFolderTools : []), ...(canAttachReplyFile ? [groupReplyFileTool] : []), ...(!callerFolder && options.draftArtifact ? [federatedDraftTool] : []), ...(canReadWorkspace ? [approvedWorkspaceTool] : []),
+      const available = [...tools, ...callerFolderTools, ...(canAttachReplyFile ? [groupReplyFileTool] : []), ...(!callerFolder && options.draftArtifact ? [federatedDraftTool] : []), ...(canReadWorkspace ? [approvedWorkspaceTool] : []),
         ...(canProposeEdit ? [workspaceEditTool] : []), ...(canRequestMCP ? federatedMCPTools : [])];
       const session = broker.open({ roomId: job.roomId, jobId: job.id }, available, async (identity, name, args, callId) => {
         if (callerFolder && callerFolderTools.some(tool => tool.name === name)) return options.callerTool(job, name, args, identity.signal);

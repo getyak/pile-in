@@ -5,6 +5,7 @@ import { AgentCallPermissions } from './agent-call-permissions.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
+import { callerFolderTools } from './caller-folder.mjs';
 import { createPlayExecutor } from './play-executor.mjs';
 import { FederatedAgentArtifacts } from './federated-agent-artifacts.mjs';
 import { FederatedWorkspaceEdits } from './federated-workspace-edits.mjs';
@@ -66,6 +67,7 @@ export class FederatedAgentHost {
       protectedDirectories: new Set(store.list('thread').filter(thread => thread.federatedAgentScope)
         .flatMap(thread => thread.runs.filter(unresolvedCall).map(run => run.federatedCallId))),
       authorize: job => this.#assertJob(job.id, 'tool'),
+      callerFolderTools,
       callerTool: (job, name, args, signal) => this.#callerTool(job.id, name, args, signal),
       scopedMCP: (job, name, args, callId, signal) => this.#callMCP(job.id, name, args, callId, signal),
       readWorkspaceFile: (job, args) => this.#readWorkspaceFile(job.id, args),
