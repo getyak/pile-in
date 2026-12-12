@@ -1,5 +1,7 @@
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { ArrowLeft, AtSign, Link2, Plus, Users } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
@@ -79,6 +81,7 @@ export function FriendRooms({ rooms, allRooms = rooms, friends, open, refresh, l
   rooms: FriendRoomSummary[]; allRooms?: FriendRoomSummary[]; friends: FriendPerson[]; open: (id: string) => void; refresh: () => Promise<unknown>;
   legacy?: boolean; inviteOnly?: boolean; onDecline?: () => void; unreadGroups?: string[];
 }) {
+  useI18n();
   const hints = groupHints(allRooms);
   const displayTitle = (room: FriendRoomSummary) => hints.has(room.id) ? `${room.title} #${hints.get(room.id)}` : room.title;
   const [creating, setCreating] = useState(false);
@@ -104,30 +107,30 @@ export function FriendRooms({ rooms, allRooms = rooms, friends, open, refresh, l
       setCreating(false); setTitle(""); setMembers([]); open(room.id);
     });
   };
-  return <section className="friends-list" aria-label={legacy ? "旧版好友群" : "好友群"} data-testid="friends-groups">
-    <header className="friends-row"><h3>{inviteOnly ? "群聊邀请" : legacy ? "旧版好友群" : "好友群"}</h3>
-      {!inviteOnly && <button type="button" className="friends-button" disabled={!friends.length || busy} onClick={() => setCreating(!creating)} data-testid="friends-group-new"><Plus size={16} />{creating ? "取消新建" : legacy ? "建立旧版群聊" : "新建群聊"}</button>}</header>
+  return <section className="friends-list" aria-label={t(legacy ? "friends.groups.legacyTitle" : "friends.groups.title")} data-testid="friends-groups">
+    <header className="friends-row"><h3>{t(inviteOnly ? "friends.groups.invitesTitle" : legacy ? "friends.groups.legacyTitle" : "friends.groups.title")}</h3>
+      {!inviteOnly && <button type="button" className="friends-button" disabled={!friends.length || busy} onClick={() => setCreating(!creating)} data-testid="friends-group-new"><Plus size={16} />{t(creating ? "friends.groups.cancelNew" : legacy ? "friends.groups.newLegacy" : "friends.groups.new")}</button>}</header>
     {creating && <form className="friends-card" onSubmit={create}>
-      <label className="friends-field">群名称<input required maxLength={80} value={title} onChange={e => setTitle(e.target.value)} data-testid="friends-group-title" /></label>
-      <fieldset className="friends-options"><legend>邀请好友加入</legend>{friends.map(person => <label key={person.code}>
+      <label className="friends-field">{t("contacts.group.nameLabel")}<input required maxLength={80} value={title} onChange={e => setTitle(e.target.value)} data-testid="friends-group-title" /></label>
+      <fieldset className="friends-options"><legend>{t("friends.groups.inviteFriends")}</legend>{friends.map(person => <label key={person.code}>
         <input type="checkbox" data-testid={`friends-group-pick-${person.code}`} checked={members.includes(person.code)}
           disabled={!members.includes(person.code) && members.length >= 7} onChange={e => setMembers(current => e.target.checked ? [...current, person.code] : current.filter(code => code !== person.code))} />
         {person.name}
       </label>)}</fieldset>
-      <button type="submit" className="friends-button primary" disabled={busy || !title.trim() || !members.length} data-testid="friends-group-create">创建群聊并邀请</button>
+      <button type="submit" className="friends-button primary" disabled={busy || !title.trim() || !members.length} data-testid="friends-group-create">{t("friends.groups.createAndInvite")}</button>
     </form>}
     {error && <p className="friends-error" role="alert">{error}</p>}
     {rooms.map(room => <div key={room.id} className="friends-row" data-testid={`friends-group-${room.id}`}>
       {room.membership === "joined" ? <button type="button" className="friends-person" onClick={() => open(room.id)} data-testid={`friends-group-open-${room.id}`}
-        aria-label={unreadGroups?.includes(room.id) ? `${displayTitle(room)}，未读消息` : undefined}>
+        aria-label={unreadGroups?.includes(room.id) ? t("friends.groups.unread", { title: displayTitle(room) }) : undefined}>
         <span className="friends-portrait-label"><Avatar group members={room.avatarMembers?.map(code => friendPersonPortrait(code))} size="small" /><strong>{displayTitle(room)}</strong></span>{unreadGroups?.includes(room.id) && <span className="friends-unread-dot" data-testid="friends-group-unread" aria-hidden="true" />}</button> : <>
-        <span><strong>{displayTitle(room)}</strong><small>好友邀请你加入</small></span>
+        <span><strong>{displayTitle(room)}</strong><small>{t("friends.groups.invitedYou")}</small></span>
         <div className="friends-actions"><button type="button" className="friends-button primary" disabled={busy} data-testid={`friends-group-join-${room.id}`}
-          onClick={() => void run(async () => { await friendAction("group-answer", { groupId: room.id, decision: "join" }); open(room.id); })}>加入</button>
+          onClick={() => void run(async () => { await friendAction("group-answer", { groupId: room.id, decision: "join" }); open(room.id); })}>{t("friends.groups.join")}</button>
           <button type="button" className="friends-text" disabled={busy} onClick={() => void run(async () => {
             await friendAction("group-answer", { groupId: room.id, decision: "decline" });
             onDecline?.();
-          })}>拒绝</button></div>
+          })}>{t("friends.groups.decline")}</button></div>
       </>}
     </div>)}
   </section>;
@@ -138,6 +141,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   requestActors?: boolean; listed?: boolean;
   onConversationReady?: (key: string) => void;
 }) {
+  useI18n();
   const [view, setView] = useState<RoomDetail | null>(null);
   const [local, setLocal] = useState(shareAgentId || "");
   const [shareLinkAgent, setShareLinkAgent] = useState("");
@@ -289,7 +293,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         action: "group-pin-context", groupId, actorCode: profile.code, messageId,
       }, "POST", request.signal);
       if (request.signal.aborted) return;
-      if (!context.messages.some(message => message.id === messageId)) throw new Error("这条置顶消息暂时无法打开");
+      if (!context.messages.some(message => message.id === messageId)) throw new Error(t("friends.group.pinnedUnavailable"));
       setPinnedFocus(messageId);
       setPinnedContext({ id: messageId, messages: context.messages });
     } catch (error) {
@@ -305,10 +309,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     if (submission.mediaExpired || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
     const { clientId, text, target: destination, replyTo, media: files } = submission;
     if (files?.length && friendMediaVersion !== 1 || destination && !targets.some(agent => agent.id === destination) || replyTo && !messageReplies) {
-      setError("当前无法发送这条消息，请检查引用或 Agent 权限。");
+      setError(t("friends.group.sendFailed"));
       return;
     }
-    if (!outbox.markAttempted(submission)) { setError("无法更新待发送消息。"); return; }
+    if (!outbox.markAttempted(submission)) { setError(t("friends.group.outboxFailed")); return; }
     transmitting.current = true;
     setSending(true);
     setError("");
@@ -356,7 +360,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     const submission = { text, target, media: staged, clientId: key(), replyTo: messageReplies ? replyTarget?.id : undefined,
       createdAt: new Date().toISOString() };
     if (!outbox.enqueue(submission)) {
-      setError("无法在此设备保存待发消息，草稿已保留。");
+      setError(t("friends.group.draftSaveFailed"));
       return;
     }
     closeContext();
@@ -400,44 +404,44 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           event.currentTarget.open = false;
           event.currentTarget.querySelector("summary")?.focus();
         } : undefined}>
-        <summary data-testid="friends-group-roster-toggle"><Users size={15} aria-hidden="true" /> {webThread ? "群详情" : `${view.people.length} 位好友 · ${view.agents.length} 位 Agent`}</summary>
+        <summary data-testid="friends-group-roster-toggle"><Users size={15} aria-hidden="true" /> {webThread ? t("friends.group.details") : t("friends.group.memberSummary", { people: view.people.length, agents: view.agents.length })}</summary>
         <div className={webThread ? "web-peer-roster-content" : "friends-group-roster-content"}>
         {webThread && dining}
         <p className="friends-muted">{view.people.map(person => person.name).join("、")}</p>
         {roster.map(agent => <div className="friends-row" key={agent.id} data-testid={`friends-group-agent-${agent.id}`}>
-          <span className="friends-portrait-label"><SyncedAgentAvatar name={agent.name} appearance={agent.appearance} actorCode={profile.code} groupId={groupId} agentId={agent.id} size="small" /><span>{agent.name}<small>{agentOwners.get(agent.owner)} 的 Agent
-            {agent.access !== "source" && " · 隔离 Codex"}
-            {agent.canCall === false && " · 成员已变化，共享暂停"}
+          <span className="friends-portrait-label"><SyncedAgentAvatar name={agent.name} appearance={agent.appearance} actorCode={profile.code} groupId={groupId} agentId={agent.id} size="small" /><span>{agent.name}<small>{t("friends.group.agentOf", { owner: agentOwners.get(agent.owner) ?? "" })}
+            {agent.access !== "source" && t("friends.group.isolatedCodex")}
+            {agent.canCall === false && t("friends.group.sharePaused")}
           </small></span></span>
           <div className="friends-actions">
             {origin && agent.owner === profile.code && agent.access === "source" && agent.canCall &&
               <button type="button" className="friends-button" aria-expanded={shareLinkAgent === agent.id} data-testid={`friends-agent-share-link-${agent.id}`}
-                onClick={() => { setShareLinkAgent(current => current === agent.id ? "" : agent.id); setCopyNotice(""); }}><Link2 size={15} />分享链接</button>}
-            {bindings.some(binding => binding.agentId === agent.id) && <button type="button" className="friends-text" disabled={busy} onClick={() => remove(agent.id)}>{bindings.some(binding => binding.agentId === agent.id && binding.pendingRemove) ? "重试撤销" : "停止共享"}</button>}
+                onClick={() => { setShareLinkAgent(current => current === agent.id ? "" : agent.id); setCopyNotice(""); }}><Link2 size={15} />{t("social.entry.shareLink")}</button>}
+            {bindings.some(binding => binding.agentId === agent.id) && <button type="button" className="friends-text" disabled={busy} onClick={() => remove(agent.id)}>{t(bindings.some(binding => binding.agentId === agent.id && binding.pendingRemove) ? "friends.group.retryRevoke" : "friends.group.stopSharing")}</button>}
           </div>
         </div>)}
         {origin && linkPreview &&
           <div className="friends-share-preview">
             <SharedAgentIdentity name={linkPreview.name} owner={agentOwners.get(linkPreview.owner)} portrait={<SyncedAgentAvatar name={linkPreview.name} appearance={linkPreview.appearance} actorCode={profile.code} groupId={groupId} agentId={linkPreview.id} size="large" />} />
-            <ShareField label="Agent 分享链接" value={friendShareUrl(origin, { kind: "agent", groupId, agentId: linkPreview.id })} testId="friends-agent-share-url" onCopied={setCopyNotice} />
-            <small>发给刚才授权的好友。他们可用网页版或 Pile In Mac 客户端打开。</small>
+            <ShareField label={t("friends.group.agentShareUrl")} value={friendShareUrl(origin, { kind: "agent", groupId, agentId: linkPreview.id })} testId="friends-agent-share-url" onCopied={setCopyNotice} />
+            <small>{t("friends.group.shareHint")}</small>
             {copyNotice && <small role="status">{copyNotice}</small>}
           </div>}
-        {!browser && <><label className="friends-field">共享我的 Agent
+        {!browser && <><label className="friends-field">{t("friends.group.shareMyAgent")}
           <select value={selectedAgent?.id || ""} disabled={busy || !recipients?.length}
             data-testid="friends-group-codex-picker" onChange={e => setLocal(e.target.value)}>
-            <option value="">{available.length ? "选择 Agent" : "没有可共享的 Agent"}</option>
+            <option value="">{t(available.length ? "social.editor.chooseAgent" : "friends.group.noAgentAvailable")}</option>
             {available.map(contact => <option value={contact.id} key={contact.id}>{contact.name}</option>)}
           </select></label>
-          {!recipients?.length && <small>共享前，至少一位好友需加入，且全体已加入成员需使用验证账号。</small>}
+          {!recipients?.length && <small>{t("friends.group.shareRequirement")}</small>}
           {selectedAgent && Boolean(recipients?.length) && <div className="friends-field">
-            <small>以下账号可以点名调用 {selectedAgent.name}。Agent 在来源设备执行，可使用来源为它配置的默认工具，工具操作沿用来源的审批规则。回复发送到本群。</small>
+            <small>{t("friends.group.shareExplain", { name: selectedAgent.name })}</small>
             <ul data-testid="friends-group-share-recipients">{recipientPeople.map(person => <li key={person.code}>{person.name} · {person.code}</li>)}</ul>
-            <button type="button" className="friends-button primary" data-testid="friends-group-codex-share" disabled={busy} onClick={add}>确认共享 Agent</button>
+            <button type="button" className="friends-button primary" data-testid="friends-group-codex-share" disabled={busy} onClick={add}>{t("friends.group.confirmShare")}</button>
           </div>}</>}
-        <div className="friends-actions">{leaving ? <><button className="friends-text" type="button" onClick={() => setLeaving(false)}>取消</button>
-          <button type="button" className="friends-button" disabled={busy} onClick={leave} data-testid="friends-group-leave-confirm">确认退出</button></> :
-          <button type="button" className="friends-text" onClick={() => setLeaving(true)} data-testid="friends-group-leave">退出该群</button>}</div>
+        <div className="friends-actions">{leaving ? <><button className="friends-text" type="button" onClick={() => setLeaving(false)}>{t("common.cancel")}</button>
+          <button type="button" className="friends-button" disabled={busy} onClick={leave} data-testid="friends-group-leave-confirm">{t("friends.group.confirmLeave")}</button></> :
+          <button type="button" className="friends-text" onClick={() => setLeaving(true)} data-testid="friends-group-leave">{t("friends.group.leave")}</button>}</div>
         </div>
       </details>;
   const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /> : undefined;
@@ -458,7 +462,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             <span dir="auto" data-friend-message-body={message.text ? true : undefined}><ChatWebLink text={friendMessageDisplay(message)}>{friendMessageDisplay(message)}</ChatWebLink></span>
             {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
               actorCode={profile.code} messageId={message.id} target={fileTarget} />}
-            {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: "等待来源设备", running: "Agent 正在回复", failed: "本次调用未完成" })[message.jobState]}</small>}
+            {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: t("friends.chat.jobQueued"), running: t("friends.chat.jobRunning"), failed: t("friends.chat.jobFailed") })[message.jobState]}</small>}
           </>;
           const reply = !activeContext && messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
             setReplyTarget(message);
@@ -470,7 +474,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
             avatar={!mine && !connected ? sender : undefined} testId="friends-group-message" messageId={message.id} agentId={message.agentId}
             controls={reply || picker || pin ? <>{reply}{picker}{pin}</> : undefined} details={details} />;
-          const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || "群成员"}
+          const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || t("friends.chat.groupMember")}
             layout={webThread ? webLayout : undefined} submit={async (emoji, clientId) => {
               await friendAction("group-react", { groupId, actorCode: profile.code, messageId: message.id, emoji, clientId });
               history.react(message.id, emoji);
@@ -486,7 +490,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             {startsPeerMessageDay(day, new Date(previous?.createdAt ?? NaN)) && <WebFriendDate value={day} />}
             {reactions || webLayout()}
           </Fragment>;
-        }) : !outgoing.length && <p className="friends-muted">还没有消息。</p>}
+        }) : !outgoing.length && <p className="friends-muted">{t("friends.chat.noMessages")}</p>}
         {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
@@ -494,7 +498,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           recoverMedia={item.mediaExpired ? () => {
             const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
             if (draft.trim() || replyTarget || fileDraft.files.length || Boolean(target) || item.replyTo && !quote) {
-              setError("当前输入框有草稿，或原引用暂不可见。请先处理当前草稿或载入原消息。");
+              setError(t("friends.chat.draftConflict"));
               return;
             }
             if (!removePending(item.clientId)) return;
@@ -502,7 +506,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             setDraft(item.text);
             setReplyTarget(quote ?? null);
             setTarget(item.target ?? "");
-            setError("草稿已恢复，请重新选择附件。");
+            setError(t("friends.chat.draftRestored"));
           } : undefined}
           discard={() => {
             if (!removePending(item.clientId)) return;
@@ -514,19 +518,19 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const draftConflict = <AccountDraftConflict draft={draftSync} />;
   const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
   const feedback = view && showRoom && <>
-        {linkedAgent && <small>消息和 Agent 回复将显示在「{view.room.title}」群聊。</small>}
+        {linkedAgent && <small>{t("friends.chat.linkedAgentHint", { title: view.room.title })}</small>}
         {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
           setReplyTarget(null);
           composerInput.current?.focus();
         }} />}
-        {replyUnavailable && <small role="status">当前服务无法发送引用。可等服务恢复，或取消引用后发送。</small>}
-        {blankDraft && <small role="status">这条消息没有可见内容，无法发送。</small>}
+        {replyUnavailable && <small role="status">{t("friends.chat.replyUnavailable")}</small>}
+        {blankDraft && <small role="status">{t("friends.chat.blankDraft")}</small>}
         {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
         {controlDraft && <small role="status" data-testid="friends-group-control-notice">{controlCharactersNotice}
           <button type="button" className="friends-text" data-testid="friends-group-control-cleanup" onClick={() => {
             setDraft(stripControlCharacters(draft));
             composerInput.current?.focus();
-          }}>清理控制字符</button></small>}
+          }}>{t("friends.chat.cleanControl")}</button></small>}
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
@@ -534,41 +538,41 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           {friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">
             <AtSign size={16} aria-hidden="true" />
-            <select aria-label="发送给" value={target} onChange={e => setTarget(e.target.value)} data-testid="friends-group-target">
-              <option value="">全体群友</option>
-              {targetUnavailable && <option value={target} disabled>Agent 已不可用，请重新选择</option>}
+            <select aria-label={t("friends.chat.sendTo")} value={target} onChange={e => setTarget(e.target.value)} data-testid="friends-group-target">
+              <option value="">{t("friends.chat.allMembers")}</option>
+              {targetUnavailable && <option value={target} disabled>{t("friends.chat.targetUnavailable")}</option>}
               {targets.map(agent => <option key={agent.id} value={agent.id}>@{agent.name} · {agentOwners.get(agent.owner)}</option>)}
             </select>
           </label>}
           <ComposerEmojiButton input={composerInput} onChange={setDraft} />
         </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || blankDraft || controlDraft || (!draft.trim() && !fileDraft.files.length)} />}>
-          <textarea ref={composerInput} aria-label="发送好友群消息" onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
-            placeholder="发送消息…" value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} />
+          <textarea ref={composerInput} aria-label={t("friends.chat.composerLabel")} onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
+            placeholder={t("friends.chat.composerPlaceholder")} value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} />
         </ChatComposer>
       </form>;
 
   return <section className={webThread ? "web-peer-chat" : "friends-chat"} data-testid="friends-group-chat">
-    {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : "群聊"} avatar={avatar}
-      detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${view?.people.length} 位成员` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
-      : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />好友群</button>
+    {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : t("friends.chat.groupChat")} avatar={avatar}
+      detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${t("friends.chat.memberCount", { count: view?.people.length ?? 0 })}` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
+      : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />{t("friends.groups.title")}</button>
         {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}{groupHint && ` #${groupHint}`}</strong></span>}</header>}
     {showRoom && pins && <ChatPins scope={outboxScope} testId="friends-group-pins"
-      entries={pins.map(pin => ({ id: pin.id, label: pin.text || "消息", detail: pin.name }))}
+      entries={pins.map(pin => ({ id: pin.id, label: pin.text || t("friends.chat.pinFallback"), detail: pin.name }))}
       onOpen={id => { void openPin(id); }}
       onRemove={view?.canManageMessagePins ? id => changePin(id, false) : undefined} />}
     {linkedAgent && <SharedAgentIdentity name={linkedAgent.name} owner={agentOwners.get(linkedAgent.owner)} portrait={<SyncedAgentAvatar name={linkedAgent.name} appearance={linkedAgent.appearance} actorCode={profile.code} groupId={groupId} agentId={linkedAgent.id} size="large" />} />}
     {error && <p className="friends-error" role="alert" data-testid="friends-group-error">{error}</p>}
     {requestedAgent && !showRoom && <div data-testid="friends-shared-agent-status">
-      {!error && <p className="friends-muted" role="status">{view ? "此 Agent 分享已暂停、撤销，或当前账号未获授权。" : "正在打开共享 Agent…"}</p>}
-      {(view || error) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>换一个账号打开</button>}
+      {!error && <p className="friends-muted" role="status">{t(view ? "friends.chat.shareUnavailable" : "friends.chat.openingShare")}</p>}
+      {(view || error) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>{t("friends.chat.switchAccount")}</button>}
     </div>}
     {view && showRoom && <>
       {!webThread && <>{dining}{members}</>}
 
       {!webThread && activeContext && <button className="friends-text" type="button" data-testid="friends-group-pins-latest"
-        onClick={closeContext}>返回最新消息</button>}
-      {webThread ? <WebFriendTimeline label="好友群消息" list={timeline} follow={follow} onLatest={activeContext ? closeContext : undefined}>{timelineContent}</WebFriendTimeline>
-        : <div role="log" aria-label="好友群消息" className={`friends-messages${linkedAgent && !messages.length ? " friends-share-empty-chat" : ""}`}
+        onClick={closeContext}>{t("friends.chat.backToLatest")}</button>}
+      {webThread ? <WebFriendTimeline label={t("friends.chat.timelineLabel")} list={timeline} follow={follow} onLatest={activeContext ? closeContext : undefined}>{timelineContent}</WebFriendTimeline>
+        : <div role="log" aria-label={t("friends.chat.timelineLabel")} className={`friends-messages${linkedAgent && !messages.length ? " friends-share-empty-chat" : ""}`}
             ref={timeline} onScroll={event => {
               const list = event.currentTarget;
               follow.current = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
