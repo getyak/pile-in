@@ -17,7 +17,7 @@ import { DecisionView } from "./ConversationPanels";
 import { TaskCard } from "./TaskCard";
 import { supplementState } from "./append-options";
 import type { TaskCardDelivery } from "./task-card";
-import { approvalContact, approvalSender } from "./approval-identity";
+import { approvalContact, approvalSender, isUnknownSender } from "./approval-identity";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
 
@@ -232,7 +232,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const run = thread.runs.find(item => item.id === decision.runId);
     const approval = { ...decision, contact: (decision as Approval).contact || run?.contactSnapshot || null } as Approval;
     const person = approvalContact(approval, contacts), sender = approvalSender(approval, person);
-    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
+    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{isUnknownSender(sender.name) ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
   };
   const resultArtifacts = onReadArtifact ? new Map(thread.artifacts.map(artifact => [artifact.id, artifact])) : undefined;
   const bubble = (message: Message, run?: Run, preview = false, sourceMessageId?: string) => {

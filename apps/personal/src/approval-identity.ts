@@ -13,6 +13,9 @@ export function approvalSender(approval: Approval, contact?: Contact) {
   };
 }
 
+/** True when the sender could not be identified, so a caller can fall back to another label. */
+export const isUnknownSender = (name: string) => name === t("approvals.sender.unknown");
+
 export function approvalContact(approval: Approval, contacts: Contact[]) {
   if (!approval.contact) return undefined;
   const original = approval.contact;

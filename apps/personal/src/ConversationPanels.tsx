@@ -7,7 +7,7 @@ import { WorkingDirectories } from "./WorkingDirectories";
 import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
-import { t as translate } from "@agentstudio/i18n";
+import { activeLocale, dateTimeFormat, numberFormat, t as translate } from "@agentstudio/i18n";
 import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
 import type { AgentPickerTab } from "./LocalAgentPicker";
@@ -459,6 +459,7 @@ export function Preferences({
 // now shows where the value stops and how much is hidden behind the toggle.
 const longValueLimit = 240;
 function DecisionValue({ value }: { value: unknown }) {
+  useI18n();
   const [open, setOpen] = useState(false);
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
   if (text.length <= longValueLimit) return <dd>{text}</dd>;
@@ -471,7 +472,7 @@ function DecisionValue({ value }: { value: unknown }) {
       data-testid={`personal-decision-value-${open ? "collapse" : "expand"}`}
       onClick={() => setOpen(current => !current)}
     >
-      {open ? "收起" : "展开全部"}
+      {open ? translate("approvals.value.collapse") : translate("approvals.value.expand")}
     </button>
   );
   // A collapsed value never scrolls, so its count and toggle cannot hide
@@ -480,7 +481,7 @@ function DecisionValue({ value }: { value: unknown }) {
   return (
     <dd className={open ? "decision-value-open" : "decision-value-collapsed"}>
       {open && toggle}
-      {open ? text : `${head}…（共 ${text.length.toLocaleString("en-US")} 个字符）`}
+      {open ? text : translate("approvals.value.collapsed", { head, count: numberFormat(activeLocale()).format(text.length) })}
       {!open && toggle}
     </dd>
   );
@@ -501,14 +502,15 @@ export function DecisionView({
   onOpenChat?: (threadId: string) => void;
   onEditTaskTeam?: () => void;
 }) {
+  useI18n();
   const pending = decision.state === "pending";
   const provider = decision.kind === "provider_approval";
   const localPermission = decision.kind === "acp_permission";
   const originalOnly = decision.authority === "original_app_only" || decision.capabilities?.response === "original_app";
   const responseState = decision.facts?.response || decision.deliveryState || "not_sent";
-  const heading = pending ? originalOnly ? "需要在原应用处理" : provider ? "需要你选择" : "需要你授权这项操作"
-    : decision.state === "sending" ? "正在同步你的选择" : decision.state === "unknown" ? "回传结果待核查"
-    : decision.state === "cancelled" ? "这项请求已失效" : provider ? responseState === "delivered" ? "选择已送达" : "原卡已处理" : "决定已记录";
+  const heading = pending ? originalOnly ? translate("approvals.decision.heading.originalOnly") : provider ? translate("approvals.decision.heading.provider") : translate("approvals.decision.heading.authorize")
+    : decision.state === "sending" ? translate("approvals.decision.heading.sending") : decision.state === "unknown" ? translate("approvals.decision.heading.unknown")
+    : decision.state === "cancelled" ? translate("approvals.decision.heading.cancelled") : provider ? responseState === "delivered" ? translate("approvals.decision.heading.delivered") : translate("approvals.decision.heading.handled") : translate("approvals.decision.heading.recorded");
   const preview =
     typeof decision.preview === "string"
       ? decision.preview
@@ -525,33 +527,33 @@ export function DecisionView({
     /* Protocol-specific previews remain available below. */
   }
   const labels: Record<string, string> = {
-    repoName: "仓库",
-    question: "问题",
-    path: "文件路径",
-    url: "网址",
-    content: "内容",
-    text: "内容",
-    title: "标题",
-    to: "接收人",
-    key: "记录",
-    value: "值",
+    repoName: translate("approvals.field.repoName"),
+    question: translate("approvals.field.question"),
+    path: translate("approvals.field.path"),
+    url: translate("approvals.field.url"),
+    content: translate("approvals.field.content"),
+    text: translate("approvals.field.text"),
+    title: translate("approvals.field.title"),
+    to: translate("approvals.field.to"),
+    key: translate("approvals.field.key"),
+    value: translate("approvals.field.value"),
   };
   const receipt: Record<string, string> = {
-    not_sent: "未发送",
-    sending: "发送中",
-    queued: "等待送达",
-    delivered: "已送达",
-    not_started: "尚未开始",
-    running: "进行中",
-    completed: "已返回结果",
-    failed: "未成功",
-    unknown: "待核查",
-    verified: "已记录核验范围",
-    not_provided: "未提供独立核验",
-    cancelled: "已停止本机等待",
-    not_observed: "尚未收到操作结果",
-    not_required: "未从本机回传",
-    stale: "未发送，原请求已变化",
+    not_sent: translate("approvals.receipt.notSent"),
+    sending: translate("approvals.receipt.sending"),
+    queued: translate("approvals.receipt.queued"),
+    delivered: translate("approvals.receipt.delivered"),
+    not_started: translate("approvals.receipt.notStarted"),
+    running: translate("approvals.receipt.running"),
+    completed: translate("approvals.receipt.completed"),
+    failed: translate("approvals.receipt.failed"),
+    unknown: translate("approvals.receipt.unknown"),
+    verified: translate("approvals.receipt.verified"),
+    not_provided: translate("approvals.receipt.notProvided"),
+    cancelled: translate("approvals.receipt.cancelled"),
+    not_observed: translate("approvals.receipt.notObserved"),
+    not_required: translate("approvals.receipt.notRequired"),
+    stale: translate("approvals.receipt.stale"),
   };
   const localService = (() => {
     try {
@@ -571,30 +573,30 @@ export function DecisionView({
       </div>
       <h3>{decision.title}</h3>
       <p>{decision.summary}</p>
-      {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">已完成：{decision.result.title}。{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>打开聊天</button>}</p>}
-      {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? "已在 Grok Bot 处理，状态已同步" : "从 Pile In 回传给 Grok Bot"}</p>}
+      {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
+      {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
           {decision.identity && (
             <div>
-              <dt>使用身份</dt>
+              <dt>{translate("approvals.decision.identity")}</dt>
               <dd>
-                {decision.identity.label}，
-                {localService ? "沿用连接时的服务登录；账号归属尚未独立核验" : decision.identity.authentication === "bearer"
-                  ? "使用该连接保存的凭据，由服务端验证账号"
-                  : "公开访问，不使用账号凭据"}
+                {decision.identity.label}{translate("common.separator")}
+                {localService ? translate("approvals.decision.identityLocal") : decision.identity.authentication === "bearer"
+                  ? translate("approvals.decision.identityBearer")
+                  : translate("approvals.decision.identityPublic")}
               </dd>
             </div>
           )}
           {readable.endpoint && (
             <div>
-              <dt>发送到</dt>
-              <dd>{localService ? `${decision.identity?.label || "个人 Agent"} · 通过这台 Mac 连接` : readable.endpoint}</dd>
+              <dt>{translate("approvals.decision.sendTo")}</dt>
+              <dd>{localService ? translate("approvals.decision.viaThisMac", { agent: decision.identity?.label || translate("approvals.decision.personalAgent") }) : readable.endpoint}</dd>
             </div>
           )}
           {readable.params?.name && (
             <div data-testid="personal-decision-tool">
-              <dt>调用工具</dt>
+              <dt>{translate("approvals.decision.tool")}</dt>
               <dd>{readable.params.name}</dd>
             </div>
           )}
@@ -609,18 +611,18 @@ export function DecisionView({
           {readable.readback && (
             <>
               <div data-testid="personal-decision-readback">
-                <dt>读回核验</dt>
+                <dt>{translate("approvals.decision.readback")}</dt>
                 <dd>
-                  {readable.readback.toolName || "未指定读回工具"}；
+                  {readable.readback.toolName || translate("approvals.decision.readbackToolMissing")}{translate("approvals.decision.clauseSeparator")}
                   {readable.readback.expected?.path === undefined
-                    ? "未提供预期对照，执行后只保存读回回执"
-                    : `核对 ${readable.readback.expected.path} 等于 ${JSON.stringify(readable.readback.expected.equals)}`}
+                    ? translate("approvals.decision.readbackNoExpectation")
+                    : translate("approvals.decision.readbackExpectation", { path: readable.readback.expected.path, value: JSON.stringify(readable.readback.expected.equals) })}
                 </dd>
               </div>
               {Object.entries(readable.readback.arguments ?? {}).map(
                 ([name, value]) => (
                   <div key={`readback-${name}`}>
-                    <dt>{`读回 ${labels[name] ?? name}`}</dt>
+                    <dt>{translate("approvals.decision.readbackField", { field: labels[name] ?? name })}</dt>
                     <DecisionValue value={value} />
                   </div>
                 ),
@@ -629,29 +631,29 @@ export function DecisionView({
           )}
           {readable.content?.request && (
             <div>
-              <dt>这次要求</dt>
+              <dt>{translate("approvals.decision.thisRequest")}</dt>
               <DecisionValue value={readable.content.request} />
             </div>
           )}
           {readable.content?.sources && readable.content.sources.length > 0 && (
             <div>
-              <dt>所附资料</dt>
+              <dt>{translate("approvals.decision.attachedSources")}</dt>
               <dd>
                 {readable.content.sources
                   .map((source) => source.name)
-                  .join("、")}
+                  .join(translate("approvals.decision.listSeparator"))}
               </dd>
             </div>
           )}
         </dl>
       )}
       <details open={localPermission || undefined}>
-        <summary data-testid="personal-decision-preview-open">{localPermission ? '本次操作的参数与目标' : '查看完整发送内容与技术信息'}</summary>
+        <summary data-testid="personal-decision-preview-open">{localPermission ? translate("approvals.decision.previewLocal") : translate("approvals.decision.previewFull")}</summary>
         <pre className="decision-preview" data-testid="personal-decision-preview" tabIndex={0}>
           {preview}
         </pre>
       </details>
-      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>请在原应用中处理这项权限，状态会同步到这里。</p>{onOpenOriginal && <button className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>打开原应用</button>}</div> : pending ? (
+      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>{translate("approvals.decision.originalHint")}</p>{onOpenOriginal && <button className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>{translate("approvals.decision.openOriginal")}</button>}</div> : pending ? (
         <>
         <div className="decision-actions">
           {decision.choices.map((choice) => (
@@ -664,43 +666,43 @@ export function DecisionView({
               data-testid={`personal-decision-${choice.key}`}
               onClick={() => onDecide(choice.key)}
             >
-              {busy ? "正在记录…" : choice.label}
+              {busy ? translate("approvals.decision.recording") : choice.label}
             </button>
           ))}
         </div>
         {decision.taskTeamDraft && onEditTaskTeam && <button type="button" className="im-text-button" disabled={busy}
-          data-testid="im-task-team-edit" onClick={onEditTaskTeam}>调整分工</button>}
-        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>在本次对话内复用这项授权</summary><p>仅允许相同工具、相同参数和所列读回。有效期 1 小时，最多 10 次相同操作，可以随时撤销。</p><button className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>对话内允许相同操作</button></details>}
+          data-testid="im-task-team-edit" onClick={onEditTaskTeam}>{translate("approvals.decision.editTaskTeam")}</button>}
+        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
         </>
       ) : (
         <div className="decision-receipt">
           <span>
-            选择：
-            {provider ? decision.choiceLabel || "请在原应用核查" : localPermission && decision.decision?.choice ? decision.choices.find(option => option.key === decision.decision?.choice)?.label : decision.decision?.choice === "approve"
-              ? "同意"
+            {translate("approvals.receipt.choice")}
+            {provider ? decision.choiceLabel || translate("approvals.receipt.checkInOriginal") : localPermission && decision.decision?.choice ? decision.choices.find(option => option.key === decision.decision?.choice)?.label : decision.decision?.choice === "approve"
+              ? translate("approvals.receipt.agreed")
               : decision.state === "cancelled"
-                ? "预览已失效"
-                : "未同意"}
+                ? translate("approvals.receipt.previewExpired")
+                : translate("approvals.receipt.notAgreed")}
           </span>
           {!localPermission && <span>
-            送达：
+            {translate("approvals.receipt.delivery")}
             {receipt[responseState] ?? responseState}
           </span>}
           {!provider && !localPermission && <span>
-            执行：
+            {translate("approvals.receipt.execution")}
             {receipt[decision.facts?.execution || decision.actionState || "not_started"] ??
               decision.actionState}
           </span>}
           {!provider && !localPermission && <span>
-            核验：
-            {(decision.facts?.verification || decision.verificationState) === "failed" ? decision.facts?.verificationScope === "mcp_explicit_readback" ? "读回核验未通过" : "核验未通过" : decision.facts?.verificationScope === "local_artifact_readback" ? "本机保存的结果已校验" : decision.facts?.verificationScope === "mcp_explicit_readback" && decision.verificationState === "verified" ? "指定读回符合预期" : receipt[decision.facts?.verification || decision.verificationState || "not_provided"] ??
+            {translate("approvals.receipt.verification")}
+            {(decision.facts?.verification || decision.verificationState) === "failed" ? decision.facts?.verificationScope === "mcp_explicit_readback" ? translate("approvals.receipt.readbackFailed") : translate("approvals.receipt.verificationFailed") : decision.facts?.verificationScope === "local_artifact_readback" ? translate("approvals.receipt.localArtifactVerified") : decision.facts?.verificationScope === "mcp_explicit_readback" && decision.verificationState === "verified" ? translate("approvals.receipt.readbackMatched") : receipt[decision.facts?.verification || decision.verificationState || "not_provided"] ??
               decision.verificationState}
           </span>}
-          {!provider && (decision.facts?.verificationScope !== "local_artifact_readback" && decision.facts?.localArtifactVerification === "verified" || decision.facts?.verificationScope === "local_artifact_readback" && decision.verificationState === "failed") && <span>本机保存的结果已校验</span>}
-          {provider && <span>后续操作结果请查看原聊天或原应用。</span>}
+          {!provider && (decision.facts?.verificationScope !== "local_artifact_readback" && decision.facts?.localArtifactVerification === "verified" || decision.facts?.verificationScope === "local_artifact_readback" && decision.verificationState === "failed") && <span>{translate("approvals.receipt.localArtifactVerified")}</span>}
+          {provider && <span>{translate("approvals.receipt.providerFollowUp")}</span>}
         </div>
       )}
-      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? `相同操作授权 · 剩余 ${decision.authorization.remaining}/${decision.authorization.maxUses} 次 · ${new Date(decision.authorization.expiresAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 到期` : decision.authorization.state === "revoked" ? "后续授权已撤销" : decision.authorization.state === "exhausted" ? "授权次数已用完" : "持续授权已到期"}</p>{decision.authorization.state === "active" && <button className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>撤销后续授权</button>}</div>}
+      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? translate("approvals.grant.active", { remaining: decision.authorization.remaining, max: decision.authorization.maxUses, time: dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(decision.authorization.expiresAt)) }) : decision.authorization.state === "revoked" ? translate("approvals.grant.revoked") : decision.authorization.state === "exhausted" ? translate("approvals.grant.exhausted") : translate("approvals.grant.expired")}</p>{decision.authorization.state === "active" && <button className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>{translate("approvals.grant.revoke")}</button>}</div>}
     </section>
   );
 }
