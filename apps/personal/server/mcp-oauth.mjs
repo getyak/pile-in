@@ -628,4 +628,7 @@ export class MCPOAuth {
   }
 }
 
-export { callbackPath, unretryableRefusals };
+// The set itself stays private: callers get a frozen copy, so nothing outside
+// this module can add or drop a code and change what the owner is told.
+const unretryableRefusalCodes = Object.freeze([...unretryableRefusals]);
+export { callbackPath, unretryableRefusalCodes };
