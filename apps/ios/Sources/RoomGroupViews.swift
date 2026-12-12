@@ -418,3 +418,36 @@ struct RoomGroupSharingView: View {
         }
     }
 }
+
+/// An identity in a group is not necessarily a friend or an Agent in my workspace.
+struct RoomGroupMemberCard: View {
+    let store: RoomStore
+    let detail: FriendGroupDetail
+    let id: String
+    let isAgent: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if isAgent, let agent = detail.agents.first(where: { $0.id == id }) {
+                RoomAvatar(name: agent.name, kind: .agent, size: 80,
+                           content: store.groupAgentAvatar(id, groupID: detail.room.id), store: store)
+                Text(agent.name).font(.title2.bold())
+                Text("Agent").foregroundStyle(.secondary)
+                if let owner = detail.people.first(where: { $0.code == agent.owner }) {
+                    RoomInfoRow(label: "Shared by", value: owner.name)
+                }
+                if agent.canCall == false { Text("Sharing paused").foregroundStyle(.secondary) }
+            } else if !isAgent, let person = detail.people.first(where: { $0.code == id }) {
+                RoomAvatar(name: person.name, kind: .person, size: 80, content: .init(personID: id))
+                Text(person.name).font(.title2.bold())
+                Text(verbatim: person.code).foregroundStyle(.secondary).textSelection(.enabled)
+                if id == detail.room.owner { Text("Group owner") }
+            } else {
+                ContentUnavailableView("Contact unavailable", systemImage: "person.crop.circle")
+            }
+        }
+        .padding(24)
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("room-group-member-card")
+    }
+}

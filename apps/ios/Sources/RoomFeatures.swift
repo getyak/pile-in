@@ -11,6 +11,9 @@ struct RoomChatView: View {
     let allowReadObservation: Bool
     let manualUnreadAtOpen: RoomConversationOpenRead?
     let openContact: (() -> Void)?
+    let openProfile: (String, Bool) -> Void
+    @State private var timestampReveal: CGFloat = 0
+    @State private var selectedMember: RoomMessage?
     let stageForward: (RoomChat, String) -> Bool
     let excerpt: RoomAgentExcerptRoute?
     let stageExcerpt: (RoomAgentExcerptRoute, String) -> Bool
@@ -342,6 +345,7 @@ struct RoomChatView: View {
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
         }
+        .roomChatTimestampSwipe(reveal: $timestampReveal)
         .scrollPosition(id: $topVisibleMessageID, anchor: .top)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)
@@ -483,7 +487,7 @@ struct RoomChatView: View {
             chatColumn(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: olderRequest != nil)
         }
         .background(RoomChatBackground())
-        .navigationTitle(chat.title)
+        .navigationTitle(store.displayTitle(for: chat))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar {
@@ -497,20 +501,10 @@ struct RoomChatView: View {
                     titleDisclosure(purpose: "View group members") { showsGroupRoster = true }
                         .accessibilityIdentifier("room-group-roster-button")
                 }
-            } else {
+            } else if chat.kind == .agent, let id = chat.agentID {
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 8) {
-                        RoomAvatar(name: chat.title, kind: chat.avatarKind, size: 30, content: store.avatar(for: chat), store: store)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(chat.title).font(.headline).lineLimit(1)
-                            if let workspace = store.directoryWorkspace(for: chat), !workspace.isEmpty {
-                                Text(workspace).font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
+                    titleDisclosure(purpose: "View Agent details") { openProfile(id, true) }
+                        .accessibilityIdentifier("room-chat-agent")
                 }
             }
             if store.tracksAgentRun(in: chat) {
@@ -552,6 +546,12 @@ struct RoomChatView: View {
         }
         .onChange(of: composerSheet != nil) { _, presented in
             if presented { composerFocused = false }
+        }
+        .sheet(item: $selectedMember) { member in
+            if let id = member.senderId, let detail = groupDetail {
+                RoomGroupMemberCard(store: store, detail: detail, id: id, isAgent: member.isAgent)
+                    .presentationDetents([.medium, .large])
+            }
         }
         .sheet(isPresented: $showsGroupRoster) {
             if let groupDetail { RoomGroupRoster(detail: groupDetail, store: store) }
@@ -773,14 +773,17 @@ struct RoomChatView: View {
 
     private func titleDisclosure(purpose: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                RoomAvatar(name: chat.title, kind: chat.avatarKind, size: 24, content: store.avatar(for: chat), store: store)
-                Text(chat.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
+            HStack(spacing: 8) {
+                RoomAvatar(name: chat.title, kind: chat.avatarKind, size: 30, content: store.avatar(for: chat), store: store)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(store.displayTitle(for: chat)).font(.headline).lineLimit(1)
+                    if let workspace = store.directoryWorkspace(for: chat), !workspace.isEmpty {
+                        Text(workspace).font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Image(systemName: "chevron.forward")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
             .foregroundStyle(.primary)
@@ -813,44 +816,48 @@ struct RoomChatView: View {
                         }
                         .padding(.vertical, 6)
                     }
-                    if let send = entry.pending {
-                        pendingTextBubble(send, entry: entry, isFirst: send.id == firstPending?.id, scroll: scroll)
-                        if send.id == firstPending?.id, send.id != rows.last?.pending?.id,
-                           !send.isSending, send.requiresReview || send.submission.attempted || send.submission.rejection != nil {
-                            Text("Later messages are paused until you resolve this one.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                    } else if entry.waitingForAgentReceipt {
-                        RoomMessageBubble(message: entry.message, showsSender: false, quote: nil,
-                                          avatar: nil, senderKind: .person, store: store,
-                                          usesMarkdownBlocks: false, onJump: {}, onReply: nil,
-                                          onCopy: { UIPasteboard.general.string = entry.message.text },
-                                          onShare: nil, reactions: nil, onOpenPhoto: nil,
-                                          showsTime: !hasTimeDivider(entry.message, after: entry.previousTime))
-                        if sendingAgentID != entry.message.id {
-                            HStack {
-                                Text("Send unconfirmed")
-                                Button("Retry") { transmitAgentMessage(entry.message) }
-                                    .accessibilityIdentifier("room-agent-send-retry")
-                                Button("Remove") { uncertainAgentRemoval = entry.message.id }
-                            }
-                            .font(.footnote)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                    } else {
-                        messageRow(entry.message, previous: entry.previous, previousTime: entry.previousTime,
-                                   next: entry.next, offersExcerpt: offersExcerpt, scroll: scroll)
-                        if entry.message.id == tailID {
-                            Color.clear.frame(height: 1)
-                                .onScrollVisibilityChange(threshold: 0.5) { visible in
-                                    guard messages.last?.id == tailID else { return }
-                                    visibleTailID = visible ? tailID : nil
+                    RoomChatTimestampRow(date: entry.message.time, reveal: timestampReveal) {
+                        VStack(spacing: 5) {
+                            if let send = entry.pending {
+                                pendingTextBubble(send, entry: entry, isFirst: send.id == firstPending?.id, scroll: scroll)
+                                if send.id == firstPending?.id, send.id != rows.last?.pending?.id,
+                                   !send.isSending, send.requiresReview || send.submission.attempted || send.submission.rejection != nil {
+                                    Text("Later messages are paused until you resolve this one.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
                                 }
-                                .id("timeline-read-" + entry.message.id)
-                                .accessibilityHidden(true)
+                            } else if entry.waitingForAgentReceipt {
+                                RoomMessageBubble(message: entry.message, showsSender: false, quote: nil,
+                                                  avatar: nil, senderKind: .person, store: store,
+                                                  usesMarkdownBlocks: false, onJump: {}, onReply: nil,
+                                                  onCopy: { UIPasteboard.general.string = entry.message.text },
+                                                  onShare: nil, reactions: nil, onOpenPhoto: nil)
+                                if sendingAgentID != entry.message.id {
+                                    HStack {
+                                        Text("Send unconfirmed")
+                                        Button("Retry") { transmitAgentMessage(entry.message) }
+                                            .accessibilityIdentifier("room-agent-send-retry")
+                                        Button("Remove") { uncertainAgentRemoval = entry.message.id }
+                                    }
+                                    .font(.footnote)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                            } else {
+                                messageRow(entry.message, previous: entry.previous, previousTime: entry.previousTime,
+                                           next: entry.next, offersExcerpt: offersExcerpt, scroll: scroll)
+                                if entry.message.id == tailID {
+                                    Color.clear.frame(height: 1)
+                                        .onScrollVisibilityChange(threshold: 0.5) { visible in
+                                            guard messages.last?.id == tailID else { return }
+                                            visibleTailID = visible ? tailID : nil
+                                        }
+                                        .id("timeline-read-" + entry.message.id)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                         }
+                        .frame(maxWidth: .infinity)
                     }
                 }
                 .id(entry.id)
@@ -988,7 +995,7 @@ struct RoomChatView: View {
                                   if let quote { scroll.scrollTo(quote.timelineID, anchor: .center) }
                               }, onReply: nil, onCopy: { UIPasteboard.general.string = row.text },
                               onShare: nil, reactions: nil, onOpenPhoto: nil,
-                              showsTime: !hasTimeDivider(row, after: entry.previousTime), isPendingText: true)
+                              isPendingText: true)
             if !pending.isSending, let rejection = item.rejection {
                 Text(rejection)
                 Button("Restore to draft") {
@@ -1158,6 +1165,23 @@ struct RoomChatView: View {
         }
     }
 
+    private func avatarAction(for message: RoomMessage) -> (() -> Void)? {
+        guard !message.isMine else { return nil }
+        switch chat.kind {
+        case .friend: return openContact
+        case .agent:
+            guard let id = chat.agentID else { return nil }
+            return { openProfile(id, true) }
+        case .group:
+            guard let id = message.senderId, let detail = groupDetail else { return nil }
+            if !message.isAgent, store.contactProfile(for: .init(code: id, sessionID: store.accountSessionID)) != nil {
+                return { openProfile(id, false) }
+            }
+            guard message.isAgent ? detail.agents.contains(where: { $0.id == id }) : detail.people.contains(where: { $0.code == id }) else { return nil }
+            return { selectedMember = message }
+        }
+    }
+
     /// Two neighbouring rows stay in one run when the same sender wrote both, neither quotes
     /// another message, and no time divider separates them. The Matrix timeline uses the same
     /// rule, so both paths group the same way.
@@ -1217,7 +1241,7 @@ struct RoomChatView: View {
                           canRetry: olderHistoryError?.context == context && olderHistoryError?.replyID == message.id,
                           load: { requestOlderHistory(context, replyID: message.id) })
                 }, pinAction: groupPinAction(for: message), grouping: grouping,
-                showsTime: !hasTimeDivider(message, after: previousTime), showsAvatar: endsGroup && !message.isMine,
+                showsAvatar: endsGroup && !message.isMine, onAvatar: avatarAction(for: message),
                 colorsSenderName: chat.kind == .group, onExcerpt: excerptOrigin.map { origin in
                     {
                         guard canOfferAgentExcerpt, store.isCurrentAgentExcerptOrigin(origin) else { return }
@@ -2076,9 +2100,9 @@ private struct RoomMessageBubble: View {
     var quoteHistory: QuoteHistory? = nil
     var pinAction: (pinned: Bool, update: () -> Void)? = nil
     var grouping: RoomBubbleGrouping = .single
-    var showsTime = true
     var isPendingText = false
     var showsAvatar = false
+    var onAvatar: (() -> Void)? = nil
     var colorsSenderName = false
     var onExcerpt: (() -> Void)? = nil
 
@@ -2098,8 +2122,19 @@ private struct RoomMessageBubble: View {
             if message.isMine {
                 Spacer(minLength: min(oppositeInset, 76))
             } else if showsAvatar, let avatar {
-                RoomAvatar(name: message.sender, kind: senderKind,
-                           size: RoomBubbleMetrics.avatarSize, content: avatar, store: store)
+                let portrait = RoomAvatar(name: message.sender, kind: senderKind,
+                                          size: RoomBubbleMetrics.avatarSize, content: avatar, store: store)
+                if let onAvatar {
+                    Button(action: onAvatar) {
+                        portrait.frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(-5)
+                    .accessibilityLabel(Text(message.sender))
+                    .accessibilityIdentifier("room-message-avatar-\(message.id)")
+                } else {
+                    portrait
+                }
             } else {
                 Color.clear.frame(width: RoomBubbleMetrics.avatarSize, height: 1).accessibilityHidden(true)
             }
@@ -2188,13 +2223,6 @@ private struct RoomMessageBubble: View {
                                 .accessibilityIdentifier("room-message-pin")
                         }
                     }
-                if showsTime, grouping.showsTail, let time = message.time {
-                    Text(time, style: .time)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(RoomTheme.secondaryText)
-                        .padding(.horizontal, 3)
-                        .accessibilityHidden(true)
-                }
                 if let job = message.agentJobState {
                     groupJobLabel(job)
                 }
@@ -2484,10 +2512,14 @@ struct RoomAgentMarkdownBlockView: View, Equatable {
 struct RoomAgentDetailView: View {
     let store: RoomStore
     let agent: RoomAgent
+    var originatingChat: RoomChat? = nil
     let openChat: (RoomChat) -> Void
 
     @State private var sheet: Sheet?
     @State private var opening = false
+    @State private var editingNickname = false
+    @State private var nickname = ""
+    @State private var editSession = UUID()
     @State private var cardProfile: RoomAgentCardProfile?
 
     private enum Sheet: String, Identifiable {
@@ -2504,63 +2536,68 @@ struct RoomAgentDetailView: View {
         let current = currentAgent
         let agent = current ?? self.agent
         ScrollView {
-            VStack(spacing: 16) {
-                RoomAgentCardIdentityView(name: agent.name, description: agent.summary, profile: cardProfile,
-                    avatar: agent.appearance.map { _ in store.agentAvatar(agent.id) }, store: store)
-                VStack(spacing: 13) {
-                    if current == nil {
-                        Text("This workspace conversation is unavailable.")
+            VStack(spacing: 20) {
+                identity(agent, available: current != nil)
+                if current == nil {
+                    Text("This workspace conversation is unavailable.")
+                } else if let origin = agent.workspaceToPair {
+                    NavigationLink {
+                        RoomSourceView(store: store, openChat: openChat, embedded: true, pairingOrigin: origin,
+                                       sourceId: agent.id.split(separator: "/", maxSplits: 1).first.map(String.init))
+                    } label: {
+                        Label("Pair workspace", systemImage: "laptopcomputer.and.iphone")
+                    }
+                    .accessibilityIdentifier("room-agent-pair-workspace")
+                } else if agent.discoveredWithoutConnection {
+                    Text("Set up iPhone access in Pile In on this Mac to message its Agents.")
+                } else {
+                    actions(agent)
+                    if agent.accountWorkspaceOnline == false {
+                        Text("The Mac is offline. Try again when it reconnects.")
                             .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    } else if let origin = agent.workspaceToPair {
-                        NavigationLink {
-                            RoomSourceView(store: store, openChat: openChat, embedded: true, pairingOrigin: origin,
-                                           sourceId: agent.id.split(separator: "/", maxSplits: 1).first.map(String.init))
-                        } label: {
-                            Label("Pair workspace", systemImage: "laptopcomputer.and.iphone")
-                        }
-                        .accessibilityIdentifier("room-agent-pair-workspace")
-                    } else if agent.discoveredWithoutConnection {
-                        Text("Set up iPhone access in Pile In on this Mac to message its Agents.")
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    } else {
-                        if agent.accountWorkspaceOnline == false {
-                            Text("The Mac is offline. Try again when it reconnects.")
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                                .accessibilityIdentifier("room-account-workspace-offline")
-                        }
-                        RoomPrimaryButton(title: "Message", systemImage: "bubble.left.fill") { startChat() }
-                            .disabled(opening || agent.accountWorkspaceOnline == false)
-                            .accessibilityIdentifier("room-open-agent-chat")
+                            .accessibilityIdentifier("room-account-workspace-offline")
                     }
                 }
-                if !agent.source.isEmpty || !agent.status.isEmpty {
-                    VStack(spacing: 0) {
-                        if !agent.source.isEmpty {
-                            RoomInfoRow(label: "Workspace", value: agent.source)
-                        }
-                        if !agent.source.isEmpty && !agent.status.isEmpty {
-                            Divider().padding(.horizontal, 16)
-                        }
-                        if !agent.status.isEmpty {
-                            RoomInfoRow(label: "Status", value: RoomAgent.directoryStatusTitle(agent.status))
-                        }
-                    }
-                    .background(RoomTheme.surface, in: .rect(cornerRadius: 20))
-                }
+                details(agent)
                 if current != nil {
                     sharingActions(agent)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
-        .background(RoomTheme.page.ignoresSafeArea())
+        .background {
+            LinearGradient(colors: [RoomTheme.profileTint, RoomTheme.page, RoomTheme.page],
+                           startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+        }
         .navigationTitle("Agent")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if current != nil, store.session != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit name", systemImage: "pencil") {
+                        nickname = store.nickname(for: agent.id) ?? ""
+                        editSession = store.accountSessionID
+                        editingNickname = true
+                    }
+                    .accessibilityIdentifier("room-agent-edit-name")
+                }
+            }
+        }
+        .alert("Edit name", isPresented: $editingNickname) {
+            TextField(agent.name, text: $nickname).accessibilityIdentifier("room-agent-nickname")
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                store.setNickname(nickname, for: agent.id, sessionID: editSession)
+            }
+            .disabled(nickname.count > 40 || nickname.rangeOfCharacter(from: .controlCharacters) != nil)
+            .accessibilityIdentifier("room-agent-name-save")
+        } message: {
+            Text("Only you see this name on this device. Leave it blank to restore the original name (40 characters max).")
+        }
         .refreshable { await store.refreshCompanions() }
         .task(id: current) {
             cardProfile = nil
@@ -2577,12 +2614,165 @@ struct RoomAgentDetailView: View {
         }
     }
 
+    private func identity(_ agent: RoomAgent, available: Bool) -> some View {
+        let alias = store.nickname(for: agent.id)
+        let active = ["online", "ready"].contains(agent.status)
+        return VStack(spacing: 6) {
+            RoomAvatar(name: agent.name, kind: .agent, size: 92,
+                       content: agent.appearance == nil && !agent.isShared ? .init(profile: cardProfile) : store.agentAvatar(agent.id),
+                       store: store, isProfile: true)
+                .background(.white, in: .circle)
+                .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 3))
+                .shadow(color: .indigo.opacity(0.16), radius: 15, y: 7)
+                .frame(maxWidth: .infinity)
+                .background { signal.padding(.horizontal, -20) }
+                .padding(.bottom, 10)
+            Text(alias ?? agent.name)
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("room-agent-card-name")
+            HStack(spacing: 7) {
+                if alias != nil { Text(agent.name) }
+                if available, !agent.status.isEmpty {
+                    Circle().fill(active ? RoomTheme.online : RoomTheme.secondaryText).frame(width: 7, height: 7)
+                    Text(RoomAgent.directoryStatusTitle(agent.status))
+                        .foregroundStyle(active ? RoomTheme.online : RoomTheme.secondaryText)
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(RoomTheme.secondaryText)
+            if !agent.summary.isEmpty, agent.summary != agent.source {
+                Text(agent.summary).font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("room-agent-card-description")
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var signal: some View {
+        Canvas { context, size in
+            guard size.width > 0 else { return }
+            for band in 0..<16 {
+                let phase = CGFloat(band) / 15
+                var path = Path()
+                for x in stride(from: CGFloat.zero, through: size.width, by: 2) {
+                    let t = x / size.width
+                    let y = size.height / 2 + 23 * sin(10 * t + phase * 2) + (phase - 0.5) * 36
+                    let point = CGPoint(x: x, y: y)
+                    if x == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+                context.stroke(path, with: .linearGradient(
+                    Gradient(colors: [.indigo.opacity(0.12), RoomTheme.accent.opacity(0.38), .cyan.opacity(0.26)]),
+                    startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)), lineWidth: 0.8)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func actions(_ agent: RoomAgent) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button(action: startChat) {
+                Label("Message", systemImage: "bubble.left.fill")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(.white)
+                    .background(RoomTheme.primaryButtonTint, in: .rect(cornerRadius: 16))
+            }
+            .disabled(opening || agent.accountWorkspaceOnline == false)
+            .accessibilityIdentifier("room-open-agent-chat")
+            Button { sheet = .share } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(RoomTheme.accent)
+                    .background(RoomTheme.surface, in: .rect(cornerRadius: 16))
+            }
+            .accessibilityLabel("Share Agent")
+            .accessibilityIdentifier("room-share-agent")
+        }
+        .buttonStyle(.plain)
+        .font(.body.weight(.semibold))
+    }
+
+    private func details(_ agent: RoomAgent) -> some View {
+        let chats = store.chats.filter { $0.kind == .agent && $0.agentID == agent.id }
+        return VStack(spacing: 16) {
+            VStack(spacing: 0) {
+                if !agent.source.isEmpty {
+                    fact("Workspace", "laptopcomputer", agent.source)
+                }
+                if let connection = store.connectionTitle(for: agent) {
+                    if !agent.source.isEmpty { rule }
+                    fact("Connection", "point.3.connected.trianglepath.dotted", connection)
+                }
+            }
+            .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
+            if let profile = cardProfile {
+                VStack(spacing: 0) {
+                    if let model = profile.model {
+                        fact("Model", "cpu", model.name).accessibilityIdentifier("room-agent-card-model")
+                        if !model.provider.isEmpty {
+                            rule
+                            fact("Provider", "cloud", model.provider)
+                        }
+                        if let thinking = model.thinking, !thinking.isEmpty {
+                            rule
+                            fact("Reasoning", "brain", thinking)
+                        }
+                    }
+                    if let harness = profile.harness, !harness.isEmpty {
+                        if profile.model != nil { rule }
+                        fact("Runtime", "terminal", harness)
+                    }
+                }
+                .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
+            }
+            if !chats.isEmpty {
+                VStack(spacing: 0) {
+                    fact("Conversations", "bubble.left.and.bubble.right", chats.count.formatted())
+                    if let date = chats.compactMap(\.time).max() {
+                        rule
+                        fact("Last activity", "clock", DateFormatter.localizedString(
+                            from: date, dateStyle: .short, timeStyle: .short))
+                    }
+                }
+                .background(RoomTheme.surface, in: .rect(cornerRadius: 19))
+            }
+        }
+    }
+
+    private var rule: some View { Divider().padding(.leading, 50) }
+
+    private func fact(_ title: LocalizedStringKey, _ symbol: String, _ value: String) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: symbol).foregroundStyle(RoomTheme.accent).frame(width: 22)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    Text(title).fixedSize()
+                    Spacer(minLength: 0)
+                    Text(value).foregroundStyle(RoomTheme.secondaryText).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                    Text(value).foregroundStyle(RoomTheme.secondaryText)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 17)
+        .padding(.vertical, 15)
+        .accessibilityElement(children: .combine)
+    }
+
     private func sharingActions(_ agent: RoomAgent) -> some View {
         VStack(spacing: 0) {
-            Button("Share Agent", systemImage: "square.and.arrow.up") { sheet = .share }
-                .accessibilityIdentifier("room-share-agent")
+            if agent.workspaceToPair != nil || agent.discoveredWithoutConnection {
+                Button("Share Agent", systemImage: "square.and.arrow.up") { sheet = .share }
+                    .accessibilityIdentifier("room-share-agent")
+            }
             if store.canManageShares(agent) {
-                Divider()
                 Button("Manage sharing", systemImage: "person.2.badge.gearshape") { sheet = .manage }
                     .accessibilityIdentifier("room-manage-shares")
             }
@@ -2599,6 +2789,10 @@ struct RoomAgentDetailView: View {
 
     private func startChat() {
         guard !opening, let agent = currentAgent else { return }
+        if let originatingChat, originatingChat.kind == .agent, originatingChat.agentID == agent.id {
+            openChat(originatingChat)
+            return
+        }
         opening = true
         Task {
             if let chat = await store.openAgent(agent) { openChat(chat) }

@@ -227,6 +227,17 @@ struct RoomRootView: View {
                                        store.contactProfile(for: contact)?.relationship.canMessage == true else { return }
                                  follow(.contact(contact), in: path)
                              } : nil,
+                             openProfile: { id, isAgent in
+                                 guard tab == owner, path.wrappedValue.last == destination else { return }
+                                 if isAgent {
+                                     guard chat.kind == .agent, chat.agentID == id else { return }
+                                     follow(.agent(id, store.accountSessionID), in: path)
+                                 } else {
+                                     let route = RoomContactRoute(code: id, sessionID: store.accountSessionID)
+                                     guard store.contactProfile(for: route) != nil else { return }
+                                     follow(.contact(route), in: path)
+                                 }
+                             },
                              stageForward: { target, text in
                                  guard tab == owner, path.wrappedValue.last == destination, sheet == nil,
                                        scenePhase == .active, agentExcerptDraft?.route.target.chatID != target.id,
@@ -265,6 +276,17 @@ struct RoomRootView: View {
                     }
             } else {
                 ContentUnavailableView("Chat unavailable", systemImage: "bubble.left")
+            }
+        case .agent(let id, let session):
+            if session == store.accountSessionID, let agent = store.agents.first(where: { $0.id == id }) {
+                let origin = path.wrappedValue.dropLast().last?.chatID.flatMap { chatForDestination($0) }
+                RoomAgentDetailView(store: store, agent: agent, originatingChat: origin) { chat in
+                    guard session == store.accountSessionID, tab == owner, path.wrappedValue.last == destination else { return }
+                    openedChats[chat.id] = chat
+                    follow(.chat(.init(chat, store: store)), in: path)
+                }
+            } else {
+                ContentUnavailableView("This workspace conversation is unavailable.", systemImage: "person.crop.circle")
             }
         case .contact(let route):
             RoomContactAgentsView(store: store, route: route, isActive: isActive) { chat in
@@ -400,6 +422,7 @@ private struct RoomChatVisit: Hashable {
 private enum RoomWorkspaceDestination: Hashable {
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
+    case agent(String, UUID)
     case encryptedChats(RoomMatrixOwner)
     case matrixContact(String, owner: RoomMatrixOwner, sessionID: UUID)
 
@@ -540,7 +563,8 @@ private struct RoomChatList: View {
     private func results(matching query: String) -> [RoomChat] {
         store.chats.filter { chat in
             showsArchived == (store.organization(of: chat)?.archived == true) &&
-                filter.includes(chat) && chat.matchesDirectorySearch(query, workspace: store.directoryWorkspace(for: chat))
+                filter.includes(chat) && (chat.matchesDirectorySearch(query, workspace: store.directoryWorkspace(for: chat))
+                    || store.displayTitle(for: chat).localizedStandardContains(query))
         }.sorted { first, second in
             let firstTime = first.time ?? .distantPast
             let secondTime = second.time ?? .distantPast
@@ -568,7 +592,7 @@ private struct RoomChatList: View {
                 RoomPinnedStrip {
                     ForEach(pinned) { chat in
                         NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
-                            RoomPinnedIdentity(name: chat.title, unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
+                            RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.pinnedPortraitSize,
                                            content: store.avatar(for: chat), store: store)
@@ -779,7 +803,7 @@ private struct RoomChatRow: View {
         } details: {
             layout {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(chat.title)
+                    Text(store.displayTitle(for: chat))
                         .font(.body.weight(chat.isUnread ? .bold : .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(accessibilitySize ? nil : 1)
@@ -864,7 +888,8 @@ private struct RoomAgentList: View {
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let results = store.agents.filter {
-            filter.includes($0, matching: query, visibility: organization($0).visibility)
+            filter.includes($0, matching: store.nickname(for: $0.id)?.localizedStandardContains(query) == true ? "" : query,
+                            visibility: organization($0).visibility)
         }.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
@@ -886,7 +911,7 @@ private struct RoomAgentList: View {
                         NavigationLink {
                             RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
                         } label: {
-                            RoomPinnedIdentity(name: agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
+                            RoomPinnedIdentity(name: store.nickname(for: agent.id) ?? agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
                                 avatar(agent, size: RoomDirectoryMetrics.pinnedPortraitSize)
                             }
                         }
@@ -1029,7 +1054,7 @@ private struct RoomAgentList: View {
                 } details: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(agent.name).font(.headline).foregroundStyle(.primary)
+                            Text(store.nickname(for: agent.id) ?? agent.name).font(.headline).foregroundStyle(.primary)
                             if organization(agent).pinned {
                                 Image(systemName: "pin.fill")
                                     .font(.caption2)
@@ -1903,7 +1928,7 @@ struct RoomNewChatView: View {
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let people = store.friends.filter { $0.matchesDirectorySearch(query, preference: store.contactPreferences?[$0.id]) }
-        let agents = store.agents.filter { $0.matchesDirectorySearch(query) }
+        let agents = store.agents.filter { $0.matchesDirectorySearch(query) || store.nickname(for: $0.id)?.localizedStandardContains(query) == true }
         NavigationStack {
             List {
                 if !store.groupInvitees.isEmpty, query.isEmpty {
@@ -1953,7 +1978,7 @@ struct RoomNewChatView: View {
                 if !agents.isEmpty {
                     Section("Agents") {
                         ForEach(agents, id: \.id) { agent in
-                            let identity = RoomIdentityRow(name: agent.name, detail: agent.directoryDetail(matching: query),
+                            let identity = RoomIdentityRow(name: store.nickname(for: agent.id) ?? agent.name, detail: agent.directoryDetail(matching: query),
                                                            kind: .agent, status: RoomAgent.directoryStatusTitle(agent.status),
                                                            avatar: store.agentAvatar(agent.id), store: store)
                             if agent.workspaceToPair != nil || agent.discoveredWithoutConnection || agent.accountWorkspaceOnline == false {

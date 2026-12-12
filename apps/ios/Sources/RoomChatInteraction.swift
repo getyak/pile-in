@@ -168,8 +168,8 @@ struct RoomChatTimestampRow<Content: View>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(width: gutter - 8, alignment: .trailing)
-                        .opacity(reveal * reveal)
-                        .offset(x: gutter * (1 - reveal))
+                        .opacity(reveal)
+                        .offset(x: 10 * (1 - reveal))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

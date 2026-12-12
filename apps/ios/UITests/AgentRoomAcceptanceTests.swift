@@ -1548,7 +1548,12 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(message(inference.owned.reply, in: app), timeout: 125)
         let sourceReceipt: Status = try await read("read-source", at: endpoint)
         XCTAssertTrue(sourceReceipt.ok)
-        capture("Own Agent conversation with message times", in: app)
+        capture("Own Agent conversation with time divider", in: app)
+        tap(identified("room-chat-agent", in: app))
+        wait(identified("room-agent-card-name", in: app))
+        capture("Agent profile from chat", in: app)
+        tap(app.buttons["room-open-agent-chat"])
+        wait(message(inference.owned.reply, in: app))
 
         send("Write a brief Markdown status update. Begin with a heading combining Orbit and Relay using a space. Include a bullet list, a short shell code block, and a block quote. End with the words Evidence, ready, and today, joined by spaces.", in: app)
         let ending = app.descendants(matching: .any).matching(NSPredicate(

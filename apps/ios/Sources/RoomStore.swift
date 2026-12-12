@@ -1182,6 +1182,16 @@ final class RoomStore {
         return true
     }
 
+    func connectionTitle(for agent: RoomAgent) -> String? {
+        if agent.isShared { return String(localized: "Shared Agent") }
+        let relay = accountWorkspaceRoutes[agent.id]
+        if let route = agentRoutes[agent.id], source(route.sourceId) != nil,
+           onlineSources.contains(route.sourceId) || relay == nil {
+            return String(localized: "Paired Mac")
+        }
+        return relay == nil ? nil : String(localized: "Account relay")
+    }
+
     func openAgent(_ agent: RoomAgent) async -> RoomChat? {
         if agent.isShared {
             guard let cached = sharedCards[agent.id], cached.canRead else { return nil }
@@ -2979,6 +2989,33 @@ final class RoomStore {
             }
             return .sent
         }
+    }
+
+    // A private display name never changes the workspace identity or the name on shared cards.
+    private var agentNicknames = UserDefaults.standard.dictionary(forKey: "room.agentNicknames") as? [String: String] ?? [:]
+
+    private func nicknameKey(_ id: String) -> String? {
+        guard let account else { return nil }
+        return Self.fingerprint(friendsTextAccountBinding(account) + "\n" + id)
+    }
+
+    func nickname(for id: String) -> String? {
+        nicknameKey(id).flatMap { agentNicknames[$0] }
+    }
+
+    func setNickname(_ name: String, for id: String, sessionID: UUID) {
+        guard sessionID == accountSessionID, let key = nicknameKey(id),
+              agents.contains(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= 40, trimmed.rangeOfCharacter(from: .controlCharacters) == nil else { return }
+        agentNicknames[key] = trimmed.isEmpty ? nil : trimmed
+        UserDefaults.standard.set(agentNicknames, forKey: "room.agentNicknames")
+    }
+
+    func displayTitle(for chat: RoomChat) -> String {
+        if chat.kind == .friend, let alias = contactPreferences?[chat.id]?.alias, !alias.isEmpty { return alias }
+        if chat.kind == .agent, let id = chat.agentID, let nickname = nickname(for: id) { return nickname }
+        return chat.title
     }
 
     private func friendsTextAccountBinding(_ account: AccountCredentials) -> String {
