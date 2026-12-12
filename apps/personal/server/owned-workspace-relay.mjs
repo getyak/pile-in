@@ -36,10 +36,10 @@ export const ownedWorkspaceRelayActions = {
   'owned-workspace-authorize-answer': ['actorCode', 'sourceId', 'epoch', 'requestId', 'claim'],
   'owned-workspace-finish': ['actorCode', 'sourceId', 'epoch', 'requestId', 'claim', 'result'],
   'owned-workspace-withdraw': ['actorCode', 'sourceId', 'epoch', 'offline'],
-  'owned-workspace-send-enqueue': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId', 'text'],
+  'owned-workspace-send-enqueue': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId', 'text', 'directoryKey'],
   'owned-workspace-send-status': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId'],
   'owned-workspace-send-cancel': ['actorCode', 'sourceId', 'clientId', 'agentId', 'threadId'],
-  'owned-workspace-send-claim': ['actorCode', 'sourceId', 'epoch', 'claim'],
+  'owned-workspace-send-claim': ['actorCode', 'sourceId', 'epoch', 'claim', 'directories'],
   'owned-workspace-send-finish': ['actorCode', 'sourceId', 'epoch', 'claim', 'clientId', 'agentId', 'threadId', 'result'],
 };
 
@@ -91,7 +91,7 @@ function command(input) {
     return { operation: 'approval-preview', clientId };
   }
   const agentId = validate(input.agentId, identifier);
-  if (['open', 'agent-info'].includes(input.operation) && input.threadId === undefined && input.text === undefined) {
+  if (['open', 'agent-info', 'directory-list'].includes(input.operation) && input.threadId === undefined && input.text === undefined) {
     return { operation: input.operation, agentId, clientId };
   }
   const threadId = validate(input.threadId, identifier);
@@ -152,6 +152,16 @@ function projectedApprovalReceipt(value, request) {
   return { approvalReceipt: { state: 'recorded', choice: result.choice, version: result.version, decidedAt: result.decidedAt } };
 }
 
+function projectDirectories(entries, thread) {
+  if (!Array.isArray(entries) || entries.length > 64) throw invalid();
+  return entries.map(item => {
+    if (!item || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
+        /[\\/\p{Cc}\p{Cf}]/u.test(item.name)) throw invalid();
+    return { name: item.name, tag: validate(item.tag, /^[0-9a-f]{64}$/),
+      ...(thread && { key: validate(item.key, /^[0-9a-f]{64}$/) }) };
+  });
+}
+
 function projectedResult(value, request) {
   if (value?.unavailable === true && Object.keys(value).length === 1) return value;
   const thread = value?.thread;
@@ -177,8 +187,9 @@ function projectedResult(value, request) {
       readSequence < messages.filter(message => message.role === 'assistant').length) ||
       readBaseline !== undefined && (!Number.isSafeInteger(readBaseline) || readBaseline < 0 ||
         readSequence === undefined || readBaseline > readSequence)) throw invalid();
+  const directories = thread.directories === undefined ? [] : projectDirectories(thread.directories, true);
   const sentMessageId = request.operation === 'send' && messages.find(message => message.id === thread.sentMessageId && message.role === 'user')?.id;
-  return { thread: { id: thread.id, agentId: thread.agentId, title: thread.title, messages,
+  return { thread: { id: thread.id, agentId: thread.agentId, title: thread.title, messages, ...(directories?.length && { directories }),
     ...(request.operation !== 'history' && readSequence !== undefined && { readSequence, readBaseline }),
     ...(thread.truncated === true && { truncated: true }), ...(historyCursor && { historyCursor }),
     ...(sentMessageId && { sentMessageId }) } };
@@ -326,7 +337,9 @@ export class OwnedWorkspaceRelay {
     }
     if (!row && (!presence?.enabled || !agents.has(target.agentId))) throw unavailable();
     if (typeof input.text !== 'string' || input.text.length > 30_000 || !input.text.trim()) throw invalid();
-    return this.sendQueue.enqueue(source, target, input.text.trim(), row, sessionHash, sourceOnline, now);
+    if (input.directoryKey !== undefined && (typeof input.directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.directoryKey))) throw invalid();
+    const payload = input.directoryKey ? { text: input.text.trim(), directoryKey: input.directoryKey } : input.text.trim();
+    return this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
   }
 
   publisherSendOperation(source, agents, input, sessionHash, now) {
@@ -337,7 +350,7 @@ export class OwnedWorkspaceRelay {
         now - presence.seen_at >= heartbeatLifetime) throw unavailable();
     if (input.action === 'owned-workspace-send-claim') {
       const publisherDeadline = Math.min(presence.session_expires_at, presence.seen_at + heartbeatLifetime);
-      return this.sendQueue.claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline);
+      return this.sendQueue.claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline, input.directories === true);
     }
     const target = sendTarget(input);
     const { result } = input;
@@ -429,7 +442,7 @@ export class OwnedWorkspaceRelay {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, source.owner, source.source_id, presence.epoch, browserSession, operation.clientId, queued.agentId ?? previewAgent,
         queued.threadId ?? null, fingerprint, queuedCommand, now + requestLifetime,
-        approval || ['send', 'read', 'agent-info'].includes(operation.operation) ? operation.operation : null, approvalScope);
+        approval || ['send', 'read', 'agent-info', 'directory-list'].includes(operation.operation) ? operation.operation : null, approvalScope);
     return { requestId: id };
   }
 
@@ -486,6 +499,7 @@ export class OwnedWorkspaceRelay {
       if (result.thread?.id !== input.threadId || result.thread?.agentId !== input.agentId) throw unavailable();
       return { state: 'complete' };
     }
+    if (row.operation === 'directory-list' && result.eligible) result.eligible = result.eligible.filter(id => agents.has(id));
     if (row.operation === 'approval-detail' && result.approvalDetail) return { state: 'complete', approvalDetail: result.approvalDetail };
     if (row.agent_id === previewAgent && result.approvals) {
       const showReview = presence.approval_decisions_seen_at && now - presence.approval_decisions_seen_at < heartbeatLifetime;
@@ -540,7 +554,7 @@ export class OwnedWorkspaceRelay {
     const row = this.activeRequest(source, now, `r.epoch=? AND r.command IS NOT NULL AND r.result IS NULL AND
       (r.claim_hash=? OR r.authorized_until IS NULL AND (r.claim_expires_at IS NULL OR r.claim_expires_at<=?))
       ORDER BY (r.claim_hash IS NOT ?) ASC,(r.agent_id=?) ASC,r.rowid LIMIT 1`, [epoch, proof, now, proof, previewAgent]);
-    const durableSend = this.sendQueue.claimable(source, epoch, proof, now) ? { durableSendPending: true } : {};
+    const durableSend = this.sendQueue.claimable(source, epoch, proof, now) ? { durableSendPending: true, directoryDelivery: true } : {};
     if (!row) return { request: null, ...durableSend };
     if ((row.agent_id === previewAgent ? !preview : !agents.has(row.agent_id)) || isWritingApproval(row.operation) && !approvals) {
       this.db.prepare('DELETE FROM owned_workspace_requests WHERE id=?').run(row.id);
@@ -590,7 +604,10 @@ export class OwnedWorkspaceRelay {
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw invalid();
     const unavailableResult = result.unavailable === true && Object.keys(result).length === 1;
     let projected;
-    if (row.operation === 'agent-info' && !unavailableResult) {
+    if (row.operation === 'directory-list' && !unavailableResult) {
+      if (!Array.isArray(result.eligible)) throw invalid();
+      projected = { directories: projectDirectories(result.directories, false), eligible: result.eligible.filter(id => agents.has(id)) };
+    } else if (row.operation === 'agent-info' && !unavailableResult) {
       if (result.agentId !== row.agent_id || !result.agentInfo || typeof result.agentInfo !== 'object') throw invalid();
       projected = { agentId: row.agent_id, agentInfo: publicAgentInfo(result.agentInfo) };
     } else if (row.operation === 'approval-detail' && !unavailableResult) projected = projectedApprovalDetail(result, row, agents);

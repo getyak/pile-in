@@ -34,13 +34,14 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
   agentId: string;
   initialThreadId?: string;
   initialTitle?: string;
+  initialDirectory?: string;
   appearance?: SyncedAgentAppearance | null;
   desktopToolbar?: ReactNode;
   returnToInbox?: boolean;
@@ -66,6 +67,12 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
   const organization = useConversationPreferences(actorCode);
   const reading = useConversationReading(actorCode);
   const threadId = thread?.id ?? initialThreadId;
+  const directoryScope = JSON.stringify([actorCode, sourceId, agentId, threadId]);
+  const [selection, setSelection] = useState<{ scope: string; key: string }>();
+  const choices = thread?.directories ?? [];
+  const directoryKey = selection?.scope === directoryScope ? selection.key :
+    initialDirectory ? choices.find(item => item.tag === initialDirectory)?.key ?? "missing" : "";
+  const directoryUnavailable = !!directoryKey && !choices.some(item => item.key === directoryKey);
   const draftSync = useAccountConversationDraft(actorCode, threadId ? `workspace/${sourceId}/${threadId}` : undefined);
   const { text: draft, edit: setDraft, clearSent } = draftSync;
   const desktop = Boolean(desktopBridge());
@@ -242,10 +249,10 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
   function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (!threadId || !text) return;
+    if (!threadId || !text || directoryUnavailable) return;
     const delivery = draftSync.captureDelivery();
     if (!queueOwnedWorkspaceSend({ actorCode, accountOrigin, sourceId, agentId, threadId, clientId: crypto.randomUUID(),
-      text, createdAt: new Date().toISOString() })) {
+      text, ...(directoryKey && { directoryKey }), createdAt: new Date().toISOString() })) {
       setError("无法在此设备保存待发消息，草稿已保留。");
       return;
     }
@@ -391,8 +398,16 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       {error && <div className="web-inline-status" role="alert"><p>{error}</p>
         {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>重试</button>}</div>}
       <AccountDraftConflict draft={draftSync} />
-      <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />}
-        send={<ChatSendButton testId="web-owned-chat-send" label="发送" sending={false} disabled={draftBlocked || !draft.trim()} />}>
+      {thread && directoryUnavailable && <p role="alert">原工作目录已不可用，请重新选择。草稿已保留。</p>}
+      <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />
+        {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
+          aria-label="来源电脑上的工作目录" disabled={!thread} title={sourceName} value={directoryKey}
+          onChange={event => setSelection({ scope: directoryScope, key: event.target.value })}>
+          <option value="">专用目录</option>
+          {directoryUnavailable && <option value={directoryKey} disabled>{thread ? "目录不可用" : "正在确认目录…"}</option>}
+          {choices.map(item => <option key={item.key} value={item.key}>{item.name} · {sourceName ?? "来源电脑"}</option>)}
+        </select>}</>}
+        send={<ChatSendButton testId="web-owned-chat-send" label="发送" sending={false} disabled={draftBlocked || directoryUnavailable || !draft.trim()} />}>
         <textarea ref={composerInput} aria-label="给工作区 Agent 发消息" rows={1} maxLength={10000} value={draft}
           onChange={event => setDraft(event.target.value)} onKeyDown={submitComposerOnEnter} readOnly={draftBlocked}
           data-testid="web-owned-chat-input" placeholder="发送消息…" />

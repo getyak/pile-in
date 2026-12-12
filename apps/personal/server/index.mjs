@@ -676,7 +676,7 @@ export async function createPersonalServer(options = {}) {
       },
       verifyOwner: config && ((proof, owner, sourceId) => verifyCompanionOwner(friends, proof, owner, config.publicOrigin, sourceId)),
       onPairingPrompt: config ? options.onMobilePairingPrompt : undefined,
-      appendMessage: appendChatMessage,
+      appendMessage: appendChatMessage, executionProjects,
       refreshAgents: async () => { const detected = await localAgents(); if (!switchPrepared && !shuttingDown) messenger.sync(detected); },
       onThreadChanged: (threadId, send) => { notify({ threadId }); if (send) worker.kick(); },
       afterDecision: () => { void providerApprovals.tick(); },
@@ -751,6 +751,10 @@ export async function createPersonalServer(options = {}) {
   try {
     mobileCompanion = mobileConfig ? makeMobileCompanion(mobileConfig) : null;
   } catch { mobileStatus = 'invalid_configuration'; }
+  executionProjects.ownerScope = () => {
+    const source = mobileCompanion?.ownedSourceId();
+    return source && friends.session?.profileCode ? JSON.stringify([friends.origin, friends.session.profileCode, source]) : undefined;
+  };
   const configuredMobileCompanion = mobileCompanion;
   const ownedWorkspaceActions = new Set([
     'owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result',
@@ -1052,6 +1056,14 @@ export async function createPersonalServer(options = {}) {
         })());
         try { return json(response, 200, await agentInfoRequests.get(contactId)); }
         finally { agentInfoRequests.delete(contactId); notify(); }
+      }
+      if (path === '/api/working-directories' && (method === 'GET' || method === 'POST')) {
+        if (method === 'POST') {
+          const body = await readJSON(request);
+          store.idempotent(path, body.clientId, body, () => executionProjects.manage(body));
+          notify();
+        }
+        return json(response, 200, await executionProjects.catalog());
       }
       if ((method === 'GET' || method === 'POST') &&
           (match = path.match(/^\/api\/(contacts|threads)\/([A-Za-z0-9_-]+)\/working-directory$/))) {
@@ -1692,7 +1704,11 @@ export async function createPersonalServer(options = {}) {
       if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', '工作区正在切换，没有接受新的操作');
       return friends.openReceivedCard(input);
     },
-    createAgentFromTemplate: input => messenger.createAgentFromTemplate(input),
+    createAgentFromTemplate: input => store.transaction(() => {
+      const result = messenger.createAgentFromTemplate(input);
+      if (input.workingProjectId) executionProjects.preference('contacts', result.contactId, { selection: input.workingProjectId });
+      return result;
+    }),
     registerNativeSource: (source) => providerApprovals.register(source),
     syncNativeServices: (snapshot) => { const catalog = syncNativeServices(store, snapshot, notify); worker.kick(); return catalog; },
     cancelWorkspaceSwitch,

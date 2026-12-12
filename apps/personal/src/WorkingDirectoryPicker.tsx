@@ -1,13 +1,14 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, FolderOpen, Plus } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Plus, Settings2 } from "lucide-react";
 import { api, key } from "./api";
 import { desktopBridge } from "./native";
 import type { Contact, Thread } from "./types";
-import "./working-directory.css";
+import { Modal } from "./ConversationPanels";
+import { WorkingDirectories, directoriesChanged, type Project } from "./WorkingDirectories";
 
-type Project = { id: string; name: string; root: string };
-type Directory = { selection: string | null; effectiveProject: Project | null; projects: Project[] };
+type Directory = { selection: string | null; effectiveProject: Project | null; defaultProject: Project | null; projects: Project[] };
 type DirectoryState = { status: "loading" | "saving" } | { status: "ready"; value: Directory } | { status: "error"; message: string };
 type DirectoryAction = { kind: "load" } | { kind: "choose" } | { kind: "select"; selection: string | null };
 
@@ -24,7 +25,7 @@ export function isOwnerDirectChat(thread: Thread | null | undefined) {
 }
 
 const loading: DirectoryState = { status: "loading" };
-const managedDirectory = "Pile In 管理的目录";
+const managedDirectory = "Pile In 专用目录";
 
 export function useWorkingDirectory(path: string | undefined, executionBinding: string | undefined, onSelectionSettled?: () => void) {
   const [result, setResult] = useState<{ path: string; binding?: string; state: DirectoryState }>();
@@ -77,7 +78,8 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
     if (!path) return;
     scope.current = { path, binding: executionBinding, busy: false };
     reload();
-    return () => { scope.current = undefined; };
+    window.addEventListener(directoriesChanged, reload);
+    return () => { window.removeEventListener(directoriesChanged, reload); scope.current = undefined; };
   }, [executionBinding, path, reload]);
 
   const state = path && result?.path === path && result.binding === executionBinding ? result.state : loading;
@@ -90,13 +92,17 @@ export function WorkingDirectoryPicker({ directory, thread, disabled }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const [portal, setPortal] = useState<HTMLElement>();
   const [open, setOpen] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [search, setSearch] = useState("");
   const { state, perform, reload } = directory;
   const active = state.status === "ready" ? state.value : undefined;
   const project = active?.effectiveProject;
   const unavailable = state.status === "error";
   const busy = state.status === "loading" || state.status === "saving";
   const label = thread ? "工作目录" : "默认工作目录";
-  const value = state.status === "loading" ? "读取中" : state.status === "saving" ? "更新中" : unavailable ? "待确认" : project?.name ?? (thread ? "Pile In 管理" : managedDirectory);
+  const value = state.status === "loading" ? "读取中" : state.status === "saving" ? "更新中" : unavailable ? "待确认" : project?.name ?? (thread ? "专用目录" : managedDirectory);
+  const source = active?.selection === "inherit" ? "跟随 Agent" : label;
+  const filtered = active?.projects.filter(item => (item.name + " " + item.root).toLowerCase().includes(search.trim().toLowerCase()));
   const id = thread ? "im-chat-working-directory" : "im-agent-working-directory";
   const select = async (action: DirectoryAction) => {
     if (await perform(action)) setOpen(false);
@@ -112,13 +118,18 @@ export function WorkingDirectoryPicker({ directory, thread, disabled }: {
     {selection === active?.selection && <Check size={15} aria-hidden="true" />}
   </button>;
 
+  if (managing && portal) return createPortal(<div onSubmit={event => event.stopPropagation()}><Modal title="工作目录" className="im-dialog im-directory-dialog" onClose={() => setManaging(false)}>
+    <WorkingDirectories />
+  </Modal></div>, portal);
+
   return <Popover.Root open={open} onOpenChange={next => {
     if (next) setPortal(trigger.current?.closest<HTMLElement>("dialog[open]") ?? trigger.current?.closest<HTMLElement>(".im-app") ?? undefined);
+    if (!next) setSearch("");
     setOpen(next);
   }}>
     <Popover.Trigger ref={trigger} type="button" data-testid={id} className={`im-working-directory-trigger${thread ? "" : " im-working-directory-default"}`}
-      disabled={busy || (disabled && !unavailable)} aria-busy={busy} title={project?.root ?? `${label} · ${value}`}>
-      <FolderOpen size={thread ? 15 : 17} aria-hidden="true" /><span>{label}</span><strong>{value}</strong><ChevronDown size={13} aria-hidden="true" />
+      disabled={busy || (disabled && !unavailable)} aria-busy={busy} title={`${source} · ${project?.root ?? value}`}>
+      <FolderOpen size={thread ? 15 : 17} aria-hidden="true" /><span>{source}</span><strong>{value}</strong><ChevronDown size={13} aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal container={portal}>
       <Popover.Content className="im-working-directory-popover" aria-label={label} data-testid={`${id}-options`}
@@ -130,11 +141,21 @@ export function WorkingDirectoryPicker({ directory, thread, disabled }: {
         </>}
         {busy && <p role="status">{value}…</p>}
         {active && <>
-          {thread && option("inherit", "跟随 Agent 设置", active.selection === "inherit" ? project?.root : undefined)}
-          {option(null, managedDirectory)}
-          {active.projects.map(item => option(item.id, item.name, item.root))}
-          <button type="button" data-testid={`${id}-add`} disabled={disabled} onClick={() => void select({ kind: "choose" })}>
+          {active.projects.length > 5 && <input type="search" data-testid={`${id}-search`} aria-label="搜索工作目录" placeholder="搜索名称或路径"
+            value={search} onChange={event => setSearch(event.target.value)} />}
+          {!search && <>
+            {thread && option("inherit", "跟随 Agent 设置", active.defaultProject?.root ?? managedDirectory)}
+            {option(null, managedDirectory)}
+          </>}
+          {!!active.projects.length && !search && <hr />}
+          {filtered?.map(item => option(item.id, item.name, item.root))}
+          {search && !filtered?.length && <p>没有匹配的目录</p>}
+          <hr />
+          <button type="button" className="im-directory-action" data-testid={`${id}-add`} disabled={disabled} onClick={() => void select({ kind: "choose" })}>
             <span>添加文件夹…</span><Plus size={15} aria-hidden="true" />
+          </button>
+          <button type="button" data-testid={`${id}-manage`} disabled={disabled} onClick={() => { setOpen(false); setManaging(true); }}>
+            管理工作目录<Settings2 size={15} aria-hidden="true" />
           </button>
         </>}
       </Popover.Content>

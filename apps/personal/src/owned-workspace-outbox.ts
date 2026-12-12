@@ -6,6 +6,7 @@ export type OwnedWorkspaceSend = {
   threadId: string;
   clientId: string;
   text: string;
+  directoryKey?: string;
   createdAt: string;
 };
 
@@ -23,17 +24,21 @@ export type OwnedWorkspaceSendTransport = Record<"enqueue" | "status" | "cancel"
 
 type OutboxStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 
+// A pre-directory tab also wakes on storage events. It must never enqueue
+// a targeted message after dropping the field it does not understand.
 const storagePrefix = "agentroom.owned-workspace-outbox.";
+const directoryPrefix = "pile-in.directory-outbox.";
+const validDirectoryKey = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
 export const ownedOutboxChanged = "agentroom:owned-workspace-outbox";
-const prefixFor = (actorCode: string, origin?: string) =>
-  storagePrefix + encodeURIComponent(JSON.stringify([origin ?? "", actorCode])) + ".";
-const keyFor = (row: Pick<OwnedWorkspaceSend, "actorCode" | "accountOrigin" | "clientId">) =>
-  prefixFor(row.actorCode, row.accountOrigin) + row.clientId;
+const prefixFor = (actorCode: string, origin?: string, targeted = false) =>
+  (targeted ? directoryPrefix : storagePrefix) + encodeURIComponent(JSON.stringify([origin ?? "", actorCode])) + ".";
+const keyFor = (row: Pick<OwnedWorkspaceSend, "actorCode" | "accountOrigin" | "clientId" | "directoryKey">) =>
+  prefixFor(row.actorCode, row.accountOrigin, row.directoryKey !== undefined) + row.clientId;
 const localSendLifetime = 6 * 24 * 60 * 60 * 1000;
 
 function readRow(value: string | null, actorCode: string): OwnedWorkspaceOutboxRow | undefined {
   const row = JSON.parse(value ?? "null");
-  if (!row || row.actorCode !== actorCode ||
+  if (!row || row.actorCode !== actorCode || (row.directoryKey !== undefined && !validDirectoryKey(row.directoryKey)) ||
       ![row.sourceId, row.agentId, row.threadId, row.clientId, row.text].every(field => typeof field === "string" && field.length) ||
       typeof row.createdAt !== "string" || !Number.isFinite(Date.parse(row.createdAt)) ||
       !["local", "unknown", "queued", "delivering", "delivered", "canceled", "unavailable"].includes(row.state) ||
@@ -45,10 +50,10 @@ export function listOwnedWorkspaceSends(actorCode: string, storage?: OutboxStora
   try {
     const stored = storage ?? localStorage;
     const rows = [];
-    const prefix = prefixFor(actorCode, origin);
+    const prefix = prefixFor(actorCode, origin), targeted = prefixFor(actorCode, origin, true);
     for (let index = 0; index < stored.length; index++) {
       const key = stored.key(index);
-      if (!key?.startsWith(prefix)) continue;
+      if (!key || (!key.startsWith(prefix) && !key.startsWith(targeted))) continue;
       try {
         const row = readRow(stored.getItem(key), actorCode);
         if (row && keyFor(row) === key) rows.push(row);
@@ -69,11 +74,15 @@ function update(row: OwnedWorkspaceOutboxRow, storage: OutboxStorage | undefined
 }
 
 function current(row: OwnedWorkspaceSend, storage?: OutboxStorage) {
-  try { return readRow((storage ?? localStorage).getItem(keyFor(row)), row.actorCode); }
+  try {
+    const saved = readRow((storage ?? localStorage).getItem(keyFor(row)), row.actorCode);
+    if (saved && keyFor(saved) === keyFor(row) && saved.directoryKey === row.directoryKey) return saved;
+  }
   catch { return undefined; }
 }
 
 export function queueOwnedWorkspaceSend(send: OwnedWorkspaceSend, storage?: OutboxStorage) {
+  if (send.directoryKey !== undefined && !validDirectoryKey(send.directoryKey)) return false;
   return current(send, storage) === undefined && update({ ...send, state: "local" }, storage);
 }
 

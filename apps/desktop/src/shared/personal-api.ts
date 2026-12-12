@@ -46,6 +46,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
   GET: [
     chatAttachmentItem,
     executionProjectPreference,
+    /^\/api\/working-directories$/,
     /^\/api\/friends$/,
     /^\/api\/assistants$/,
     /^\/api\/assistants\/icons\/acp_[a-z0-9][a-z0-9_-]{0,99}$/,
@@ -85,6 +86,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
   POST: [
     chatAttachmentUpload,
     executionProjectPreference,
+    /^\/api\/working-directories$/,
     /^\/api\/friends$/,
     /^\/api\/friends\/(watch|group-codex|direct-image)$/,
     /^\/api\/assistants\/(refresh|install)$/,

@@ -1,13 +1,18 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { APIError } from './store.mjs';
+import { randomUUID } from 'node:crypto';
+import { APIError, digest, terminal } from './store.mjs';
 
 const ownerId = 'self';
 const inherit = 'inherit';
 const cliAgents = new Set(['codex', 'claude', 'pi']);
 const unavailable = (message = '这段会话无法使用本机工作目录') => new APIError(409, 'working_directory_unavailable', message);
 const bindingOf = contact => JSON.stringify(contact?.binding || null);
-const view = ({ id, name, root }) => ({ id, name, root });
+const registry = 'agent_execution_project';
+const preferences = 'agent_execution_preference';
+const invalid = () => new APIError(400, 'invalid_directory', '请检查工作目录设置');
+const changed = () => new APIError(409, 'directory_conflict', '目录或使用情况已变化，请刷新后重试');
+const live = run => !terminal.includes(run.status) || run.requiresReconciliation || run.stopUnconfirmed;
 
 async function exists(path) {
   try { await stat(path); return true; }
@@ -22,6 +27,7 @@ export class AgentExecutionProjects {
     this.store = store;
     this.projects = projects;
     this.enabled = enabled;
+    this.ownerScope = () => undefined;
   }
 
   assertEnabled() {
@@ -58,9 +64,132 @@ export class AgentExecutionProjects {
     assertCurrent();
     return this.store.transaction(() => {
       const project = this.projects.save(checked);
-      this.store.put('agent_execution_project', { id: project.id });
-      return view(project);
+      // Re-choosing the same folder must preserve its alias and grants.
+      if (!this.store.get(registry, project.id)) this.store.put(registry, { id: project.id, registration: randomUUID() });
+      return this.view(project);
     });
+  }
+
+  view({ id, name, root }) {
+    const record = this.store.get(registry, id);
+    return { id, name: record?.alias || name, root };
+  }
+
+  // Only the active owner/host pair may use an explicitly enabled folder.
+  // The relay never receives its absolute path or the local project ID.
+  sharedDirectories() {
+    const scope = this.ownerScope();
+    if (!this.enabled || !scope) return [];
+    return this.store.list(registry).flatMap(record => {
+      if (!record.grant || record.grant.scope !== scope) return [];
+      const project = this.store.get('project_resource', record.id);
+      if (!project) return [];
+      const name = this.view(project).name;
+      if (!name || name.length > 80 || /[\\/\p{Cc}\p{Cf}]/u.test(name)) return [];
+      return [{ name, tag: digest(JSON.stringify([record.grant.nonce, name])), projectId: project.id }];
+    }).slice(0, 64);
+  }
+
+  remoteChoices(thread) {
+    let contact;
+    try { contact = this.peer(thread); } catch { return []; }
+    return this.sharedDirectories().map(item => ({
+      ...item, key: digest(JSON.stringify([item.tag, thread.id, contact.id, bindingOf(contact)])),
+    }));
+  }
+
+  remoteSelection(thread, key) {
+    const match = this.remoteChoices(thread).find(item => item.key === key);
+    if (!match) throw new APIError(403, 'directory_revoked', '此工作目录已不再对你的其他设备开放');
+    return { ...this.snapshot(this.peer(thread), match.projectId), remoteKey: key };
+  }
+
+  inventory() {
+    this.assertEnabled();
+    const scope = this.ownerScope();
+    const records = new Map(this.store.list(registry).map(record => [record.id, { record, uses: [], busy: false }]));
+    for (const pref of this.store.list(preferences)) {
+      const entry = records.get(pref.selection);
+      if (!entry) continue;
+      const [kind, id] = pref.id.split(':');
+      try {
+        const thread = kind === 'threads' && this.store.require('thread', id);
+        const contact = thread ? this.peer(thread) : this.contact(id);
+        if (bindingOf(contact) === pref.binding) entry.uses.push({ id: pref.id, name: contact.name, binding: pref.binding });
+      } catch { /* Removed or rebound contacts no longer inherit this preference. */ }
+    }
+    // Do not deserialize the owner's conversation history to show a folder list.
+    if (records.size) for (const run of this.store.db.prepare(`
+      SELECT json_extract(r.value,'$.workingProject.projectId') AS projectId,
+        json_extract(r.value,'$.status') AS status, json_extract(r.value,'$.requiresReconciliation') AS requiresReconciliation,
+        json_extract(r.value,'$.stopUnconfirmed') AS stopUnconfirmed, json_extract(r.value,'$.cancelPending') AS cancelPending
+      FROM documents d, json_each(d.body, '$.runs') r
+      WHERE d.kind='thread' AND json_type(r.value,'$.workingProject')='object'`).iterate()) {
+      const entry = records.get(run.projectId);
+      if (entry && (live(run) || this.store.unresolved(run))) entry.busy = true;
+    }
+    return [...records.values()].flatMap(({ record, uses, busy }) => {
+      const project = this.store.get('project_resource', record.id);
+      if (!project) return [];
+      const revision = digest(JSON.stringify([record, uses, busy, scope]));
+      return [{ ...this.view(project), revision, busy, livePreferences: uses.map(use => use.id), shared: !!record.grant && record.grant.scope === scope,
+        canShare: !!scope, uses: uses.map(({ id, name }) => (id.startsWith('contacts:') ? name + ' 默认' : name + ' 私聊')) }];
+    });
+  }
+
+  async catalog() {
+    const entries = this.inventory();
+    return { projects: await Promise.all(entries.map(async ({ livePreferences: _local, ...entry }) => {
+      const available = await this.projects.target(entry.id, '', true).then(() => true, () => false);
+      return { ...entry, available };
+    })) };
+  }
+
+  checkSharedName(projectId, name) {
+    const shared = this.sharedDirectories().filter(item => item.projectId !== projectId);
+    if (shared.length >= 64) throw unavailable('最多开放 64 个工作目录');
+    if (!name.trim() || name.length > 80 || /[\\/\p{Cc}\p{Cf}]/u.test(name) || shared.some(item => item.name === name)) {
+      throw unavailable('请先设置一个简短且不重复的目录名称');
+    }
+  }
+
+  manage(body) {
+    this.assertEnabled();
+    const { projectId, revision, action, name, replacementId } = body;
+    const fields = ['clientId', 'projectId', 'revision', 'action'];
+    if (action === 'rename') fields.push('name');
+    if (action === 'replace') fields.push('replacementId');
+    if (typeof projectId !== 'string' || typeof revision !== 'string' ||
+        Object.keys(body).some(key => !fields.includes(key))) throw invalid();
+    const entry = this.inventory().find(item => item.id === projectId);
+    if (!entry || entry.revision !== revision) throw changed();
+    const record = this.store.require(registry, projectId);
+    if (action === 'rename') {
+      if (typeof name !== 'string' || name.length > 80 || /[\\/\p{Cc}\p{Cf}]/u.test(name)) throw invalid();
+      const next = name.trim() || this.project(projectId).name;
+      if (entry.shared && next !== entry.name) this.checkSharedName(projectId, next);
+      this.store.put(registry, { ...record, alias: name.trim() });
+    } else if (action === 'enable' || action === 'disable') {
+      const scope = this.ownerScope();
+      if (action === 'enable') {
+        if (!scope || entry.shared) throw changed();
+        this.checkSharedName(projectId, entry.name);
+      }
+      this.store.put(registry, { ...record, grant: action === 'enable' ? { scope, nonce: randomUUID() } : null });
+    } else if (action === 'forget' || action === 'replace') {
+      if (entry.busy) throw unavailable('任务还在使用这个目录，请在任务结束后再操作');
+      if (action === 'replace') {
+        if (projectId === replacementId) throw invalid();
+        this.project(replacementId);
+      }
+      for (const pref of this.store.list(preferences).filter(item => item.selection === projectId)) {
+        if (action === 'replace' && entry.livePreferences.includes(pref.id)) this.store.put(preferences, { ...pref, selection: replacementId });
+        else this.store.delete(preferences, pref.id);
+      }
+      // Leave files, historical runs and other independent project grants alone.
+      this.store.delete(registry, projectId);
+    } else throw invalid();
+    return { ok: true };
   }
 
   selection(scope, id, contact) {
@@ -83,17 +212,19 @@ export class AgentExecutionProjects {
     }
     const selection = this.selection(scope, id, contact);
     const effectiveId = scope === 'threads' ? this.effective(id, contact) : selection;
-    return { selection, effectiveProject: effectiveId ? view(this.project(effectiveId)) : null,
+    const defaultId = this.selection('contacts', contact.id, contact);
+    return { selection, effectiveProject: effectiveId ? this.view(this.project(effectiveId)) : null,
+      defaultProject: defaultId ? this.view(this.project(defaultId)) : null,
       projects: this.choices() };
   }
 
   choices() {
     const projects = new Map();
-    for (const { id } of this.store.list('agent_execution_project')) {
+    for (const { id } of this.store.list(registry)) {
       const project = this.store.get('project_resource', id);
-      if (project && !projects.has(project.root)) projects.set(project.root, view(project));
+      if (project && !projects.has(project.root)) projects.set(project.root, this.view(project));
     }
-    return [...projects.values()].sort((left, right) => left.root.localeCompare(right.root));
+    return [...projects.values()];
   }
 
   accept(thread, projectId) {
@@ -101,12 +232,18 @@ export class AgentExecutionProjects {
     if (projectId !== this.effective(thread.id, contact)) {
       throw new APIError(409, 'working_directory_changed', '工作目录已调整，请核对后重新发送');
     }
-    return projectId === null ? null : { projectId: this.project(projectId).id, binding: bindingOf(contact) };
+    return projectId === null ? null : this.snapshot(contact, projectId);
+  }
+
+  snapshot(contact, projectId) {
+    return { projectId: this.project(projectId).id, binding: bindingOf(contact), registration: this.store.get(registry, projectId).registration };
   }
 
   authorize(thread, run) {
     const contact = this.peer(this.store.require('thread', thread.id));
     const project = this.project(run.workingProject.projectId);
+    if (run.workingProject.registration !== this.store.get(registry, project.id).registration ||
+        (run.workingProject.remoteKey && this.remoteSelection(thread, run.workingProject.remoteKey).projectId !== project.id)) throw changed();
     if (contact.id !== run.contactId || run.mode !== 'codex' || run.sharedGroup || run.agentSchedule || run.workspaceTrigger ||
         contact.binding.localAgentId !== run.localAgentId || bindingOf(contact) !== run.workingProject.binding) {
       throw unavailable('本机 Agent 的运行绑定已变化，请重新发送');
@@ -128,6 +265,7 @@ export class AgentExecutionProjects {
       ]).catch(() => { throw unavailable('暂时无法核对 Pi 的项目目录，请检查目录权限'); });
       if (commands && !prompts) throw unavailable('这个项目的 Pi 命令目录需要迁移，请先在 Pi 中处理');
     }
+    this.authorize(thread, run);
     return directory.path;
   }
 

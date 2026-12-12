@@ -251,7 +251,7 @@ function projectCardRequest(request) {
 }
 
 export function createMobileCompanion({
-  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, sharing, groupSharing,
+  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing,
   refreshAgents = async () => {}, onThreadChanged = () => {}, afterDecision = () => {},
   guardRequest = () => {}, beginMutation = () => () => {}, canPublishCatalog = () => true, publishCatalog, publishNotice, ownedWorkspaceRelay, activityRelay,
   publishThreadIndex, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
@@ -302,7 +302,7 @@ export function createMobileCompanion({
       return Boolean(connection && !connection.node);
     },
   };
-  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, onThreadChanged, missing,
+  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, executionProjects, onThreadChanged, missing,
     durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions

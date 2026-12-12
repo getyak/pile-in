@@ -36,6 +36,7 @@ export type OwnedWorkspaceThread = {
   id: string;
   title: string;
   readRequestId?: string;
+  directories?: { name: string; key: string; tag: string }[];
   truncated?: boolean;
   readSequence?: number;
   readBaseline?: number;
@@ -87,6 +88,7 @@ export type OwnedApprovalReceipt =
   | { state: "recorded"; choice: OwnedApprovalChoice; version: number; decidedAt: string }
   | { state: "changed" | "unavailable" };
 type OwnedWorkspaceCommand = (WorkspaceCommand & { agentId: string }) |
+  { operation: "directory-list"; agentId: string; clientId: string } |
   { operation: "approval-preview"; clientId: string } |
   { operation: "approval-detail"; agentId: string; threadId: string; decisionId: string; clientId: string } |
   ({ operation: "approval-answer" } & OwnedApprovalAnswer);
@@ -94,6 +96,16 @@ type OwnedWorkspaceCommand = (WorkspaceCommand & { agentId: string }) |
 export async function readOwnedAgentSources(actorCode: string, signal: AbortSignal) {
   const { sources } = await ownedFriendsAction<{ sources: OwnedAgentSource[] }>(actorCode, { action: "owned-agent-sources" }, signal);
   return sources;
+}
+
+export async function readOwnedDirectories(actorCode: string, source: OwnedAgentSource, signal: AbortSignal) {
+  const agent = source.agents[0];
+  if (!agent) throw ownedWorkspaceRejected();
+  const { directories, eligible } = await ownedWorkspaceRequest(actorCode, source.id, {
+    operation: "directory-list", agentId: agent.id, clientId: crypto.randomUUID(),
+  }, signal);
+  if (!directories || !eligible) throw ownedWorkspaceRejected();
+  return { directories, agents: source.agents.filter(item => eligible.includes(item.id)) };
 }
 
 export function removeOwnedAgentSource(actorCode: string, sourceId: string, signal: AbortSignal) {
@@ -113,7 +125,7 @@ async function ownedWorkspaceSendAction(operation: keyof OwnedWorkspaceSendTrans
   const { actorCode, sourceId, agentId, threadId, clientId, text } = send;
   const result = await ownedFriendsAction<OwnedWorkspaceSendResult>(actorCode, {
     action: `owned-workspace-send-${operation}`, sourceId, agentId, threadId, clientId,
-    ...(operation === "enqueue" && { text }),
+    ...(operation === "enqueue" && { text, ...(send.directoryKey && { directoryKey: send.directoryKey }) }),
   }, signal);
   if ((result?.state === "queued" || result?.state === "delivering") && typeof result.sourceOnline === "boolean" ||
       result?.state === "delivered" && typeof result.messageId === "string" && result.messageId.length > 0 ||
@@ -200,7 +212,7 @@ async function ownedWorkspaceRequest(actorCode: string, sourceId: string,
   do {
     signal.throwIfAborted();
     const result = await recoverRead(() => ownedFriendsAction<{ state: "waiting" | "complete"; thread?: OwnedWorkspaceThread; approvals?: OwnedApprovalPreview[];
-      approvalDetail?: OwnedApprovalDetail; approvalReceipt?: OwnedApprovalReceipt }>(actorCode, {
+      approvalDetail?: OwnedApprovalDetail; approvalReceipt?: OwnedApprovalReceipt; directories?: { name: string; tag: string }[]; eligible?: string[] }>(actorCode, {
       action: "owned-workspace-result", sourceId, requestId,
     }, signal), withinDeadline);
     if (result.state === "complete") return { ...result, requestId };

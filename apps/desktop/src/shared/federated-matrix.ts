@@ -191,7 +191,9 @@ function readAgentTargetKey(value: unknown): string {
 }
 
 function readTemplateImport(value: unknown): AgentTemplateImport {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 7) throw new Error("无效的 Agent 模板选择");
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== (Object.hasOwn(value, "workingProjectId") ? 8 : 7)) throw new Error("无效的 Agent 模板选择");
+  const project = (value as Record<string, unknown>).workingProjectId;
+  if (Object.hasOwn(value, "workingProjectId") && (typeof project !== "string" || !/^project_[a-f0-9-]{36}$/.test(project))) throw new Error("无效的工作目录");
   const { name, requestId, publicationId, targetKey, templateKey, localAgentId, files } = value as Record<string, unknown>;
   if (localAgentId !== "codex" && localAgentId !== "claude" && localAgentId !== "pi") throw new Error("请选择本机运行器");
   if (!Array.isArray(files) || !files.length || files.length > 3) throw new Error("请选择要导入的文件版本");
@@ -201,7 +203,7 @@ function readTemplateImport(value: unknown): AgentTemplateImport {
   });
   if (new Set(refs.map(file => file.path)).size !== refs.length) throw new Error("模板文件重复");
   return { requestId: verificationId(requestId), publicationId: agentIdentifier(publicationId), targetKey: readAgentTargetKey(targetKey), templateKey: readAgentTargetKey(templateKey),
-    name: field(name, "本机 Agent 名称", 320), localAgentId, files: refs };
+    name: field(name, "本机 Agent 名称", 320), localAgentId, files: refs, ...(typeof project === "string" && { workingProjectId: project }) };
 }
 
 function readWorkspaceReferences(value: unknown) {
