@@ -6,7 +6,7 @@ import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APIError, PersonalStore, id } from './store.mjs';
-import { MCPOAuth } from './mcp-oauth.mjs';
+import { MCPOAuth, unretryableRefusals } from './mcp-oauth.mjs';
 
 const base64url = value => createHash('sha256').update(value).digest('base64url');
 
@@ -166,15 +166,17 @@ test('rejects a callback whose state does not match and never exchanges a token'
 
 test('a refusal in the browser settles without a token exchange and keeps the service text out of the record', async t => {
   const cases = [
-    ['access_denied', '这次授权被拒绝了，多半是你在页面上点了拒绝；需要时可以重新发起授权', 'access_denied'],
-    ['server_error', '服务没有完成这次授权，请重新发起', 'server_error'],
-    // A request this app built wrongly fails the same way every time, so the
-    // owner is told that starting again cannot help.
-    ['invalid_scope', '服务不接受这次授权请求的范围或方式，重新发起也会得到同样的结果；请向服务方确认这个连接方式', 'invalid_scope'],
+    ['access_denied', '这次授权被拒绝了，多半是你在页面上点了拒绝；需要时可以重新发起授权'],
+    ['server_error', '服务没有完成这次授权，请重新发起'],
+    ['temporarily_unavailable', '服务暂时无法完成这次授权，请稍后重新发起'],
     // An `error` parameter that is present but empty is still a refusal.
-    ['', '服务没有完成这次授权，请重新发起', undefined],
+    ['', '服务没有完成这次授权，请重新发起'],
   ];
-  for (const [error, expected, code] of cases) {
+  // A request this app built wrongly fails the same way every time, so the
+  // owner is told that starting again cannot help. Every code in that list is
+  // walked, so a code added to it cannot slip through untested.
+  for (const code of unretryableRefusals) cases.push([code, '服务不接受这次授权请求的范围或方式，重新发起也会得到同样的结果；请向服务方确认这个连接方式']);
+  for (const [error, expected] of cases) {
     const { service, store, oauth, settled } = await fixture(t);
     const flow = await oauth.start({ url: service.url });
     const authorization = new URL(flow.authorizationUrl);
@@ -189,8 +191,9 @@ test('a refusal in the browser settles without a token exchange and keeps the se
     assert.equal(status.state, 'failed');
     // Our own words, never the text the service chose for this callback.
     assert.equal(status.message, expected);
+    const code = error === '' ? undefined : error;
     assert.equal(status.errorCode, code, 'the bounded code is kept for diagnosis');
-    assert.equal(status.retryable, code ? code !== 'invalid_scope' : undefined, 'the server says whether starting again can help');
+    assert.equal(status.retryable, code ? !unretryableRefusals.has(code) : undefined, 'the server says whether starting again can help');
     assert.equal(service.calls.token, 0, 'nothing was exchanged');
     assert.equal(store.list('connection').length, 0, 'no connection was saved');
     // The registration and the verifier belong to no live flow any more.

@@ -628,4 +628,4 @@ export class MCPOAuth {
   }
 }
 
-export { callbackPath };
+export { callbackPath, unretryableRefusals };
