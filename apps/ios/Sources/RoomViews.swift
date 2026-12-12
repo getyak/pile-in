@@ -65,6 +65,11 @@ struct RoomRootView: View {
                 clearExcerptDraft(route)
             } catch {}
         }
+        .onChange(of: store.incomingIntroduction, initial: true) { _, card in
+            guard let card else { return }
+            store.clearIncomingIntroduction()
+            sheet = .introduction(card)
+        }
         .onChange(of: store.incomingContact, initial: true) { _, route in
             guard let route, store.accountSessionID == route.sessionID else { return }
             store.clearIncomingContact()
@@ -195,6 +200,15 @@ struct RoomRootView: View {
                 RoomAddFriendView(store: store, matrix: matrix, initialInput: address, openMatrixContact: showMatrixContact)
             case .friendCode:
                 RoomFriendCodeView(store: store) { sheet = nil }
+            case .introduction(let card):
+                RoomIntroductionView(card: card) {
+                    if card.code == store.session?.code {
+                        sheet = .account
+                    } else if let origin = RoomHTTP.origin(store.serviceAddress),
+                              let contact = RoomContactShareLink.make(code: card.code, origin: origin) {
+                        Task { await store.handleIncomingURL(contact) }
+                    }
+                }
             case .incomingInvite(let invite):
                 RoomIncomingInviteView(store: store, invite: invite)
             case .source:
@@ -453,6 +467,7 @@ private enum RoomSheet: Identifiable {
     case scan
     case matrixInvite(String)
     case friendCode
+    case introduction(RoomAgentIntroduction)
     case incomingInvite(RoomInvitePreview)
     case sharedCard(RoomSharedPreview?)
     case source
@@ -466,6 +481,7 @@ private enum RoomSheet: Identifiable {
         case .scan: "scan"
         case .matrixInvite(let address): "matrix-invite-\(address)"
         case .friendCode: "friendCode"
+        case .introduction(let card): card.url.absoluteString
         case .incomingInvite(let invite): "invite-\(invite.code)"
         case .source: "source"
         case .sharedCard: "sharedCard"

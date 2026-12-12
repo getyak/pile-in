@@ -58,6 +58,7 @@ final class RoomStore {
     private(set) var discoveredMatrixConnections: [AccountSourceDirectory.MatrixConnection] = []
     private(set) var messages: [String: [RoomMessage]] = [:]
     private(set) var incomingInvite: RoomInvitePreview?
+    private(set) var incomingIntroduction: RoomAgentIntroduction?
     private(set) var incomingContact: RoomContactRoute?
     private(set) var incomingSharedCard: RoomSharedPreview?
     private(set) var noticeFocus: RoomPushNotice?
@@ -3358,13 +3359,24 @@ final class RoomStore {
         agents.first { $0.id == agent.id }?.canShare == true
     }
 
-    func agentOwnerShareURL(_ agent: RoomAgent) -> URL? {
+    func introduction(for agent: RoomAgent) -> RoomAgentIntroduction? {
         guard let account, let current = agents.first(where: { $0.id == agent.id }) else { return nil }
-        if !current.isShared {
-            return RoomContactShareLink.make(code: account.profile.code, origin: account.origin)
-        }
-        guard let code = sharedCards[current.id]?.card.ownerCode else { return nil }
-        return RoomContactShareLink.make(code: code, origin: account.origin)
+        let owner = current.isShared ? sharedCards[current.id]?.card.ownerCode : account.profile.code
+        guard let owner else { return nil }
+        return RoomAgentIntroduction.make(name: current.name, code: owner, origin: account.origin)
+    }
+
+    func introduction(in value: String) -> RoomAgentIntroduction? {
+        guard value.contains("?agentProfile="), let origin = RoomHTTP.origin(serviceAddress) else { return nil }
+        return RoomAgentIntroduction.parse(value, origin: origin)
+    }
+
+    func queueIntroduction(_ card: RoomAgentIntroduction, agent: RoomAgent, recipient: String, sessionID: UUID) -> Bool {
+        guard sessionID == accountSessionID, introduction(for: agent) == card,
+              let friend = acceptedFriends.first(where: { $0.id == recipient }) else { return false }
+        let chat = chats.first { $0.kind == .friend && $0.id == friend.id }
+            ?? RoomChat(id: friend.id, title: friend.name, summary: "", kind: .friend, time: nil, unreadCount: 0)
+        return queueFriendsText(card.url.absoluteString, in: chat, targetAgentID: nil, replyTo: nil)
     }
 
     func supportsEmailSharing(_ agent: RoomAgent) -> Bool {
@@ -3948,11 +3960,16 @@ final class RoomStore {
     func handleIncomingURL(_ url: URL) async {
         guard let origin = RoomHTTP.origin(serviceAddress) else { return }
         let invite = Self.serviceLink(url, origin: origin, field: "invite") != nil
+        let card = introduction(in: url.absoluteString)
         let contact = RoomContactShareLink.code(in: url, origin: origin)
         let shared = Self.serviceLink(url, origin: origin, field: "card") != nil
-        guard invite || contact != nil || shared else { return }
+        guard invite || card != nil || contact != nil || shared else { return }
         guard session != nil else { deferredInviteURL = url; return }
         deferredInviteURL = nil
+        if let card {
+            incomingIntroduction = card
+            return
+        }
         let sessionID = accountSessionID
         if let contact {
             let route = RoomContactRoute(code: contact, sessionID: sessionID)
@@ -3970,6 +3987,7 @@ final class RoomStore {
         }
     }
 
+    func clearIncomingIntroduction() { incomingIntroduction = nil }
     func clearIncomingInvite() { incomingInvite = nil }
     func clearIncomingContact() { incomingContact = nil }
     func clearIncomingSharedCard() { incomingSharedCard = nil }
@@ -4763,6 +4781,7 @@ final class RoomStore {
         pendingInvite = nil
         incomingInvite = nil
         incomingContact = nil
+        incomingIntroduction = nil
         incomingSharedCard = nil
         sharedCards = [:]
         sharedCardRevision = nil

@@ -825,3 +825,16 @@
 "The provider hasn’t reported limits." = "服务暂未提供额度数据。";
 "Couldn’t read limits. Try again." = "额度读取失败，请重试。";
 "The workspace hasn’t returned limits." = "工作区暂未返回额度数据。";
+"Pile In · Agent" = "Pile In · Agent";
+"The card includes the Agent’s name and a link to its owner. It doesn’t grant chat access." = "名片包含 Agent 原名和所有者的联系链接。接收人需另获授权才能与 Agent 对话。";
+"The owner’s profile link is unavailable." = "暂时无法获取所有者的名片链接。";
+"Share name" = "分享名称";
+"Invite to chat" = "邀请使用";
+"Couldn’t queue this card. Check the contact and try again." = "名片未能加入发送队列，请检查联系人后重试。";
+"Copied" = "已复制";
+"Send Agent card?" = "发送 Agent 名片？";
+"Agent card · View contact" = "Agent 名片 · 查看联系人";
+"%@ · %@" = "%@ · %@";
+"Agent card" = "Agent 名片";
+"View contact" = "查看联系人";
+"The sender provided this name. Check with the contact before requesting access." = "名称由分享者提供。申请使用前，请先与联系人确认。";

@@ -199,6 +199,11 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-agent-row-share", in: app))
         wait(identified("room-agent-share-identity", in: app))
         XCTAssertFalse(identified("room-create-agent-share", in: app).exists)
+        wait(identified("room-agent-card-contacts", in: app))
+        wait(identified("room-share-link", in: app))
+        tap(identified("room-share-qr", in: app))
+        wait(identified("room-share-qr-image", in: app))
+        tap(identified("room-share-qr-done", in: app))
         capture("Agent profile sharing before pairing", in: app)
         tap(identified("room-agent-share-done", in: app))
         tapTabAction("room-account", in: app)
@@ -706,6 +711,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             tap(app.buttons["Done"].firstMatch)
         }
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         let createShare = app.buttons["room-create-agent-share"]
         wait(createShare)
         XCTAssertFalse(createShare.isEnabled)
@@ -720,6 +726,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["Done"].firstMatch)
 
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-email"])
         let shareEmail = app.textFields["room-agent-share-email"]
         tap(shareEmail)
@@ -755,6 +762,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["Done"].firstMatch)
 
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-public"])
         tap(createShare)
         wait(identified("room-agent-share-link", in: app))
@@ -992,6 +1000,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(agent)
         agent.press(forDuration: 1)
         tap(identified("room-agent-row-share", in: app))
+        tap(identified("room-agent-invite-access", in: app))
         wait(identified("room-create-agent-share", in: app))
         tap(identified("room-agent-share-done", in: app))
 
@@ -1237,6 +1246,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let agentID = fixture.inference?.agentId ?? "agent_pi"
         tap(prefix("room-agent-", ending: "/" + agentID, in: app))
         tap(app.buttons["room-share-agent"])
+        tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-public"])
         let welcome = identified("room-share-agent-welcome", in: app)
         reveal(welcome, in: app)

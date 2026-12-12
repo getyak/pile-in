@@ -2121,7 +2121,7 @@ private struct RoomMessageBubble: View {
 
     var body: some View {
         let blocks = usesMarkdownBlocks ? RoomAgentMarkdownBlock.parse(message.text) : nil
-        let combinesAccessibilityChildren = message.replyTo == nil && onOpenPhoto == nil && message.friendWebLink == nil && message.friendMedia == nil && blocks == nil
+        let combinesAccessibilityChildren = introduction == nil && message.replyTo == nil && onOpenPhoto == nil && message.friendWebLink == nil && message.friendMedia == nil && blocks == nil
         HStack(alignment: .bottom, spacing: RoomBubbleMetrics.avatarSpacing) {
             if message.isMine {
                 Spacer(minLength: min(oppositeInset, 76))
@@ -2253,6 +2253,11 @@ private struct RoomMessageBubble: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var introduction: RoomAgentIntroduction? {
+        guard message.friendImage == nil, message.friendMedia == nil, !message.isAgent else { return nil }
+        return store.introduction(in: message.text)
+    }
+
     private func bubbleContent(blocks: [RoomAgentMarkdownBlock]?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             if let quote {
@@ -2297,6 +2302,23 @@ private struct RoomMessageBubble: View {
                 if message.text.hasPrefix("[图片]\n") {
                     rendered(String(message.text.dropFirst("[图片]\n".count)))
                 }
+            } else if let card = introduction {
+                Button {
+                    Task { await store.handleIncomingURL(card.url) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles").font(.title2).frame(width: 42, height: 42)
+                            .background(RoomTheme.accent.opacity(0.1), in: .circle)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(card.name).font(.headline)
+                            Text("Agent card · View contact").font(.caption)
+                            Text(card.code).font(.caption.monospaced())
+                        }
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("room-message-agent-card-\(message.id)")
             } else if let url = message.friendWebLink {
                 Link(destination: url) {
                     Label(url.host() ?? message.text, systemImage: "globe")
@@ -3138,64 +3160,188 @@ private extension RoomShareAudience {
     }
 }
 
+struct RoomIntroductionView: View {
+    let card: RoomAgentIntroduction
+    let showContact: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 32)).foregroundStyle(RoomTheme.accent)
+                        .frame(width: 72, height: 72).background(RoomTheme.profileTint, in: .circle)
+                    Text(card.name).font(.title.bold())
+                    Text(card.code).font(.callout.monospaced()).foregroundStyle(RoomTheme.secondaryText)
+                    Text("The sender provided this name. Check with the contact before requesting access.")
+                        .font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                    RoomPrimaryButton(title: "View contact", systemImage: "person.crop.circle", action: showContact)
+                        .accessibilityIdentifier("room-introduction-contact")
+                }
+                .multilineTextAlignment(.center)
+                .padding(24).background(RoomTheme.surface, in: .rect(cornerRadius: 26)).padding(20)
+            }
+            .background(RoomTheme.page.ignoresSafeArea())
+            .navigationTitle("Agent card").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 struct RoomAgentSharingView: View {
     let store: RoomStore
     let agent: RoomAgent
 
     @Environment(\.dismiss) private var dismiss
     @State private var sessionID: UUID
-    @State private var sharingAccess: Bool
+    @State private var inviting = false
 
     init(store: RoomStore, agent: RoomAgent) {
         self.store = store
         self.agent = agent
         _sessionID = State(initialValue: store.accountSessionID)
-        _sharingAccess = State(initialValue: store.canShareAgent(agent))
     }
 
     var body: some View {
         Group {
             if sessionID != store.accountSessionID {
                 Color.clear
-            } else if sharingAccess {
+            } else if inviting {
                 RoomShareAgentView(store: store, agent: agent)
+            } else if let current = store.agents.first(where: { $0.id == agent.id }) {
+                RoomAgentSharePanel(store: store, agent: current, sessionID: sessionID,
+                                    close: { dismiss() }, invite: { inviting = true })
             } else {
-                NavigationStack {
-                    List {
-                        if let current = store.agents.first(where: { $0.id == agent.id }) {
-                            Section {
-                                RoomIdentityRow(name: current.name, detail: "", kind: .agent,
-                                                avatar: store.agentAvatar(current.id), store: store)
-                            }
-                            .listRowBackground(Color.clear)
-                            let ownerURL = store.agentOwnerShareURL(current)
-                            Section {
-                                ShareLink(item: ownerURL.map { current.name + "\n" + $0.absoluteString } ?? current.name) {
-                                    Label("Share Agent profile", systemImage: "square.and.arrow.up")
-                                }
-                                .accessibilityIdentifier("room-agent-share-identity")
-                            } footer: {
-                                if ownerURL != nil {
-                                    Text("Share the Agent’s name and a link to its owner. The recipient can ask the owner for access.")
-                                } else {
-                                    Text("Share the Agent’s name. Its owner can invite someone to chat.")
-                                }
-                            }
-                        }
-                    }
-                    .roomList()
-                    .navigationTitle("Share Agent")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { dismiss() }
-                                .accessibilityIdentifier("room-agent-share-done")
-                        }
-                    }
-                }
+                ContentUnavailableView("Agent unavailable", systemImage: "person.crop.circle.badge.questionmark")
             }
         }
         .onChange(of: store.accountSessionID) { dismiss() }
+    }
+}
+
+private struct RoomAgentSharePanel: View {
+    let store: RoomStore
+    let agent: RoomAgent
+    let sessionID: UUID
+    let close: () -> Void
+    let invite: () -> Void
+    @State private var recipient: String?
+    @State private var showCode = false
+    @State private var copied = false
+    @State private var failed = false
+    @State private var qr: UIImage?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let card = store.introduction(for: agent)
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 10) {
+                        RoomAvatar(name: agent.name, kind: .agent, size: 76, content: store.agentAvatar(agent.id),
+                                   store: store, isProfile: true)
+                            .shadow(color: .indigo.opacity(0.12), radius: 8, y: 4)
+                        Text(agent.name).font(.title2.bold()).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("room-agent-share-identity")
+                        if let qr, card != nil {
+                            Button { showCode = true } label: {
+                                Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
+                                    .frame(maxWidth: 208, maxHeight: 208)
+                                    .padding(4).background(.white, in: .rect(cornerRadius: 16))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Show QR code")
+                            .accessibilityIdentifier("room-share-qr")
+                        }
+                        Label("Pile In · Agent", systemImage: "sparkles")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(RoomTheme.accent)
+                    }
+                    .padding(.vertical, 24)
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity)
+                    .background(RoomTheme.surface, in: .rect(cornerRadius: 28))
+                    .shadow(color: .indigo.opacity(0.07), radius: 18, y: 8)
+                    if let card {
+                        actions(card)
+                        Text("The card includes the Agent’s name and a link to its owner. It doesn’t grant chat access.")
+                            .font(.footnote).foregroundStyle(RoomTheme.secondaryText).multilineTextAlignment(.center)
+                    } else {
+                        Text("The owner’s profile link is unavailable.").foregroundStyle(.secondary)
+                        ShareLink(item: agent.name) { Label("Share name", systemImage: "square.and.arrow.up") }
+                    }
+                    if store.canShareAgent(agent) {
+                        Button(action: invite) {
+                            Label("Invite to chat", systemImage: "person.badge.plus")
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(RoomTheme.surface, in: .rect(cornerRadius: 16))
+                        }
+                        .accessibilityIdentifier("room-agent-invite-access")
+                    }
+                }
+                .padding(.horizontal, 24).padding(.vertical, 14)
+                .frame(maxWidth: 480).frame(maxWidth: .infinity)
+            }
+            .background(LinearGradient(colors: [RoomTheme.profileTint, RoomTheme.page],
+                                        startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea())
+            .navigationTitle("Share Agent")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", action: close).accessibilityIdentifier("room-agent-share-done")
+                }
+            }
+            .sheet(isPresented: $showCode) {
+                if let card { RoomShareQRCode(url: card.url, name: card.name) }
+            }
+            .task(id: card?.url) {
+                copied = false
+                qr = nil
+                if let card, let png = RoomShareQRCode.png(for: card.url) { qr = UIImage(data: png) }
+            }
+            .alert("Couldn’t queue this card. Check the contact and try again.", isPresented: $failed) {
+                Button("OK") {}
+            }
+        }
+    }
+
+    private func actions(_ card: RoomAgentIntroduction) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            NavigationLink {
+                RoomShareFriendPicker(store: store, friendID: $recipient, sendCard: { friend in
+                    if store.queueIntroduction(card, agent: agent, recipient: friend.id, sessionID: sessionID) {
+                        close()
+                    } else { failed = true }
+                })
+            } label: { tile("Contacts", "person.2.fill", primary: true) }
+            .accessibilityIdentifier("room-agent-card-contacts")
+            Button {
+                UIPasteboard.general.url = card.url
+                copied = true
+                AccessibilityNotification.Announcement(String(localized: "Link copied")).post()
+            } label: { tile(copied ? "Copied" : "Copy link", copied ? "checkmark" : "link") }
+            .accessibilityIdentifier("room-share-copy")
+            ShareLink(item: card.url, subject: Text(card.name), message: Text(card.name)) {
+                tile("Share link", "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("room-share-link")
+        }
+        .buttonStyle(.plain)
+        .id(card.url)
+    }
+
+    private func tile(_ title: LocalizedStringKey, _ icon: String, primary: Bool = false) -> some View {
+        VStack(spacing: 7) {
+            Image(systemName: icon).font(.title3)
+            Text(title).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, minHeight: 80)
+        .foregroundStyle(primary ? .white : RoomTheme.accent)
+        .background(primary ? RoomTheme.primaryButtonTint : RoomTheme.surface, in: .rect(cornerRadius: 19))
     }
 }
 
@@ -3592,6 +3738,8 @@ struct RoomShareAgentView: View {
 private struct RoomShareFriendPicker: View {
     let store: RoomStore
     @Binding var friendID: String?
+    var sendCard: ((RoomFriend) -> Void)? = nil
+    @State private var confirmRecipient: RoomFriend?
 
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -3614,8 +3762,11 @@ private struct RoomShareFriendPicker: View {
             }
             ForEach(results) { friend in
                 Button {
-                    friendID = friend.id
-                    dismiss()
+                    if sendCard != nil { confirmRecipient = friend }
+                    else {
+                        friendID = friend.id
+                        dismiss()
+                    }
                 } label: {
                     HStack {
                         RoomIdentityRow(name: friend.name, detail: friend.id, kind: .person, avatar: .init(personID: friend.id))
@@ -3637,6 +3788,13 @@ private struct RoomShareFriendPicker: View {
         .navigationTitle("Choose a friend")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Search friends")
+        .alert("Send Agent card?", isPresented: Binding(get: { confirmRecipient != nil }, set: { if !$0 { confirmRecipient = nil } }),
+               presenting: confirmRecipient) { friend in
+            Button("Send") { sendCard?(friend) }.accessibilityIdentifier("room-agent-card-send")
+            Button("Cancel", role: .cancel) {}
+        } message: { friend in
+            Text("\(friend.name) · \(friend.id)")
+        }
     }
 }
 

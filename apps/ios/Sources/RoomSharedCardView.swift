@@ -1046,7 +1046,7 @@ struct RoomLinkShareActions: View {
     }
 }
 
-private struct RoomShareQRCode: View {
+struct RoomShareQRCode: View {
     let url: URL
     let name: String
     @Environment(\.dismiss) private var dismiss
@@ -1095,7 +1095,7 @@ private struct RoomShareQRCode: View {
         }
     }
 
-    private static func png(for url: URL) -> Data? {
+    static func png(for url: URL) -> Data? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(url.absoluteString.utf8)
         filter.correctionLevel = "M"

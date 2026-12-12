@@ -197,6 +197,33 @@ struct RoomFriend: Identifiable, Hashable, Sendable {
     }
 }
 
+// A public display label on a contact URL. It grants no access and is never an Agent identifier.
+struct RoomAgentIntroduction: Equatable {
+    let name: String
+    let code: String
+    let url: URL
+
+    static func make(name: String, code: String, origin: URL) -> Self? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf16.count <= 80,
+              name.rangeOfCharacter(from: .controlCharacters) == nil,
+              let contact = RoomContactShareLink.make(code: code, origin: origin),
+              var parts = URLComponents(url: contact, resolvingAgainstBaseURL: false) else { return nil }
+        parts.queryItems = [URLQueryItem(name: "agentProfile", value: name)]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = parts.url else { return nil }
+        return .init(name: name, code: code, url: url)
+    }
+
+    static func parse(_ value: String, origin: URL) -> Self? {
+        guard value.utf8.count <= 1400, let parts = URLComponents(string: value),
+              let items = parts.queryItems, items.count == 1, items[0].name == "agentProfile",
+              let name = items[0].value, let fragment = parts.fragment, fragment.hasPrefix("contact="),
+              let card = make(name: name, code: String(fragment.dropFirst(8)), origin: origin),
+              card.url.absoluteString == value else { return nil }
+        return card
+    }
+}
+
 enum RoomContactShareLink {
     static func make(code: String, origin: URL) -> URL? {
         guard isCode(code), var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return nil }
