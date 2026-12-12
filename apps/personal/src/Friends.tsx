@@ -5,6 +5,7 @@ import { ArrowLeft, Check, Ellipsis, Hand, ImagePlus, Link2, RefreshCw, Search, 
 import { api, key, RequestError } from "./api";
 import { FriendMessageReactions, FriendRoom, FriendRooms, type FriendReaction, type FriendRoomSummary, type SourceAgent } from "./FriendsGroups";
 import { FriendReplyButton, FriendReplyPreview, FriendReplyQuote, jumpToFriendMessage, type FriendReplyTarget } from "./FriendReply";
+import { groupHints } from "./group-hints";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { ConversationIdentity } from "./MessengerIdentity";
 import { abandonFriendMedia, friendMediaNeedsReselection } from "./friend-media";
@@ -1498,9 +1499,10 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       <p role="status" data-testid="friends-contact-share-loading">正在查找联系人…</p>}
     {!accountOnly && state?.profile && (groupInvite ? <>
       <button type="button" className="friends-button" onClick={webWorkspace?.onCloseChat} data-testid="friends-group-back"><ArrowLeft size={16} />会话</button>
-      <FriendRooms rooms={[groupInvite]} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
+      <FriendRooms rooms={[groupInvite]} allRooms={state.rooms} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
     </> : room ?
       <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId])} groupId={room.groupId} requestedAgent={room.agentId}
+        groupHint={groupHints(state.rooms ?? []).get(room.groupId)}
         revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} webThread={Boolean(webWorkspace?.groupId)} sourceAgents={sourceAgents}
         listed={state.rooms?.some(candidate => candidate.id === room.groupId && candidate.membership === "joined")}
         messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} requestActors={state.requestActors}

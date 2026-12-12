@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { ArrowLeft, AtSign, Link2, Plus, Users } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
+import { groupHints } from "./group-hints";
 import { Avatar, friendPersonPortrait, type SyncedAgentAppearance } from "./ContactAvatar";
 import { ChatWebLink } from "./ChatWebLink";
 import { abandonFriendMedia, friendMediaNeedsReselection } from "./friend-media";
@@ -74,10 +75,12 @@ export function FriendMessageReactions({ message, profile, name, submit, layout 
   </>;
 }
 
-export function FriendRooms({ rooms, friends, open, refresh, legacy = false, inviteOnly = false, onDecline, unreadGroups }: {
-  rooms: FriendRoomSummary[]; friends: FriendPerson[]; open: (id: string) => void; refresh: () => Promise<unknown>;
+export function FriendRooms({ rooms, allRooms = rooms, friends, open, refresh, legacy = false, inviteOnly = false, onDecline, unreadGroups }: {
+  rooms: FriendRoomSummary[]; allRooms?: FriendRoomSummary[]; friends: FriendPerson[]; open: (id: string) => void; refresh: () => Promise<unknown>;
   legacy?: boolean; inviteOnly?: boolean; onDecline?: () => void; unreadGroups?: string[];
 }) {
+  const hints = groupHints(allRooms);
+  const displayTitle = (room: FriendRoomSummary) => hints.has(room.id) ? `${room.title} #${hints.get(room.id)}` : room.title;
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [members, setMembers] = useState<string[]>([]);
@@ -116,9 +119,9 @@ export function FriendRooms({ rooms, friends, open, refresh, legacy = false, inv
     {error && <p className="friends-error" role="alert">{error}</p>}
     {rooms.map(room => <div key={room.id} className="friends-row" data-testid={`friends-group-${room.id}`}>
       {room.membership === "joined" ? <button type="button" className="friends-person" onClick={() => open(room.id)} data-testid={`friends-group-open-${room.id}`}
-        aria-label={unreadGroups?.includes(room.id) ? `${room.title}，未读消息` : undefined}>
-        <span className="friends-portrait-label"><Avatar group members={room.avatarMembers?.map(code => friendPersonPortrait(code))} size="small" /><strong>{room.title}</strong></span>{unreadGroups?.includes(room.id) && <span className="friends-unread-dot" data-testid="friends-group-unread" aria-hidden="true" />}</button> : <>
-        <span><strong>{room.title}</strong><small>好友邀请你加入</small></span>
+        aria-label={unreadGroups?.includes(room.id) ? `${displayTitle(room)}，未读消息` : undefined}>
+        <span className="friends-portrait-label"><Avatar group members={room.avatarMembers?.map(code => friendPersonPortrait(code))} size="small" /><strong>{displayTitle(room)}</strong></span>{unreadGroups?.includes(room.id) && <span className="friends-unread-dot" data-testid="friends-group-unread" aria-hidden="true" />}</button> : <>
+        <span><strong>{displayTitle(room)}</strong><small>好友邀请你加入</small></span>
         <div className="friends-actions"><button type="button" className="friends-button primary" disabled={busy} data-testid={`friends-group-join-${room.id}`}
           onClick={() => void run(async () => { await friendAction("group-answer", { groupId: room.id, decision: "join" }); open(room.id); })}>加入</button>
           <button type="button" className="friends-text" disabled={busy} onClick={() => void run(async () => {
@@ -130,8 +133,8 @@ export function FriendRooms({ rooms, friends, open, refresh, legacy = false, inv
   </section>;
 }
 
-export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, listed, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
-  groupId: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; webThread?: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: () => Promise<unknown>;
+export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refreshCount, listed, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
+  groupId: string; groupHint?: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; webThread?: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: () => Promise<unknown>;
   requestActors?: boolean; listed?: boolean;
   onConversationReady?: (key: string) => void;
 }) {
@@ -546,9 +549,9 @@ export function FriendRoom({ groupId, requestedAgent, revision, refreshCount, li
 
   return <section className={webThread ? "web-peer-chat" : "friends-chat"} data-testid="friends-group-chat">
     {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : "群聊"} avatar={avatar}
-      detail={showRoom ? `${view?.people.length} 位成员` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
+      detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${view?.people.length} 位成员` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={members} />
       : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />好友群</button>
-        {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}</strong></span>}</header>}
+        {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}{groupHint && ` #${groupHint}`}</strong></span>}</header>}
     {showRoom && pins && <ChatPins scope={outboxScope} testId="friends-group-pins"
       entries={pins.map(pin => ({ id: pin.id, label: pin.text || "消息", detail: pin.name }))}
       onOpen={id => { void openPin(id); }}

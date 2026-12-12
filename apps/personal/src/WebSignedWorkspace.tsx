@@ -6,6 +6,7 @@ import { sharedAgentPortrait } from "./SharedAgentProfile";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users, X } from "lucide-react";
 import type { FriendsState } from "./Friends";
+import { groupHints } from "./group-hints";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -339,7 +340,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 }
 
 type InboxPreview = { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string };
-type InboxRow = { id: string; name: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
+type InboxRow = { id: string; name: string; groupHint?: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
   readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
   lastAt?: number; preview?: InboxPreview; turnStatus?: string; draft?: string };
 // A turn that has not finished says so in its row, the way a Telegram bot row shows that it is still typing.
@@ -352,6 +353,8 @@ const previewLabel = (preview: InboxPreview) => {
   const author = preview.mine ? "你" : preview.name;
   return author ? `${author}：${body}` : body;
 };
+const inboxTitle = (row: InboxRow) => row.groupHint ? `${row.name} #${row.groupHint}` : row.name;
+
 // Newest first inside a section, a row that still holds an unsent draft goes above the rest, and a row without a
 // message keeps the order it arrived in.
 const byRecency = (rows: InboxRow[]) => rows
@@ -548,6 +551,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   const openGroup = (group: string) => go({ view: "chats", group });
   const unreadPeople = new Set(friendInbox?.direct.filter(item => item.unread).map(item => item.code));
   const directInbox = new Map((friendInbox?.direct ?? []).map(item => [item.code, item]));
+  const hints = groupHints(rooms);
   const unreadGroups = new Set(friendInbox?.groupUnread);
   const listed: { kind: InboxKind; title: string; rows: InboxRow[] }[] = [
     { kind: "agent", title: "远程 Agent", rows: agents.filter(agent => agent.id !== officialAgent?.id && (!agent.builtIn || agent.readSequence))
@@ -565,7 +569,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       symbol: item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
         sourceId={item.sourceId} agentId={item.agentId} size="small" /> : <Bot size={19} aria-hidden="true" />,
     })) },
-    { kind: "group", title: "好友群", rows: rooms.map(room => ({ id: room.id, name: room.title,
+    { kind: "group", title: "好友群", rows: rooms.map(room => ({ id: room.id, name: room.title, groupHint: hints.get(room.id),
       preferenceKey: room.membership === "joined" ? `group/${room.id}` : undefined,
       description: room.membership === "invited" ? "待接受邀请" : undefined, status: room.membership,
       unread: room.membership === "joined" && unreadGroups.has(room.id), lastAt: room.lastMessageAt, preview: room.preview,
@@ -638,7 +642,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       (preference.key.startsWith("shared/") || owned.hasMore && preference.key.startsWith("workspace/")));
   const matches = sections.map(section => ({ ...section, rows: section.rows.filter(row =>
     archived === Boolean(preferenceFor(row)?.archived) && (!unreadOnly || hasUnread(section.kind, row)) &&
-    `${row.name} ${row.description ?? ""}`.toLocaleLowerCase().includes(term)),
+    `${inboxTitle(row)} ${row.description ?? ""}`.toLocaleLowerCase().includes(term)),
   }));
   const pinned = matches.flatMap(({ kind, rows }) => rows.filter(row => preferenceFor(row)?.pinned).map(row => ({ kind, row })));
   const recent = matches.map(section => ({ ...section, rows: section.rows.filter(row => !preferenceFor(row)?.pinned) }))
@@ -659,6 +663,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     // The newest message stays on the row even when the reader left words unsent: an unread row has to keep saying
     // what arrived, so a draft adds its own line under the preview instead of replacing it.
     const second = row.preview ? previewLabel(row.preview) : row.description;
+    const label = inboxTitle(row);
     const timeLabel = row.lastAt !== undefined ? inboxTimeLabel(row.lastAt) : "";
     const stateLabel = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const openOptions = (element: HTMLElement) => {
@@ -676,7 +681,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
       data-thread-id={kind === "workspace" ? row.id : undefined}
-      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${row.name}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}${row.draft ? `，草稿：${row.draft}` : ""}` : undefined}
+      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${label}${second ? `，${second}` : ""}${timeLabel ? `，${timeLabel}` : ""}${stateLabel ? `，${stateLabel}` : ""}${row.unreadCount ? `，${row.unreadCount} 条未读消息` : row.unread ? "，未读消息" : ""}${marked ? "，已标为未读" : ""}${preference?.muted ? "，已静音" : ""}${row.draft ? `，草稿：${row.draft}` : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
@@ -696,6 +701,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       }}>
       <span className={`web-identity${kind === "person" ? " web-person-mark" : ""}`} aria-hidden="true">{row.symbol}</span>
       <span className="web-inbox-body"><span className="web-inbox-title"><strong>{row.name}</strong>
+        {row.groupHint && <span className="web-group-hint" data-testid="web-group-hint">#{row.groupHint}</span>}
         {preference?.pinned && <Pin size={13} aria-label="已置顶" data-testid="web-chat-pinned" />}
         {preference?.muted && <BellOff size={13} aria-hidden="true" data-testid="web-chat-muted" />}
         {row.unread && <span className="web-friends-unread-dot" data-testid="web-friends-unread" aria-hidden="true" />}
@@ -707,7 +713,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">草稿：{row.draft}</small>}</span>
       {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
         dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
-    </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={row.name}
+    </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={label}
       reading={key ? { unread: hasUnread(kind, row), pending: reading.pending.has(key), toggle: () => {
         void reading.mark(key, !hasUnread(kind, row), row.readSequence).then(saved => {
           if (saved && kind === "agent") onRead();

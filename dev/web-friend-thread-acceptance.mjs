@@ -231,6 +231,39 @@ try {
   await groupOwnerPage.getByTestId('friends-group-pins-panel').getByTestId('im-message-pin').press('Enter');
   await expect(groupOwnerPage.getByTestId('friends-group-pins')).toHaveCount(0);
 
+  const title = '周末咖啡路线';
+  const { room: otherGroup } = await act(peer.context, 'group-create', { title, people: [owner.code], clientId: randomUUID() });
+  await act(owner.context, 'group-answer', { groupId: otherGroup.id, decision: 'join' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(service.origin + '/app');
+  const search = page.getByTestId('web-conversation-search');
+  const groups = page.getByTestId('web-group-conversation');
+  await search.fill(title);
+  await expect(groups).toHaveCount(2);
+  const hints = await groups.getByTestId('web-group-hint').allTextContents();
+  assert.equal(new Set(hints).size, 2);
+  for (const hint of hints) {
+    const original = [room, otherGroup].find(item => item.id.endsWith(hint.slice(1)));
+    assert.ok(original);
+    await search.fill(hint);
+    await expect(groups).toHaveCount(1);
+    await expect(groups).toHaveAttribute('data-group-id', original.id);
+    await expect(groups).toHaveAccessibleName(new RegExp(hint));
+    const marker = groups.getByTestId('web-group-hint');
+    await expect(marker).toBeInViewport({ ratio: 1 });
+    assert.ok(await marker.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await groups.click();
+    await expect(page.getByTestId('web-peer-header')).toContainText(hint);
+    await page.getByTestId('friends-group-back').click();
+  }
+  const { room: invitation } = await act(peer.context, 'group-create', { title, people: [owner.code], clientId: randomUUID() });
+  await page.goto(service.origin + '/app');
+  await search.fill(title);
+  const pending = groups.and(page.locator(`[data-group-id="${invitation.id}"]`));
+  const inviteHint = await pending.getByTestId('web-group-hint').innerText();
+  await pending.click();
+  await expect(page.getByTestId(`friends-group-${invitation.id}`)).toContainText(inviteHint);
+  console.log('PASS same-name groups keep their visible, searchable identity in the thread header');
   assert.deepEqual(errors, [], 'no uncaught errors in the populated conversations');
   console.log('PASS populated direct and group chats: responsive composer, reply jump, history return, and shared group pins');
 } finally {
