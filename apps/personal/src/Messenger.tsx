@@ -1355,10 +1355,10 @@ function Messenger() {
   const continuedContext = latestDirectRun?.contextDispatch?.mode === "delta" && latestDirectRun.contextDispatch.receiptState === "completed";
   const directStatus = directPresence && !runningAgents && !hasQueuedAgents && directReplySaved &&
     (directPresence.kind === "working" || directPresence.kind === "configured")
-    ? continuedContext ? "已回复 · 沿用本会话上下文" : "本会话已回复"
+    ? continuedContext ? "沿用本会话上下文" : ""
     : contactPresenceBadge(directContact?.presence?.state)?.label;
   const headerStatus = directStatus ?? (
-    thread?.kind === "group" ? (runningAgents ? `${runningAgents} 位伙伴正在参与` : hasQueuedAgents ? "消息已保存" : "") :
+    thread?.kind === "group" ? (runningAgents ? `${runningAgents} 位伙伴正在参与` : hasQueuedAgents ? "等待处理" : "") :
     runningAgents ? "正在处理" : hasQueuedAgents ? "等待处理" : "");
   const matches = (value: string) => value.toLowerCase().includes(search.trim().toLowerCase());
   const guideName = contacts.find(contact => contact.id === guideContactId)?.name ?? GUIDE_NAME;
@@ -1770,10 +1770,11 @@ function Messenger() {
   };
 
   const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label="待发消息" testId="im-message">
-    <p className="im-pending-chat-text">{visiblePendingText.text}</p>
-    <p className="im-message-notice" role="status" data-testid="im-pending-chat-send">
-      {sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId ? "发送中" : draft.pending?.workingDirectoryRejected ? "工作目录已变化，待重新发送" : "发送尚未确认"}
-    </p>
+    <p className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto">{visiblePendingText.text}</p>
+    {!(sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId) &&
+      <p className="im-message-notice" role="status" data-testid="im-pending-chat-error">
+        {draft.pending?.workingDirectoryRejected ? "工作目录已变化，待重新发送" : "发送尚未确认"}
+      </p>}
     {!sending && <button className="im-text-button" type="button" onClick={() => {
       persistDraft(selected, { ...draftRef.current, pending: undefined });
       setError("");
@@ -2087,7 +2088,7 @@ function Messenger() {
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
-          {draft.pending && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">上次发送尚未确认，点发送会重试原消息；新写的内容会保留。</div>}
+          {draft.pending && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">点发送可重试原消息，新草稿会保留。</div>}
           {mentionCandidates.length > 0 && <AgentMentionPicker id="im-mention-list" label="选择要提及的 Agent" candidates={mentionCandidates}
             activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
             optionDetail={contact => mentionDetail(contact, mentionSameName.get(contact.name) ?? [])}

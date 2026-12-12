@@ -11,11 +11,13 @@ const output = process.env.AGENTROOM_EVIDENCE_DIR || resolve('output/playwright/
 await mkdir(output, { recursive: true });
 const state = await mkdtemp(join(output, 'isolated-data-')), checks = [], errors = [];
 const discovered = async () => ({ agents: [{ id: 'pi', name: 'Pi', installed: true, auth: { status: 'configured' }, execution: { supported: true } }] });
+let sourceStarted = false;
 const sourceFailure = Promise.withResolvers();
 const host = await createPersonalServer({ dataDir: join(state, 'host'), port: 0, staticDir: resolve(process.env.AGENTROOM_PEER_STATIC_DIR || 'apps/personal/dist'),
   codexCommand: '/missing-peer-device-codex', discoverLocalAgents: discovered, sharingAddresses: () => ['127.0.0.1'], sharingPort: 0, nodePollMs: 0,
   executeLocalAgent: async ({ toolSession, prompt }) => {
     if (prompt.includes('设备故障验收')) {
+      sourceStarted = true;
       await sourceFailure.promise;
       throw new LocalAgentError('mcp_inventory_timeout');
     }
@@ -71,7 +73,8 @@ try {
   await target.screenshot({ path: join(output, 'peer-chat-desktop.png') });
   await target.getByTestId('im-message-input').fill('设备故障验收'); await target.getByTestId('im-send').click();
   const runState = target.getByTestId('im-run-status').last();
-  await expect(runState).toContainText('远端已接收，等待回复');
+  await expect(runState).toContainText('等待回复');
+  await expect.poll(() => sourceStarted).toBe(true);
   sourceFailure.resolve();
   await expect(runState).toContainText('远端执行失败');
   await expect(runState).toContainText('读取 Codex 的 MCP 清单超时');

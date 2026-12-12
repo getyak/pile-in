@@ -178,8 +178,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;
     const text = activeStatus ? runLabel(run)
       : run.status === "queued" ? queuedRunLabel(run, thread.runs)
-      : run.status === "running" && run.mode === "connection" && run.deliveryState === "sending" ? "正在发送到远端"
-      : run.status === "running" && run.mode === "connection" && run.deliveryState === "delivered" ? "远端已接收，等待回复"
+      : run.status === "running" && run.mode === "connection" && (run.deliveryState === "sending" || run.deliveryState === "delivered") ? "等待回复"
       : run.status === "verifying" ? "正在保存回复"
       : running ? run.progress?.phase === "thinking" ? "正在思考" : run.progress?.text || run.progress?.phase === "writing" ? "正在回复" : "正在准备回复"
       : run.status === "completed" ? "已完成" : runLabel(run);

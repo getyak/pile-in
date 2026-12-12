@@ -570,7 +570,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       </div>)}
       {attempt && !calls.some(call => call.id === attempt.requestId) && <ChatBubble incoming={false} label="待发消息" testId="matrix-agent-pending-message">
         <p className="im-pending-chat-text">{attempt.purpose}</p>
-        <p className="im-message-notice" role="status">{pending ? "发送中…" : "发送尚未确认"}</p>
+        {!pending && <p className="im-message-notice" role="status">发送尚未确认</p>}
         {!pending && <>
           <button className="im-text-button" type="button" onClick={() => void transmit(attempt)}>重试发送</button>
           <button className="im-text-button" type="button" onClick={() => setAttempt(undefined)}>移除待发送消息</button>

@@ -787,30 +787,26 @@ struct RoomChatView: View {
             }
             ForEach(rows) { entry in
                 VStack(spacing: 5) {
-                    if let date = entry.message.time {
-                        // A new calendar day gets the day pill above its own divider, so the
-                        // divider count never depends on the wall clock at launch.
+                    if let date = entry.message.time, hasTimeDivider(entry.message, after: entry.previousTime) {
                         let crossesDay = entry.previousTime.map { !calendar.isDate($0, inSameDayAs: date) } ?? false
-                        if crossesDay { RoomChatDateHeader(date: date) }
-                        if RoomChatTimeGrouping.startsGroup(at: date, after: entry.previousTime, calendar: calendar) {
+                        HStack(spacing: 6) {
+                            if crossesDay { RoomChatDateHeader(date: date) }
                             RoomChatTimeDivider(date: date, previous: entry.previousTime, hidesDate: crossesDay)
                         }
+                        .padding(.vertical, 6)
                     }
                     if let send = entry.pending {
-                        pendingTextBubble(send, row: entry.message,
+                        pendingTextBubble(send, entry: entry,
                                           isFirst: send.id == firstPendingID,
                                           scroll: scroll)
                     } else if entry.waitingForAgentReceipt {
-                        Text(entry.message.text)
-                            .roomMessageBubble(isMine: true)
-                            .accessibilityIdentifier("room-message-" + entry.message.id)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                        if sendingAgentID == entry.message.id {
-                            Text("Sending…")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        } else {
+                        RoomMessageBubble(message: entry.message, showsSender: false, quote: nil,
+                                          avatar: nil, senderKind: .person, store: store,
+                                          usesMarkdownBlocks: false, onJump: {}, onReply: nil,
+                                          onCopy: { UIPasteboard.general.string = entry.message.text },
+                                          onShare: nil, reactions: nil, onOpenPhoto: nil,
+                                          showsTime: !hasTimeDivider(entry.message, after: entry.previousTime))
+                        if sendingAgentID != entry.message.id {
                             HStack {
                                 Text("Send unconfirmed")
                                 Button("Retry") { transmitAgentMessage(entry.message) }
@@ -881,7 +877,7 @@ struct RoomChatView: View {
     private var pendingAttachmentAndExcerptRows: some View {
         if let scope = photoScope, photoDraftScope == scope, let request = photoSend.request,
            !messages.contains(where: { $0.outgoingClientID == request.clientID }) {
-            localSendPreview(status: sending ? "Sending…" : "Send unconfirmed") {
+            localSendPreview {
                 if let preview = UIImage(data: request.photo.jpeg) {
                     Image(uiImage: preview).resizable().scaledToFit().frame(maxWidth: 180, maxHeight: 180)
                         .accessibilityLabel("Pending photo")
@@ -890,24 +886,24 @@ struct RoomChatView: View {
             }
         }
         if let scope = textAttachmentScope, textAttachmentDraftScope == scope, let request = textAttachmentDraft.pending {
-            localSendPreview(status: sending ? "Sending…" : "Send unconfirmed") {
+            localSendPreview {
                 Text(request.text)
                 ForEach(request.files, id: \.name) { file in RoomTextAttachmentLabel(file: file.summary) }
             }
         }
         if let submission = excerptAttempt?.submission ?? excerptSubmission, isExcerptActive(submission.route) {
-            localSendPreview(status: sending ? "Sending…" : "Send unconfirmed") {
+            localSendPreview {
                 Text(submission.text)
             }
         }
     }
 
-    private func localSendPreview<Content: View>(status: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
+    private func localSendPreview<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .trailing, spacing: 6, content: content)
                 .padding(10)
                 .background(RoomTheme.accent.opacity(0.12), in: .rect(cornerRadius: 16))
-            Text(status).font(.footnote).foregroundStyle(.secondary)
+            if !sending { Text("Send unconfirmed").font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -950,8 +946,13 @@ struct RoomChatView: View {
         return rows
     }
 
-    private func pendingTextBubble(_ pending: RoomStore.PendingFriendsText, row: RoomMessage, isFirst: Bool,
+    private func hasTimeDivider(_ message: RoomMessage, after previous: Date?) -> Bool {
+        RoomChatTimeGrouping.startsGroup(at: message.time, after: previous, calendar: calendar)
+    }
+
+    private func pendingTextBubble(_ pending: RoomStore.PendingFriendsText, entry: TimelineRow, isFirst: Bool,
                                    scroll: ScrollViewProxy) -> some View {
+        let row = entry.message
         let item = pending.submission
         let quote = item.replyTo.flatMap { id in messages.first { $0.id == id } }
         return VStack(alignment: .trailing, spacing: 4) {
@@ -960,11 +961,9 @@ struct RoomChatView: View {
                               usesMarkdownBlocks: false, onJump: {
                                   if let quote { scroll.scrollTo(quote.timelineID, anchor: .center) }
                               }, onReply: nil, onCopy: { UIPasteboard.general.string = row.text },
-                              onShare: nil, reactions: nil, onOpenPhoto: nil)
-            if pending.isSending {
-                Text("Sending…")
-                    .accessibilityIdentifier("room-friends-text-sending")
-            } else if let rejection = item.rejection {
+                              onShare: nil, reactions: nil, onOpenPhoto: nil,
+                              showsTime: !hasTimeDivider(row, after: entry.previousTime), isPendingText: true)
+            if !pending.isSending, let rejection = item.rejection {
                 Text(rejection)
                 Button("Restore to draft") {
                     guard draft.isEmpty, let item = store.removePendingFriendsText(in: chat, id: pending.id) else { return }
@@ -977,7 +976,7 @@ struct RoomChatView: View {
                 Button("Remove from queue", role: .destructive) {
                     store.removePendingFriendsText(in: chat, id: pending.id)
                 }
-            } else if pending.requiresReview || item.attempted {
+            } else if !pending.isSending && (pending.requiresReview || item.attempted) {
                 Text(pending.requiresReview ? "Review before sending" : "Delivery unconfirmed")
                 if isFirst {
                     Button(item.attempted ? "Retry sending" : "Send now") {
@@ -989,8 +988,6 @@ struct RoomChatView: View {
                         else { store.removePendingFriendsText(in: chat, id: pending.id) }
                     }
                 }
-            } else {
-                Text("Queued to send").accessibilityIdentifier("room-friends-text-queued")
             }
         }
         .font(.footnote)
@@ -1157,7 +1154,8 @@ struct RoomChatView: View {
         let reactions = reactionControls(for: message)
         let excerptOrigin = offersExcerpt ? store.agentExcerptOrigin(chat: chat, message: message) : nil
         let request = RoomChatShareRequest(messageID: message.id, sessionID: store.accountSessionID, text: message.text)
-        RoomMessageBubble(message: message, showsSender: startsGroup && !message.isMine, quote: quote,
+        let showsSender = startsGroup && !message.isMine && (chat.kind == .group || message.sender != chat.title)
+        RoomMessageBubble(message: message, showsSender: showsSender, quote: quote,
                 avatar: endsGroup ? store.avatar(for: message, in: chat) : nil,
                 senderKind: message.isAgent || (chat.kind == .agent && !message.isMine) ? .agent : .person, store: store,
                 usesMarkdownBlocks: message.isAgent || (chat.kind == .agent && !message.isMine),
@@ -1192,7 +1190,8 @@ struct RoomChatView: View {
                     .init(isLoading: activeHistoryRequest?.replyID == message.id, isBusy: activeHistoryRequest != nil,
                           canRetry: olderHistoryError?.context == context && olderHistoryError?.replyID == message.id,
                           load: { requestOlderHistory(context, replyID: message.id) })
-                }, pinAction: groupPinAction(for: message), grouping: grouping, showsAvatar: endsGroup && !message.isMine,
+                }, pinAction: groupPinAction(for: message), grouping: grouping,
+                showsTime: !hasTimeDivider(message, after: previousTime), showsAvatar: endsGroup && !message.isMine,
                 colorsSenderName: chat.kind == .group, onExcerpt: excerptOrigin.map { origin in
                     {
                         guard canOfferAgentExcerpt, store.isCurrentAgentExcerptOrigin(origin) else { return }
@@ -1447,18 +1446,12 @@ struct RoomChatView: View {
             }
             if sending || photoDraft != nil || !textAttachmentDraft.files.isEmpty || !text.wrappedValue.isEmpty || !editable || isComposing {
                 Button(action: send) {
-                    Group {
-                        if sending {
-                            ProgressView().tint(RoomTheme.onAccent)
-                        } else {
-                            Image(systemName: editable ? "arrow.up" : "arrow.clockwise")
-                                .font(.body.weight(.semibold))
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(RoomTheme.onAccent)
-                    .background(RoomTheme.actionFill, in: .circle)
-                    .opacity(canSend || sending ? 1 : 0.38)
+                    Image(systemName: editable || sending ? "arrow.up" : "arrow.clockwise")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .foregroundStyle(RoomTheme.onAccent)
+                        .background(RoomTheme.actionFill, in: .circle)
+                        .opacity(canSend ? 1 : 0.38)
                 }
                 .buttonStyle(RoomSendButtonStyle())
                 .disabled(!canSend || isComposing)
@@ -2057,6 +2050,8 @@ private struct RoomMessageBubble: View {
     var quoteHistory: QuoteHistory? = nil
     var pinAction: (pinned: Bool, update: () -> Void)? = nil
     var grouping: RoomBubbleGrouping = .single
+    var showsTime = true
+    var isPendingText = false
     var showsAvatar = false
     var colorsSenderName = false
     var onExcerpt: (() -> Void)? = nil
@@ -2167,7 +2162,7 @@ private struct RoomMessageBubble: View {
                                 .accessibilityIdentifier("room-message-pin")
                         }
                     }
-                if grouping.showsTail, let time = message.time {
+                if showsTime, grouping.showsTail, let time = message.time {
                     Text(time, style: .time)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(RoomTheme.secondaryText)
@@ -2187,7 +2182,7 @@ private struct RoomMessageBubble: View {
             // Agent replies keep their children separate, so the time has to be exposed here
             // as well or VoiceOver never reaches it.
             .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
-            .accessibilityIdentifier("room-message-\(message.id)")
+            .accessibilityIdentifier(isPendingText ? "room-friends-pending-text" : "room-message-\(message.id)")
             .accessibilityActions {
                 if let onReply { Button("Reply", action: onReply) }
                 if let onCopy { Button("Copy", action: onCopy) }

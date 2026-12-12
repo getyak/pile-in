@@ -316,12 +316,17 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(held.ok)
 
         send("Hello from the iPhone account.", in: app)
-        wait(identified("room-friends-text-sending", in: app), timeout: 4)
+        let pending = app.descendants(matching: .any).matching(identifier: "room-friends-pending-text")
+        wait(pending.firstMatch, timeout: 4)
+        XCTAssertTrue(pending.firstMatch.label.contains("Hello from the iPhone account."))
+        XCTAssertFalse(app.staticTexts["Sending…"].exists)
         let composer = identified("room-message-composer", in: app)
         XCTAssertNotEqual(composer.value as? String, "Hello from the iPhone account.")
         composer.typeText("Queued follow-up")
         tap(app.buttons["room-message-send"])
-        wait(identified("room-friends-text-queued", in: app), timeout: 4)
+        wait(pending.element(boundBy: 1), timeout: 4)
+        XCTAssertTrue(pending.element(boundBy: 1).label.contains("Queued follow-up"))
+        XCTAssertFalse(app.staticTexts["Queued to send"].exists)
         composer.typeText("Next draft")
 
         let released: Status = try await read("release-im", at: endpoint, queryItems: action)
@@ -431,7 +436,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let text = "Committed before the response"
         send(text, in: app)
         wait(message(text, in: app), timeout: 8)
-        XCTAssertFalse(identified("room-friends-text-sending", in: app).exists)
+        XCTAssertFalse(identified("room-friends-pending-text", in: app).exists)
         let delivered: Status = try await read("count-im", at: endpoint, queryItems: [.init(name: "text", value: text)])
         XCTAssertTrue(delivered.ok)
         let released: Status = try await read("release-im", at: endpoint, queryItems: action)

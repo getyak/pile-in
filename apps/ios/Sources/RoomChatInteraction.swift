@@ -136,7 +136,7 @@ import UIKit
 struct RoomChatTimeDivider: View {
     let date: Date
     let previous: Date?
-    /// A day header above already names the day, so the divider only keeps the time.
+    /// A day header alongside already names the day, so the divider only keeps the time.
     var hidesDate = false
 
     @Environment(\.calendar) private var calendar
@@ -146,11 +146,6 @@ struct RoomChatTimeDivider: View {
         Text(date.formatted(date: hidesDate || sameDay || calendar.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))
             .font(.caption.weight(.medium))
             .foregroundStyle(RoomTheme.secondaryText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(RoomTheme.secondarySurface, in: .capsule)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
             .accessibilityIdentifier("room-chat-time-divider")
     }
 }

@@ -544,7 +544,7 @@ async function hostedFirstScreen() {
       return null;
     })).toBeTruthy();
     // Nothing in this copy changes when the receipt lands, so it adopts the stored one without a reload or an event.
-    await expect(page.getByTestId('web-agent-pending-message')).toContainText('已发送，正在同步…');
+    await expect(page.getByTestId('web-agent-pending-message')).toHaveText('先等这条回复');
     hiddenTurn = undefined;
     await page.reload();
     const reopenedQueue = page.getByTestId('web-agent-queued-message');
