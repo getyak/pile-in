@@ -31,7 +31,7 @@ export type FederatedAgentCard = FederatedAgentSummary & {
   identityFiles?: SharedAgentIdentityFile[];
   allowTemplateImport?: true;
 };
-export type FederatedRemoteAgentCard = FederatedAgentCard & { targetKey: string; templateKey?: string; ownerReadable?: true; roomReplies?: true };
+export type FederatedRemoteAgentCard = FederatedAgentCard & { targetKey: string; templateKey?: string; callerFolder?: true; ownerReadable?: true; roomReplies?: true };
 
 export type FederatedAgentCandidate = FederatedAgentSummary & { visibilityVersion: number; skills: { id: string; name: string }[]; identityFiles?: SharedAgentIdentityVersion[] };
 export type FederatedAgentSelection = { agentId: string; skillIds: string[]; identityFiles?: SharedAgentIdentityVersion[]; allowTemplateImport?: boolean };
@@ -84,6 +84,8 @@ export type FederatedOutgoingCall = {
   roomEventId?: string;
   id: string; publicationId: string; targetKey: string; agentName: string; purpose: string; createdAt: number;
   sentAt: number | null; state: AgentCallState | null; reason?: AgentCallReason; result?: string; groupRoomId?: string; canRetry?: boolean; ownerReadable?: true; projectSave?: CallerProjectSave;
+  folder?: { active: boolean; name?: string; count?: number; truncated?: boolean;
+    drafts: { id: string; path: string; before: string; after: string; applied?: boolean }[] };
 };
 export type FederatedArtifactDraft = {
   id: string; title: string; requestKey: string; state: "proposed" | "saved" | "dismissed"; version: number;

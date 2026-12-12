@@ -596,10 +596,11 @@ export class MatrixHost {
 
   private async sendAgentDirectory(owner: FederatedSourceOwner, edge: VerifiedRoom, directory: FederatedAgentDirectorySnapshot, epoch: number, directoryEpoch: number) {
     if (!directory.revision || this.directoryWrites || directoryEpoch !== this.directoryEpoch || epoch !== this.authorityEpoch || this.signingOut) return;
-    const current = await this.agentAction?.({ action: "directory", owner, scope: { ownerMxid: owner.ownerMxid, peerMxid: edge.peerMxid, roomId: edge.roomId } });
+    const current = await this.agentAction?.({ action: "directory", withFolderSupport: true, owner, scope: { ownerMxid: owner.ownerMxid, peerMxid: edge.peerMxid, roomId: edge.roomId } });
     if (!current || current.revision !== directory.revision) return;
-    const base = wireFriendAgentDirectory(current);
-    const full = { kind: "directory" as const, ...wireAgentDirectory(current), ownerReadable: true as const, roomReplies: true as const };
+    const { folderAgents, ...cards } = current;
+    const base = wireFriendAgentDirectory(cards);
+    const full = { kind: "directory" as const, ...wireAgentDirectory(cards), ...(folderAgents?.length ? { folderAgents } : {}), ownerReadable: true as const, roomReplies: true as const };
     const needsBase = full.identityFiles || full.directory.cards.some(card => card.skills.length);
     const variants = edge.friendshipOnly ? [base, { ...base, kind: "directory" as const, ownerReadable: true as const, roomReplies: true as const }] :
       needsBase ? [base, full] : [full];
@@ -747,9 +748,34 @@ export class MatrixHost {
         });
         break;
       }
+      case "agent-folder-review": {
+        const { targetKey, requestId, choice, draftId } = command;
+        if (!parent || !isTrustedParent?.() || expectedAccount !== owner.ownerMxid || !this.callerProjectOwner(owner)) throw new Error("请重新打开好友对话");
+        await this.agentAction({ action: "device-folder-review", owner, scope, targetKey, requestId, choice, draftId });
+        break;
+      }
       case "agent-call": {
         const { requestId, publicationId, targetKey, purpose, groupRoomId, ownerReadable } = command;
-        const delivery = await this.agentAction({ action: "prepare-device-call", owner, scope, input: { requestId, publicationId, targetKey, purpose, groupRoomId, ownerReadable } });
+        let folderToken: string | undefined;
+        if (command.folderProjectId) {
+          const current = () => isTrustedParent?.() && expectedAccount === owner.ownerMxid &&
+            epoch === this.authorityEpoch && this.callerProjectOwner(owner);
+          const card = view.cards.find(item => item.targetKey === targetKey && item.publicationId === publicationId);
+          if (!parent || !current() || !card?.callerFolder || !ownerReadable || edge.friendshipOnly) throw new Error("请重新打开已验证的好友对话");
+          const offer = await this.agentAction({ action: "device-folder-offer", owner, scope, targetKey, projectId: command.folderProjectId });
+          if (!current()) throw new Error("设备已变化，请重新选择");
+          const answer = await dialog.showMessageBox(parent, {
+            type: "question", message: "允许这次任务读取本机文件？",
+            detail: [offer.root, "", edge.peerMxid + " · " + card.name,
+              "对方的 Pi 和模型服务可按需查看" + (offer.truncated ? "部分" : "") + "文本文件（" + offer.count + " 个）。",
+              "仅限本次任务，最长 15 分钟。请先移除敏感内容。修改需要你确认。"].join("\n"),
+            buttons: ["允许并发送", "取消"], defaultId: 1, cancelId: 1,
+          });
+          if (answer.response !== 0) return { ...snapshot, agents: view, folderCancelled: true };
+          if (!current()) throw new Error("设备已变化，请重新选择");
+          folderToken = offer.token;
+        }
+        const delivery = await this.agentAction({ action: "prepare-device-call", owner, scope, input: { requestId, publicationId, targetKey, purpose, groupRoomId, ownerReadable, ...(folderToken && { folderToken }) } });
         if (delivery) {
           await this.publishDevicePacket(delivery);
           await this.agentAction({ action: "device-call-sent", owner, scope, requestId });
@@ -1070,6 +1096,8 @@ export class MatrixHost {
     if ((command.action === "group-public-agents-setup" || command.action === "group-participation-set" || command.action === "group-public-agent-set" ||
         command.action === "send" && command.groupAgentTargets) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 群聊");
     if (command.action === "send" && (command.agentCard || command.contactCard || command.mentionMxids || command.displayMentions) && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 会话");
+    if ((command.action === "agent-folder-review" || (command.action === "agent-call" && command.folderProjectId)) &&
+        (!expectedAccount || !expectedDeviceId)) throw new Error("请在原设备打开好友对话");
     if (command.action === "agent-ask-in-room" && (!expectedAccount || !expectedDeviceId)) throw new Error("请重新打开 Matrix 私聊");
     if (command.action === "welcome-join" && (!this.welcomeRoom || !expectedAccount || !expectedDeviceId)) throw new Error("迎新群暂时不可用");
     if ((command.action === "owner-agent-activity" || command.action === "agent-share-one") &&

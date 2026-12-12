@@ -962,3 +962,7 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 
 The interactive demo uses `marketing-scenario-weekend`, `marketing-scenario-opinion` and `marketing-scenario-make` to switch scenarios. The shared controls are `marketing-chat`, `marketing-message`, `marketing-send`, `marketing-timeline`, `marketing-invite`, `marketing-poll-option-0` and `marketing-poll-option-1`.
+
+### Caller folder controls in verified Pi conversations
+
+The optional native project selector uses `matrix-agent-folder`. A granted turn has `matrix-agent-folder-review` and, while running, `matrix-agent-folder-stop`. Each proposed change is a `matrix-agent-folder-draft` with `matrix-agent-folder-preview`, `matrix-agent-folder-apply` and `matrix-agent-folder-dismiss`. The native consent prompt is owned by Electron.

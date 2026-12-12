@@ -214,3 +214,7 @@ Each demo login gets its own copy of the three portals (`split_portals: true`); 
 Dev-only HTTP routes on the bridge listener let e2e inject incoming messages. They are enabled only with `AGENTSTUDIO_DEV=1` and protected by the internal secret:
 
 - `POST /agentstudio/dev/v1/incoming {user_mxid, portal: "mom"|"leo"|"bookclub", sender: "mom"|"leo"|"mia"|"+15550101", text}` returns 202 `{"message_id"}`. It is served on the bridge's appservice listener (`DEMO_BRIDGE_URL`, port 18101) with `Authorization: Bearer <AGENTSTUDIO_INTERNAL_SECRET>`. Errors use the API error shape: 401 `unauthenticated`, 400 `bad_request` (unknown portal, or a sender that is not in that portal), 404 `not_found` (the user has no demo login).
+
+### 在好友 Pi 对话中提供本机目录
+
+经交叉签名验证的设备通过完整名片的 `folderAgents` 列出支持目录工具的 Pi 发布标识。只有单独的 `folder-call` 请求能打开目录工具，群聊和普通好友通道不接受。来源审批与普通对话分开，运行历史按请求隔离。双方通过原 Olm 设备通道交换 `folder` 请求和响应，按设备、会话代次、发布标识、请求和随机标识核对。单次等待 25 秒。工具参数和返回值使用内存收件队列，离线不会重新开放目录。选择、撤销、修改预览与写入都在发起方完成。具体限制见 [API 说明](api.md#caller-folder-in-an-encrypted-pi-conversation)。

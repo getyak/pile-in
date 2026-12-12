@@ -123,3 +123,15 @@
 .im-agent-import .friends-options label { display: flex; }
 .im-template-dialog .matrix-agent-text { max-height: 22dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .im-template-dialog .friends-panel > details { border: 0; border-radius: 8px; background: var(--im-well); }
+
+.caller-folder-picker { position: relative; max-width: min(32vw, 180px); }
+.caller-folder-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.caller-folder-picker:focus-within { outline: 2px solid var(--im-blue); }
+.caller-folder-picker:has(select:disabled) { opacity: .55; }
+.caller-folder-review { margin: 6px 0 10px auto; width: fit-content; max-width: min(100%, 580px); font-size: 12px; color: var(--im-muted); }
+.caller-folder-review :is(div, details > div) { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.caller-folder-review :is(summary, span) { overflow-wrap: anywhere; }
+.caller-folder-review details { margin-top: 8px; border: 1px solid var(--im-line); border-radius: 10px; padding: 10px 12px; }
+.caller-folder-review summary { color: var(--im-ink); cursor: pointer; font-weight: 550; }
+.caller-folder-review details[open] summary { margin-bottom: 12px; }
+.caller-folder-review pre { margin: 4px 0 10px; padding: 9px; border-radius: 6px; background: var(--im-well); color: var(--im-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }

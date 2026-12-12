@@ -28,6 +28,7 @@ const receiptKey = (key, version) => digest(JSON.stringify([key, version]));
 const unresolvedCall = run => Boolean(run.federatedCallId && (run.stopUnconfirmed || run.status === 'unknown'));
 const roomReplyKey = (roomId, eventId) => digest(JSON.stringify([roomId, eventId]));
 function threadScope(record, run) {
+  if (record.request.callerFolder) return digest(JSON.stringify(['folder', record.id]));
   if (record.requiresReusableGrant) return digest(JSON.stringify(['matrix-dm-turn', record.scopeId, record.id]));
   return run.workspaceFiles?.length ? digest(JSON.stringify([record.scopeId, run.grantId])) : record.scopeId;
 }
@@ -65,6 +66,7 @@ export class FederatedAgentHost {
       protectedDirectories: new Set(store.list('thread').filter(thread => thread.federatedAgentScope)
         .flatMap(thread => thread.runs.filter(unresolvedCall).map(run => run.federatedCallId))),
       authorize: job => this.#assertJob(job.id, 'tool'),
+      callerTool: (job, name, args, signal) => this.#callerTool(job.id, name, args, signal),
       scopedMCP: (job, name, args, callId, signal) => this.#callMCP(job.id, name, args, callId, signal),
       readWorkspaceFile: (job, args) => this.#readWorkspaceFile(job.id, args),
       ...(this.workspaceEdits ? { proposeWorkspaceEdit: (job, args) => this.#proposeWorkspaceEdit(job.id, args) } : {}),
@@ -142,6 +144,16 @@ export class FederatedAgentHost {
     if (this.suspended || this.stop.signal.aborted) throw new APIError(409, 'agent_call_authority_paused', '来源暂时不能核对联邦工具权限');
     const job = this.#assertJob(jobId, phase);
     return { job, request: this.permissions.getRequest(job.requestKey) };
+  }
+
+  async #callerTool(jobId, name, args, signal) {
+    const job = this.#assertJob(jobId, 'tool');
+    const { scope, request } = this.permissions.getRequest(job.requestKey);
+    const origin = this.store.get(requestOrigins, job.requestKey);
+    if (!request.callerFolder || !origin?.recipientDevice || !this.options.callerTool) throw accessChanged();
+    const result = await this.options.callerTool({ scope, request, device: origin.recipientDevice, name, args, signal });
+    this.#assertJob(jobId, 'tool');
+    return result;
   }
 
   async #callMCP(jobId, name, args, callId, signal) {
@@ -366,6 +378,7 @@ export class FederatedAgentHost {
     signal.throwIfAborted();
     const context = { agentName: job.agentName, title: 'Pile In private conversation', task: request.request.purpose,
       messages: job.roomHistory ?? this.#history(thread, run, job), sources: job.sources,
+      ...(request.request.callerFolder && { callerFolder: true }),
       ...(job.federatedMCP?.length ? { externalToolsAvailable: true } : {}),
       ...(job.workspaceFiles?.length ? { workspaceFiles: job.workspaceFiles.map(({ path, revision, size }) => ({ path, revision, size })) } : {}),
       ...(job.sharedIdentity?.length ? { identityFiles: job.sharedIdentity.map(({ path, revision, text }) => ({ path, revision, text })) } : {}) };
@@ -376,7 +389,7 @@ export class FederatedAgentHost {
         bindingFingerprint: job.binding.fingerprint });
       else {
         this.#beforeDispatch(job);
-        output = await this.options.execute({ context, signal, beforeTool, readWorkspaceFile: args => this.#readWorkspaceFile(job.id, args),
+        output = await this.options.execute({ context, signal, beforeTool, callerTool: (name, args) => this.#callerTool(job.id, name, args, signal), readWorkspaceFile: args => this.#readWorkspaceFile(job.id, args),
           scopedMCP: (name, args, callId) => this.#callMCP(job.id, name, args, callId, signal),
           ...(this.workspaceEdits ? { proposeWorkspaceEdit: args => this.#proposeWorkspaceEdit(job.id, args) } : {}) });
       }

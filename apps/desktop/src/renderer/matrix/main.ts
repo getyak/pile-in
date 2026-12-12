@@ -122,12 +122,14 @@ function knownInboxContact(entry: Pick<InboxEntry, "envelope" | "sender">) {
     ((peer.initiator === account?.mxid && peer.recipient === entry.sender) || (peer.recipient === account?.mxid && peer.initiator === entry.sender)));
 }
 
+// Live folder arguments and results must never land in the durable retry queue.
+let folderInbox: InboxEntry[] = [];
 function readDeviceInbox(): InboxEntry[] {
   if (!agentInboxKey) return [];
   try {
     const value = JSON.parse(localStorage.getItem(agentInboxKey) ?? "[]") as InboxEntry[];
     const time = Date.now();
-    return Array.isArray(value) ? value.filter(entry => {
+    return Array.isArray(value) ? value.concat(folderInbox).filter(entry => {
       if (!readAgentDeviceEnvelope(entry?.envelope)) return false;
       const known = knownInboxContact(entry);
       return known === true || (known === undefined && time - entry.receivedAt < 120_000);
@@ -136,7 +138,8 @@ function readDeviceInbox(): InboxEntry[] {
 }
 
 function saveDeviceInbox(entries: InboxEntry[]) {
-  if (agentInboxKey) localStorage.setItem(agentInboxKey, JSON.stringify(entries));
+  folderInbox = entries.filter(entry => entry.envelope.kind === "folder");
+  if (agentInboxKey) localStorage.setItem(agentInboxKey, JSON.stringify(entries.filter(entry => entry.envelope.kind !== "folder")));
 }
 
 function invalidateAuthority(kind: "rooms" | "owner") {
@@ -386,6 +389,7 @@ async function restore(session: MatrixSessionRecord, signal: AbortSignal, previo
     acknowledgedContactPreferences.clear();
     client = next;
     compatibilityClient = next;
+    folderInbox = [];
     agentInboxKey = `${prefix}.agent-device-inbox`;
     syncProofBroken = false;
     acceptancePrefix = `${prefix}.accept.`;
@@ -945,6 +949,10 @@ async function sendAgentReceipt(receipt: AgentDeviceReceipt, signal: AbortSignal
     return { transactionId, eventId };
   }
   const base = { version: 1 as const, transactionId, addressedTo: recipientMxid, createdAt: receipt.createdAt, roomId: channelRoomId, membershipGeneration, channelGeneration };
+  if ("kind" in receipt.event && receipt.event.kind === "folder") {
+    return sendAgentDevice({ owner, peerIdentityKey: recipientIdentityKey, peerDevice: receipt.recipientDevice,
+      envelope: { ...base, kind: "folder", event: receipt.event } }, signal, true);
+  }
   if ("kind" in receipt.event) return sendAgentDevice({ owner, peerIdentityKey: recipientIdentityKey, peerDevice: receipt.recipientDevice,
     envelope: { ...base, kind: "identity-receipt", event: receipt.event } }, signal);
   return sendAgentDevice({ owner, peerIdentityKey: recipientIdentityKey, peerDevice: receipt.recipientDevice,
@@ -968,6 +976,7 @@ async function sendAgentDevice(delivery: AgentDeviceSend, signal: AbortSignal, n
         edge.deviceKeys[peerDevice.deviceId]?.curveKey !== peerDevice.curveKey || edge.deviceKeys[peerDevice.deviceId]?.edKey !== peerDevice.edKey))) {
     throw new MatrixActionError("等待核对 Agent 消息的收件设备");
   }
+  if ((envelope.kind === "folder" || envelope.kind === "folder-call") && !peerDevice) throw new MatrixActionError("没有指定已验证的设备");
   if (envelope.kind === "group-call") {
     const { group } = envelope;
     const observed = proof.groups?.find(candidate => candidate.roomId === group.roomId);
@@ -1678,6 +1687,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     presencePreferenceKey = undefined;
     lastPresenceSyncAt = 0;
     if (agentInboxKey) localStorage.removeItem(agentInboxKey);
+    folderInbox = [];
     agentInboxKey = undefined;
     liveSyncAt = 0;
     groupParticipation.reset();

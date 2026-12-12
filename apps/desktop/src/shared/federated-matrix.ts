@@ -381,11 +381,14 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       checkKeys("roomId", "input");
       return { action, roomId: readRoomId(raw.roomId), input: readTemplateImport(raw.input) };
     case "agent-call": {
-      checkKeys("roomId", "requestId", "publicationId", "targetKey", "purpose", "groupRoomId", "ownerReadable");
+      checkKeys("roomId", "requestId", "publicationId", "targetKey", "purpose", "groupRoomId", "ownerReadable", "folderProjectId");
+      const folder = raw.folderProjectId;
+      if (folder !== undefined && (typeof folder !== "string" || !/^project_[a-f0-9-]{36}$/.test(folder) ||
+          raw.ownerReadable !== true || raw.groupRoomId !== undefined)) throw new Error("目录仅适用于已验证的好友私聊");
       if (raw.ownerReadable !== undefined && (raw.ownerReadable !== true || raw.groupRoomId !== undefined)) throw new Error("无效的对话记录共享确认");
       const requestId = agentIdentifier(raw.requestId), purpose = field(raw.purpose, "调用内容", 8000);
       if (requestId.length < 16 || requestId.length > 64 || purpose.length > matrixFriendAgentQuestionLimit || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(purpose)) throw new Error("无效的 Agent 调用内容");
-      return { action, ...readAgentConversation(raw), requestId, publicationId: agentIdentifier(raw.publicationId), targetKey: readAgentTargetKey(raw.targetKey), purpose, ...(raw.ownerReadable === true ? { ownerReadable: true } : {}) };
+      return { action, ...readAgentConversation(raw), requestId, publicationId: agentIdentifier(raw.publicationId), targetKey: readAgentTargetKey(raw.targetKey), purpose, ...(typeof folder === "string" && { folderProjectId: folder }), ...(raw.ownerReadable === true ? { ownerReadable: true } : {}) };
     }
     case "agent-ask-in-room": {
       checkKeys("roomId", "publicationId", "targetKey", "text", "transactionId", "replyTo", "message");
@@ -397,6 +400,14 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       const message = readFriendAgentMessage(raw.message, text);
       return { action, roomId: readRoomId(raw.roomId), publicationId: agentIdentifier(raw.publicationId),
         targetKey: readAgentTargetKey(raw.targetKey), text, transactionId, ...(replyTo && { replyTo }), ...(message && { message }) };
+    }
+    case "agent-folder-review": {
+      checkKeys("roomId", "requestId", "targetKey", "choice", "draftId");
+      const { choice, draftId } = raw;
+      if ((choice !== "apply" && choice !== "dismiss" && choice !== "stop") ||
+        (choice === "stop" ? draftId !== undefined : typeof draftId !== "string" || !/^[a-f0-9-]{36}$/.test(draftId))) throw new Error("无效的修改提案");
+      return { action, roomId: readRoomId(raw.roomId), requestId: agentIdentifier(raw.requestId), targetKey: readAgentTargetKey(raw.targetKey),
+        choice, ...(typeof draftId === "string" && { draftId }) };
     }
     case "agent-project-save":
       checkKeys("roomId", "requestId", "targetKey");
