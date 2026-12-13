@@ -505,3 +505,30 @@ test('always-policy group output remains unpublished while the model is still pr
   const during = f.app.store.require('thread', chat.id).runs[0].progress?.text || ''; release(); await f.wait(chat.id, thread => thread.runs[0]?.status === 'completed');
   assert.equal(during, '');
 });
+
+test('group agents can independently quote a peer or the user without changing run ownership', async t => {
+  let peerId;
+  const f = await fixture(t, (context, input) => {
+    assert.match(input.prompt, /"replyTo":"exact message id"/);
+    return { action: 'reply', text: context.agentIdentity.handle,
+      replyTo: context.agentIdentity.handle === 'writer' ? context.currentMessageId : peerId };
+  });
+  const writer = await contact(f, 'writer'), reviewer = await contact(f, 'reviewer');
+  const chat = await group(f, [writer.id, reviewer.id]);
+  await send(f, chat, '@writer 写一份行程');
+  const first = await f.wait(chat.id, item => item.runs[0]?.status === 'completed');
+  peerId = first.messages.at(-1).id;
+  assert.equal(first.messages.at(-1).replyTo, first.messages[0].id);
+  await send(f, chat, '@all 大家各自补充意见');
+  const done = await f.wait(chat.id, item => item.runs.length === 3 && item.runs.every(run => run.status === 'completed'));
+  for (const run of done.runs.slice(1)) {
+    const reply = done.messages.find(message => message.runId === run.id);
+    assert.equal(reply.replyTo, run.contactId === reviewer.id ? peerId : run.messageId);
+    assert.equal(run.messageId, done.messages[2].id);
+  }
+  peerId = 'unseen-message';
+  await send(f, chat, '@reviewer 再看一次');
+  const last = await f.wait(chat.id, item => item.runs[3]?.status === 'completed');
+  assert.equal(last.messages.at(-1).text, 'reviewer');
+  assert.equal(last.messages.at(-1).replyTo, undefined);
+});
