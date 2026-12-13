@@ -258,25 +258,15 @@ struct RoomPinnedStrip<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "pin.fill")
-                    .imageScale(.small)
-                    .accessibilityHidden(true)
-                Text("Pinned")
-            }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(RoomTheme.secondaryText)
-                .padding(.leading, 21)
-                .accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) { content }
-                    .padding(.horizontal, 15)
-                    .padding(.vertical, 4)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .scrollIndicators(.hidden)
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 4) { content }
+                .scrollTargetLayout()
+                .padding(.vertical, 5)
         }
+        .contentMargins(.horizontal, 12, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .fixedSize(horizontal: false, vertical: true)
+        .scrollIndicators(.hidden)
     }
 }
 
@@ -287,13 +277,22 @@ struct RoomPinnedIdentity<Avatar: View>: View {
     var presence: RoomDirectoryPresence? = nil
     @ViewBuilder let avatar: Avatar
 
-    @ScaledMetric(relativeTo: .footnote) private var width: CGFloat = 106
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 7) {
             avatar
                 .roomDirectoryPresence(presence)
+                .overlay(alignment: .topLeading) {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(32))
+                        .foregroundStyle(RoomTheme.onAccent)
+                        .frame(width: 17, height: 17)
+                        .background(RoomTheme.accent, in: Circle())
+                        .overlay(Circle().stroke(RoomTheme.page, lineWidth: 2))
+                        .offset(x: -2, y: -1)
+                }
                 .overlay(alignment: .topTrailing) {
                     if unread != nil {
                         RoomChatUnreadIndicator(count: unreadCount)
@@ -305,10 +304,14 @@ struct RoomPinnedIdentity<Avatar: View>: View {
             Text(name)
                 .font(.footnote.weight(.medium))
                 .multilineTextAlignment(.center)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                .minimumScaleFactor(0.87)
+                .truncationMode(.tail)
         }
-        .frame(width: width)
+        .containerRelativeFrame(.horizontal) { available, _ in
+            let columns = dynamicTypeSize.isAccessibilitySize ? 2 : max(3, floor(available / 87))
+            return (available + 4) / CGFloat(columns) - 4
+        }
         .padding(.vertical, 3)
         .foregroundStyle(.primary)
         .contentShape(.rect)

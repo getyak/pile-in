@@ -538,19 +538,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         continueAfterFailure = false
         let (app, endpoint) = try await openIMFixture()
         defer { app.terminate() }
-        let fixture: Contract = try await read("contract", at: endpoint)
         let sent: Status = try await read("live-friend-message", at: endpoint)
         XCTAssertTrue(sent.ok)
         let cached = "Desktop followed up while the chat was open."
         wait(message(cached, in: app))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        wait(message(cached, in: app))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
         app.terminate()
 
         let fields = [URLQueryItem(name: "action", value: "messages")]
         let held: Status = try await read("hold-im", at: endpoint, queryItems: fields)
         XCTAssertTrue(held.ok)
         app.launch()
-        wait(identified("room-chat-list", in: app))
-        tap(identified("room-chat-" + fixture.peerCode, in: app))
+        wait(identified("room-chat-detail", in: app))
         wait(message(cached, in: app), timeout: 6)
         let released: Status = try await read("release-im", at: endpoint, queryItems: fields)
         XCTAssertTrue(released.ok, "The chat should already be readable while its latest network request is held.")

@@ -100,6 +100,14 @@ struct RoomChatView: View {
         var id: String { message.timelineID }
     }
 
+    @State private var lastRead: (key: TimelineLoad, time: ContinuousClock.Instant)?
+
+    private var timelineLoad: TimelineLoad {
+        TimelineLoad(phase: isActiveChat ? scenePhase : .inactive,
+                     friendsGeneration: chat.kind == .agent ? nil : store.friendsTimelineGeneration,
+                     agentActivity: chat.kind == .agent ? chat.time : nil)
+    }
+
     private struct TimelineLoad: Equatable {
         let phase: ScenePhase
         let friendsGeneration: Int?
@@ -771,10 +779,13 @@ struct RoomChatView: View {
         .onChange(of: replyTargetIsVisible) { _, visible in
             if !visible { replyTarget = nil }
         }
-        .task(id: TimelineLoad(phase: isActiveChat ? scenePhase : .inactive,
-                               friendsGeneration: chat.kind == .agent ? nil : store.friendsTimelineGeneration,
-                               agentActivity: chat.kind == .agent ? chat.time : nil)) {
+        .task(id: timelineLoad) {
             guard isActiveChat, scenePhase == .active else { return }
+            if let lastRead, lastRead.key == timelineLoad, store.messages[chat.id] != nil {
+                // A quick app switch should not restart the polling interval.
+                let deadline = lastRead.time.advanced(by: .seconds(chat.kind == .agent ? 3 : 20))
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            }
             await refreshTimeline()
             if !Task.isCancelled { store.startFriendsText(in: chat) }
             while !Task.isCancelled {
@@ -791,10 +802,14 @@ struct RoomChatView: View {
     }
 
     private func refreshTimeline() async {
+        let key = timelineLoad
         let loaded = await store.loadMessages(chat: chat)
         guard !Task.isCancelled else { return }
         attemptedLoad = true
-        if loaded { timelineReadGeneration += 1 }
+        if loaded {
+            lastRead = (key, .now)
+            timelineReadGeneration += 1
+        }
     }
 
     private func groupPinsBar(_ pins: [RoomFriendGroupPin], access: RoomFriendGroupPinAccess,
