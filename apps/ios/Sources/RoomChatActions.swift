@@ -58,11 +58,22 @@ struct RoomChatSharePanel: View {
                                 if forward(chat) { dismiss() }
                                 else { failed = true }
                             } label: {
-                                RoomIdentityRow(name: chat.title,
+                                if chat.id.hasPrefix("DV-") {
+                                    Label {
+                                        VStack(alignment: .leading) {
+                                            Text(chat.title)
+                                            Text("My devices").font(.subheadline).foregroundStyle(.secondary)
+                                        }
+                                    } icon: {
+                                        Image(systemName: "desktopcomputer.and.iphone").foregroundStyle(RoomTheme.accent)
+                                    }
+                                } else {
+                                    RoomIdentityRow(name: chat.title,
                                                 detail: chat.kind == .group ? groupDetail : chat.id,
                                                 kind: chat.avatarKind,
                                                 avatar: .init(personID: chat.kind == .friend ? chat.id : nil,
                                                               members: chat.avatarMembers))
+                                }
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("room-chat-forward-" + chat.id)

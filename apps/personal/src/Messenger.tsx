@@ -1,3 +1,4 @@
+import { DeviceChats } from "./DeviceChats";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
@@ -1476,7 +1477,7 @@ function Messenger() {
   }
   const friendPreferences = new Map(friendsState?.contactPreferences?.map(value => [value.code, value]));
   const activeFriend = friendsChat && friendsChat.actorCode === friendsActorCode && friendsChat.origin === friendsState?.origin
-    ? officialFriends.get(friendsChat.code) : undefined;
+    ? officialFriends.get(friendsChat.code) ?? friendsState?.devicePeers?.find(peer => peer.code === friendsChat.code) : undefined;
   useEffect(() => {
     if (friendsChat && !activeFriend) {
       pendingReadOpen.current = undefined;
@@ -1486,10 +1487,11 @@ function Messenger() {
   }, [friendsChat, activeFriend]);
 
   const openFriendChat = (person: { code: string }, ready?: () => void) => {
-    if (!friendsActorCode || !officialFriends.has(person.code)) return;
+    const device = friendsState?.devicePeers?.some(peer => peer.code === person.code);
+    if (!friendsActorCode || (!device && !officialFriends.has(person.code))) return;
     const key = `direct/${person.code}`;
     // The list supplies its own captured version. Contact entry points need the same explicit open.
-    pendingReadOpen.current = { key, ready: ready ?? (activeFriend?.code !== person.code ? conversationReading.prepareOpen(key) : undefined) };
+    pendingReadOpen.current = device ? undefined : { key, ready: ready ?? (activeFriend?.code !== person.code ? conversationReading.prepareOpen(key) : undefined) };
     cancelNotificationRouting();
     viewEpoch.current += 1;
     setAgentActivity(undefined);
@@ -1825,6 +1827,7 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
+        {screen === "chats" && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
         {screen === "chats" && <ConversationList threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
           onOpen={async id => {

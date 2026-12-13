@@ -851,3 +851,8 @@
 "Live Activities are unavailable. Check Settings and try again." = "实时活动暂不可用，请检查系统设置后重试。";
 "Review" = "处理";
 "Sent" = "已发送";
+
+"My devices" = "我的设备";
+"Open Agent chat" = "打开 Agent 对话";
+"Copy draft to Agent chat" = "复制草稿到 Agent 对话";
+"Copy to Agent chat" = "复制到 Agent 对话";

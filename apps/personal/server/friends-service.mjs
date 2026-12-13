@@ -884,6 +884,87 @@ class FriendDirectory {
     return this.db.prepare('SELECT id,seq FROM messages WHERE id=? AND low=? AND high=?').get(messageId, ...pair);
   }
 
+  // A device thread belongs to two live sign-ins, not the account-wide friend graph.
+  // A new session on the same machine cannot inherit either endpoint.
+  devicePeers(owner, current, target) {
+    const sessions = this.db.prepare(`
+      SELECT token_hash, browser, device_name, device_kind, device_key
+      FROM friend_login_sessions WHERE code=? AND expires_at>?
+      ORDER BY expires_at DESC, token_hash LIMIT 100
+    `).all(owner, this.clock());
+    if (!sessions.some(row => row.token_hash === current)) return target === undefined ? [] : undefined;
+    const peers = sessions.filter(row => row.token_hash !== current);
+    const peerCode = peer => 'DV-' + digest(JSON.stringify([owner, current, peer])).slice(0, 32);
+    if (target !== undefined) return peers.find(row => peerCode(row.token_hash) === target)?.token_hash;
+    const source = this.db.prepare(`SELECT source_id FROM mobile_discovered_sources WHERE owner=? AND publisher_device=?
+      UNION SELECT source_id FROM mobile_sources WHERE owner=? AND publisher_device=?`);
+    const latest = this.db.prepare('SELECT seq, created_at FROM device_messages WHERE sender=? AND recipient=? ORDER BY seq DESC LIMIT 1');
+    const unread = this.db.prepare('SELECT seq FROM device_messages WHERE sender=? AND recipient=? AND seen=0 LIMIT 1');
+    const names = peers.map(row => row.device_name || (row.browser ? 'Web' :
+      ({ iphone: 'iPhone', ipad: 'iPad', mac: 'Mac' })[row.device_kind] || 'Pile In'));
+    return peers.map((row, i) => {
+      const peer = row.token_hash;
+      const code = peerCode(peer);
+      const name = names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : names[i] + ' · ' + code.slice(-6);
+      const lastMessageAt = Math.max(latest.get(current, peer)?.created_at || 0, latest.get(peer, current)?.created_at || 0);
+      return { code, name, kind: row.device_kind || (row.browser ? 'browser' : 'app'),
+        sourceIds: row.browser ? [] : source.all(owner, row.device_key, owner, row.device_key).map(r => r.source_id),
+        unread: Boolean(unread.get(peer, current)), ...(lastMessageAt && { lastMessageAt }) };
+    });
+  }
+
+  deviceConversation(owner, current, input) {
+    return this.transaction(() => {
+      const other = this.devicePeers(owner, current, input.code);
+      if (!other || input.groupId !== undefined) throw forbidden();
+      const pair = [current, other, other, current];
+      const condition = '((sender=? AND recipient=?) OR (sender=? AND recipient=?))';
+      const find = id => {
+        if (typeof id !== 'string' || !messagePattern.test(id)) throw invalid();
+        return this.db.prepare('SELECT * FROM device_messages WHERE id=? AND ' + condition).get(id, ...pair);
+      };
+      const project = row => ({
+        ...this.message({ ...row, sender: row.sender === current ? owner : input.code }),
+        ...(input.includeOutgoingReceipts && row.sender === current &&
+          { outgoingClientId: row.client_id, receipt: committedReceipt(row.client_id, row.id) }),
+      });
+      if (input.action === 'send') {
+        const clientId = receiptKey(input.clientId);
+        const payload = messageInput(input, 4000, { typed: true });
+        const text = validString(payload.text, 4000);
+        const receipt = wantsSendReceipt(input);
+        if (payload.parts || !hasVisibleText(text)) throw invalid();
+        const reply = input.replyTo ?? null;
+        if (reply !== null && !find(reply)) throw forbidden();
+        const old = this.db.prepare('SELECT * FROM device_messages WHERE sender=? AND client_id=?').get(current, clientId);
+        if (old && (old.recipient !== other || old.text !== text || old.reply_to !== reply)) throw conflict();
+        const row = old || { id: randomUUID(), sender: current, text, created_at: this.clock(), reply_to: reply };
+        if (!old) {
+          this.db.prepare(`INSERT INTO device_messages(id,sender,recipient,client_id,text,created_at,reply_to)
+            VALUES (?,?,?,?,?,?,?)`).run(row.id, current, other, clientId, text, row.created_at, reply);
+          this.bump(owner);
+        }
+        return { message: project(row), ...(receipt && { receipt: committedReceipt(clientId, row.id) }) };
+      }
+      if (input.action === 'read-position') {
+        if (input.messageId === undefined) return { messageId: this.db.prepare(
+          'SELECT id FROM device_messages WHERE sender=? AND recipient=? AND seen=1 ORDER BY seq DESC LIMIT 1'
+        ).get(other, current)?.id ?? null };
+        const target = find(input.messageId);
+        if (!target) throw forbidden();
+        if (this.db.prepare('UPDATE device_messages SET seen=1 WHERE sender=? AND recipient=? AND seq<=? AND seen=0')
+          .run(other, current, target.seq).changes) this.bump(owner);
+        return { messageId: target.id };
+      }
+      const before = input.action === 'message-history' ? find(input.beforeMessageId) : null;
+      if (input.action === 'message-history' && !before) throw forbidden();
+      const rows = this.db.prepare('SELECT * FROM device_messages WHERE ' + condition + ' AND seq<? ORDER BY seq DESC LIMIT 101')
+        .all(...pair, before?.seq ?? Number.MAX_SAFE_INTEGER);
+      const messages = rows.slice(0, 100).reverse().map(project);
+      return { messages, ...(rows.length > 100 && { historyCursor: messages[0].id }) };
+    }, ['send', 'read-position'].includes(input.action));
+  }
+
   messages(code, peer, verified, imageWrites, beforeMessageId, includeOutgoingReceipts = false) {
     return this.transaction(() => {
       const pair = this.messagePair(code, peer);
@@ -1400,6 +1481,18 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
   directory.groups.dining.expire();
   const accounts = new FriendsAccounts(directory, sendCode, [...providerConfigs.keys()]);
   const providerLogin = providerConfigs.size ? new FriendsProviderLogin(accounts, providerConfigs) : null;
+  directory.db.exec(`
+    CREATE TABLE IF NOT EXISTS device_messages (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+      sender TEXT NOT NULL REFERENCES friend_login_sessions(token_hash) ON DELETE CASCADE,
+      recipient TEXT NOT NULL REFERENCES friend_login_sessions(token_hash) ON DELETE CASCADE,
+      client_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, reply_to TEXT,
+      seen INTEGER NOT NULL DEFAULT 0, UNIQUE(sender, client_id), CHECK(sender<>recipient)
+    );
+    CREATE INDEX IF NOT EXISTS device_messages_pair ON device_messages(sender,recipient,seq);
+    CREATE INDEX IF NOT EXISTS device_messages_unread ON device_messages(recipient,sender) WHERE seen=0;
+    CREATE INDEX IF NOT EXISTS device_messages_recipient ON device_messages(recipient);
+  `);
   const mobileSources = new FriendsMobileSources(directory.db, clock, owner => directory.bump(owner));
   directory.mobileSources = mobileSources;
   const ownedWorkspaceRelay = new OwnedWorkspaceRelay(directory, dataDir);
@@ -1872,7 +1965,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       }
       const identity = session || !accountIdentity.browser ? accountIdentity : readAccountToken(request, cookieKey(cookieName));
       const profile = accounts.required ? session && { code: session.code, name: session.name } : directory.account(identity.token);
-      const state = (person, currentSession) => ({
+      const state = (person, currentSession, token = accountIdentity.token) => ({
         ...directory.state(person, Boolean(currentSession)),
         cardProfiles: true,
         avatarAppearances: true,
@@ -1897,6 +1990,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           requestActors: true,
           friendJoinActor: true,
           readPositions: true,
+          devicePeers: directory.devicePeers(person.code, digest(token)),
           friendInbox: directory.friendInbox(person.code),
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
@@ -1975,8 +2069,9 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         const loginIdentity = { ...identity, deviceInfo: readFriendsLoginDevice(request.headers, identity.browser) };
         const verified = isProvider ? providerLogin.finish(input, loginIdentity) : accounts.verify(input, loginIdentity,
           linking ? (emailKey, now) => providerLogin.confirmEmail(input, identity, emailKey, now) : undefined);
+        directory.bump(verified.profile.code);
         return json(response, 200, {
-          ...state(verified.profile, true),
+          ...state(verified.profile, true, verified.token),
           ...(!identity.browser && { sessionToken: verified.token, legacyLinked: verified.legacyLinked }),
         }, identity.browser ? { 'Set-Cookie': cookie(accountCookieName, verified.token, sessionSeconds) } : {});
       }
@@ -1992,6 +2087,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       }
       if (input.action === 'auth-logout') {
         accounts.logout(identity);
+        if (session) directory.bump(session.code);
         return json(response, 200, state(null, null), identity.browser ? { 'Set-Cookie': cookie(accountCookieName, '', 0) } : {});
       }
       if (input.action === 'register') {
@@ -2073,6 +2169,11 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         checkRate(buckets, `${input.action}:${digest(identity.token)}`, 90);
       } else checkRate(buckets, `account:${code}`, 90);
       if (['request', 'join', 'lookup', 'invite'].includes(input.action)) checkRate(buckets, `contacts:${code}`, 20);
+      if (typeof input.code === 'string' && input.code.startsWith('DV-') &&
+          ['messages', 'message-history', 'send', 'read-position'].includes(input.action)) {
+        if (!session) throw mustLogin();
+        return json(response, 200, directory.deviceConversation(code, digest(accountIdentity.token), input));
+      }
       let result;
       switch (input.action) {
         case 'contact-preferences-set': result = directory.setContactPreferences(code, input); break;
