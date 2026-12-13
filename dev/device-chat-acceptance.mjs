@@ -54,6 +54,10 @@ try {
     await pages[from].getByTestId('friends-send').click();
     await expect(pages[to].getByTestId('friends-chat')).toContainText(text, { timeout: 15000 });
   }
+  const file = { name: '设备传输.txt', mimeType: 'text/plain', buffer: Buffer.from('跨设备传输'.repeat(4500)) };
+  await pages[1].getByTestId('friends-media-input').setInputFiles(file, { timeout: 8000 });
+  await pages[1].getByTestId('friends-send').click();
+  await expect(pages[0].getByTestId('friends-media-open')).toBeVisible({ timeout: 15000 });
   await pages[0].screenshot({ path: join(evidence, 'devices-web.png') });
   console.log('PASS two independent sign-ins exchange device messages in the normal friend composer');
 } finally {

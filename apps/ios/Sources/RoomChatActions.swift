@@ -105,6 +105,7 @@ enum RoomChatPhotoSelection: Equatable {
 struct RoomChatAttachmentPanel: View {
     let allowPhotos: Bool
     let allowFiles: Bool
+    let directFiles: Bool
     let contacts: [RoomFriend]
     let selectPhoto: (RoomChatPhotoSelection) -> Void
     let selectFiles: () -> Void
@@ -158,7 +159,7 @@ struct RoomChatAttachmentPanel: View {
                             Button(action: selectFiles) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Label("Files & Drives", systemImage: "folder")
-                                    Text("Choose a text file from Files or a connected drive.")
+                                    Text(directFiles ? "Choose a file up to 16 MB." : "Choose a text file from Files or a connected drive.")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                 }

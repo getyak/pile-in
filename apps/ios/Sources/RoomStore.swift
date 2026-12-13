@@ -2674,8 +2674,54 @@ final class RoomStore {
 
     func friendMediaScope(in chat: RoomChat) -> RoomFriendsHistoryContext.Scope? {
         guard contactState?.friendMediaVersion == 1, let scope = friendsConversationScope(in: chat) else { return nil }
+        if case .device = scope { return contactState?.deviceMediaVersion == 1 ? scope : nil }
         if chat.kind == .friend, case .accepted = scope { return scope }
         return chat.kind == .group ? scope : nil
+    }
+
+    func sendDirectFile(_ file: RoomDirectFile, chat: RoomChat, scope: RoomFriendsHistoryContext.Scope) async throws {
+        struct Offset: Decodable, Sendable { let id: String; let offset: Int }
+        guard let current = account, chat.kind == .friend, let caption = file.caption else { throw CancellationError() }
+        let sessionID = accountSessionID
+        func checkAccess() throws {
+            try Task.checkCancellation()
+            guard accountSessionID == sessionID, friendMediaScope(in: chat) == scope else { throw CancellationError() }
+        }
+        let error = RoomServerError(status: 409, message: String(localized: "Couldn’t confirm the upload. Retry to resume."))
+        let api = FriendsTransport(http: http, origin: current.origin)
+        let base = ["actorCode": current.profile.code, "id": file.id]
+        let hash = await Task.detached { SHA256.hash(data: file.data).map { String(format: "%02x", $0) }.joined() }.value
+        try checkAccess()
+        var fields = base
+        fields["code"] = chat.id
+        fields["name"] = file.name
+        fields["mime"] = file.mime
+        fields["sha256"] = hash
+        var cursor = try await api.action(Offset.self, "media-start", token: current.token, fields: fields,
+                                          numbers: ["bytes": file.data.count])
+        let size = RoomFriendMediaFile.chunkBytes
+        guard cursor.id == file.id, (0...file.data.count).contains(cursor.offset),
+              cursor.offset == file.data.count || cursor.offset % size == 0 else { throw error }
+        while cursor.offset < file.data.count {
+            try checkAccess()
+            let end = min(cursor.offset + size, file.data.count)
+            var chunk = base
+            chunk["base64"] = file.data[cursor.offset..<end].base64EncodedString()
+            cursor = try await api.action(Offset.self, "media-append", token: current.token, fields: chunk,
+                                          numbers: ["offset": cursor.offset])
+            guard cursor.id == file.id, cursor.offset == end else { throw error }
+        }
+        try checkAccess()
+        var send = ["actorCode": current.profile.code, "code": chat.id, "clientId": file.clientID]
+        send["replyTo"] = file.replyID
+        var parts = [["type": "media", "id": file.id]]
+        if !caption.isEmpty { parts.insert(["type": "text", "text": caption], at: 0) }
+        let result = try await api.action(SentMessage.self, "send", token: current.token, fields: send,
+                                           numbers: ["receiptVersion": 1], objects: ["content": ["version": 1, "parts": parts]])
+        try checkAccess()
+        guard result.confirms(file.clientID, messageID: result.message.id, required: true),
+              result.message.from == current.profile.code, result.message.content?.files?.first?.sha256 == hash else { throw error }
+        _ = await loadMessages(chat: chat)
     }
 
     func previewFriendMedia(_ file: RoomFriendMediaFile, messageID: String, chat: RoomChat) async throws -> URL {

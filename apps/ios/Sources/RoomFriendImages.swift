@@ -177,3 +177,69 @@ struct RoomFriendPhotoPreview: View {
         }
     }
 }
+
+/// A fresh selection owns both identifiers. Retries resume the same upload and send.
+struct RoomDirectFile: Sendable {
+    let id = UUID().uuidString.lowercased()
+    let clientID = UUID().uuidString.lowercased()
+    let name: String
+    let mime: String
+    let data: Data
+    var caption: String?
+    var replyID: String?
+
+    static func read(_ url: URL) throws -> RoomDirectFile {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let limit = RoomFriendMediaFile.maximumBytes
+        guard let data = try handle.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit,
+              url.lastPathComponent.utf16.count <= 180 else {
+            throw RoomServerError(status: 400, message: String(localized: "Choose a nonempty file up to 16 MB with a shorter name."))
+        }
+        let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+        return RoomDirectFile(name: url.lastPathComponent, mime: type ?? "application/octet-stream", data: data)
+    }
+}
+
+/// Render a bounded preview only for small images. Other files open on demand.
+struct RoomDirectFileLabel: View {
+    let file: RoomFriendMediaFile
+    let preview: ((RoomFriendMediaFile) async throws -> URL)?
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(uiImage: thumbnail).resizable().scaledToFit()
+                    .frame(maxWidth: 220, maxHeight: 260)
+                    .clipShape(.rect(cornerRadius: 14))
+                    .accessibilityLabel(file.name)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: file.icon).font(.title3)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(file.name).lineLimit(2).truncationMode(.middle)
+                        Text(Int64(file.bytes), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "arrow.down.circle").font(.title3)
+                }.frame(minHeight: 44)
+            }
+        }
+        .task(id: file.id) {
+            guard file.type == "image", file.bytes <= 2 * 1024 * 1024, thumbnail == nil,
+                  let url = try? await preview?(file) else { return }
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            let image = await Task.detached {
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return Optional<CGImage>.none }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 660
+                ] as CFDictionary)
+            }.value
+            if !Task.isCancelled, let image { thumbnail = UIImage(cgImage: image) }
+        }
+    }
+}

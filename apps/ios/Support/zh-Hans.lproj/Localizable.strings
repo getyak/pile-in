@@ -856,3 +856,8 @@
 "Open Agent chat" = "打开 Agent 对话";
 "Copy draft to Agent chat" = "复制草稿到 Agent 对话";
 "Copy to Agent chat" = "复制到 Agent 对话";
+"Choose a file up to 16 MB." = "选择不超过 16 MB 的文件。";
+"Choose a nonempty file up to 16 MB with a shorter name." = "请选择非空、名称不超过 180 个字符且不超过 16 MB 的文件。";
+"Couldn’t confirm the upload. Retry to resume." = "未确认发送结果，点重试继续上传。";
+"Touch and hold to dictate into the draft." = "长按说话，松开后转成文字草稿。";
+"Remove attachment" = "移除附件";

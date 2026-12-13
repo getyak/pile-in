@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 struct RoomChatDictationButton: View {
+    var inputPress: RoomDictationPressGesture.Event? = nil
     let isEnabled: Bool
     @Binding var isDictating: Bool
     let onTranscript: @MainActor (String) -> Void
@@ -22,6 +23,9 @@ struct RoomChatDictationButton: View {
 
     var body: some View {
         control
+        .onChange(of: inputPress) { _, event in
+            if let event { handlePress(event) }
+        }
         .onChange(of: dictation.phase) { _, phase in
             isDictating = phase != .idle
             if phase == .idle { press = nil }
@@ -213,8 +217,8 @@ struct RoomChatDictationButton: View {
     }
 }
 
-private struct RoomDictationPressGesture: UIGestureRecognizerRepresentable {
-    enum Event {
+struct RoomDictationPressGesture: UIGestureRecognizerRepresentable {
+    enum Event: Equatable {
         case began(Double), changed(Double), ended(Double), cancelled
     }
 

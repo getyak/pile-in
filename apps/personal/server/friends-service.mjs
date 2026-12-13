@@ -924,7 +924,7 @@ class FriendDirectory {
         return this.db.prepare('SELECT * FROM device_messages WHERE id=? AND ' + condition).get(id, ...pair);
       };
       const project = row => ({
-        ...this.message({ ...row, sender: row.sender === current ? owner : input.code }),
+        ...this.message({ ...row, sender: row.sender === current ? owner : input.code }, undefined, true),
         ...(input.includeOutgoingReceipts && row.sender === current &&
           { outgoingClientId: row.client_id, receipt: committedReceipt(row.client_id, row.id) }),
       });
@@ -933,15 +933,17 @@ class FriendDirectory {
         const payload = messageInput(input, 4000, { typed: true });
         const text = validString(payload.text, 4000);
         const receipt = wantsSendReceipt(input);
-        if (payload.parts || !hasVisibleText(text)) throw invalid();
+        if (!hasVisibleText(text)) throw invalid();
         const reply = input.replyTo ?? null;
         if (reply !== null && !find(reply)) throw forbidden();
         const old = this.db.prepare('SELECT * FROM device_messages WHERE sender=? AND client_id=?').get(current, clientId);
-        if (old && (old.recipient !== other || old.text !== text || old.reply_to !== reply)) throw conflict();
+        if (old && (old.recipient !== other || old.text !== text || old.reply_to !== reply ||
+            !this.media.matches(old.id, payload.parts))) throw conflict();
         const row = old || { id: randomUUID(), sender: current, text, created_at: this.clock(), reply_to: reply };
         if (!old) {
           this.db.prepare(`INSERT INTO device_messages(id,sender,recipient,client_id,text,created_at,reply_to)
             VALUES (?,?,?,?,?,?,?)`).run(row.id, current, other, clientId, text, row.created_at, reply);
+          if (payload.parts) this.media.attach(owner, this.media.destination(owner, input, current), row.id, payload.parts);
           this.bump(owner);
         }
         return { message: project(row), ...(receipt && { receipt: committedReceipt(clientId, row.id) }) };
@@ -1489,6 +1491,10 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       client_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, reply_to TEXT,
       seen INTEGER NOT NULL DEFAULT 0, UNIQUE(sender, client_id), CHECK(sender<>recipient)
     );
+    CREATE TRIGGER IF NOT EXISTS device_attachment_cleanup AFTER DELETE ON device_messages BEGIN
+      DELETE FROM friend_message_media WHERE message_id=OLD.id;
+      DELETE FROM friend_message_parts WHERE message_id=OLD.id;
+    END;
     CREATE INDEX IF NOT EXISTS device_messages_pair ON device_messages(sender,recipient,seq);
     CREATE INDEX IF NOT EXISTS device_messages_unread ON device_messages(recipient,sender) WHERE seen=0;
     CREATE INDEX IF NOT EXISTS device_messages_recipient ON device_messages(recipient);
@@ -1986,7 +1992,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           profileAgents: directory.profileAgents(person.code),
           messageReactions: true,
           ...(!accountIdentity.browser && { agentExcerptDrafts: true, outgoingMessageReceipts: true }),
-          friendMediaVersion: 1,
+          friendMediaVersion: 1, deviceMediaVersion: 1,
           requestActors: true,
           friendJoinActor: true,
           readPositions: true,
@@ -2232,10 +2238,10 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         case 'message-history': result = directory.messageHistory(code, input); break;
         case 'read-position': result = directory.readPosition(code, input); break;
         case 'conversation-read': result = directory.setConversationRead(code, input); break;
-        case 'media-start': result = directory.media.start(code, input); break;
-        case 'media-append': result = directory.media.append(code, input); break;
-        case 'media-abandon': result = directory.media.abandon(code, input); break;
-        case 'media-read': result = directory.media.read(code, input); break;
+        case 'media-start': result = directory.media.start(code, input, digest(accountIdentity.token)); break;
+        case 'media-append': result = directory.media.append(code, input, digest(accountIdentity.token)); break;
+        case 'media-abandon': result = directory.media.abandon(code, input, digest(accountIdentity.token)); break;
+        case 'media-read': result = directory.media.read(code, input, digest(accountIdentity.token)); break;
         case 'send':
           result = directory.send(code, input);
           mobilePush.kick();
