@@ -1017,7 +1017,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
 
         let chat = identified("room-chat-" + contacts.other, in: app)
         wait(chat)
-        chat.swipeRight(velocity: .fast)
+        // Start near the leading edge so both leading actions pass the full-swipe threshold.
+        let start = chat.coordinate(withNormalizedOffset: .init(dx: 0.08, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: chat.coordinate(withNormalizedOffset: .init(dx: 0.98, dy: 0.5)))
         let pinnedChat = identified("room-chat-pinned-" + contacts.other, in: app)
         wait(pinnedChat)
         capturePinned("Chats with pinned conversation", pin: pinnedChat, in: app)
