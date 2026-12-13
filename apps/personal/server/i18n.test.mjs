@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { groupText } from './group-sharing.mjs';
+import { ProjectResources } from './project-resources.mjs';
 import { MCPAccess } from './mcp-access.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { activeServerLocale, t, withRequestLocale } from './i18n.mjs';
@@ -67,6 +68,19 @@ test('tool and group validation helpers use the current request language', () =>
   withRequestLocale({ 'accept-language': 'ja' }, () => {
     assert.throws(() => groupText('abcdef', 5), {
       status: 400, code: 'invalid_input', message: '5 文字以内で入力してください。',
+    });
+  });
+});
+
+test('a project path reports the required kind in the request language', async () => {
+  const resources = new ProjectResources({ require: () => project });
+  const project = await resources.inspect(import.meta.dirname);
+  await withRequestLocale({ 'accept-language': 'en' }, async () => {
+    await assert.rejects(resources.target('fixture', 'i18n.test.mjs', true), {
+      status: 403, code: 'project_scope', message: 'This path isn’t a directory.',
+    });
+    await assert.rejects(resources.target('fixture', '', false), {
+      status: 403, code: 'project_scope', message: 'This path isn’t a file.',
     });
   });
 });
