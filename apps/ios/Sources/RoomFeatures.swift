@@ -321,7 +321,7 @@ struct RoomChatView: View {
                     }
                     composer
                 }
-                .background(RoomTheme.page)
+                .background(chat.kind == .friend ? Color(uiColor: .systemBackground) : RoomTheme.page)
             }
         }
         .task(id: RoomChatPhotoTaskKey(scope: photoScope, attempt: photoSend.attempt)) { await sendPhoto(scroll: scroll) }
@@ -355,7 +355,7 @@ struct RoomChatView: View {
     private func timelineScroll(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
         ScrollView {
             timeline(scroll: scroll, tailID: tailID, loadingOlder: loadingOlder, rows: rows)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, chat.kind == .friend ? 10 : 14)
                 .padding(.vertical, 12)
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
@@ -501,7 +501,7 @@ struct RoomChatView: View {
         ScrollViewReader { scroll in
             chatColumn(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: olderRequest != nil)
         }
-        .background(RoomChatBackground())
+        .background(RoomChatBackground(direct: chat.kind == .friend))
         .navigationTitle(store.displayTitle(for: chat))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
@@ -616,9 +616,7 @@ struct RoomChatView: View {
         }
         .onChange(of: store.friendMediaScope(in: chat)) { _, _ in clearMediaPreview() }
         .onChange(of: store.accountSessionID) { _, _ in clearMediaPreview() }
-        .alert("Couldn’t open attachment", isPresented: Binding(
-            get: { mediaPreviewError != nil }, set: { if !$0 { mediaPreviewError = nil } }
-        )) { Button("OK", role: .cancel) { mediaPreviewError = nil } }
+        .alert("Couldn’t open attachment", isPresented: showingMediaError) { Button("OK", role: .cancel) { mediaPreviewError = nil } }
         message: { Text(mediaPreviewError ?? "") }
         .onChange(of: photoScope) { _, _ in clearPhotoAccess() }
         .onChange(of: textAttachmentScope) { _, scope in
@@ -921,6 +919,8 @@ struct RoomChatView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
+                .padding(.top, chat.kind == .friend && continuesRun(entry.message, after: entry.previous,
+                                                                     previousTime: entry.previousTime) ? -7 : 0)
                 .id(entry.id)
                 // The row is what gets inserted, so the transition has to live here: a
                 // transition on the bubble inside it never runs on its own.
@@ -1056,7 +1056,7 @@ struct RoomChatView: View {
                                   if let quote { scroll.scrollTo(quote.timelineID, anchor: .center) }
                               }, onReply: nil, onCopy: { UIPasteboard.general.string = row.text },
                               onShare: nil, reactions: nil, onOpenPhoto: nil,
-                              isPendingText: true)
+                              direct: chat.kind == .friend, isPendingText: true)
             if !pending.isSending, let rejection = item.rejection {
                 Text(rejection)
                 Button("Restore to draft") {
@@ -1209,6 +1209,10 @@ struct RoomChatView: View {
         mediaPreviewURL = nil
     }
 
+    private var showingMediaError: Binding<Bool> {
+        Binding(get: { mediaPreviewError != nil }, set: { if !$0 { mediaPreviewError = nil } })
+    }
+
     private func openMedia(_ file: RoomFriendMediaFile, for message: RoomMessage) {
         clearMediaPreview()
         mediaPreviewTask = Task {
@@ -1248,6 +1252,7 @@ struct RoomChatView: View {
     /// rule, so both paths group the same way.
     private func continuesRun(_ later: RoomMessage?, after earlier: RoomMessage?, previousTime: Date?) -> Bool {
         guard let later, let earlier else { return false }
+        if chat.kind == .friend && (later.separatesDirectRun || earlier.separatesDirectRun) { return false }
         return RoomChatTimeGrouping.continuesRun(
             sameAuthor: later.hasSameAuthor(as: earlier),
             laterQuotes: later.replyTo != nil, earlierQuotes: earlier.replyTo != nil,
@@ -1295,7 +1300,9 @@ struct RoomChatView: View {
                     }
                 } : nil, reactions: reactions, onOpenPhoto: message.friendImage != nil && photoScope != nil ? {
                     photoViewer = RoomChatPhotoViewer(scope: photoScope, messageID: message.id)
-                } : nil, onOpenMedia: store.friendMediaScope(in: chat) != nil ? { file in
+                } : nil, direct: chat.kind == .friend, photoScope: photoScope, photoLoader: { scope in
+                    try await store.readFriendImage(message, chat: chat, scope: scope)
+                }, onOpenMedia: store.friendMediaScope(in: chat) != nil ? { file in
                     openMedia(file, for: message)
                 } : nil, imagePreview: { file in
                     try await store.previewFriendMedia(file, messageID: message.id, chat: chat)
@@ -2254,6 +2261,9 @@ private struct RoomMessageBubble: View {
     let onShare: (() -> Void)?
     let reactions: RoomFriendReactionMenu?
     let onOpenPhoto: (() -> Void)?
+    var direct = false
+    var photoScope: RoomFriendImageScope? = nil
+    var photoLoader: ((RoomFriendImageScope) async throws -> RoomFriendPhoto)? = nil
     var onOpenMedia: ((RoomFriendMediaFile) -> Void)? = nil
     var imagePreview: ((RoomFriendMediaFile) async throws -> URL)? = nil
     var deviceAgents: [RoomAgent] = []
@@ -2333,11 +2343,10 @@ private struct RoomMessageBubble: View {
                         .foregroundStyle(RoomTheme.accent)
                         .accessibilityLabel("Sent to \(target)")
                 }
-                bubbleContent(blocks: blocks)
+                styledContent(blocks: blocks)
                     .font(.body)
                     .lineSpacing(2)
                     .multilineTextAlignment(.leading)
-                    .roomMessageBubble(isMine: message.isMine, grouping: grouping)
                     .overlay(alignment: .bottomTrailing) {
                         if isGrowing {
                             RoomStreamingCaret()
@@ -2427,8 +2436,25 @@ private struct RoomMessageBubble: View {
         return store.introduction(in: message.text)
     }
 
+    private var inlineMedia: Bool {
+        direct && (onOpenPhoto != nil || (onOpenMedia != nil && message.friendMedia?.isEmpty == false))
+    }
+
+    @ViewBuilder
+    private func styledContent(blocks: [RoomAgentMarkdownBlock]?) -> some View {
+        if inlineMedia {
+            bubbleContent(blocks: blocks)
+        } else if direct && message.standaloneEmoji {
+            Text(message.text).font(.system(size: 48)).padding(.horizontal, 4)
+        } else if direct && introduction == nil && message.replyTo == nil {
+            bubbleContent(blocks: blocks).directTextBubble(mine: message.isMine, grouping: grouping)
+        } else {
+            bubbleContent(blocks: blocks).roomMessageBubble(isMine: message.isMine, grouping: grouping)
+        }
+    }
+
     private func bubbleContent(blocks: [RoomAgentMarkdownBlock]?) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: inlineMedia && message.isMine ? .trailing : .leading, spacing: 5) {
             if let quote {
                 Button(action: onJump) { RoomReplyExcerpt(sender: quote.sender, text: quote.text) }
                     .buttonStyle(.plain)
@@ -2462,14 +2488,18 @@ private struct RoomMessageBubble: View {
             }
             if let onOpenPhoto {
                 Button(action: onOpenPhoto) {
-                    Label("Open photo", systemImage: "photo")
-                        .frame(minHeight: 44)
+                    if let descriptor = message.friendImage, let photoScope, let photoLoader {
+                        RoomDirectPhotoLabel(descriptor: descriptor) { try await photoLoader(photoScope) }
+                            .id(photoScope)
+                    } else {
+                        Label("Open photo", systemImage: "photo").frame(minHeight: 44)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
                 .accessibilityIdentifier("room-friend-photo-open-\(message.id)")
                 if message.text.hasPrefix("[图片]\n") {
-                    rendered(String(message.text.dropFirst("[图片]\n".count)))
+                    rendered(String(message.text.dropFirst("[图片]\n".count))).directTextBubble(mine: message.isMine)
                 }
             } else if let card = introduction {
                 Button {
@@ -2505,7 +2535,7 @@ private struct RoomMessageBubble: View {
                                 index == timestampBlock && message.replyTo == nil && message.time != nil)
                     }
                 }
-            } else if message.friendMedia == nil || message.text != "[附件]" {
+            } else if !inlineMedia && (message.friendMedia == nil || message.text != "[附件]") {
                 rendered(message.text)
             }
             if let onOpenMedia, let files = message.friendMedia {
@@ -2515,6 +2545,9 @@ private struct RoomMessageBubble: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("room-friend-media-open-\(file.id)")
+                }
+                if inlineMedia && !message.text.isEmpty && message.text != "[附件]" {
+                    rendered(message.text).directTextBubble(mine: message.isMine)
                 }
             }
             ForEach(Array(message.textAttachments.enumerated()), id: \.offset) { index, file in

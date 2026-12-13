@@ -535,6 +535,17 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+extension RoomMessage {
+    var standaloneEmoji: Bool {
+        guard replyTo == nil, friendImage == nil, friendMedia == nil, textAttachments.isEmpty,
+              text.count == 1, let first = text.unicodeScalars.first else { return false }
+        return first.properties.isEmojiPresentation ||
+            (first.properties.isEmoji && text.unicodeScalars.contains { $0.value == 0xFE0F || $0.value == 0x20E3 })
+    }
+
+    var separatesDirectRun: Bool { standaloneEmoji || friendImage != nil || friendMedia != nil }
+}
+
 enum RoomChatTimeGrouping {
     static let gap: TimeInterval = 15 * 60
 

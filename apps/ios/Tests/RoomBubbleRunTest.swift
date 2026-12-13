@@ -12,6 +12,22 @@ struct RoomBubbleRunTest {
                                               earlier: earlier, calendar: calendar)
         }
 
+        func sample(_ text: String) -> RoomMessage {
+            RoomMessage(id: "one", text: text, sender: "Test", isMine: true, time: base)
+        }
+        for text in ["🌅", "👩🏽‍💻", "🇸🇬", "❤️", "1️⃣"] {
+            precondition(sample(text).standaloneEmoji && sample(text).separatesDirectRun)
+        }
+        for text in ["", "1", "#", "好", "🌅🌅", "OK 👋"] {
+            precondition(!sample(text).standaloneEmoji)
+        }
+        var reply = sample("🌅")
+        reply.replyTo = "earlier"
+        precondition(!reply.standaloneEmoji)
+        var photo = sample("🌅")
+        photo.friendImage = .init(contentType: "image/jpeg", width: 100, height: 200, bytes: 1024)
+        precondition(!photo.standaloneEmoji && photo.separatesDirectRun)
+
         precondition(run(true), "Same sender, no quote, no divider keeps one run.")
         precondition(!run(false), "A new sender starts a run.")
         precondition(!run(true, true), "A reply starts a run.")
