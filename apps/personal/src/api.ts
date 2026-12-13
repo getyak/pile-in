@@ -1,4 +1,4 @@
-import { t } from "@agentstudio/i18n";
+import { activeLocale, t } from "@agentstudio/i18n";
 import { desktopBridge } from "./native";
 import type { DesktopMethod } from "./desktop-contract";
 import { beginBrowserFriendsAuth } from "./friends-browser-auth";
@@ -42,8 +42,7 @@ export async function api<T>(
     const response = await fetch(`/api${path}`, {
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       method: method ?? (body === undefined ? "GET" : "POST"),
-      headers:
-        body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: { "Accept-Language": activeLocale(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (path === "/friends") return await readFriendsResponse<T>(response);

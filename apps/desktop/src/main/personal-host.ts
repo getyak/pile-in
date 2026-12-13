@@ -4,7 +4,7 @@ import { basename, dirname, join, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { UtilityProcess } from "electron";
 import { isArtifactId, readPersonalRequest, type ExecutionProjectChoice, type PersonalChange, type PersonalRequest, type PersonalResponse, type PersonalSaveResult } from "../shared/personal-api";
-import { t } from "../shared/locale";
+import { desktopLocale, t } from "../shared/locale";
 import type { readReceivedAgentCard } from "./received-agent-card";
 
 import type { NativeIntegrationReply } from "@agentstudio/personal/desktop-contract";
@@ -365,7 +365,7 @@ export class PersonalHost {
     try {
       const response = await fetch(`${origin}${request.path}`, {
         method: request.method, redirect: "error", signal: AbortSignal.timeout(45_000),
-        headers: request.body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+        headers: { Accept: "application/json", "Accept-Language": desktopLocale(), ...(request.body === undefined ? {} : { "Content-Type": "application/json" }) },
         ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
       });
       const body = await response.json() as unknown;

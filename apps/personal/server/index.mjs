@@ -9,6 +9,7 @@ import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
+import { withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftChatAttachment, readChatAttachment, removeDraftChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
@@ -760,7 +761,7 @@ export async function createPersonalServer(options = {}) {
     'owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result',
     'owned-workspace-send-enqueue', 'owned-workspace-send-status', 'owned-workspace-send-cancel',
   ]);
-  const server = http.createServer(async (request, response) => {
+  const server = http.createServer((request, response) => withRequestLocale(request.headers, async () => {
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.url !== '/api/friends/watch';
     if (mutating) activeMutations++;
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1670,7 +1671,7 @@ export async function createPersonalServer(options = {}) {
         ...(expected && error.serviceOrigin && { serviceOrigin: error.serviceOrigin }),
       } });
     } finally { if (mutating) activeMutations--; }
-  });
+  }));
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   remoteNodes.start(notify, options.nodePollMs);

@@ -1,4 +1,4 @@
-import { t } from "@agentstudio/i18n";
+import { activeLocale, t } from "@agentstudio/i18n";
 import { RequestError } from "./api";
 import type { SharedAgentCard } from "./SharedAgentProfile";
 
@@ -52,7 +52,7 @@ export async function readReceivedAgentConversation(actorCode: string, conversat
     const response = await fetch("/api/friends", {
       method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
       signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Accept-Language": activeLocale() },
       body: JSON.stringify({ action: "card-received-resume", actorCode, conversationId, ...(sessionBinding && { sessionBinding }) }),
     });
     const result = await response.json();

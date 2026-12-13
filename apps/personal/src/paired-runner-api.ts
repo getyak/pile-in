@@ -1,4 +1,4 @@
-import { t, type MessageId } from "@agentstudio/i18n";
+import { activeLocale, t, type MessageId } from "@agentstudio/i18n";
 import { RequestError } from "./api";
 
 export type PairedRunner = {
@@ -17,7 +17,7 @@ export async function pairedRunnerAction<T>(actorCode: string | undefined, actio
   const timeout = AbortSignal.timeout(8_000);
   const response = await fetch("/api/agent-runner", {
     method: "POST", credentials: "same-origin", redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, action, actorCode }),
+    headers: { "Content-Type": "application/json", "Accept-Language": activeLocale() }, body: JSON.stringify({ ...fields, action, actorCode }),
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload) {

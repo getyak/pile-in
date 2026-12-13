@@ -1,3 +1,4 @@
+import { activeLocale } from "@agentstudio/i18n";
 import type { createFriendsAccountState } from "./friends-account-state";
 import { subscribeBrowserFriendsAuth } from "./friends-browser-auth";
 
@@ -11,7 +12,7 @@ const isRevision = (revision: unknown): revision is number =>
 async function watchRevision(revision: number, signal: AbortSignal): Promise<WatchResult> {
   const response = await fetch("/api/friends", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Accept-Language": activeLocale() },
     body: JSON.stringify({ action: "watch", revision }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
   });
