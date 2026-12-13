@@ -48,10 +48,9 @@ struct RoomLoginView: View {
                 }
                 .padding(24)
                 .frame(maxWidth: 430)
-                .background(RoomTheme.surface, in: .rect(cornerRadius: 24))
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.top, 48)
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
                 .padding(.bottom, 28)
             }
             .background(RoomTheme.page.ignoresSafeArea())
@@ -83,16 +82,18 @@ struct RoomLoginView: View {
         .accessibilityIdentifier("room-login")
     }
 
+    private var loadingMethods: Bool {
+        if case .loading = store.signInMethods { return true }
+        return false
+    }
+
     private var signInHeader: some View {
         let title: LocalizedStringKey = challenge != nil ? "Enter your code"
             : providerNeedsEmail ? "Verify your email" : showEmail ? "Sign in with email" : "Sign in to Pile In"
         return VStack(spacing: 10) {
-            Image("PileInMark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 58, height: 58)
-                .clipShape(.rect(cornerRadius: 14))
-                .accessibilityHidden(true)
+            if challenge == nil && !showEmail && !providerNeedsEmail {
+                RoomAgentMark(connecting: loadingMethods)
+            }
             Text(title)
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)

@@ -334,6 +334,7 @@ final class RoomStore {
 
     private let http = RoomHTTP()
     private let initialRead = RoomHTTP(requestTimeout: 5, resourceTimeout: 7)
+    @ObservationIgnored private var launchRead: (session: UUID, started: ContinuousClock.Instant, task: Task<FriendState, Error>)?
     private let localHistory = RoomLocalHistory()
     private let syncSignposts = OSSignposter(subsystem: "com.getyak.agentroom.ios", category: "ChatSync")
     @ObservationIgnored private var historyWrites: Task<Void, Never>?
@@ -448,7 +449,11 @@ final class RoomStore {
         if let saved = RoomKeychain.data(AccountCredentials.self, key: "account"),
            RoomHTTP.origin(serviceAddress) == saved.origin {
             account = saved
-            // Read back the account before showing account-bound data.
+            // Only the verified refresh below may publish account data.
+            if UIApplication.shared.applicationState != .background && UIApplication.shared.isProtectedDataAvailable {
+                let service = FriendsTransport(http: initialRead, origin: saved.origin)
+                launchRead = (accountSessionID, .now, service.beginRestore(saved.token))
+            }
         }
     }
 
@@ -785,7 +790,15 @@ final class RoomStore {
         let observedDenials = sharedCardDenialGeneration
         let decisionRevision = friendDecisionRevision
         do {
-            let state = try await service.state(current.token)
+            let pending = launchRead
+            launchRead = nil
+            let state: FriendState
+            if let pending, firstRead, pending.session == sessionID, pending.started.duration(to: .now) < .seconds(5) {
+                state = try await pending.task.value
+            } else {
+                pending?.task.cancel()
+                state = try await service.state(current.token)
+            }
             guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token else { return nil }
             // Retry a read that overlaps a decision so other callers still get fresh authority.
             if decisionRevision != friendDecisionRevision {
@@ -4903,6 +4916,8 @@ final class RoomStore {
     }
 
     private func clearAccount() {
+        launchRead?.task.cancel()
+        launchRead = nil
         for load in portraitLoads.values { load.cancel() }
         portraitLoads.removeAll()
         portraitCache.removeAll()

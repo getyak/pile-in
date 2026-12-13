@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Synchronization
 import UIKit
 
 struct RoomServerError: LocalizedError, Sendable {
@@ -117,15 +118,24 @@ final class RoomHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
                 ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode), code: details?.error?.code)
         }
         let decoder = JSONDecoder()
+        // A decoder belongs to one reply. Reuse its formatters for the whole directory.
+        let dates = Mutex<(ISO8601DateFormatter, ISO8601DateFormatter)?>(nil)
         decoder.dateDecodingStrategy = .custom { decoder in
             let value = try decoder.singleValueContainer()
             if let milliseconds = try? value.decode(Double.self) {
                 return Date(timeIntervalSince1970: milliseconds / 1000)
             }
             let string = try value.decode(String.self)
-            let fractional = ISO8601DateFormatter()
-            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = fractional.date(from: string) ?? ISO8601DateFormatter().date(from: string) { return date }
+            let date = dates.withLock { parsers -> Date? in
+                if parsers == nil {
+                    let fractional = ISO8601DateFormatter()
+                    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                    parsers = (fractional, ISO8601DateFormatter())
+                }
+                guard let (fractional, whole) = parsers else { return nil }
+                return fractional.date(from: string) ?? whole.date(from: string)
+            }
+            if let date { return date }
             throw DecodingError.dataCorruptedError(in: value, debugDescription: "Invalid service date.")
         }
         return try decoder.decode(type, from: data)
@@ -229,6 +239,15 @@ struct FriendsTransport: Sendable {
             return kind + ":" + encoded
         }
         return kind
+    }
+
+    /// Capture UIKit metadata on the main actor, then overlap the request with the first SwiftUI layout.
+    @MainActor
+    func beginRestore(_ token: String) -> Task<FriendState, Error> {
+        let device = Self.loginDevice
+        return Task.detached(priority: .userInitiated) {
+            try await http.call(FriendState.self, origin: origin, path: "api/friends", token: token, loginDevice: device)
+        }
     }
 
     func state(_ token: String? = nil) async throws -> FriendState {

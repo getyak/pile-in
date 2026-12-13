@@ -2,7 +2,7 @@
 
 ## Native iPhone client
 
-On cold start, Chats shows only the animated mark until the saved account is verified. The first state request has a five-second inactivity timeout and a seven-second resource budget. A transient failure offers inline retry (`room-restore-retry`) and confirmed sign-out while foreground sync continues with normal timeouts. A rejected session returns to login.
+On an unlocked foreground launch, Pile In starts the saved-account request before the first SwiftUI layout. Only the matching account session may consume it, and a request older than five seconds is discarded. Private content stays hidden until verification. The three dots from the icon gather into a group in Chats, on the sign-in screen and in the empty directory. Their motion never delays navigation and stops for Reduce Motion or an inactive scene. The connecting caption appears after 1.2 seconds. The first state request has a five-second inactivity timeout and a seven-second resource budget. A transient failure offers inline retry (`room-restore-retry`) and confirmed sign-out while foreground sync continues with normal timeouts. A rejected session returns to login.
 
 Empty Chats and Agents offer `room-welcome-computer`, `room-welcome-shared` and `room-welcome-friend`. Mac discovery (`room-welcome-refresh`) and address/code pairing (`room-welcome-manual`) use the existing workspace flows. `room-runner-copy` copies the configured service’s public setup URL for Web Runner on Linux, Windows via WSL 2, or macOS. Runner chats remain on the web. Friends can share an Agent link to paste into `room-welcome-link` and explicitly preview with `room-welcome-preview`.
 
