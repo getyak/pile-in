@@ -4,15 +4,16 @@ import { APIError, digest, now } from './store.mjs';
 import { captureChatAttachment, chatAttachmentName, readChatAttachment } from './chat-attachments.mjs';
 import { validateArtifactPath } from './artifact-store.mjs';
 import { editableText, ownerMaterialMessage, ownerMaterialThread, selectedTaskReport, taskTeamDeliveryIds } from './library-material-index.mjs';
+import { t } from './i18n.mjs';
 
 const maxEditableBytes = 1_048_576;
 const previewBytes = 4096;
 const favoriteRecord = 'library_material_favorite';
 const promotionRecord = 'library_material_promotion';
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
-const missing = () => fail(404, 'material_not_found', '找不到这份资料');
-const unsupported = () => fail(415, 'material_not_editable', '只能把不超过 1 MiB 的 UTF-8 文本保存为作品');
-const invalid = () => fail(400, 'bad_request', '资料库请求包含无效选项');
+const missing = () => fail(404, 'material_not_found', t('serverrun.material.notFound'));
+const unsupported = () => fail(415, 'material_not_editable', t('serverrun.material.notEditable'));
+const invalid = () => fail(400, 'bad_request', t('serverrun.material.request.invalid'));
 const fields = (body, allowed) => { if (Object.keys(body).some(key => !allowed.includes(key))) invalid(); };
 const itemId = /^[a-zA-Z0-9_:-]{1,490}$/;
 const threadIdPattern = /^[a-zA-Z0-9_-]{1,160}$/;
@@ -251,7 +252,7 @@ export class MaterialAPI {
     const report = this.store.get('artifact', meta.reportId);
     if (!report || report.threadId !== threadId || report.runId !== run?.id || run?.status !== 'completed' ||
         message.artifactId !== report.id || (report.source !== 'local' && selectedTaskReport(thread) !== report.id && !taskTeamDeliveryIds(thread).has(report.id))) missing();
-    if (digest(report.body) !== report.sha256 || report.sha256 !== meta.sha256) fail(500, 'artifact_corrupted', '成果哈希校验失败，无法作为已验证结果返回');
+    if (digest(report.body) !== report.sha256 || report.sha256 !== meta.sha256) fail(500, 'artifact_corrupted', t('serverrun.material.hashMismatch'));
     return { report };
   }
 
@@ -282,8 +283,8 @@ export class MaterialAPI {
       ? readChatAttachment(this.store, meta.source.threadId, captured.id, meta.source.messageId).bytes : inlineText(attachment);
     if (bytes.length > maxEditableBytes || !isUtf8(bytes) || bytes.includes(0)) unsupported();
     const sha256 = digest(bytes), text = bytes.toString('utf8');
-    if (captured && (captured.sha !== sha256 || captured.size !== bytes.length)) fail(409, 'material_source_changed', '原附件校验失败，未保存作品');
-    if (this.store.vault.redactString(text) !== text) fail(409, 'material_contains_credentials', '这份文件包含工作区凭据，已保留原附件');
+    if (captured && (captured.sha !== sha256 || captured.size !== bytes.length)) fail(409, 'material_source_changed', t('serverrun.material.sourceChanged'));
+    if (this.store.vault.redactString(text) !== text) fail(409, 'material_contains_credentials', t('serverrun.material.credentials'));
     const context = { owner: true, libraryImport: true, contactId: 'self', runId: `material_${digest(row.id).slice(0, 40)}` };
     const name = report ? 'report.md' : chatAttachmentName(attachment.name).normalize('NFC');
     let path = name;
@@ -301,19 +302,19 @@ export class MaterialAPI {
         return this.store.put(promotionRecord, { id: row.id, artifactId: artifact.id, state: 'pending', sha256, path });
       });
     }
-    if (operation.sha256 !== sha256 || operation.path !== path) fail(409, 'material_source_changed', '原资料已经变化，已保留第一次导入记录');
+    if (operation.sha256 !== sha256 || operation.path !== path) fail(409, 'material_source_changed', t('serverrun.material.alreadyImported'));
     const artifacts = this.creation.artifacts;
     if (!operation.contributionId) {
       const stage = artifacts.stage(operation.artifactId, context.runId, null, context);
       const files = artifacts.readStage(stage.id, context).files;
       if (files.length && (files.length !== 1 || files[0].path !== path || files[0].sha256 !== sha256)) {
-        fail(409, 'material_import_conflict', '导入工作副本已有修改，已保留副本');
+        fail(409, 'material_import_conflict', t('serverrun.material.importConflict'));
       }
       if (!files.length) artifacts.write(stage.id, { path, text, expectedHash: null }, context);
       operation = this.store.transaction(() => {
         const contribution = artifacts.submit(stage.id, context);
         if (Object.keys(contribution.changes).length !== 1 || contribution.changes[path]?.after?.sha256 !== sha256) {
-          fail(409, 'material_import_conflict', '导入内容与原始资料不一致');
+          fail(409, 'material_import_conflict', t('serverrun.material.importMismatch'));
         }
         return this.store.put(promotionRecord, { ...operation, contributionId: contribution.id });
       });
@@ -322,7 +323,7 @@ export class MaterialAPI {
     let artifact = integrated;
     if (artifact.materializationState === 'pending') artifact = artifacts.materialize(artifact.id);
     if (artifact.currentRevisionId !== revision.id || artifact.materializationState !== 'clean') {
-      fail(409, 'material_import_pending', '作品版本已保留，当前工作副本待核对');
+      fail(409, 'material_import_pending', t('serverrun.material.importPending'));
     }
     if (artifact.deliveredRevisionId !== revision.id) artifacts.markDelivered(artifact.id, revision.id);
     this.store.put(promotionRecord, { ...operation, state: 'saved', revisionId: revision.id });
