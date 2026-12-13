@@ -167,6 +167,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(retry)
         wait(chats)
         XCTAssertFalse(retry.exists)
+        // Signing in registers this device. Device rows must not suppress first-Agent discovery.
+        wait(identified("room-welcome-computer", in: app))
+        wait(identified("room-welcome-shared", in: app))
 
         app.terminate()
         let expired: Status = try await read("expire-account-sessions", at: endpoint)

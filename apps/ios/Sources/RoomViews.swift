@@ -892,7 +892,7 @@ private struct RoomChatList: View {
             ContentUnavailableView("No unread chats", systemImage: "envelope.open")
         } else if filter != .all {
             RoomEmptyView(title: "No matching chats", symbol: "bubble.left", detail: "Try a different search or filter.")
-        } else if store.chats.isEmpty && store.agents.isEmpty && store.deviceChats.isEmpty && store.sources.isEmpty && matrixContactOwner == nil {
+        } else if store.chats.isEmpty && store.agents.isEmpty {
             welcome
         } else if store.chats.isEmpty {
             RoomEmptyView(
@@ -1062,16 +1062,15 @@ private struct RoomAgentList: View {
                     } else if !query.isEmpty {
                         ContentUnavailableView.search(text: query)
                             .listRowBackground(Color.clear)
-                    } else if store.sources.isEmpty {
+                    } else if store.agents.isEmpty {
                         welcome
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     } else {
-                        RoomEmptyView(title: "Your Agents", symbol: "sparkles",
-                                      detail: "Agents available to this device will appear here.",
-                                      actionTitle: "Open an Agent link", action: welcome.shared)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                        RoomEmptyView(title: "No matching Agents", symbol: "sparkles",
+                                      detail: "Try a different search or filter.")
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                 } else {
                     if !mine.isEmpty {
