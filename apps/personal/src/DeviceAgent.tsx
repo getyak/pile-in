@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import { readOwnedAgentSources, type OwnedAgentSource } from "./web-agent-api";
-import { WebOwnedWorkspaceChat } from "./WebOwnedWorkspaceChat";
 import "./desktop-owned-workspaces.css";
+
+const WebOwnedWorkspaceChat = lazy(() => import("./WebOwnedWorkspaceChat").then(module => ({ default: module.WebOwnedWorkspaceChat })));
 
 export function DeviceAgent({ actor, sources, draft, messageId }: { messageId?: string; actor: string; sources: string[]; draft: string }) {
   const { t } = useI18n();
@@ -30,8 +31,10 @@ export function DeviceAgent({ actor, sources, draft, messageId }: { messageId?: 
       onClick={() => setVisible(true)}><Sparkles size={18} /></button>
     {visible && createPortal(<dialog className="device-agent-sheet" ref={dialog} aria-label={title} onClose={close}>
       {selected ? <div className="im-owned-workspace-chat">
-        <WebOwnedWorkspaceChat actorCode={actor} sourceId={selected.source.id} sourceName={selected.source.name}
-          agentId={selected.agent} deviceDraft={draft} onSessionChanged={close} onClose={close} />
+        <Suspense fallback={<p>{t("connections.services.opening")}</p>}>
+          <WebOwnedWorkspaceChat actorCode={actor} sourceId={selected.source.id} sourceName={selected.source.name}
+            agentId={selected.agent} deviceDraft={draft} onSessionChanged={close} onClose={close} />
+        </Suspense>
       </div> : <>
         <strong>{title}</strong>
         {!catalog ? <p>{t("connections.services.opening")}</p> : !catalog.some(source => source.agents.length) ?
