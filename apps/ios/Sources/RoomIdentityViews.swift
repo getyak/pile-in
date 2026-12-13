@@ -134,7 +134,7 @@ struct RoomLoginView: View {
         } else {
             switch store.signInMethods {
             case .loading:
-                ProgressView("Loading sign-in options…").frame(maxWidth: .infinity)
+                Text("Loading sign-in options…").font(.subheadline).foregroundStyle(.secondary)
             case .failed:
                 Text("Couldn’t load sign-in options.").foregroundStyle(.secondary)
                 retryButton

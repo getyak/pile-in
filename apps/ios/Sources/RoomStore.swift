@@ -333,7 +333,8 @@ final class RoomStore {
     }
 
     private let http = RoomHTTP()
-    private let initialRead = RoomHTTP(requestTimeout: 5, resourceTimeout: 7)
+    private static let launchBudget = 7
+    private let initialRead = RoomHTTP(requestTimeout: 5, resourceTimeout: TimeInterval(RoomStore.launchBudget))
     @ObservationIgnored private var launchRead: (session: UUID, started: ContinuousClock.Instant, task: Task<FriendState, Error>)?
     private let localHistory = RoomLocalHistory()
     private let syncSignposts = OSSignposter(subsystem: "com.getyak.agentroom.ios", category: "ChatSync")
@@ -793,7 +794,7 @@ final class RoomStore {
             let pending = launchRead
             launchRead = nil
             let state: FriendState
-            if let pending, firstRead, pending.session == sessionID, pending.started.duration(to: .now) < .seconds(5) {
+            if let pending, firstRead, pending.session == sessionID, pending.started.duration(to: .now) < .seconds(Self.launchBudget) {
                 state = try await pending.task.value
             } else {
                 pending?.task.cancel()
