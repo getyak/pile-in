@@ -51,7 +51,10 @@ final class RoomStore {
 
     private(set) var devicePeers: [FriendState.DevicePeer] = []
 
+    private var devicePresenceStale = false
+
     func deviceOnline(_ peer: FriendState.DevicePeer) -> Bool? {
+        guard !devicePresenceStale else { return nil }
         if let online = peer.online { return online }
         // Older servers expose only workspace reachability, never browser activity.
         let linked = sources.filter { peer.sourceIds.contains($0.id) }
@@ -877,6 +880,7 @@ final class RoomStore {
             }
             let priorCatalog = contactState?.mobileCatalogRevision
             contactState = state
+            devicePresenceStale = false
             if let index = state.ownedAgentThreads, loadedDirectory {
                 applyAccountWorkspaceIndex(index)
             }
@@ -953,6 +957,7 @@ final class RoomStore {
                 errorMessage = "Your account session expired. Sign in again to continue."
                 return nil
             }
+            devicePresenceStale = true
             if session == nil {
                 // Keep the verified credential for a later retry, with no cached private data.
                 restoreFailed = true
@@ -5147,6 +5152,7 @@ final class RoomStore {
         sharedReadHeads = [:]
         deviceChats = []
         devicePeers = []
+        devicePresenceStale = false
         friendPreviews = [:]
         loadedChatPreviews = [:]
         nextChatPreviewRead = [:]
