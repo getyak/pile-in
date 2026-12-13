@@ -1,3 +1,4 @@
+import { conversationPrompt, threadContext } from './runtime.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -116,4 +117,33 @@ test('late earlier replies are included by ID rather than lost behind a timestam
   const f=fixture(t), a=f.make('m1','One'), p=f.ledger.prepare(a); f.settle(a,p);
   const b=f.make('m2','Two'); b.context.messages.splice(1,0,{id:'late-other-agent',role:'assistant',contactId:'editor',text:'Late answer',attachments:[]});
   const next=f.ledger.prepare(b); assert.deepEqual(next.context.messages.map(m=>m.id),['late-other-agent','m2']);
+});
+
+test('a reply keeps its visible target across topic changes and session deltas', t => {
+  const f = fixture(t);
+  const turn = (id, text, replyTo) => {
+    const input = f.make(id, text);
+    input.run.mode = 'codex';
+    if (replyTo) input.thread.messages.at(-1).replyTo = replyTo;
+    input.context = threadContext(f.store, input.thread, input.run);
+    return input;
+  };
+  const first = turn('m1', 'Trip');
+  const target = f.settle(first, f.ledger.prepare(first), '青甘环线', [{ id: 'a', name: 'file', text: 'attachment body' }]);
+  const second = turn('m2', 'Repository');
+  f.settle(second, f.ledger.prepare(second), 'Leafhour');
+  const third = turn('m3', '你还记得吗', target.id);
+  const { context } = f.ledger.prepare(third);
+  assert.equal(context.contextMode, 'delta');
+  assert.deepEqual(context.messages.map(m => m.id), ['m3']);
+  assert.deepEqual(context.quotedMessage, { id: target.id, role: 'assistant', contactId: 'writer', text: '青甘环线' });
+  const prompt = conversationPrompt(f.store, f.thread, third.run, false, undefined, context);
+  assert.match(prompt, /青甘环线/);
+  assert.match(prompt, /Resolve ambiguous follow-ups/);
+  assert.doesNotMatch(prompt, /Leafhour|attachment body/);
+
+  third.run.visibleAfterMessageId = target.id;
+  const restricted = threadContext(f.store, f.thread, third.run);
+  assert.deepEqual(restricted.quotedMessage, { unavailable: true });
+  assert.ok(!JSON.stringify(restricted).includes('青甘环线'));
 });
