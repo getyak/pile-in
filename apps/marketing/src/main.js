@@ -2,61 +2,26 @@ import "./style.css";
 import "./start.css";
 import "./install.css";
 
-const people = {
-  ava: { name: "Ava", mark: "A", color: "peach", role: "Friend" },
-  max: { name: "Max", mark: "M", color: "blue", role: "Friend" },
-  kit: { name: "Scout", mark: "✦", color: "lime", role: "AI · guide" },
-  scout: { name: "Route Scout", mark: "✳", color: "", role: "AI · researcher" },
-  draft: { name: "Draft", mark: "✳", color: "", role: "AI · writer" },
-  you: { name: "You", mark: "Y", color: "blue", role: "You" },
-};
+import { copy } from "./demo-copy.js";
 
-const rooms = {
-  weekend: {
-    title: "Weekend plans",
-    members: ["ava", "max", "kit", "scout"],
-    messages: [
-      ["ava", "Somewhere by the water this Saturday?"],
-      ["max", "I’m in. Somewhere we can get to without a car."],
-      ["scout", "I found two options near the train: a coast walk and a picnic by the river."],
-      ["kit", "Let’s vote, then I’ll put the plan in a note here."],
-    ],
-    question: "What should we do on Saturday?",
-    choices: ["Coast walk", "Picnic"],
-    notes: [
-      "Saturday, 10:00. Meet by the station, bring water and pack a layer for the coast.",
-      "Saturday, 12:00. Meet at the riverside picnic tables. Bring something to share.",
-    ],
-    followup: ["kit", "That’s in the example chat. Try the poll to see how the plan gets saved."],
-  },
-  opinion: {
-    title: "A second opinion",
-    members: ["ava", "kit", "scout"],
-    messages: [
-      ["ava", "Do we ship the little photo club page this week?"],
-      ["kit", "Start with a date, a meetup spot and a clear way to RSVP."],
-      ["scout", "I’d also test the RSVP link on someone’s phone before sharing it."],
-    ],
-    question: "What should we tackle first?",
-    choices: ["Test the RSVP", "Write the intro"],
-    notes: ["Ask a friend to try the RSVP from their phone.", "Draft a two-line intro and ask the group to read it."],
-    followup: ["scout", "Good to have another point of view. Pick a next step below."],
-  },
-  make: {
-    title: "Make a small thing",
-    members: ["ava", "max", "kit", "draft"],
-    messages: [
-      ["ava", "What if we make a tiny neighborhood field guide?"],
-      ["max", "I can take pictures of the weirdest front doors."],
-      ["draft", "I can start the first page with a short title and three places."],
-      ["kit", "Pick a format and I’ll keep a brief here for everyone."],
-    ],
-    question: "What should we make?",
-    choices: ["A one-page guide", "A walking map"],
-    notes: ["A one-page guide with three doors, one caption per photo and a printable layout.", "A walking map with three stops and a short note at each one."],
-    followup: ["draft", "Saved to this example conversation. The poll can turn the idea into a shared brief."],
-  },
+const language = document.documentElement.lang;
+const text = copy[language] ?? copy.en;
+const ui = text.ui;
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
+
+// Marks and colours stay in code; names and roles follow the page's language.
+const marks = {
+  ava: { mark: "A", color: "peach", friend: true },
+  max: { mark: "M", color: "blue", friend: true },
+  kit: { mark: "✦", color: "lime", ai: true },
+  scout: { mark: "✳", color: "", ai: true },
+  draft: { mark: "✳", color: "", ai: true },
+  you: { mark: "Y", color: "blue" },
 };
+const people = Object.fromEntries(
+  Object.entries(marks).map(([key, mark]) => [key, { ...mark, ...text.people[key] }]),
+);
+const rooms = text.rooms;
 
 const timeline = document.querySelector("[data-timeline]");
 const memberList = document.querySelector("[data-members]");
@@ -90,12 +55,12 @@ function avatar({ mark, color }) {
 
 function bubble([key, text]) {
   const person = people[key];
-  const isAI = person.role.startsWith("AI");
+  const isAI = person.ai === true;
   const row = el("article", { className: `message ${isAI ? "ai" : key === "you" ? "you" : "friend"}` });
   const content = el("div");
   const heading = el("div", { className: "message-head" });
   heading.append(el("b", { text: person.name }));
-  if (isAI) heading.append(el("small", { text: "AI" }));
+  if (isAI) heading.append(el("small", { text: ui.aiBadge }));
   content.append(heading, el("div", { className: "message-bubble", text }));
   row.append(avatar(person), content);
   return row;
@@ -115,9 +80,9 @@ function poll(room, session) {
     field.append(label);
   });
   if (session.vote === null) {
-    field.append(el("button", { type: "submit", className: "vote", text: "Vote", "data-testid": "marketing-vote" }));
+    field.append(el("button", { type: "submit", className: "vote", text: ui.vote, "data-testid": "marketing-vote" }));
   } else {
-    field.append(el("p", { className: "poll-result", text: `Vote saved for ${room.choices[session.vote]}.` }));
+    field.append(el("p", { className: "poll-result", text: fill(ui.voteSavedFor, { choice: room.choices[session.vote] }) }));
   }
   form.append(field);
   form.addEventListener("submit", (event) => {
@@ -125,7 +90,7 @@ function poll(room, session) {
     const choice = new FormData(form).get("choice");
     if (choice === null || session.vote !== null) return;
     session.vote = Number(choice);
-    chatStatus.textContent = `Vote saved. Shared note ready for ${room.choices[session.vote]}.`;
+    chatStatus.textContent = fill(ui.voteSavedStatus, { choice: room.choices[session.vote] });
     render();
     // A long conversation may continue below the note. Keep keyboard focus in view.
     timeline.querySelector("summary")?.focus();
@@ -135,7 +100,7 @@ function poll(room, session) {
 
 function note(room, vote) {
   const disclosure = el("details", { className: "group-note", "data-testid": "marketing-note" });
-  disclosure.append(el("summary", { text: "Shared note" }), el("p", { text: room.notes[vote] }));
+  disclosure.append(el("summary", { text: ui.sharedNote }), el("p", { text: room.notes[vote] }));
   return disclosure;
 }
 
@@ -144,9 +109,9 @@ function render() {
   const session = state.get(current);
   for (const label of roomLabels) label.textContent = room.title;
   for (const button of scenarioButtons) button.setAttribute("aria-pressed", String(button.dataset.scenario === current));
-  const humans = room.members.filter((key) => people[key].role === "Friend").length;
-  detail.textContent = `${humans} ${humans === 1 ? "friend" : "friends"} · ${room.members.length - humans} AI`;
-  if (current === invitedRoom) detail.textContent += " · Preview invite opened";
+  const humans = room.members.filter((key) => people[key].friend).length;
+  detail.textContent = fill(humans === 1 ? ui.detailOne : ui.detailMany, { friends: humans, ai: room.members.length - humans });
+  if (current === invitedRoom) detail.textContent += ui.previewInvite;
   memberList.replaceChildren(...room.members.map((key) => {
     const person = people[key];
     const row = el("div", { className: "member" });
@@ -158,7 +123,7 @@ function render() {
   timeline.replaceChildren(...room.messages.map(bubble), poll(room, session));
   if (session.vote !== null) timeline.append(note(room, session.vote));
   timeline.append(...session.messages.map(bubble));
-  messageField.placeholder = `Message ${room.title}…`;
+  messageField.placeholder = fill(ui.messagePlaceholder, { title: room.title });
   messageField.value = session.draft;
   sendButton.disabled = !session.draft.trim();
 }
@@ -169,7 +134,7 @@ for (const button of scenarioButtons) {
     current = button.dataset.scenario;
     render();
     timeline.scrollTop = 0;
-    chatStatus.textContent = `Opened ${rooms[current].title}.`;
+    chatStatus.textContent = fill(ui.opened, { title: rooms[current].title });
   });
 }
 
@@ -189,7 +154,7 @@ composer.addEventListener("submit", (event) => {
   render();
   messageField.focus({ preventScroll: true });
   timeline.scrollTop = timeline.scrollHeight;
-  chatStatus.textContent = "Demo message sent.";
+  chatStatus.textContent = ui.demoSent;
 });
 
 document.querySelector("[data-invite]").addEventListener("click", () => {
@@ -206,10 +171,10 @@ document.querySelector("[data-invite]").addEventListener("click", () => {
 document.querySelector("[data-copy-invite]").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(invitation.value);
-    copyStatus.textContent = "Link copied.";
+    copyStatus.textContent = ui.linkCopied;
   } catch {
     invitation.select();
-    copyStatus.textContent = "Select Copy to share this link.";
+    copyStatus.textContent = ui.selectCopy;
   }
 });
 
@@ -260,7 +225,7 @@ if ("IntersectionObserver" in window && !navigator.connection?.saveData && !redu
   const observer = new IntersectionObserver((entries) => {
     if (entries.some((entry) => entry.isIntersecting)) {
       observer.disconnect();
-      import("./table.js").then(({ mountTable }) => mountTable(art, document.querySelector("[data-motion]"))).catch(() => {});
+      import("./table.js").then(({ mountTable }) => mountTable(art, document.querySelector("[data-motion]"), ui.motion)).catch(() => {});
     }
   }, { rootMargin: "100px" });
   observer.observe(art);

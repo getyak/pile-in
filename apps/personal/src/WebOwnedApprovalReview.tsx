@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { RequestError } from "./api";
 import { useFriendsAccount } from "./FriendsAccount";
 import { answerOwnedApproval, readOwnedApprovalDetail, webSessionChanged,
@@ -12,6 +14,7 @@ export function WebOwnedApprovalReview({ actorCode, sourceId, approval, sourceAv
   sourceAvailable: boolean; approvalStillPending: boolean;
   onClose: () => void; onFinish: (receipt: OwnedApprovalReceipt) => void; onSessionChanged: () => void;
 }) {
+  useI18n();
   const { getSnapshot } = useFriendsAccount();
   const heading = useRef<HTMLHeadingElement>(null);
   const answerRequest = useRef<AbortController>(null);
@@ -77,18 +80,18 @@ export function WebOwnedApprovalReview({ actorCode, sourceId, approval, sourceAv
     void readOwnedApprovalDetail(actorCode, sourceId, approval, detailAttempt, signal).then(result => {
       if (!current()) return;
       if (performance.now() >= expiresAt || Date.now() >= wallExpiry) {
-        setStatus("详情已过期，请重新读取。");
+        setStatus(t("webworkspace.review.expired"));
         return;
       }
       setReview({ ...result, expiresAt, wallExpiry });
       expiry = window.setTimeout(() => {
         setReview(undefined);
-        setStatus("详情已过期，请重新读取。");
+        setStatus(t("webworkspace.review.expired"));
       }, Math.max(0, expiresAt - performance.now()));
     }).catch(error => {
       if (!current()) return;
       if (webSessionChanged(error)) onSessionChanged();
-      else setStatus("暂时无法读取审批详情。");
+      else setStatus(t("webworkspace.review.error.read"));
     }).finally(() => { if (current()) setLoading(false); });
     return () => {
       controller.abort();
@@ -118,7 +121,7 @@ export function WebOwnedApprovalReview({ actorCode, sourceId, approval, sourceAv
       if (controller.signal.aborted || !isCurrent()) return;
       if (webSessionChanged(error)) onSessionChanged();
       else if (error instanceof RequestError && [400, 403, 404, 409].includes(error.status)) onFinish({ state: "unavailable" });
-      else setStatus("来源尚未确认。重试会沿用原决定。");
+      else setStatus(t("webworkspace.review.error.unconfirmed"));
     } finally {
       if (answerRequest.current === controller) {
         answerRequest.current = null;
@@ -129,30 +132,30 @@ export function WebOwnedApprovalReview({ actorCode, sourceId, approval, sourceAv
 
   return <section className="web-owned-approval-review" aria-labelledby="web-owned-approval-review-heading" data-testid="web-owned-approval-review">
     <header>
-      <h4 id="web-owned-approval-review-heading" tabIndex={-1} ref={heading}>创建空的本机群聊</h4>
-      <button type="button" className="web-button" onClick={onClose} disabled={busy} data-testid="web-owned-approval-review-back">返回</button>
+      <h4 id="web-owned-approval-review-heading" tabIndex={-1} ref={heading}>{t("webworkspace.review.title")}</h4>
+      <button type="button" className="web-button" onClick={onClose} disabled={busy} data-testid="web-owned-approval-review-back">{t("webchat.chat.backButton")}</button>
     </header>
-    {!foreground ? <p role="status">恢复网络并返回此页后可继续。</p>
-      : !sourceAvailable ? <p role="status">来源暂不可用。</p> : <>
+    {!foreground ? <p role="status">{t("webworkspace.review.foregroundRequired")}</p>
+      : !sourceAvailable ? <p role="status">{t("webworkspace.review.sourceUnavailable")}</p> : <>
       {status && <p role="status" data-testid="web-owned-approval-review-status">{status}</p>}
       {answer ? <div className="friends-actions">
-        {busy ? <p role="status">正在核对来源回执…</p> :
-          <button type="button" className="web-button" onClick={() => void confirm()} data-testid="web-owned-approval-answer-retry">重试原决定</button>}
-      </div> : !approvalStillPending ? <p role="status">审批已移出待处理列表。</p> : review ? <>
+        {busy ? <p role="status">{t("webworkspace.review.checkingReceipt")}</p> :
+          <button type="button" className="web-button" onClick={() => void confirm()} data-testid="web-owned-approval-answer-retry">{t("webworkspace.review.retryDecision")}</button>}
+      </div> : !approvalStillPending ? <p role="status">{t("webworkspace.review.removed")}</p> : review ? <>
         <dl>
-          <div><dt>群名</dt><dd data-testid="web-owned-approval-room-title">{review.detail.title}</dd></div>
-          <div><dt>群成员</dt><dd><ul aria-label="群成员">{review.detail.members.map(member =>
+          <div><dt>{t("webworkspace.review.roomName")}</dt><dd data-testid="web-owned-approval-room-title">{review.detail.title}</dd></div>
+          <div><dt>{t("friends.chat.groupMember")}</dt><dd><ul aria-label={t("friends.chat.groupMember")}>{review.detail.members.map(member =>
             <li key={member.id} data-testid="web-owned-approval-room-member">{member.name}</li>)}</ul></dd></div>
         </dl>
         <div className="friends-actions">
           <button type="button" className="web-button web-button-primary" onClick={() => void confirm("approve")}
-            data-testid="web-owned-approval-approve">创建本机群聊</button>
+            data-testid="web-owned-approval-approve">{t("webworkspace.review.action.create")}</button>
           <button type="button" className="web-button" onClick={() => void confirm("reject")}
-            data-testid="web-owned-approval-reject">不执行</button>
+            data-testid="web-owned-approval-reject">{t("webworkspace.review.action.reject")}</button>
         </div>
-      </> : loading ? <p role="status">正在读取审批详情…</p> :
+      </> : loading ? <p role="status">{t("webworkspace.review.loading")}</p> :
         <button type="button" className="web-button" onClick={() => setDetailAttempt(crypto.randomUUID())}
-          data-testid="web-owned-approval-detail-retry">重新读取详情</button>}
+          data-testid="web-owned-approval-detail-retry">{t("webworkspace.review.action.reload")}</button>}
     </>}
   </section>;
 }

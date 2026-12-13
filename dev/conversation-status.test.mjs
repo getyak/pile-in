@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { beforeEach, test } from 'node:test';
+import { setActiveLocale } from '../apps/personal/src/i18n.ts';
 import { deliveryPresentation, agentActivityPresentation, localWorkspaceRunActivity } from '../apps/personal/src/conversation-status.ts';
+
+// The copy follows the active language, so every case states which language it asserts.
+beforeEach(() => setActiveLocale('zh-Hans'));
 
 test('sending, relay acceptance, and source acknowledgement have distinct copy', () => {
   assert.deepEqual(deliveryPresentation({ state: 'local' }, 'MacBook'), {
@@ -32,4 +36,19 @@ test('source-side execution failure preserves the committed delivery and uncerta
   assert.equal(localWorkspaceRunActivity({ status: 'cancelled', cancelPending: true }), 'stopping');
   assert.equal(localWorkspaceRunActivity({ status: 'cancelled', stopUnconfirmed: true }), 'needs-check');
   assert.equal(localWorkspaceRunActivity({ status: 'completed' }), undefined);
+});
+
+test('the copy follows the active language', () => {
+  setActiveLocale('en');
+  assert.deepEqual(deliveryPresentation({ state: 'local' }, 'MacBook'), {
+    label: 'Saved on this device', detail: 'Sends automatically once online',
+  });
+  assert.equal(agentActivityPresentation('running', 'Claude Code').label, 'Replying');
+  assert.equal(agentActivityPresentation('waiting-login', 'Claude Code', 'MacBook').detail,
+    'Sign in to Claude Code on MacBook and it continues automatically.');
+  setActiveLocale('ja');
+  assert.equal(deliveryPresentation({ state: 'delivered' }, 'MacBook').label, '配信済み');
+  assert.equal(agentActivityPresentation('needs-check', 'Claude Code', 'MacBook').label, '結果の照合が必要');
+  setActiveLocale('zh-Hant');
+  assert.equal(deliveryPresentation({ state: 'queued', sourceOnline: false }, 'MacBook').detail, '等待 MacBook 上線');
 });

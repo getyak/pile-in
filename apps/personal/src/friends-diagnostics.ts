@@ -1,4 +1,6 @@
-type Correlation = { requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number };
+import { activeLocale, t, type Locale } from "@agentstudio/i18n";
+
+type Correlation = { requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number; hint?: string };
 
 export class RequestError extends Error {
   readonly code: string;
@@ -8,6 +10,8 @@ export class RequestError extends Error {
   readonly serviceOrigin?: string;
   // Seconds the service asked the caller to wait, when it stated one.
   readonly retryAfter?: number;
+  // A way out of this error the server names itself, so no client reads its message.
+  readonly hint?: string;
   readonly occurredAt = new Date().toISOString();
 
   constructor(message: string, code: string, status: number, correlation: Correlation = {}) {
@@ -18,6 +22,7 @@ export class RequestError extends Error {
     this.rayId = safeIdentifier(correlation.rayId);
     this.serviceOrigin = correlation.serviceOrigin;
     this.retryAfter = safeSeconds(correlation.retryAfter);
+    this.hint = correlation.hint;
   }
 }
 
@@ -32,9 +37,9 @@ function safeIdentifier(value: unknown) {
 export function friendsTransportError(error: unknown) {
   if (error instanceof RequestError) return error;
   if (error instanceof Error && error.name === "TimeoutError") {
-    return new RequestError("好友服务响应超时，请重试。", "friends_timeout", 0);
+    return new RequestError(t("friendsign.error.timeout"), "friends_timeout", 0);
   }
-  return new RequestError("网络请求失败，未能收到好友服务响应。", "friends_network", 0);
+  return new RequestError(t("friendsign.error.network"), "friends_network", 0);
 }
 
 export async function readFriendsResponse<T>(response: Response): Promise<T> {
@@ -51,14 +56,14 @@ export async function readFriendsResponse<T>(response: Response): Promise<T> {
   const wait = safeSeconds(result?.error?.retryAfter) ?? safeSeconds(Number(response.headers.get("retry-after")));
   if (!response.ok) {
     const code = safeCode(result?.error?.code);
-    const fallback = response.status >= 500 ? "好友服务暂时不可用，请稍后重试。"
-      : response.status === 429 ? "请求过于频繁，请稍后再试。" : "好友服务未能处理这次请求。";
+    const fallback = response.status >= 500 ? t("friendsign.error.serviceUnavailable")
+      : response.status === 429 ? t("friendsign.error.rateLimited") : t("friendsign.error.unhandled");
     const message = code && typeof result?.error?.message === "string" ? result.error.message : fallback;
     throw new RequestError(message, code ?? (response.status >= 500 ? "friends_service_unavailable" : "friends_http_error"),
       response.status, { ...correlation, retryAfter: wait });
   }
   if (!result || typeof result !== "object" || Array.isArray(result)) {
-    throw new RequestError("好友服务返回了无法读取的响应，请重试。", "friends_invalid_response", response.status, correlation);
+    throw new RequestError(t("friendsign.error.invalidResponse"), "friends_invalid_response", response.status, correlation);
   }
   return result as T;
 }
@@ -67,9 +72,22 @@ function safeCode(value: unknown) {
   return typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : undefined;
 }
 
-export const friendsUnconfigured = new RequestError(
-  "此工作区尚未配置好友服务。", "friends_not_configured", 0,
-);
+let unconfigured: { locale: Locale; error: RequestError } | undefined;
+
+/**
+ * The error shown when the workspace has no friend service. It is built in the
+ * active language, and kept for that language so the reported time stays put.
+ */
+export function friendsUnconfigured() {
+  const locale = activeLocale();
+  if (!unconfigured || unconfigured.locale !== locale) {
+    unconfigured = {
+      locale,
+      error: new RequestError(t("friendsign.error.notConfigured"), "friends_not_configured", 0),
+    };
+  }
+  return unconfigured.error;
+}
 
 export function friendsDiagnostic(error: unknown, step: string, origin?: string) {
   const failure = error instanceof RequestError ? error : undefined;
@@ -110,7 +128,7 @@ export async function retryFriendsRead<T>(read: () => Promise<T>, active = () =>
 export function friendRequestReceipt<T extends { state: string; version: number }>(relationship: T | undefined, version: number) {
   if (relationship && (relationship.state === "accepted" || relationship.state === "pending")) return relationship;
   if ((relationship?.version ?? 0) !== version) {
-    throw new RequestError("好友关系已变化，请重新查找联系人后再决定是否发送。", "friends_request_changed", 409);
+    throw new RequestError(t("friendsign.error.requestChanged"), "friends_request_changed", 409);
   }
   return null;
 }
@@ -127,8 +145,8 @@ export async function sendFriendRequestWithReadback<T>(
     if (receipt) return receipt;
     throw new RequestError(
       receipt === undefined
-        ? "尚无法确认好友申请是否发出。再次发送前会先检查申请状态。"
-        : "还没有查到这次好友申请，可以再次尝试。",
+        ? t("friendsign.error.requestUnconfirmed")
+        : t("friendsign.error.requestNotObserved"),
       receipt === undefined ? "friends_request_unconfirmed" : "friends_request_not_observed",
       error.status,
       error,

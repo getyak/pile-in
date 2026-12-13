@@ -1,3 +1,4 @@
+import { t, type MessageId } from "@agentstudio/i18n";
 import { taskCardState, type TaskCardDelivery, type TaskCardProposal, type TaskCardTeam } from "./task-card";
 import type { Contact } from "./types";
 
@@ -19,7 +20,8 @@ export type AgentWorkRow = {
 
 export type AgentWorkLookup = { status: "found"; row: AgentWorkRow } | { status: "missing" } | { status: "unavailable" };
 
-export const agentWorkGroups: [AgentWorkGroup, string][] = [["needs-you", "待你处理"], ["running", "运行中"], ["new-delivery", "新交付"]];
+/** Each group with the id of its label, so a reader renders the label in the active language. */
+export const agentWorkGroups: [AgentWorkGroup, MessageId][] = [["needs-you", "task.work.group.needsYou"], ["running", "task.work.group.running"], ["new-delivery", "task.work.group.newDelivery"]];
 
 const clip = (text: string, max = 24) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const order = new Map(agentWorkGroups.map(([group], index) => [group, index]));
@@ -47,29 +49,29 @@ function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set
   const updatedAt = task.team?.updatedAt || task.decision?.createdAt || "";
   if (group === "needs-you") {
     const proposal = task.origin.decisionPending || !task.team;
-    const detail = proposal ? "等你确认分工"
-      : pending ? `等你决定：${clip(pending.title)}`
-      : needsInput ? "等你回答"
-      : superseded ? "聊天里还有一份组队提案待确认"
-      : "远端结果待核查";
-    // Only a question the owner answers reads as 回答; the others point at the record that has to be checked.
-    const action = proposal ? { kind: "answer" as const, label: "确认分工" }
-      : pending ? { kind: "answer" as const, label: "去决定" }
-      : needsInput ? { kind: "answer" as const, label: "回答" }
-      : superseded ? { kind: "open" as const, label: "查看提案" }
-      : { kind: "open" as const, label: hasOriginCard ? "查看原卡" : "打开任务群" };
-    return { teamId, title: state.title, group, handler: "你", detail, action,
+    const detail = proposal ? t("task.work.detail.confirmSplit")
+      : pending ? t("task.work.detail.decide", { title: clip(pending.title) })
+      : needsInput ? t("task.work.detail.answer")
+      : superseded ? t("task.work.detail.superseded")
+      : t("task.work.detail.needsCheck");
+    // Only a question the owner answers reads as an answer; the others point at the record that has to be checked.
+    const action = proposal ? { kind: "answer" as const, label: t("task.work.action.confirmSplit") }
+      : pending ? { kind: "answer" as const, label: t("task.work.action.decide") }
+      : needsInput ? { kind: "answer" as const, label: t("task.work.action.answer") }
+      : superseded ? { kind: "open" as const, label: t("task.work.action.viewProposal") }
+      : { kind: "open" as const, label: hasOriginCard ? t("task.work.action.viewCard") : t("task.work.action.openTeam") };
+    return { teamId, title: state.title, group, handler: t("timeline.sender.you"), detail, action,
       target: task.team && (pending || needsInput) ? teamTarget : proposalTarget || (hasOriginCard ? originTarget : teamTarget), unseen, updatedAt };
   }
   if (group === "running") {
     const working = current && (current.state === "active" || current.state === "waiting");
-    return { teamId, title: state.title, group, handler: current?.name || "助手", detail: working ? current.text : state.status,
-      action: { kind: "open", label: hasOriginCard ? "查看原卡" : "打开任务群" }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
+    return { teamId, title: state.title, group, handler: current?.name || t("timeline.run.assistant"), detail: working ? current.text : state.status,
+      action: { kind: "open", label: hasOriginCard ? t("task.work.action.viewCard") : t("task.work.action.openTeam") }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
   }
   const first = unseen[0];
   if (!first) return null;
-  return { teamId, title: state.title, group, handler: current?.name || "助手", detail: `新交付：${clip(first.title)}`,
-    action: { kind: "read", label: "读交付", artifactId: first.artifactId }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
+  return { teamId, title: state.title, group, handler: current?.name || t("timeline.run.assistant"), detail: t("task.work.detail.newDelivery", { title: clip(first.title) }),
+    action: { kind: "read", label: t("task.delivery.read"), artifactId: first.artifactId }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
 }
 
 // One task is one row, whichever chat it is followed from. The card and this list read the same state.

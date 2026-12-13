@@ -6,6 +6,9 @@ import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@agentstudio/personal/styles.css";
 import "./styles.css";
 import { personalEntryAllowed } from "./entry-policy";
+// This renderer hosts the personal workspace, which owns its own language; the desktop's
+// shared locale module would pin the shipped one over that choice.
+import { t } from "../../../../personal/src/i18n";
 
 const entryAllowed = personalEntryAllowed({ hasBridge: Boolean(desktopBridge()), protocol: location.protocol, hostname: location.hostname });
 
@@ -16,8 +19,8 @@ root.render(
       <App />
     ) : (
       <div className="native-startup-error" role="alert">
-        <h1>工作间没有启动</h1>
-        <p>请退出后重新打开 Pile In。已保存的事情不会删除。</p>
+        <h1>{t("desktopstatus.renderer.workspaceNotStarted")}</h1>
+        <p>{t("desktopstatus.renderer.reopenHint")}</p>
       </div>
     )}
   </StrictMode>,

@@ -1,7 +1,11 @@
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { agentWorkCounts, agentWorkRows, filterAgentWorkRows, lookupAgentWorkRow, withSeen } from "../../personal/src/agent-work";
+import { setActiveLocale } from "../../personal/src/i18n";
 import type { TaskCardProposal, TaskCardTeam } from "../../personal/src/task-card";
 import type { Contact } from "../../personal/src/types";
+
+// The copy follows the active language, so every case states which language it asserts.
+beforeEach(() => setActiveLocale("zh-Hans"));
 
 const contacts = [{ id: "agent_zhang", name: "张三", kind: "agent" }, { id: "agent_trip", name: "旅行助手", kind: "agent" }] as Contact[];
 

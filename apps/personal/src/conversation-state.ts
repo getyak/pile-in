@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { Attachment, Mode, Thread } from "./types";
 import type { PendingConversationMessage } from "./conversation-rows";
 import type { AccountDraftReceipt } from "./account-draft-state";
@@ -24,7 +25,7 @@ export function localPendingText(pending: ConversationDraft["pending"]) {
   const { text, clientId, attachments } = pending.body;
   if (typeof clientId !== "string" || !clientId) return;
   if (typeof text === "string" && text.trim()) return { text, clientId };
-  if (Array.isArray(attachments) && attachments.length) return { text: `附件（${attachments.length}）`, clientId };
+  if (Array.isArray(attachments) && attachments.length) return { text: t("chatmedia.pending.attachments", { count: attachments.length }), clientId };
 }
 export function rejectWorkingDirectory(current: ConversationDraft, clientId: unknown): ConversationDraft {
   if (!current.pending || current.pending.body.clientId !== clientId) return current;
@@ -66,7 +67,7 @@ export function restoreDraft(modern: unknown, legacy: unknown, create = false): 
     const unchanged = JSON.stringify({ text: old.text, attachments: old.attachments, mode: old.mode, connectionId: old.connectionId }) === old.signature;
     draft.pending = { body, revision: unchanged ? draft.revision : -1, ...(create ? { create: true } : {}) };
   } catch {
-    draft.recoveryError = "原发送记录不完整，已保留草稿。请先核对原会话是否收到消息，避免重复发送。";
+    draft.recoveryError = t("chatmedia.draft.recoveryError");
   }
   return draft;
 }

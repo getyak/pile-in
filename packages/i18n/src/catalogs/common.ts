@@ -1,0 +1,58 @@
+import type { NamespaceCatalogs } from "../types.js";
+
+const en = {
+  cancel: "Cancel",
+  confirm: "Confirm",
+  save: "Save",
+  close: "Close",
+  retry: "Retry",
+  reload: "Read again",
+  loading: "Loading…",
+  separator: ", ",
+  "reloadPage": "Reload the page",
+  "error.workspaceUnreachable": "The workspace cannot be reached right now; the content is kept.",
+  "error.cannotComplete": "This cannot be completed right now; try again later.",
+} as const;
+
+export default {
+  en,
+  "zh-Hans": {
+    cancel: "取消",
+    confirm: "确定",
+    save: "保存",
+    close: "关闭",
+    retry: "重试",
+    reload: "重新读取",
+    loading: "加载中…",
+    separator: "，",
+    "reloadPage": "重新加载",
+    "error.workspaceUnreachable": "工作间暂时无法连接，内容已保留。",
+    "error.cannotComplete": "暂时无法完成，请稍后再试。",
+  },
+  "zh-Hant": {
+    cancel: "取消",
+    confirm: "確定",
+    save: "儲存",
+    close: "關閉",
+    retry: "重試",
+    reload: "重新讀取",
+    loading: "載入中…",
+    separator: "，",
+    "reloadPage": "重新載入",
+    "error.workspaceUnreachable": "工作區暫時無法連線，內容已保留。",
+    "error.cannotComplete": "暫時無法完成，請稍後再試。",
+  },
+  ja: {
+    cancel: "キャンセル",
+    confirm: "確定",
+    save: "保存",
+    close: "閉じる",
+    retry: "再試行",
+    reload: "再読み込み",
+    loading: "読み込み中…",
+    separator: "、",
+    "reloadPage": "ページを再読み込み",
+    "error.workspaceUnreachable": "ワークスペースに現在接続できません。内容は保持されています。",
+    "error.cannotComplete": "現在完了できません。しばらくしてからお試しください。",
+  },
+} satisfies NamespaceCatalogs<keyof typeof en>;

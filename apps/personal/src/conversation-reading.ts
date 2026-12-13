@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { useI18n } from "./use-i18n";
 import { RequestError } from "./api";
 import { friendAction, friendError } from "./friend-api";
 import { useFriendsAccount } from "./FriendsAccount";
@@ -8,6 +9,7 @@ export type ConversationReadHead = { key: string; messageId?: string; sequence?:
 type Operation = "mark-read" | "mark-unread" | "open" | "observe";
 
 export function useConversationReading(actorCode: string | undefined) {
+  const { t } = useI18n();
   const { state, getSnapshot, refresh, browserAuthEpoch } = useFriendsAccount();
   const enabled = Boolean(actorCode && state?.profile?.code === actorCode &&
     state.auth?.signedIn && Array.isArray(state.conversationReads));
@@ -65,7 +67,7 @@ export function useConversationReading(actorCode: string | undefined) {
       if (active() && manual) await refresh({ fresh: true });
       if (active() && manual && actorCode) setFailure({ actor: actorCode, epoch: browserAuthEpoch,
         message: error instanceof RequestError && error.code === "friend_state_changed"
-          ? "这段会话已在其他设备上更新。查看最新状态后再试。"
+          ? t("friends.error.conversationChanged")
           : friendError(error) });
       return false;
     } finally {

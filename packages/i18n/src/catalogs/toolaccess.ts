@@ -1,0 +1,95 @@
+import type { NamespaceCatalogs } from "../types.js";
+
+/**
+ * The Agent tool-access panel: which tools an Agent may use, the default policy and revoking access.
+ *
+ * The connection names and the tool names come from the server and stay as they
+ * are. Wording another namespace already carries is referenced from the code
+ * instead of repeated here: agentprofile.action.toolAccess names the panel,
+ * quicktools.action.refresh refreshes it and mcp.threadUntitled names a chat
+ * without a title.
+ */
+const en = {
+  "hint.priority": "Per-chat settings take priority over the default scope. Calling a tool still needs approval.",
+  "status.loading": "Reading the tool access\u2026",
+  "empty.noTools": "No MCP tools are connected yet.",
+  "empty.serviceManaged": "This Agent's tools are managed by the original service.",
+  "empty.localUnsupported": "The current connection does not support local MCP tools yet.",
+  "error.save": "The tool access cannot be saved right now.",
+  "notice.revoked": "This Agent's access to this connection was revoked",
+  "notice.defaultSaved": "The default access was saved",
+  "connection.closed": "Connection access is off",
+  "connection.chatsAuthorized": "{count} chats authorized",
+  "connection.notAuthorized": "Not authorized in a chat",
+  "default.allow": "Allow this Agent the connection's default scope",
+  "hint.ineligible": "This Agent currently uses the original service's tools; you can revoke the local access saved earlier.",
+  "chats.label": "Authorized chats",
+  "chat.separate": "Authorized for this chat only",
+  "tools.available": "Available tools \u00b7 {tools}",
+  "action.revokeAll": "Revoke all access for this Agent",
+  "status.saving": "Saving the access\u2026",
+} as const;
+
+export default {
+  en,
+  "zh-Hans": {
+    "hint.priority": "聊天单独设置优先于默认范围。调用工具仍需审批。",
+    "status.loading": "正在读取工具权限\u2026",
+    "empty.noTools": "还没有连接 MCP 工具。",
+    "empty.serviceManaged": "这位 Agent 的工具由原服务管理。",
+    "empty.localUnsupported": "当前接入暂不支持本机 MCP 工具。",
+    "error.save": "工具权限暂时无法保存。",
+    "notice.revoked": "已撤销这位 Agent 在此连接的权限",
+    "notice.defaultSaved": "默认权限已保存",
+    "connection.closed": "连接访问关闭",
+    "connection.chatsAuthorized": "{count} 个聊天已授权",
+    "connection.notAuthorized": "未在聊天中授权",
+    "default.allow": "允许此 Agent 使用连接的默认范围",
+    "hint.ineligible": "此 Agent 当前使用原服务的工具，可撤销之前保存的本机权限。",
+    "chats.label": "已授权聊天",
+    "chat.separate": "聊天单独授权",
+    "tools.available": "可用工具 \u00b7 {tools}",
+    "action.revokeAll": "撤销此 Agent 的全部访问",
+    "status.saving": "正在保存权限\u2026",
+  },
+  "zh-Hant": {
+    "hint.priority": "聊天單獨設定優先於預設範圍。呼叫工具仍需審批。",
+    "status.loading": "正在讀取工具權限\u2026",
+    "empty.noTools": "還沒有連線 MCP 工具。",
+    "empty.serviceManaged": "這位 Agent 的工具由原服務管理。",
+    "empty.localUnsupported": "目前接入暫不支援本機 MCP 工具。",
+    "error.save": "工具權限暫時無法儲存。",
+    "notice.revoked": "已撤銷這位 Agent 在此連線的權限",
+    "notice.defaultSaved": "預設權限已儲存",
+    "connection.closed": "連線存取關閉",
+    "connection.chatsAuthorized": "{count} 個聊天已授權",
+    "connection.notAuthorized": "未在聊天中授權",
+    "default.allow": "允許此 Agent 使用連線的預設範圍",
+    "hint.ineligible": "此 Agent 目前使用原服務的工具，可以撤銷先前儲存的本機權限。",
+    "chats.label": "已授權聊天",
+    "chat.separate": "聊天單獨授權",
+    "tools.available": "可用工具 \u00b7 {tools}",
+    "action.revokeAll": "撤銷此 Agent 的全部存取",
+    "status.saving": "正在儲存權限\u2026",
+  },
+  ja: {
+    "hint.priority": "チャットごとの設定は既定の範囲より優先されます。ツールの呼び出しには依然として承認が必要です。",
+    "status.loading": "ツールのアクセス権を読み込んでいます\u2026",
+    "empty.noTools": "まだ MCP ツールは接続されていません。",
+    "empty.serviceManaged": "この Agent のツールは元のサービスが管理しています。",
+    "empty.localUnsupported": "現在の接続ではまだローカル MCP ツールに対応していません。",
+    "error.save": "今すぐにはツールのアクセス権を保存できません。",
+    "notice.revoked": "この Agent のこの接続へのアクセス権を取り消しました",
+    "notice.defaultSaved": "既定のアクセス権を保存しました",
+    "connection.closed": "接続のアクセスは無効です",
+    "connection.chatsAuthorized": "{count} 件のチャットが許可済み",
+    "connection.notAuthorized": "チャットでは許可されていません",
+    "default.allow": "この Agent に接続の既定の範囲を許可する",
+    "hint.ineligible": "この Agent は現在元のサービスのツールを使っています。保存済みのローカル権限を取り消せます。",
+    "chats.label": "許可されたチャット",
+    "chat.separate": "このチャットのみに許可",
+    "tools.available": "利用できるツール \u00b7 {tools}",
+    "action.revokeAll": "この Agent のすべてのアクセスを取り消す",
+    "status.saving": "アクセス権を保存しています\u2026",
+  },
+} satisfies NamespaceCatalogs<keyof typeof en>;

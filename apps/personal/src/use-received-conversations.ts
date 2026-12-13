@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useI18n } from "./use-i18n";
 import { friendError } from "./friend-api";
 import { receivedAgents, type ReceivedAgentCursor, type ReceivedAgentInvitation, type ReceivedAgentPage } from "./received-agent-api";
 
@@ -6,6 +7,7 @@ type Conversation = ReceivedAgentInvitation & { conversationId: string; url: str
 type Index = { actor: string; revision: number; chats: ReceivedAgentInvitation[]; next?: ReceivedAgentCursor; error?: string };
 
 export function useReceivedConversations(actorCode: string | undefined, initial?: ReceivedAgentPage) {
+  const { t } = useI18n();
   const [index, setIndex] = useState<Index>();
   const [window, setWindow] = useState({ actor: "", pages: 1 });
   const limit = window.actor === actorCode ? window.pages : 1;
@@ -36,7 +38,7 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
       for (let offset = 1; offset < limit && next; offset++) {
         const page = await receivedAgents(actorCode, next, controller.signal, "conversations");
         // The account moved on while this page was read, so these rows no longer belong to the first page the reader has.
-        if (page.revision !== revision) return keep("共享会话列表已更新，稍后自动重新读取。");
+        if (page.revision !== revision) return keep(t("requests.error.listUpdated"));
         chats.push(...page.invitations);
         next = page.nextCursor;
       }

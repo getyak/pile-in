@@ -1,4 +1,6 @@
 import { Reply, X } from "lucide-react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 
 export type FriendReplyTarget = { id: string; text: string };
 
@@ -7,22 +9,25 @@ function preview(text: string) {
 }
 
 export function FriendReplyButton({ disabled, onReply }: { disabled: boolean; onReply: () => void }) {
-  return <button type="button" className="friends-reply-action" disabled={disabled} aria-label="回复这条消息"
-    title="回复这条消息" data-testid="friends-reply-message" onClick={onReply}><Reply size={15} /></button>;
+  useI18n();
+  return <button type="button" className="friends-reply-action" disabled={disabled} aria-label={t("timeline.action.reply")}
+    title={t("timeline.action.reply")} data-testid="friends-reply-message" onClick={onReply}><Reply size={15} /></button>;
 }
 
 export function FriendReplyQuote({ target, onJump }: { target?: FriendReplyTarget; onJump: (id: string) => void }) {
-  if (!target) return <small className="friends-reply-context" data-testid="friends-reply-quote">回复了较早的消息</small>;
+  useI18n();
+  if (!target) return <small className="friends-reply-context" data-testid="friends-reply-quote">{t("friendmedia.reply.older")}</small>;
   return <button type="button" className="friends-reply-context friends-reply-jump" data-testid="friends-reply-quote"
-    title="查看被回复的消息" onClick={() => onJump(target.id)}>{preview(target.text)}</button>;
+    title={t("friendmedia.reply.viewQuoted")} onClick={() => onJump(target.id)}>{preview(target.text)}</button>;
 }
 
 export function FriendReplyPreview({ target, disabled, onCancel }: {
   target: FriendReplyTarget; disabled: boolean; onCancel: () => void;
 }) {
+  useI18n();
   return <div className="friends-reply-preview" data-testid="friends-reply-preview">
-    <div className="friends-reply-context"><small>正在回复</small><span>{preview(target.text)}</span></div>
-    <button type="button" className="friends-reply-action" disabled={disabled} aria-label="取消回复"
+    <div className="friends-reply-context"><small>{t("timeline.run.replying")}</small><span>{preview(target.text)}</span></div>
+    <button type="button" className="friends-reply-action" disabled={disabled} aria-label={t("matrixchat.reply.cancel")}
       data-testid="friends-cancel-reply" onClick={onCancel}><X size={16} /></button>
   </div>;
 }

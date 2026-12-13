@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { BrowserWindow, clipboard, nativeImage, shell } from "electron";
 import { automationWindowOptions, backgroundAutomation } from "../automation";
+import { t } from "../../shared/locale";
 import { ConnectorHost, newToken } from "./host";
 import { ConnectorStore, type InstanceRecord } from "./store";
 import { GROK_DEFAULTS, GrokBotConnector, GrokClient, grokLogin, type GrokConfig, type GrokData, type GrokLoginResult } from "./grokbot";
@@ -294,7 +295,7 @@ export class ConnectorManager {
   }
 
   async choose(loginId: string, choiceId: string) {
-    if (choiceId === "copy-login" && !this.logins.get(loginId)?.choose) throw new Error("本次登录链接已失效，请检查连接进度。");
+    if (choiceId === "copy-login" && !this.logins.get(loginId)?.choose) throw new Error(t("desktopstatus.login.linkExpired"));
     await this.logins.get(loginId)?.choose?.(choiceId);
   }
 
@@ -554,7 +555,7 @@ export class ConnectorManager {
       login.choose = async choice => {
         if (!startUrl || signal.aborted || login.progress.state !== "waiting" || login.progress.link?.url !== startUrl
           || !login.progress.expiresAt || Date.parse(login.progress.expiresAt) <= Date.now()) {
-          if (choice === "copy-login") throw new Error("本次登录链接已失效，请检查连接进度。");
+          if (choice === "copy-login") throw new Error(t("desktopstatus.login.linkExpired"));
           return;
         }
         if (choice === "copy-login") await clipboard.writeText(startUrl);
@@ -565,7 +566,7 @@ export class ConnectorManager {
         onStart: ({ url, expiresAt }) => {
           startUrl = url;
           login.progress = { state: "waiting", message: "Waiting for Grok sign-in receipt", expiresAt,
-            link: { label: "本次 Grok 登录链接", url }, actions: [{ id: "open-login", label: "重新打开本次登录页" }] };
+            link: { label: t("connections.flow.grokLoginLink"), url }, actions: [{ id: "open-login", label: t("desktopstatus.login.reopenPage") }] };
         },
         onStatus: message => {
           if (login.progress.state !== "waiting" || signal.aborted) return;

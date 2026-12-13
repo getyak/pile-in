@@ -1,18 +1,21 @@
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { useEffect, useRef, useState } from "react";
+import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { useFriendsAccount } from "./FriendsAccount";
 import { readOwnedAgentSources, removeOwnedAgentSource, webSessionChanged, type OwnedAgentSource } from "./web-agent-api";
 
-const sourceDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-const statusLabels = new Map([
-  ["ready", "发布时就绪"],
-  ["unavailable", "发布时不可用"],
-  ["not_installed", "发布时未安装"],
-  ["login_required", "发布时需要登录"],
-  ["configuration_required", "发布时需要配置"],
-  ["disconnected", "发布时未连接"],
-  ["unsupported", "发布时不支持执行"],
-]);
+/** When a source published its Agents, in the active language. */
+const sourceDate = () => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" });
+const statusIds: Record<string, MessageId> = {
+  ready: "webworkspace.source.status.ready",
+  unavailable: "webworkspace.source.status.unavailable",
+  not_installed: "webworkspace.source.status.notInstalled",
+  login_required: "webworkspace.source.status.loginRequired",
+  configuration_required: "webworkspace.source.status.configurationRequired",
+  disconnected: "webworkspace.source.status.disconnected",
+  unsupported: "webworkspace.source.status.unsupported",
+};
 
 export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, desktop = false, localSourceId }: {
   actorCode: string;
@@ -21,6 +24,7 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
   desktop?: boolean;
   localSourceId?: string;
 }) {
+  useI18n();
   const { state, getSnapshot, ownedWorkspaceHistory } = useFriendsAccount();
   const [sources, setSources] = useState<OwnedAgentSource[]>();
   const [failed, setFailed] = useState(false);
@@ -113,38 +117,38 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
     }
   }
 
-  return <section className="web-agent-catalog" aria-label="我的工作区" data-testid="web-owned-agent-sources">
-    <header><h2>我的工作区</h2><button type="button" className="web-button" disabled={loading}
-      data-testid="web-owned-agent-sources-refresh" onClick={refresh}>刷新</button></header>
-    {loading && <p role="status">正在读取工作区目录…</p>}
-    {failed && <p className="web-action-error" role="alert">暂时无法读取工作区目录，请刷新重试。</p>}
-    {visible?.length === 0 && <p>{desktop ? "这个账号还没有其他工作区。" : "这个账号还没有可用的工作区。请在来源 Mac 上打开 Pile In 并登录同一个账号。"}</p>}
+  return <section className="web-agent-catalog" aria-label={t("profile.home.workspaceName")} data-testid="web-owned-agent-sources">
+    <header><h2>{t("profile.home.workspaceName")}</h2><button type="button" className="web-button" disabled={loading}
+      data-testid="web-owned-agent-sources-refresh" onClick={refresh}>{t("quicktools.action.refresh")}</button></header>
+    {loading && <p role="status">{t("webworkspace.source.loading")}</p>}
+    {failed && <p className="web-action-error" role="alert">{t("webworkspace.source.error.read")}</p>}
+    {visible?.length === 0 && <p>{desktop ? t("webworkspace.source.empty.none") : t("webworkspace.source.empty.unavailable")}</p>}
     {!!visible?.length && <ul className="web-owned-source-list">{visible.map(source => <li key={source.id}
       data-testid="web-owned-agent-source" data-source-id={source.id}>
       <div className="web-owned-source-heading">
         <h3>{source.name}</h3>
-        <small>最近发布 <time dateTime={source.updatedAt}>{sourceDate.format(new Date(source.updatedAt))}</time></small>
+        <small>{t("webworkspace.source.publishedAt")} <time dateTime={source.updatedAt}>{sourceDate().format(new Date(source.updatedAt))}</time></small>
         {!desktop && state?.mobileSourceRetirement && <button type="button" className="web-button" disabled={removing}
-          data-testid="web-owned-source-remove" aria-label={`撤回 ${source.name} 的访问`} aria-expanded={selected === source.id}
-          onClick={() => { setSelected(selected === source.id ? undefined : source.id); setRemoveError(false); }}>撤回访问</button>}
+          data-testid="web-owned-source-remove" aria-label={t("webworkspace.source.revoke.aria", { name: source.name })} aria-expanded={selected === source.id}
+          onClick={() => { setSelected(selected === source.id ? undefined : source.id); setRemoveError(false); }}>{t("webworkspace.source.revoke.action")}</button>}
       </div>
       {selected === source.id && <div className="web-owned-source-confirm" data-testid="web-owned-source-confirm">
-        <p>此工作区将从账号目录移除，其他设备将无法访问。原 Mac 上的会话会保留。</p>
-        {removeError && <p className="web-action-error" role="alert">暂时无法确认撤回，请重试。</p>}
+        <p>{t("webworkspace.source.revoke.confirmText")}</p>
+        {removeError && <p className="web-action-error" role="alert">{t("webworkspace.source.revoke.error")}</p>}
         <button type="button" className="web-button" disabled={removing} data-testid="web-owned-source-remove-cancel"
-          onClick={() => setSelected(undefined)}>取消</button>
+          onClick={() => setSelected(undefined)}>{t("common.cancel")}</button>
         <button type="button" className="web-button web-owned-source-revoke-confirm" disabled={removing} data-testid="web-owned-source-remove-confirm"
-          onClick={() => void retire(source.id)}>{removing ? "正在撤回…" : "确认撤回"}</button>
+          onClick={() => void retire(source.id)}>{removing ? t("webworkspace.source.revoke.pending") : t("webworkspace.source.revoke.confirm")}</button>
       </div>}
-      {source.agents.length === 0 ? <p>这个工作区暂无已发布的 Agent。</p> : <ul className="web-owned-agent-list">
+      {source.agents.length === 0 ? <p>{t("webworkspace.source.empty.agents")}</p> : <ul className="web-owned-agent-list">
         {source.agents.map(agent => <li key={agent.id} data-testid="web-owned-agent" data-agent-id={agent.id} data-status={agent.status}>
           <span className="friends-portrait-label">
             <SyncedAgentAvatar name={agent.name} appearance={agent.appearance} actorCode={actorCode} sourceId={source.id} agentId={agent.id} size="small" />
             <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span>
           </span>
           {source.webChat ? <button type="button" className="web-button" data-testid="web-owned-agent-open"
-            onClick={() => onOpenChat(source.id, agent.id, source.name)}>{source.webChat.online ? "打开对话" : "来源离线"}</button>
-            : <small>{statusLabels.get(agent.status) ?? "状态未知"}</small>}
+            onClick={() => onOpenChat(source.id, agent.id, source.name)}>{source.webChat.online ? t("webworkspace.source.action.openChat") : t("webworkspace.source.action.offline")}</button>
+            : <small>{t(statusIds[agent.status] ?? "webworkspace.source.status.unknown")}</small>}
         </li>)}
       </ul>}
     </li>)}</ul>}

@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { MatrixGroupParticipation, MatrixRoomAgentTarget } from "./matrix-group-contract";
 import type { MatrixDisplayMention } from "./matrix-mentions";
 import { avatarChoices, normalizeAgentAvatar, type AgentAvatar } from "../server/agent-avatar.mjs";
@@ -131,10 +132,10 @@ export function readMatrixContactCard(value: unknown): MatrixContactCard | undef
 }
 
 export function matrixAgentCardBody(card: MatrixAgentCard, caption = "") {
-  return matrixCardBody("分享了 Agent 名片", card.name, caption);
+  return matrixCardBody(t("card.share.agentCard"), card.name, caption);
 }
 export function matrixContactCardBody(card: MatrixContactCard, caption = "") {
-  return matrixCardBody("分享了联系人名片", card.name, caption);
+  return matrixCardBody(t("card.share.contactCard"), card.name, caption);
 }
 function matrixCardBody(label: string, name: string, caption: string) {
   const fallback = `${label} · ${name}`;

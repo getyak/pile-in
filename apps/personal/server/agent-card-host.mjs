@@ -8,15 +8,16 @@ import { executeLocalAgent } from './local-agents.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
 import { createPlayExecutor } from './play-executor.mjs';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const publishers = 'agent_card_publisher';
 const bindings = 'agent_card_binding';
 const receipts = 'agent_card_job_receipt';
 const fences = 'agent_card_execution_fence';
 const jobPattern = /^[A-Za-z0-9_-]{20,100}$/;
-const unavailable = () => new APIError(409, 'agent_card_source_unavailable', '请在本机检查 Codex 或 Pi 的模型与登录状态。更换运行配置后请重新生成名片链接。');
-const revoked = () => new APIError(403, 'agent_card_access_changed', '这段共享对话的授权状态已经变化。');
-const sessionChanged = () => new APIError(409, 'agent_card_session_changed', '来源设备的登录状态已经变化。');
+const unavailable = () => new APIError(409, 'agent_card_source_unavailable', t('serverconnect.card.host.sourceUnavailable'));
+const revoked = () => new APIError(403, 'agent_card_access_changed', t('serverconnect.card.host.accessChanged'));
+const sessionChanged = () => new APIError(409, 'agent_card_session_changed', t('serverconnect.card.host.sessionChanged'));
 const terminal = error => [403, 404, 410].includes(error?.status);
 const bindingKey = (owner, clientId) => digest(JSON.stringify([owner, clientId]));
 
@@ -94,10 +95,10 @@ export class AgentCardHost {
   async create(input, authorizeSource) {
     const owner = this.ownerKey;
     const sessionRef = this.friends.session?.credentialRef;
-    if (!owner) throw new APIError(401, 'friend_login_required', '请先登录 Pile In 账号。');
+    if (!owner) throw new APIError(401, 'friend_login_required', t('serverconnect.card.host.loginRequired'));
     const { includeModel, ...card } = input;
     if (Object.keys(card).some(key => !['action', 'clientId', 'localAgentId', 'name', 'description', 'audience', 'recipient', 'shareDuration', 'requireApproval', 'onboarding'].includes(key)) ||
-        includeModel !== undefined && typeof includeModel !== 'boolean') throw new APIError(400, 'invalid_input', '请检查分享信息');
+        includeModel !== undefined && typeof includeModel !== 'boolean') throw new APIError(400, 'invalid_input', t('serverconnect.card.invalidInput'));
     if (typeof input.clientId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(input.clientId)) throw unavailable();
     let binding;
     try { binding = await this.resolveBinding(input.localAgentId); }

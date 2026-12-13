@@ -2,35 +2,36 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { inspectAgentCard, integrationURL } from './integrations.mjs';
+import { t } from './i18n.mjs';
 
 const maxEntries = 20;
 const maxFileBytes = 64 * 1024;
 const concurrency = 3;
 const daily = 24 * 60 * 60 * 1000;
 const manualRefreshGap = 30_000;
-const configUnavailable = 'A2A 目录配置不可用';
-const cardsUnavailable = '暂时无法读取目录中的 Agent Card';
+const configUnavailable = () => t('serverconnect.directory.configUnavailable');
+const cardsUnavailable = () => t('serverconnect.directory.cardsUnavailable');
 
 function httpsURL(value) {
   if (typeof value !== 'string' || value.length > 2048 || !/^https:\/\//i.test(value)
-    || /[\u0000-\u0020\u007f?#\\]/.test(value)) throw new Error(configUnavailable);
+    || /[\u0000-\u0020\u007f?#\\]/.test(value)) throw new Error(configUnavailable());
   return integrationURL(value);
 }
 
 function label(value, limit) {
   if (value === undefined) return '';
-  if (typeof value !== 'string') throw new Error(configUnavailable);
+  if (typeof value !== 'string') throw new Error(configUnavailable());
   return value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, limit);
 }
 
 async function readCatalog(path) {
   if (!path) return new Map();
-  if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(configUnavailable);
+  if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(configUnavailable());
   let file;
   try {
     file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.size > maxFileBytes) throw new Error(configUnavailable);
+    if (!stat.isFile() || stat.size > maxFileBytes) throw new Error(configUnavailable());
     const buffer = Buffer.alloc(maxFileBytes + 1);
     let size = 0;
     while (size < buffer.length) {
@@ -38,18 +39,18 @@ async function readCatalog(path) {
       if (!bytesRead) break;
       size += bytesRead;
     }
-    if (size > maxFileBytes) throw new Error(configUnavailable);
+    if (size > maxFileBytes) throw new Error(configUnavailable());
     const entries = JSON.parse(buffer.toString('utf8', 0, size));
-    if (!Array.isArray(entries) || entries.length > maxEntries) throw new Error(configUnavailable);
+    if (!Array.isArray(entries) || entries.length > maxEntries) throw new Error(configUnavailable());
     const catalog = new Map();
     for (const entry of entries) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)
         || Object.keys(entry).some(key => !['id', 'url', 'name', 'description', 'featured', 'site'].includes(key))
         || typeof entry.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(entry.id) || catalog.has(entry.id)
-        || (entry.featured !== undefined && typeof entry.featured !== 'boolean')) throw new Error(configUnavailable);
+        || (entry.featured !== undefined && typeof entry.featured !== 'boolean')) throw new Error(configUnavailable());
       const url = httpsURL(entry.url);
       const pathName = new URL(url).pathname;
-      if (pathName !== '/' && !pathName.endsWith('.json')) throw new Error(configUnavailable);
+      if (pathName !== '/' && !pathName.endsWith('.json')) throw new Error(configUnavailable());
       catalog.set(entry.id, {
         id: entry.id, url, name: label(entry.name, 100), description: label(entry.description, 800),
         featured: entry.featured === true, site: entry.site === undefined ? undefined : httpsURL(entry.site),
@@ -114,7 +115,7 @@ export class A2ADirectory {
     const entries = [...this.#catalog.values()].map(entry => publicEntry(entry, this.#records.get(entry.id), now));
     const hasProfile = entries.some(entry => entry.checkedAt);
     const status = !hasProfile ? 'unavailable' : entries.some(entry => entry.unavailable) ? 'cached' : 'fresh';
-    const error = this.#configError || (this.#checkedAt && !hasProfile && cardsUnavailable);
+    const error = this.#configError || (this.#checkedAt && !hasProfile && cardsUnavailable());
     return { entries, source: { status, checkedAt: this.#checkedAt,
       ...(!this.#closed && this.#controller && entries.length && { refreshing: true }), ...(error && { error }) } };
   }
@@ -140,7 +141,7 @@ export class A2ADirectory {
       catalog = await readCatalog(this.#file);
     } catch {
       catalog = new Map();
-      error = configUnavailable;
+      error = configUnavailable();
     }
     if (this.#closed) return false;
     const changed = catalog.size !== this.#catalog.size

@@ -13,8 +13,11 @@ import {
   type ComponentProps,
 } from "react";
 import { Check, Copy } from "lucide-react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 
 function CodeBlock({ children }: { children?: React.ReactNode }) {
+  useI18n();
   const [copied, setCopied] = useState(false);
   const code = useRef<HTMLPreElement>(null);
   const language = isValidElement<{ className?: string }>(children)
@@ -23,12 +26,12 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
   return (
     <div className="code-block">
       <div className="code-header">
-        <span className="code-language" data-testid="im-code-language">{language || "代码"}</span>
+        <span className="code-language" data-testid="im-code-language">{language || t("contacts.avatar.code")}</span>
         <button
           type="button"
           className="code-copy"
           data-testid="im-code-copy"
-          aria-label={copied ? "代码已复制" : "复制代码"}
+          aria-label={copied ? t("chatmedia.markdown.code.copied") : t("chatmedia.markdown.code.copy")}
           onClick={async () => {
             const text = code.current?.textContent ?? "";
             try {
@@ -41,7 +44,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
           }}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-          {copied ? "已复制" : "复制"}
+          {copied ? t("social.share.copied") : t("social.share.copy")}
         </button>
       </div>
       <pre ref={code} tabIndex={0} data-testid="im-code-content">{children}</pre>
@@ -92,6 +95,7 @@ function SourceLink({
 }
 
 function TableBlock({ children }: { children?: React.ReactNode }) {
+  useI18n();
   const ref = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
   useEffect(() => {
@@ -113,23 +117,30 @@ function TableBlock({ children }: { children?: React.ReactNode }) {
         data-testid="markdown-table-scroll"
         tabIndex={overflow ? 0 : undefined}
         role={overflow ? "region" : undefined}
-        aria-label={overflow ? "表格，可横向滚动" : undefined}
+        aria-label={overflow ? t("chatmedia.markdown.table.scrollable") : undefined}
       >
         <table>{children}</table>
       </div>
       {overflow && (
-        <p className="table-hint">左右滑动查看完整表格，键盘可用方向键</p>
+        <p className="table-hint">{t("chatmedia.markdown.table.hint")}</p>
       )}
     </div>
   );
 }
 
 function ImageLink({ alt, src }: ComponentProps<"img">) {
+  useI18n();
   return (
     <a href={src} target="_blank" rel="noreferrer noopener">
-      {alt || "查看图片"}（外部图片）
+      {alt || t("chatmedia.markdown.image.view")}{t("chatmedia.markdown.image.external")}
     </a>
   );
+}
+
+// A picture without its own text still needs a name that reads in every language.
+function ImageFallback({ alt }: ComponentProps<"img">) {
+  useI18n();
+  return <>{alt || t("webworkspace.preview.image")}</>;
 }
 
 const markdownComponents = {
@@ -141,7 +152,7 @@ const markdownComponents = {
 const unlinkMarkdownComponents = {
   ...markdownComponents,
   a: ({ children }: ComponentProps<"a">) => <>{children}</>,
-  img: ({ alt }: ComponentProps<"img">) => <>{alt || "图片"}</>,
+  img: ImageFallback,
 };
 
 const remarkPlugins = [remarkGfm, remarkCjkFriendly, remarkCjkStrike];
@@ -161,7 +172,7 @@ const previewComponents = {
   li: PreviewBlock,
   th: PreviewBlock,
   td: PreviewBlock,
-  img: ({ alt }: ComponentProps<"img">) => <>{alt || "图片"}</>,
+  img: ImageFallback,
   br: () => <> </>,
   hr: () => <> </>,
 };

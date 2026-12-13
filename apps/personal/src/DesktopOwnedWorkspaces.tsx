@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useI18n } from "./use-i18n";
 import { Modal } from "./ConversationPanels";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import { WebOwnedAgentSources } from "./WebOwnedAgentSources";
@@ -32,9 +33,10 @@ export function DesktopOwnedWorkspaces({ actorCode, localSourceId, onClose, onSe
   onClose: () => void;
   onSessionChanged: () => void;
 }) {
+  const { t } = useI18n();
   const [chat, setChat] = useState<OwnedWorkspaceAgent>();
 
-  return <Modal title={chat ? "工作区对话" : "跨设备 Agent"} className="im-dialog im-owned-workspaces" onClose={onClose}>
+  return <Modal title={chat ? t("webworkspace.owned.title.conversation") : t("webworkspace.owned.title.agents")} className="im-dialog im-owned-workspaces" onClose={onClose}>
     {chat ? <div className="im-owned-workspace-chat" data-testid="im-owned-workspace-chat">
       <WebOwnedWorkspaceChat actorCode={actorCode} sourceId={chat.sourceId} sourceName={chat.sourceName} agentId={chat.agentId}
         onSessionChanged={onSessionChanged} onClose={() => setChat(undefined)} />

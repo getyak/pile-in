@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, RequestError } from "./api";
 import { subscribeLegacyBrowserFriendsAuth } from "./friends-browser-auth";
-import { agentShareAudiences, agentShareDate, AgentShareStatusDetails, type AgentShareManagement } from "./AgentShareStatus";
+import { agentShareAudience, agentShareDate, AgentShareStatusDetails, type AgentShareAudience, type AgentShareManagement } from "./AgentShareStatus";
 
 type Share = AgentShareManagement & {
   id: string;
   name: string;
-  audience: keyof typeof agentShareAudiences;
+  audience: AgentShareAudience;
   createdAt: number;
   expiresAt?: number;
   requiresApproval?: boolean;
@@ -17,6 +19,7 @@ type Page = { shares: Share[]; nextCursor?: Cursor };
 export function WebOwnedShares({ actorCode, revision, onSessionChanged }: {
   actorCode: string; revision?: number; onSessionChanged: () => void;
 }) {
+  useI18n();
   const [expanded, setExpanded] = useState(false);
   const [before, setBefore] = useState<Cursor>();
   const [page, setPage] = useState<Page>();
@@ -62,7 +65,7 @@ export function WebOwnedShares({ actorCode, revision, onSessionChanged }: {
           onSessionChanged();
           return;
         }
-        setProblem(error instanceof Error ? error.message : "暂时无法读取分享记录。");
+        setProblem(error instanceof Error ? error.message : t("webworkspace.share.error.read"));
       });
     return () => controller.abort();
   }, [actorCode, before, expanded, onSessionChanged, refresh, revision, sessionChanging]);
@@ -78,42 +81,42 @@ export function WebOwnedShares({ actorCode, revision, onSessionChanged }: {
     };
   }, [expanded, sessionChanging]);
 
-  return <section className="friends-panel friends-list" aria-label="分享管理" data-testid="web-owned-share-list">
+  return <section className="friends-panel friends-list" aria-label={t("webworkspace.share.label")} data-testid="web-owned-share-list">
     <div className="friends-row">
-      <h2>分享管理</h2>
+      <h2>{t("webworkspace.share.label")}</h2>
       <button type="button" className="friends-button" aria-expanded={expanded}
         data-testid="web-owned-shares-toggle" onClick={() => {
           setExpanded(value => !value);
           setBefore(undefined);
           setPage(undefined);
           setProblem("");
-        }}>{expanded ? "收起" : "查看分享记录"}</button>
+        }}>{expanded ? t("approvals.value.collapse") : t("webworkspace.share.action.expand")}</button>
     </div>
     {expanded && <div className="friends-list">
       {problem && <p role="alert" className="friends-error">{problem}</p>}
-      {!page && !problem && <p role="status">正在读取分享记录…</p>}
-      {page?.shares.length === 0 && <p className="friends-muted">这个账号还没有分享记录。</p>}
+      {!page && !problem && <p role="status">{t("webworkspace.share.loading")}</p>}
+      {page?.shares.length === 0 && <p className="friends-muted">{t("webworkspace.share.empty")}</p>}
       {page?.shares.map(share => <article className="friends-row" key={share.id} data-testid="web-owned-share" data-share-id={share.id}>
         <span>
           <strong dir="auto">{share.name}</strong>
-          <small>{agentShareAudiences[share.audience]}{(share.recipientName || share.recipientHint) &&
+          <small>{agentShareAudience(share.audience)}{(share.recipientName || share.recipientHint) &&
             <> · <bdi>{share.recipientName || share.recipientHint}</bdi></>}</small>
           <AgentShareStatusDetails management={share} />
-          <small>创建于 {agentShareDate(share.createdAt)}</small>
-          {share.expiresAt !== undefined && <small>分享截止 <time dateTime={new Date(share.expiresAt).toISOString()} data-testid="web-owned-share-expiry">
+          <small>{t("webworkspace.share.createdAt")} {agentShareDate(share.createdAt)}</small>
+          {share.expiresAt !== undefined && <small>{t("webworkspace.share.expiresAt")} <time dateTime={new Date(share.expiresAt).toISOString()} data-testid="web-owned-share-expiry">
             {agentShareDate(share.expiresAt)}</time></small>}
-          {share.requiresApproval && <small>首问需要审批</small>}
+          {share.requiresApproval && <small>{t("sharing.links.requiresApproval")}</small>}
         </span>
       </article>)}
       <div className="friends-actions">
-        {before && <button type="button" className="friends-button" onClick={() => { setBefore(undefined); setPage(undefined); }}>返回最新</button>}
+        {before && <button type="button" className="friends-button" onClick={() => { setBefore(undefined); setPage(undefined); }}>{t("webworkspace.share.action.latest")}</button>}
         {page?.nextCursor && <button type="button" className="friends-button" data-testid="web-owned-shares-more"
-          onClick={() => { setBefore(page.nextCursor); setPage(undefined); }}>查看更早的分享</button>}
+          onClick={() => { setBefore(page.nextCursor); setPage(undefined); }}>{t("webworkspace.share.action.older")}</button>}
         <button type="button" className="friends-button" data-testid="web-owned-shares-refresh"
-          onClick={() => setRefresh(value => value + 1)}>刷新</button>
-        <a href="/app?view=requests" className="friends-button">查看审批</a>
+          onClick={() => setRefresh(value => value + 1)}>{t("quicktools.action.refresh")}</button>
+        <a href="/app?view=requests" className="friends-button">{t("webworkspace.share.action.approvals")}</a>
       </div>
-      <p className="friends-muted">可在发布这份分享的 Mac 或已配对的 iPhone 上管理链接。</p>
+      <p className="friends-muted">{t("webworkspace.share.hint.manage")}</p>
     </div>}
   </section>;
 }

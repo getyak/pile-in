@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { t } from "@agentstudio/i18n";
 import { readMatrixGroupTargets, type MatrixRoomAgentTarget } from "./matrix-group-contract";
 import { readMatrixDisplayMentions, type MatrixDisplayMention } from "./matrix-mentions";
 import { readMatrixAgentCard, readMatrixContactCard, type MatrixAgentCard, type MatrixContactCard } from "./matrix-contract";
@@ -20,7 +21,7 @@ export type MatrixSendAttempt = MatrixDraftFields & { transactionId: string; rev
 export type MatrixDraft = MatrixDraftFields & { revision: number; attempt?: MatrixSendAttempt; recoveryError?: string };
 
 const emptyDraft: MatrixDraft = { text: "", revision: 0 };
-const unreadableDraft = "原发送记录无法恢复。请先核对对方是否已收到消息。";
+const unreadableDraft = () => t("matrixchat.error.originalUnrecoverable");
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const drafts = new Map<string, MatrixDraft>();
 const listeners = new Set<() => void>();
@@ -146,10 +147,10 @@ function fields(value: unknown): value is MatrixDraftFields & Record<string, unk
 function restore(key: string): MatrixDraft {
   let value: unknown;
   try { value = JSON.parse(localStorage.getItem(key) ?? "null"); }
-  catch { return { ...emptyDraft, recoveryError: unreadableDraft }; }
+  catch { return { ...emptyDraft, recoveryError: unreadableDraft() }; }
   if (value === null) return emptyDraft;
   if (!fields(value) || typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 0)
-    return { ...emptyDraft, recoveryError: unreadableDraft };
+    return { ...emptyDraft, recoveryError: unreadableDraft() };
   const revision = value.revision;
   const { text, agentId, includeHistory, replyTo, agentCard, contactCard, cardContactId, cardSelectionId, mentions, agentMentions, replyAgent, askWithText } = value;
   const draft: MatrixDraft = { text, agentId, includeHistory, replyTo, agentCard, contactCard, cardContactId, cardSelectionId, mentions, agentMentions, replyAgent, askWithText, revision };
@@ -160,7 +161,7 @@ function restore(key: string): MatrixDraft {
       typeof attempt.deviceId !== "string" || !attempt.deviceId ||
       typeof attempt.transactionId !== "string" || !uuidPattern.test(attempt.transactionId) ||
       (attempt.agentId && attempt.replyTo) || (attempt.includeHistory && !attempt.agentId))
-    return { ...draft, recoveryError: unreadableDraft };
+    return { ...draft, recoveryError: unreadableDraft() };
   return { ...draft, attempt: { text: attempt.text, agentId: attempt.agentId, includeHistory: attempt.includeHistory,
     replyTo: attempt.replyTo, agentCard: attempt.agentCard, contactCard: attempt.contactCard, cardContactId: attempt.cardContactId, cardSelectionId: attempt.cardSelectionId, ...(attempt.mentions?.length ? { mentions: attempt.mentions } : {}), ...(attempt.askWithText && { askWithText: true }),
     ...(attempt.agentMentions?.length && { agentMentions: attempt.agentMentions }), ...(attempt.replyAgent && { replyAgent: attempt.replyAgent }),

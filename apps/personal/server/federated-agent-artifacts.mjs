@@ -1,11 +1,12 @@
 import { canonical } from './decisions.mjs';
 import { APIError, digest, now } from './store.mjs';
 import { validateArtifactPath } from './artifact-store.mjs';
+import { t } from './i18n.mjs';
 
 const kind = 'federated_call_artifact_draft';
 const pathPattern = /^(?:[A-Za-z0-9][A-Za-z0-9_-]{0,40}\/){0,3}[A-Za-z0-9][A-Za-z0-9_.-]{0,70}\.(?:md|txt|js|mjs|ts|tsx|json|css|py|go|rs|sh)$/;
-const invalid = () => new APIError(400, 'invalid_federated_artifact', '需要作品名称和受支持的相对文本文件');
-const changed = () => new APIError(409, 'federated_artifact_changed', '作品草稿状态已更新，请重新核对');
+const invalid = () => new APIError(400, 'invalid_federated_artifact', t('serverconnect.federated.artifactInvalid'));
+const changed = () => new APIError(409, 'federated_artifact_changed', t('serverconnect.federated.artifactChanged'));
 
 export const federatedDraftTool = {
   name: 'library_propose_artifact',

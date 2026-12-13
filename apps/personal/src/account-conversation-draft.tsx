@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
 import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { friendDraftScope } from "./friend-draft-handoff";
@@ -6,6 +7,7 @@ import { useFriendsAccount } from "./FriendsAccount";
 import { desktopBridge } from "./native";
 import { editAccountDraft, keepLocalAccountDraft, observeAccountDraft, pendingAccountDraft, saveAccountDraft,
   useOtherAccountDraft, type AccountDraftReceipt, type AccountDraftState, type AccountDraftValue } from "./account-draft-state";
+import { useI18n } from "./use-i18n";
 
 type DraftReply = { draft: AccountDraftValue & { key: string } };
 type LocalDraft = { text: string; release: () => void };
@@ -250,10 +252,11 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
 }
 
 export function AccountDraftConflict({ draft }: { draft: ReturnType<typeof useAccountConversationDraft> }) {
+  useI18n();
   if (!draft.changedOnAnotherDevice) return null;
   return <div className="friends-row" role="status" data-testid="account-draft-conflict">
-    <span className="friends-muted">另一台设备也编辑了草稿</span>
-    <button type="button" className="friends-button" data-testid="account-draft-use-remote" onClick={draft.useRemote}>使用另一台设备的草稿</button>
-    <button type="button" className="friends-button" data-testid="account-draft-keep-local" onClick={draft.keepLocal}>保留这里的草稿</button>
+    <span className="friends-muted">{t("friendmedia.draft.conflictHint")}</span>
+    <button type="button" className="friends-button" data-testid="account-draft-use-remote" onClick={draft.useRemote}>{t("friendmedia.draft.useRemote")}</button>
+    <button type="button" className="friends-button" data-testid="account-draft-keep-local" onClick={draft.keepLocal}>{t("friendmedia.draft.keepLocal")}</button>
   </div>;
 }

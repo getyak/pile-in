@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { APIError, digest, id } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
+import { t } from './i18n.mjs';
 
 const requests = 'agent_call_request';
 const decisions = 'agent_call_decision';
@@ -21,10 +22,10 @@ const purposeText = value => typeof value === 'string' && value.length > 0 && va
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
 const mxid = value => text(value) && value.startsWith('@') && value.indexOf(':', 1) > 1 && !value.endsWith(':');
 const roomId = value => text(value) && value.length > 1 && value.startsWith('!');
-const badRequest = () => new APIError(400, 'invalid_agent_call', '调用请求的版本或内容无效');
-const accessChanged = () => new APIError(403, 'agent_call_access_changed', '调用身份或当前授权范围已变化，来源未放行');
-const versionConflict = () => new APIError(409, 'version_conflict', '许可状态已更新，请查看最新记录');
-const concurrencyLimit = () => new APIError(409, 'agent_call_concurrency_limit', '许可中的并发调用已满');
+const badRequest = () => new APIError(400, 'invalid_agent_call', t('serverconnect.agentcall.requestInvalid'));
+const accessChanged = () => new APIError(403, 'agent_call_access_changed', t('serverconnect.agentcall.accessChanged'));
+const versionConflict = () => new APIError(409, 'version_conflict', t('serverconnect.agentcall.versionConflict'));
+const concurrencyLimit = () => new APIError(409, 'agent_call_concurrency_limit', t('serverconnect.agentcall.concurrencyLimit'));
 const grantExpired = (grant, time) => Boolean(grant?.expiresAt && Date.parse(grant.expiresAt) <= time);
 const requestExpired = (request, time) => Date.parse(request.expiresAt) <= time;
 
@@ -133,7 +134,7 @@ export class AgentCallPermissions {
       const previous = this.store.get(requests, key);
       if (previous && previous.caller.identityKey !== caller.identityKey) throw accessChanged();
       if (previous && previous.fingerprint !== fingerprint) {
-        throw new APIError(409, 'idempotency_conflict', '相同的调用标识对应不同请求内容');
+        throw new APIError(409, 'idempotency_conflict', t('serverconnect.agentcall.idempotencyConflict'));
       }
       if (previous && replayVerified) return this.#reconcileAccess(previous, time);
       const access = this.resolveAccess({ caller, request, scope: previous?.scope, phase: 'receive' });
@@ -226,7 +227,7 @@ export class AgentCallPermissions {
         return record;
       }
       if (record.version !== version) return versionConflict();
-      if (record.state !== 'pending') return new APIError(409, 'agent_call_not_pending', '这条调用已经处理或过期');
+      if (record.state !== 'pending') return new APIError(409, 'agent_call_not_pending', t('serverconnect.agentcall.notPending'));
       const decision = { action, version: version + 1, decidedAt: iso(time) };
       if (action === 'deny') {
         this.store.put(decisions, { ...decision, id: decisionKey, requestKey, fingerprint, grantId: null });
@@ -237,11 +238,11 @@ export class AgentCallPermissions {
       if (duration === 'once') [maxUses, maxConcurrent, maxCostUnits] = [1, 1, access.costUnits];
       if (maxCostUnits < access.costUnits) throw badRequest();
       if (duration === 'long-lived' && !longLivedEligible(access)) {
-        throw new APIError(403, 'agent_call_long_lived_ineligible', '当前联系人和能力范围不符合长期许可条件');
+        throw new APIError(403, 'agent_call_long_lived_ineligible', t('serverconnect.agentcall.longLivedIneligible'));
       }
       const existing = duration !== 'once' ? this.#reusableGrant(record.scopeId) : null;
       if (existing && canConsume(existing, access, time)) {
-        throw new APIError(409, 'agent_call_grant_exists', '此范围已有有效许可，请使用或撤销该许可');
+        throw new APIError(409, 'agent_call_grant_exists', t('serverconnect.agentcall.grantExists'));
       }
       if (existing?.activeRunIds.length) throw concurrencyLimit();
       const files = references.length ? this.pinWorkspaceFiles(record.scope.agentId, references) : [];
@@ -299,12 +300,12 @@ export class AgentCallPermissions {
       const run = this.store.require(runs, record.runId);
       const grant = this.store.require(grants, run.grantId);
       const time = this.clock();
-      if (grant.revokedAt) throw new APIError(403, 'agent_call_revoked', '这次调用的许可已撤销');
+      if (grant.revokedAt) throw new APIError(403, 'agent_call_revoked', t('serverconnect.agentcall.revoked'));
       if (phase === 'dispatch' && undispatched && requestExpired(record, time)) {
-        throw new APIError(403, 'agent_call_expired', '这次调用在启动前已过期');
+        throw new APIError(403, 'agent_call_expired', t('serverconnect.agentcall.expiredBeforeStart'));
       }
       if (grantExpired(grant, time)) {
-        throw new APIError(403, 'agent_call_expired', '这次调用的许可已过期');
+        throw new APIError(403, 'agent_call_expired', t('serverconnect.agentcall.expired'));
       }
       const access = this.#currentAccess(record, phase);
       if (!isDeepStrictEqual(run.workspaceFiles ?? [], grant.workspaceFiles ?? []) ||
@@ -321,7 +322,7 @@ export class AgentCallPermissions {
     return this.store.transaction(() => {
       const time = this.clock();
       const record = this.#refresh(this.store.require(requests, requestKey), time);
-      const conflict = () => new APIError(409, 'agent_call_receipt_conflict', '回执与来源已记录的运行或任务标识不同');
+      const conflict = () => new APIError(409, 'agent_call_receipt_conflict', t('serverconnect.agentcall.receiptConflict'));
       if (!record.runId || record.runId !== runId) throw conflict();
       const run = this.store.require(runs, runId);
       if (run.externalTaskId && externalTaskId && run.externalTaskId !== externalTaskId) throw conflict();

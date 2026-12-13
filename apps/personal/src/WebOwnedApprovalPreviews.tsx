@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { RequestError } from "./api";
 import { useFriendsAccount } from "./FriendsAccount";
 import { WebOwnedApprovalReview } from "./WebOwnedApprovalReview";
 import { readOwnedAgentSources, readOwnedApprovalPreview, webSessionChanged,
   type OwnedAgentSource, type OwnedApprovalPreview, type OwnedApprovalReceipt } from "./web-agent-api";
 
-const labels: Record<OwnedApprovalPreview["category"], string> = {
-  tool: "工具调用授权", agent: "Agent 操作授权", provider: "应用确认", permission: "本机权限申请", action: "会话操作确认",
+const categoryIds: Record<OwnedApprovalPreview["category"], MessageId> = {
+  tool: "webworkspace.approval.category.tool", agent: "webworkspace.approval.category.agent", provider: "webworkspace.approval.category.provider",
+  permission: "webworkspace.approval.category.permission", action: "webworkspace.approval.category.action",
 };
-const dates = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+/** When an approval arrived, in the active language. */
+const approvalDate = () => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" });
 type Preview = { source: OwnedAgentSource } & ({ state: "loading" | "unsupported" | "offline" | "failed" | "deferred" }
   | { state: "ready"; approvals: OwnedApprovalPreview[] });
 
 export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionChanged }: {
   actorCode: string; reloadVersion: number; onSessionChanged: () => void;
 }) {
+  useI18n();
   const { getSnapshot } = useFriendsAccount();
   const [previews, setPreviews] = useState<Preview[]>();
   const [catalogError, setCatalogError] = useState("");
@@ -92,10 +97,10 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
         setPreviews(undefined);
         if (error instanceof RequestError && error.status === 429) {
           retryAfter = Date.now() + 60_000;
-          setCatalogError("预览请求较多，稍后自动重试。");
+          setCatalogError(t("webworkspace.approval.state.deferred"));
         } else {
           setCatalogError(error instanceof RequestError && [400, 404].includes(error.status)
-            ? "此好友服务尚不支持工作区审批预览。" : "暂时无法读取工作区，请刷新重试。");
+            ? t("webworkspace.approval.error.unsupported") : t("webworkspace.approval.error.read"));
         }
       } finally {
         inFlight = false;
@@ -140,8 +145,8 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
   const finishReview = (sourceId: string, approvalId: string, receipt: OwnedApprovalReceipt) => {
     if (getSnapshot().state?.profile?.code !== actorCode) return;
     const text = receipt.state === "recorded"
-      ? receipt.choice === "approve" ? "来源 Mac 已记录创建群聊的决定。" : "来源 Mac 已记录不执行。"
-      : receipt.state === "changed" ? "审批已变更，请从来源核对。" : "来源无法确认这次审批，请从原应用核对。";
+      ? receipt.choice === "approve" ? t("webworkspace.approval.receipt.approved") : t("webworkspace.approval.receipt.rejected")
+      : receipt.state === "changed" ? t("webworkspace.approval.receipt.changed") : t("webworkspace.approval.receipt.unavailable");
     setNotice({ actorCode, text });
     setReviewing(undefined);
     if (receipt.state !== "unavailable") setPreviews(previous => previous?.map(item =>
@@ -151,21 +156,21 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
   };
 
   return <section className="friends-list" aria-labelledby="web-owned-approval-heading" data-testid="web-owned-approval-preview">
-    <h2 id="web-owned-approval-heading">工作区审批</h2>
+    <h2 id="web-owned-approval-heading">{t("webworkspace.approval.title")}</h2>
     {notice?.actorCode === actorCode && <p role="status" tabIndex={-1} ref={result} data-testid="web-owned-approval-answer-status">{notice.text}</p>}
     {catalogError ? <p role="status" className="friends-muted">{catalogError}</p> : !previews
-      ? <p role="status" className="friends-muted">正在读取工作区审批…</p>
-      : previews.length === 0 ? <p className="friends-muted">当前账号没有发布的工作区。</p> : previews.map(item =>
+      ? <p role="status" className="friends-muted">{t("webworkspace.approval.loading")}</p>
+      : previews.length === 0 ? <p className="friends-muted">{t("webworkspace.approval.empty.workspaces")}</p> : previews.map(item =>
         <section key={item.source.id} className="friends-card web-approval-source"
           data-testid="web-owned-approval-source" data-source-id={item.source.id}>
           <h3>{item.source.name}</h3>
-          {item.state === "unsupported" && <p className="friends-muted">未启用审批预览。</p>}
-          {item.state === "offline" && <p className="friends-muted">来源离线。可在来源 Mac 处理。</p>}
-          {item.state === "loading" && <p role="status" className="friends-muted">正在读取来源…</p>}
-          {item.state === "failed" && <p role="status" className="friends-muted">暂时无法读取审批。请刷新重试。</p>}
-          {item.state === "deferred" && <p role="status" className="friends-muted">预览请求较多，稍后自动重试。</p>}
+          {item.state === "unsupported" && <p className="friends-muted">{t("webworkspace.approval.state.unsupported")}</p>}
+          {item.state === "offline" && <p className="friends-muted">{t("webworkspace.approval.state.offline")}</p>}
+          {item.state === "loading" && <p role="status" className="friends-muted">{t("webworkspace.approval.state.loading")}</p>}
+          {item.state === "failed" && <p role="status" className="friends-muted">{t("webworkspace.approval.state.failed")}</p>}
+          {item.state === "deferred" && <p role="status" className="friends-muted">{t("webworkspace.approval.state.deferred")}</p>}
           {item.state === "ready" && (item.approvals.length === 0
-            ? <p className="friends-muted">没有待处理的工作区审批。</p>
+            ? <p className="friends-muted">{t("webworkspace.approval.empty.pending")}</p>
             : <ul>{item.approvals.map(approval => {
               const canReview = item.source.webApprovalDecisions?.online === true && approval.canReview === true && !approval.originalAppOnly;
               const reviewOpen = canReview && reviewing?.actorCode === actorCode &&
@@ -173,20 +178,20 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
               return <li key={approval.id} className="web-owned-approval-item"
                 data-testid="web-owned-approval-row" data-approval-id={approval.id}>
                 <div className="friends-row">
-                  <span><strong>{labels[approval.category]}</strong><small>{item.source.agents.find(agent => agent.id === approval.agentId)?.name ?? "工作区 Agent"}
+                  <span><strong>{t(categoryIds[approval.category])}</strong><small>{item.source.agents.find(agent => agent.id === approval.agentId)?.name ?? t("webworkspace.agents.workspace")}
                     {approval.createdAt && Number.isFinite(Date.parse(approval.createdAt)) &&
-                      <> · <time dateTime={approval.createdAt}>{dates.format(new Date(approval.createdAt))}</time></>}</small></span>
-                  {approval.originalAppOnly ? <small>在原应用处理</small> : <div className="friends-actions">
+                      <> · <time dateTime={approval.createdAt}>{approvalDate().format(new Date(approval.createdAt))}</time></>}</small></span>
+                  {approval.originalAppOnly ? <small>{t("webworkspace.approval.originalAppOnly")}</small> : <div className="friends-actions">
                     {canReview && <button type="button" className="web-button" aria-expanded={reviewOpen}
                       disabled={Boolean(reviewing && !reviewOpen)} data-testid="web-owned-approval-review-open"
                       onClick={event => {
                         openButton.current = event.currentTarget;
                         setNotice(undefined);
                         setReviewing({ actorCode, sourceId: item.source.id, approval });
-                      }}>查看详情</button>}
+                      }}>{t("webworkspace.approval.action.details")}</button>}
                     <a className="web-button" data-testid="web-owned-approval-open"
                       href={`/app?workspace=${encodeURIComponent(`${item.source.id}.${approval.agentId}`)}&thread=${encodeURIComponent(approval.threadId)}`}>
-                      查看原会话
+                      {t("webworkspace.approval.action.openConversation")}
                     </a>
                   </div>}
                 </div>

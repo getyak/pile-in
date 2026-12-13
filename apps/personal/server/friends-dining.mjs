@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APIError } from './store.mjs';
+import { t } from './i18n.mjs';
 
 export const diningActions = {
   'dining-start': ['groupId', 'actorCode', 'clientId', 'agentId', 'publicArea', 'currency'],
@@ -13,9 +14,9 @@ const lifetime = 45 * 60 * 1000;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const currencyCode = /^[A-Z]{3}$/;
 const dietCodes = new Set(['vegetarian', 'vegan', 'halal', 'kosher', 'gluten-free', 'dairy-free', 'peanut-free']);
-const invalid = () => new APIError(400, 'invalid_dining_input', '请检查预算、饮食和出发位置');
-const forbidden = () => new APIError(403, 'dining_access_denied', '你无法参与这次聚餐安排');
-const changed = () => new APIError(409, 'dining_changed', '聚餐安排已变化，请刷新后重试');
+const invalid = () => new APIError(400, 'invalid_dining_input', t('serverfriends.dining.invalidInput'));
+const forbidden = () => new APIError(403, 'dining_access_denied', t('serverfriends.dining.accessDenied'));
+const changed = () => new APIError(409, 'dining_changed', t('serverfriends.dining.changed'));
 const open = plan => plan.state === 'collecting' || plan.state === 'searching';
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
@@ -212,7 +213,7 @@ export class FriendsDining {
       const stamp = this.directory.clock(), state = previous && this.state(previous);
       if (state === 'collecting' || state === 'searching') throw changed();
       if (previous) this.stop(previous, state);
-      if (!this.area(area, input.currency)) throw new APIError(409, 'dining_area_unavailable', '此地区没有可核对的餐厅资料');
+      if (!this.area(area, input.currency)) throw new APIError(409, 'dining_area_unavailable', t('serverfriends.dining.areaUnavailable'));
       const audience = this.groups.shareRecipients(room.id, code);
       const agent = this.db.prepare('SELECT * FROM friend_group_agents WHERE id=? AND group_id=? AND owner=? AND removed=0')
         .get(input.agentId, room.id, code);

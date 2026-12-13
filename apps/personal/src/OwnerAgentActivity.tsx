@@ -1,18 +1,30 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, LockKeyhole, MessagesSquare, ShieldCheck, TriangleAlert } from "lucide-react";
+import { t, type MessageId } from "@agentstudio/i18n";
 import { agentShareDate } from "./AgentShareStatus";
 import { conversationTime } from "./conversation-time";
+import { useI18n } from "./use-i18n";
 import { OwnerAgentActivitySharing } from "./OwnerAgentActivitySharing";
 import { Avatar } from "./ContactAvatar";
 import { ChatBubble } from "./ChatMessage";
 import { RichText } from "./Markdown";
 import type { PersonalDesktopBridge } from "./desktop-contract";
-import type { OwnerAgentActivity as Activity, OwnerAgentActivityHistory as History } from "./federated-agent-contract";
+import type { AgentCallState, OwnerAgentActivity as Activity, OwnerAgentActivityHistory as History } from "./federated-agent-contract";
 import type { MatrixCommand, MatrixSnapshot } from "./matrix-contract";
 import "./owner-agent-activity.css";
 
-const callStatus = { pending: "等待授权", allowed: "已允许", running: "运行中", succeeded: "等待投递确认", failed: "执行失败",
-  unknown: "待核查", denied: "已拒绝", expired: "已过期", revoked: "已撤销" };
+/** The state of a shared call, kept as a message id so every language reads the same. */
+const callStatus: Record<AgentCallState, MessageId> = {
+  pending: "owneractivity.status.pending",
+  allowed: "sharing.visitor.allowedNow",
+  running: "task.work.group.running",
+  succeeded: "owneractivity.status.succeeded",
+  failed: "webchat.status.failed",
+  unknown: "approvals.receipt.unknown",
+  denied: "approvals.status.rejected",
+  expired: "matrixagents.status.expired",
+  revoked: "sharing.status.revoked",
+};
 const displayTime = (time: string) => agentShareDate(Date.parse(time));
 
 type Props = {
@@ -25,6 +37,7 @@ type Props = {
 };
 
 export function OwnerAgentActivity({ bridge, account, friendNames, initialConversationId, toolbar, onBack }: Props) {
+  useI18n();
   const [activity, setActivity] = useState<Activity>();
   const [conversationAgentId, setConversationAgentId] = useState("");
   const [sharingAgentId, setSharingAgentId] = useState("");
@@ -41,15 +54,15 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
   const backRef = useRef<HTMLButtonElement>(null);
   const { mxid, deviceId } = account;
   const command = useCallback(async (input: MatrixCommand) => {
-    if (!bridge.matrix) throw new Error("此设备没有 Matrix 连接");
+    if (!bridge.matrix) throw new Error(t("owneractivity.error.noMatrix"));
     const snapshot = await bridge.matrix({ ...input, expectedAccount: mxid, ...(deviceId && { expectedDeviceId: deviceId }) });
-    if (snapshot.account?.mxid !== mxid || (deviceId && snapshot.account.deviceId !== deviceId)) throw new Error("当前 Matrix 账号或设备已变化");
+    if (snapshot.account?.mxid !== mxid || (deviceId && snapshot.account.deviceId !== deviceId)) throw new Error(t("owneractivity.error.accountChanged"));
     return snapshot;
   }, [bridge, mxid, deviceId]);
 
   const reload = useCallback(async () => {
     const result = await command({ action: "owner-agent-activity" });
-    if (!result.ownerAgentActivity) throw new Error("Agent 共享暂不可用");
+    if (!result.ownerAgentActivity) throw new Error(t("owneractivity.error.sharingUnavailable"));
     return result.ownerAgentActivity;
   }, [command]);
 
@@ -68,7 +81,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
         if (!stopped) {
           setActivity(undefined);
           setHistory(undefined);
-          setLoadError(error instanceof Error ? error.message : "暂时无法读取 Agent 共享");
+          setLoadError(error instanceof Error ? error.message : t("owneractivity.error.readSharing"));
         }
       } finally {
         running = false;
@@ -94,7 +107,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
     void command({ action: "owner-agent-activity", conversationId }).then(result => {
       if (stale) return;
       const latest = result.ownerAgentActivityHistory;
-      if (!latest) throw new Error("暂时无法读取共享对话");
+      if (!latest) throw new Error(t("owneractivity.error.readConversation"));
       setHistoryError("");
       setHistory(previous => {
         if (previous?.conversationId !== latest.conversationId ||
@@ -103,7 +116,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
         return { ...latest, beforeId: previous.beforeId, turns: [...turns.values()] };
       });
     }).catch(error => {
-      if (!stale) { setHistory(undefined); setHistoryError(error instanceof Error ? error.message : "暂时无法读取共享对话"); }
+      if (!stale) { setHistory(undefined); setHistoryError(error instanceof Error ? error.message : t("owneractivity.error.readConversation")); }
     });
     return () => { stale = true; };
   }, [activity, command, conversationId]);
@@ -123,10 +136,10 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
     try {
       await work();
       succeeded = true;
-    } catch (error) { setActionError(error instanceof Error ? error.message : "操作失败，请重试"); }
+    } catch (error) { setActionError(error instanceof Error ? error.message : t("owneractivity.error.actionFailed")); }
     finally {
       try { setActivity(await reload()); setLoadError(""); }
-      catch { setActivity(undefined); setHistory(undefined); setLoadError("暂时无法读取 Agent 共享"); }
+      catch { setActivity(undefined); setHistory(undefined); setLoadError(t("owneractivity.error.readSharing")); }
       setBusy(false);
     }
     return succeeded;
@@ -156,7 +169,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
         const turns = new Map([...page.turns, ...previous.turns].map(turn => [turn.id, turn]));
         return { ...page, turns: [...turns.values()] };
       });
-    } catch (error) { setActionError(error instanceof Error ? error.message : "读取较早消息失败"); }
+    } catch (error) { setActionError(error instanceof Error ? error.message : t("owneractivity.error.readEarlier")); }
     finally { setBusy(false); }
   }
 
@@ -167,12 +180,12 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
   return <>
     <header className="im-header owner-activity-header" data-testid="owner-agent-activity">
       <button type="button" ref={backRef} className="im-icon owner-activity-back"
-        aria-label={selected ? "返回 Agent 共享" : initialConversationId ? "返回聊天" : "返回个人资料"} data-testid="owner-agent-activity-back"
+        aria-label={selected ? t("owneractivity.action.backToSharing") : initialConversationId ? t("owneractivity.action.backToChat") : t("owneractivity.action.backToProfile")} data-testid="owner-agent-activity-back"
         onClick={() => selected ? open() : onBack()}><ArrowLeft size={19} aria-hidden="true" /></button>
       {toolbar}
       <div className="im-header-copy">
-        <h1>{conversation ? `${friend} 与 ${agent}` : "Agent 共享"}</h1>
-        {conversation && <small>好友共享的会话记录</small>}
+        <h1>{conversation ? t("owneractivity.title.conversation", { friend, agent }) : t("owneractivity.title.sharing")}</h1>
+        {conversation && <small>{t("owneractivity.subtitle.sharedHistory")}</small>}
       </div>
     </header>
     <div className={`im-timeline owner-activity-body ${conversation ? "owner-activity-timeline" : ""}`}>
@@ -181,20 +194,20 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
           <TriangleAlert size={17} aria-hidden="true" />
           <p role="alert">{loadError}</p>
           <button type="button" className="owner-activity-button" data-testid="owner-agent-activity-retry"
-            onClick={() => { setLoadError(""); setRefreshAttempt(attempt => attempt + 1); }}>重新加载</button>
+            onClick={() => { setLoadError(""); setRefreshAttempt(attempt => attempt + 1); }}>{t("owneractivity.action.reload")}</button>
         </div>}
         {(actionError || (conversation && historyError)) && <div className="owner-activity-alert" role="alert">
           <TriangleAlert size={17} aria-hidden="true" /><p>{actionError || historyError}</p>
         </div>}
-        {conversation ? <section data-testid="owner-agent-activity-history" aria-label="共享对话记录">
+        {conversation ? <section data-testid="owner-agent-activity-history" aria-label={t("owneractivity.aria.history")}>
           <div className="owner-activity-readonly">
             <LockKeyhole size={17} aria-hidden="true" />
-            <div><strong>只读记录</strong><p>这里只显示好友已同意共享的消息。</p></div>
+            <div><strong>{t("owneractivity.label.readOnly")}</strong><p>{t("owneractivity.label.readOnlyHint")}</p></div>
           </div>
           {beforeId && <button type="button" className="owner-activity-button owner-activity-more"
-            data-testid="owner-agent-activity-more" disabled={busy} onClick={() => void moreHistory(conversation.id, beforeId)}>加载较早的消息</button>}
-          {!currentHistory && !historyError && <p className="im-list-empty" role="status">正在加载对话…</p>}
-          {currentHistory && turns.length === 0 && <p className="im-list-empty">还没有可查看的消息。</p>}
+            data-testid="owner-agent-activity-more" disabled={busy} onClick={() => void moreHistory(conversation.id, beforeId)}>{t("owneractivity.action.loadEarlier")}</button>}
+          {!currentHistory && !historyError && <p className="im-list-empty" role="status">{t("owneractivity.status.loadingConversation")}</p>}
+          {currentHistory && turns.length === 0 && <p className="im-list-empty">{t("owneractivity.status.noMessages")}</p>}
           <ol className="owner-activity-turns">
             {turns.map(turn => <li key={turn.id} className="owner-activity-turn">
               <time dateTime={turn.createdAt}>{displayTime(turn.createdAt)}</time>
@@ -206,20 +219,20 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
                 <strong>{agent}</strong>
                 <RichText text={turn.reply} />
               </ChatBubble> : <p className="owner-activity-call-state" data-state={turn.state}>
-                <span>{agent}</span><strong>{callStatus[turn.state]}</strong>
+                <span>{agent}</span><strong>{t(callStatus[turn.state])}</strong>
               </p>}
             </li>)}
           </ol>
         </section> : activity ? <>
           <div className="owner-activity-controls">
-            <div className="owner-activity-tabs" role="group" aria-label="Agent 共享视图">
+            <div className="owner-activity-tabs" role="group" aria-label={t("owneractivity.aria.sharingView")}>
               <button type="button" data-testid="owner-agent-activity-conversations" aria-pressed={!sharing}
                 onClick={() => { setMode("conversations"); setActionError(""); }}>
-                <MessagesSquare size={17} aria-hidden="true" />外部会话
+                <MessagesSquare size={17} aria-hidden="true" />{t("owneractivity.tab.conversations")}
               </button>
               <button type="button" data-testid="owner-agent-activity-sharing" aria-pressed={sharing}
                 onClick={() => { setMode("sharing"); setActionError(""); }}>
-                <ShieldCheck size={17} aria-hidden="true" />分享与授权
+                <ShieldCheck size={17} aria-hidden="true" />{t("owneractivity.tab.sharing")}
               </button>
             </div>
             {activity.agents.length > 0 && <label className="owner-activity-filter"><span>Agent</span>
@@ -227,7 +240,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
                 (sharing ? setSharingAgentId : setConversationAgentId)(event.target.value);
                 setActionError("");
               }}>
-                {!sharing && <option value="">全部 Agent</option>}
+                {!sharing && <option value="">{t("owneractivity.filter.allAgents")}</option>}
                 {activity.agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>}
@@ -235,34 +248,34 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
           <div className="owner-activity-overview">
             <ViewIcon className="owner-activity-overview-icon" size={26} strokeWidth={1.65} aria-hidden="true" />
             <div>
-              <h2>{sharing ? selectedAgent?.name ?? "好友访问" : "好友与我的 Agent"}</h2>
-              <p>{sharing ? "管理可以发现这个 Agent 的好友及其对话授权。" : "查看好友已同意共享的请求和回复。"}</p>
+              <h2>{sharing ? selectedAgent?.name ?? t("owneractivity.heading.friendAccess") : t("owneractivity.heading.friendsAndAgents")}</h2>
+              <p>{sharing ? t("owneractivity.detail.friendAccess") : t("owneractivity.detail.sharedRequests")}</p>
             </div>
             <div className="owner-activity-total">
               <strong>{sharing ? sharedFriends.size : rows.length}</strong>
-              <span>{sharing ? "已分享的好友" : "共享会话"}</span>
+              <span>{sharing ? t("owneractivity.label.sharedFriends") : t("owneractivity.label.sharedConversations")}</span>
             </div>
           </div>
           {sharing ? <OwnerAgentActivitySharing key={selectedAgent?.id} activity={activity} agent={selectedAgent} friendName={friendName} busy={busy}
             onCommand={input => mutate(() => command(input))} onOpen={open} openerId={openerId} openerRef={openerRef} />
             : rows.length > 0 ? <>
-              <h3 className="owner-activity-section-title">最近会话</h3>
+              <h3 className="owner-activity-section-title">{t("owneractivity.heading.recent")}</h3>
               <ul className="owner-activity-rows">
                 {rows.map(row => {
                   const caller = friendName(row.roomId, row.peerMxid);
                   const recentAt = row.lastUsedAt ?? row.updatedAt;
-                  const timeLabel = `${row.lastUsedAt ? "最近使用" : "最近请求"} ${displayTime(recentAt)}`;
+                  const timeLabel = t(row.lastUsedAt ? "owneractivity.label.lastUsedAt" : "owneractivity.label.lastRequestedAt", { time: displayTime(recentAt) });
                   return <li key={row.id}>
                     <button type="button" className="owner-activity-row" data-testid="owner-agent-activity-row"
                       ref={openerId === row.id ? openerRef : undefined} onClick={() => open(row.id, row.id)}>
                       <Avatar contact={{ id: row.peerMxid, name: caller, kind: "human", color: "blue" }} />
                       <span className="owner-activity-person">
                         <strong>{caller}</strong>
-                        <span>与 <b>{names.get(row.agentId) ?? "Agent"}</b></span>
+                        <span>{t("owneractivity.label.with")} <b>{names.get(row.agentId) ?? "Agent"}</b></span>
                       </span>
                       <span className="owner-activity-row-meta">
                         <time dateTime={recentAt} title={timeLabel} aria-label={timeLabel}>{conversationTime(recentAt)}</time>
-                        <span>{row.turnCount} 次请求{!row.lastUsedAt && " · 尚未运行"}</span>
+                        <span>{t("owneractivity.label.requestCount", { count: row.turnCount })}{!row.lastUsedAt && <> · {t("owneractivity.label.notRunYet")}</>}</span>
                       </span>
                       <ChevronRight className="owner-activity-chevron" size={17} aria-hidden="true" />
                     </button>
@@ -271,12 +284,12 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
               </ul>
             </> : <div className="owner-activity-empty" data-testid="owner-agent-activity-empty">
               <MessagesSquare size={23} aria-hidden="true" />
-              <h3>{conversationFilter ? "这个 Agent 还没有外部会话" : "还没有外部会话"}</h3>
-              <p>好友同意共享后，对话记录会出现在这里。</p>
+              <h3>{conversationFilter ? t("owneractivity.empty.agentNoConversations") : t("owneractivity.empty.noConversations")}</h3>
+              <p>{t("owneractivity.empty.sharedHint")}</p>
               {conversationFilter && <button type="button" className="owner-activity-button" data-testid="owner-agent-activity-clear-filter"
-                onClick={() => setConversationAgentId("")}>查看全部 Agent</button>}
+                onClick={() => setConversationAgentId("")}>{t("owneractivity.action.viewAllAgents")}</button>}
             </div>}
-        </> : !loadError && <p className="im-list-empty" role="status">正在同步 Agent 共享…</p>}
+        </> : !loadError && <p className="im-list-empty" role="status">{t("owneractivity.status.syncing")}</p>}
       </div>
     </div>
   </>;

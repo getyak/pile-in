@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
+import { useI18n } from "./use-i18n";
 import { conversationNotificationModes } from "./NotificationSettings";
 import type { ConversationNotificationMode } from "./desktop-contract";
 import { MarkdownPreview } from "./Markdown";
@@ -16,27 +18,31 @@ import type { LocalConversationUnread } from "./use-local-conversation-unread";
 export type MessengerScreen = "chats" | "contacts" | "discover" | "approvals" | "library";
 
 const railPages = [
-  ["chats", MessageCircle, "聊天"],
-  ["contacts", Users, "联系人"],
-  ["discover", Compass, "发现"],
-  ["approvals", ShieldCheck, "审批"],
-  ["library", FolderOpen, "资料库"],
+  ["chats", MessageCircle, "nav.chats"],
+  ["contacts", Users, "nav.contacts"],
+  ["discover", Compass, "nav.discover"],
+  ["approvals", ShieldCheck, "nav.approvals"],
+  ["library", FolderOpen, "nav.library"],
 ] as const;
 
 function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) {
-  return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={`${count} 条未读消息`}>{count > 99 ? "99+" : count}</span> : null;
+  const { t } = useI18n();
+  return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={t("nav.unread", { count })}>{count > 99 ? "99+" : count}</span> : null;
 }
 
 export function NavigationRail({ page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, updateControl }: {
   page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
   onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; updateControl?: ReactNode;
 }) {
-  const chatsLabel = ["聊天", unread > 0 && `${unread} 条未读消息`, friendsUnread && "有未读会话"].filter(Boolean).join("，");
-  return <nav className="im-rail" aria-label="主导航" data-testid="im-rail">
+  const { t } = useI18n();
+  const separator = t("common.separator");
+  const chatsLabel = [t("nav.chats"), unread > 0 && t("nav.unread", { count: unread }), friendsUnread && t("nav.unreadConversations")].filter(Boolean).join(separator);
+  return <nav className="im-rail" aria-label={t("nav.main")} data-testid="im-rail">
     <div className="im-rail-drag" />
-    <button className="im-owner" aria-label="我" title={owner || "我"} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || "我", kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
-    <div className="im-rail-pages">{railPages.map(([id, Icon, label]) => {
-      const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? `${label}，${pending} 项待决定` : label;
+    <button className="im-owner" aria-label={t("nav.me")} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
+    <div className="im-rail-pages">{railPages.map(([id, Icon, messageId]) => {
+      const label = t(messageId);
+      const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? [label, t("nav.pending", { count: pending })].join(separator) : label;
       return <button key={id} type="button" className={`im-nav-item ${page === id ? "selected" : ""}`}
         aria-label={displayLabel} title={displayLabel} aria-current={page === id ? "page" : undefined}
         data-testid={`im-nav-${id}`} onClick={() => onScreen(id)}>
@@ -47,7 +53,7 @@ export function NavigationRail({ page, owner, ownerContact, pending, unread = 0,
         </span>
       </button>;
     })}</div>
-    <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label="刷新联系人和会话" title="刷新联系人和会话" data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label="连接与设置" title="连接与设置" data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
+    <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
 
@@ -95,23 +101,26 @@ export function ListToolbar({ screen, work, search, filter, attention = 0, input
   screen: MessengerScreen; search: string; filter: string; attention?: number; inputRef: RefObject<HTMLInputElement | null>;
   onSearch: (value: string) => void; onFilter: (value: string) => void; onNew: () => void;
 }) {
+  const { t } = useI18n();
   const disclosure = useRef<HTMLDetailsElement>(null);
-  const options = screen === "chats" ? [["all", "全部会话"], ["unread", "未读消息"], ["agent", "Agent"], ["human", "人"], ["group", "群聊"], ["pinned", "已置顶"], ["attention", attention ? `待关注 · ${attention}` : "待关注"]] : screen === "contacts" ? [["all", "全部联系人"], ["agent", "Agent"], ["human", "人"]] : approvalCategories;
-  const activeLabel = options.find(([id]) => id === filter)?.[1];
+  const options: ReadonlyArray<readonly [string, string]> = screen === "chats"
+    ? [["all", t("chatlist.filter.all")], ["unread", t("chatlist.filter.unread")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")], ["group", t("chatlist.filter.group")], ["pinned", t("chatlist.filter.pinned")], ["attention", attention ? t("chatlist.filter.attentionCount", { count: attention }) : t("chatlist.filter.attention")]]
+    : screen === "contacts" ? [["all", t("chatlist.filter.contactsAll")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")]] : approvalCategories();
+  const activeLabel = options.find(([id]) => id === filter)?.[1] ?? "";
   const canFilter = screen !== "library" && !work;
-  const placeholder = work ? "搜索 Agent 工作" : screen === "chats" ? "搜索会话" : screen === "contacts" ? "搜索联系人" : screen === "library" ? "搜索资料或描述你要找的内容" : "搜索审批";
+  const placeholder = work ? t("chatlist.search.agentWork") : screen === "chats" ? t("chatlist.search.chats") : screen === "contacts" ? t("chatlist.search.contacts") : screen === "library" ? t("chatlist.search.library") : t("chatlist.search.approvals");
   useEffect(() => { if (disclosure.current) disclosure.current.open = false; }, [screen, work]);
   return <div className="im-list-toolbar" data-testid="im-list-toolbar">
     <div className="im-search-group" data-testid="im-search-group">
-      <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={placeholder} aria-label={screen === "library" ? "搜索资料库" : placeholder} aria-keyshortcuts="Meta+k Control+k" data-testid="im-search" /></label>
+      <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={placeholder} aria-label={screen === "library" ? t("chatlist.search.libraryLabel") : placeholder} aria-keyshortcuts="Meta+k Control+k" data-testid="im-search" /></label>
       {canFilter && <details className="im-filter" ref={disclosure} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }} onKeyDown={navigateFilters}>
-        <summary aria-label={`筛选：${activeLabel}`} title={`筛选：${activeLabel}`} data-testid="im-filter-toggle"><SlidersHorizontal size={16} /></summary>
-        <div className="im-filter-options" aria-label="列表筛选" data-testid="im-filter-options">{options.map(([id, label]) => <button key={id} aria-pressed={filter === id} data-testid={`im-filter-${id}`} onClick={() => { onFilter(id!); if (disclosure.current) { disclosure.current.open = false; disclosure.current.querySelector("summary")?.focus(); } }}><span>{label}</span>{filter === id && <Check size={15} />}</button>)}</div>
+        <summary aria-label={t("chatlist.filterToggle", { label: activeLabel })} title={t("chatlist.filterToggle", { label: activeLabel })} data-testid="im-filter-toggle"><SlidersHorizontal size={16} /></summary>
+        <div className="im-filter-options" aria-label={t("chatlist.filterOptions")} data-testid="im-filter-options">{options.map(([id, label]) => <button key={id} aria-pressed={filter === id} data-testid={`im-filter-${id}`} onClick={() => { onFilter(id!); if (disclosure.current) { disclosure.current.open = false; disclosure.current.querySelector("summary")?.focus(); } }}><span>{label}</span>{filter === id && <Check size={15} />}</button>)}</div>
       </details>}
     </div>
-    {(screen === "chats" || screen === "contacts") && <button className="im-new-button" aria-label={screen === "contacts" ? "添加联系人" : "发起聊天"} title={screen === "contacts" ? "添加联系人" : "发起聊天 (⌘N)"} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
+    {(screen === "chats" || screen === "contacts") && <button className="im-new-button" aria-label={screen === "contacts" ? t("chatlist.newContact") : t("chatlist.newChat")} title={screen === "contacts" ? t("chatlist.newContact") : t("chatlist.newChatShortcut")} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
     {canFilter && filter !== "all" && activeLabel && <div className="im-filter-applied">
-      <button type="button" aria-label={`清除筛选：${activeLabel}`} data-testid="im-filter-clear"
+      <button type="button" aria-label={t("chatlist.filterClear", { label: activeLabel })} data-testid="im-filter-clear"
         onClick={() => { onFilter("all"); inputRef.current?.focus(); }}>
         {activeLabel}<X size={13} aria-hidden="true" />
       </button>
@@ -152,14 +161,6 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-const attentionLabel = (chat: ConversationEntry) => {
-  if (chat.attentionKind === "approval") return "等待你审批";
-  if (chat.attentionKind === "input" || chat.attentionKind === "message-input") return "等待你补充信息";
-  if (chat.attentionKind === "decision") return "等待你确认";
-  if (chat.attentionKind === "recovery" || chat.attentionKind === "decision-recovery" || chat.attentionKind === "work-recovery") return "需要你处理";
-  return chat.attentionKind === undefined && (chat.pendingApprovals || chat.status === "needs_input") ? "等待你审批" : "";
-};
-
 export function ConversationList({ threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
   threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   search: string; filter: string; selected: string | null; loading: boolean;
@@ -170,6 +171,14 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   detailOpen?: boolean;
   defaultPinnedId?: string;
 }) {
+  const { locale, t } = useI18n();
+  const attentionLabel = (chat: ConversationEntry) => {
+    if (chat.attentionKind === "approval") return t("chatlist.attention.approval");
+    if (chat.attentionKind === "input" || chat.attentionKind === "message-input") return t("chatlist.attention.input");
+    if (chat.attentionKind === "decision") return t("chatlist.attention.decision");
+    if (chat.attentionKind === "recovery" || chat.attentionKind === "decision-recovery" || chat.attentionKind === "work-recovery") return t("chatlist.attention.recovery");
+    return chat.attentionKind === undefined && (chat.pendingApprovals || chat.status === "needs_input") ? t("chatlist.attention.approval") : "";
+  };
   const [storedPins, setPins] = useState(readPins);
   const defaultPin = defaultPinnedId && !storedPins.defaults.includes(defaultPinnedId) ? defaultPinnedId : undefined;
   const pins = defaultPin ? [defaultPin, ...storedPins.ids.filter(id => id !== defaultPin)] : storedPins.ids;
@@ -195,7 +204,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       kind: chat.kind === "group" ? "group" : contact?.kind, updatedAt: Date.parse(chat.updatedAt),
       contact, participantKinds: participants.map(person => person.kind),
       members: chat.kind === "group" ? groupAvatarMembers(chat.memberIds, contacts) : undefined,
-      preview: chat.lastMessage?.text, fallback: "开始这段聊天", status: chat.status,
+      preview: chat.lastMessage?.text, fallback: t("chatlist.fallback.start"), status: chat.status,
       unreadCount: reading?.unreadCount(chat.conversationPreferenceKey, chat.readSequence, chat.readBaseline, chat.unreadCount) ?? chat.unreadCount,
       readSequence: chat.readSequence, readHeadMessageId: chat.readHeadMessageId, localRead: true,
       pendingApprovals: chat.pendingApprovals, attentionKind: chat.attentionKind,
@@ -314,7 +323,9 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
     }}>
       <button type="button" ref={node => { if (node) rows.current.set(chat.id, node); else rows.current.delete(chat.id); }}
         className={`im-chat-row ${chat.selected ? "selected" : ""}`} data-testid={chat.testId}
-        aria-label={`${chat.title}${chat.encrypted ? "，端到端加密" : ""}${chat.unreadCount ? `，${chat.unreadCount} 条未读消息` : chat.unread ? "，未读消息" : ""}${chat.manualUnread ? "，已标为未读" : ""}${muted ? "，已静音" : ""}${attention ? `，${attention}` : ""}`}
+        aria-label={[chat.title, chat.encrypted && t("chatlist.row.encrypted"),
+          chat.unreadCount ? t("nav.unread", { count: chat.unreadCount }) : chat.unread ? t("chatlist.row.unread") : "",
+          chat.manualUnread && t("chatlist.row.markedUnread"), muted && t("chatlist.row.muted"), attention].filter(Boolean).join(t("common.separator"))}
         aria-current={chat.selected || undefined} onClick={() => {
           const key = readKey(chat);
           const entering = !chat.selected || !detailOpen;
@@ -343,18 +354,18 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
             {muted && <span className="im-muted" data-testid="im-chat-muted"><BellOff size={12} aria-hidden="true" /></span>}
             {chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
             {chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
-            {chat.encrypted && <span title="端到端加密" className="im-muted"><LockKeyhole size={12} aria-hidden="true" /></span>}
-            {timestamp && <time dateTime={timestamp} title={date.toLocaleString("zh-CN")}>{conversationTime(timestamp)}</time>}
+            {chat.encrypted && <span title={t("chatlist.row.encrypted")} className="im-muted"><LockKeyhole size={12} aria-hidden="true" /></span>}
+            {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}>{conversationTime(timestamp)}</time>}
           </span>
           <span className="im-row-preview">{attention ? <span className="im-attention">{attention}</span>
-            : chat.status === "running" ? <span className="im-blue">正在处理…</span>
+            : chat.status === "running" ? <span className="im-blue">{t("chatlist.row.running")}</span>
             : chat.preview ? <MarkdownPreview text={conversationPreviewSource(chat.preview)} /> : chat.fallback}
             {Boolean(chat.pendingApprovals) && <b className="im-count">{chat.pendingApprovals}</b>}
           </span>
         </span>
       </button>
       <button type="button" className={`im-row-pin ${pinnedRow ? "is-pinned" : ""}`}
-        aria-label={`${pinnedRow ? "取消置顶" : "置顶"}：${chat.title}`} title={pinnedRow ? "取消置顶" : "置顶"}
+        aria-label={t(pinnedRow ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: chat.title })} title={t(pinnedRow ? "chatlist.pin.unpin" : "chatlist.pin.pin")}
         aria-pressed={pinnedRow} data-testid={`im-pin-${chat.id}`}
         disabled={awaitingRegistration(chat) || organization?.pending.has(chat.preferenceKey ?? "")}
         onClick={e => {
@@ -369,29 +380,29 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
   const menuReadKey = menuChat ? readKey(menuChat) : undefined;
   const readError = reading?.error || localReading?.error;
   return <>
-    {saveError && <p className="im-list-note" role="status">置顶更改暂未保存，关闭窗口后可能丢失。</p>}
-    {notificationError && <p className="im-list-note" role="status">会话通知设置暂未保存。</p>}
+    {saveError && <p className="im-list-note" role="status">{t("chatlist.note.pinSaveFailed")}</p>}
+    {notificationError && <p className="im-list-note" role="status">{t("chatlist.note.notificationSaveFailed")}</p>}
     {organization?.error && <p className="im-list-note" role="alert">{organization.error}</p>}
     {readError && <p className="im-list-note" role="alert">{readError}</p>}
     {(archiveAvailable || showArchive) && <button type="button" className="im-secondary im-chat-archive-toggle"
       data-testid="im-chat-archive" aria-pressed={showArchive} onClick={() => setShowArchive(current => !current)}>
-      <Archive size={16} aria-hidden="true" />{showArchive ? "全部会话" : "已归档"}
+      <Archive size={16} aria-hidden="true" />{showArchive ? t("chatlist.archive.showAll") : t("chatlist.archive.showArchived")}
     </button>}
-    {filter !== "attention" && pinned.length > 0 && <div className="im-pinned" role="group" aria-label="置顶会话" data-testid="im-pinned">{pinned.map(chat => renderRow(chat, true))}</div>}
+    {filter !== "attention" && pinned.length > 0 && <div className="im-pinned" role="group" aria-label={t("chatlist.pinned.group")} data-testid="im-pinned">{pinned.map(chat => renderRow(chat, true))}</div>}
     {filter === "attention" ? ([
-      ["待处理", recent.filter(chat => attentionLabel(chat))],
-      ["新结果与消息", recent.filter(chat => !attentionLabel(chat) && chatHasUnread(chat))],
+      [t("chatlist.section.attention"), recent.filter(chat => attentionLabel(chat))],
+      [t("chatlist.section.recent"), recent.filter(chat => !attentionLabel(chat) && chatHasUnread(chat))],
     ] as const).map(([label, items]) => items.length > 0 && <section key={label} aria-label={label}>
       <h3 className="im-attention-heading">{label}</h3>
       {items.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
     </section>) : recent.map(chat => renderRow(chat, false))}
-    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? "没有找到匹配的内容" : showArchive ? "没有归档会话" : filter === "unread" ? "没有未读消息" : filter === "pinned" ? "还没有置顶会话" : filter === "attention" ? "没有待处理事项或未读结果" : filter === "group" ? "还没有群聊" : "还没有聊天"}</span>{filter === "pinned" && !search && !showArchive && <small>在会话右侧点置顶，常聊的伙伴就会出现在这里。</small>}{filter === "all" && !search && !showArchive && <button onClick={onNew}>发起第一段聊天</button>}</div>}
-    {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label="会话选项" data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
+    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !search && !showArchive && <button onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
+    {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       e.preventDefault(); const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]; const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       buttons[e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     }}><button role="menuitem" data-testid="im-menu-pin" disabled={awaitingRegistration(menuChat) || organization?.pending.has(menuKey ?? "")}
-      onClick={() => { void changePin(menuChat); closeMenu(true); }}>{pinnedIds.has(menu.id) ? <PinOff size={16} /> : <Pin size={16} />}{pinnedIds.has(menu.id) ? "取消置顶" : "置顶会话"}</button>
+      onClick={() => { void changePin(menuChat); closeMenu(true); }}>{pinnedIds.has(menu.id) ? <PinOff size={16} /> : <Pin size={16} />}{pinnedIds.has(menu.id) ? t("chatlist.menu.unpin") : t("chatlist.menu.pin")}</button>
     {(menuReadKey || menuChat.localRead && localReading) && <button role="menuitem" data-testid={chatHasUnread(menuChat) ? "im-menu-mark-read" : "im-menu-mark-unread"}
       disabled={reading?.pending.has(menuReadKey ?? "")} onClick={() => {
         const unread = !chatHasUnread(menuChat);
@@ -401,23 +412,23 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
           });
         } else void localReading?.mark(menuChat.id, unread, menuChat.readHeadMessageId);
         closeMenu(true);
-      }}>{chatHasUnread(menuChat) ? <><MailOpen size={16} aria-hidden="true" />标为已读</> : <><Mail size={16} aria-hidden="true" />标为未读</>}</button>}
+      }}>{chatHasUnread(menuChat) ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
     {menuKey && organization && <button role="menuitem" data-testid="im-menu-archive" disabled={awaitingRegistration(menuChat) || organization.pending.has(menuKey)}
       onClick={() => { void organization.update(menuKey, "archived", !preference(menuChat)?.archived); closeMenu(true); }}>
-      {preference(menuChat)?.archived ? <><ArchiveRestore size={16} />恢复会话</> : <><Archive size={16} />归档会话</>}
+      {preference(menuChat)?.archived ? <><ArchiveRestore size={16} />{t("chatlist.menu.restore")}</> : <><Archive size={16} />{t("chatlist.menu.archive")}</>}
     </button>}
     {menuKey && organization?.canMute(menuKey) && <button role="menuitem" data-testid="im-menu-mute" disabled={organization.pending.has(menuKey)}
       onClick={() => { void organization.update(menuKey, "muted", !preference(menuChat)?.muted); closeMenu(true); }}>
-      {preference(menuChat)?.muted ? <><Bell size={16} />取消静音</> : <><BellOff size={16} />静音</>}
+      {preference(menuChat)?.muted ? <><Bell size={16} />{t("chatlist.menu.unmute")}</> : <><BellOff size={16} />{t("chatlist.menu.mute")}</>}
     </button>}
-    {!menuKey && pinnedOnDevice.has(menu.id) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={pinned.find(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />向上移动</button><button role="menuitem" data-testid="im-pin-later" disabled={pinned.findLast(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />向下移动</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label="通知" className="im-notification-menu">
-      {conversationNotificationModes.map(([mode, label]) => <button key={mode} type="button" role="menuitemradio"
+    {!menuKey && pinnedOnDevice.has(menu.id) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={pinned.find(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</button><button role="menuitem" data-testid="im-pin-later" disabled={pinned.findLast(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label={t("preferences.tabs.notifications")} className="im-notification-menu">
+      {conversationNotificationModes.map(([mode, messageId]) => <button key={mode} type="button" role="menuitemradio"
         aria-checked={(notifications.modes[menu.id] || "default") === mode} data-testid={`im-notify-${mode}`}
         onClick={() => {
           setNotificationError(false);
           void notifications.setMode(menu.id, mode).catch(() => setNotificationError(true));
           closeMenu(true);
-        }}><Check size={15} className={(notifications.modes[menu.id] || "default") === mode ? "" : "im-notification-unchecked"} />{label}</button>)}
+        }}><Check size={15} className={(notifications.modes[menu.id] || "default") === mode ? "" : "im-notification-unchecked"} />{t(messageId)}</button>)}
     </div>}</div>, menu.trigger.closest(".im-app") || document.body)}
   </>;
 }

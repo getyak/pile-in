@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { friendAction, friendError } from "./friend-api";
 import { key } from "./api";
+import { t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 
 export type DiningPlan = {
   id: string;
@@ -12,9 +14,15 @@ export type DiningPlan = {
   submitted: boolean;
 };
 
+/** The labels of the plan states that are not collecting; the state itself stays a protocol value. */
+const stateSummary: Record<Exclude<DiningPlan["state"], "collecting">, MessageId> = {
+  searching: "dining.summary.searching", finished: "dining.summary.finished", cancelled: "dining.summary.cancelled",
+  expired: "dining.summary.expired", failed: "dining.summary.failed",
+};
+
 const dietOptions = [
-  ["vegetarian", "素食"], ["vegan", "纯素"], ["halal", "清真"], ["kosher", "犹太洁食"],
-  ["gluten-free", "无麸质"], ["dairy-free", "无乳制品"], ["peanut-free", "无花生"],
+  ["vegetarian", "dining.diet.vegetarian"], ["vegan", "dining.diet.vegan"], ["halal", "dining.diet.halal"], ["kosher", "dining.diet.kosher"],
+  ["gluten-free", "dining.diet.gluten-free"], ["dairy-free", "dining.diet.dairy-free"], ["peanut-free", "dining.diet.peanut-free"],
 ] as const;
 
 type Location = { latitude: number; longitude: number };
@@ -37,6 +45,7 @@ export function FriendDining({ groupId, actorCode, owner, plan, areas, agents, r
   agents: { id: string; name: string }[];
   reload: () => Promise<void>;
 }) {
+  useI18n();
   const [area, setArea] = useState(areas[0] && areas.length === 1 ? areaKey(areas[0]) : "");
   const [agentId, setAgentId] = useState(agents.length === 1 ? agents[0]?.id ?? "" : "");
   const [budget, setBudget] = useState("");
@@ -100,7 +109,7 @@ export function FriendDining({ groupId, actorCode, owner, plan, areas, agents, r
   };
 
   const locate = () => {
-    if (!navigator.geolocation) return setError("这个客户端无法获取当前位置，可以手动输入地图坐标。");
+    if (!navigator.geolocation) return setError(t("dining.error.geolocationUnsupported"));
     setLocating(true);
     setError("");
     const turn = ++locationToken.current;
@@ -113,7 +122,7 @@ export function FriendDining({ groupId, actorCode, owner, plan, areas, agents, r
     }, () => {
       if (!current()) return;
       setLocating(false);
-      setError("无法读取当前位置，可以手动输入地图坐标。");
+      setError(t("dining.error.geolocationFailed"));
     }, { enableHighAccuracy: precision === "precise", maximumAge: 0, timeout: 10_000 });
   };
 
@@ -131,53 +140,52 @@ export function FriendDining({ groupId, actorCode, owner, plan, areas, agents, r
   };
 
   if (!plan && (!owner || !agents.length || !areas.length)) return null;
-  const summary = !plan ? "安排聚餐" : plan.state === "collecting"
-    ? `聚餐 · 已收到 ${plan.received} / ${plan.total} 人的条件`
-    : { searching: "聚餐 · 正在查找餐厅", finished: "聚餐 · 已返回结果", cancelled: "聚餐 · 已取消",
-      expired: "聚餐 · 已过期", failed: "聚餐 · 查找失败" }[plan.state];
+  const summary = !plan ? t("dining.summary.start") : plan.state === "collecting"
+    ? t("dining.summary.collecting", { received: plan.received, total: plan.total })
+    : t(stateSummary[plan.state]);
   return <details className="friends-card" data-testid="friends-dining" open={pending || undefined}>
     <summary data-testid="friends-dining-toggle">{summary}</summary>
     {plan && <small className="friends-muted">{plan.publicArea} · {plan.currency}</small>}
     {owner && !pending && agents.length > 0 && areas.length > 0 && <form onSubmit={start} className="friends-dining-form">
-      <label className="friends-field">公开查找范围<select required value={area} onChange={event => setArea(event.target.value)}
-        data-testid="friends-dining-area"><option value="">选择地区</option>
+      <label className="friends-field">{t("dining.form.areaLabel")}<select required value={area} onChange={event => setArea(event.target.value)}
+        data-testid="friends-dining-area"><option value="">{t("dining.form.areaPlaceholder")}</option>
         {areas.map(item => <option value={areaKey(item)} key={areaKey(item)}>{item.publicArea} · {item.currency}</option>)}</select></label>
-      <label className="friends-field">查找餐厅的 Agent<select required value={agentId} data-testid="friends-dining-agent"
-        onChange={event => setAgentId(event.target.value)}><option value="">选择 Agent</option>
+      <label className="friends-field">{t("dining.form.agentLabel")}<select required value={agentId} data-testid="friends-dining-agent"
+        onChange={event => setAgentId(event.target.value)}><option value="">{t("dining.form.agentPlaceholder")}</option>
         {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
-      <button type="submit" className="friends-button primary" disabled={busy} data-testid="friends-dining-start">请大家提交条件</button>
+      <button type="submit" className="friends-button primary" disabled={busy} data-testid="friends-dining-start">{t("dining.action.start")}</button>
     </form>}
     {plan?.state === "collecting" && (!plan.submitted || editing) && <form className="friends-dining-form" autoComplete="off" onSubmit={submit}>
-      <label className="friends-field">每人预算上限（{plan.currency}）<input type="number" min={1} max={1000000} step={1}
-        placeholder="留空表示不限" value={budget} onChange={event => setBudget(event.target.value)} data-testid="friends-dining-budget" /></label>
-      <fieldset className="friends-options"><legend>必须满足的饮食条件</legend>{dietOptions.map(([id, label]) => <label key={id}>
+      <label className="friends-field">{t("dining.form.budgetLabel", { currency: plan.currency })}<input type="number" min={1} max={1000000} step={1}
+        placeholder={t("dining.form.budgetPlaceholder")} value={budget} onChange={event => setBudget(event.target.value)} data-testid="friends-dining-budget" /></label>
+      <fieldset className="friends-options"><legend>{t("dining.form.dietsLegend")}</legend>{dietOptions.map(([id, label]) => <label key={id}>
         <input type="checkbox" data-testid={`friends-dining-diet-${id}`} checked={diets.includes(id)}
-          onChange={event => setDiets(current => event.target.checked ? [...current, id] : current.filter(diet => diet !== id))} />{label}
+          onChange={event => setDiets(current => event.target.checked ? [...current, id] : current.filter(diet => diet !== id))} />{t(label)}
       </label>)}</fieldset>
-      <label className="friends-field">出发位置<select value={precision} onChange={event => {
+      <label className="friends-field">{t("dining.form.originLabel")}<select value={precision} onChange={event => {
         const choice = event.target.value;
         if (choice === "area" || choice === "precise" || choice === "none") setPrecision(choice);
-      }} data-testid="friends-dining-precision"><option value="area">只提供大致区域</option>
-        <option value="precise">精确位置，仅用于距离计算</option><option value="none">不提供位置</option></select></label>
+      }} data-testid="friends-dining-precision"><option value="area">{t("dining.form.originArea")}</option>
+        <option value="precise">{t("dining.form.originPrecise")}</option><option value="none">{t("dining.form.originNone")}</option></select></label>
       {precision !== "none" && <>
       <div className="friends-actions">
         <button type="button" onClick={locate} disabled={locating || busy} className="friends-button" data-testid="friends-dining-locate">
-          {locating ? "正在读取位置…" : "使用当前位置"}</button>
-        {position && !coordinateText && <small role="status" data-testid="friends-dining-location-ready">已选位置</small>}
+          {locating ? t("dining.action.locating") : t("dining.action.locate")}</button>
+        {position && !coordinateText && <small role="status" data-testid="friends-dining-location-ready">{t("dining.status.locationReady")}</small>}
       </div>
-      <label className="friends-field">或粘贴地图坐标（纬度, 经度）<input placeholder="纬度, 经度" maxLength={48}
+      <label className="friends-field">{t("dining.form.coordinatesLabel")}<input placeholder={t("dining.form.coordinatesPlaceholder")} maxLength={48}
         value={coordinateText} onChange={event => setCoordinateText(event.target.value)} data-testid="friends-dining-coordinates" /></label>
-      <label className="friends-field">最远直线距离（公里）<input required type="number" min={1} max={100} step="any" value={distance}
+      <label className="friends-field">{t("dining.form.distanceLabel")}<input required type="number" min={1} max={100} step="any" value={distance}
         onChange={event => setDistance(event.target.value)} data-testid="friends-dining-distance" /></label>
       </>}
-      <small className="friends-muted">群里只显示提交进度和推荐餐厅。</small>
+      <small className="friends-muted">{t("dining.form.privacyNote")}</small>
       <button type="submit" disabled={busy || (precision !== "none" && !actualPosition)} className="friends-button primary"
-        data-testid="friends-dining-submit">私下提交条件</button>
+        data-testid="friends-dining-submit">{t("dining.action.submit")}</button>
     </form>}
     {plan?.state === "collecting" && plan.submitted && !editing && <button type="button" disabled={busy} className="friends-button"
-      onClick={() => setEditing(true)} data-testid="friends-dining-edit">重新填写我的条件</button>}
+      onClick={() => setEditing(true)} data-testid="friends-dining-edit">{t("dining.action.edit")}</button>}
     {plan && pending && <button type="button" disabled={busy} className="friends-text" data-testid="friends-dining-withdraw"
-      onClick={() => void call("dining-withdraw", { planId: plan.id })}>{owner ? "取消本次安排" : "退出本次安排"}</button>}
+      onClick={() => void call("dining-withdraw", { planId: plan.id })}>{owner ? t("dining.action.withdrawOwner") : t("dining.action.withdrawGuest")}</button>}
     {error && <p className="friends-error" role="alert" data-testid="friends-dining-error">{error}</p>}
   </details>;
 }

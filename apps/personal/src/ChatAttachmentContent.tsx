@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { api } from "./api";
 import { RichText } from "./Markdown";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import type { Attachment } from "./types";
 
 export function attachmentPath(media: Pick<NonNullable<Attachment["media"]>, "id" | "threadId">) {
@@ -13,15 +15,16 @@ export function attachmentData(file: File): Promise<string> {
     const reader = new FileReader();
     reader.onload = () => {
       const data = typeof reader.result === "string" ? reader.result.split(",", 2)[1] : undefined;
-      if (data === undefined) reject(new Error("无法读取附件"));
+      if (data === undefined) reject(new Error(t("chatmedia.media.error.read")));
       else resolve(data);
     };
-    reader.onerror = () => reject(new Error("无法读取附件"));
+    reader.onerror = () => reject(new Error(t("chatmedia.media.error.read")));
     reader.readAsDataURL(file);
   });
 }
 
 export function ChatAttachmentContent({ attachment }: { attachment: Attachment & { media: NonNullable<Attachment["media"]> } }) {
+  useI18n();
   const [url, setUrl] = useState<string>();
   const [error, setError] = useState("");
   const [text, setText] = useState<string>();
@@ -46,7 +49,7 @@ export function ChatAttachmentContent({ attachment }: { attachment: Attachment &
         activeUrl = URL.createObjectURL(new Blob([bytes], { type: kind === "file" ? "application/octet-stream" : mime }));
         setUrl(activeUrl);
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "无法读取附件");
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t("chatmedia.media.error.read"));
       }
     };
     void load();
@@ -54,13 +57,13 @@ export function ChatAttachmentContent({ attachment }: { attachment: Attachment &
   }, [id, threadId, kind, mime, readable]);
 
   if (error) return <p role="alert">{error}</p>;
-  if (!url) return <p role="status">正在读取附件…</p>;
+  if (!url) return <p role="status">{t("chatmedia.attachment.status.reading")}</p>;
   return <div className="im-attachment-content">
     {media.kind === "image" && <img data-testid="im-attachment-image" src={url} alt={attachment.name} />}
     {media.kind === "audio" && <audio data-testid="im-attachment-audio" src={url} controls preload="metadata" aria-label={attachment.name} />}
     {text !== undefined && <div className="library-attachment-text" data-testid="im-attachment-text">
       {markdown ? <RichText text={text} reading /> : <pre>{text}</pre>}
     </div>}
-    <a className="im-secondary" data-testid="im-attachment-save" href={url} download={attachment.name}><Download size={16} />保存文件</a>
+    <a className="im-secondary" data-testid="im-attachment-save" href={url} download={attachment.name}><Download size={16} />{t("library.action.saveFile")}</a>
   </div>;
 }

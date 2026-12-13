@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
 import { CircleArrowUp, CircleCheck, Loader2 } from "lucide-react";
+import { useI18n } from "./use-i18n";
 import type { DesktopUpdate, PersonalDesktopBridge } from "./desktop-contract";
 
 export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalDesktopBridge; canApply: () => boolean }) {
+  useI18n();
   const [state, setState] = useState<DesktopUpdate>();
   const [dismissed, setDismissed] = useState(false);
   const [checkVisible, setCheckVisible] = useState(false);
@@ -36,18 +39,18 @@ export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalD
   if (!version) {
     if (!checkVisible) return null;
     return <div className="im-update-check" data-testid="im-update-status" role="status">
-      {phase === "checking" ? "正在检查更新…" : phase === "checked" ? "已是最新版本" : "暂时无法检查更新"}
+      {phase === "checking" ? t("devices.update.checking") : phase === "checked" ? t("devices.update.upToDate") : t("devices.update.checkFailed")}
     </div>;
   }
 
   const busy = phase === "downloading" || phase === "preparing" || phase === "installing";
   const waiting = phase === "waiting";
   const downloaded = phase === "downloaded";
-  const label = phase === "downloading" ? "正在下载更新…" : busy ? "正在准备重启…" : waiting ? "任务结束后自动更新" :
-    downloaded ? "下载完成" : phase === "error" ? "更新未完成" : "发现新版本";
-  const hint = phase === "downloading" ? "下载期间可以继续使用" : busy ? "即将重新打开 Pile In" :
-    waiting ? "仍有 Agent 任务或操作待处理" : downloaded ? "已保存到「下载」，解压后安装" :
-    state.detail || (state.manual ? "点击直接下载更新" : "点击下载并自动重启");
+  const label = phase === "downloading" ? t("devices.update.downloading") : busy ? t("devices.update.preparingRestart") : waiting ? t("devices.update.afterTask") :
+    downloaded ? t("devices.update.downloaded") : phase === "error" ? t("devices.update.failed") : t("devices.update.available");
+  const hint = phase === "downloading" ? t("devices.update.hint.downloading") : busy ? t("devices.update.hint.restarting") :
+    waiting ? t("devices.update.hint.pendingTasks") : downloaded ? t("devices.update.hint.install") :
+    state.detail || (state.manual ? t("devices.update.hint.manual") : t("devices.update.hint.auto"));
   const command = (kind: "apply" | "postpone") => {
     if (kind === "apply" && !state.manual && !canApply()) return;
     void desktop.update?.({ kind, version }).catch(() => {});
@@ -76,7 +79,7 @@ export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalD
         <span>{state.currentVersion}</span><span aria-hidden="true">→</span><span>{version}</span>
       </div>
       <p>{hint}</p>
-      {waiting && <button type="button" data-testid="im-update-postpone" onClick={() => { button.current?.focus(); command("postpone"); setDismissed(true); }}>稍后更新</button>}
+      {waiting && <button type="button" data-testid="im-update-postpone" onClick={() => { button.current?.focus(); command("postpone"); setDismissed(true); }}>{t("devices.update.action.postpone")}</button>}
     </div>
   </div>;
 }

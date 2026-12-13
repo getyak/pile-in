@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CornerUpLeft, Download, FilePlus2, FolderOpen, Loader2, Star } from "lucide-react";
+import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api } from "./api";
 import type { LibraryMaterial } from "./ArtifactLibrary";
 import { ChatAttachmentContent } from "./ChatAttachmentContent";
@@ -20,6 +22,7 @@ function openMaterial(id: string, signal: AbortSignal) {
 }
 
 function InlineFile({ attachment }: { attachment: Attachment }) {
+  useI18n();
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const download = URL.createObjectURL(new Blob([attachment.text], { type: "application/octet-stream" }));
@@ -31,12 +34,13 @@ function InlineFile({ attachment }: { attachment: Attachment }) {
       {/\.m(?:d|arkdown)$/i.test(attachment.name) ? <RichText text={attachment.text} reading /> : <pre>{attachment.text}</pre>}
     </div>
     {url && <a className="im-secondary" data-testid="im-attachment-save" href={url} download={attachment.name}>
-      <Download size={16} /> 保存文件
+      <Download size={16} /> {t("library.action.saveFile")}
     </a>}
   </div>;
 }
 
 function MaterialActions({ item, onOpenArtifact, onChanged, inHeader }: MaterialActionsProps) {
+  useI18n();
   const [favorite, setFavorite] = useState(item.favorite);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -63,7 +67,7 @@ function MaterialActions({ item, onOpenArtifact, onChanged, inHeader }: Material
         if (live.current) onOpenArtifact(result.artifactId, result.revisionId);
       }
     } catch (failure) {
-      if (live.current) setError(failure instanceof Error ? failure.message : "暂时无法完成，请重试。");
+      if (live.current) setError(failure instanceof Error ? failure.message : t("library.error.generic"));
     } finally {
       if (live.current) setBusy("");
     }
@@ -72,14 +76,14 @@ function MaterialActions({ item, onOpenArtifact, onChanged, inHeader }: Material
   const actionClass = inHeader ? "library-view-action" : "im-secondary";
   return <>
     <div className={inHeader ? "library-view-actions library-material-actions" : "library-material-actions"}>
-      <button type="button" className={actionClass} aria-label="收藏" title="收藏" aria-pressed={favorite} disabled={Boolean(busy)}
+      <button type="button" className={actionClass} aria-label={t("library.action.favorite")} title={t("library.action.favorite")} aria-pressed={favorite} disabled={Boolean(busy)}
         data-testid="library-preview-favorite" onClick={() => void action("favorite")}>
-        <Star size={16} aria-hidden="true" fill={favorite ? "currentColor" : "none"} /><span>{favorite ? "已收藏" : "收藏"}</span>
+        <Star size={16} aria-hidden="true" fill={favorite ? "currentColor" : "none"} /><span>{favorite ? t("library.action.favorited") : t("library.action.favorite")}</span>
       </button>
-      {(item.canPromote || item.promotedArtifactId) && <button type="button" className={actionClass} aria-label={item.promotedArtifactId ? "打开作品" : "存为作品"}
-        title={item.promotedArtifactId ? "打开作品" : "存为作品"} disabled={Boolean(busy)}
+      {(item.canPromote || item.promotedArtifactId) && <button type="button" className={actionClass} aria-label={t(item.promotedArtifactId ? "library.action.openWork" : "library.action.saveAsWork")}
+        title={t(item.promotedArtifactId ? "library.action.openWork" : "library.action.saveAsWork")} disabled={Boolean(busy)}
         data-testid="library-preview-promote" onClick={() => void action("promote")}>
-        <FilePlus2 size={16} aria-hidden="true" /><span>{item.promotedArtifactId ? "打开作品" : busy === "promote" ? "正在存入…" : "存为作品"}</span>
+        <FilePlus2 size={16} aria-hidden="true" /><span>{item.promotedArtifactId ? t("library.action.openWork") : busy === "promote" ? t("library.action.storing") : t("library.action.saveAsWork")}</span>
       </button>}
     </div>
     {error && <p className={inHeader ? "im-error library-action-error" : "im-error"} role="alert">{error}</p>}
@@ -106,6 +110,7 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
   onOpenSource: (source: DocumentSource) => void;
   onReadReport: (report: Artifact) => void;
 }) {
+  useI18n();
   const [result, setResult] = useState<MaterialOpen>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -116,7 +121,7 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
     }).catch(failure => {
       if (!controller.signal.aborted) {
         setResult(undefined);
-        setError(failure instanceof Error ? failure.message : "暂时无法打开资料。");
+        setError(failure instanceof Error ? failure.message : t("library.error.open"));
       }
     });
     return () => controller.abort();
@@ -129,17 +134,17 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
 
   return <section className="artifact-workspace" data-testid="library-material-preview">
     <header className="im-header library-view-header">
-      <button type="button" className="im-icon" aria-label="返回资料列表" onClick={onBack}><ArrowLeft size={20} /></button>
+      <button type="button" className="im-icon" aria-label={t("library.aria.back")} onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       <div className="library-view-identity">
-        <h1 title={item?.title} dir="auto">{item?.title || "资料预览"}</h1>
+        <h1 title={item?.title} dir="auto">{item?.title || t("library.title.preview")}</h1>
         {item && <div className="library-view-meta">
-          {createdAt && <time dateTime={item.createdAt} title={createdAt.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}>
-            {createdAt.toLocaleDateString("zh-CN", { dateStyle: "medium" })}
+          {createdAt && <time dateTime={item.createdAt} title={dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" }).format(createdAt)}>
+            {dateTimeFormat(activeLocale(), { dateStyle: "medium" }).format(createdAt)}
           </time>}
           {origin && <button type="button" className="library-origin" data-testid="library-preview-source"
-            title={`${origin.threadTitle} · 原消息`} onClick={() => onOpenSource(origin)}>
-            <CornerUpLeft size={13} aria-hidden="true" /><span className="library-origin-title" dir="auto">{origin.threadTitle}</span><span>原消息</span>
+            title={t("library.title.originalMessage", { title: origin.threadTitle })} onClick={() => onOpenSource(origin)}>
+            <CornerUpLeft size={13} aria-hidden="true" /><span className="library-origin-title" dir="auto">{origin.threadTitle}</span><span>{t("library.action.originalMessage")}</span>
           </button>}
         </div>}
       </div>
@@ -148,13 +153,13 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
     <div className="artifact-content library-preview-content">
       {error && <div className="artifact-notice">
         <p className="im-error" role="alert">{error}</p>
-        <button type="button" className="im-secondary" onClick={() => { setError(""); setAttempt(value => value + 1); }}>重试</button>
+        <button type="button" className="im-secondary" onClick={() => { setError(""); setAttempt(value => value + 1); }}>{t("common.retry")}</button>
       </div>}
-      {!error && !result && <p className="artifact-notice" role="status"><Loader2 size={16} className="working" /> 正在打开资料…</p>}
+      {!error && !result && <p className="artifact-notice" role="status"><Loader2 size={16} className="working" /> {t("library.loading.open")}</p>}
       {attachment?.media && <ChatAttachmentContent attachment={{ ...attachment, media: attachment.media }} />}
       {attachment && !attachment.media && <InlineFile attachment={attachment} />}
       {report && <div className="artifact-document">
-        <button type="button" className="im-secondary" data-testid="library-open-report" onClick={() => onReadReport(report)}><FolderOpen size={16} />打开原报告</button>
+        <button type="button" className="im-secondary" data-testid="library-open-report" onClick={() => onReadReport(report)}><FolderOpen size={16} />{t("library.action.openReport")}</button>
         {report.body && <RichText text={report.body} reading />}
       </div>}
     </div>

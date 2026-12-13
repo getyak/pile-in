@@ -1,5 +1,6 @@
 import { decodeBase64, encodeBase64 } from "matrix-js-sdk/lib/base64";
 import { matrixKeyFileLimit } from "./federated-matrix";
+import { t } from "./locale";
 
 const begin = "-----BEGIN MEGOLM SESSION DATA-----";
 const end = "-----END MEGOLM SESSION DATA-----";
@@ -24,7 +25,7 @@ export async function encryptMatrixKeyFile(json: string, passphrase: string): Pr
   const plaintext = new TextEncoder().encode(json);
   const encodedLength = Math.ceil((headerSize + plaintext.byteLength + tagSize) / 3) * 4;
   if (encodedLength + Math.ceil(encodedLength / 64) + begin.length + end.length + 2 > matrixKeyFileLimit) {
-    throw new Error("房间密钥超过可导出的文件大小");
+    throw new Error(t("matrixsetup.error.roomKeysTooLarge"));
   }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const counter = crypto.getRandomValues(new Uint8Array(16));
@@ -43,7 +44,7 @@ export async function encryptMatrixKeyFile(json: string, passphrase: string): Pr
 }
 
 export async function decryptMatrixKeyFile(file: string, passphrase: string): Promise<string> {
-  const invalid = () => new Error("无法打开密钥文件，请检查文件和密码");
+  const invalid = () => new Error(t("matrixsetup.error.keyFileUnreadable"));
   if (file.length > matrixKeyFileLimit) throw invalid();
   const lines = file.trim();
   if (!lines.startsWith(begin) || !lines.endsWith(end)) throw invalid();

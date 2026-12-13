@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { AgentExecutionState } from "./conversation-status";
 import { api, RequestError } from "./api";
 import { retryFriendsRead } from "./friends-diagnostics";
@@ -130,7 +131,7 @@ async function ownedWorkspaceSendAction(operation: keyof OwnedWorkspaceSendTrans
   if ((result?.state === "queued" || result?.state === "delivering") && typeof result.sourceOnline === "boolean" ||
       result?.state === "delivered" && typeof result.messageId === "string" && result.messageId.length > 0 ||
       result?.state === "canceled" || result?.state === "unavailable" || result?.state === "unknown") return result;
-  throw new RequestError("未收到有效的发送回执。", "owned_workspace_receipt_invalid", 502);
+  throw new RequestError(t("webworkspace.owned.error.noReceipt"), "owned_workspace_receipt_invalid", 502);
 }
 
 export const ownedWorkspaceSendTransport: OwnedWorkspaceSendTransport = {
@@ -178,12 +179,12 @@ export async function answerOwnedApproval(actorCode: string, sourceId: string, c
   const receipt = result.approvalReceipt;
   if (!receipt || !["recorded", "changed", "unavailable"].includes(receipt.state) || receipt.state === "recorded" && (receipt.choice !== command.choice ||
       !Number.isSafeInteger(receipt.version) || receipt.version < command.version || !Number.isFinite(Date.parse(receipt.decidedAt)))) {
-    throw new RequestError("来源 Mac 未返回可核对的审批结果。", "owned_workspace_timeout", 503);
+    throw new RequestError(t("webworkspace.owned.error.noApprovalResult"), "owned_workspace_timeout", 503);
   }
   return receipt;
 }
 
-const ownedWorkspaceRejected = () => new RequestError("来源 Mac 未执行此操作。", "owned_workspace_command_rejected", 404);
+const ownedWorkspaceRejected = () => new RequestError(t("webworkspace.owned.error.notExecuted"), "owned_workspace_command_rejected", 404);
 
 async function ownedFriendsAction<T>(actorCode: string, body: Record<string, unknown>, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -220,7 +221,7 @@ async function ownedWorkspaceRequest(actorCode: string, sourceId: string,
     await new Promise<void>(resolve => window.setTimeout(resolve, delay));
     if (command.operation === "approval-preview") pollDelay = Math.min(3_000, pollDelay * 2);
   } while (Date.now() < deadline);
-  throw new RequestError("来源 Mac 尚未确认操作，请重试。", "owned_workspace_timeout", 503);
+  throw new RequestError(t("webworkspace.owned.error.notConfirmed"), "owned_workspace_timeout", 503);
 }
 
 export function webAgentAction<T>(actorCode: string, action: string, fields: Record<string, unknown> = {}, signal?: AbortSignal) {

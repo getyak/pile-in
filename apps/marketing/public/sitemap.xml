@@ -4,15 +4,36 @@
     <loc>https://pilein.im/</loc>
   </url>
   <url>
+    <loc>https://pilein.im/zh-cn/</loc>
+  </url>
+  <url>
+    <loc>https://pilein.im/zh-tw/</loc>
+  </url>
+  <url>
+    <loc>https://pilein.im/ja/</loc>
+  </url>
+  <url>
     <loc>https://pilein.im/guide/</loc>
   </url>
   <url>
     <loc>https://pilein.im/guide/zh-cn/</loc>
   </url>
   <url>
+    <loc>https://pilein.im/guide/zh-tw/</loc>
+  </url>
+  <url>
+    <loc>https://pilein.im/guide/ja/</loc>
+  </url>
+  <url>
     <loc>https://pilein.im/agents/</loc>
   </url>
   <url>
     <loc>https://pilein.im/agents/zh-cn/</loc>
+  </url>
+  <url>
+    <loc>https://pilein.im/agents/zh-tw/</loc>
+  </url>
+  <url>
+    <loc>https://pilein.im/agents/ja/</loc>
   </url>
 </urlset>

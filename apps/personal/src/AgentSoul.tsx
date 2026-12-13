@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, FileText, Loader2, Pencil, Plus, Upload } from "lucide-react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
 import type { WorkspaceFile } from "./AgentWorkspaceEditor";
 import type { Contact } from "./types";
 
 const soulPath = "SOUL.md";
-const starter = "# 角色\n你是我的研究搭档。\n\n# 工作方式\n先给结论，关键事实附上来源。证据不足时说明还有什么需要核实。";
+const starter = () => t("agentprofile.soul.starter");
 const workspaceLimit = 12 * 1024;
 const contactLimit = 3000;
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
-const errorText = (error: unknown) => error instanceof Error ? error.message : "暂时无法保存，请稍后重试。";
+const errorText = (error: unknown) => error instanceof Error ? error.message : t("agentprofile.soul.errorSave");
 
 export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, workspaceRevision, onWorkspaceSaved }: {
   contact: Contact;
@@ -20,6 +22,7 @@ export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, w
   workspaceRevision: number;
   onWorkspaceSaved: (file: WorkspaceFile) => void;
 }) {
+  useI18n();
   const contactPath = `/contacts/${contact.id}`;
   const workspacePath = `${contactPath}/workspace`;
   const [file, setFile] = useState<WorkspaceFile | null>(null);
@@ -131,7 +134,7 @@ export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, w
         setFile(saved);
         onWorkspaceSaved(saved);
       } else setSavedContact(await api<Contact>(contactPath, body));
-      setNotice(text ? "SOUL.md 已保存" : "已清空 SOUL.md");
+      setNotice(text ? t("agentprofile.soul.saved") : t("agentprofile.soul.cleared"));
       request.current = null;
       close();
       if (!workspace) void onChanged().catch(() => {});
@@ -147,9 +150,9 @@ export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, w
     setImporting(true);
     setError("");
     try {
-      if (selected.size > 64 * 1024) throw new Error("请选择 64 KiB 以内的 Markdown 文件。");
+      if (selected.size > 64 * 1024) throw new Error(t("agentprofile.soul.fileTooLarge"));
       const text = await selected.text();
-      if (text.includes("\0")) throw new Error("请选择纯文本 Markdown 文件。");
+      if (text.includes("\0")) throw new Error(t("agentprofile.soul.fileNotText"));
       requestedFocus.current = "editor";
       setDraft(text);
     } catch (error) { setError(errorText(error)); }
@@ -163,34 +166,34 @@ export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, w
     setError("");
     try {
       const result = await api<{ instructions: string; truncated: boolean }>("/integrations/local/pi/identity", {});
-      if (!result.instructions) throw new Error("Pi 还没有可导入的身份设定。");
+      if (!result.instructions) throw new Error(t("agentprofile.soul.piMissing"));
       requestedFocus.current = "editor";
       setDraft(result.instructions);
-      if (result.truncated) setError("Pi 的身份较长，已读取前 3000 字供你检查。");
+      if (result.truncated) setError(t("agentprofile.soul.piTruncated"));
     } catch (error) { setError(errorText(error)); }
     finally { action.current = false; setImporting(false); }
   }
 
   if (editing) return <section className="im-soul-editor" data-testid="im-agent-soul-editor">
     <button className="im-soul-back" type="button" disabled={busy} data-testid="im-agent-soul-back" onClick={close}>
-      <ArrowLeft size={15} aria-hidden="true" /> 返回 Agent 设置
+      <ArrowLeft size={15} aria-hidden="true" /> {t("agentprofile.soul.back")}
     </button>
     <div className="im-soul-editor-heading">
-      <h3>身份与风格</h3>
-      <p>{contact.systemRole === "guide" ? "向导使用本机助手时，会在私聊里参考这份风格。" : workspace ? `从下一次开始应用在你与 ${contact.name} 的私聊和目标运行中。` : contact.binding?.type === "connection" ? "从下一条消息起，身份与风格会随消息发送给这位 Agent 的服务。" : "身份与风格从下一条消息起生效。"}</p>
+      <h3>{t("agentprofile.soul.title")}</h3>
+      <p>{contact.systemRole === "guide" ? t("agentprofile.soul.guideHint") : workspace ? t("agentprofile.soul.workspaceHint", { name: contact.name }) : contact.binding?.type === "connection" ? t("agentprofile.soul.connectionHint") : t("agentprofile.soul.defaultHint")}</p>
     </div>
     <form onSubmit={event => { event.preventDefault(); void save(); }}>
       <div className="im-soul-paper">
         <div className="im-soul-paper-bar">
           <label htmlFor="im-soul-content"><FileText size={16} aria-hidden="true" /> {soulPath}</label>
-          <span>{file && workspace ? `第 ${file.revision} 版` : "Markdown"}</span>
+          <span>{file && workspace ? t("agentprofile.soul.revision", { revision: file.revision }) : "Markdown"}</span>
         </div>
         <textarea id="im-soul-content" ref={textarea} data-testid="im-agent-soul-text" rows={8}
-          value={draft} disabled={busy} spellCheck={false} placeholder={"写下它是谁、如何回复、遇到不确定时怎么做。"}
+          value={draft} disabled={busy} spellCheck={false} placeholder={t("agentprofile.soul.placeholder")}
           onChange={event => { setDraft(event.target.value); if (!conflict) setError(""); }} />
         <div className="im-soul-paper-tools">
           {!draft.trim() && <button type="button" className="im-soul-tool" disabled={busy} data-testid="im-agent-soul-example"
-            onClick={() => { setDraft(starter); textarea.current?.focus(); }}><Plus size={14} aria-hidden="true" /> 使用示例</button>}
+            onClick={() => { setDraft(starter()); textarea.current?.focus(); }}><Plus size={14} aria-hidden="true" /> {t("agentprofile.soul.useExample")}</button>}
           <input ref={input} type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden data-testid="im-agent-soul-file"
             onChange={event => {
               const selected = event.target.files?.[0];
@@ -198,23 +201,23 @@ export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, w
               if (selected) void readMarkdown(selected);
             }} />
           <button type="button" className="im-soul-tool" data-testid="im-agent-soul-import" disabled={busy}
-            onClick={() => input.current?.click()}><Upload size={14} aria-hidden="true" /> 导入 Markdown</button>
+            onClick={() => input.current?.click()}><Upload size={14} aria-hidden="true" /> {t("agentprofile.soul.importMarkdown")}</button>
           {!draft.trim() && contact.binding?.type === "local" && contact.binding.localAgentId === "pi" &&
             <button type="button" className="im-soul-tool" data-testid="im-agent-soul-import-pi" disabled={busy}
-              onClick={() => void readPiIdentity()}>从 Pi 导入</button>}
+              onClick={() => void readPiIdentity()}>{t("agentprofile.soul.importFromPi")}</button>}
           <small className="im-soul-count" data-invalid={size > limit}>{workspace ? `${displaySize} / 12 KiB` : `${size} / 3000`}</small>
         </div>
       </div>
-      {size > limit && <p className="im-soul-error" role="alert">正文超出长度上限。请缩短后保存。</p>}
+      {size > limit && <p className="im-soul-error" role="alert">{t("agentprofile.soul.tooLong")}</p>}
       {error && <p className="im-soul-error" role="alert" data-testid="im-agent-soul-error">{error}</p>}
-      {conflict && <button type="button" className="im-text-button" data-testid="im-agent-soul-reload" disabled={busy} onClick={() => void reload()}>载入最新版本并替换草稿</button>}
+      {conflict && <button type="button" className="im-text-button" data-testid="im-agent-soul-reload" disabled={busy} onClick={() => void reload()}>{t("agentprofile.soul.reloadLatest")}</button>}
       <div className="im-soul-footer">
         {base.text.trim() && <button type="button" className="im-soul-tool" disabled={busy || !draft.trim()} data-testid="im-agent-soul-clear"
-          onClick={() => { setDraft(""); textarea.current?.focus(); }}>清空正文</button>}
+          onClick={() => { setDraft(""); textarea.current?.focus(); }}>{t("agentprofile.soul.clear")}</button>}
         <div className="im-soul-footer-actions">
-          <button type="button" className="im-secondary" disabled={busy} data-testid="im-agent-soul-cancel" onClick={close}>取消</button>
+          <button type="button" className="im-secondary" disabled={busy} data-testid="im-agent-soul-cancel" onClick={close}>{t("common.cancel")}</button>
           <button type="submit" className="im-primary" data-testid="im-agent-soul-save" disabled={!canSave}>
-            {saving ? "正在保存…" : draft.trim() ? "保存 SOUL.md" : "保存为空"}
+            {saving ? t("contacts.saving") : draft.trim() ? t("agentprofile.soul.saveFile") : t("agentprofile.soul.saveEmpty")}
           </button>
         </div>
       </div>
@@ -226,13 +229,13 @@ export function AgentSoul({ contact, workspace, editing, onEditing, onChanged, w
       disabled={loading || !loaded} onClick={open}>
       <span className="im-soul-card-icon"><FileText size={22} strokeWidth={1.6} aria-hidden="true" /></span>
       <span className="im-soul-card-copy">
-        <strong>身份与风格</strong>
-        <span>{soulPath}<span className="im-soul-divider" aria-hidden="true" />{loading ? "正在读取" : legacy ? "沿用已有身份" : hasSoul ? "已设置" : "未设置"}</span>
+        <strong>{t("agentprofile.soul.title")}</strong>
+        <span>{soulPath}<span className="im-soul-divider" aria-hidden="true" />{loading ? t("agentprofile.status.reading") : legacy ? t("agentprofile.soul.legacy") : hasSoul ? t("agentprofile.soul.configured") : t("agentprofile.soul.notSet")}</span>
       </span>
-      <span className="im-soul-card-action">{loading ? <Loader2 size={16} aria-hidden="true" /> : hasSoul ? <Pencil size={15} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}<span>{hasSoul ? "编辑" : "添加"}</span></span>
+      <span className="im-soul-card-action">{loading ? <Loader2 size={16} aria-hidden="true" /> : hasSoul ? <Pencil size={15} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}<span>{hasSoul ? t("agentprofile.soul.edit") : t("agentprofile.soul.add")}</span></span>
     </button>
     {hasSoul && <p className="im-soul-preview" data-testid="im-agent-soul-preview">{content.split(/\r?\n/).map(line => line.trim().replace(/^#{1,6}\s+/, "")).filter(Boolean).join(" ").slice(0, 280)}</p>}
-    {error && <p className="im-soul-error" role="alert">{error}{" "}<button type="button" className="im-text-button" disabled={loading} onClick={() => void reload()}>重试读取 <ArrowUpRight size={12} aria-hidden="true" /></button></p>}
+    {error && <p className="im-soul-error" role="alert">{error}{" "}<button type="button" className="im-text-button" disabled={loading} onClick={() => void reload()}>{t("agentprofile.action.retryRead")} <ArrowUpRight size={12} aria-hidden="true" /></button></p>}
     {notice && <p className="im-soul-notice" role="status" data-testid="im-agent-soul-notice">{notice}</p>}
   </section>;
 }

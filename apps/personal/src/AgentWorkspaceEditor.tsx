@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@agentstudio/i18n";
 import { api, key, RequestError } from "./api";
+import { useI18n } from "./use-i18n";
 import { AgentWorkspaceActions } from "./AgentWorkspaceActions";
 import { WorkspaceExcerptShare, type WorkspaceExcerpt } from "./WorkspaceExcerptShare";
 
@@ -7,13 +9,14 @@ export type WorkspaceFile = { path: string; revision: number; text: string; upda
 type Workspace = { files: WorkspaceFile[] };
 const standingFiles = ["AGENTS.md", "SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md", "BOOTSTRAP.md", "HEARTBEAT.md", "TOOLS.md"];
 const defaultPath = "SOUL.md";
-const describeError = (error: unknown) => error instanceof Error ? error.message : "暂时无法连接工作区。";
+const describeError = (error: unknown) => error instanceof Error ? error.message : t("agentworkspace.error.connection");
 
 export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: {
   contactId: string;
   onFileChanged?: (path: string) => void;
   updatedSoul?: WorkspaceFile;
 }) {
+  useI18n();
   const endpoint = `/contacts/${contactId}/workspace`;
   const [files, setFiles] = useState<WorkspaceFile[]>([]);
   const [path, setPath] = useState(defaultPath);
@@ -56,7 +59,7 @@ export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: 
     if (currentEditor.current.path === saved.path && currentEditor.current.changed) {
       onFileChanged?.(saved.path);
       setConflict(true);
-      setError("资料已通过提案更新，当前草稿已保留。");
+      setError(t("agentworkspace.error.proposalUpdated"));
       return;
     }
     receiveFile(saved);
@@ -79,7 +82,7 @@ export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: 
     if (!loaded || !updatedSoul || (files.find(item => item.path === defaultPath)?.revision ?? 0) >= updatedSoul.revision) return;
     if (currentEditor.current.path === defaultPath && currentEditor.current.changed) {
       setConflict(true);
-      setError("SOUL.md 已在身份面板更新，当前草稿已保留。");
+      setError(t("agentworkspace.error.soulUpdated"));
       return;
     }
     setFiles(previous => [...previous.filter(item => item.path !== defaultPath), updatedSoul]);
@@ -118,7 +121,7 @@ export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: 
       if (!mounted.current) return;
       receiveFile(saved);
       request.current = null;
-      setMessage(`已保存第 ${saved.revision} 版`);
+      setMessage(t("agentworkspace.status.saved", { revision: saved.revision }));
     } catch (error) {
       if (!mounted.current) return;
       setError(describeError(error));
@@ -127,14 +130,14 @@ export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: 
   }
 
   return <section className="im-agent-section" id="im-agent-workspace" data-testid="im-agent-workspace">
-    {loading && <p role="status" className="im-field-hint">正在读取工作区…</p>}
+    {loading && <p role="status" className="im-field-hint">{t("agentprofile.onboarding.loading")}</p>}
     {loaded && <><form onSubmit={event => { event.preventDefault(); void save(); }}>
-      <label className="im-agent-field">资料文件
+      <label className="im-agent-field">{t("agentworkspace.files.label")}
         <select value={path} data-testid="im-agent-workspace-file" disabled={changed || loading || saving} onChange={event => selectPath(event.target.value)}>
           {[...new Set([...paths, path])].map(item => <option value={item} key={item}>{item}</option>)}
         </select>
       </label>
-      <label className="im-agent-field">{file ? `正文 · 第 ${file.revision} 版` : "正文 · 尚未保存"}
+      <label className="im-agent-field">{file ? t("agentworkspace.body.revision", { revision: file.revision }) : t("agentworkspace.body.unsaved")}
         <textarea className="im-agent-workspace-text" value={draft.replace(/\r\n?/g, "\n")} data-testid="im-agent-workspace-text" rows={8}
           disabled={loading || saving} onChange={event => { setDraft(event.target.value); setSelection(null); setMessage(""); }}
           onSelect={event => {
@@ -145,10 +148,10 @@ export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: 
           }} />
       </label>
       <div className="im-agent-actions">
-        <button className="im-primary" type="submit" data-testid="im-agent-workspace-save" disabled={loading || saving || !changed || conflict}>{saving ? "正在保存…" : "保存资料"}</button>
+        <button className="im-primary" type="submit" data-testid="im-agent-workspace-save" disabled={loading || saving || !changed || conflict}>{saving ? t("contacts.saving") : t("agentworkspace.save.button")}</button>
         {savedMemory && <button className="im-secondary" type="button" data-testid="im-agent-workspace-share"
-          disabled={!selection || changed || loading || saving || conflict} onClick={() => setExcerpt(selection)}>分享所选记忆</button>}
-        {changed && !conflict && <button className="im-text-button" type="button" data-testid="im-agent-workspace-reset" disabled={saving} onClick={() => { setDraft(file?.text ?? ""); setError(""); }}>放弃本次编辑</button>}
+          disabled={!selection || changed || loading || saving || conflict} onClick={() => setExcerpt(selection)}>{t("agentworkspace.share.memory")}</button>}
+        {changed && !conflict && <button className="im-text-button" type="button" data-testid="im-agent-workspace-reset" disabled={saving} onClick={() => { setDraft(file?.text ?? ""); setError(""); }}>{t("agentworkspace.edit.discard")}</button>}
       </div>
     </form>
     <form className="im-agent-workspace-add" onSubmit={event => {
@@ -157,23 +160,23 @@ export function AgentWorkspaceEditor({ contactId, onFileChanged, updatedSoul }: 
       selectPath(newPath.trim());
       setNewPath("");
     }}>
-      <label className="im-agent-field">添加资料文件<input value={newPath} data-testid="im-agent-workspace-path" placeholder="memory/notes.md" maxLength={200}
+      <label className="im-agent-field">{t("agentworkspace.files.addLabel")}<input value={newPath} data-testid="im-agent-workspace-path" placeholder="memory/notes.md" maxLength={200}
         pattern="(?:memory|skills|tools|canvas|docs|blogs)/(?:[a-zA-Z0-9][a-zA-Z0-9_\-]*/){0,5}[a-zA-Z0-9][a-zA-Z0-9_\-]*\.(?:md|txt)" onChange={event => setNewPath(event.target.value)} /></label>
-      <button className="im-secondary" type="submit" data-testid="im-agent-workspace-add" disabled={!newPath.trim() || changed || loading || saving}>添加文件</button>
+      <button className="im-secondary" type="submit" data-testid="im-agent-workspace-add" disabled={!newPath.trim() || changed || loading || saving}>{t("agentworkspace.files.addButton")}</button>
     </form>
     <AgentWorkspaceActions endpoint={endpoint} files={files} editing={changed || saving || loading} receiveFile={receiveProposalFile} />
     </>}
     {error && <div className="im-agent-error" role="alert"><p>{error}</p>{(conflict || !loaded) &&
-      <button className="im-text-button" type="button" data-testid="im-agent-workspace-reload" disabled={loading || saving} onClick={() => void reload()}>{conflict ? "载入最新版本并替换草稿" : "重试读取"}</button>}</div>}
+      <button className="im-text-button" type="button" data-testid="im-agent-workspace-reload" disabled={loading || saving} onClick={() => void reload()}>{conflict ? t("agentprofile.soul.reloadLatest") : t("agentprofile.action.retryRead")}</button>}</div>}
     {message && <p className="im-agent-notice" role="status">{message}</p>}
     {excerpt && <WorkspaceExcerptShare endpoint={endpoint} excerpt={excerpt} onClose={() => setExcerpt(null)}
       onShared={title => {
         setExcerpt(null);
         setSelection(null);
-        setMessage(`已分享到「${title}」`);
+        setMessage(t("agentworkspace.notice.sharedTo", { title }));
       }} onSourceChanged={() => {
         setConflict(true);
-        setError("记忆已更新，请载入最新版本后重新选择片段。");
+        setError(t("agentworkspace.error.memoryUpdated"));
       }} />}
   </section>;
 }

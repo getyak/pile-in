@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
+import { setActiveLocale } from "../../personal/src/i18n";
 import { appendActions, appendBlocked, appendScopeLimits, appendScopeNote, appendText, claimAppend, supplementState, type AppendOptions } from "../../personal/src/append-options";
 import type { Message, Thread } from "../../personal/src/types";
 
@@ -10,6 +11,9 @@ const options: AppendOptions = {
   original: { available: false },
   withdraw: [{ messageId: "m2", text: "改成三天", at: "2026-12-09T01:00:00Z" }],
 };
+
+// The copy follows the active language, so every case states which language it asserts.
+beforeEach(() => setActiveLocale("zh-Hans"));
 
 const message = (id: string, extra: Partial<Message> = {}) => ({ id, role: "user", text: "补充", createdAt: "2026-12-09T01:00:00Z", ...extra }) as Message;
 // A task conversation is the only place a supplement exists; an ordinary chat has no plan to tell apart from it.

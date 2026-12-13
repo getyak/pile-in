@@ -4,6 +4,7 @@ import { app, BrowserWindow, Notification, shell } from "electron";
 import type { ConversationNotificationMode, PersonalNotificationPreferences, PersonalNotificationTarget } from "@agentstudio/personal/desktop-contract";
 import type { PersonalResponse } from "../shared/personal-api";
 import { PersonalNotificationPolicy, type NotificationThread, type PersonalNotice } from "./personal-notification-policy";
+import { t } from "../shared/locale";
 
 const modeValues = new Set<string>(["default", "attention", "mute"]);
 const isMode = (value: unknown): value is ConversationNotificationMode => typeof value === "string" && modeValues.has(value);
@@ -62,12 +63,12 @@ export class PersonalNotifications {
   get enabled() { return this.prefs.enabled; }
 
   async command(input: unknown) {
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("无效的通知设置");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error(t("desktopstatus.notification.invalidSettings"));
     const { kind, value, threadId } = input as Record<string, unknown>;
     const keys = Object.keys(input);
     if (kind === "state" && keys.length === 1) return this.prefs;
     if (kind === "test" && keys.length === 1 && this.enabled) {
-      this.present({ title: "Pile In", body: "这是一条测试通知。", silent: true });
+      this.present({ title: "Pile In", body: t("desktopnotification.test.body"), silent: true });
       return this.prefs;
     }
     if (kind === "system-settings" && keys.length === 1 && process.platform === "darwin") {
@@ -84,7 +85,7 @@ export class PersonalNotifications {
       if (value === "default") delete nextModes[threadId];
       else nextModes[threadId] = value;
       next = { ...old, modes: nextModes };
-    } else throw new Error("无效的通知设置");
+    } else throw new Error(t("desktopstatus.notification.invalidSettings"));
     const tmp = `${this.path}.${randomUUID()}.tmp`;
     try {
       writeFileSync(tmp, JSON.stringify(next), { mode: 0o600, flag: "wx" });
@@ -94,7 +95,7 @@ export class PersonalNotifications {
     }
     this.prefs = next;
     if (old.enabled && !next.enabled) this.clearLive();
-    if (next.enabled && !old.enabled) this.present({ title: "Pile In", body: "桌面通知已开启。", silent: true });
+    if (next.enabled && !old.enabled) this.present({ title: "Pile In", body: t("desktopnotification.enabled.body"), silent: true });
     return next;
   }
 

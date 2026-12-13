@@ -1,16 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const proofLifetime = 60_000;
 const discoveryOnlineWindow = 100_000;
 const sourceIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 export const mobileThreadIndexBatchSize = 50;
-const invalid = () => new APIError(400, 'mobile_invalid_source', '工作区信息无效');
-const absentProof = () => new APIError(401, 'mobile_proof_invalid', '验证已失效，请重新连接工作区');
-const retiredSource = () => new APIError(403, 'mobile_source_retired', '此工作区的跨设备访问已撤回');
-const missingSource = () => new APIError(404, 'mobile_source_unavailable', '此工作区当前不可用');
-const changedIndex = () => new APIError(409, 'mobile_thread_index_changed', '工作区会话目录已变化，请重新同步');
+const invalid = () => new APIError(400, 'mobile_invalid_source', t('serverfriends.mobile.invalidSource'));
+const absentProof = () => new APIError(401, 'mobile_proof_invalid', t('serverfriends.mobile.proofInvalid'));
+const retiredSource = () => new APIError(403, 'mobile_source_retired', t('serverfriends.mobile.sourceRetired'));
+const missingSource = () => new APIError(404, 'mobile_source_unavailable', t('serverfriends.mobile.sourceUnavailable'));
+const changedIndex = () => new APIError(409, 'mobile_thread_index_changed', t('serverfriends.mobile.threadIndexChanged'));
 const indexedId = value => typeof value === 'string' && sourceIdPattern.test(value);
 
 function matrixConnection(value) {
@@ -145,7 +146,7 @@ export class FriendsMobileSources {
     const projection = agentCatalog(agents);
     const identifiers = new Set(projection.map(agent => agent.id));
     if (this.db.prepare('SELECT 1 FROM mobile_discovered_sources WHERE owner=? AND source_id=?').get(owner, sourceId)) {
-      throw new APIError(409, 'mobile_source_changed', '请使用配对工作区的标识');
+      throw new APIError(409, 'mobile_source_changed', t('serverfriends.mobile.usePairedId'));
     }
     const present = this.db.prepare('SELECT source_name,agents FROM mobile_sources WHERE owner=? AND source_id=?').get(owner, sourceId);
     if (!present && this.db.prepare('SELECT count(*) AS count FROM mobile_sources WHERE owner=?').get(owner).count >= 20) throw invalid();
@@ -156,7 +157,7 @@ export class FriendsMobileSources {
       WHERE mobile_sources.source_origin=excluded.source_origin AND
         (mobile_sources.publisher_device IS NULL OR mobile_sources.publisher_device=excluded.publisher_device)
     `).run(owner, sourceId, sourceOrigin, sourceName.trim(), JSON.stringify(projection), this.clock(), publisherDevice);
-    if (!result.changes) throw new APIError(409, 'mobile_source_changed', '请先移除旧的工作区地址');
+    if (!result.changes) throw new APIError(409, 'mobile_source_changed', t('serverfriends.mobile.removeOldAddress'));
     const previousAgents = present && JSON.parse(present.agents);
     const agentsChanged = previousAgents && (previousAgents.length !== identifiers.size || previousAgents.some(agent => !identifiers.has(agent.id)));
     if (agentsChanged) {
@@ -190,7 +191,7 @@ export class FriendsMobileSources {
     }
     const projection = agentCatalog(agents);
     if (this.db.prepare('SELECT 1 FROM mobile_sources WHERE owner=? AND source_id=?').get(code, sourceId)) {
-      throw new APIError(409, 'mobile_source_changed', '此工作区已配置配对');
+      throw new APIError(409, 'mobile_source_changed', t('serverfriends.mobile.alreadyPaired'));
     }
     const prior = this.db.prepare('SELECT source_name,agents,matrix_connection FROM mobile_discovered_sources WHERE owner=? AND source_id=?').get(code, sourceId);
     if (!prior && this.db.prepare('SELECT count(*) AS count FROM mobile_discovered_sources WHERE owner=?').get(code).count >= 20) throw invalid();
@@ -202,7 +203,7 @@ export class FriendsMobileSources {
         agents=excluded.agents, updated_at=excluded.updated_at, matrix_connection=excluded.matrix_connection
       WHERE mobile_discovered_sources.publisher_device=excluded.publisher_device
     `).run(code, sourceId, sourceName.trim(), catalog, this.clock(), device, connection);
-    if (!changed.changes) throw new APIError(409, 'mobile_source_changed', '只能从原 Mac 更新这个工作区');
+    if (!changed.changes) throw new APIError(409, 'mobile_source_changed', t('serverfriends.mobile.updateFromOriginal'));
     this.pruneAgentPortraits(code, sourceId, projection);
     if (!prior || prior.source_name !== sourceName.trim() || prior.agents !== catalog || prior.matrix_connection !== connection) {
       this.onChange?.(code);

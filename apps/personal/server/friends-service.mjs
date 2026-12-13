@@ -28,6 +28,7 @@ import { AgentCardSharing, agentCardActions, browserBoundAgentCardActions, publi
 import { nativeAgentCardPortrait, nativeContactPhoto, nativePortraitBytes } from './native-agent-card-portrait.mjs';
 
 import { PairedRunnerService } from './paired-runner-service.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 
 const API = '/api/friends';
 const matrixWebAdmission = '/api/friends/matrix-web/authorize';
@@ -131,16 +132,16 @@ const actionFields = {
 };
 const failure = (status, code, message, retryAfter) => new APIError(status, code, message, retryAfter);
 // A limited caller learns how long to wait, so a client can wait instead of retrying into the same wall.
-const busy = seconds => failure(429, 'friends_busy', `操作频繁，请等待 ${seconds} 秒后再试`, seconds);
-const invalid = () => failure(400, 'invalid_input', '请检查填写的内容');
-const unavailable = () => failure(404, 'invite_unavailable', '邀请已失效，请向对方索取新链接');
-const missing = () => failure(404, 'friend_not_found', '没有找到该好友码');
-const forbidden = () => failure(403, 'friend_access_denied', '你无法进行这项操作');
-const mustLogin = () => failure(401, 'friend_login_required', '请先登录 Pile In 账号');
-const conflict = () => failure(409, 'friend_state_changed', '状态已变化，请刷新后重试');
-const loginChanged = () => failure(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
-const imageTooLarge = () => failure(413, 'friend_image_too_large', '图片最大支持 512 KiB');
-const imageUnavailable = () => failure(404, 'friend_image_unavailable', '无法打开这张图片');
+const busy = seconds => failure(429, 'friends_busy', t('serverfriends.service.busy', { seconds }), seconds);
+const invalid = () => failure(400, 'invalid_input', t('serverfriends.service.invalidInput'));
+const unavailable = () => failure(404, 'invite_unavailable', t('serverfriends.service.inviteUnavailable'));
+const missing = () => failure(404, 'friend_not_found', t('serverfriends.service.friendNotFound'));
+const forbidden = () => failure(403, 'friend_access_denied', t('serverfriends.service.accessDenied'));
+const mustLogin = () => failure(401, 'friend_login_required', t('servercore.friends.loginRequired'));
+const conflict = () => failure(409, 'friend_state_changed', t('serverfriends.service.stateChanged'));
+const loginChanged = () => failure(409, 'friend_login_changed', t('contactprefs.prefs.loginChanged'));
+const imageTooLarge = () => failure(413, 'friend_image_too_large', t('serverfriends.service.imageTooLarge'));
+const imageUnavailable = () => failure(404, 'friend_image_unavailable', t('serverfriends.service.imageUnavailable'));
 const secureHeaders = {
   'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
@@ -226,7 +227,7 @@ async function readJSON(request, limit = 80_000, keepStreamOnLimit = false) {
   const stream = keepStreamOnLimit ? request.iterator({ destroyOnReturn: false }) : request;
   for await (const chunk of stream) {
     size += chunk.length;
-    if (size > limit) throw failure(413, 'body_too_large', '请求内容过长');
+    if (size > limit) throw failure(413, 'body_too_large', t('serverfriends.service.bodyTooLarge'));
     bytes.push(chunk);
   }
   let value;
@@ -410,7 +411,7 @@ class FriendDirectory {
     if (revision !== current || signal.aborted) return { revision: current };
     let listeners = this.listeners.get(code);
     if (!listeners) this.listeners.set(code, listeners = new Set());
-    if (listeners.size >= 4) throw failure(429, 'too_many_friend_watches', '好友页面连接过多');
+    if (listeners.size >= 4) throw failure(429, 'too_many_friend_watches', t('serverfriends.service.tooManyWatches'));
     return new Promise(resolve => {
       const done = () => {
         clearTimeout(timer);
@@ -451,13 +452,13 @@ class FriendDirectory {
   }
 
   createPerson(name, token) {
-    const normalized = typedText(name, 64, '昵称里有不可见的控制字符，请删掉后再保存。', true);
+    const normalized = typedText(name, 64, t('serverfriends.service.nicknameControlCharacters'), true);
     for (let attempt = 0; attempt < 4; attempt++) {
       const code = peerCode(`AR${randomBytes(6).toString('hex')}`);
       const result = this.db.prepare('INSERT INTO people VALUES (?, ?, ?) ON CONFLICT(code) DO NOTHING').run(code, normalized, digest(token));
       if (result.changes) return { code, name: normalized };
     }
-    throw failure(503, 'registration_unavailable', '暂时无法创建好友名片');
+    throw failure(503, 'registration_unavailable', t('serverfriends.service.registrationUnavailable'));
   }
 
   claimLegacy(code, token) {
@@ -626,9 +627,9 @@ class FriendDirectory {
   }
 
   updateSocialProfile(owner, input) {
-    const bio = typedText(input.bio, 160, '简介里有不可见的控制字符，请删掉后再保存。');
+    const bio = typedText(input.bio, 160, t('serverfriends.service.bioControlCharacters'));
     const name = input.name === undefined ? undefined
-      : typedText(input.name, 64, '昵称里有不可见的控制字符，请删掉后再保存。', true);
+      : typedText(input.name, 64, t('serverfriends.service.nicknameControlCharacters'), true);
     if (!['hidden', 'online', 'busy'].includes(input.presence) || !Array.isArray(input.agents) || input.agents.length > 3) throw invalid();
     return this.transaction(() => {
       const available = new Set(this.profileAgents(owner).map(({ id }) => id));
@@ -638,8 +639,8 @@ class FriendDirectory {
         const { id, cardToken } = agent;
         if (!available.delete(id) || (cardToken !== undefined && !this.agentCards?.profileShowcase(owner, cardToken))) throw invalid();
         return { id, ...(cardToken && { cardToken }),
-          description: typedText(agent.description, 120, 'Agent 介绍里有不可见的控制字符，请删掉后再保存。'),
-          sample: typedText(agent.sample, 400, 'Agent 示例里有不可见的控制字符，请删掉后再保存。') };
+          description: typedText(agent.description, 120, t('serverfriends.service.agentDescriptionControlCharacters')),
+          sample: typedText(agent.sample, 400, t('serverfriends.service.agentSampleControlCharacters')) };
       });
       this.db.prepare(`INSERT INTO social_profiles VALUES (?,?,?,?,?) ON CONFLICT(owner) DO UPDATE
         SET bio=excluded.bio,presence=excluded.presence,seen_at=excluded.seen_at,agents=excluded.agents`)
@@ -665,11 +666,11 @@ class FriendDirectory {
 
   setProfileAgent(owner, { agentId, name, visible }) {
     if (typeof agentId !== 'string' || !/^[0-9a-f]{64}$/.test(agentId) || typeof visible !== 'boolean') throw invalid();
-    const label = visible ? typedText(name, 80, 'Agent 名称里有不可见的控制字符，请删掉后再保存。', true) : null;
+    const label = visible ? typedText(name, 80, t('serverfriends.service.agentNameControlCharacters'), true) : null;
     return this.transaction(() => {
       const cards = this.profileAgents(owner);
       if (visible && cards.length >= 128 && !cards.some(card => card.id === agentId)) {
-        throw failure(409, 'profile_agent_limit', '名片最多展示 128 位 Agent');
+        throw failure(409, 'profile_agent_limit', t('serverfriends.service.profileAgentLimit'));
       }
       const change = visible
         ? this.db.prepare(`INSERT INTO profile_agent_cards VALUES (?, ?, ?) ON CONFLICT(owner, agent_id)
@@ -702,7 +703,8 @@ class FriendDirectory {
       const stamp = this.clock();
       if (row && ['declined', 'removed'].includes(row.state) && row.sender === code && stamp - row.updated_at < DAY) {
         const left = DAY - (stamp - row.updated_at);
-        throw failure(429, 'friend_request_cooldown', `请给对方一些时间，约 ${Math.max(1, Math.ceil(left / 3_600_000))} 小时后再试`, left / 1000);
+        const hours = Math.max(1, Math.ceil(left / 3_600_000));
+        throw failure(429, 'friend_request_cooldown', t('serverfriends.service.requestCooldown', { hours }), left / 1000);
       }
       if (invite) {
         const spent = this.db.prepare('UPDATE invites SET claims=claims+1 WHERE token_hash=? AND claims<20').run(digest(invite));
@@ -1274,7 +1276,7 @@ class FriendDirectory {
         const usage = this.db.prepare('SELECT bytes FROM friend_direct_image_usage WHERE owner=?');
         if ((usage.get(code)?.bytes ?? 0) + image.byte_size > directImageAccountLimit ||
             (usage.get('')?.bytes ?? 0) + image.byte_size > directImageServiceLimit) {
-          throw failure(409, 'friend_image_storage_full', '图片存储空间不足');
+          throw failure(409, 'friend_image_storage_full', t('serverfriends.service.imageStorageFull'));
         }
         this.db.prepare('INSERT INTO friend_direct_images VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(message.id, code, image.inputHash, image.width, image.height, image.byte_size, image.data);
@@ -1435,7 +1437,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     if (activeImageBodies >= 16 || accountBodies >= 2 || ipBodies >= 6) {
       response.setHeader('Connection', 'close');
       // A concurrency ceiling has no stated wait, so it says what it is instead of inventing a number of seconds.
-      throw failure(429, 'friends_busy', '图片服务正忙，请稍后再试');
+      throw failure(429, 'friends_busy', t('serverfriends.service.imageBusy'));
     }
     imageBodies.set(keys[0], accountBodies + 1);
     imageBodies.set(keys[1], ipBodies + 1);
@@ -1470,15 +1472,15 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     if (input.action === 'read-direct-image') {
       return json(response, 200, directory.readDirectImage(session.code, peer, input.messageId));
     }
-    if (!imageCodec) throw failure(403, 'friend_image_writes_disabled', '此服务暂未开放图片发送');
+    if (!imageCodec) throw failure(403, 'friend_image_writes_disabled', t('serverfriends.service.imageWritesDisabled'));
     directory.directImagePair(session.code, peer);
     if (input.replyTo !== undefined && (typeof input.replyTo !== 'string' || !messagePattern.test(input.replyTo))) throw invalid();
     receiptKey(input.clientId);
     wantsSendReceipt(input);
     const caption = input.caption === undefined ? ''
-      : typedText(input.caption, 3990, '图片说明里有不可见的控制字符，请删掉后再发送。');
+      : typedText(input.caption, 3990, t('serverfriends.service.captionControlCharacters'));
     const data = directImageBytes(input.base64);
-    if (activeImageEncodes >= 2) throw failure(429, 'friends_busy', '图片服务正忙，请稍后再试');
+    if (activeImageEncodes >= 2) throw failure(429, 'friends_busy', t('serverfriends.service.imageBusy'));
     let normalized;
     activeImageEncodes++;
     try {
@@ -1498,7 +1500,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     return json(response, 200, result);
   }
 
-  const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, async (request, response) => {
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, (request, response) => withRequestLocale(request.headers, async () => {
     try {
       // The loopback listener receives the original Host from the tunnel. Only the configured alias selects the legacy policy.
       const legacyRequest = legacyHost && request.headers.host === legacyHost;
@@ -1521,7 +1523,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         const method = managedEligibility ? 'GET' : 'POST';
         if (!matrixWeb || !['OPTIONS', method].includes(request.method) ||
             (managed && (!(welcomeSession ? welcome : matrixWebReservations) || request.url !== url.pathname))) {
-          throw failure(404, 'not_found', '未找到这个页面');
+          throw failure(404, 'not_found', t('serverfriends.service.pageNotFound'));
         }
         const fetchSite = request.headers['sec-fetch-site'];
         if (request.headers.origin !== matrixWeb || ((managed || fetchSite !== undefined) && fetchSite !== 'same-site') ||
@@ -1597,9 +1599,9 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
             }, now);
           });
           if (result === 'denied') throw forbidden();
-          if (result === 'inactive') throw failure(409, 'managed_reservation_inactive', '连接请求已取消或已过期');
-          if (result === 'busy') throw failure(409, 'managed_reservation_busy', '此浏览器已有待处理的连接请求');
-          if (result === 'limit') throw failure(429, 'managed_reservation_limit', '已达到连接请求上限');
+          if (result === 'inactive') throw failure(409, 'managed_reservation_inactive', t('serverfriends.service.reservationInactive'));
+          if (result === 'busy') throw failure(409, 'managed_reservation_busy', t('serverfriends.service.reservationBusy'));
+          if (result === 'limit') throw failure(429, 'managed_reservation_limit', t('serverfriends.service.reservationLimit'));
           return json(response, 200, result);
         }
         const body = await readJSON(request, 128);
@@ -1660,7 +1662,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       const directImage = url.pathname === directImagePath && request.method === 'POST';
       const liveActivity = url.pathname === liveActivityPath && request.method === 'POST' && !url.hash;
       const matrixSession = url.pathname === managedMatrixPath && request.method === 'POST' && !url.hash;
-      if (url.search || !runner && !webAgent && !matrixSession && !directImage && !liveActivity && (url.pathname !== API || !['GET', 'POST'].includes(request.method))) throw failure(404, 'not_found', '未找到这个页面');
+      if (url.search || !runner && !webAgent && !matrixSession && !directImage && !liveActivity && (url.pathname !== API || !['GET', 'POST'].includes(request.method))) throw failure(404, 'not_found', t('serverfriends.service.pageNotFound'));
       const https = origin.startsWith('https:');
       const cookieKey = name => https ? `__Host-${name}` : name;
       const cookie = (name, token, seconds) => `${cookieKey(name)}=${token}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${https ? '; Secure' : ''}`;
@@ -1670,7 +1672,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         checkRate(buckets, `ingress:${ip}`, 1200);
         if (directImage) return await handleDirectImage(request, response, readAccountToken(request, cookieKey(accountCookieName)), ip);
         if (liveActivity) {
-          if (!liveActivities.enabled) throw failure(404, 'not_found', '未找到这个页面');
+          if (!liveActivities.enabled) throw failure(404, 'not_found', t('serverfriends.service.pageNotFound'));
           const identity = readAccountToken(request, cookieKey(accountCookieName));
           const current = !identity.browser && accounts.session(identity);
           if (!current) throw mustLogin();
@@ -1689,7 +1691,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           const identity = readAccountToken(request, cookieKey(accountCookieName));
           const current = accounts.session(identity);
           if (!current) throw mustLogin();
-          if (!matrix) throw failure(503, 'managed_matrix_not_configured', '此服务尚未提供 Pile In 消息');
+          if (!matrix) throw failure(503, 'managed_matrix_not_configured', t('serverfriends.service.matrixNotConfigured'));
           checkRate(buckets, `matrix-ip:${ip}`, 60);
           const body = await readJSON(request, 512);
           if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
@@ -1951,25 +1953,25 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         if (session) throw conflict();
         checkRate(buckets, `email-start:${ip}`, 12);
         const usingProvider = 'providerReceipt' in input || 'providerVerifier' in input;
-        if (usingProvider && 'email' in input) throw failure(400, 'invalid_input', '请检查填写的内容');
-        if (usingProvider && !providerLogin) throw failure(503, 'friend_provider_unavailable', '此登录方式暂时不可用');
+        if (usingProvider && 'email' in input) throw failure(400, 'invalid_input', t('serverfriends.service.invalidInput'));
+        if (usingProvider && !providerLogin) throw failure(503, 'friend_provider_unavailable', t('serverfriends.provider.unavailable'));
         const started = await (usingProvider ? providerLogin.sendEmailCode(input, identity) : accounts.start(input.email, identity));
         if (!response.destroyed) return json(response, 200, started);
         return;
       }
       if (input.action === 'auth-provider-start') {
         if (session) throw conflict();
-        if (!providerLogin) throw failure(503, 'friend_provider_unavailable', '此登录方式暂时不可用');
+        if (!providerLogin) throw failure(503, 'friend_provider_unavailable', t('serverfriends.provider.unavailable'));
         checkRate(buckets, `provider-start:${ip}`, 24);
         return json(response, 200, providerLogin.start(input, identity, origin));
       }
       if (input.action === 'auth-verify' || input.action === 'auth-provider-finish') {
         if (!accounts.required || session) throw conflict();
         const isProvider = input.action === 'auth-provider-finish';
-        if (isProvider && !providerLogin) throw failure(503, 'friend_provider_unavailable', '此登录方式暂时不可用');
+        if (isProvider && !providerLogin) throw failure(503, 'friend_provider_unavailable', t('serverfriends.provider.unavailable'));
         checkRate(buckets, `${isProvider ? 'provider' : 'email'}-verify:${ip}`, 40);
         const linking = !isProvider && ('providerReceipt' in input || 'providerVerifier' in input);
-        if (linking && !providerLogin) throw failure(503, 'friend_provider_unavailable', '此登录方式暂时不可用');
+        if (linking && !providerLogin) throw failure(503, 'friend_provider_unavailable', t('serverfriends.provider.unavailable'));
         const loginIdentity = { ...identity, deviceInfo: readFriendsLoginDevice(request.headers, identity.browser) };
         const verified = isProvider ? providerLogin.finish(input, loginIdentity) : accounts.verify(input, loginIdentity,
           linking ? (emailKey, now) => providerLogin.confirmEmail(input, identity, emailKey, now) : undefined);
@@ -2050,7 +2052,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           relationship: row ? directory.relationship(row, session.code, person) : null,
         });
       }
-      if (!profile) throw accounts.required ? mustLogin() : failure(401, 'friend_profile_required', '请先创建好友名片');
+      if (!profile) throw accounts.required ? mustLogin() : failure(401, 'friend_profile_required', t('serverfriends.service.profileRequired'));
       const code = profile.code;
       const reacting = input.action === 'react' || input.action === 'group-react';
       const replying = (input.action === 'send' || input.action === 'group-send') && input.replyTo !== undefined;
@@ -2207,7 +2209,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       const expected = error instanceof APIError;
       const status = expected ? error.status : 500;
       const code = expected ? error.code : 'friends_unavailable';
-      const message = expected ? error.message : '好友服务暂时无法连接';
+      const message = expected ? error.message : t('friendsign.error.unreachable');
       const requestId = request.url?.split('?')[0] === API ? randomUUID() : undefined;
       if (requestId && status >= 500) {
         const ray = request.headers['cf-ray'];
@@ -2218,7 +2220,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       json(response, status, { error: { code, message, ...(retryAfter ? { retryAfter } : {}) } },
         { ...(requestId ? { 'X-Request-Id': requestId } : {}), ...(retryAfter ? { 'Retry-After': String(retryAfter) } : {}) });
     }
-  });
+  }));
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);

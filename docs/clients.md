@@ -660,6 +660,8 @@ Imported contact labels use a compact heading or a stable service label. The ori
 
 IM preferences use `personal-tab-im`, `im-preferences`, and `im-allow-silence`; silence defaults on and the versioned setting affects subsequent accepted messages. Group information uses `im-group-silence` for inherit/allow/require response. Each message exposes `im-react-<messageId>`, `im-react-picker-<messageId>`, and `im-react-choice-<messageId>-<emoji>`; reaction chips use `im-reactions-<messageId>` / `im-reaction-<messageId>-<emoji>`, actor names in their accessible label/title, and `aria-pressed` for the owner's reaction. Chat bubbles do not show read receipts. Reaction chips show only the emoji for one actor and include a count for two or more actors. Reactions survive reload; acknowledged input receipts remain in execution details. Each participant can select one reaction per message. Choosing another replaces that participant’s reaction. Reaction menus appear on hover or keyboard focus for pointer interfaces, and stay available on touch.
 
+Language settings use `personal-tab-language`, `personal-language-settings` and `personal-language-select`. The select stores `pile-in.locale` (`en`, `zh-Hans`, `zh-Hant`, `ja` or `system`) and switching updates `document.documentElement.lang`; tests assert the ids and the document language, never the wording.
+
 The quiet `im-chat-info` header displays the peer/group and status (`im-header-status`), without model metadata. Clicking a peer opens an in-place profile; clicking a group opens group information. Inspecting member configuration does not change membership. Profile/basic editors preserve the underlying chat, draft and reading position.
 
 | Surface | `data-testid` |

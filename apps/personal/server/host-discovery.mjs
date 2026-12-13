@@ -1,4 +1,5 @@
 import * as nativeHost from 'node:os';
+import { t } from './i18n.mjs';
 
 const localIds = new Set(['codex', 'claude', 'pi', 'gemini', 'opencode']);
 const executableIds = new Set(['codex', 'claude', 'pi']);
@@ -49,7 +50,7 @@ function connectionReady(connection) {
 
 function contactSummary(contact, providerName, capabilities) {
   const binding = contact.binding;
-  return { contactId: clean(contact.id, 160), name: clean(contact.name, 80) || '助手', handle: clean(contact.handle, 32),
+  return { contactId: clean(contact.id, 160), name: clean(contact.name, 80) || t('agentprofile.basic.assistant'), handle: clean(contact.handle, 32),
     color: colors.has(contact.color) ? contact.color : 'blue', icon: icons.has(contact.icon) ? contact.icon : 'auto',
     ...(binding.type === 'local' ? { localAgentId: binding.localAgentId } : {}), providerName, capabilities,
     source: binding.type === 'local' ? 'installed_local_agent' : 'existing_connection' };
@@ -73,12 +74,12 @@ function projectContact(contact, { agents, connections, sampled, seenConnections
       && (connection.status == null || connectionReadyStates.has(connection.status));
     if ((configuredOnly ? !saved || connectionReady(connection) : !connectionReady(connection)) || seenConnections.has(connection?.id)) return null;
     seenConnections.add(connection.id);
-    providerName = clean(connection.name) || '已连接的助手';
+    providerName = clean(connection.name) || t('contacts.source.connected');
     // Current generic A2A records cannot establish provider-side thread isolation,
     // streaming, or reliable remote stop. Open the existing contact only.
     capabilities = { chat: true, incrementalReply: 'unknown', stop: 'unknown', conversationIsolation: 'unknown' };
   } else return null;
-  return { ...contactSummary(contact, providerName, capabilities), ...(configuredOnly ? { statusLabel: '已保存连接，发送时核对' } : {}) };
+  return { ...contactSummary(contact, providerName, capabilities), ...(configuredOnly ? { statusLabel: t('serverconnect.discovery.savedConnection') } : {}) };
 }
 
 /**
@@ -102,14 +103,15 @@ export function collectHostDiscovery({ contacts = [], integrations = [], localAg
     ...configuredContacts, ...readyContacts.filter(contact => contact.source === 'installed_local_agent')];
   const recommendations = candidates.slice(0, canPrepareRoles ? 2 : 3).map(contact => ({
     id: `open:${contact.contactId}`, kind: 'open_contact', contactId: contact.contactId, title: contact.name,
-    reason: contact.statusLabel ? `${contact.statusLabel}；沿用已有会话。` : contact.source === 'existing_connection'
-      ? '沿用已连接助手的已有会话。' : '已读取运行设备上的助手登录配置；实际执行会在发送时核对。',
+    reason: contact.statusLabel ? t('serverconnect.discovery.reuseExistingSession', { status: contact.statusLabel })
+      : contact.source === 'existing_connection' ? t('serverconnect.discovery.reuseConnectedSession')
+        : t('serverconnect.discovery.localLoginChecked'),
     source: contact.source,
   }));
-  if (canPrepareRoles) recommendations.push({ id: 'prepare_roles', kind: 'prepare_roles', title: '准备合适的伙伴',
-    reason: '选择现有助手和资料范围，测试后再准备角色；采用时才会添加联系人。', source: 'existing_role_onboarding' });
-  if (!recommendations.length) recommendations.push({ id: 'connect', kind: 'connect', title: '连接自己的助手',
-    reason: '尚未确认可聊天的已连接助手。可以检查已有登录，或连接自己的账号。', source: 'local_discovery' });
+  if (canPrepareRoles) recommendations.push({ id: 'prepare_roles', kind: 'prepare_roles', title: t('serverconnect.discovery.prepareRolesTitle'),
+    reason: t('serverconnect.discovery.prepareRolesReason'), source: 'existing_role_onboarding' });
+  if (!recommendations.length) recommendations.push({ id: 'connect', kind: 'connect', title: t('serverconnect.discovery.connectTitle'),
+    reason: t('serverconnect.discovery.connectReason'), source: 'local_discovery' });
   return { schemaVersion: 1, sampledAt, localAgentsCheckedAt, host: hostFacts(host),
     agents: agents.filter(agent => agent.installed === true).map(agent => agentFacts(agent, context.sampled)),
     readyContacts, configuredContacts, canPrepareRoles, recommendations,

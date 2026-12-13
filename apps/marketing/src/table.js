@@ -72,7 +72,7 @@ function shadowMap() {
   return texture;
 }
 
-export function mountTable(container, motionButton) {
+export function mountTable(container, motionButton, labels = { play: "Play table animation", pause: "Pause table animation" }) {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
   renderer.outputColorSpace = SRGBColorSpace;
@@ -155,7 +155,7 @@ export function mountTable(container, motionButton) {
     paused = next;
     previous = null;
     motionButton.setAttribute("aria-pressed", String(paused));
-    motionButton.setAttribute("aria-label", paused ? "Play table animation" : "Pause table animation");
+    motionButton.setAttribute("aria-label", paused ? labels.play : labels.pause);
     motionButton.firstElementChild.textContent = paused ? "▶" : "Ⅱ";
     schedule();
   }

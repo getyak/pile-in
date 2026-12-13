@@ -33,6 +33,7 @@ export const PERSONAL_IPC = {
   copyPlayInvitation: "agentstudio:personal:copy-play-invitation",
   integration: "agentstudio:personal:integration",
   openExternal: "agentstudio:personal:open-external",
+  locale: "agentstudio:personal:locale",
   testWorkspace: "agentstudio:personal:test-workspace",
   chooseProject: "agentstudio:personal:choose-project",
   chooseExecutionProject: "agentstudio:personal:choose-execution-project",

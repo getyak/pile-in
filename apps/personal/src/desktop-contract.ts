@@ -2,6 +2,7 @@
 // Credentials, filesystem APIs and arbitrary network destinations are not exposed.
 import type { MatrixBridge } from "./matrix-contract";
 import type { FriendShareTarget } from "./friend-share-links";
+import type { Locale } from "@agentstudio/i18n";
 
 export type FriendsProviderResult = { state: string } & (
   { receipt: string; status?: "email-required" } | { status: "cancelled" | "email-required" | "failed" }
@@ -9,6 +10,8 @@ export type FriendsProviderResult = { state: string } & (
 export type ReceivedAgentCardOpen = { actorCode: string; conversationId: string; url: string; openReadVersion?: number };
 
 export type DesktopCommand = "new" | "search" | "settings";
+export type DesktopLocalePreference = Locale | "system";
+export type DesktopLocaleCommand = { kind: "state" } | { kind: "set"; preference: DesktopLocalePreference };
 export type DesktopMethod = "GET" | "POST" | "DELETE";
 export type PersonalServiceId = "grokbot" | "muse" | "dots" | "cue";
 export type NativeIntegrationRequest =
@@ -88,4 +91,6 @@ export interface PersonalDesktopBridge extends Partial<MatrixBridge> {
   restart(): Promise<void>;
   nativeIntegration?(request: NativeIntegrationRequest): Promise<NativeIntegrationReply>;
   openExternal?(url: string): Promise<void>;
+  /** The desktop main process owns the language of its menus, dialogs and notifications. */
+  locale?(command: DesktopLocaleCommand): Promise<DesktopLocalePreference | null>;
 }

@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Pin, PinOff, X } from "lucide-react";
 import type { Contact, Thread } from "./types";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import "./chat-pins.css";
 
 export type ChatPinEntry = { id: string; label: string; detail?: string };
@@ -10,7 +12,7 @@ export function threadPinEntries(thread: Thread, contacts: Contact[]): ChatPinEn
     const message = thread.messages.find(item => item.id === id && item.role !== "system");
     if (!message) return [];
     const name = contacts.find(contact => contact.id === message.contactId)?.name;
-    return [{ id, label: message.text.trim() || message.attachments?.map(item => item.name).join("、") || "消息", detail: name }];
+    return [{ id, label: message.text.trim() || message.attachments?.map(item => item.name).join(t("approvals.decision.listSeparator")) || t("friends.chat.pinFallback"), detail: name }];
   });
 }
 
@@ -31,7 +33,8 @@ export function ChatPins({ scope, ...props }: ChatPinsProps) {
   return <ChatPinsDisclosure key={scope} {...props} />;
 }
 
-function ChatPinsDisclosure({ entries, label = "置顶消息", testId = "im-chat-pins", open, onOpenChange, onOpen, onRemove, children }: Omit<ChatPinsProps, "scope">) {
+function ChatPinsDisclosure({ entries, label = t("chatmedia.pins.label"), testId = "im-chat-pins", open, onOpenChange, onOpen, onRemove, children }: Omit<ChatPinsProps, "scope">) {
+  useI18n();
   const [expanded, setExpanded] = useState(false);
   const visible = open ?? expanded;
   const trigger = useRef<HTMLButtonElement>(null);
@@ -54,7 +57,7 @@ function ChatPinsDisclosure({ entries, label = "置顶消息", testId = "im-chat
     </button>
     <section id={panel} hidden={!visible} className="chat-pins-panel" aria-label={label} data-testid={testId + "-panel"}>
       {visible && <>
-        <header><strong>{label}</strong><button type="button" className="im-icon" aria-label="关闭置顶内容"
+        <header><strong>{label}</strong><button type="button" className="im-icon" aria-label={t("chatmedia.pins.close")}
           data-testid={testId + "-close"} onClick={close}><X size={17} aria-hidden="true" /></button></header>
         {entries.length > 0 && <ul>{entries.map(entry => <li key={entry.id}>
           {onOpen ? <button type="button" className="chat-pin-item" data-testid={testId + "-item"}
@@ -70,7 +73,8 @@ function ChatPinsDisclosure({ entries, label = "置顶消息", testId = "im-chat
 }
 
 export function ChatPinButton({ pinned, onClick, disabled }: { pinned: boolean; onClick: () => void; disabled?: boolean }) {
-  const label = pinned ? "取消置顶" : "置顶消息";
+  useI18n();
+  const label = pinned ? t("chatlist.pin.unpin") : t("chatmedia.pins.action.pin");
   const Icon = pinned ? PinOff : Pin;
   return <button type="button" className="im-icon chat-pin-button" data-testid="im-message-pin" aria-label={label} title={label}
     aria-pressed={pinned} disabled={disabled} onClick={onClick}><Icon size={15} aria-hidden="true" /></button>;

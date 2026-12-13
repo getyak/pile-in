@@ -9,7 +9,9 @@ import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { RichText } from "./Markdown";
+import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
+import { useI18n } from "./use-i18n";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
 
 type Attachment = { name: string; text: string };
@@ -30,16 +32,16 @@ type Outbox = { attempt: SendAttempt | null; queued: QueuedSend[] };
 const queueLimit = 10;
 type JobAction = "cancel" | "recheck" | "acknowledge" | "retry";
 
-const statusLabel: Record<Exclude<TurnStatus, "completed">, string> = {
-  queued: "等待执行",
-  running: "Agent 正在回复",
-  failed: "执行失败",
-  cancelled: "已停止",
-  unknown: "结果未知，请确认 Agent 是否已执行。",
-};
+const statusLabel = (status: Exclude<TurnStatus, "completed">) => ({
+  queued: t("webchat.status.queued"),
+  running: t("friends.chat.jobRunning"),
+  failed: t("webchat.status.failed"),
+  cancelled: t("runs.status.cancelled"),
+  unknown: t("webchat.status.unknown"),
+})[status];
 
 const active = ({ status }: Turn) => status === "queued" || status === "running";
-const requestError = (error: unknown) => error instanceof RequestError ? error.message : "连接中断，请重试。";
+const requestError = (error: unknown) => error instanceof RequestError ? error.message : t("webchat.error.connection");
 const searchRequestError = (query: string, error: unknown): SearchError => ({
   query,
   message: requestError(error),
@@ -47,7 +49,7 @@ const searchRequestError = (query: string, error: unknown): SearchError => ({
 });
 const hostedRejected = new Set(["pile_in_ai_processor_changed", "pile_in_ai_quota", "pile_in_ai_unavailable",
   "pile_in_ai_message_too_long", "web_agent_input", "web_agent_result_unresolved"]);
-const suggestions = ["帮我把这个想法整理成一个讨论主题", "怎么把我的 Agent 邀进来？"];
+const suggestions = () => [t("webchat.suggestion.topic"), t("webchat.suggestion.invite")];
 
 function readStored(name: string) {
   try { return sessionStorage.getItem(name); } catch { return null; }
@@ -140,8 +142,12 @@ function downloadText(name: string, text: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const timeLabel = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
-const turnTime = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const timeLabel = {
+  format: (value: Date | number) => dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "short" }).format(value),
+};
+const turnTime = {
+  format: (value: Date | number) => dateTimeFormat(activeLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(value),
+};
 // A turn from today shows its clock time and an older one keeps its date; the title always carries the full stamp.
 const turnTimeLabel = (value: string) => {
   const date = new Date(value);
@@ -155,10 +161,10 @@ const turnTimeTitle = (value: string) => {
 
 function hostedStatus(hosted: HostedWebAgent) {
   switch (hosted.state) {
-    case "ready": return `今日还可发送 ${hosted.remaining} 次`;
-    case "quota": return `今日体验额度已用完，${timeLabel.format(hosted.resetAt)} 恢复。`;
-    case "paused": return "云端助手暂时暂停，仍可查看聊天记录和编辑草稿。";
-    case "busy": return "云端助手目前较忙，请稍后再发。";
+    case "ready": return t("webchat.hosted.remaining", { count: hosted.remaining });
+    case "quota": return t("webchat.hosted.quota", { when: timeLabel.format(hosted.resetAt) });
+    case "paused": return t("webchat.hosted.paused");
+    case "busy": return t("webchat.hosted.busy");
   }
 }
 
@@ -167,6 +173,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   onConversationReady?: (key: string) => void;
   onOpenGuide?: () => void;
 }) {
+  useI18n();
   const draftKey = `agentroom.web.draft.${JSON.stringify(agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
   const outboxKey = `${draftKey}.outbox`;
   const [draft, setDraft] = useState(() => readStored(draftKey) ?? "");
@@ -243,7 +250,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   };
   const updateAttempt = (value: SendAttempt | null, keepStoredReceipt = true) =>
     saveOutbox({ ...liveOutbox.current, attempt: value }, keepStoredReceipt);
-  const storageError = "无法在此设备保存待发消息，内容已保留。";
+  const storageError = t("webchat.error.storage");
 
   useEffect(() => {
     if (matched && !sending && updateAttempt(null)) setConfirmedJob(undefined);
@@ -260,7 +267,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     const same = stored && stored.clientId === current.clientId && !stored.abandoned;
     if (same && stored.cleared && !current.cleared) {
       if (updateAttempt({ ...current, jobId: undefined, cleared: true }))
-        setActionError("这条消息的记录已被清空。可以放回输入框，再决定是否发送。");
+        setActionError(t("webchat.error.cleared"));
       return;
     }
     // A receipt this copy dropped on purpose stays dropped, even when the write that dropped it could not land.
@@ -540,14 +547,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       ...(hosted ? { processorVersion: reused?.processorVersion ?? hosted.version } : files.length && { files }) };
     const mustQueue = turnBusy || pending || current.queued.length || requestInFlight.current || jobActionInFlight.current;
     if (mustQueue && current.queued.length >= queueLimit) {
-      setActionError(`最多排队 ${queueLimit} 条消息，请等前面的发出后再发。`);
+      setActionError(t("webchat.error.queueLimit", { count: queueLimit }));
       return;
     }
     const next = mustQueue
       ? { attempt: reused ? null : current.attempt, queued: [...current.queued, input] }
       : { ...current, attempt: input };
     if (!saveOutbox(next)) {
-      setActionError("无法在此设备保存待发消息，草稿已保留。");
+      setActionError(t("friends.group.draftSaveFailed"));
       return;
     }
     updateDraft("");
@@ -570,7 +577,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       if (result.cleared) {
         setConfirmedJob(undefined);
         if (!updateAttempt({ ...input, jobId: undefined, cleared: true })) setActionError(storageError);
-        else setActionError("这条消息的记录已被清空。可以放回输入框，再决定是否发送。");
+        else setActionError(t("webchat.error.cleared"));
       } else {
         setConfirmedJob(result.jobId);
         if (!updateAttempt({ ...input, jobId: result.jobId })) setActionError(storageError);
@@ -603,7 +610,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     const existing = files.reduce((sum, file) => sum + new TextEncoder().encode(file.text).byteLength, 0);
     if (files.length + selected.length > 3 || selected.some(file => !textFile.test(file.name) || file.name.length > 100 ||
         file.size === 0 || file.size > attachmentLimit) || existing + selected.reduce((sum, file) => sum + file.size, 0) > 16384) {
-      setActionError("可添加最多 3 个文本文件，每个不超过 8 KB，合计不超过 16 KB。");
+      setActionError(t("webchat.error.files"));
       return;
     }
     setReadingFiles(true);
@@ -611,7 +618,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       const loaded = await Promise.all(selected.map(async file => ({ name: file.name, text: await file.text() })));
       setFiles(current => [...current, ...loaded]);
     } catch {
-      setActionError("无法读取选中的文件。");
+      setActionError(t("webchat.error.fileRead"));
     } finally { setReadingFiles(false); }
   }
 
@@ -651,7 +658,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       downloadText(`agentroom-${agent.id}.json`, JSON.stringify({ agent: agent.name, turns: pages.reverse().flat() }, null, 2), "application/json");
     } catch (error) {
       if (webSessionChanged(error)) onSessionChanged();
-      setActionError(error instanceof RequestError ? error.message : "暂时无法操作会话记录，请刷新后重试。");
+      setActionError(error instanceof RequestError ? error.message : t("webchat.error.history"));
     } finally {
       historyActionInFlight.current = false;
       setHistoryAction(undefined);
@@ -686,8 +693,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const turnBusy = loaded && (Boolean(confirmedJob) || needsReview || turns.some(active));
   // The composer says what a new message will do, so pressing Enter is never a silent no-op.
   const blockedReason = sending || !loaded ? ""
-    : confirmedJob || turns.some(active) ? "上一条消息还在处理中。可以先停止它，或继续发消息，新消息会排队等它完成。"
-    : needsReview ? (hosted ? "上一条回复未能确认。点「继续发新消息」后，排队中的消息会自动发出。" : "核对上一轮结果后，排队中的消息会自动发出。")
+    : confirmedJob || turns.some(active) ? t("webchat.blocked.processing")
+    : needsReview ? (hosted ? t("webchat.blocked.needsReviewHosted") : t("webchat.blocked.needsReview"))
     : "";
 
   const pendingProcessorChanged = Boolean(hosted && preview && preview.processorVersion !== hosted.version);
@@ -725,67 +732,67 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     </div>
     {(turn.reply || turn.partial) && <div className="web-message web-agent-reply" data-testid={interactive ? "web-agent-message" : undefined} data-author="agent">
       <div className="web-reply-meta"><span className="web-reply-name">{agent.name}</span>
-        {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label="下载回复为 Markdown"
-          title="下载回复为 Markdown" data-testid="web-agent-download-reply"
+        {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
+          title={t("webchat.turn.download")} data-testid="web-agent-download-reply"
           onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}
       </div>
       <div data-read-id={interactive && turn.status === "completed" && turn.readVersion !== undefined ? turn.id : undefined}
         data-read-version={interactive && turn.status === "completed" ? turn.readVersion : undefined}>
         <RichText text={turn.reply || turn.partial || ""} disableLinks={Boolean(hosted)} />
-        {turn.truncated && <p className="web-turn-note" data-testid={interactive ? "web-agent-truncated" : undefined}>回复超过 12000 字符，已截断。</p>}
+        {turn.truncated && <p className="web-turn-note" data-testid={interactive ? "web-agent-truncated" : undefined}>{t("webchat.turn.truncated")}</p>}
       </div>
     </div>}
     {turn.status !== "completed" && <div className="web-turn-status" role={interactive ? "status" : undefined} data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
-      <span>{turn.error ? (turn.status === "failed" || turn.status === "running" ? `${statusLabel[turn.status]}。${turn.error}` : turn.error) : statusLabel[turn.status]}</span>
+      <span>{turn.error ? (turn.status === "failed" || turn.status === "running" ? t("webchat.status.withError", { status: statusLabel(turn.status), error: turn.error }) : turn.error) : statusLabel(turn.status)}</span>
       {interactive && active(turn) && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-stop" onClick={() => void updateJob("cancel", turn.id)}>
-        <Square size={13} aria-hidden="true" />{jobAction?.id === turn.id && jobAction.action === "cancel" ? "正在停止…" : turn.status === "running" ? "停止" : "取消排队"}
+        <Square size={13} aria-hidden="true" />{jobAction?.id === turn.id && jobAction.action === "cancel" ? t("webchat.turn.stopping") : turn.status === "running" ? t("timeline.run.stop") : t("webchat.turn.cancelQueue")}
       </button>}
       {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
-        {jobAction?.id === turn.id && jobAction.action === "retry" ? "正在重试…" : "重试"}
+        {jobAction?.id === turn.id && jobAction.action === "retry" ? t("webchat.turn.retrying") : t("common.retry")}
       </button>}
       {interactive && turn.needsReview && <>
         {turn.canRecheck && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-recheck" onClick={() => void updateJob("recheck", turn.id)}>
-          {jobAction?.id === turn.id && jobAction.action === "recheck" ? "正在核查…" : "核查结果"}
+          {jobAction?.id === turn.id && jobAction.action === "recheck" ? t("webchat.turn.rechecking") : t("webchat.turn.recheck")}
         </button>}
         <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-acknowledge" onClick={() => void updateJob("acknowledge", turn.id)}>
-          {hosted ? "继续发新消息" : "我已在远程服务核对"}
+          {hosted ? t("webchat.turn.acknowledgeHosted") : t("webchat.turn.acknowledge")}
         </button>
       </>}
     </div>}
   </div>;
 
-  return <section className="web-chat" data-testid="web-agent-chat" aria-label={`与 ${agent.name} 的会话`}>
+  return <section className="web-chat" data-testid="web-agent-chat" aria-label={t("webchat.chat.label", { name: agent.name })}>
     <header className="web-chat-header">
-      <button type="button" className="web-icon-button web-chat-back" aria-label="返回会话列表" data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
       <span className="web-identity">{hosted
         ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
         : <Bot size={21} aria-hidden="true" />}</span>
-      <div className="web-chat-heading"><h2>{agent.name}</h2><span>{hosted ? "云端助手" : "远程 Agent"}</span></div>
-      <button type="button" className="web-icon-button" aria-label="导出聊天记录" data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button" aria-label="清空聊天记录" data-testid="web-agent-clear" title={queued.length > 0 ? "还有排队中的消息，发出后才能清空聊天记录" : "清空聊天记录"} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button web-chat-search-toggle" aria-label="搜索消息" aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
+      <div className="web-chat-heading"><h2>{agent.name}</h2><span>{hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}</span></div>
+      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear" title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button web-chat-search-toggle" aria-label={t("webchat.chat.searchMessages")} aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
     </header>
-    {clearConfirm && <div className="web-inline-status" role="group" aria-label="确认清空会话">
-      <span>清空本服务保存的消息与文件。此操作无法撤销。</span>
-      <button type="button" className="web-button" data-testid="web-agent-clear-confirm" disabled={clearBlocked} onClick={() => void manageHistory("clear")}>确认清空</button>
-      <button type="button" className="web-button" data-testid="web-agent-clear-cancel" disabled={Boolean(historyAction)} onClick={() => setClearConfirm(false)}>返回</button>
+    {clearConfirm && <div className="web-inline-status" role="group" aria-label={t("webchat.chat.clearConfirmLabel")}>
+      <span>{t("webchat.chat.clearConfirm")}</span>
+      <button type="button" className="web-button" data-testid="web-agent-clear-confirm" disabled={clearBlocked} onClick={() => void manageHistory("clear")}>{t("webchat.chat.clearConfirmButton")}</button>
+      <button type="button" className="web-button" data-testid="web-agent-clear-cancel" disabled={Boolean(historyAction)} onClick={() => setClearConfirm(false)}>{t("webchat.chat.backButton")}</button>
     </div>}
     {search && <label className="web-search web-message-search">
       <Search size={17} aria-hidden="true" />
-      <input type="search" value={query} aria-label="搜索聊天记录" placeholder="搜索聊天记录" data-testid="web-agent-search"
+      <input type="search" value={query} aria-label={t("webchat.search.label")} placeholder={t("webchat.search.label")} data-testid="web-agent-search"
         onChange={event => setQuery(event.target.value)} />
     </label>}
-    {searchActive && <section className="web-chat-scroll" aria-label="搜索结果" data-testid="web-agent-search-results">
+    {searchActive && <section className="web-chat-scroll" aria-label={t("assistants.group.searchResults")} data-testid="web-agent-search-results">
       <div className="web-chat-content">
         {searchFailure && <div className="web-inline-status" role="alert">{searchFailure.message}
-          {searchFailure.canRetry && <button type="button" className="web-button" onClick={resetSearch}>重试</button>}</div>}
-        {!searchResults && !searchFailure && <p className="web-empty-line" role="status">正在搜索聊天记录…</p>}
-        {searchResults && !searchResults.turns.length && <p className="web-empty-line">聊天记录中没有匹配结果。</p>}
+          {searchFailure.canRetry && <button type="button" className="web-button" onClick={resetSearch}>{t("common.retry")}</button>}</div>}
+        {!searchResults && !searchFailure && <p className="web-empty-line" role="status">{t("webchat.search.loading")}</p>}
+        {searchResults && !searchResults.turns.length && <p className="web-empty-line">{t("webchat.search.empty")}</p>}
         {searchResults && [...searchResults.turns].reverse().map(turn => renderTurn(turn, false))}
         {searchResults?.nextBefore && <button type="button" className="web-button web-older" data-testid="web-agent-search-more"
-          disabled={searchingOlder} onClick={() => void loadOlderResults()}>{searchingOlder ? "正在加载…" : "加载更早的匹配结果"}</button>}
+          disabled={searchingOlder} onClick={() => void loadOlderResults()}>{searchingOlder ? t("webchat.search.loadingOlder") : t("webchat.search.loadOlder")}</button>}
       </div>
     </section>}
     <div className="web-chat-scroll" ref={list} hidden={searchActive} onScroll={event => {
@@ -794,108 +801,108 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       attach.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72;
       setAtBottom(attach.current);
     }}>
-      <div className="web-chat-content" ref={content} role="log" aria-label="会话消息" aria-relevant="additions text">
-        {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? "正在加载…" : "加载更早的消息"}</button>}
-        {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>重试</button></div>}
-        {!loaded && !historyError && <p className="web-empty-line" role="status">正在读取会话…</p>}
+      <div className="web-chat-content" ref={content} role="log" aria-label={t("webchat.chat.messages")} aria-relevant="additions text">
+        {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? t("webchat.search.loadingOlder") : t("runner.loadOlder")}</button>}
+        {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>{t("common.retry")}</button></div>}
+        {!loaded && !historyError && <p className="web-empty-line" role="status">{t("webchat.history.loading")}</p>}
         {loaded && turns.length === 0 && !preview && !queued.length && (hosted ? <div className="web-hosted-intro">
-          <p>嗨，我是 {agent.name}。你想找谁一起做什么？</p>
+          <p>{t("webchat.empty.intro", { name: agent.name })}</p>
           {hosted.state === "ready" && <div className="web-hosted-suggestions">
-            {suggestions.map(suggestion => <button key={suggestion} type="button" className="web-button"
+            {suggestions().map(suggestion => <button key={suggestion} type="button" className="web-button"
               data-testid="web-pile-in-ai-suggestion" disabled={Boolean(draft.trim())}
               onClick={() => { updateDraft(suggestion); composerInput.current?.focus(); }}>{suggestion}</button>)}
           </div>}
-        </div> : <p className="web-empty-line">发条消息，开始这段会话。</p>)}
+        </div> : <p className="web-empty-line">{t("webchat.empty.start")}</p>)}
         {turns.map(turn => renderTurn(turn, true))}
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
           <p>{preview.text}</p>
           {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          {!sending && !confirmedJob && <small role="status">{preview.cleared ? "聊天记录已清空，消息未重新发送。"
-            : pendingProcessorChanged ? "云端处理方已更新。请查看说明后确认发送。" : "发送尚未确认"}</small>}
+          {!sending && !confirmedJob && <small role="status">{preview.cleared ? t("webchat.pending.cleared")
+            : pendingProcessorChanged ? t("webchat.pending.processorChanged") : t("card.pending.unconfirmed")}</small>}
           {!sending && !confirmedJob && !preview.cleared && pendingProcessorChanged &&
             <button className="web-button" type="button" data-testid="web-agent-pending-approve"
               disabled={hostedUnavailable || clearConfirm || Boolean(historyAction || jobAction)}
-              onClick={() => approveProcessor(preview, "pending")}>交给当前处理方</button>}
+              onClick={() => approveProcessor(preview, "pending")}>{t("webchat.pending.approve")}</button>}
           {preview.cleared && <button className="web-button" type="button" data-testid="web-agent-pending-restore"
             disabled={Boolean(draft || files.length || readingFiles)}
             onClick={() => {
               if (!updateDraft(preview.text) || !updateAttempt(null)) { setActionError(storageError); return; }
               setFiles(preview.files ?? []);
               setActionError("");
-            }}>放回输入框</button>}
+            }}>{t("webchat.pending.restore")}</button>}
           {!sending && !confirmedJob && <button className="web-button" type="button" data-testid="web-agent-pending-discard" onClick={() => {
             // The message may already have been dispatched, so its client id stays stored for an identical retry.
             const saved = updateAttempt(preview.cleared ? null : { ...preview, abandoned: true });
             setActionError(saved ? "" : storageError);
-          }}>放弃这条消息</button>}
+          }}>{t("card.pending.discard")}</button>}
         </div>}
         {attempt?.abandoned && !matched && <div className="web-message web-user-message web-abandoned-message" data-testid="web-agent-abandoned-message">
           <p>{attempt.text}</p>
           {Boolean(attempt.files?.length) && <ul className="web-file-list">{attempt.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">已放弃，可能已经发出。</small>
+          <small role="status">{t("card.pending.abandonedNotice")}</small>
         </div>}
         {queued.map((item, index) => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
           <p dir="auto">{item.text}</p>
           {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">{index === 0 && queueProcessorChanged ? "云端处理方已更新。请查看说明后确认发送。"
-            : preview ? "上一条消息还没确认发送，先重试或放弃它。" : "排队中，等上一条完成后再发。"}</small>
+          <small role="status">{index === 0 && queueProcessorChanged ? t("webchat.pending.processorChanged")
+            : preview ? t("webchat.queued.blocked") : t("webchat.queued.waiting")}</small>
           {index === 0 && queueProcessorChanged && <button className="web-button" type="button"
             data-testid="web-agent-queued-approve" disabled={hostedUnavailable}
-            onClick={() => approveProcessor(item, "queue")}>交给当前处理方</button>}
-          <button className="web-button" type="button" data-testid="web-agent-queued-discard" aria-label={`取消排队：${item.text.slice(0, 20)}`}
+            onClick={() => approveProcessor(item, "queue")}>{t("webchat.pending.approve")}</button>}
+          <button className="web-button" type="button" data-testid="web-agent-queued-discard" aria-label={t("webchat.queued.discardLabel", { text: item.text.slice(0, 20) })}
             onClick={() => {
               const current = liveOutbox.current;
               if (!saveOutbox({ ...current, queued: current.queued.filter(entry => entry.clientId !== item.clientId) })) {
                 setActionError(storageError);
               }
-            }}>取消排队</button>
+            }}>{t("webchat.turn.cancelQueue")}</button>
         </div>)}
       </div>
     </div>
-    {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> 回到最新消息</button>}
+    {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> {t("webchat.jump.latest")}</button>}
     <form className="web-composer" onSubmit={send}>
       {hosted && <div className="web-hosted-details">
-        <p data-testid="web-pile-in-ai-provider">当前消息和本对话近期内容会由 {hosted.providerLabel} 处理。{" "}
-          <a href="/privacy#pile-in-ai" target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">数据说明</a>
+        <p data-testid="web-pile-in-ai-provider">{t("webchat.hosted.provider", { provider: hosted.providerLabel })}{" "}
+          <a href="/privacy#pile-in-ai" target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">{t("webchat.hosted.privacy")}</a>
         </p>
         <p data-testid="web-pile-in-ai-status" role="status">
-          {checkingHosted || !historyHosted ? "正在核对云端助手状态…" : hostedStatus(hosted)}
+          {checkingHosted || !historyHosted ? t("webchat.hosted.checking") : hostedStatus(hosted)}
         </p>
-        {onOpenGuide && <button type="button" className="web-button" onClick={onOpenGuide} data-testid="web-pile-in-ai-guide">使用指南</button>}
+        {onOpenGuide && <button type="button" className="web-button" onClick={onOpenGuide} data-testid="web-pile-in-ai-guide">{t("webchat.hosted.guide")}</button>}
       </div>}
       {actionError && <p className="web-action-error" role="alert" data-testid="web-agent-error">{actionError}</p>}
       {blockedReason && <p className="web-attempt-hint" role="status" data-testid="web-agent-send-blocked">{blockedReason}</p>}
-      {retryReused && <p className="web-attempt-hint" role="status" data-testid="web-agent-retry-reused">这次重试已经派发过，下面显示的是那一轮的结果。</p>}
+      {retryReused && <p className="web-attempt-hint" role="status" data-testid="web-agent-retry-reused">{t("webchat.hint.retryReused")}</p>}
       {paste.dropped > 0 && <p className="web-attempt-hint" role="status" data-testid="web-agent-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
-      {controlDraft && <p className="web-attempt-hint" role="status" data-testid="web-agent-control-notice">{controlCharactersNotice}
+      {controlDraft && <p className="web-attempt-hint" role="status" data-testid="web-agent-control-notice">{controlCharactersNotice()}
         <button type="button" className="web-button" data-testid="web-agent-control-cleanup" onClick={() => {
           updateDraft(stripControlCharacters(draft));
           composerInput.current?.focus();
-        }}>清理控制字符</button></p>}
-      {preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">未收到上次发送的确认。输入框为空时重试原消息；写了新内容就作为新消息排队。</p>}
+        }}>{t("friends.chat.cleanControl")}</button></p>}
+      {preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
-        已放弃一条可能已经发出的消息。重新发送相同的文字和附件不会重复执行。</p>}
+        {t("webchat.hint.abandonedNote")}</p>}
       {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">
-        内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
+        {t("card.pending.abandonedChanged")}</p>}
       {Boolean(files.length) && <ul className="web-file-list">
         {files.map((file, index) => <li key={`${file.name}-${index}`}>
           <Paperclip size={14} aria-hidden="true" />{file.name}
-          <button type="button" className="web-icon-button" aria-label={`移除 ${file.name}`} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
+          <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
       <ChatComposer tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
           data-testid="web-agent-file-input" onChange={event => void attachFiles(event)} />
-        <button type="button" className="im-icon" aria-label="添加文本文件" title="选择要发给远程 Agent 的文本文件"
+        <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
           data-testid="web-agent-attach" disabled={readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
         <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
       </>} send={preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && !draft.trim()
-        ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">重试发送</button>
-        : <ChatSendButton testId="web-agent-send" label="发送" disabled={readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
+        ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
+        : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />}>
-        <textarea ref={composerInput} aria-label={`发消息给 ${agent.name}`} rows={1} maxLength={4000} placeholder={`发消息给 ${agent.name}`}
+        <textarea ref={composerInput} aria-label={t("webchat.composer.label", { name: agent.name })} rows={1} maxLength={4000} placeholder={t("webchat.composer.label", { name: agent.name })}
           data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
       </ChatComposer>
     </form>

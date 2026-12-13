@@ -7,6 +7,7 @@ import { directImageBodyLimit, directImageInput, directImagePath, friendsOrigin,
 import { isManagedDeviceId, isManagedMatrixUserId, managedMatrixPath, readManagedMatrixOrigin, readManagedMatrixResponse, revokeManagedMatrixDevice } from './friends-managed-matrix.mjs';
 import { friendsLoginDeviceHeader, loginDeviceName } from './friends-login-device.mjs';
 import { validateBearerToken } from './vault.mjs';
+import { t, activeServerLocale } from './i18n.mjs';
 
 const signInActions = new Set(['auth-start', 'auth-verify', 'auth-provider-start', 'auth-provider-finish']);
 const signInCompletions = new Set(['auth-verify', 'auth-provider-finish']);
@@ -22,8 +23,8 @@ const verifiedActorActions = new Set([
   'owned-workspace-claim', 'owned-workspace-authorize-answer', 'owned-workspace-finish', 'owned-workspace-withdraw',
 ]);
 
-const notConnected = () => new APIError(503, 'friends_not_configured', '此工作区尚未配置好友服务');
-const unreachable = () => new APIError(503, 'friends_unreachable', '好友服务暂时无法连接，请稍后重试');
+const notConnected = () => new APIError(503, 'friends_not_configured', t('serverfriends.service.notConfigured'));
+const unreachable = () => new APIError(503, 'friends_unreachable', t('serverfriends.client.unreachable'));
 function withFriendsDiagnostics(error, origin, response) {
   const valid = value => typeof value === 'string' && /^[a-z0-9-]{1,64}$/i.test(value) ? value : undefined;
   error.serviceOrigin = origin;
@@ -31,10 +32,10 @@ function withFriendsDiagnostics(error, origin, response) {
   error.rayId = valid(response?.headers.get('cf-ray'));
   return error;
 }
-const loginRequired = () => new APIError(401, 'friend_login_required', '请先登录 Pile In 账号');
-const loginChanged = () => new APIError(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+const loginRequired = () => new APIError(401, 'friend_login_required', t('servercore.friends.loginRequired'));
+const loginChanged = () => new APIError(409, 'friend_login_changed', t('contactprefs.prefs.loginChanged'));
 const managedMatrixError = status => new APIError(status, 'managed_matrix_unavailable',
-  status === 429 ? '操作频繁，请稍后再试' : 'Pile In 消息暂时无法连接，请稍后重试');
+  status === 429 ? t('serverfriends.client.matrixBusy') : t('serverfriends.matrix.messageUnavailable'));
 
 const runFile = promisify(execFile);
 let macDevice;
@@ -91,7 +92,7 @@ export class FriendsClient {
 
   async openManagedMatrix(deviceId) {
     if (!this.origin) throw notConnected();
-    if (!isManagedDeviceId(deviceId)) throw new APIError(400, 'invalid_input', '无效的设备标识');
+    if (!isManagedDeviceId(deviceId)) throw new APIError(400, 'invalid_input', t('serverfriends.client.invalidDeviceId'));
     const session = this.session;
     const accountKey = managedAccountKey(this.origin, session);
     if (!accountKey) throw loginRequired();
@@ -104,7 +105,7 @@ export class FriendsClient {
     try {
       response = await this.fetch(this.origin + managedMatrixPath, {
         method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
-        headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId }),
+        headers: { ...headers, 'Content-Type': 'application/json', 'Accept-Language': activeServerLocale() }, body: JSON.stringify({ deviceId }),
       });
     } catch { throw sameSession() ? managedMatrixError(503) : loginChanged(); }
     if (!response.ok) {
@@ -186,12 +187,12 @@ export class FriendsClient {
     const device = reportsDevice ? await (macDevice ??= readMacLoginDevice()) : undefined;
     let response;
     const timeout = AbortSignal.timeout(input?.action === 'watch' ? 14000 : 8000);
-    const timeoutError = () => new APIError(504, 'friends_timeout', '好友服务响应超时，请重试。');
-    const networkError = () => new APIError(503, 'friends_network', '网络请求失败，未能收到好友服务响应。');
+    const timeoutError = () => new APIError(504, 'friends_timeout', t('friendsign.error.timeout'));
+    const networkError = () => new APIError(503, 'friends_network', t('friendsign.error.network'));
     try {
       response = await this.fetch(fixedPath ? this.origin + fixedPath : this.endpoint, {
         method: input ? 'POST' : 'GET', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        headers: { ...headers,
+        headers: { ...headers, 'Accept-Language': activeServerLocale(),
           ...(device && { [friendsLoginDeviceHeader]: device }),
           ...(input && { 'Content-Type': 'application/json', Origin: this.origin }) },
         ...(input && { body: JSON.stringify(input) }),
@@ -213,7 +214,7 @@ export class FriendsClient {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       const error = response.ok ? unreachable() : new APIError(response.status,
         response.status >= 500 ? 'friends_service_unavailable' : 'friends_http_error',
-        response.status === 429 ? '请求过于频繁，请稍后再试。' : unreachable().message);
+        response.status === 429 ? t('friendsign.error.rateLimited') : unreachable().message);
       throw withFriendsDiagnostics(error, this.origin, response);
     }
     const { sessionToken, legacyLinked, ...result } = payload;

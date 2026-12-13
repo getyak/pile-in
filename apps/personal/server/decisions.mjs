@@ -1,5 +1,6 @@
 import { APIError, connectionIdentity, digest, id, now } from './store.mjs';
 import { decisionThread, decisionView } from './decision-views.mjs';
+import { t } from './i18n.mjs';
 
 export const canonical = value => JSON.stringify(value, function (_key, item) {
   return item && typeof item === 'object' && !Array.isArray(item)
@@ -30,14 +31,14 @@ export class Decisions {
       const fingerprint = payloadHash(spec.payload);
       const prior = thread.decisions.find(item => item.runId === runId && !localOnlyDecision(item));
       if (prior) {
-        if (payloadHash(prior.payload) !== fingerprint || prior.schemaFingerprint !== spec.schemaFingerprint || prior.operationType !== spec.operationType) fail('effect_changed', '原操作内容已经固定，不能替换为另一项操作');
+        if (payloadHash(prior.payload) !== fingerprint || prior.schemaFingerprint !== spec.schemaFingerprint || prior.operationType !== spec.operationType) fail('effect_changed', t('serverchat.decisions.effectFixed'));
         return prior;
       }
-      if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', '原运行当前无法准备操作');
+      if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', t('serverchat.decisions.runInactive'));
       const connection = this.store.require('connection', run.connectionId);
-      if (!['mcp','a2a'].includes(spec.operationType) || connection.type !== spec.operationType) fail('invalid_effect', '操作与已接受的执行连接不一致');
+      if (!['mcp','a2a'].includes(spec.operationType) || connection.type !== spec.operationType) fail('invalid_effect', t('serverchat.decisions.effectMismatch'));
       const identity = connectionBinding(connection);
-      if (spec.preparedBinding && canonical(spec.preparedBinding) !== canonical(identity)) fail('approval_identity_changed', '准备操作时的工具目录不属于当前连接身份');
+      if (spec.preparedBinding && canonical(spec.preparedBinding) !== canonical(identity)) fail('approval_identity_changed', t('serverchat.decisions.catalogMismatch'));
       const scopeFingerprint = digest(canonical({ threadId, contactId: run.contactId || null, audience: audience(run),
         operationType: spec.operationType, payload: spec.payload, identity, schemaFingerprint: spec.schemaFingerprint || null }));
       const exactOnly = thread.purpose === 'federated_tool';
@@ -107,16 +108,16 @@ export class Decisions {
   }
 
   respond(decisionId, command, actor, checkPending) {
-    if (actor?.type !== 'owner') fail('not_approver', '只有本工作区的本人入口可以处理这项决定', 403);
+    if (actor?.type !== 'owner') fail('not_approver', t('serverchat.decisions.ownerOnly'), 403);
     const result = this.store.idempotent(`decisions:${decisionId}`, command.clientId, command, () => {
       const thread = this.store.list('thread').find(item => item.decisions.some(decision => decision.id === decisionId));
-      if (!thread) fail('not_found', '找不到这条确认', 404);
+      if (!thread) fail('not_found', t('serverchat.decisions.notFound'), 404);
       const decision = thread.decisions.find(item => item.id === decisionId);
-      if (decision.version !== command.version) fail('version_conflict', '确认卡已更新，请刷新后操作');
+      if (decision.version !== command.version) fail('version_conflict', t('serverchat.decisions.versionConflict'));
       if (command.action === 'revoke') {
-        if (decision.kind === 'provider_approval' || !decision.grantId) fail('grant_not_found', '这项请求没有可撤销的持续授权');
+        if (decision.kind === 'provider_approval' || !decision.grantId) fail('grant_not_found', t('serverchat.decisions.noRevocableGrant'));
         const grant = this.store.require('decision_grant', decision.grantId);
-        if (grant.threadId !== thread.id) fail('grant_not_found', '授权不属于当前对话');
+        if (grant.threadId !== thread.id) fail('grant_not_found', t('serverchat.decisions.grantWrongConversation'));
         this.store.put('decision_grant', { ...grant, state: 'revoked', authorityEpoch: grant.authorityEpoch + 1, revokedAt: now() });
         decision.version++;
         // Claim is the consumption point. Never call a claimed remote effect cancelled.
@@ -126,39 +127,39 @@ export class Decisions {
         }
         this.store.refreshThread(thread); thread.updatedAt = now(); return this.store.put('thread', thread);
       }
-      if (command.action !== undefined) fail('bad_request', '不支持这个决定操作', 400);
-      if (decision.state !== 'pending') fail('already_decided', '这条确认已经处理');
+      if (command.action !== undefined) fail('bad_request', t('serverchat.decisions.unsupportedAction'), 400);
+      if (decision.state !== 'pending') fail('already_decided', t('serverchat.decisions.alreadyDecided'));
       // Validate caller-specific review evidence only for a new decision write.
       checkPending?.(thread, decision);
       if (decision.kind === 'acp_permission') {
-        if (command.grantDuration && command.grantDuration !== 'once') fail('invalid_grant', '助手权限只适用于当前一轮', 400);
+        if (command.grantDuration && command.grantDuration !== 'once') fail('invalid_grant', t('serverchat.decisions.onceOnly'), 400);
         const live = this.acpPending.get(decisionId);
         if (!live || live.signal.aborted || live.threadId !== thread.id || live.runId !== decision.runId || !live.assertActive()) {
-          fail('inactive_decision', '原助手请求已经结束');
+          fail('inactive_decision', t('serverchat.decisions.requestEnded'));
         }
-        if (!decision.choices.some(option => option.key === command.choice)) fail('bad_request', '请选择本次请求提供的选项', 400);
+        if (!decision.choices.some(option => option.key === command.choice)) fail('bad_request', t('serverchat.decisions.chooseProvidedOption'), 400);
         decision.state = 'decided'; decision.version++;
         decision.decision = { choice: command.choice, decidedAt: now(), basis: 'owner' };
         this.store.event(thread, 'decision', '已记录当前 ACP 请求的选择', { runId: decision.runId, decisionId });
         return this.store.put('thread', thread);
       }
       if (decision.kind === 'provider_approval') {
-        if (command.grantDuration && command.grantDuration !== 'once') fail('invalid_grant', '原服务选项不能授予本机持续权限', 400);
-        if (!this.options.provider) fail('provider_unavailable', '原服务审批暂不可用');
+        if (command.grantDuration && command.grantDuration !== 'once') fail('invalid_grant', t('serverchat.decisions.noLocalGrant'), 400);
+        if (!this.options.provider) fail('provider_unavailable', t('serverchat.decisions.providerUnavailable'));
         return this.store.put('thread', this.options.provider.choose(thread, decision, command));
       }
       if (decision.kind === 'chat_action') {
-        if (!this.options.chatTools) fail('tool_unavailable', '聊天工具暂不可用');
+        if (!this.options.chatTools) fail('tool_unavailable', t('serverchat.decisions.chatToolsUnavailable'));
         return this.options.chatTools.respond(thread, decision, command);
       }
-      if (!['approve','reject'].includes(command.choice)) fail('bad_request', '请选择允许或不执行', 400);
-      if (command.grantDuration !== undefined && !['once','conversation_exact'].includes(command.grantDuration)) fail('invalid_grant', '授权范围无效', 400);
+      if (!['approve','reject'].includes(command.choice)) fail('bad_request', t('serverchat.decisions.chooseApproveOrReject'), 400);
+      if (command.grantDuration !== undefined && !['once','conversation_exact'].includes(command.grantDuration)) fail('invalid_grant', t('serverchat.decisions.invalidGrantScope'), 400);
       const run = thread.runs.find(item => item.id === decision.runId);
-      if (!run || run.status !== 'needs_input') fail('inactive_decision', '任务当前无法接收确认');
+      if (!run || run.status !== 'needs_input') fail('inactive_decision', t('serverchat.decisions.taskCannotAccept'));
       if (command.choice === 'approve') this.assertIdentity(decision, run, thread);
       if (command.grantDuration === 'conversation_exact') {
         const identity = this.store.require('decision_identity', decision.id);
-        if (thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', '这项操作不支持持续授权', 400);
+        if (thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', t('serverchat.decisions.noPersistentGrant'), 400);
         const grant = { id: id('grant'), threadId: thread.id, scopeFingerprint: identity.scopeFingerprint,
           state: 'active', authorityEpoch: 1, expiresAt: this.clock() + 3_600_000, maxUses: 10, used: 0, createdAt: now() };
         this.store.put('decision_grant', grant); decision.grantId = grant.id;
@@ -190,40 +191,40 @@ export class Decisions {
       : stored ? stored.connectionId === connection.id && stored.url === connection.url
         && stored.credentialRef === (connection.credentialRef || null) && stored.credentialVersion === (connection.credentialVersion || 0)
       : !connection.credentialRef && !decision.operationType;
-    if (!matches) fail('approval_identity_changed', '连接目标或凭据身份已改变，请重新核对');
+    if (!matches) fail('approval_identity_changed', t('serverchat.decisions.identityChanged'));
     if (Array.isArray(run.participantMemberships) && Array.isArray(thread.members)
-      && canonical(audience(run)) !== canonical(audience({ participantMemberships: thread.members }))) fail('approval_identity_changed', '原对话的完整参与范围已经改变');
-    if (run.contactId && thread.memberIds && !thread.memberIds.includes(run.contactId)) fail('approval_identity_changed', '执行者已离开原对话');
+      && canonical(audience(run)) !== canonical(audience({ participantMemberships: thread.members }))) fail('approval_identity_changed', t('serverchat.decisions.audienceChanged'));
+    if (run.contactId && thread.memberIds && !thread.memberIds.includes(run.contactId)) fail('approval_identity_changed', t('serverchat.decisions.executorLeft'));
     for (const accepted of run.participantMemberships || []) {
-      if (thread.members && thread.members.find(member => member.contactId === accepted.contactId)?.membershipId !== accepted.membershipId) fail('approval_identity_changed', '原对话的参与身份已经改变');
+      if (thread.members && thread.members.find(member => member.contactId === accepted.contactId)?.membershipId !== accepted.membershipId) fail('approval_identity_changed', t('serverchat.decisions.memberIdentityChanged'));
     }
     const contact = run.contactId ? this.store.get('contact', run.contactId) : null;
     if (this.store.get('mcp_request', run.id)) {
-      if (!this.options.assertMCPRequest?.(thread, run)) fail('approval_identity_changed', '本机 Agent 的工具申请缺少有效授权证据');
-    } else if (contact && (contact.binding?.type !== 'connection' || contact.binding.connectionId !== run.connectionId)) fail('approval_identity_changed', '联系人已更换执行连接');
+      if (!this.options.assertMCPRequest?.(thread, run)) fail('approval_identity_changed', t('serverchat.decisions.missingToolEvidence'));
+    } else if (contact && (contact.binding?.type !== 'connection' || contact.binding.connectionId !== run.connectionId)) fail('approval_identity_changed', t('serverchat.decisions.connectionChanged'));
     return { connection, stored };
   }
 
   claim(threadId, runId, schemaFingerprint, catalogBinding) {
     return this.store.transaction(() => {
       const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId);
-      if (this.store.get('decision_attempt', runId) || ['sending','delivered','unknown'].includes(run?.deliveryState)) fail('unknown_execution', '已经派发或结果不明的操作不能再次提交');
+      if (this.store.get('decision_attempt', runId) || ['sending','delivered','unknown'].includes(run?.deliveryState)) fail('unknown_execution', t('serverchat.decisions.alreadyDispatched'));
       const decision = thread.decisions.find(item => item.runId === runId && !localOnlyDecision(item));
-      if (!decision || decision.state !== 'decided' || decision.decision?.choice !== 'approve') fail('not_approved', '没有这次操作的有效授权');
+      if (!decision || decision.state !== 'decided' || decision.decision?.choice !== 'approve') fail('not_approved', t('serverchat.decisions.noValidApproval'));
       const grant = decision.grantId ? this.store.require('decision_grant', decision.grantId) : null;
-      if (grant?.state === 'revoked') fail('grant_revoked', '这项持续授权已经撤销');
-      if (grant && grant.expiresAt <= this.clock()) fail('grant_expired', '这项持续授权已经到期');
-      if (grant && grant.used >= grant.maxUses) fail('grant_exhausted', '这项持续授权的次数已用完');
-      if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', '原运行当前不能派发操作');
+      if (grant?.state === 'revoked') fail('grant_revoked', t('serverchat.decisions.grantRevoked'));
+      if (grant && grant.expiresAt <= this.clock()) fail('grant_expired', t('serverchat.decisions.grantExpired'));
+      if (grant && grant.used >= grant.maxUses) fail('grant_exhausted', t('serverchat.decisions.grantExhausted'));
+      if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', t('serverchat.decisions.runCannotDispatch'));
       const { connection, stored } = this.assertIdentity(decision, run, thread);
-      if (catalogBinding && canonical(catalogBinding) !== canonical(connectionBinding(connection))) fail('approval_identity_changed', '工具目录来自另一连接身份或会话');
-      if (grant && (grant.threadId !== threadId || grant.scopeFingerprint !== stored?.scopeFingerprint)) fail('grant_scope_changed', '这份授权不覆盖当前操作和对话');
-      if (stored?.payloadHash && stored.payloadHash !== payloadHash(decision.payload)) fail('effect_changed', '已批准的操作内容发生变化');
-      if (stored?.schemaFingerprint && stored.schemaFingerprint !== schemaFingerprint) fail('tool_contract_changed', '工具声明已改变，旧批准不再适用');
+      if (catalogBinding && canonical(catalogBinding) !== canonical(connectionBinding(connection))) fail('approval_identity_changed', t('serverchat.decisions.catalogFromOtherIdentity'));
+      if (grant && (grant.threadId !== threadId || grant.scopeFingerprint !== stored?.scopeFingerprint)) fail('grant_scope_changed', t('serverchat.decisions.grantScopeMismatch'));
+      if (stored?.payloadHash && stored.payloadHash !== payloadHash(decision.payload)) fail('effect_changed', t('serverchat.decisions.approvedContentChanged'));
+      if (stored?.schemaFingerprint && stored.schemaFingerprint !== schemaFingerprint) fail('tool_contract_changed', t('serverchat.decisions.toolContractChanged'));
       this.store.vault.authorization(connection);
       if (decision.exactOnly) {
         const wire = { name: decision.payload.toolName, arguments: decision.payload.arguments };
-        if (canonical(this.store.vault.redact(wire)) !== canonical(wire)) fail('effect_changed', '凭据过滤将改变已批准的参数，本次未发送');
+        if (canonical(this.store.vault.redact(wire)) !== canonical(wire)) fail('effect_changed', t('serverchat.decisions.redactionChangesArguments'));
       }
       if (grant) this.store.put('decision_grant', { ...grant, used: grant.used + 1 });
       this.store.put('decision_attempt', { id: runId, threadId, runId, decisionId: decision.id, state: 'claimed',

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { ArrowUpRight, ChevronRight, Link, Plus, Search, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { Avatar } from "./ContactAvatar";
@@ -32,14 +34,15 @@ type Props = {
   onConnectionSettings: () => void;
 };
 
-const plainError = (error: unknown) => error instanceof Error ? error.message : "暂时无法继续，请重试。";
+const plainError = (error: unknown) => error instanceof Error ? error.message : t("discovery.page.error.generic");
 const errorCode = (error: unknown) => error instanceof RequestError ? error.code : "";
 const authError = (code: string) => code === "integration_auth_required" || code === "integration_auth_rejected";
 const stalePreview = (code: string) => code === "integration_preview_changed" || code === "node_preview_changed";
-const localStatus = (person: Contact) => person.availability === "login_required" ? "需要登录" :
-  person.availability === "not_installed" ? "尚未安装" : person.presence?.state === "offline" ? "设备离线" : "待配置";
+const localStatus = (person: Contact) => person.availability === "login_required" ? t("discovery.state.loginRequired") :
+  person.availability === "not_installed" ? t("connections.local.notInstalled") : person.presence?.state === "offline" ? t("discovery.page.status.deviceOffline") : t("contacts.directory.setup");
 
 export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenContact, onOpenConnection, onRefresh, onSetupLocal, onConnectionSettings }: Props) {
+  useI18n();
   const [target, setTarget] = useState<Target | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selectedAgents, setSelectedAgents] = useState<string[]>([]);
@@ -101,7 +104,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
     if (parsed.kind === "search") return false;
     if (parsed.kind === "invalid") {
       close(false);
-      setFailure({ code: "invalid_input", message: "请粘贴完整的设备邀请，或使用不含凭据和查询参数的服务地址。" });
+      setFailure({ code: "invalid_input", message: t("discovery.page.error.invalidInput") });
       return true;
     }
     setToken(""); setInvitationInput(null);
@@ -126,7 +129,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
     }
     const parsed = parseDiscoveryInput(invitationInput);
     if (parsed.kind !== "device") {
-      setFailure({ code: "invalid_invitation", message: "请输入或粘贴从来源设备复制的完整邀请。" });
+      setFailure({ code: "invalid_invitation", message: t("discovery.page.error.invalidInvitation") });
       return;
     }
     setInvitationInput(null);
@@ -154,7 +157,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
       if (item.connectionId) {
         if (item.type === "a2a") await onOpenConnection(item.connectionId, current);
         else {
-          setNotice("这个工具已连接。可在聊天的工具入口选择使用。");
+          setNotice(t("discovery.page.notice.toolAlreadyConnected"));
           setSaved([]);
         }
         return;
@@ -172,7 +175,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
       } else {
         setPreview({ kind: "url", item: confirmedService.current });
         await onRefresh();
-        if (current()) setNotice("工具已连接。可在聊天的工具入口选择使用。");
+        if (current()) setNotice(t("discovery.page.notice.toolConnected"));
       }
       return;
     }
@@ -192,7 +195,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
     const [only] = connections;
     if (only && connections.length === 1 && preview.item.agents.find(agent => agent.id === only.node?.agentId)?.availability === "configured") {
       await onOpenConnection(only.id, current);
-    } else setNotice(connections.length ? `已添加 ${connections.length} 位设备 Agent。` : "设备已连接，正在更新联系人。");
+    } else setNotice(connections.length ? t("discovery.page.notice.agentsAdded", { count: connections.length }) : t("discovery.page.notice.deviceConnected"));
   });
 
   const search = query.trim().toLocaleLowerCase();
@@ -213,15 +216,15 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
   const previewName = preview?.item.name ?? (target ? new URL(target.url).host : "");
   const payment = preview?.kind === "url" && (preview.item.paymentDeclared || (target?.kind === "url" && target.entry?.payment));
   const needsToken = target?.kind === "url" && (authError(failure.code) || (!target.token && preview?.kind === "url" && preview.item.requiresAuth && !preview.item.connectionId));
-  const confirmLabel = preview?.kind === "device" ? (selectedAgents.length === 1 && preview.item.agents.length === 1 ? "连接设备 Agent" : `添加选中的 Agent`) :
-    preview?.item.type === "mcp" ? (preview.item.connectionId ? "已连接" : "保存工具") :
-    preview?.item.connectionId ? "打开聊天" : "连接并打开聊天";
+  const confirmLabel = preview?.kind === "device" ? (selectedAgents.length === 1 && preview.item.agents.length === 1 ? t("discovery.page.confirm.connectDeviceAgent") : t("discovery.page.confirm.addSelected")) :
+    preview?.item.type === "mcp" ? (preview.item.connectionId ? t("contacts.availability.ready") : t("discovery.page.confirm.saveTool")) :
+    preview?.item.connectionId ? t("approvals.decision.openChat") : t("discovery.page.confirm.connectAndOpen");
 
   const row = (person: Contact) => {
     const canOpen = isReady(person) || (recent.has(person.id) && canStartContactChat(person));
     const local = person.binding?.type === "local";
-    const location = local ? "本机" : person.presence?.deviceName || person.providerName || "已连接服务";
-    const text = canOpen ? (local && person.added === false ? "添加并聊天" : "打开聊天") : local ? "查看配置" : "连接设置";
+    const location = local ? t("discovery.page.location.local") : person.presence?.deviceName || person.providerName || t("discovery.page.location.connectedService");
+    const text = canOpen ? (local && person.added === false ? t("discovery.page.action.addAndChat") : t("approvals.decision.openChat")) : local ? t("discovery.page.action.viewSetup") : t("discovery.page.action.connectionSettings");
     return <div className="discovery-row" key={person.id}>
       <Avatar contact={person} />
       <span className="discovery-row-text"><strong>{person.name}</strong><small>{location}{isReady(person) ? "" : ` · ${localStatus(person)}`}</small></span>
@@ -233,13 +236,13 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
 
   return <div className="discovery-page" data-testid="discovery-page">
     <div className="discovery-content">
-      <header className="discovery-heading"><h1>发现</h1><button type="button" className="im-secondary" data-testid="discovery-add" disabled={saving.current}
-        onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Plus size={15} />连接</button></header>
+      <header className="discovery-heading"><h1>{t("nav.discover")}</h1><button type="button" className="im-secondary" data-testid="discovery-add" disabled={saving.current}
+        onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Plus size={15} />{t("connections.connect")}</button></header>
       <form onSubmit={event => { event.preventDefault(); submitInput(); }}>
         <label className="discovery-search"><Search size={18} aria-hidden="true" />
           <input type={invitationInput === null ? "search" : "password"} ref={inputRef} value={invitationInput ?? query} data-testid="discovery-search"
-            aria-label={invitationInput === null ? "搜索 Agent、技能或粘贴链接" : "输入设备邀请"}
-            placeholder={linkMode ? "粘贴服务地址或设备邀请" : "搜 Agent 或能力，也可以粘贴链接"}
+            aria-label={invitationInput === null ? t("discovery.page.search.label") : t("discovery.page.search.invitationLabel")}
+            placeholder={linkMode ? t("discovery.page.search.linkPlaceholder") : t("discovery.page.search.placeholder")}
             disabled={saving.current} maxLength={2048} autoComplete="off" spellCheck={false}
             onChange={event => changeQuery(event.currentTarget.value)}
             onPaste={event => {
@@ -258,68 +261,68 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
         </label>
       </form>
 
-      {showPreview && <section className="discovery-preview" aria-label="连接预览" aria-busy={busy === "preview"} data-testid="discovery-preview">
+      {showPreview && <section className="discovery-preview" aria-label={t("discovery.page.preview.label")} aria-busy={busy === "preview"} data-testid="discovery-preview">
         <div className="discovery-preview-heading">
-          <div><h2>{previewName || (notice ? "连接结果" : "连接预览")}</h2>
+          <div><h2>{previewName || (notice ? t("discovery.page.preview.resultTitle") : t("discovery.page.preview.label"))}</h2>
             {preview?.kind === "url" ? <small>{preview.item.url}</small> :
               target && previewName !== new URL(target.url).host && <small>{new URL(target.url).host}</small>}</div>
-          <button type="button" className="im-icon" disabled={saving.current} aria-label="关闭预览" data-testid="discovery-preview-close"
+          <button type="button" className="im-icon" disabled={saving.current} aria-label={t("discovery.page.preview.close")} data-testid="discovery-preview-close"
             onClick={() => close()}><X size={17} /></button>
         </div>
-        {busy === "preview" && <p role="status">正在读取连接信息…</p>}
-        {linkMode && !target && !notice && <p>粘贴 Agent、工具服务的域名或地址，也可粘贴从来源设备复制的邀请。</p>}
+        {busy === "preview" && <p role="status">{t("discovery.page.preview.loading")}</p>}
+        {linkMode && !target && !notice && <p>{t("discovery.page.preview.pasteHint")}</p>}
         {preview?.kind === "url" && <>
-          <div className="discovery-tags"><span>{preview.item.type === "a2a" ? "远端 Agent" : "工具服务"}</span>
-            {preview.item.connectionId && <span>已连接</span>}{payment && <span className="discovery-caution">含支付说明</span>}</div>
+          <div className="discovery-tags"><span>{preview.item.type === "a2a" ? t("discovery.page.preview.remoteAgent") : t("discovery.page.preview.toolService")}</span>
+            {preview.item.connectionId && <span>{t("contacts.availability.ready")}</span>}{payment && <span className="discovery-caution">{t("discovery.page.preview.payment")}</span>}</div>
           {preview.item.description && <p>{preview.item.description}</p>}
-          {preview.item.routing?.tenant && <small>服务租户 · {preview.item.routing.tenant}</small>}
-          {preview.item.type === "a2a" && <p>{payment ? "试用前请向服务方核对本次价格与输出。" : "名片已识别，实际任务交付待验证。"}</p>}
-          {!!preview.item.skills?.length && <details className="discovery-more"><summary>{preview.item.type === "a2a" ? "查看声明的技能" : "查看可用工具"} · {preview.item.skills.length}</summary>
+          {preview.item.routing?.tenant && <small>{t("discovery.page.preview.tenant", { tenant: preview.item.routing.tenant })}</small>}
+          {preview.item.type === "a2a" && <p>{payment ? t("discovery.page.preview.paymentHint") : t("discovery.page.preview.cardHint")}</p>}
+          {!!preview.item.skills?.length && <details className="discovery-more"><summary>{preview.item.type === "a2a" ? t("discovery.page.preview.skills", { count: preview.item.skills.length }) : t("discovery.page.preview.tools", { count: preview.item.skills.length })}</summary>
             <ul>{preview.item.skills.map((skill, index) => <li key={`${skill.name}-${index}`}>{skill.name}</li>)}</ul></details>}
-          {preview.item.routing && <details className="discovery-more"><summary>协议详情</summary><small>A2A {preview.item.routing.protocolVersion} · {preview.item.routing.protocolBinding}</small></details>}
+          {preview.item.routing && <details className="discovery-more"><summary>{t("discovery.page.preview.protocol")}</summary><small>A2A {preview.item.routing.protocolVersion} · {preview.item.routing.protocolBinding}</small></details>}
         </>}
         {preview?.kind === "device" && <fieldset className="discovery-device-list" disabled={Boolean(busy)}>
-          <legend>来源设备共享的 Agent</legend>
+          <legend>{t("discovery.page.preview.deviceAgents")}</legend>
           {preview.item.agents.map(agent => <label key={agent.id}><input type="checkbox" checked={selectedAgents.includes(agent.id)}
             onChange={() => setSelectedAgents(current => current.includes(agent.id) ? current.filter(id => id !== agent.id) : [...current, agent.id])}
-            data-testid={`discovery-device-agent-${agent.id}`} />{agent.name}{agent.availability !== "configured" && <small>状态待核对</small>}</label>)}
+            data-testid={`discovery-device-agent-${agent.id}`} />{agent.name}{agent.availability !== "configured" && <small>{t("connections.run.unknown")}</small>}</label>)}
         </fieldset>}
         {needsToken && target?.kind === "url" && <form className="discovery-auth" onSubmit={event => {
           event.preventDefault();
           if (token.trim()) { const value = token.trim(); setToken(""); void inspect({ ...target, token: value }); }
         }}>
-          <label>访问令牌<input type="password" required autoComplete="new-password" value={token} disabled={Boolean(busy)} maxLength={8000} onChange={event => setToken(event.currentTarget.value)} /></label>
-          <button type="submit" className="im-secondary" disabled={Boolean(busy)}>继续预览</button>
+          <label>{t("nodes.connect.token")}<input type="password" required autoComplete="new-password" value={token} disabled={Boolean(busy)} maxLength={8000} onChange={event => setToken(event.currentTarget.value)} /></label>
+          <button type="submit" className="im-secondary" disabled={Boolean(busy)}>{t("discovery.page.preview.continue")}</button>
         </form>}
         {failure.message && <p className="error-text" data-testid="discovery-error" role="alert">{failure.message}</p>}
         {notice && <p role="status" data-testid="discovery-notice">{notice}</p>}
         <div className="discovery-actions">
           {preview && !needsToken && !stalePreview(failure.code) && <button type="button" className="im-primary"
             data-testid="discovery-preview-confirm" disabled={Boolean(busy) || (preview.kind === "device" ? !selectedAgents.length : preview.item.type === "mcp" && !!preview.item.connectionId)}
-            onClick={confirm}>{busy === "confirm" ? "正在连接…" : confirmLabel}</button>}
+            onClick={confirm}>{busy === "confirm" ? t("nodes.connecting") : confirmLabel}</button>}
           {failure.message && target && (!preview || stalePreview(failure.code)) && !needsToken &&
             <button type="button" className="im-secondary" data-testid="discovery-preview-retry" disabled={Boolean(busy)}
               onClick={() => void inspect(target, target.kind === "device" && reviewedDevice.current
-                ? { nodeId: reviewedDevice.current, selected: selectedAgents } : undefined)}>重新读取</button>}
-          {target?.kind === "url" && target.entry && <a href={target.entry.url} target="_blank" rel="noreferrer">原始名片 <ArrowUpRight size={13} /></a>}
-          {failure.message && <button type="button" className="text-button" onClick={onConnectionSettings}>连接设置</button>}
+                ? { nodeId: reviewedDevice.current, selected: selectedAgents } : undefined)}>{t("common.reload")}</button>}
+          {target?.kind === "url" && target.entry && <a href={target.entry.url} target="_blank" rel="noreferrer">{t("discovery.page.preview.originalCard")} <ArrowUpRight size={13} /></a>}
+          {failure.message && <button type="button" className="text-button" onClick={onConnectionSettings}>{t("discovery.page.action.connectionSettings")}</button>}
           {saved.map(connection => <button key={connection.id} type="button" className="im-secondary" disabled={Boolean(busy)}
-            onClick={() => void action(connection.id, current => onOpenConnection(connection.id, current))}>打开 {connection.name}</button>)}
+            onClick={() => void action(connection.id, current => onOpenConnection(connection.id, current))}>{t("discovery.page.preview.openNamed", { name: connection.name })}</button>)}
         </div>
       </section>}
 
       {(!target || search) && <>
-        <section className="discovery-section" aria-label="可用 Agent">
-          {ready.length > 0 && <><h2>{search ? "已可用的匹配项" : "立即可用"}</h2><div className="discovery-list">{ready.slice(0, search ? 30 : 5).map(row)}</div></>}
-          {!ready.length && !search && <div className="discovery-empty"><p>配置好本机助手后，就可以在这里直接打开聊天。</p>
-            <button type="button" className="im-secondary" onClick={onSetupLocal}>检查本机助手</button></div>}
-          {!!needsSetup.length && <details className="discovery-more"><summary>待配置或暂不可用 · {needsSetup.length}</summary>
+        <section className="discovery-section" aria-label={t("discovery.page.section.available")}>
+          {ready.length > 0 && <><h2>{search ? t("discovery.page.section.readyMatches") : t("discovery.page.section.readyNow")}</h2><div className="discovery-list">{ready.slice(0, search ? 30 : 5).map(row)}</div></>}
+          {!ready.length && !search && <div className="discovery-empty"><p>{t("discovery.page.empty.local")}</p>
+            <button type="button" className="im-secondary" onClick={onSetupLocal}>{t("discovery.page.action.checkLocal")}</button></div>}
+          {!!needsSetup.length && <details className="discovery-more"><summary>{t("discovery.page.section.needsSetup", { count: needsSetup.length })}</summary>
             <div className="discovery-list">{needsSetup.slice(0, 15).map(row)}</div></details>}
         </section>
-        <section className="discovery-section" aria-label="公开 Agent">
-          <div className="discovery-section-heading"><h2>公开 Agent</h2><a href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">公开目录 <ArrowUpRight size={13} /></a></div>
+        <section className="discovery-section" aria-label={t("discovery.page.section.publicAgents")}>
+          <div className="discovery-section-heading"><h2>{t("discovery.page.section.publicAgents")}</h2><a href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
           {!search && <div className="discovery-actions discovery-shortcuts">
-            {["图像生成", "网页研究", "航班"].map(label => <button key={label} type="button" className="im-secondary" onClick={() => onQuery(label)}>{label}</button>)}
+            {([["discovery.page.shortcut.image", "图像生成"], ["discovery.page.shortcut.web", "网页研究"], ["discovery.page.shortcut.flights", "航班"]] as const).map(([id, query]) => <button key={id} type="button" className="im-secondary" onClick={() => onQuery(query)}>{t(id)}</button>)}
           </div>}
           <div className="discovery-cards">{cards.map(({ entry, skills }) => <button type="button" key={entry.id} data-testid={`discovery-result-${entry.id}`}
             className="discovery-card" disabled={saving.current} aria-pressed={target?.kind === "url" && target.url === entry.url}
@@ -327,16 +330,16 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
             <div className="discovery-card-name"><span className="discovery-monogram" aria-hidden="true">{entry.name[0]}</span>
               <span><strong>{entry.name}</strong><small>{new URL(entry.url).hostname}</small></span></div>
             <div className="discovery-tags">{skills.map(skill => <span key={skill}>{skill}</span>)}</div>
-            <span className="discovery-card-foot">{entry.payment ? "有支付说明" : "查看名片"}<ChevronRight size={15} /></span>
+            <span className="discovery-card-foot">{entry.payment ? t("discovery.page.card.payment") : t("discovery.page.card.viewCard")}<ChevronRight size={15} /></span>
           </button>)}</div>
-          {search && !cards.length && <p className="discovery-muted">公开样例中没有匹配项。可继续粘贴名片地址。</p>}
+          {search && !cards.length && <p className="discovery-muted">{t("discovery.page.empty.public")}</p>}
         </section>
       </>}
-      <details className="discovery-more discovery-methods"><summary>更多接入方式</summary>
+      <details className="discovery-more discovery-methods"><summary>{t("discovery.page.section.moreMethods")}</summary>
         <div className="discovery-actions">
-          <button type="button" className="im-secondary" onClick={onSetupLocal}>本机助手</button>
-          <button type="button" className="im-secondary" onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Link size={14} />粘贴设备邀请</button>
-          <button type="button" className="im-secondary" onClick={onConnectionSettings}>设备、工具与服务设置</button>
+          <button type="button" className="im-secondary" onClick={onSetupLocal}>{t("discovery.page.action.localAssistants")}</button>
+          <button type="button" className="im-secondary" onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Link size={14} />{t("discovery.page.action.pasteInvitation")}</button>
+          <button type="button" className="im-secondary" onClick={onConnectionSettings}>{t("discovery.page.action.settings")}</button>
         </div>
       </details>
     </div>

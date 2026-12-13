@@ -1,15 +1,20 @@
+import { t } from "@agentstudio/i18n";
 import type { Approval, Contact } from "./types";
 
 export function approvalSender(approval: Approval, contact?: Contact) {
   const name = (contact?.name || approval.contact?.name || approval.source?.name || "").trim();
   const unnamed = /^new bot$/i.test(name);
-  const provider = approval.source?.label && approval.source.label !== "来源待核对" ? approval.source.label : null;
+  // The server flags a source it could not confirm, so the placeholder label is data and never translated.
+  const provider = approval.source?.label && !approval.source.unverified ? approval.source.label : null;
   const identity = approval.source?.botId || (contact?.handle ? `@${contact.handle}` : approval.source?.connectionId);
   return {
-    name: name && !unnamed ? name : identity ? `${provider || "未命名 Bot"} · ${identity}` : provider ? `${provider}（身份待核对）` : "发送者待核对",
+    name: name && !unnamed ? name : identity ? `${provider || t("approvals.sender.unnamedBot")} · ${identity}` : provider ? t("approvals.sender.unverified", { provider }) : t("approvals.sender.unknown"),
     unnamed,
   };
 }
+
+/** True when the sender could not be identified, so a caller can fall back to another label. */
+export const isUnknownSender = (name: string) => name === t("approvals.sender.unknown");
 
 export function approvalContact(approval: Approval, contacts: Contact[]) {
   if (!approval.contact) return undefined;

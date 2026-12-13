@@ -1,9 +1,10 @@
 import { APIError, digest, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
+import { t } from './i18n.mjs';
 
-const invalid = () => new APIError(400, 'invalid_nango_connection', '请核对 Nango 地址、API key、集成和连接 ID；工具名称必须逐项填写，不能使用通配符');
-const unknown = () => new APIError(502, 'nango_session_outcome_unknown', 'Nango 会话创建结果尚未确认，未自动重试。请先到 Nango 核对；已有连接可手动续期');
-const upstream = () => new APIError(502, 'invalid_nango_session', 'Nango 没有返回有效的限时会话；原连接已保留');
+const invalid = () => new APIError(400, 'invalid_nango_connection', t('serverconnect.nango.invalidInput'));
+const unknown = () => new APIError(502, 'nango_session_outcome_unknown', t('serverconnect.nango.sessionOutcomeUnknown'));
+const upstream = () => new APIError(502, 'invalid_nango_session', t('serverconnect.nango.sessionInvalid'));
 const sessionId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/.test(value);
 
 function baseURL(value = 'https://api.nango.dev') {
@@ -84,7 +85,7 @@ export class NangoConnections {
     if (Object.keys(input).some(key => key !== 'clientId')) return Promise.reject(invalid());
     this.store.require('nango_connection', connectionId);
     return this.operation(`renew:${connectionId}`, input.clientId, { connectionId }, async operationReceiptId => {
-      if (this.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', '这个 Nango 连接正在更新，请稍后核对结果');
+      if (this.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', t('serverconnect.nango.connectionBusy'));
       this.activeConnections.add(connectionId);
       try {
         // Reload after operation deduplication, so the persisted binding is authoritative.
@@ -98,7 +99,7 @@ export class NangoConnections {
     if (clientId !== undefined && (typeof clientId !== 'string' || clientId.length < 8 || clientId.length > 160 || /[\x00-\x1f\x7f]/.test(clientId))) return Promise.reject(invalid());
     const receiptId = digest(JSON.stringify({ route, clientId: clientId ?? id('nango_request') })), fingerprint = digest(JSON.stringify(input));
     const previous = this.store.get('nango_request', receiptId);
-    if (previous && previous.fingerprint !== fingerprint) return Promise.reject(new APIError(409, 'idempotency_conflict', '相同 clientId 的 Nango 请求内容不同'));
+    if (previous && previous.fingerprint !== fingerprint) return Promise.reject(new APIError(409, 'idempotency_conflict', t('serverconnect.nango.idempotencyConflict')));
     if (previous?.status === 'complete') return Promise.resolve(previous.result);
     if (this.pending.has(receiptId)) return this.pending.get(receiptId);
     if (previous) {
@@ -114,7 +115,7 @@ export class NangoConnections {
       if (committed?.status === 'complete') return committed.result;
       this.store.put('nango_request', { id: receiptId, fingerprint, status: 'unconfirmed' });
       if (error instanceof APIError) throw error;
-      throw new APIError(502, 'nango_connection_failed', 'Nango 会话连接失败；原连接已保留，请核对服务状态后手动续期');
+      throw new APIError(502, 'nango_connection_failed', t('serverconnect.nango.connectionFailed'));
     }).finally(() => this.pending.delete(receiptId));
     this.pending.set(receiptId, promise);
     return promise;
@@ -133,7 +134,7 @@ export class NangoConnections {
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       if (response.status >= 500) throw unknown();
-      throw new APIError(502, 'nango_session_rejected', 'Nango 拒绝创建会话，请核对 API key 权限、集成、连接和工具名称');
+      throw new APIError(502, 'nango_session_rejected', t('serverconnect.nango.sessionRejected'));
     }
     let data;
     try { data = (await boundedJSON(response, signal))?.data; }
@@ -175,7 +176,7 @@ export class NangoConnections {
         this.store.put('nango_staging', staging);
       }
       const session = this.validateSession(data, configured, adminBinding);
-      if (sessionIsConnected(session.sessionId)) throw new APIError(409, 'nango_session_already_connected', 'Nango 返回了已有连接正在使用的会话；保留已有连接，未迁移或撤销该会话');
+      if (sessionIsConnected(session.sessionId)) throw new APIError(409, 'nango_session_already_connected', t('serverconnect.nango.sessionAlreadyConnected'));
       if (original && configured.sessionId === session.sessionId) throw upstream();
       staging = { ...staging, status: 'verifying', sessionId: session.sessionId, sessionUrl: session.url, expiresAt: session.expiresAt,
         credentialFingerprint: this.store.vault.fingerprint(session.token, 'mcp', session.url) };
@@ -183,7 +184,7 @@ export class NangoConnections {
       const preSaveIds = new Set(this.store.list('connection').map(connection => connection.id));
       candidate = await this.saveConnection({ name: `Nango · ${configured.integrationId}`, type: 'mcp', url: session.url, token: session.token }, { verifyTools: true });
       candidateCreated = !existingIds.has(candidate.id) && !preSaveIds.has(candidate.id);
-      if (!candidateCreated) throw new APIError(409, 'nango_session_already_connected', '会话已属于已有连接；保留已有连接，未迁移或撤销该会话');
+      if (!candidateCreated) throw new APIError(409, 'nango_session_already_connected', t('serverconnect.nango.sessionOwned'));
       const saved = this.store.require('connection', candidate.id);
       const metadata = { id: original?.id || saved.id, baseUrl: configured.baseUrl, integrationId: configured.integrationId,
         upstreamConnectionId: configured.upstreamConnectionId, toolNames: configured.toolNames, adminBinding, sessionId: session.sessionId, expiresAt: session.expiresAt };
@@ -203,7 +204,7 @@ export class NangoConnections {
         if (original) {
           // A deletion or credential edit during network verification must not resurrect it.
           const current = this.store.require('connection', original.id);
-          if (current.credentialRef !== original.credentialRef || current.url !== original.url || current.credentialVersion !== original.credentialVersion) throw new APIError(409, 'nango_connection_changed', '连接身份已改变，请刷新后再操作');
+          if (current.credentialRef !== original.credentialRef || current.url !== original.url || current.credentialVersion !== original.credentialVersion) throw new APIError(409, 'nango_connection_changed', t('serverconnect.nango.connectionChanged'));
           this.store.put('connection', connection); this.store.delete('connection', saved.id);
         }
         this.store.put('nango_connection', metadata);
@@ -253,7 +254,7 @@ export class NangoConnections {
         else this.store.delete('nango_staging', staging.id);
       }
       if (error instanceof APIError) throw error;
-      throw new APIError(502, 'nango_connection_failed', 'Nango 会话验证失败；原连接已保留，请核对后手动续期');
+      throw new APIError(502, 'nango_connection_failed', t('serverconnect.nango.sessionVerificationFailed'));
     }
   }
 
@@ -288,10 +289,10 @@ export class NangoConnections {
     }
     const kinds = ['nango_staging', 'nango_recovery', 'nango_revocation'];
     const kind = kinds.find(value => this.store.get(value, recoveryId));
-    if (!kind) throw new APIError(404, 'not_found', '找不到这条恢复记录');
+    if (!kind) throw new APIError(404, 'not_found', t('serverconnect.nango.recoveryNotFound'));
     const record = this.store.require(kind, recoveryId);
     if (this.pending.has(record.operationReceiptId) || this.activeConnections.has(record.connectionId) ||
-      this.activeConnections.has(record.originalConnectionId)) throw new APIError(409, 'nango_recovery_busy', '这个 Nango 操作仍在进行，暂时不能移除恢复记录');
+      this.activeConnections.has(record.originalConnectionId)) throw new APIError(409, 'nango_recovery_busy', t('serverconnect.nango.recoveryBusy'));
     const retire = () => {
       const ref = record.adminBinding?.credentialRef;
       // Explicit local retirement never recreates a session or retries revocation.
@@ -376,7 +377,7 @@ export class NangoConnections {
   }
 
   async disconnect(connectionId) {
-    if (this.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', '这个 Nango 连接正在更新，请稍后核对结果');
+    if (this.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', t('serverconnect.nango.connectionBusy'));
     const metadata = this.store.get('nango_connection', connectionId);
     if (!metadata) {
       const pending = this.store.list('nango_revocation').find(record => record.purpose === 'disconnect' && record.connectionId === connectionId);

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import test, { beforeEach } from "node:test";
+import { setActiveLocale } from "../apps/personal/src/i18n.ts";
 import { controlCharacterPattern, controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "../apps/personal/src/composer-text.ts";
+
+beforeEach(() => setActiveLocale("zh-Hans"));
 import { controlCharacterPattern as serverPattern, hasControlCharacters as serverHas, stripControlCharacters as serverStrip } from "../apps/personal/server/message-control.mjs";
 
 test("names the control characters a draft may not carry", () => {
@@ -17,7 +20,12 @@ test("removes only the control characters and keeps the rest of the draft", () =
 });
 
 test("explains the invisible characters and how to clear them", () => {
-  assert.equal(controlCharactersNotice, "草稿里有不可见的控制字符（多见于从终端或日志粘贴的内容），请清理后再发送。");
+  assert.equal(controlCharactersNotice(), "草稿里有不可见的控制字符（多见于从终端或日志粘贴的内容），请清理后再发送。");
+});
+
+test("the notice follows the active language", () => {
+  setActiveLocale("en");
+  assert.equal(controlCharactersNotice(), "The draft carries invisible control characters (common in text pasted from a terminal or a log); clean them before sending.");
 });
 
 test("the composer and the server refuse exactly the same characters", () => {

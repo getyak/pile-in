@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { Run } from "./types";
 
 export type MessageDeliveryStatus =
@@ -12,30 +13,29 @@ type StatusPresentation = { label: string; detail?: string };
 
 export function deliveryPresentation(status: MessageDeliveryStatus, sourceName?: string): StatusPresentation {
   switch (status.state) {
-    case "local": return { label: "已保存在此设备", detail: "联网后自动发送" };
-    case "queued": return { label: "已排队", detail: status.sourceOnline ? "等待送达" : `等待 ${sourceName || "来源 Mac"} 上线` };
-    case "delivering": return { label: "正在送达" };
-    case "delivered": return { label: "已送达", detail: sourceName ? `已保存到 ${sourceName} 的原会话` : "已保存到原会话" };
-    case "canceling": return { label: "正在撤销" };
-    case "canceled": return { label: "已撤销" };
-    case "unavailable": return { label: "无法送达", detail: "原会话或 Agent 当前不可用" };
-    case "checking": return { label: "正在核对送达状态" };
-    case "unknown": return { label: "送达待确认", detail: "可在原会话核对" };
+    case "local": return { label: t("runs.delivery.local.label"), detail: t("runs.delivery.local.detail") };
+    case "queued": return { label: t("runs.delivery.queued.label"), detail: status.sourceOnline ? t("runs.delivery.queued.delivering") : t("runs.delivery.queued.offline", { source: sourceName || t("runs.delivery.queued.sourceFallback") }) };
+    case "delivering": return { label: t("runs.delivery.delivering.label") };
+    case "delivered": return { label: t("runs.delivery.delivered.label"), detail: sourceName ? t("runs.delivery.delivered.detailWithSource", { source: sourceName }) : t("runs.delivery.delivered.detail") };
+    case "canceling": return { label: t("runs.delivery.canceling.label") };
+    case "canceled": return { label: t("runs.delivery.canceled.label") };
+    case "unavailable": return { label: t("runs.delivery.unavailable.label"), detail: t("runs.delivery.unavailable.detail") };
+    case "checking": return { label: t("runs.delivery.checking.label") };
+    case "unknown": return { label: t("runs.delivery.unknown.label"), detail: t("runs.delivery.unknown.detail") };
   }
 }
 
 export function agentActivityPresentation(state: AgentExecutionState, agentName: string, sourceName?: string): StatusPresentation {
-  const device = sourceName ? `在 ${sourceName}` : "在此 Mac";
   switch (state) {
-    case "waiting-login": return { label: "等待登录", detail: `${device} 登录 ${agentName} 后自动继续。` };
-    case "waiting-agent": return { label: "等待处理" };
-    case "waiting-input": return { label: "等待确认" };
-    case "running": return { label: "正在回复" };
-    case "verifying": return { label: "正在保存回复" };
-    case "stopping": return { label: "正在确认停止" };
-    case "stopped": return { label: "已停止" };
-    case "failed": return { label: "回复失败" };
-    case "needs-check": return { label: "结果待核对", detail: sourceName ? `在 ${sourceName} 的原会话查看运行结果。` : undefined };
+    case "waiting-login": return { label: t("runs.activity.waitingLogin.label"), detail: sourceName ? t("runs.activity.waitingLogin.detailThere", { source: sourceName, agent: agentName }) : t("runs.activity.waitingLogin.detailHere", { agent: agentName }) };
+    case "waiting-agent": return { label: t("runs.activity.waitingAgent.label") };
+    case "waiting-input": return { label: t("runs.activity.waitingInput.label") };
+    case "running": return { label: t("runs.status.running") };
+    case "verifying": return { label: t("runs.status.verifying") };
+    case "stopping": return { label: t("runs.status.confirmingStop") };
+    case "stopped": return { label: t("runs.status.cancelled") };
+    case "failed": return { label: t("runs.activity.failed.label") };
+    case "needs-check": return { label: t("runs.activity.needsCheck.label"), detail: sourceName ? t("runs.activity.needsCheck.detail", { source: sourceName }) : undefined };
   }
 }
 

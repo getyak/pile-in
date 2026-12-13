@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronUp } from "lucide-react";
+import { useI18n } from "./use-i18n";
 import { api, RequestError } from "./api";
 
 type Target = { code: string } | { groupId: string };
@@ -10,6 +11,7 @@ type History<T extends Message> = FriendHistoryPage<T> & { hasOlder?: boolean; p
 export function useFriendHistory<T extends Message>(actorCode: string, target: Target,
   timeline: RefObject<HTMLDivElement | null>, onAccessChanged: (error: RequestError) => void,
   includeOutgoingReceipts = false) {
+  const { t } = useI18n();
   const [history, setHistory] = useState<History<T>>({ messages: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -93,7 +95,7 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
       if (problem instanceof RequestError && [401, 403, 409].includes(problem.status)) {
         clear();
         onAccessChanged(problem);
-      } else setError("暂时无法读取较早的消息。请重试。");
+      } else setError(t("friends.history.error.readFailed"));
     } finally {
       if (pending.current?.controller === controller) {
         pending.current = null;
@@ -108,9 +110,10 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
 export function FriendHistoryControl({ hasMore, loading, error, older }: {
   hasMore: boolean; loading: boolean; error: string; older: () => Promise<void>;
 }) {
+  const { t } = useI18n();
   return hasMore && <div className="friends-history" data-friend-history>
     <button type="button" className="friends-button" aria-disabled={loading} onClick={() => void older()} data-testid="friends-older-messages">
-      <ChevronUp size={15} aria-hidden="true" />{loading ? "正在读取…" : "查看较早消息"}
+      <ChevronUp size={15} aria-hidden="true" />{loading ? t("friends.history.loading") : t("friends.history.viewEarlier")}
     </button>
     {error && <p className="friends-error" role="alert">{error}</p>}
   </div>;

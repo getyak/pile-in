@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { activeLocale, intlTag, t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { ArrowDown, ArrowDownToLine, ArrowUpRight, ChevronRight, MessageCircle, ShieldCheck } from "lucide-react";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { composerPasteNotice } from "./composer-emoji";
@@ -44,20 +46,21 @@ const accessErrors = ["card_conversation_required", "card_login_required", "card
 const cardAction = <T,>(action: string, fields: Record<string, unknown>, signal?: AbortSignal) =>
   api<T>("/friends", { action, ...fields }, "POST", signal);
 const statusText = (view: CardConversation) => {
-  if (view.shareExpired) return "分享已到期。你仍可查看已有对话。";
-  if (view.access === "pending") return "Agent 主人正在审批你的对话请求。通过后，Agent 会回复你刚发的消息。";
-  if (view.access === "denied") return "Agent 主人未允许这次对话。";
-  if (view.messages.at(-1)?.status === "running") return "Agent 正在回复…";
-  if (view.messages.at(-1)?.status === "queued") return "消息已送出，等待 Agent 回复。";
-  if (view.messages.at(-1)?.status === "withdrawn" && view.access === "unrequested") return "申请已撤回。发条消息可以重新申请。";
-  if (view.messages.at(-1)?.status === "failed") return "Agent 暂时没能回复，可以重新发送。";
+  if (view.shareExpired) return t("card.status.shareExpired");
+  if (view.access === "pending") return t("card.status.pending");
+  if (view.access === "denied") return t("card.status.denied");
+  if (view.messages.at(-1)?.status === "running") return t("card.status.running");
+  if (view.messages.at(-1)?.status === "queued") return t("card.status.queued");
+  if (view.messages.at(-1)?.status === "withdrawn" && view.access === "unrequested") return t("card.status.withdrawn");
+  if (view.messages.at(-1)?.status === "failed") return t("card.status.failed");
   if (view.access === "unrequested") return view.messages.length
-    ? "对话授权已到期，发条消息可以重新申请。"
-    : "发出第一条消息后，Agent 主人会先收到审批。";
+    ? t("card.status.expiredWithMessages")
+    : t("card.status.expiredEmpty");
   return "";
 };
 
 export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
+  useI18n();
   const { token, handoff } = target;
   const [preview, setPreview] = useState<CardPreview | null>(null);
   const [view, setView] = useState<CardConversation | null>(null);
@@ -179,7 +182,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
             if (errorCode(error) !== "card_handoff_invalid") throw error;
             // An existing cookie may belong to a different visitor on this card.
             setUnavailable(true);
-            setProblem("连接码已失效。请从原网页重新打开 Pile In 以继续原对话。");
+            setProblem(t("card.error.handoffInvalid"));
           }
         } else if (next?.canResume) {
           const conversation = await cardAction<CardConversation>("card-open", { token }, signal);
@@ -228,7 +231,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
             setPreview(null);
             setRetry(count => count + 1);
           }
-          else setSyncProblem("暂时无法更新对话，正在重试。");
+          else setSyncProblem(t("card.error.syncRetry"));
         }
       } finally {
         if (!disposed) timer = window.setTimeout(() => void refresh(), 3000);
@@ -300,7 +303,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
       const { conversationId, text, clientId } = attempt;
       const next = await cardAction<CardConversation>("card-send", { token, conversationId, text, clientId }, signal);
       if (signal.aborted || pending.current !== attempt) return;
-      if (next.conversation.id !== conversationId) throw new RequestError("原 Agent 对话已改变。", "card_conversation_changed", 409);
+      if (next.conversation.id !== conversationId) throw new RequestError(t("card.error.conversationChanged"), "card_conversation_changed", 409);
       saveChatSend(cardSendScope(conversationId), undefined);
       setCopyNotice("");
       replaceView(next);
@@ -319,7 +322,7 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
       ? pending.current : null;
     const attempt = reused ?? { conversationId: view.conversation.id, text, clientId: key() };
     if (!saveChatSend(cardSendScope(attempt.conversationId), { text, clientId: attempt.clientId, createdAt: new Date().toISOString() })) {
-      setProblem("无法在此设备保存待发消息，草稿已保留。");
+      setProblem(t("friends.group.draftSaveFailed"));
       return;
     }
     pending.current = attempt;
@@ -366,11 +369,11 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
   });
 
   if (!preview) return <section className="friends-panel agent-share-card" data-testid="agent-share-card">
-    <h1>Agent 名片</h1>
+    <h1>{t("card.title.card")}</h1>
     {problem ? <>
       <p role="alert" className="friends-error" data-testid="agent-share-error">{problem}</p>
-      {!unavailable && <button type="button" className="friends-button" onClick={() => { setProblem(""); setRetry(count => count + 1); }}>重新载入</button>}
-    </> : <p className="friends-muted" role="status">正在打开名片…</p>}
+      {!unavailable && <button type="button" className="friends-button" onClick={() => { setProblem(""); setRetry(count => count + 1); }}>{t("card.action.reload")}</button>}
+    </> : <p className="friends-muted" role="status">{t("card.status.opening")}</p>}
   </section>;
 
   const { card } = preview;
@@ -378,50 +381,50 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
   const locked = view?.access === "pending" || view?.access === "denied";
   const status = view ? syncProblem || statusText(view) : "";
   const desktopActions = !appWindow && <>
-    {mac && <button type="button" className="friends-text" disabled={busy} data-testid="agent-share-open-mac" onClick={openDesktop}><ArrowUpRight size={15} aria-hidden="true" /><span>在 Pile In 中打开</span></button>}
-    {mac && desktopLink && <a href={desktopLink} className="friends-text" data-testid="agent-share-retry-mac"><ArrowUpRight size={15} aria-hidden="true" /><span>重新打开 App</span></a>}
-    <a href={preview.macDownloadUrl || releaseUrl} target="_blank" rel="noopener noreferrer" className="friends-text" data-testid="agent-share-download"><ArrowDownToLine size={15} aria-hidden="true" /><span>下载 Mac 版</span></a>
+    {mac && <button type="button" className="friends-text" disabled={busy} data-testid="agent-share-open-mac" onClick={openDesktop}><ArrowUpRight size={15} aria-hidden="true" /><span>{t("card.action.openInApp")}</span></button>}
+    {mac && desktopLink && <a href={desktopLink} className="friends-text" data-testid="agent-share-retry-mac"><ArrowUpRight size={15} aria-hidden="true" /><span>{t("card.action.reopenApp")}</span></a>}
+    <a href={preview.macDownloadUrl || releaseUrl} target="_blank" rel="noopener noreferrer" className="friends-text" data-testid="agent-share-download"><ArrowDownToLine size={15} aria-hidden="true" /><span>{t("social.entry.downloadMac")}</span></a>
   </>;
   const portrait = sharedAgentPortrait(card);
   const avatar = <Avatar contact={portrait} />;
 
   if (view) return <section className="im-app agent-share-shell" data-testid="agent-share-card">
-    <aside className="im-list-panel agent-share-inbox" data-testid="agent-share-inbox" aria-label="会话列表">
+    <aside className="im-list-panel agent-share-inbox" data-testid="agent-share-inbox" aria-label={t("card.inbox.label")}>
       <div className="agent-share-inbox-title"><MessageCircle size={17} aria-hidden="true" />Pile In</div>
       <div className="im-chat-row selected" aria-current="true">
         {avatar}
-        <span className="im-row-copy"><strong>{card.name}</strong><small>{view.access === "pending" ? "等待审批" : card.ownerName + " 分享的 Agent"}</small></span>
+        <span className="im-row-copy"><strong>{card.name}</strong><small>{view.access === "pending" ? t("card.inbox.waitingApproval") : t("card.shared.by", { owner: card.ownerName })}</small></span>
       </div>
     </aside>
-    <section className="im-main agent-share-chat" aria-label={`与 ${card.name} 的对话`} data-testid="agent-share-conversation" data-access={view.access}>
+    <section className="im-main agent-share-chat" aria-label={t("card.chat.label", { name: card.name })} data-testid="agent-share-conversation" data-access={view.access}>
       <header className="im-header im-conversation-header">
-        <button type="button" className="im-chat-identity" onClick={() => setProfileOpen(true)} data-testid="agent-share-profile-open" aria-label={`查看 ${card.name} 的名片`}>
+        <button type="button" className="im-chat-identity" onClick={() => setProfileOpen(true)} data-testid="agent-share-profile-open" aria-label={t("card.chat.profileLabel", { name: card.name })}>
           {avatar}
-          <span><strong data-testid="agent-share-name">{card.name}<ChevronRight size={13} aria-hidden="true" /></strong><small>{card.ownerName} 分享的 Agent</small></span>
+          <span><strong data-testid="agent-share-name">{card.name}<ChevronRight size={13} aria-hidden="true" /></strong><small>{t("card.shared.by", { owner: card.ownerName })}</small></span>
         </button>
         {!appWindow && <div className="friends-panel agent-share-header-actions">{desktopActions}</div>}
       </header>
       {problem && <p role="alert" className="im-error-banner" data-testid="agent-share-error">{problem}</p>}
-      <div className="im-timeline" role="log" aria-label="对话消息" data-testid="agent-share-timeline" ref={list} onScroll={event => {
+      <div className="im-timeline" role="log" aria-label={t("card.chat.messagesLabel")} data-testid="agent-share-timeline" ref={list} onScroll={event => {
         const node = event.currentTarget;
         nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100;
         if (nearBottom.current) setNewMessages(false);
       }}>
         <AgentShareMessages card={card} messages={view.messages} onProfile={() => setProfileOpen(true)}
-          onError={setProblem} onCopied={() => setCopyNotice("已复制消息")} />
-        {outgoing?.abandoned && <ChatBubble incoming={false} label="已放弃的消息" testId="agent-share-abandoned-message">
+          onError={setProblem} onCopied={() => setCopyNotice(t("card.notice.copied"))} />
+        {outgoing?.abandoned && <ChatBubble incoming={false} label={t("card.pending.abandonedLabel")} testId="agent-share-abandoned-message">
           <p className="im-pending-chat-text">{outgoing.text}</p>
-          <p className="im-message-notice" role="status">已放弃，可能已经发出。</p>
+          <p className="im-message-notice" role="status">{t("card.pending.abandonedNotice")}</p>
         </ChatBubble>}
         {outgoing?.abandoned && <p className="im-message-notice" role="status" data-testid="agent-share-abandoned-note">
-          已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
+          {t("card.pending.abandonedNote")}</p>}
         {outgoing?.abandoned && draft.trim() && draft.trim() !== outgoing.text && <p className="im-message-notice" role="status" data-testid="agent-share-abandoned-changed">
-          内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
-        {outgoing && !outgoing.abandoned && <ChatBubble incoming={false} label="待发消息" testId="agent-share-pending-message">
+          {t("card.pending.abandonedChanged")}</p>}
+        {outgoing && !outgoing.abandoned && <ChatBubble incoming={false} label={t("card.pending.label")} testId="agent-share-pending-message">
           <p className="im-pending-chat-text">{outgoing.text}</p>
-          {!busy && <p className="im-message-notice" role="status">发送尚未确认</p>}
+          {!busy && <p className="im-message-notice" role="status">{t("card.pending.unconfirmed")}</p>}
           {!busy && !locked && <>
-            <button className="im-text-button" type="button" data-testid="agent-share-pending-retry" onClick={() => transmit(outgoing)}>重试发送</button>
+            <button className="im-text-button" type="button" data-testid="agent-share-pending-retry" onClick={() => transmit(outgoing)}>{t("card.pending.retry")}</button>
             <button className="im-text-button" type="button" data-testid="agent-share-pending-discard" onClick={() => {
               const scope = cardSendScope(outgoing.conversationId);
               const createdAt = readChatSend(scope)?.createdAt ?? new Date().toISOString();
@@ -430,12 +433,12 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
                 pending.current = { ...outgoing, abandoned: true };
                 setOutgoing({ ...outgoing, abandoned: true });
               }
-            }}>放弃这条消息</button>
+            }}>{t("card.pending.discard")}</button>
           </>}
         </ChatBubble>}
         {!outgoing && !view.messages.length && <div className="im-conversation-start"
           {...shareMotionAttributes(locked || view.shareExpired ? undefined : card.onboarding?.motion)}>
-          {avatar}<h2 data-testid="agent-share-empty-title">{view.shareExpired ? "暂无历史消息" : <>和 {card.name} 聊聊</>}</h2>
+          {avatar}<h2 data-testid="agent-share-empty-title">{view.shareExpired ? t("card.empty.noHistory") : t("card.empty.startChat", { name: card.name })}</h2>
           {!view.shareExpired && card.description && <p data-testid="agent-share-description">{card.description}</p>}
           {!view.shareExpired && !locked && <AgentShareGuideContent guide={card.onboarding}
             disabled={busy || view.busy || draft.length > 0} onPick={text => {
@@ -445,53 +448,53 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
             }} />}
         </div>}
       </div>
-      {newMessages && <button type="button" className="im-new-messages" onClick={scrollToLatest}><ArrowDown size={16} />回到最新</button>}
+      {newMessages && <button type="button" className="im-new-messages" onClick={scrollToLatest}><ArrowDown size={16} />{t("card.action.backToLatest")}</button>}
       <span role="status" className="agent-share-copy-notice">{copyNotice}</span>
       {status && <div className="agent-share-status">
         <span role="status" data-testid="agent-share-status">
           {locked && <ShieldCheck size={17} aria-hidden="true" />}{status}
         </span>
         {view.access === "pending" && view.pendingRequestId && <button type="button" className="text-button"
-          disabled={busy} onClick={withdraw} data-testid="agent-share-withdraw-request">撤回申请</button>}
+          disabled={busy} onClick={withdraw} data-testid="agent-share-withdraw-request">{t("card.action.withdrawRequest")}</button>}
       </div>}
       {!locked && paste.dropped > 0 && <p className="friends-muted" role="status" data-testid="agent-share-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
-      {!locked && controlDraft && <p className="friends-muted" role="status" data-testid="agent-share-control-notice">{controlCharactersNotice}
+      {!locked && controlDraft && <p className="friends-muted" role="status" data-testid="agent-share-control-notice">{controlCharactersNotice()}
         <button type="button" className="text-button" data-testid="agent-share-control-cleanup" onClick={() => {
           editDraft(stripControlCharacters(draft));
           composerInput.current?.focus();
-        }}>清理控制字符</button></p>}
+        }}>{t("friends.chat.cleanControl")}</button></p>}
       {!locked && <form className="im-composer-area" onSubmit={send}>
         <ChatComposer tools={<ComposerEmojiButton input={composerInput} onChange={editDraft} disabled={view.busy} />}
           send={<ChatSendButton testId="agent-share-send" disabled={busy || Boolean(outgoing && !outgoing.abandoned) || view.busy || !draft.trim() || controlDraft} sending={busy} />}>
-          <textarea ref={composerInput} aria-label={`给 ${card.name} 的消息`} data-testid="agent-share-message-input" placeholder="发送消息…" rows={1} maxLength={4000}
+          <textarea ref={composerInput} aria-label={t("card.composer.label", { name: card.name })} data-testid="agent-share-message-input" placeholder={t("friends.chat.composerPlaceholder")} rows={1} maxLength={4000}
             value={draft} onChange={event => editDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
         </ChatComposer>
       </form>}
     </section>
-    {profileOpen && <Modal title="Agent 名片" className="im-dialog agent-shared-profile-dialog" onClose={() => setProfileOpen(false)}>
+    {profileOpen && <Modal title={t("card.title.card")} className="im-dialog agent-shared-profile-dialog" onClose={() => setProfileOpen(false)}>
       <SharedAgentProfile card={card} />
     </Modal>}
   </section>;
 
   return <section className="friends-panel agent-share-card" data-testid="agent-share-card" {...shareMotionAttributes(card.onboarding?.motion)}>
     <SharedAgentProfile card={card} landing />
-    {card.expiresAt && <p className="friends-muted">有效至 {new Date(card.expiresAt).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}</p>}
+    {card.expiresAt && <p className="friends-muted">{t("card.landing.validUntil", { date: new Date(card.expiresAt).toLocaleString(intlTag(activeLocale()), { dateStyle: "medium", timeStyle: "short" }) })}</p>}
     {problem && <p role="alert" className="friends-error" data-testid="agent-share-error">{problem}</p>}
 
-    {preview.declined ? <p className="friends-muted" role="status">你已拒绝这次邀请，可以请对方重新分享。</p> :
+    {preview.declined ? <p className="friends-muted" role="status">{t("card.landing.declined")}</p> :
       publicCard || preview.eligible ? <form className="agent-share-start" onSubmit={event => { event.preventDefault(); void open(); }}>
       {publicCard && <>
-        <p className="friends-muted">无需登录。发出第一条消息后，Agent 主人会先收到审批。</p>
-        <label className="friends-field">昵称（选填）<input maxLength={48} autoComplete="nickname" data-testid="agent-share-nickname"
+        <p className="friends-muted">{t("card.landing.publicHint")}</p>
+        <label className="friends-field">{t("card.landing.nickname")}<input maxLength={48} autoComplete="nickname" data-testid="agent-share-nickname"
           value={nickname} onChange={event => setNickname(event.target.value)} /></label>
       </>}
-      {card.requiresApproval && <p className="friends-muted">第一次发消息时，Agent 主人会先收到审批请求。</p>}
-      <button type="submit" className="friends-button primary share-onboarding-cue" disabled={busy} data-testid="agent-share-start"><MessageCircle size={17} aria-hidden="true" />在网页开始对话</button>
+      {card.requiresApproval && <p className="friends-muted">{t("card.landing.approvalHint")}</p>}
+      <button type="submit" className="friends-button primary share-onboarding-cue" disabled={busy} data-testid="agent-share-start"><MessageCircle size={17} aria-hidden="true" />{t("card.landing.start")}</button>
     </form> : preview.signedIn ? <div className="agent-share-start">
-      <p className="friends-muted" role="status">当前账号不在邀请范围内。请使用收到邀请的账号。</p>
-      <button type="button" className="friends-button" disabled={busy} data-testid="agent-share-switch-account" onClick={switchAccount}>切换账号</button>
+      <p className="friends-muted" role="status">{t("card.landing.notInvited")}</p>
+      <button type="button" className="friends-button" disabled={busy} data-testid="agent-share-switch-account" onClick={switchAccount}>{t("card.landing.switchAccount")}</button>
     </div> : <>
-      <p className="friends-muted">使用收到邀请的邮箱登录后，即可开始对话。</p>
+      <p className="friends-muted">{t("card.landing.signInHint")}</p>
       <FriendsSignIn available={preview.authAvailable} providers={preview.authProviders} onSignedIn={afterSignIn} />
     </>}
 

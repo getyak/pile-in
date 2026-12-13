@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import type { FriendsState } from "./Friends";
 import type { Person } from "./SocialProfile";
 import type { Message, Run, Thread } from "./types";
@@ -17,7 +18,7 @@ export function friendDraftTargetKey(scope: string, threadId: string, clientId: 
 export function readFriendDraftTarget(storage: Pick<Storage, "getItem">, key: string) {
   const code = storage.getItem(key);
   if (code === null) return undefined;
-  if (!friendCode.test(code)) throw new Error("无法核查原收件人。");
+  if (!friendCode.test(code)) throw new Error(t("friends.draft.recipientUncheckable"));
   return code;
 }
 
@@ -25,7 +26,7 @@ export function readFriendDraftTarget(storage: Pick<Storage, "getItem">, key: st
 export function confirmFriendDraftTarget(storage: Pick<Storage, "getItem" | "setItem">, key: string, code: string) {
   const original = readFriendDraftTarget(storage, key);
   if (original) return original;
-  if (!friendCode.test(code)) throw new Error("好友码无效。");
+  if (!friendCode.test(code)) throw new Error(t("friends.draft.invalidFriendCode"));
   storage.setItem(key, code);
   return code;
 }

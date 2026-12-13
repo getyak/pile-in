@@ -9,16 +9,33 @@ const fromSite = (path) => fileURLToPath(new URL(path, import.meta.url));
 const home = fromSite("./index.html");
 const guide = fromSite("./guide/index.html");
 const chineseGuide = fromSite("./guide/zh-cn/index.html");
+const taiwaneseGuide = fromSite("./guide/zh-tw/index.html");
+const japaneseGuide = fromSite("./guide/ja/index.html");
 const guideSources = new Map([
   [guide, fromSite("../../docs/getting-started.md")],
   [chineseGuide, fromSite("../../docs/getting-started.zh-CN.md")],
+  [taiwaneseGuide, fromSite("../../docs/getting-started.zh-TW.md")],
+  [japaneseGuide, fromSite("../../docs/getting-started.ja.md")],
 ]);
 
 export default defineConfig({
   base: "./",
   build: {
     rolldownOptions: {
-      input: [home, guide, chineseGuide, fromSite("./agents/index.html"), fromSite("./agents/zh-cn/index.html")],
+      input: [
+        home,
+        fromSite("./zh-cn/index.html"),
+        fromSite("./zh-tw/index.html"),
+        fromSite("./ja/index.html"),
+        guide,
+        chineseGuide,
+        taiwaneseGuide,
+        japaneseGuide,
+        fromSite("./agents/index.html"),
+        fromSite("./agents/zh-cn/index.html"),
+        fromSite("./agents/zh-tw/index.html"),
+        fromSite("./agents/ja/index.html"),
+      ],
     },
   },
   plugins: [{

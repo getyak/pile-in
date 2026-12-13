@@ -1,3 +1,4 @@
+import { t } from "../../shared/locale";
 import { EventStatus, EventTimeline, EventType, KnownMembership, MatrixEvent, Method, MsgType, RelationType, type MatrixClient, type Room } from "matrix-js-sdk";
 import { matrixAgentCardBody, matrixAgentCardDetailsKey, matrixAgentCardKey, matrixContactCardBody, matrixContactCardKey, matrixReactionEmoji, readMatrixAgentCard, readMatrixAgentCardDetails, readMatrixContactCard, type MatrixAgentCard, type MatrixContactCard, type MatrixMessage, type MatrixOwnAgentPresentation, type MatrixReactionEmoji } from "../../../../personal/src/matrix-contract";
 import { MATRIX_CONTACT_AGENT_PREVIEW, isMatrixMessageId, type MatrixOwnAgentReceipt } from "../../shared/federated-matrix";
@@ -15,7 +16,7 @@ const cleanName = (value: string) => value.replace(/[\u0000-\u001f\u007f\u202a-\
 export function matrixDisplayName(mxid: string, profile?: string): string {
   const name = cleanName((profile ?? "").replace(/\s*\(@[^\s()]+:[^\s()]+\)$/u, ""));
   if (name && !/^@[^:\s]+:/u.test(name)) return name;
-  return cleanName(mxid.match(/^@([^:]+):/u)?.[1] ?? "") || "联系人";
+  return cleanName(mxid.match(/^@([^:]+):/u)?.[1] ?? "") || t("matrixclient.fallback.contact");
 }
 
 function agentPresentation(value: unknown): MatrixOwnAgentPresentation | undefined {
@@ -182,24 +183,24 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
   options: { friendAgentPublicationId?: string; groupTurn?: MatrixGroupTurn; verifiedReplyTarget?: MatrixEvent } = {}): Promise<string> {
   const key = JSON.stringify([room.roomId, transactionId]);
   const stamp = agentPresentation(agent);
-  if (agent && !stamp) throw new Error("Agent 身份无效");
+  if (agent && !stamp) throw new Error(t("matrixclient.message.agentIdentityInvalid"));
   const card = readMatrixAgentCard(agentCard);
   const contact = readMatrixContactCard(contactCard);
-  if (agentCard && (!card || stamp || contactCard)) throw new Error("无效的 Agent 名片");
-  if (contactCard && (!contact || stamp)) throw new Error("无效的联系人名片");
+  if (agentCard && (!card || stamp || contactCard)) throw new Error(t("matrixclient.message.agentCardInvalid"));
+  if (contactCard && (!contact || stamp)) throw new Error(t("matrixclient.message.contactCardInvalid"));
   const body = card ? matrixAgentCardBody(card, text) : contact ? matrixContactCardBody(contact, text) : text;
   const offset = body.length - text.length;
   const mentions = readMatrixDisplayMentions(displayMentions.map(mention => ({ ...mention, start: mention.start + offset })), body);
-  if (!mentions) throw new Error("消息提及资料无效");
+  if (!mentions) throw new Error(t("matrixclient.message.mentionsInvalid"));
   const { friendAgentPublicationId } = options;
   const groupTurn = options.groupTurn && readMatrixGroupTurn(options.groupTurn);
-  if (options.groupTurn && !groupTurn) throw new Error("群 Agent 投递范围无效");
+  if (options.groupTurn && !groupTurn) throw new Error(t("matrixclient.message.groupDeliveryInvalid"));
   const encryptedQuote = (friendAgentPublicationId || stamp?.publicationId) ? replyTo : undefined;
   const fingerprint = JSON.stringify([body, stamp, replyTo, card, contact, mentionMxids, mentions, friendAgentPublicationId, groupTurn, encryptedQuote]);
   let active = sends.get(client);
   if (!active) sends.set(client, active = new Map());
   const pending = active.get(key);
-  const conflict = () => new Error("相同的发送标识对应不同消息");
+  const conflict = () => new Error(t("matrixclient.message.transactionMismatch"));
   if (pending) {
     if (pending.fingerprint !== fingerprint) throw conflict();
     return pending.result;
@@ -208,9 +209,9 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
   // The SDK removes a transaction from its pending index when the sync echo arrives.
   const existing = eventForTransaction(room, client.getUserId(), transactionId);
   if (existing) {
-    if (existing.isRedacted()) throw new Error("原消息已撤回");
+    if (existing.isRedacted()) throw new Error(t("matrixclient.message.originalRedacted"));
     if (existing.isDecryptionFailure() || existing.getType() === EventType.RoomMessageEncrypted) {
-      throw new Error("已有发送记录，等待原消息解密后可以确认");
+      throw new Error(t("matrixclient.message.awaitingDecryption"));
     }
     const content = existing.getOriginalContent();
     const existingMentions = content[MATRIX_DISPLAY_MENTIONS] === undefined ? mentions :
@@ -222,13 +223,13 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
   }
   if (existing && (existing.status === null || existing.status === EventStatus.SENT)) {
     const id = existing.getId();
-    if (!isMatrixMessageId(id)) throw new Error("原消息尚未取得发送回执");
+    if (!isMatrixMessageId(id)) throw new Error(t("matrixclient.message.originalNoReceipt"));
     return id;
   }
-  if (existing && existing.status !== EventStatus.NOT_SENT) throw new Error("消息正在发送，请稍后重试");
+  if (existing && existing.status !== EventStatus.NOT_SENT) throw new Error(t("matrixclient.message.sendingInProgress"));
 
   if (mentionMxids.some(mxid => mxid === client.getUserId() || room.getMember(mxid)?.membership !== KnownMembership.Join)) {
-    throw new MatrixMentionTargetError("仅可提及当前会话的成员");
+    throw new MatrixMentionTargetError(t("matrixclient.message.mentionMembersOnly"));
   }
 
   const { verifiedReplyTarget } = options;
@@ -237,7 +238,7 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
     acknowledgedEvent(verifiedReplyTarget) && readEncryptedMatrixMessages([verifiedReplyTarget]).some(message => message.text !== null);
   if (replyTo && !historicalReply &&
       !readEncryptedMatrixMessages(room.getLiveTimeline().getEvents()).some(message => message.id === replyTo && message.text !== null)) {
-    throw new Error("无法引用当前加密会话中的这条消息");
+    throw new Error(t("matrixclient.message.quoteUnavailable"));
   }
 
   const { details, ...legacyCard } = card ?? {};
@@ -251,7 +252,7 @@ export async function sendMatrixText(client: TextClient, room: Room, text: strin
     ...(replyTo ? { [replyWithoutFallback]: true, "m.relates_to": { "m.in_reply_to": { event_id: replyTo } } } : {}),
   }, transactionId)).then(receipt => {
     const id = receipt?.event_id;
-    if (!isMatrixMessageId(id)) throw new Error("消息尚未取得发送回执");
+    if (!isMatrixMessageId(id)) throw new Error(t("matrixclient.message.noReceipt"));
     return id;
   });
   active.set(key, { fingerprint, result });
@@ -269,7 +270,7 @@ export async function withScopedMatrixRecipients<T>(room: Room,
     const readRecipients = room.getEncryptionTargetMembers;
     const guardedRecipients = async () => {
       const members = await readRecipients.call(room);
-      if (!await stillAllowed(members)) throw new Error("私聊加密收件人已变化");
+      if (!await stillAllowed(members)) throw new Error(t("matrixclient.message.recipientChanged"));
       return members;
     };
     room.getEncryptionTargetMembers = guardedRecipients;
@@ -333,7 +334,7 @@ export async function setMatrixReaction(client: MatrixClient, room: Room, eventI
     const events = room.getLiveTimeline().getEvents();
     const sentMessage = events.some(event => event.getId() === eventId && acknowledgedEvent(event));
     if (!sentMessage || !readEncryptedMatrixMessages(events).some(message => message.id === eventId && message.text !== null)) {
-      throw new Error("当前没有可回应的原消息");
+      throw new Error(t("matrixclient.message.noOriginalToAnswer"));
     }
     const own = [...matrixAnnotations(events)].filter(event => event.target === eventId && event.sender === client.getUserId());
     const retained = own.find(event => event.emoji === emoji);

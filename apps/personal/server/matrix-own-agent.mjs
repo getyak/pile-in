@@ -7,6 +7,7 @@ import { executeLocalAgent } from './local-agents.mjs';
 import { conversationPrompt } from './runtime.mjs';
 import { APIError, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
+import { t } from './i18n.mjs';
 
 const jobs = 'matrix_dm_agent_job';
 const groupConsents = 'matrix_group_agent_consent';
@@ -14,10 +15,10 @@ const runtimes = ['codex', 'claude', 'pi'];
 const runtimeLabels = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
 const active = ['queued', 'running', 'verifying'];
 const failed = ['blocked', 'failed', 'unknown'];
-const invalid = () => new APIError(400, 'matrix_dm_agent_invalid', '原私聊或 Agent 消息格式无效');
-const unavailable = () => new APIError(409, 'matrix_dm_agent_unavailable', '这位本机 Agent 当前无法回应私聊');
-const scopeChanged = () => new APIError(403, 'matrix_dm_agent_scope_changed', '原私聊、账号或设备已变化');
-const conflict = () => new APIError(409, 'idempotency_conflict', '同一发送标识对应的私聊、Agent 或文本已变化');
+const invalid = () => new APIError(400, 'matrix_dm_agent_invalid', t('serverconnect.ownagent.invalid'));
+const unavailable = () => new APIError(409, 'matrix_dm_agent_unavailable', t('serverconnect.ownagent.unavailable'));
+const scopeChanged = () => new APIError(403, 'matrix_dm_agent_scope_changed', t('serverconnect.ownagent.scopeChanged'));
+const conflict = () => new APIError(409, 'idempotency_conflict', t('serverconnect.ownagent.idempotencyConflict'));
 const token = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,512}$/u.test(value);
 const mxid = value => token(value) && /^@[^:]+:.+$/u.test(value);
 const groupGrantId = value => typeof value === 'string' &&
@@ -172,7 +173,7 @@ export class MatrixOwnAgentRuns {
   }
 
   assertWorkspace() {
-    if (this.isSuspended()) throw new APIError(409, 'workspace_switching', '工作区正在切换，没有接受新的操作');
+    if (this.isSuspended()) throw new APIError(409, 'workspace_switching', t('serverconnect.ownagent.workspaceSwitching'));
   }
 
   localContact(agentId, expected) {

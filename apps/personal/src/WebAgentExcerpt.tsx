@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { Modal } from "./ConversationPanels";
 import { useFriendsAccount } from "./FriendsAccount";
 import { RequestError } from "./api";
@@ -13,7 +15,8 @@ export type WebExcerptSource = { threadId: string; messageId: string; reviewedRe
 type Target = { conversationId: string; cardId: string; ownerCode: string; name: string; detail: string; href: string };
 type Review = { target: Target; start: number; end: number };
 type Receipt = Pick<OwnedExcerptReceipt, "clientId" | "conversationId"> & { accepted: boolean };
-const shareDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium" });
+/** When the excerpt was received, in the active language. */
+const shareDate = () => dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" });
 const maximumExcerptLength = 2000;
 const rejectedSendCodes = new Set(["card_access_denied", "card_busy", "card_rate_limited", "card_request_changed",
   "card_share_expired", "card_unavailable", "friend_login_changed", "friend_login_required", "invalid_input",
@@ -37,12 +40,14 @@ function excerptTargets(conversations: readonly ReceivedAgentInvitation[], now: 
     const link = url && readFriendShareUrl(url, location.origin);
     if (audience !== "friend" || !conversationId || !link || link.kind !== "card" || action !== "chat" || !expiresAt ||
         !Number.isFinite(createdAt) || Math.abs(createdAt) > 8.64e15) return [];
-    const received = `${owner.name} · ${shareDate.format(createdAt)} 收到`;
+    const date = shareDate().format(createdAt);
+    const received = t("webworkspace.excerpt.received", { owner: owner.name, date });
     const label = `${agent.name} · ${received}`;
     const ordinal = 1 + (counts.get(label) ?? 0);
     counts.set(label, ordinal);
     return [{ conversationId, cardId: invitation.id, ownerCode: owner.code, name: agent.name,
-      detail: ordinal === 1 ? received : `${received}（${ordinal}）`, href: friendShareUrl(location.origin, link) }];
+      detail: ordinal === 1 ? received : t("webworkspace.excerpt.receivedMore", { owner: owner.name, date, ordinal }),
+      href: friendShareUrl(location.origin, link) }];
   });
 }
 
@@ -54,6 +59,7 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
   onFinished: (clientId: string) => void;
   onClose: () => void; onSessionChanged: () => void;
 } & ({ source: WebExcerptSource; recovery?: never } | { source?: never; recovery: OwnedExcerptReceipt })) {
+  useI18n();
   const { browserAuthEpoch, getSnapshot } = useFriendsAccount();
   const scope = useRef({ epoch: browserAuthEpoch, url: location.href });
   const request = useRef<AbortController | null>(null);
@@ -120,7 +126,7 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
     void operation(signal).catch(failure => {
       if (!inScope(signal)) return;
       if (webSessionChanged(failure)) { onSessionChanged(); return; }
-      setError(failure instanceof RequestError ? failure.message : "暂时无法核对，请重试。");
+      setError(failure instanceof RequestError ? failure.message : t("webworkspace.excerpt.error.check"));
     }).finally(() => {
       if (request.current !== controller) return;
       request.current = null;
@@ -136,7 +142,7 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
       const proof = await receivedAgentExcerptTarget(destination, signal);
       if (!inScope(signal)) return;
       if (proof.cardId !== review.target.cardId || proof.ownerCode !== review.target.ownerCode || !proof.targetBinding) {
-        throw new RequestError("好友 Agent 的原会话已改变。", "card_conversation_changed", 409);
+        throw new RequestError(t("webworkspace.excerpt.error.targetChanged"), "card_conversation_changed", 409);
       }
       const fresh = await openOwnedWorkspaceThread(actorCode, sourceId, agentId,
         { operation: "read", threadId: source.threadId, clientId: crypto.randomUUID() }, signal);
@@ -145,12 +151,12 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
       const [message] = matches;
       if (fresh.id !== source.threadId || fresh.truncated || !fresh.readRequestId ||
           matches.length !== 1 || message?.role !== "assistant" || message.text !== source.text) {
-        throw new RequestError("来源回复已改变。请关闭后重新选择摘录。", "owned_workspace_changed", 409);
+        throw new RequestError(t("webworkspace.excerpt.error.sourceChanged"), "owned_workspace_changed", 409);
       }
       const clientId = crypto.randomUUID();
       const attempt = { clientId, conversationId: destination.conversationId, accepted: false };
       if (!onBegin(source.threadId, destination.conversationId, clientId)) {
-        throw new RequestError("当前无法保存发送回执。请关闭后重新打开摘录。", "card_excerpt_receipt_unavailable", 409);
+        throw new RequestError(t("webworkspace.excerpt.error.receipt"), "card_excerpt_receipt_unavailable", 409);
       }
       try {
         const result = await sendReceivedAgentExcerpt({ ...destination, sourceId, agentId, threadId: source.threadId,
@@ -184,50 +190,50 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
     run(signal => confirmReceipt(receipt, signal));
   }
 
-  return <Modal title="发送回复摘录" className="web-excerpt-dialog" onClose={() => { request.current?.abort(); onClose(); }}>
+  return <Modal title={t("webworkspace.excerpt.title")} className="web-excerpt-dialog" onClose={() => { request.current?.abort(); onClose(); }}>
     <div ref={body} className="web-excerpt" data-testid="web-owned-excerpt">
       {error && <p role="alert">{error}</p>}
       {receipt ? <>
         <p ref={node => { stageFocus.current = node; }} tabIndex={-1} role="status" data-testid="web-owned-excerpt-result">{receipt.accepted
-          ? "摘录已加入原会话。" : "暂时无法确认是否已提交。可核对发送结果或查看原会话。"}</p>
+          ? t("webworkspace.excerpt.result.accepted") : t("webworkspace.excerpt.result.unconfirmed")}</p>
         {receiptTarget && <p>{receiptTarget.name} · {receiptTarget.detail}</p>}
         <div className="web-excerpt-actions">
           {!receipt.accepted && <button type="button" className="web-button" disabled={busy} onClick={checkReceipt}
-            data-testid="web-owned-excerpt-receipt">核对发送结果</button>}
+            data-testid="web-owned-excerpt-receipt">{t("webworkspace.excerpt.action.checkResult")}</button>}
           {!receipt.accepted && <button type="button" className="web-button" disabled={busy}
-            onClick={() => { onFinished(receipt.clientId); onClose(); }}>结束核对</button>}
-          {receiptTarget && <a href={receiptTarget.href} className="web-button" data-testid="web-owned-excerpt-open-target">查看原会话</a>}
+            onClick={() => { onFinished(receipt.clientId); onClose(); }}>{t("webworkspace.excerpt.action.endCheck")}</button>}
+          {receiptTarget && <a href={receiptTarget.href} className="web-button" data-testid="web-owned-excerpt-open-target">{t("webworkspace.approval.action.openConversation")}</a>}
         </div>
       </> : review && source ? <form onSubmit={send} className="web-excerpt">
         <div ref={node => { stageFocus.current = node; }} tabIndex={-1} className="web-excerpt-destination">
-          <p>发送给 <strong>{review.target.name}</strong></p>
+          <p>{t("friends.chat.sendTo")} <strong>{review.target.name}</strong></p>
           <small>{review.target.detail}</small>
         </div>
         <blockquote data-testid="web-owned-excerpt-preview">{source.text.slice(review.start, review.end)}</blockquote>
-        {busy && <p role="status">正在核对来源回复及好友授权…</p>}
+        {busy && <p role="status">{t("webworkspace.excerpt.status.checking")}</p>}
         <div className="web-excerpt-actions">
           <button type="button" className="web-button" disabled={busy} onClick={() => { setError(""); setReview(undefined); }}>
-            返回编辑</button>
-          <button type="submit" className="web-button web-primary" disabled={busy} data-testid="web-owned-excerpt-send">确认发送</button>
+            {t("webworkspace.excerpt.action.backToEdit")}</button>
+          <button type="submit" className="web-button web-primary" disabled={busy} data-testid="web-owned-excerpt-send">{t("webworkspace.excerpt.action.confirmSend")}</button>
         </div>
       </form> : source && <form className="web-excerpt" onSubmit={preview}>
-        <label>在来源回复中选择要发送的文字
+        <label>{t("webworkspace.excerpt.source.select")}
           <textarea ref={node => { sourceInput.current = node; stageFocus.current = node; }} rows={7} readOnly
             value={source.text} data-testid="web-owned-excerpt-source" />
         </label>
-        {excerpt.length > maximumExcerptLength && <p role="status">这段选择超过发送上限，请缩短后重试。</p>}
-        <label>好友 Agent 会话
+        {excerpt.length > maximumExcerptLength && <p role="status">{t("webworkspace.excerpt.tooLong")}</p>}
+        <label>{t("webworkspace.excerpt.target.label")}
           <select value={target?.conversationId ?? ""} onChange={event => setConversationId(event.target.value)}
             data-testid="web-owned-excerpt-target">
-            <option value="">选择已获准的会话</option>
+            <option value="">{t("webworkspace.excerpt.target.placeholder")}</option>
             {targets.map(item => <option key={item.conversationId} value={item.conversationId}>{item.name} · {item.detail}</option>)}
           </select>
         </label>
-        {!targets.length && <p>当前没有已获准的好友 Agent 会话。</p>}
+        {!targets.length && <p>{t("webworkspace.excerpt.empty.targets")}</p>}
         <div className="web-excerpt-actions">
-          {hasMore && <button type="button" className="web-button" onClick={onMore}>加载更多会话</button>}
+          {hasMore && <button type="button" className="web-button" onClick={onMore}>{t("webworkspace.excerpt.action.loadMore")}</button>}
           <button type="submit" className="web-button web-primary" disabled={!target || !selectionValid}
-            data-testid="web-owned-excerpt-review">预览摘录</button>
+            data-testid="web-owned-excerpt-review">{t("webworkspace.excerpt.action.preview")}</button>
         </div>
       </form>}
     </div>

@@ -1,6 +1,6 @@
 # Pile In 文档
 
-[上手、部署、Agent 注册与收发验收](getting-started.zh-CN.md) · [English setup guide](getting-started.md)
+[上手、部署、Agent 注册与收发验收](getting-started.zh-CN.md) · [English setup guide](getting-started.md) · [繁體中文上手指南](getting-started.zh-TW.md) · [日本語セットアップガイド](getting-started.ja.md)
 
 主仓库为 [getyak/pile-in](https://github.com/getyak/pile-in)。当前说明、接口契约和历史研究分别阅读。
 
@@ -28,6 +28,7 @@
 | 审批如何显示、处理和保留？ | [审批中心](personal/approval-center.md) · [审批领域架构提案](superpowers/specs/2026-11-13-approval-architecture-design.md) |
 | 好友、群、Agent 和工作区如何走向联邦？ | [联邦 IM 架构设计](superpowers/specs/2026-11-29-federated-im-design.md)（设计提案） |
 | 界面和状态怎样呈现？ | [品牌与迁移](branding.md)、[交互设计](design.md)、[视觉语言](personal/visual-language.md) |
+| 界面支持哪些语言，怎样切换？ | [多语言设计](personal/i18n-design.md)、[多语言术语表](personal/i18n-glossary.md) |
 | 已交付什么，后续做什么？ | [路线图](roadmap.md)、[实施方案](plans/architecture-evolution.md) |
 | 去哪里开发和提交？ | [仓库迁移](repository.md)、[贡献说明](../CONTRIBUTING.md) |
 

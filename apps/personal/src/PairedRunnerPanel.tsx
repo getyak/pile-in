@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { AppWindow, Laptop, Terminal } from "lucide-react";
 import { ShareField } from "./FriendShare";
 import { RichText } from "./Markdown";
@@ -22,28 +24,31 @@ type Pair = { code: string; expiresAt: string };
 type PendingSend = { clientId: string; text: string; jobId?: string; detached?: true; abandoned?: true };
 type Draft = { text: string; pending: PendingSend | null };
 
-const failureReason: Record<string, string> = {
-  execution_timeout: "本机 Agent 等待超时。", runner_stopped: "运行器停止，本次回复未完成。",
-  queue_timeout: "运行器未在时限内领取消息。", lease_expired: "与运行器失去联系，本次回复未完成。",
-  stop_unconfirmed: "无法确认本机进程已经停止。", runner_revoked: "配对已撤销。",
+const failureIds: Record<string, MessageId> = {
+  execution_timeout: "runner.failure.executionTimeout", runner_stopped: "runner.failure.runnerStopped",
+  queue_timeout: "runner.failure.queueTimeout", lease_expired: "runner.failure.leaseExpired",
+  stop_unconfirmed: "runner.failure.stopUnconfirmed", runner_revoked: "runner.failure.runnerRevoked",
 };
-const turnStatus = { queued: "正在等待本机领取。", running: "本机 Agent 正在回复。", cancelling: "正在等待本机确认停止。", cancelled: "已取消。" };
-const statusNotes: Partial<Record<PairedRunner["status"], string>> = {
-  waiting: "这台设备还没有启动运行器。在设备上运行 node runner.mjs run 之后即可发送。",
-  offline: "设备已离线。恢复连接后可以继续发送，已提交的消息不会重复执行。",
-  stopped: "运行器已停止。在设备上重新启动后可以继续发送。",
-  configuration_changed: "设备上的助手配置有变化。请在设备上运行 node runner.mjs doctor 检查后再发送。",
-  stop_unconfirmed: "上一次停止没有确认。请在设备上检查残留进程，再重新启动运行器。",
-  revoked: "配对已撤销，这台设备不能再接收消息。",
+const turnStatusIds = { queued: "runner.turn.queued", running: "runner.turn.running", cancelling: "runner.turn.cancelling", cancelled: "runner.turn.cancelled" } as const;
+const statusNoteIds: Partial<Record<PairedRunner["status"], MessageId>> = {
+  waiting: "runner.note.waiting",
+  offline: "runner.note.offline",
+  stopped: "runner.note.stopped",
+  configuration_changed: "runner.note.configurationChanged",
+  stop_unconfirmed: "runner.note.stopUnconfirmed",
+  revoked: "runner.note.revoked",
 };
-const statusNote = (runner: PairedRunner) => runner.ready ? undefined : statusNotes[runner.status];
+const statusNote = (runner: PairedRunner) => {
+  const id = runner.ready ? undefined : statusNoteIds[runner.status];
+  return id ? t(id) : undefined;
+};
 const archivePath = "/downloads/pile-in-runner";
 const platforms = [
-  { id: "darwin", label: "macOS", detail: "", Icon: Laptop },
-  { id: "wsl2", label: "Windows", detail: "需要 WSL 2", Icon: AppWindow },
-  { id: "linux", label: "Linux", detail: "", Icon: Terminal },
+  { id: "darwin", label: "macOS", detailId: "", Icon: Laptop },
+  { id: "wsl2", label: "Windows", detailId: "runner.platform.wsl2Detail", Icon: AppWindow },
+  { id: "linux", label: "Linux", detailId: "", Icon: Terminal },
 ] as const;
-const message = (error: unknown) => error instanceof RequestError ? error.message : "暂时无法连接本机运行器。";
+const message = (error: unknown) => error instanceof RequestError ? error.message : t("runner.error.connect");
 const shellArgument = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
 const readChat = (actorCode: string | undefined, runnerId: string, signal?: AbortSignal, before?: string) =>
   pairedRunnerAction<Chat>(actorCode, "chat", { runnerId, limit: 30, ...(before ? { before } : {}) }, signal);
@@ -88,6 +93,7 @@ export function PairedRunnerPanel(props: PairedRunnerPanelProps) {
 }
 
 function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conversationId, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
+  useI18n();
   const [expanded, setExpanded] = useState(false);
   const unfolded = Boolean(conversationId || heading) || expanded;
   const [runners, setRunners] = useState<PairedRunner[]>([]);
@@ -272,7 +278,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     if (!input) return;
     if (!retry) {
       if (!saveDraft(runnerId, "", input, true)) {
-        setError("无法在此设备保存待发消息，草稿已保留。");
+        setError(t("friends.group.draftSaveFailed"));
         return;
       }
       selectPending(input);
@@ -293,7 +299,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
 
   const waiting = chat?.turns.some(turn => ["queued", "running", "cancelling"].includes(turn.status));
   const downloads = <>
-    <a className="friends-text" href={archivePath} download data-testid="runner-download">下载运行器</a>
+    <a className="friends-text" href={archivePath} download data-testid="runner-download">{t("runner.download")}</a>
     <a className="friends-text" href="/downloads/pile-in-runner-checksum" download>SHA-256</a>
   </>;
   const management = !sessionInvalid && !conversationId && <>
@@ -307,18 +313,18 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
               setNotice("");
               setError("");
             }}>
-            <Laptop size={15} aria-hidden="true" /> {setupOpen ? "收起接入步骤" : "添加设备"}
+            <Laptop size={15} aria-hidden="true" /> {setupOpen ? t("runner.setup.collapse") : t("runner.setup.add")}
           </button>
           {!heading && !setupOpen && downloads}
         </div>
       </div>
       {setupOpen && <div className="runner-setup" id={setupId} data-testid="runner-setup">
         <fieldset className="runner-platforms" disabled={busy} data-testid="runner-platform">
-          <legend>选择运行 Agent 的主机系统</legend>
+          <legend>{t("runner.setup.platformLegend")}</legend>
           <div className="runner-platform-options">
-            {platforms.map(({ id, label, detail, Icon }) => <label className="runner-platform-option" key={id}>
+            {platforms.map(({ id, label, detailId, Icon }) => <label className="runner-platform-option" key={id}>
               <Icon size={19} aria-hidden="true" />
-              <span><strong>{label}</strong>{detail && <small>{detail}</small>}</span>
+              <span><strong>{label}</strong>{detailId && <small>{t(detailId)}</small>}</span>
               <input type="radio" name={setupId} value={id} checked={platform === id} data-testid={`runner-platform-${id}`}
                 onChange={() => {
                   setPlatform(id);
@@ -331,14 +337,14 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         </fieldset>
         {platform && <>
           <section className="runner-setup-step">
-            <h3>准备运行环境</h3>
+            <h3>{t("runner.setup.prepare")}</h3>
             {platform === "wsl2" && <div className="runner-wsl-help" data-testid="runner-wsl-help">
-              <p>在 PowerShell 运行 <code>wsl --list --verbose</code>，确认发行版为版本 2。用 <code>wsl --distribution &lt;发行版名称&gt;</code> 进入该发行版，再运行 <code>cd ~</code>。</p>
-              <p>请在同一个 WSL 2 发行版内安装 Node.js、配置助手并执行下面的命令。</p>
-              <p>原生 Windows 入口尚未开放，目前只提供已验收的 WSL 2 路径。</p>
-              <a className="friends-text" href="https://learn.microsoft.com/windows/wsl/install" target="_blank" rel="noreferrer">安装 WSL 2</a>
+              <p>{t("runner.wsl.checkBefore")}<code>wsl --list --verbose</code>{t("runner.wsl.checkAfter")}<code>{t("runner.wsl.distroCommand")}</code>{t("runner.wsl.distroAfter")}<code>cd ~</code>{t("runner.wsl.homeAfter")}</p>
+              <p>{t("runner.wsl.sameDistro")}</p>
+              <p>{t("runner.wsl.nativeUnavailable")}</p>
+              <a className="friends-text" href="https://learn.microsoft.com/windows/wsl/install" target="_blank" rel="noreferrer">{t("runner.wsl.installLink")}</a>
             </div>}
-            <label className="friends-field">主机上已配置的助手
+            <label className="friends-field">{t("runner.setup.harness")}
               <select value={harness} disabled={busy} data-testid="runner-harness" onChange={event => {
                 setHarness(event.target.value as PairedRunner["harness"]);
                 setPair(undefined);
@@ -349,34 +355,34 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
                 <option value="pi">Pi</option>
               </select>
             </label>
-            <ShareField label={platform === "wsl2" ? "在 WSL 终端下载并解压" : "在主机终端下载并解压"}
+            <ShareField label={platform === "wsl2" ? t("runner.setup.downloadWsl") : t("runner.setup.downloadHost")}
               value={`curl -fSLo pile-in-runner.tar.gz ${shellArgument(location.origin + archivePath)} && tar -xzf pile-in-runner.tar.gz && cd agentroom-runner`}
               testId="runner-install-command" onCopied={setNotice} />
             <div className="friends-actions">{downloads}</div>
-            <p className="friends-muted">需要 Node.js 22.13+。在解压目录运行 <code>node runner.mjs doctor --harness {harness}</code> 检查配置。</p>
+            <p className="friends-muted">{t("runner.setup.doctorBefore")}<code>node runner.mjs doctor --harness {harness}</code>{t("runner.setup.doctorAfter")}</p>
           </section>
           <section className="runner-setup-step">
-            <h3>配对并启动</h3>
-            {!pair && <p className="friends-muted">配置检查通过后，生成五分钟内有效的配对码。</p>}
+            <h3>{t("runner.setup.pairTitle")}</h3>
+            {!pair && <p className="friends-muted">{t("runner.setup.pairHint")}</p>}
             <button className={`friends-button${pair ? "" : " primary"}`} type="button" disabled={busy} data-testid="runner-pair-start"
               onClick={() => void apply(async () => setPair(await pairedRunnerAction<Pair>(accountScope, "start-pair", { platform, harness })))}>
-              {pair ? "重新生成配对码" : "生成配对码"}
+              {pair ? t("runner.setup.pairRegenerate") : t("runner.setup.pairGenerate")}
             </button>
             {pair && <>
-              <ShareField label="在解压目录运行配对命令" value={`node runner.mjs pair --origin ${shellArgument(location.origin)} --harness ${harness}`}
+              <ShareField label={t("runner.setup.pairCommandLabel")} value={`node runner.mjs pair --origin ${shellArgument(location.origin)} --harness ${harness}`}
                 testId="runner-pair-command" onCopied={setNotice} />
-              {!pairExpired && <ShareField label="一次性配对码" value={pair.code} testId="runner-pair-code" onCopied={setNotice} />}
-              <p className="friends-muted">将配对码粘贴到终端提示中。配对后运行 <code>node runner.mjs run</code>，等主机显示「在线 · 就绪」。</p>
+              {!pairExpired && <ShareField label={t("runner.setup.pairCodeLabel")} value={pair.code} testId="runner-pair-code" onCopied={setNotice} />}
+              <p className="friends-muted">{t("runner.setup.pairRunBefore")}<code>node runner.mjs run</code>{t("runner.setup.pairRunAfter", { status: t("runner.status.ready") })}</p>
               {pairExpired
-                ? <small role="status" data-testid="runner-pair-expired">配对码已过期，请重新生成。</small>
-                : <small>配对码有效至 <time dateTime={pair.expiresAt}>{new Date(pair.expiresAt).toLocaleTimeString()}</time>。</small>}
+                ? <small role="status" data-testid="runner-pair-expired">{t("runner.pair.expired")}</small>
+                : <small>{t("runner.pair.validBefore")}<time dateTime={pair.expiresAt}>{new Date(pair.expiresAt).toLocaleTimeString(intlTag(activeLocale()))}</time>{t("runner.pair.validAfter")}</small>}
             </>}
           </section>
           {notice && <small role="status">{notice}</small>}
         </>}
       </div>}
       {catalogRead && runners.length === 0 && <p className="friends-muted" role="status" data-testid="runner-empty">
-        还没有连接设备。
+        {t("runner.empty")}
       </p>}
       {runners.map(runner => <div className="friends-row" key={runner.id}>
         <button className="friends-person" type="button" disabled={busy} aria-pressed={selected === runner.id}
@@ -389,13 +395,13 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     {(error || connectionError) && <div className="friends-error" role="alert" data-testid="runner-error">{error || connectionError}</div>}
     {management}
     {!sessionInvalid && <>
-      {selected && !chat && !connectionError && <small role="status">正在读取本机对话…</small>}
+      {selected && !chat && !connectionError && <small role="status">{t("runner.loading")}</small>}
       {chat && <section className="friends-chat runner-conversation" data-testid="runner-chat">
         <div className="friends-row">
           <span><strong>{chat.runner.name}</strong><small>{pairedRunnerSummary(chat.runner)}</small>
-            {chat.runner.lastSeenAt && <small>上次连接 <time dateTime={chat.runner.lastSeenAt}>{new Date(chat.runner.lastSeenAt).toLocaleString()}</time></small>}
+            {chat.runner.lastSeenAt && <small>{t("runner.lastSeen")}<time dateTime={chat.runner.lastSeenAt}>{new Date(chat.runner.lastSeenAt).toLocaleString(intlTag(activeLocale()))}</time></small>}
           </span>
-          {!chat.runner.revoked && !confirm && <button type="button" className="friends-text" disabled={busy} data-testid="runner-ask-revoke" onClick={() => setConfirm(true)}>撤销配对</button>}
+          {!chat.runner.revoked && !confirm && <button type="button" className="friends-text" disabled={busy} data-testid="runner-ask-revoke" onClick={() => setConfirm(true)}>{t("runner.revoke")}</button>}
           {confirm && <div className="friends-actions">
             <button type="button" className="friends-button" disabled={busy} data-testid="runner-revoke"
               onClick={() => void apply(async () => {
@@ -405,49 +411,49 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
                 saveDraft(chat.runner.id, "", null);
                 setConfirm(false);
                 await refresh(chat.runner.id);
-              })}>确认撤销</button>
-            <button type="button" className="friends-text" disabled={busy} onClick={() => setConfirm(false)}>取消</button>
+              })}>{t("sharing.revoke.confirm")}</button>
+            <button type="button" className="friends-text" disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
           </div>}
         </div>
         {statusNote(chat.runner) && <p className="runner-status-note" role="status" data-testid="runner-status-note" data-status={chat.runner.status}>{statusNote(chat.runner)}</p>}
-        {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>加载更早的消息</button>}
+        {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>{t("runner.loadOlder")}</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
             <div className="friends-message mine"><span>{turn.text}</span></div>
             {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /></div>}
-            {turn.status === "failed" && <small>{failureReason[turn.reason || ""] || "本次运行未完成。"}</small>}
-            {turn.status !== "failed" && turn.status !== "completed" && <small>{turnStatus[turn.status]}</small>}
+            {turn.status === "failed" && <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>}
+            {turn.status !== "failed" && turn.status !== "completed" && <small>{t(turnStatusIds[turn.status])}</small>}
             {!chat.runner.revoked && (turn.status === "queued" || turn.status === "running") && <button type="button" className="friends-text"
               disabled={busy} data-testid={`runner-cancel-${turn.id}`} onClick={() => void apply(async () => {
                 await pairedRunnerAction(accountScope, "cancel", { runnerId: chat.runner.id, jobId: turn.id });
                 await refresh(chat.runner.id);
-              })}>取消运行</button>}
+              })}>{t("runner.cancelRun")}</button>}
           </div>)}
           {outgoing && !chat.runner.revoked && <div className="friends-message mine" data-testid="runner-pending-message">
             <span>{outgoing.text}</span>
-            {!busy && !outgoing.jobId && <small role="status">发送尚未确认</small>}
+            {!busy && !outgoing.jobId && <small role="status">{t("card.pending.unconfirmed")}</small>}
             {!busy && !outgoing.jobId && <button className="friends-text" type="button" data-testid="runner-pending-discard" onClick={() => {
               // The runner may already have received this message, so its client id stays stored for an identical retry.
               saveDraft(chat.runner.id, draft, { ...outgoing, abandoned: true });
               selectPending({ ...outgoing, abandoned: true });
-            }}>放弃这条消息</button>}
+            }}>{t("card.pending.discard")}</button>}
           </div>}
           {pendingSend?.abandoned && !committed && <div className="friends-message mine runner-abandoned-message" data-testid="runner-abandoned-message">
             <span>{pendingSend.text}</span>
-            <small role="status">已放弃，可能已经发出。</small>
+            <small role="status">{t("card.pending.abandonedNotice")}</small>
           </div>}
         </div>
         {pendingSend?.abandoned && <p className="runner-status-note" role="status" data-testid="runner-abandoned-note">
-          已放弃一条可能已经发出的消息。重新发送相同内容不会重复执行。</p>}
+          {t("card.pending.abandonedNote")}</p>}
         {pendingSend?.abandoned && !committed && draft.trim() && draft.trim() !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
-          内容与上次不同，这次会作为新消息发送，可能重复执行。</p>}
+          {t("card.pending.abandonedChanged")}</p>}
         {!chat.runner.revoked && <form onSubmit={event => { event.preventDefault(); send(); }}>
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
-            ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>重试发送</button>
-            : <ChatSendButton testId="runner-send" label="发送" sending={busy}
+            ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
+            : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}
               disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || waiting || !chat.runner.ready || !draft.trim()} />}>
             <textarea rows={1} maxLength={4000} data-testid="runner-message" value={draft}
-              aria-label={`发给 ${chat.runner.name}`} placeholder={`发给 ${chat.runner.name}`}
+              aria-label={t("runner.composerTarget", { name: chat.runner.name })} placeholder={t("runner.composerTarget", { name: chat.runner.name })}
               onKeyDown={submitComposerOnEnter}
               onChange={event => { setDraft(event.target.value); saveDraft(chat.runner.id, event.target.value, awaiting.current); }} />
           </ChatComposer>
@@ -457,7 +463,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   </div>;
   if (conversationId || heading) return <div className="runner-panel" data-testid="runner-panel">{content}</div>;
   return <details open={expanded} className="friends-card" data-testid="runner-panel" onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary><Laptop size={16} aria-hidden="true" /> 本机 Agent</summary>
+    <summary><Laptop size={16} aria-hidden="true" /> {t("runner.title")}</summary>
     {content}
   </details>;
 }

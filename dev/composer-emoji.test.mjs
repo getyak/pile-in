@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import test, { beforeEach } from "node:test";
+import { setActiveLocale } from "../apps/personal/src/i18n.ts";
 import { composerPasteNotice, insertComposerEmoji, isComposerSendKey, pasteIntoComposer } from "../apps/personal/src/composer-emoji.ts";
+
+beforeEach(() => setActiveLocale("zh-Hans"));
 
 test("inserts complete emoji at the caret and returns its new position", () => {
   assert.deepEqual(insertComposerEmoji("中文继续", 2, 2, "👨‍👩‍👧‍👦"), {

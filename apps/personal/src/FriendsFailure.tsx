@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { friendsDiagnostic } from "./friends-diagnostics";
+import { useI18n } from "./use-i18n";
 
-export function FriendsFailure({ message, error, step, origin, retry, retryLabel = "重试", testId = "friends-error" }: {
+export function FriendsFailure({ message, error, step, origin, retry, retryLabel, testId = "friends-error" }: {
   message: string; error: unknown; step: string; origin?: string; retry?: () => void; retryLabel?: string; testId?: string;
 }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState("");
   const copy = async () => {
@@ -20,11 +22,11 @@ export function FriendsFailure({ message, error, step, origin, retry, retryLabel
   return <div className="friends-error friends-failure" data-testid={testId}>
     <p role="alert">{message}</p>
     <div className="friends-actions">
-      {retry && <button type="button" className="friends-text" data-testid="friends-retry" onClick={retry}>{retryLabel}</button>}
-      <button type="button" className="friends-text" data-testid="friends-copy-diagnostic" onClick={() => void copy()}>复制诊断</button>
-      {copied && <small role="status">已复制</small>}
+      {retry && <button type="button" className="friends-text" data-testid="friends-retry" onClick={retry}>{retryLabel ?? t("common.retry")}</button>}
+      <button type="button" className="friends-text" data-testid="friends-copy-diagnostic" onClick={() => void copy()}>{t("friendsign.action.copyDiagnostic")}</button>
+      {copied && <small role="status">{t("social.share.copied")}</small>}
     </div>
-    {manual && <label className="friends-field">手动复制诊断
+    {manual && <label className="friends-field">{t("friendsign.action.manualCopyDiagnostic")}
       <textarea data-testid="friends-diagnostic-text" readOnly rows={5} value={manual} onFocus={event => event.currentTarget.select()} />
     </label>}
   </div>;

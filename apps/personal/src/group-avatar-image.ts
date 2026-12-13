@@ -1,10 +1,12 @@
+import { t } from "@agentstudio/i18n";
+
 const MAX_SOURCE=5*1024*1024;
 const MAX_DATA_URL=131094;
-const failure=()=>new Error("这张图片无法读取，请选择 PNG、JPG 或 WebP 图片");
+const failure=()=>new Error(t("friendmedia.avatar.readFailed"));
 
 /** Decode a local raster once and persist only cropped pixels, without its metadata. */
 export async function groupAvatarImage(file:File):Promise<string>{
- if(file.size>MAX_SOURCE)throw new Error("图片超过 5 MB，请选择小一点的图片");
+ if(file.size>MAX_SOURCE)throw new Error(t("friendmedia.avatar.tooLarge"));
  if(!["image/png","image/jpeg","image/webp"].includes(file.type))throw failure();
  const header=new Uint8Array(await file.slice(0,16).arrayBuffer());
  const png=header.length>=8&&[137,80,78,71,13,10,26,10].every((b,i)=>header[i]===b);
@@ -15,7 +17,7 @@ export async function groupAvatarImage(file:File):Promise<string>{
  const image=new Image();
  await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(failure());image.src=data;});
  const width=image.naturalWidth,height=image.naturalHeight;
- if(!width||!height||width*height>40_000_000)throw new Error("图片尺寸过大，请选择较小的图片");
+ if(!width||!height||width*height>40_000_000)throw new Error(t("friendmedia.avatar.tooLargeSize"));
  const canvas=document.createElement("canvas"),context=canvas.getContext("2d");
  if(!context)throw failure();
  const side=Math.min(width,height);
@@ -25,5 +27,5 @@ export async function groupAvatarImage(file:File):Promise<string>{
   const result=canvas.toDataURL("image/png");
   if(result.startsWith("data:image/png;base64,")&&result.length<=MAX_DATA_URL)return result;
  }
- throw new Error("图片处理后仍然过大，请换一张图片");
+ throw new Error(t("friendmedia.avatar.processedTooLarge"));
 }

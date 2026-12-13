@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { t } from "@agentstudio/i18n";
 import { api } from "./api";
 import { agentWorkGroups, filterAgentWorkRows, withSeen, type AgentWorkRow, type AgentWorkTask } from "./agent-work";
+import { useI18n } from "./use-i18n";
 
 export function useAgentWork(refreshToken?: unknown) {
+  useI18n();
   const [data, setData] = useState<{ tasks: AgentWorkTask[]; seen: string[] }>({ tasks: [], seen: [] });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -12,7 +15,7 @@ export function useAgentWork(refreshToken?: unknown) {
       setData(next); setError("");
       return next;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "暂时无法读取 Agent 工作");
+      setError(cause instanceof Error ? cause.message : t("task.work.loadFailed"));
       return null;
     } finally {
       setLoading(false);
@@ -39,6 +42,7 @@ export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead
   onOpen(row: AgentWorkRow): void | Promise<void>;
   onRead(row: AgentWorkRow): void | Promise<void>;
 }) {
+  useI18n();
   const [busy, setBusy] = useState("");
   const rows = filterAgentWorkRows(allRows, search);
   // Re-reading the list before following a row takes a moment; keep the row from being clicked twice meanwhile.
@@ -48,17 +52,17 @@ export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead
     try { await action(row); } finally { setBusy(""); }
   };
   if (error) return <p className="im-list-empty" role="alert" data-testid="im-agent-work-error">{error}</p>;
-  if (loading && allRows.length === 0) return <p className="im-list-empty" role="status">正在读取 Agent 工作…</p>;
+  if (loading && allRows.length === 0) return <p className="im-list-empty" role="status">{t("task.work.loading")}</p>;
   if (rows.length === 0) return <p className="im-list-empty" role="status" data-testid="im-agent-work-empty">
-    {search.trim() ? "没有找到匹配的 Agent 工作" : "现在没有需要你处理、正在运行或刚交付的任务。"}
+    {search.trim() ? t("task.work.emptySearch") : t("task.work.empty")}
   </p>;
   return <div className="im-agent-work" data-testid="im-agent-work">
-    {agentWorkGroups.map(([group, label]) => {
+    {agentWorkGroups.map(([group, labelId]) => {
       const items = rows.filter(row => row.group === group);
       if (search.trim() && items.length === 0) return null;
       return <section key={group} data-testid={`im-agent-work-group-${group}`}>
-        <h3 className="im-agent-work-title">{label}<span>{items.length}</span></h3>
-        {items.length === 0 ? <p className="im-agent-work-none">暂无</p> : <ul>
+        <h3 className="im-agent-work-title">{t(labelId)}<span>{items.length}</span></h3>
+        {items.length === 0 ? <p className="im-agent-work-none">{t("task.work.none")}</p> : <ul>
           {items.map(row => <li key={row.teamId}>
             <div className="im-agent-work-row" data-testid="im-agent-work-row" data-group={row.group}>
               <button type="button" className="im-agent-work-main" data-testid="im-agent-work-open" disabled={busy !== ""}
@@ -66,7 +70,7 @@ export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead
                 <strong dir="auto">{row.title}</strong>
                 <span dir="auto">{row.handler} · {row.detail}</span>
                 {row.group !== "new-delivery" && row.unseen.length > 0 &&
-                  <span className="im-agent-work-new" data-testid="im-agent-work-unseen">新交付 {row.unseen.length}</span>}
+                  <span className="im-agent-work-new" data-testid="im-agent-work-unseen">{t("task.work.unseen", { count: row.unseen.length })}</span>}
               </button>
               <button type="button" className="im-text-button" data-testid={`im-agent-work-${row.action.kind}`} disabled={busy !== ""}
                 onClick={() => void run(row, row.action.kind === "read" ? onRead : onOpen)}>{row.action.label}</button>

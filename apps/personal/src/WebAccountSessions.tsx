@@ -1,18 +1,21 @@
 import { CircleHelp, Globe, Laptop, Smartphone, Tablet } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { api, RequestError } from "./api";
 import { useFriendsAccount } from "./FriendsAccount";
 import { accountSessionDevice, confirmsSessionRevocation, readAccountSessions, selectSessionRevocation, type AccountSession,
   type SessionRevocation } from "./web-account-sessions";
 import { webSessionChanged } from "./web-agent-api";
 
-const formatDate = (value: string) => new Date(value).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-const errorText = (error: unknown) => error instanceof RequestError ? error.message : "暂时无法管理登录设备，请重试。";
+const formatDate = (value: string) => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+const errorText = (error: unknown) => error instanceof RequestError ? error.message : t("devices.session.error.manage");
 const deviceIcons = { mac: Laptop, iphone: Smartphone, ipad: Tablet, browser: Globe, unknown: CircleHelp };
 
 export function WebAccountSessions({ actorCode, boundSessionRevocation, onSessionChanged }: {
   actorCode: string; boundSessionRevocation?: true; onSessionChanged: () => void;
 }) {
+  useI18n();
   const { browserAuthEpoch, getSnapshot } = useFriendsAccount();
   const [sessions, setSessions] = useState<AccountSession[]>();
   const [error, setError] = useState("");
@@ -147,32 +150,34 @@ export function WebAccountSessions({ actorCode, boundSessionRevocation, onSessio
     }
   }
 
-  return <section className="web-session-list" aria-label="登录设备" data-testid="web-sessions">
-    <header><h2>登录设备</h2><button type="button" className="web-button" data-testid="web-sessions-refresh" disabled={busy} onClick={refresh}>刷新</button></header>
+  return <section className="web-session-list" aria-label={t("devices.session.section")} data-testid="web-sessions">
+    <header><h2>{t("devices.session.section")}</h2><button type="button" className="web-button" data-testid="web-sessions-refresh" disabled={busy} onClick={refresh}>{t("devices.session.action.refresh")}</button></header>
     {error && <p className="web-action-error" role="alert">{error}</p>}
     {notice && <p ref={resultStatus} tabIndex={-1} role="status" data-testid="web-session-revoke-status">
-      {notice === "removed" ? "所选设备已退出 Friends。" : "无法确认所选设备是否已退出。请刷新登录设备列表。"}</p>}
-    {!error && !sessions && <p role="status">正在读取登录设备…</p>}
-    {sessions && !sessions.length && <p>当前没有登录记录。</p>}
+      {notice === "removed" ? t("devices.session.notice.removed") : t("devices.session.notice.unknown")}</p>}
+    {!error && !sessions && <p role="status">{t("devices.session.loading")}</p>}
+    {sessions && !sessions.length && <p>{t("devices.session.empty")}</p>}
     {!!sessions?.length && <ul>{sessions.map(session => {
       const device = accountSessionDevice(session);
       const Icon = deviceIcons[device.kind];
-      const description = `${device.name}，会话 ${device.reference}${session.createdAt ? `，登录于 ${formatDate(session.createdAt)}` : ""}`;
+      const description = session.createdAt
+        ? t("devices.session.descriptionWithDate", { name: device.name, reference: device.reference, date: formatDate(session.createdAt) })
+        : t("devices.session.description", { name: device.name, reference: device.reference });
       return <li key={session.id} data-testid="web-session" data-current={session.current ? "true" : undefined}>
         <div className="web-session-device">
           <Icon size={18} aria-hidden="true" />
           <div className="web-session-name">
             <bdi><strong>{device.name}</strong></bdi>
-            <small>{[device.type, session.current && "当前浏览器", `会话 ${device.reference}`].filter(Boolean).join(" · ")}</small>
-            {session.createdAt && <small>登录于 <time dateTime={session.createdAt}>{formatDate(session.createdAt)}</time></small>}
-            <small>有效至 <time dateTime={session.expiresAt}>{formatDate(session.expiresAt)}</time></small>
+            <small>{[device.type, session.current && t("devices.session.currentBrowser"), t("devices.session.reference", { reference: device.reference })].filter(Boolean).join(" · ")}</small>
+            {session.createdAt && <small>{t("devices.session.loggedInLabel")} <time dateTime={session.createdAt}>{formatDate(session.createdAt)}</time></small>}
+            <small>{t("devices.session.validUntilLabel")} <time dateTime={session.expiresAt}>{formatDate(session.expiresAt)}</time></small>
           </div>
         </div>
         {!session.current && (confirm?.target.id === session.id ? <div className="web-session-actions">
           <button ref={cancelButton} type="button" className="web-button" data-testid="web-session-revoke-cancel"
-            onClick={() => { restoreFocusId.current = session.id; choose(undefined); }}>取消</button>
+            onClick={() => { restoreFocusId.current = session.id; choose(undefined); }}>{t("common.cancel")}</button>
           <button type="button" className="web-button web-session-revoke" data-testid="web-session-revoke-confirm"
-            aria-label={`确认退出 ${description}`} onClick={() => void revoke(confirm)}>确认退出</button>
+            aria-label={t("devices.session.aria.confirmSignOut", { description })} onClick={() => void revoke(confirm)}>{t("profile.account.confirmSignOut")}</button>
         </div> : <button type="button" className="web-button" disabled={busy || notice === "unknown"} data-testid="web-session-revoke"
           ref={button => {
             if (button && restoreFocusId.current === session.id) {
@@ -180,8 +185,8 @@ export function WebAccountSessions({ actorCode, boundSessionRevocation, onSessio
               button.focus();
             }
           }}
-          aria-label={`退出 ${description}`} onClick={() => choose(selectSessionRevocation(sessions, session.id, Boolean(boundSessionRevocation)))}>
-          退出该设备</button>)}
+          aria-label={t("devices.session.aria.signOut", { description })} onClick={() => choose(selectSessionRevocation(sessions, session.id, Boolean(boundSessionRevocation)))}>
+          {t("devices.session.action.signOutDevice")}</button>)}
       </li>;
     })}</ul>}
   </section>;

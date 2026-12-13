@@ -17,11 +17,13 @@ import { DecisionView } from "./ConversationPanels";
 import { TaskCard } from "./TaskCard";
 import { supplementState } from "./append-options";
 import type { TaskCardDelivery } from "./task-card";
-import { approvalContact, approvalSender } from "./approval-identity";
+import { approvalContact, approvalSender, isUnknownSender } from "./approval-identity";
+import { activeLocale, dateTimeFormat, numberFormat, t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
 
-const date = (value: string) => new Date(value).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
+const date = (value: string) => dateTimeFormat(activeLocale(), { month: "long", day: "numeric" }).format(new Date(value));
 const runningStatuses = ["running", "verifying"];
 const pendingStatuses = ["queued", ...runningStatuses];
 const attentionStatuses = ["blocked", "failed", "unknown", "cancelled"];
@@ -29,9 +31,9 @@ const tormieNoteDraftPrefix = "/tormie create\n";
 
 function queuedRunLabel(run: Run, runs: Run[]) {
   const waitingOn = (run.groupTask?.prerequisiteRunIds || []).map(id => runs.find(item => item.id === id)).filter(item => item?.status !== "completed");
-  if (!waitingOn.length) return "已保存，等待助手处理";
+  if (!waitingOn.length) return t("timeline.queued.saved");
   const names = waitingOn.map(item => item?.contactSnapshot?.name).filter(Boolean);
-  return names.length === waitingOn.length ? `等待 ${names.join("、")} 完成` : "等待前序任务完成";
+  return names.length === waitingOn.length ? t("timeline.queued.waitingFor", { names: names.join("、") }) : t("timeline.queued.waitingPrerequisite");
 }
 
 function groupStageLabel(run: Run, runs: readonly Run[]) {
@@ -45,17 +47,18 @@ function groupStageLabel(run: Run, runs: readonly Run[]) {
   const depth = run.groupTask.prerequisiteRunIds.length;
   const number = [...stages.keys()].sort((a, b) => a - b).indexOf(depth) + 1;
   const simultaneous = (stages.get(depth) ?? 0) > 1;
-  return `第 ${number} 阶段${simultaneous ? " · 并行" : depth ? " · 接续前序结果" : ""}`;
+  return `${t("timeline.stage.label", { number })}${simultaneous ? t("timeline.stage.parallel") : depth ? t("timeline.stage.continues") : ""}`;
 }
 
 function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
-  return <section className="im-note-statistics" data-testid="im-note-statistics" aria-label="Tormie 笔记统计">
-    <div className="im-note-statistics-count"><strong>{stats.count.toLocaleString("zh-CN")}</strong><span>条有效笔记</span></div>
+  useI18n();
+  return <section className="im-note-statistics" data-testid="im-note-statistics" aria-label={t("timeline.notes.label")}>
+    <div className="im-note-statistics-count"><strong>{numberFormat(activeLocale()).format(stats.count)}</strong><span>{t("timeline.notes.count")}</span></div>
     <div className="im-note-statistics-meta">
-      <time dateTime={stats.asOf}>截至 {new Date(stats.asOf).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}</time>
+      <time dateTime={stats.asOf}>{t("timeline.notes.asOf", { time: dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(stats.asOf)) })}</time>
       <a href={stats.citation.url} target="_blank" rel="noopener noreferrer" data-testid="im-note-statistics-source">{stats.citation.label}</a>
     </div>
-    <small className="im-note-statistics-provenance">数据由连接的 Agent 提供 · Pile In 仅校验格式和链接</small>
+    <small className="im-note-statistics-provenance">{t("timeline.notes.provenance")}</small>
   </section>;
 }
 
@@ -83,6 +86,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   originalAction?: (decision: Decision) => (() => void) | undefined;
   continueWithResult?: (run: Run) => { action: () => void; label: string } | undefined;
 }) {
+  useI18n();
   const allRows = useMemo(() => orderedRows ?? conversationRows(thread, pending), [orderedRows, thread, pending]);
   const windowStart = useRef<{ threadId: string; key: string } | undefined>(undefined);
   const nominalStart = Math.max(0, allRows.length - Math.max(1, limit) * 2);
@@ -131,13 +135,13 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const jump = pendingJump.current;
     if (!jump) return;
     pendingJump.current = null;
-    if (jump.threadId === thread.id && !locate(jump.timeline, jump.id)) onError("无法定位这条原消息。");
+    if (jump.threadId === thread.id && !locate(jump.timeline, jump.id)) onError(t("timeline.locate.failed"));
   }, [limit, onError, thread.id]);
 
   function jumpTo(timeline: HTMLElement | null, id: string) {
     if (!timeline || locate(timeline, id)) return;
     const index = allRows.findIndex(row => (row.type === "message" && row.message.id === id) || (row.type === "decision" && row.decision.id === id));
-    if (index === -1) { onError("无法定位这条原消息。"); return; }
+    if (index === -1) { onError(t("timeline.locate.failed")); return; }
     pendingJump.current = { id, threadId: thread.id, timeline };
     onMore(Math.ceil((allRows.length - index) / 2));
   }
@@ -165,7 +169,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     return workspaceAgent.availability === "login_required" ? "waiting-login" : "waiting-agent";
   };
   const recovery = (run: Run) => run.mode === "connection" && !run.externalTaskId && contacts.some(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run.connectionId && contact.availability !== "ready")
-    ? { action: "connection", label: "检查连接" } : runRecovery(run);
+    ? { action: "connection", label: t("timeline.recovery.checkConnection") } : runRecovery(run);
   const originalAvatar = (run: Run | undefined) => {
     const original = contacts.find(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run?.connectionId);
     return { avatarService: (run?.connectionId && serviceAvatars[run.connectionId]) || original?.avatarService,
@@ -178,11 +182,11 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;
     const text = activeStatus ? runLabel(run)
       : run.status === "queued" ? queuedRunLabel(run, thread.runs)
-      : run.status === "running" && run.mode === "connection" && (run.deliveryState === "sending" || run.deliveryState === "delivered") ? "等待回复"
-      : run.status === "verifying" ? "正在保存回复"
-      : running ? run.progress?.phase === "thinking" ? "正在思考" : run.progress?.text || run.progress?.phase === "writing" ? "正在回复" : "正在准备回复"
-      : run.status === "completed" ? "已完成" : runLabel(run);
-    const label = [thread.kind === "group" && (contact?.name || (run.groupTask && "助手")), groupStageLabel(run, thread.runs), text].filter(Boolean).join(" · ");
+      : run.status === "running" && run.mode === "connection" && (run.deliveryState === "sending" || run.deliveryState === "delivered") ? t("timeline.run.waitingReply")
+      : run.status === "verifying" ? t("timeline.run.savingReply")
+      : running ? run.progress?.phase === "thinking" ? t("timeline.run.thinking") : run.progress?.text || run.progress?.phase === "writing" ? t("timeline.run.replying") : t("timeline.run.preparingReply")
+      : run.status === "completed" ? t("timeline.run.completed") : runLabel(run);
+    const label = [thread.kind === "group" && (contact?.name || (run.groupTask && t("timeline.run.assistant"))), groupStageLabel(run, thread.runs), text].filter(Boolean).join(" · ");
     const active = pendingStatuses.includes(run.status) || run.status === "needs_input";
     const managedACP = thread.kind === "direct" && run.executionSnapshot?.runtime?.protocol === "acp" && Boolean(run.contextDispatch);
     const canStop = (run.groupTask || managedACP) && active && !run.cancelPending && !run.stopUnconfirmed;
@@ -192,18 +196,18 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       run.tormieNoteAction && run.externalTaskId && run.requiresReconciliation && !active;
     const canContinue = ownerControls && viewerId === "self" && canContinueCodexChat(thread, run);
     const action = !ownerControls ? null
-      : canStop ? { action: "cancel", label: "停止" }
+      : canStop ? { action: "cancel", label: t("timeline.run.stop") }
       : !active && (run.requiresReconciliation || (run.status !== "cancelled" && attentionStatuses.includes(run.status))) ? recovery(run) : null;
     if (workspaceAgent && workspaceRuns.has(run.messageId) && !noteReview && !canDismissNote && !canContinue) {
       if (workspaceRuns.get(run.messageId) !== run.id) return null;
       const state = localWorkspaceRunActivity(run);
       const safeAction = state === "needs-check" && action?.action === "retry"
-        ? { label: "查看执行记录", action: "details" } : action;
+        ? { label: t("timeline.run.viewRecords"), action: "details" } : action;
       return state && <div className="im-workspace-run-activity" data-testid="im-run-status" data-run-id={run.id}>
         <AgentActivity state={state} agentName={workspaceAgent.name} runDetail={run.error} testId="im-workspace-agent-activity"
           action={safeAction ? {
-            label: safeAction.action === "retry" ? "重新运行" : safeAction.label,
-            accessibleLabel: safeAction.action === "cancel" ? `停止${workspaceAgent.name}的任务` : undefined,
+            label: safeAction.action === "retry" ? t("timeline.run.rerun") : safeAction.label,
+            accessibleLabel: safeAction.action === "cancel" ? t("timeline.run.stopTaskOf", { name: workspaceAgent.name }) : undefined,
             testId: safeAction.action === "cancel" ? "im-acp-stop" : "im-run-recovery",
             disabled: busy === run.id,
             onClick: () => onRun(run, safeAction.action),
@@ -214,16 +218,16 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       {thread.kind === "group" && !hasMessage && !run.progress?.text && <Avatar contact={contact ? { ...contact, avatar: contact.avatar ?? null, ...originalAvatar(run) } : undefined} size="small" />}
       <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
       {noteReview && <a className="im-text-button im-note-action-link" href={noteReview.url} target="_blank"
-        rel="noopener noreferrer" data-testid="im-tormie-note-review">在 Tormie 审阅</a>}
-      {action && <button className="im-text-button" disabled={busy === run.id} aria-label={action.action === "cancel" ? `停止${contact?.name || "助手"}的任务` : undefined} data-testid={run.groupTask ? `im-group-task-${action.action}` : managedACP && action.action === "cancel" ? "im-acp-stop" : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
+        rel="noopener noreferrer" data-testid="im-tormie-note-review">{t("timeline.run.reviewInTormie")}</a>}
+      {action && <button className="im-text-button" disabled={busy === run.id} aria-label={action.action === "cancel" ? t("timeline.run.stopTaskOf", { name: contact?.name || t("timeline.run.assistant") }) : undefined} data-testid={run.groupTask ? `im-group-task-${action.action}` : managedACP && action.action === "cancel" ? "im-acp-stop" : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
       {canContinue && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
-        title="若核查仍无回复，结束这次运行并保留聊天记录" onClick={() => onRun(run, "continue-chat")}>继续聊天</button>}
+        title={t("timeline.run.continueTitle")} onClick={() => onRun(run, "continue-chat")}>{t("timeline.run.continueChat")}</button>}
       {canDismissNote && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-tormie-note-dismiss"
-        title="结束本机等待，Tormie 原任务的结果仍待确认" onClick={() => onRun(run, "cancel")}>结束等待</button>}
+        title={t("timeline.run.endWaitTitle")} onClick={() => onRun(run, "cancel")}>{t("timeline.run.endWait")}</button>}
     </div>;
   };
   const runStatus = (run: Run, hasMessage: boolean) => <>
-    {Boolean(run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">已拒绝助手的额外权限请求（{run.acpPermissionsDenied} 次）</p>}
+    {Boolean(run.acpPermissionsDenied) && <p className="im-message-notice" role="status" data-testid="im-acp-permission-denied">{t("timeline.run.acpDenied", { count: run.acpPermissionsDenied ?? 0 })}</p>}
     {runState(run, hasMessage)}
   </>;
   // Only a temporary task team renders a card, so only its decision may hide the matching completion receipt.
@@ -232,13 +236,13 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const run = thread.runs.find(item => item.id === decision.runId);
     const approval = { ...decision, contact: (decision as Approval).contact || run?.contactSnapshot || null } as Approval;
     const person = approvalContact(approval, contacts), sender = approvalSender(approval, person);
-    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{sender.name === "发送者待核对" ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
+    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{isUnknownSender(sender.name) ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
   };
   const resultArtifacts = onReadArtifact ? new Map(thread.artifacts.map(artifact => [artifact.id, artifact])) : undefined;
   const bubble = (message: Message, run?: Run, preview = false, sourceMessageId?: string) => {
     if (message.taskTeamReceipt) return <TaskCard receipt={message.taskTeamReceipt} contacts={contacts} refreshToken={thread.updatedAt}
       onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />;
-    if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? "邀请等你确认" : message.groupCard.state === "published" ? "公开范围已确认" : "伙伴已在群里"}</span><small>打开群聊</small></button>;
+    if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? t("timeline.groupCard.pending") : message.groupCard.state === "published" ? t("timeline.groupCard.published") : t("timeline.groupCard.joined")}</span><small>{t("timeline.groupCard.open")}</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
     const current = contacts.find(contact => contact.id === message.contactId);
     const sender = message.contactSnapshot ? { ...message.contactSnapshot, avatar: message.contactSnapshot.avatar ?? null, ...(run?.connectionId ? originalAvatar(run) : {}) } : current;
@@ -265,55 +269,55 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const body = <RichText text={message.text} onSource={sourceId => {
       const found = thread.messages.flatMap(item => item.attachments || []).find(source => source.id === sourceId);
       if (found) onSource(found);
-      else onError("找不到这处引用的原始资料");
+      else onError(t("timeline.source.notFound"));
     }} />;
-    return <><ChatBubble incoming={incoming} label={incoming ? `${sender?.name || "助手"}的回复` : "你的消息"}
+    return <><ChatBubble incoming={incoming} label={incoming ? t("timeline.bubble.replyOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourMessage")}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
-      avatar={incoming && group && <button className="im-message-avatar" aria-label={`查看${sender?.name || "助手"}`} title={sender?.name || "助手"} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>}
+      avatar={incoming && group && <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>}
       actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
-        <button type="button" className="im-icon" aria-label="回复这条消息" data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button>
+        <button type="button" className="im-icon" aria-label={t("timeline.action.reply")} data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button>
         <CopyMessageButton text={message.text} onError={onError} />
         {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
           disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
         {onDraftToFriend && ownerControls && viewerId === "self" && canDraftToFriend(thread, message, run) &&
-          <button type="button" className="im-icon" aria-label="作为草稿发给好友" title="作为草稿发给好友"
+          <button type="button" className="im-icon" aria-label={t("timeline.action.draftToFriend")} title={t("timeline.action.draftToFriend")}
             data-testid="im-draft-to-friend" onClick={() => onDraftToFriend(message.text)}><Send size={15} /></button>}
         {onTormieDraft && message.text.trim() && message.text.length <= 30_000 - tormieNoteDraftPrefix.length && !/^\/tormie(?=\s|$)/.test(message.text) && !message.tormieNoteSaved &&
-          <button type="button" className="im-icon" aria-label="存到 Tormie" title="存到 Tormie"
+          <button type="button" className="im-icon" aria-label={t("timeline.action.saveToTormie")} title={t("timeline.action.saveToTormie")}
             data-testid="im-draft-tormie-note" onClick={() => onTormieDraft(tormieNoteDraftPrefix + message.text)}><NotebookPen size={15} /></button>}
         <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
           selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
       </div>}
       reactions={!preview && <MessageReactionChips scope="im" messageId={message.id} disabled={busy === message.id}
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,
-          name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || "助手" }))}
+          name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || t("timeline.run.assistant") }))}
         onSelect={chooseReaction} />}>
-        {group && <div className="group-message-sender">{message.contactId === viewerId ? "你" : sender?.name || "朋友"}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? "主人" : "朋友"}</span></div>}
+        {group && <div className="group-message-sender">{message.contactId === viewerId ? t("timeline.sender.you") : sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <button type="button" className="im-reply-quote im-reply-jump" data-testid="im-reply-quote"
           data-reply-to={reply.id} onClick={event => jumpTo(event.currentTarget.closest<HTMLElement>(".im-timeline"), reply.id)}>
-          <span>{reply.contactId === viewerId ? "你" : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || "朋友"}</span>{reply.text.slice(0, 120)}
-        </button> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">原消息当前不可见</div>)}
+          <span>{reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend")}</span>{reply.text.slice(0, 120)}
+        </button> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
           : fileOnly ? fileCards[0] : preview ? body : <ChatWebLink text={message.text}>{body}</ChatWebLink>}
         {message.tormieNoteSaved && ownerControls && viewerId === "self" && thread.kind === "direct" &&
           <div className="im-note-statistics-meta" data-testid="im-tormie-note-saved">
-            <a href={message.tormieNoteSaved.url} target="_blank" rel="noopener noreferrer" data-testid="im-tormie-note-open">在 Tormie 打开版本 {message.tormieNoteSaved.recordVersion}</a>
+            <a href={message.tormieNoteSaved.url} target="_blank" rel="noopener noreferrer" data-testid="im-tormie-note-open">{t("timeline.tormie.openVersion", { version: message.tormieNoteSaved.recordVersion })}</a>
           </div>}
-        {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">主动建议 · 采样于 {new Date(message.roomieObservation.sampledAt).toLocaleString("zh-CN")}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>本机环境与配置 · {new Date(source.sampledAt).toLocaleString("zh-CN")}</p> : <button className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || "来源群聊"} · {source.messageId?.slice(-8)}</button>)}</details>}
-        {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{contact.name} 未参与回复：{contact.reason}</p>)}
+        {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">{t("timeline.roomie.proactive", { time: dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(message.roomieObservation.sampledAt)) })}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>{t("timeline.roomie.environment", { time: dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(source.sampledAt)) })}</p> : <button className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || t("timeline.roomie.sourceRoom")} · {source.messageId?.slice(-8)}</button>)}</details>}
+        {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{t("timeline.skipped", { name: contact.name, reason: contact.reason })}</p>)}
         {continueAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-continue-with-result"
           onClick={continueAction.action}>{continueAction.label}</button></p>}
         {receiptAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-open-receipt"
-          onClick={receiptAction}>在执行记录中查看完整响应</button></p>}
+          onClick={receiptAction}>{t("timeline.receipt.viewFull")}</button></p>}
         {(incomplete || message.deliveryState === "local_only" || noDispatch) && <p className="im-message-notice" role="status">
-          {incomplete ? "未完成的回复" : noDispatch
-            ? message.deliveryState === "local_only" ? "已保存，未派发给 Agent" : "未派发给 Agent"
-            : "仅保存在本机"}
+          {incomplete ? t("timeline.notice.incomplete") : noDispatch
+            ? message.deliveryState === "local_only" ? t("timeline.notice.savedNotDispatched") : t("timeline.notice.notDispatched")
+            : t("timeline.notice.localOnly")}
         </p>}
     </ChatBubble>
-      {fileCards.slice(fileOnly ? 1 : 0).map(file => <ChatBubble key={file.key} incoming={incoming} label={incoming ? `${sender?.name || "助手"}的文件` : "你的文件"}
+      {fileCards.slice(fileOnly ? 1 : 0).map(file => <ChatBubble key={file.key} incoming={incoming} label={incoming ? t("timeline.bubble.fileOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourFile")}
         testId="im-file-message" group={group} avatar={incoming && group && <span className="im-file-avatar-space" aria-hidden="true" />}>
         {file}
       </ChatBubble>)}
@@ -322,7 +326,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   const sourceLink = (row: ConversationRow) => row.sourceMessageId && <button type="button"
     className="im-text-button im-timeline-source" data-testid="im-timeline-source"
     onClick={event => jumpTo(event.currentTarget.closest<HTMLElement>(".im-timeline"), row.sourceMessageId!)}>
-    <Reply size={13} aria-hidden="true" />查看原消息
+    <Reply size={13} aria-hidden="true" />{t("timeline.source.viewOriginal")}
   </button>;
   const renderRow = (row: ConversationRow, latestQuestion?: string) => {
     switch (row.type) {
@@ -366,7 +370,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
   let latestQuestion = allRows.slice(0, firstIndex).findLast(row => row.type === "message" && row.message.role === "user")?.id;
   return <>
     {firstIndex > 0 && <button className="im-load-more" data-testid="im-load-more"
-      onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>查看更早的消息</button>}
+      onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>{t("timeline.loadMore")}</button>}
     {rows.map((row, index) => {
       const previousAt = rows[index - 1]?.at;
       const showDate = row.at && (!previousAt || new Date(row.at).toDateString() !== new Date(previousAt).toDateString());

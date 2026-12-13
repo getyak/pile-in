@@ -1,3 +1,4 @@
+import { t } from "@agentstudio/i18n";
 import { key, RequestError } from "./api";
 import { friendAction } from "./friend-api";
 
@@ -35,7 +36,7 @@ export async function uploadFriendMedia(
   file: File, id: string, actorCode: string, target: FriendMediaTarget, signal: AbortSignal,
   progress: (sent: number) => void,
 ): Promise<FriendMediaRef> {
-  if (file.size < 1 || file.size > maxBytes) throw new Error("请选择不超过 16 MB 的附件。");
+  if (file.size < 1 || file.size > maxBytes) throw new Error(t("friendmedia.media.tooLarge"));
   const bytes = await file.arrayBuffer();
   const sha256 = await hash(bytes);
   signal.throwIfAborted();
@@ -59,12 +60,12 @@ async function uploadOnce(
     actorCode, ...target, id, name, mime, bytes: bytes.byteLength, sha256,
   });
   if (opened.id !== id || !Number.isSafeInteger(opened.offset) || opened.offset < 0 || opened.offset > bytes.byteLength ||
-      opened.offset !== bytes.byteLength && opened.offset % chunkBytes !== 0) throw new Error("附件上传回执无效。");
+      opened.offset !== bytes.byteLength && opened.offset % chunkBytes !== 0) throw new Error(t("friendmedia.media.invalidReceipt"));
   for (let offset = opened.offset; offset < bytes.byteLength; offset += chunkBytes) {
     signal.throwIfAborted();
     const chunk = new Uint8Array(bytes, offset, Math.min(chunkBytes, bytes.byteLength - offset));
     const result = await friendAction<{ id: string; offset: number }>("media-append", { actorCode, id, offset, base64: base64(chunk) });
-    if (result.id !== id || result.offset !== offset + chunk.byteLength) throw new Error("附件上传回执无效。");
+    if (result.id !== id || result.offset !== offset + chunk.byteLength) throw new Error(t("friendmedia.media.invalidReceipt"));
     progress(result.offset / bytes.byteLength);
   }
   signal.throwIfAborted();
@@ -81,13 +82,13 @@ export async function readFriendMedia(
       actorCode, ...target, id: file.id, messageId, offset,
     });
     if (response.file?.id !== file.id || response.file.sha256 !== file.sha256 || response.offset !== offset) {
-      throw new Error("附件内容或会话已变化。");
+      throw new Error(t("friendmedia.media.changed"));
     }
     const decoded = atob(response.base64);
-    if (decoded.length !== Math.min(chunkBytes, data.byteLength - offset)) throw new Error("附件大小不匹配。");
+    if (decoded.length !== Math.min(chunkBytes, data.byteLength - offset)) throw new Error(t("friendmedia.media.sizeMismatch"));
     data.set(Uint8Array.from(decoded, value => value.charCodeAt(0)), offset);
   }
-  if (await hash(data.buffer) !== file.sha256) throw new Error("附件校验失败。");
+  if (await hash(data.buffer) !== file.sha256) throw new Error(t("friendmedia.media.verifyFailed"));
   signal.throwIfAborted();
   return new Blob([data], { type: file.mime });
 }

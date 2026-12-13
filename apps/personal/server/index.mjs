@@ -9,6 +9,7 @@ import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftChatAttachment, readChatAttachment, removeDraftChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
@@ -65,39 +66,39 @@ function invalid(message) { throw new APIError(400, 'bad_request', message); }
 
 function textValue(value, name, maximum, optional = false) {
   if (optional && value == null) return '';
-  if (typeof value !== 'string' || value.length > maximum || (!optional && !value.trim())) invalid(`${name} 必须是长度不超过 ${maximum} 的文本`);
+  if (typeof value !== 'string' || value.length > maximum || (!optional && !value.trim())) invalid(t('servercore.validation.textLength', { name, maximum }));
   return value.trim();
 }
 
 function validateInput(store, body, threadId) {
   // Refused before the trim, so a draft made only of a vertical tab or a form feed cannot arrive as an empty
   // string, and every personal, federated, group and mobile send shares one rule with the other composers.
-  if (hasControlCharacters(body.text)) throw new APIError(400, controlCharacterCode, '消息里有不可见的控制字符，请删掉后再发送。');
+  if (hasControlCharacters(body.text)) throw new APIError(400, controlCharacterCode, t('servercore.validation.messageControlCharacters'));
   const text = textValue(body.text, 'text', 30_000, true);
   const mode = body.mode || 'codex';
-  if (!['codex', 'local', 'connection'].includes(mode)) invalid('mode 必须是 codex、local 或 connection');
+  if (!['codex', 'local', 'connection'].includes(mode)) invalid(t('servercore.validation.mode'));
   const localAgentId = body.localAgentId || store.get('setting', 'local-agent')?.agentId || 'codex';
-  if (!['codex', 'claude', 'pi'].includes(localAgentId) && store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp') invalid('请选择已经支持执行的本机助手');
+  if (!['codex', 'claude', 'pi'].includes(localAgentId) && store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp') invalid(t('servercore.validation.localAgentReady'));
   if (mode === 'codex') store.assertExecutorReady(localAgentId);
-  if (!Array.isArray(body.attachments ?? []) || (body.attachments?.length || 0) > 20) invalid('每次最多上传 20 份资料');
+  if (!Array.isArray(body.attachments ?? []) || (body.attachments?.length || 0) > 20) invalid(t('servercore.validation.attachmentCount'));
   const mediaIds = new Set();
   let mediaBytes = 0;
   const attachments = (body.attachments || []).map((item) => {
     if (item && Object.hasOwn(item, 'mediaId')) {
-      if (!threadId || Object.keys(item).length !== 1 || mediaIds.has(item.mediaId)) invalid('附件必须来自当前聊天，且每份只能发送一次');
+      if (!threadId || Object.keys(item).length !== 1 || mediaIds.has(item.mediaId)) invalid(t('servercore.validation.attachmentOrigin'));
       const attachment = draftChatAttachment(store, threadId, item.mediaId);
       mediaIds.add(item.mediaId);
       mediaBytes += attachment.size;
-      if (mediaIds.size > chatMessageFileLimit || mediaBytes > chatAttachmentLimit) invalid(`每条消息最多附 ${chatMessageFileLimit} 份文件，合计 20 MiB`);
+      if (mediaIds.size > chatMessageFileLimit || mediaBytes > chatAttachmentLimit) invalid(t('servercore.validation.attachmentSize', { max: chatMessageFileLimit }));
       return attachment;
     }
-    if (hasControlCharacters(item?.name) || hasControlCharacters(item?.text)) throw new APIError(400, controlCharacterCode, '附件里有不可见的控制字符，请删掉后再发送。');
-    const name = textValue(item?.name, '附件名称', 200);
-    if (typeof item.text !== 'string' || item.text.length > 500_000 || !item.text.trim()) invalid('附件正文必须是长度不超过 500000 的非空文本');
+    if (hasControlCharacters(item?.name) || hasControlCharacters(item?.text)) throw new APIError(400, controlCharacterCode, t('servercore.validation.attachmentControlCharacters'));
+    const name = textValue(item?.name, t('servercore.validation.attachmentNameField'), 200);
+    if (typeof item.text !== 'string' || item.text.length > 500_000 || !item.text.trim()) invalid(t('servercore.validation.attachmentBody'));
     return { name, text: item.text };
   });
-  if (!text && !attachments.length) invalid('请输入消息或添加附件');
-  if (!Array.isArray(body.memoryIds ?? []) || (body.memoryIds?.length || 0) > 20) invalid('memoryIds 必须是最多 20 个显式记忆 ID');
+  if (!text && !attachments.length) invalid(t('servercore.validation.emptyMessage'));
+  if (!Array.isArray(body.memoryIds ?? []) || (body.memoryIds?.length || 0) > 20) invalid(t('servercore.validation.memoryIds'));
   for (const memoryId of body.memoryIds || []) store.require('memory', memoryId);
   if (mode === 'connection') {
     store.require('connection', body.connectionId);
@@ -105,9 +106,9 @@ function validateInput(store, body, threadId) {
   let action = null;
   if (body.action) {
     const validateCall = (call) => {
-      if (!call || typeof call !== 'object') invalid('工具调用必须是对象');
+      if (!call || typeof call !== 'object') invalid(t('servercore.validation.toolCallObject'));
       const toolName = textValue(call.toolName, 'toolName', 200);
-      if (!call.arguments || typeof call.arguments !== 'object' || Array.isArray(call.arguments) || JSON.stringify(call.arguments).length > 100_000) invalid('工具 arguments 必须是不超过 100000 字符的 JSON 对象');
+      if (!call.arguments || typeof call.arguments !== 'object' || Array.isArray(call.arguments) || JSON.stringify(call.arguments).length > 100_000) invalid(t('servercore.validation.toolArguments'));
       return { toolName, arguments: call.arguments };
     };
     action = validateCall(body.action);
@@ -115,7 +116,7 @@ function validateInput(store, body, threadId) {
       action.verification = validateCall(body.action.verification);
       if (body.action.verification.expected) {
         const { path, equals } = body.action.verification.expected;
-        if (typeof path !== 'string' || (path !== '' && !path.startsWith('/')) || !Object.hasOwn(body.action.verification.expected, 'equals')) invalid('verification.expected 必须包含 JSON Pointer path 和 equals');
+        if (typeof path !== 'string' || (path !== '' && !path.startsWith('/')) || !Object.hasOwn(body.action.verification.expected, 'equals')) invalid(t('servercore.validation.verificationExpected'));
         action.verification.expected = { path, equals };
       }
     }
@@ -126,25 +127,25 @@ function validateInput(store, body, threadId) {
 
 function endpointURL(value) {
   let parsed;
-  try { parsed = new URL(value); } catch { invalid('请输入有效的 JSON-RPC 端点 URL'); }
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) invalid('连接仅接受无账号、密码或查询参数的 HTTP(S) URL');
-  if (parsed.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) invalid('远端连接必须使用 HTTPS；HTTP 仅用于本机回环地址');
+  try { parsed = new URL(value); } catch { invalid(t('servercore.validation.endpointUrl')); }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) invalid(t('servercore.validation.connectionUrlPlain'));
+  if (parsed.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) invalid(t('servercore.validation.connectionUrlHttps'));
   return parsed.href;
 }
 
 async function readJSON(request, maximum = 2_000_000) {
-  if (!request.headers['content-type']?.split(';')[0].trim().startsWith('application/json')) throw new APIError(415, 'unsupported_media_type', '请求必须使用 application/json');
+  if (!request.headers['content-type']?.split(';')[0].trim().startsWith('application/json')) throw new APIError(415, 'unsupported_media_type', t('servercore.validation.contentType'));
   let size = 0, chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > maximum) throw new APIError(413, 'request_too_large', '请求内容超过大小限制');
+    if (size > maximum) throw new APIError(413, 'request_too_large', t('servercore.validation.bodyTooLarge'));
     chunks.push(chunk);
   }
   try {
     const body = JSON.parse(Buffer.concat(chunks).toString());
-    if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('请求正文必须是 JSON 对象');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) invalid(t('servercore.validation.bodyObject'));
     return body;
-  } catch (error) { if (error instanceof APIError) throw error; invalid('请求正文不是有效 JSON'); }
+  } catch (error) { if (error instanceof APIError) throw error; invalid(t('servercore.validation.bodyJson')); }
 }
 
 function sameA2ABinding(left, right) {
@@ -323,7 +324,7 @@ export async function createPersonalServer(options = {}) {
   worker.options.agentWorkspaces = messenger.workspaces;
   worker.options.executionProjects = executionProjects;
   const assertSharedAgentRun = (thread, run) => {
-    if (worker.options.assertDeviceRun(thread, run) !== 'shared') throw new APIError(403, 'shared_agent_revoked', '这次 Agent 共享授权已撤销');
+    if (worker.options.assertDeviceRun(thread, run) !== 'shared') throw new APIError(403, 'shared_agent_revoked', t('servercore.agent.sharedRevoked'));
   };
   creation = new CreationService(store, { ...options, localAgentDeps, notify, assertSharedAgentRun, cancelRun: (threadId, runId) => worker.cancel(threadId, runId) });
   worker.options.creationService = creation;
@@ -437,7 +438,7 @@ export async function createPersonalServer(options = {}) {
   creation.runtime.options.friendsReplyFiles = friendsReplyFiles;
   const playExecutor = createPlayExecutor(store, { deps: localAgentDeps, authorize: job => {
     const room = store.require('play_room', job.roomId); playrooms.active(room);
-    if (!room.participants.some(p => p.id === job.actorId && !p.removedAt)) throw new APIError(403, 'guest_removed', '访客已经离开房间');
+    if (!room.participants.some(p => p.id === job.actorId && !p.removedAt)) throw new APIError(403, 'guest_removed', t('servercore.group.guestLeft'));
   } });
   const guestStaticDir = options.guestStaticDir || (options.staticDir?.endsWith(`${sep}personal`) ? resolve(options.staticDir, '..') : options.staticDir || join(appDir, 'dist'));
   playrooms = new GroupSharing(store, { messenger, creation, worker, chatTools, validateInput: input => validateInput(store, input), kick: () => worker.kick(), notify, staticDir: guestStaticDir, port: options.playPort });
@@ -452,7 +453,7 @@ export async function createPersonalServer(options = {}) {
   worker.options.agentScheduler = scheduler;
   scheduler.recover();
   const acceptedLocalInput = (body, detected) => {
-    if (Object.hasOwn(body, 'artifactHandoff')) throw new APIError(403, 'artifact_share_scope', '请从自己的普通聊天发送作品修改请求');
+    if (Object.hasOwn(body, 'artifactHandoff')) throw new APIError(403, 'artifact_share_scope', t('servercore.artifact.shareScope'));
     const input = validateInput(store, body);
     const agent = detected?.agents.find(item => item.id === input.localAgentId);
     // Historical missing-CLI runs retain their blocked/recovery behavior. A
@@ -511,9 +512,9 @@ export async function createPersonalServer(options = {}) {
   };
 
   async function saveConnection(body, { check = () => {}, revalidate, verifyTools = false, mcpSession, checkedAt, presetId, agentInfo, agentCardURL, a2aTransport, a2aCard, avatarDataUrl, extendedUnavailable } = {}) {
-    const name = textValue(body.name, '连接名称', 100), urlValue = endpointURL(body.url);
-    if (!['a2a', 'mcp'].includes(body.type)) invalid('连接类型必须是 a2a 或 mcp');
-    if (body.headers !== undefined || body.authorization !== undefined || body.authHeader !== undefined) invalid('连接仅支持可选 Bearer token，不支持自定义认证头');
+    const name = textValue(body.name, t('servercore.validation.connectionNameField'), 100), urlValue = endpointURL(body.url);
+    if (!['a2a', 'mcp'].includes(body.type)) invalid(t('servercore.connection.type'));
+    if (body.headers !== undefined || body.authorization !== undefined || body.authHeader !== undefined) invalid(t('servercore.connection.authHeader'));
     const token = validateBearerToken(body.token);
     const fingerprint = token ? store.vault.fingerprint(token, body.type, urlValue) : null;
     const matching = () => store.list('connection').find(item => item.url === urlValue && item.type === body.type &&
@@ -539,8 +540,8 @@ export async function createPersonalServer(options = {}) {
             // browser instead of hunting for a token.
             if (![401, 403].includes(error?.upstreamStatus)) throw error;
             throw new APIError(401, token ? 'integration_auth_rejected' : 'integration_auth_required', token
-              ? '服务没有接受这个访问令牌，请核对后重试，或改为浏览器授权'
-              : '这个服务需要授权：填写它签发的访问令牌后重试，或改为浏览器授权');
+              ? t('servercore.connection.tokenRejected')
+              : t('servercore.connection.authRequired'), undefined, 'browser_authorization');
           }
           if (verifyTools) checkedAt = now();
         }
@@ -551,7 +552,7 @@ export async function createPersonalServer(options = {}) {
         if (presetId && current) return current;
         // Accepted messages and approvals bind to this connection ID.
         if (current?.type === 'a2a' && !sameA2ABinding(current.a2aTransport, a2aTransport)) {
-          throw new APIError(409, 'a2a_binding_conflict', '此地址和账号已连接到另一 A2A 接口。请核对原连接和服务提供的地址。');
+          throw new APIError(409, 'a2a_binding_conflict', t('servercore.connection.a2aBindingConflict'));
         }
         const retainProfile = extendedUnavailable && current?.a2aCard;
         return store.put('connection', { ...candidate, ...(current || {}),
@@ -602,7 +603,7 @@ export async function createPersonalServer(options = {}) {
     const threadId = thread.id;
     const binary = Array.isArray(body.attachments) && body.attachments.some(item => item && Object.hasOwn(item, 'mediaId'));
     if (binary && (thread.purpose || playrooms.current(threadId)?.state === 'published')) {
-      throw new APIError(409, 'attachment_chat_scope', '这段会话仅接受文本资料');
+      throw new APIError(409, 'attachment_chat_scope', t('servercore.attachment.textOnlyChat'));
     }
     const result = messenger.appendMessage(thread, body, input => validateInput(store, input, threadId), 'self', acceptedOptions);
     if (binary) bindChatAttachments(store, threadId, result.messages.findLast(message => message.role === 'user'));
@@ -666,10 +667,10 @@ export async function createPersonalServer(options = {}) {
         oauth: mcpOAuth,
         async connect(presetId, token, check, revalidate) {
           const preset = presetConnection(presetId, presets);
-          if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', '这个服务需要在浏览器中授权');
+          if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', t('servercore.connection.browserAuthRequired'));
           const credential = validateBearerToken(token);
-          if (preset.auth === 'token' && !credential) throw new APIError(401, 'integration_auth_required', '请先填写这个服务的访问令牌');
-          if (preset.auth !== 'token' && credential) invalid('这个服务不需要访问令牌');
+          if (preset.auth === 'token' && !credential) throw new APIError(401, 'integration_auth_required', t('servercore.connection.tokenRequired'));
+          if (preset.auth !== 'token' && credential) invalid(t('servercore.connection.tokenNotNeeded'));
           await saveConnection({ ...preset, ...(credential && { token: credential }) }, { verifyTools: true, presetId, check, revalidate });
           return { presets: readToolPresets() };
         },
@@ -681,7 +682,7 @@ export async function createPersonalServer(options = {}) {
       onThreadChanged: (threadId, send) => { notify({ threadId }); if (send) worker.kick(); },
       afterDecision: () => { void providerApprovals.tick(); },
       guardRequest: () => {
-        if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', '工作区正在切换，没有接受新的操作');
+        if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', t('servercore.workspace.switching'));
       },
       beginMutation: () => { activeMutations++; return () => { activeMutations--; }; },
       canPublishCatalog: () => friends.session?.profileCode === ownerCode,
@@ -702,12 +703,12 @@ export async function createPersonalServer(options = {}) {
       activityRelay: config && {
         captureSession,
         send(input, session) {
-          if (!session.current()) throw new APIError(409, 'friend_login_changed', '好友账号已变化，请刷新后重试');
+          if (!session.current()) throw new APIError(409, 'friend_login_changed', t('servercore.friends.loginChanged'));
           return friends.liveActivity({ ...input, actorCode: ownerCode });
         },
       },
       publishNotice: (notice, ownerCode) => {
-        if (friends.session?.profileCode !== ownerCode) throw new APIError(409, 'friend_login_changed', '好友账号已变化，请刷新后重试');
+        if (friends.session?.profileCode !== ownerCode) throw new APIError(409, 'friend_login_changed', t('servercore.friends.loginChanged'));
         return friends.act({ action: 'mobile-push-event', ...notice });
       },
       groupSharing: friendsAgentHost,
@@ -760,7 +761,7 @@ export async function createPersonalServer(options = {}) {
     'owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result',
     'owned-workspace-send-enqueue', 'owned-workspace-send-status', 'owned-workspace-send-cancel',
   ]);
-  const server = http.createServer(async (request, response) => {
+  const server = http.createServer((request, response) => withRequestLocale(request.headers, async () => {
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.url !== '/api/friends/watch';
     if (mutating) activeMutations++;
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -768,19 +769,19 @@ export async function createPersonalServer(options = {}) {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     try {
-      if (switchPrepared && mutating) throw new APIError(409, 'workspace_switching', '工作区正在切换，没有接受新的操作');
+      if (switchPrepared && mutating) throw new APIError(409, 'workspace_switching', t('servercore.workspace.switching'));
       const boundPort = server.address()?.port || port;
       const allowedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, `[::1]:${boundPort}`]);
-      if (!allowedHosts.has(request.headers.host)) throw new APIError(403, 'forbidden_host', '仅允许本机访问');
+      if (!allowedHosts.has(request.headers.host)) throw new APIError(403, 'forbidden_host', t('servercore.request.localOnly'));
       const origin = request.headers.origin;
       if (origin && ![`http://127.0.0.1:${boundPort}`, `http://localhost:${boundPort}`, `http://[::1]:${boundPort}`, 'http://127.0.0.1:18741', 'http://localhost:18741'].includes(origin)) {
-        throw new APIError(403, 'forbidden_origin', '不允许此网页访问本机资料');
+        throw new APIError(403, 'forbidden_origin', t('servercore.request.originForbidden'));
       }
-      if (request.headers['sec-fetch-site'] === 'cross-site') throw new APIError(403, 'forbidden_origin', '不允许跨站访问');
+      if (request.headers['sec-fetch-site'] === 'cross-site') throw new APIError(403, 'forbidden_origin', t('servercore.request.crossSiteForbidden'));
       const url = new URL(request.url, `http://${request.headers.host}`);
       const path = url.pathname;
       const threadRoute = path.match(/^\/api\/(?:threads|chats)\/([^/]+)(?:\/|$)/);
-      if (threadRoute && store.get('thread', threadRoute[1])?.purpose === matrixOwnAgentPurpose) throw new APIError(404, 'not_found', '找不到这条记录');
+      if (threadRoute && store.get('thread', threadRoute[1])?.purpose === matrixOwnAgentPurpose) throw new APIError(404, 'not_found', t('servercore.request.recordNotFound'));
       const method = request.method;
       let match;
       if (path === '/api/friends') {
@@ -792,24 +793,24 @@ export async function createPersonalServer(options = {}) {
         if (method === 'POST') {
           const { expectedProfileCode, ...body } = await readJSON(request);
           if (ownedWorkspaceActions.has(body.action)) {
-            if (expectedProfileCode !== undefined && body.actorCode !== expectedProfileCode) invalid('无效的工作区账号请求');
+            if (expectedProfileCode !== undefined && body.actorCode !== expectedProfileCode) invalid(t('servercore.friends.workspaceRequest'));
             return json(response, 200, await friends.act(body));
           }
           if (body.action === 'set-local-profile-agent' || body.action === 'hide-published-profile-agent') {
-            if (!friends.session) throw new APIError(401, 'friend_login_required', '请先登录 Pile In 账号');
-            if (expectedProfileCode === undefined && body.profileCode !== friends.session.profileCode) throw new APIError(409, 'friend_state_changed', '账号已切换，请刷新后重试');
+            if (!friends.session) throw new APIError(401, 'friend_login_required', t('servercore.friends.loginRequired'));
+            if (expectedProfileCode === undefined && body.profileCode !== friends.session.profileCode) throw new APIError(409, 'friend_state_changed', t('servercore.friends.stateChanged'));
             const act = input => expectedProfileCode === undefined
               ? friends.act(input) : friends.actForProfile(input, expectedProfileCode);
-            if (expectedProfileCode !== undefined && typeof expectedProfileCode !== 'string') invalid('无效的名片设置');
+            if (expectedProfileCode !== undefined && typeof expectedProfileCode !== 'string') invalid(t('servercore.friends.cardSettings'));
             if (body.action === 'hide-published-profile-agent') {
-              if (Object.keys(body).some(key => !['action', 'agentId', 'profileCode'].includes(key))) invalid('无效的名片设置');
+              if (Object.keys(body).some(key => !['action', 'agentId', 'profileCode'].includes(key))) invalid(t('servercore.friends.cardSettings'));
               const result = await act({ action: 'profile-agent-visibility', agentId: body.agentId, visible: false });
               return json(response, 200, localFriendState(result));
             }
             if (Object.keys(body).some(key => !['action', 'contactId', 'visible', 'profileCode'].includes(key)) ||
-                typeof body.contactId !== 'string' || typeof body.visible !== 'boolean') invalid('无效的名片设置');
+                typeof body.contactId !== 'string' || typeof body.visible !== 'boolean') invalid(t('servercore.friends.cardSettings'));
             const contact = store.require('contact', body.contactId);
-            if (!canPublishFriendCard(contact)) invalid('只能展示自己的 Agent');
+            if (!canPublishFriendCard(contact)) invalid(t('servercore.friends.ownAgentOnly'));
             const setting = store.get('setting', friendCardSetting) ||
               store.put('setting', { id: friendCardSetting, source: id('profile') });
             const result = await act({
@@ -818,18 +819,18 @@ export async function createPersonalServer(options = {}) {
             });
             return json(response, 200, localFriendState(result));
           }
-          if (body.action === 'profile-agent-visibility') invalid('请从本机 Agent 列表更改名片可见性');
+          if (body.action === 'profile-agent-visibility') invalid(t('servercore.friends.visibilityFromLocal'));
           if (expectedProfileCode !== undefined && (typeof expectedProfileCode !== 'string' ||
               !((body.action === 'respond' && ['accept', 'decline', 'withdraw'].includes(body.decision)) ||
                 (body.action === 'group-answer' && ['join', 'decline'].includes(body.decision)) ||
                 ['send', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email', 'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew']
-                  .includes(body.action)))) invalid('无效的好友账号请求');
+                  .includes(body.action)))) invalid(t('servercore.friends.accountRequest'));
 
-          if (['watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid('请通过好友群的本机授权操作');
+          if (['watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));
           if (body.action === 'group-answer' && body.decision === 'leave') friendsAgentHost.leaveGroup(body.groupId);
           const readsContactShares = body.action === 'card-owned-shares' && typeof body.recipientCode === 'string';
           if (String(body.action).startsWith('card-') && !readsContactShares && !['card-create', 'card-list', 'card-inbox', 'card-decide', 'card-revoke', 'card-renew',
-            'card-received', 'card-received-answer', 'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw'].includes(body.action)) invalid('此操作只能在共享名片或来源后台使用');
+            'card-received', 'card-received-answer', 'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw'].includes(body.action)) invalid(t('servercore.friends.cardOnlyAction'));
           const result = body.action === 'card-create' ? await agentCardHost.create(body) : expectedProfileCode === undefined ? await friends.act(body) : await friends.actForProfile(body, expectedProfileCode);
           if (['card-decide', 'card-revoke'].includes(body.action)) {
             agentCardHost.kick();
@@ -849,7 +850,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (path === '/api/friends/watch' && method === 'POST') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => key !== 'revision')) invalid('无效好友订阅请求');
+        if (Object.keys(body).some(key => key !== 'revision')) invalid(t('servercore.friends.watchRequest'));
         const closed = new AbortController();
         response.once('close', () => closed.abort());
         const state = await friends.act({ action: 'watch', revision: body.revision }, AbortSignal.any([closed.signal, friendWatch.signal]));
@@ -863,7 +864,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET') return json(response, 200, playNetwork.status());
         if (method === 'POST') {
           const body = await readJSON(request);
-          if (Object.keys(body).some(k => k !== 'action') || !['start', 'stop'].includes(body.action)) invalid('请选择开启或停止网页邀请');
+          if (Object.keys(body).some(k => k !== 'action') || !['start', 'stop'].includes(body.action)) invalid(t('servercore.group.inviteToggle'));
           if (body.action === 'stop') await playNetwork.stop();
           else void playNetwork.start().catch(() => {});
           return json(response, 202, playNetwork.status());
@@ -873,7 +874,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET') return json(response, 200, { artifacts: playrooms.artifacts.list(match[1], 'self') });
         if (method === 'POST') {
           const { action, ...body } = await readJSON(request);
-          const result = action === 'create' ? playrooms.artifacts.create(match[1], 'self', body) : action === 'edit' ? playrooms.artifacts.editNote(match[1], 'self', body) : action === 'act' ? playrooms.artifacts.act(match[1], 'self', body) : invalid('请选择作品操作');
+          const result = action === 'create' ? playrooms.artifacts.create(match[1], 'self', body) : action === 'edit' ? playrooms.artifacts.editNote(match[1], 'self', body) : action === 'act' ? playrooms.artifacts.act(match[1], 'self', body) : invalid(t('servercore.group.artifactAction'));
           return json(response, 200, result);
         }
       }
@@ -885,7 +886,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET') return json(response, 200, playrooms.info(match[1]));
         if (method === 'POST') {
           const { action, ...body } = await readJSON(request);
-          const result = action === 'acknowledge-run' ? playrooms.acknowledgeRun(match[1], body) : action === 'prepare' ? playrooms.prepare(match[1], body) : action === 'publish' ? playrooms.publish(match[1], body) : action === 'close' || action === 'remove' ? playrooms.action(playrooms.info(match[1]).id, 'self', { ...body, type: action }) : invalid('请选择群邀请操作');
+          const result = action === 'acknowledge-run' ? playrooms.acknowledgeRun(match[1], body) : action === 'prepare' ? playrooms.prepare(match[1], body) : action === 'publish' ? playrooms.publish(match[1], body) : action === 'close' || action === 'remove' ? playrooms.action(playrooms.info(match[1]).id, 'self', { ...body, type: action }) : invalid(t('servercore.group.sharingAction'));
           notify({ threadId: match[1] }); return json(response, 200, result);
         }
       }
@@ -895,17 +896,17 @@ export async function createPersonalServer(options = {}) {
         if (replay.found) return json(response, 201, playrooms.owner(replay.value.id));
         const detected = await localAgents(); messenger.sync(detected);
         const contact = store.require('contact', body.contactId), agent = detected.agents.find(a => a.id === contact.binding?.localAgentId);
-        if (!options.playExecute && !agent?.installed) throw new APIError(409, 'agent_unavailable', '先连接一位本机 Codex 或 Pi，再开启房间');
+        if (!options.playExecute && !agent?.installed) throw new APIError(409, 'agent_unavailable', t('servercore.group.localAgentRequired'));
         let executionSnapshot;
         if (agent?.profile) { try { executionSnapshot = resolveExecution(agent.profile, contact.configuration || {}); } catch (error) { throw new APIError(409, 'configuration_required', error.message); } }
-        if (!options.playExecute && contact.binding?.localAgentId === 'codex' && (executionSnapshot?.provider !== 'openai' || agent?.profile?.guestCompatible === false)) throw new APIError(409, 'guest_configuration_unsupported', '访客模式暂支持 Codex 内置 OpenAI 配置或 Pi；当前自定义提供商没有被切换，请选择兼容的本机 Agent');
+        if (!options.playExecute && contact.binding?.localAgentId === 'codex' && (executionSnapshot?.provider !== 'openai' || agent?.profile?.guestCompatible === false)) throw new APIError(409, 'guest_configuration_unsupported', t('servercore.group.guestConfiguration'));
         return json(response, 201, playrooms.create(body, { ...contact, executionSnapshot }));
       }
       if ((match = path.match(/^\/api\/playrooms\/(pr_[A-Za-z0-9_-]+)(?:\/(invite|actions))?$/))) {
         if (method === 'GET' && !match[2]) return json(response, 200, playrooms.owner(match[1]));
         if (method === 'POST' && match[2] === 'actions') return json(response, 200, playrooms.action(match[1], 'self', await readJSON(request)));
         if (method === 'POST' && match[2] === 'invite') {
-          const body = await readJSON(request); if (Object.keys(body).length) invalid('邀请不接受其他参数');
+          const body = await readJSON(request); if (Object.keys(body).length) invalid(t('servercore.group.inviteFields'));
           await playrooms.listen();
           response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(playrooms.invitation(match[1]))); return;
         }
@@ -919,8 +920,8 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/workspace/onboarding') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => !['action', 'name', 'clientId'].includes(key)) || !['complete', 'restart'].includes(body.action)) invalid('请选择完成或重新查看引导');
-        const name = body.action === 'complete' ? textValue(body.name, '名称', 80) : null;
+        if (Object.keys(body).some(key => !['action', 'name', 'clientId'].includes(key)) || !['complete', 'restart'].includes(body.action)) invalid(t('servercore.workspace.onboardingAction'));
+        const name = body.action === 'complete' ? textValue(body.name, t('servercore.validation.nameField'), 80) : null;
         const result = store.idempotent('workspace:onboarding', body.clientId, body, () => {
           if (name) {
             const owner = store.require('contact', 'self');
@@ -944,7 +945,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([A-Za-z0-9_-]+)\/pins$/))) {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => !['messageId', 'pinned', 'clientId'].includes(key))) invalid('置顶操作包含不支持的内容');
+        if (Object.keys(body).some(key => !['messageId', 'pinned', 'clientId'].includes(key))) invalid(t('servercore.message.pinFields'));
         const result = store.idempotent(`message-pin:${match[1]}`, body.clientId, body, () => messenger.pinMessage(match[1], body));
         notify({ threadId: match[1] }); return json(response, 200, result);
       }
@@ -977,7 +978,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET') return json(response, 200, messenger.workspaces.get(contactId));
         if (method === 'POST') {
           const body = await readJSON(request);
-          if (Object.keys(body).some(key => !['clientId', 'path', 'text', 'expectedRevision'].includes(key))) invalid('工作区编辑包含不支持的字段');
+          if (Object.keys(body).some(key => !['clientId', 'path', 'text', 'expectedRevision'].includes(key))) invalid(t('servercore.workspace.editFields'));
           const result = store.idempotent(`contacts:${contactId}:workspace`, body.clientId, body, () => messenger.workspaces.save(contactId, body));
           notify({ contactId }); return json(response, 200, result);
         }
@@ -993,7 +994,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET' && action === 'lifecycle') return json(response, 200, messenger.workspaces.lifecycle(contactId));
         if (method === 'POST' && action !== 'lifecycle') {
           const body = await readJSON(request), fields = action === 'bootstrap' ? ['clientId'] : ['clientId', 'version', 'enabled', 'intervalMinutes'];
-          if (Object.keys(body).some(key => !fields.includes(key))) invalid('工作区调度包含不支持的字段');
+          if (Object.keys(body).some(key => !fields.includes(key))) invalid(t('servercore.workspace.scheduleFields'));
           const route = `contacts:${contactId}:workspace:${action}`, status = action === 'bootstrap' ? 202 : 200;
           const replay = store.replay(route, body.clientId, body);
           if (replay.found) return json(response, status, replay.value);
@@ -1012,7 +1013,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && (match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/workspace\/proposals\/([a-f0-9]{64})$/))) {
         const [, contactId, proposalId] = match, body = await readJSON(request);
-        if (Object.keys(body).some(key => !['clientId', 'choice', 'version'].includes(key))) invalid('身份提案决定包含不支持的字段');
+        if (Object.keys(body).some(key => !['clientId', 'choice', 'version'].includes(key))) invalid(t('servercore.workspace.proposalFields'));
         const result = store.idempotent(`contacts:${contactId}:workspace:proposals:${proposalId}`, body.clientId, body, () => messenger.workspaces.decide(contactId, proposalId, body));
         notify({ contactId }); return json(response, 200, result);
       }
@@ -1020,7 +1021,7 @@ export async function createPersonalServer(options = {}) {
         const contact = messenger.publicContact(store.require('contact', match[1]));
         const expectedBinding = store.get('contact', 'agent_codex')?.quota?.binding;
         if (!contact.localCodexAccount?.historyAvailable || !expectedBinding || contact.availability !== 'ready') {
-          throw new APIError(404, 'agent_usage_unavailable', '这位联系人没有可读取的本机 Codex 用量');
+          throw new APIError(404, 'agent_usage_unavailable', t('servercore.agent.usageUnavailable'));
         }
         if (!usageRequests.has(expectedBinding)) {
           const pending = readLocalCodexUsage({ deps: localAgentDeps, runtime: contact.profile?.runtime, expectedBinding })
@@ -1030,13 +1031,13 @@ export async function createPersonalServer(options = {}) {
         const usage = await usageRequests.get(expectedBinding);
         const current = messenger.publicContact(store.require('contact', match[1]));
         if (!usage || !current.localCodexAccount?.historyAvailable || store.get('contact', 'agent_codex')?.quota?.binding !== expectedBinding) {
-          throw new APIError(409, 'agent_usage_unavailable', '请先刷新账户额度，再读取 Codex 用量');
+          throw new APIError(409, 'agent_usage_unavailable', t('servercore.agent.usageRefresh'));
         }
         return json(response, 200, usage);
       }
       if (method === 'POST' && (match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/info$/))) {
         const body = await readJSON(request), contactId = match[1];
-        if (Object.keys(body).length) invalid('重新读取不接受模型、地址或凭据参数');
+        if (Object.keys(body).length) invalid(t('servercore.agent.infoFields'));
         if (!agentInfoRequests.has(contactId)) agentInfoRequests.set(contactId, (async () => {
           const contact = store.require('contact', contactId);
           const connection = contact.binding?.type === 'connection' ? store.get('connection', contact.binding.connectionId) : null;
@@ -1045,11 +1046,11 @@ export async function createPersonalServer(options = {}) {
           else if (connection?.type === 'a2a' && !nativeSource(store, connection)) {
             const card = await inspectAgentCard(connection.agentCardURL || connection.url, { token: store.vault.authorization(connection).Authorization?.slice(7), ...(options.integrationFetch ? { fetch: options.integrationFetch } : {}) });
             if (!card || card.discovery.extendedUnavailable || card.url !== connection.url || (connection.a2aTransport && !sameA2ABinding(connection.a2aTransport, card.a2aTransport))) {
-              throw new APIError(502, 'agent_info_unavailable', '服务没有返回此连接的最新信息，保留上次读取结果');
+              throw new APIError(502, 'agent_info_unavailable', t('servercore.connection.infoUnavailable'));
             }
             // Never revive a removed/replaced connection after network I/O.
             const latest = store.get('connection', connection.id);
-            if (!latest || latest.credentialRef !== connection.credentialRef) throw new APIError(409, 'connection_changed', '连接已经变化，请重新打开联系人');
+            if (!latest || latest.credentialRef !== connection.credentialRef) throw new APIError(409, 'connection_changed', t('servercore.connection.changed'));
             store.put('connection', { ...latest, agentInfo: card.agentInfo, a2aCard: card.a2aCard, avatarDataUrl: card.avatarDataUrl, checkedAt: card.discovery.checkedAt });
           }
           return messenger.publicContact(store.require('contact', contactId));
@@ -1071,7 +1072,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET') return json(response, 200, executionProjects.preference(scope, id));
         const body = await readJSON(request);
         if (!Object.hasOwn(body, 'selection') || Object.keys(body).some(key => !['selection', 'clientId'].includes(key))) {
-          invalid('请选择已登记的项目目录或默认选项');
+          invalid(t('servercore.workspace.projectSelection'));
         }
         const result = store.idempotent(path, body.clientId, body, () => executionProjects.preference(scope, id, body));
         notify(scope === 'threads' ? { threadId: id } : {});
@@ -1080,7 +1081,7 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && path === '/api/roomie') return json(response, 200, roomie.snapshot(await localAgents()));
       if (method === 'POST' && ['/api/roomie/projects', '/api/roomie/links'].includes(path)) {
         const body = await readJSON(request), project = path.endsWith('/projects');
-        if (Object.keys(body).some(k => !(project ? ['clientId', 'path'] : ['clientId', 'url', 'label']).includes(k))) invalid('资料配置包含不支持的选项');
+        if (Object.keys(body).some(k => !(project ? ['clientId', 'path'] : ['clientId', 'url', 'label']).includes(k))) invalid(t('servercore.workspace.resourceOptions'));
         const replay = store.replay(path, body.clientId, body); if (replay.found) return json(response, 200, replay.value);
         const resource = project ? await projects.add(body.path) : null;
         const result = store.idempotent(path, body.clientId, body, () => {
@@ -1099,7 +1100,7 @@ export async function createPersonalServer(options = {}) {
         const identityAgent = ['add_role', 'create_group', 'apply_project'].includes(body.action) ? targetJob?.agentId : ['add_local', 'prepare'].includes(body.action) ? selectedAgentId : null;
         const bindingFingerprint = identityAgent ? await roomie.identity(identityAgent) : null;
         const allowed = path.endsWith('/messages') ? ['clientId', 'text', 'agentId', 'configuration'] : ['clientId', 'action', 'recommendationId', 'jobId', 'enabled', 'agentId', 'configuration'];
-        if (Object.keys(body).some(k => !allowed.includes(k))) invalid('向导配置包含不支持的选项');
+        if (Object.keys(body).some(k => !allowed.includes(k))) invalid(t('servercore.workspace.guideOptions'));
         const result = store.idempotent(path, body.clientId, body, () => path.endsWith('/messages') ? roomie.message(body, detected, input => validateInput(store, input))
           : body.action === 'add_local' ? roomie.start({ agentId: body.agentId, configuration: body.configuration, autoAdd: true }, detected, bindingFingerprint)
           : body.action === 'cancel' ? roomie.cancel(body.jobId) : roomie.action(body, detected, bindingFingerprint));
@@ -1112,7 +1113,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/contacts/local') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => !['agentIds', 'clientId'].includes(key))) invalid('快速添加只接受本机助手选择');
+        if (Object.keys(body).some(key => !['agentIds', 'clientId'].includes(key))) invalid(t('servercore.workspace.quickAddFields'));
         const detected = await localAgents(true);
         messenger.sync(detected);
         const result = store.idempotent('contacts:local:add', body.clientId, body, () => ({ contacts: messenger.addLocalAgents(body, detected) }));
@@ -1125,7 +1126,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET' && action === 'control') return json(response, 200, scheduler.get(contactId));
         if (method === 'POST') {
           const body = await readJSON(request);
-          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler'] : ['version', 'clientId']).includes(key))) invalid('目标调度包含不支持的选项');
+          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler'] : ['version', 'clientId']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
           const result = store.idempotent(`contacts:${contactId}:${action}`, body.clientId, body, () => action === 'control' ? scheduler.save(contactId, body) : scheduler.runNow(contactId, body));
           notify({ contactId }); worker.kick(); return json(response, action === 'run' ? 202 : 200, result);
         }
@@ -1151,7 +1152,7 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && (match = path.match(/^\/api\/agent-onboarding\/([A-Za-z0-9_-]+)$/))) return json(response, 200, onboarding.get(match[1]));
       if (method === 'POST' && (match = path.match(/^\/api\/agent-onboarding\/([A-Za-z0-9_-]+)\/(adopt|cancel)$/))) {
         const jobId = match[1], action = match[2], body = await readJSON(request);
-        if (Object.keys(body).some(k => !['clientId', 'suggestionId'].includes(k))) invalid('角色操作包含不支持的选项');
+        if (Object.keys(body).some(k => !['clientId', 'suggestionId'].includes(k))) invalid(t('servercore.workspace.roleActionOptions'));
         const result = store.idempotent(`agent-onboarding:${jobId}:${action}`, body.clientId, body, () => action === 'adopt' ? onboarding.adopt(jobId, body.suggestionId) : onboarding.cancel(jobId));
         if (action === 'cancel') { const job = onboarding.get(jobId), thread = store.require('thread', job.threadId); worker.cancel(thread.id, thread.runs[0].id); }
         if (action === 'adopt') mobileCompanion?.publish();
@@ -1188,12 +1189,12 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/agent-work/seen') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => key !== 'artifactId')) invalid('Agent 工作只接受要标记的交付标识');
-        if (typeof body.artifactId !== 'string' || !body.artifactId) invalid('请提供要标记的交付标识');
+        if (Object.keys(body).some(key => key !== 'artifactId')) invalid(t('servercore.workspace.agentWorkFields'));
+        if (typeof body.artifactId !== 'string' || !body.artifactId) invalid(t('servercore.workspace.agentWorkIdRequired'));
         // Only a delivery the task pinned counts: an intermediate draft is not something the owner has been shown.
         const visible = store.list('thread').some(thread => thread.taskTeam && thread.memberIds?.includes('self') &&
           (thread.taskTeam.deliveries || []).some(pin => pin.artifactId === body.artifactId));
-        if (!visible) throw new APIError(404, 'not_found', '找不到这份交付');
+        if (!visible) throw new APIError(404, 'not_found', t('servercore.workspace.deliveryNotFound'));
         store.put('agent_work_seen', { id: body.artifactId, seenAt: now() });
         return json(response, 200, { seen: true });
       }
@@ -1201,7 +1202,7 @@ export async function createPersonalServer(options = {}) {
         const [, threadId, action] = match, body = await readJSON(request);
         const start = action === 'task-team', acknowledge = action === 'acknowledge-task-team-stop';
         const fields = start ? ['clientId', 'title', 'text', 'steps', 'sourceMessageId', 'attachmentIds'] : acknowledge ? ['clientId', 'runId'] : ['clientId'];
-        if (Object.keys(body).some(field => !fields.includes(field)) || (acknowledge && typeof body.runId !== 'string')) invalid('临时组队包含不支持的选项');
+        if (Object.keys(body).some(field => !fields.includes(field)) || (acknowledge && typeof body.runId !== 'string')) invalid(t('servercore.workspace.taskTeamOptions'));
         if (start) messenger.sync(await localAgents());
         const result = store.idempotent(`chats:${threadId}:${action}`, body.clientId, body, () => {
           if (start) return messenger.createTaskTeam(store.require('thread', threadId), body);
@@ -1217,7 +1218,7 @@ export async function createPersonalServer(options = {}) {
         notify({ threadId: result.id }); return json(response, threadId ? 200 : 201, { ...result, ...projectTimeline(result) });
       }
       if ((method === 'GET' && path === '/api/assistants') || (method === 'POST' && path === '/api/assistants/refresh')) {
-        if (method === 'POST') { const body = await readJSON(request); if (Object.keys(body).length) invalid('刷新目录不接受命令、地址或凭据'); }
+        if (method === 'POST') { const body = await readJSON(request); if (Object.keys(body).length) invalid(t('servercore.workspace.refreshFields')); }
         const refresh = method === 'POST';
         const [local, remote] = await Promise.all([
           assistants?.snapshot({ refresh }) ?? { checkedAt: new Date().toISOString(), source: { status: 'unavailable', checkedAt: null }, entries: [], operations: [] },
@@ -1231,9 +1232,9 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/assistants/install') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => !['agentId', 'action', 'clientId', 'expectedVersion'].includes(key))) invalid('安装操作只接受目录项目、目标版本和请求标识');
-        if (!assistants) throw new APIError(503, 'assistant_manager_unavailable', '这个隔离工作区没有启用助手安装');
-        if (typeof body.expectedVersion !== 'string' || !body.expectedVersion) invalid('请先刷新目录并选择目标版本');
+        if (Object.keys(body).some(key => !['agentId', 'action', 'clientId', 'expectedVersion'].includes(key))) invalid(t('servercore.workspace.installFields'));
+        if (!assistants) throw new APIError(503, 'assistant_manager_unavailable', t('servercore.workspace.assistantInstallUnavailable'));
+        if (typeof body.expectedVersion !== 'string' || !body.expectedVersion) invalid(t('servercore.workspace.versionRequired'));
         const result = await assistants.start(body);
         notify({ kind: 'assistant_management' });
         return json(response, 202, result);
@@ -1260,15 +1261,15 @@ export async function createPersonalServer(options = {}) {
       if (method === 'POST' && (match = path.match(/^\/api\/integrations\/local\/(codex|claude|pi)$/))) {
         await readJSON(request);
         const detected = await localAgents(true), agent = detected.agents.find(item => item.id === match[1]);
-        if (!agent?.installed || !agent.execution.supported) throw new APIError(409, 'local_agent_unavailable', '尚未找到可执行的本机助手，请先安装后重新检查');
-        if (agent.auth.status !== 'configured') throw new APIError(409, 'local_agent_login_required', '请先完成或重新检查本机助手登录，再点击使用');
+        if (!agent?.installed || !agent.execution.supported) throw new APIError(409, 'local_agent_unavailable', t('servercore.agent.localUnavailable'));
+        if (agent.auth.status !== 'configured') throw new APIError(409, 'local_agent_login_required', t('servercore.agent.localLoginRequired'));
         store.put('setting', { id: 'local-agent', agentId: agent.id, selectedAt: now() });
         notify(); return json(response, 200, { selectedLocalAgentId: agent.id });
       }
       if (method === 'POST' && path === '/api/integrations/preview') {
         const body = await readJSON(request, 20_000);
         if (Object.keys(body).some(key => !['url', 'token', 'expectedType'].includes(key)) || typeof body.url !== 'string'
-          || body.expectedType !== undefined && body.expectedType !== 'a2a') invalid('连接预览只接受地址、访问令牌和可选的 A2A 类型');
+          || body.expectedType !== undefined && body.expectedType !== 'a2a') invalid(t('servercore.connection.previewFields'));
         const token = validateBearerToken(body.token);
         const { info, previewKey } = await previews.inspect(body.url, token, body.expectedType);
         const { type, name, url: endpoint, skills, requiresAuth, paymentDeclared } = info;
@@ -1277,7 +1278,7 @@ export async function createPersonalServer(options = {}) {
           ? store.vault.fingerprint(token, type, endpoint) : null;
         const existing = candidates.find(connection => token ? fingerprint && connection.credentialFingerprint === fingerprint : !connection.credentialRef);
         if (existing?.type === 'a2a' && !sameA2ABinding(existing.a2aTransport, info.a2aTransport)) {
-          throw new APIError(409, 'a2a_binding_conflict', '此地址和账号已连接到另一 A2A 接口。请核对原连接和服务提供的地址。');
+          throw new APIError(409, 'a2a_binding_conflict', t('servercore.connection.a2aBindingConflict'));
         }
         const description = info.a2aCard?.description;
         const { protocolBinding, protocolVersion, tenant } = info.a2aTransport || {};
@@ -1288,13 +1289,13 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/integrations/connect') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => !['presetId', 'url', 'token', 'clientId', 'expectedType', 'name', 'previewKey'].includes(key))) invalid('连接入口不接受自定义命令或协议参数');
+        if (Object.keys(body).some(key => !['presetId', 'url', 'token', 'clientId', 'expectedType', 'name', 'previewKey'].includes(key))) invalid(t('servercore.connection.connectFields'));
         if (body.previewKey !== undefined && (body.presetId !== undefined || body.expectedType !== undefined || body.name !== undefined || typeof body.url !== 'string')) {
-          invalid('确认预览只接受原地址、访问令牌、预览凭据和请求标识');
+          invalid(t('servercore.connection.confirmPreviewFields'));
         }
         const typedA2A = body.expectedType === 'a2a';
-        if (body.expectedType !== undefined && !typedA2A || body.name !== undefined && !typedA2A || typedA2A && body.presetId) invalid('连接类型不受支持');
-        const name = typedA2A && body.name !== undefined && body.name !== '' ? textValue(body.name, '名称', 100) : undefined;
+        if (body.expectedType !== undefined && !typedA2A || body.name !== undefined && !typedA2A || typedA2A && body.presetId) invalid(t('servercore.connection.typeUnsupported'));
+        const name = typedA2A && body.name !== undefined && body.name !== '' ? textValue(body.name, t('servercore.validation.nameField'), 100) : undefined;
         const token = validateBearerToken(body.token);
         const original = { ...body, token: undefined, ...(token ? { authFingerprint: store.vault.fingerprint(token, 'auto', String(body.url)) } : {}) };
         if (body.clientId) {
@@ -1302,7 +1303,7 @@ export async function createPersonalServer(options = {}) {
           if (receipt.found) return json(response, 201, receipt.value);
           const pending = integrationRequests.get(body.clientId);
           if (pending) {
-            if (pending.fingerprint !== digest(JSON.stringify(original))) throw new APIError(409, 'idempotency_conflict', '相同 clientId 的请求内容不同');
+            if (pending.fingerprint !== digest(JSON.stringify(original))) throw new APIError(409, 'idempotency_conflict', t('servercore.connection.idempotencyConflict'));
             return json(response, 201, await pending.promise);
           }
         }
@@ -1315,10 +1316,10 @@ export async function createPersonalServer(options = {}) {
               : await saveConnection({ name: info.name, type: 'mcp', url: info.url, ...credentials }, { checkedAt: now(), mcpSession: info.session });
           } else if (body.presetId) {
             const preset = presetConnection(body.presetId, presets);
-            if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', '这个服务需要在浏览器中授权，请点击「授权连接」');
-            if (preset.auth === 'token' && !token) throw new APIError(401, 'integration_auth_required', '请先填写这个服务的访问令牌');
-            if (preset.auth !== 'token' && (body.url || body.token)) invalid('预设连接不接受另外的地址或凭据');
-            if (preset.auth === 'token' && body.url !== undefined) invalid('令牌预设只接受它自己的访问令牌，不接受另外的地址');
+            if (preset.auth === 'oauth') throw new APIError(400, 'preset_requires_oauth', t('servercore.connection.browserAuthRequiredWithAction'));
+            if (preset.auth === 'token' && !token) throw new APIError(401, 'integration_auth_required', t('servercore.connection.tokenRequired'));
+            if (preset.auth !== 'token' && (body.url || body.token)) invalid(t('servercore.connection.presetExtraInput'));
+            if (preset.auth === 'token' && body.url !== undefined) invalid(t('servercore.connection.tokenPresetUrl'));
             connection = await saveConnection({ ...preset, ...(token ? { token } : {}) }, { verifyTools: true, presetId: preset.presetId });
           } else {
             const urlValue = integrationURL(body.url);
@@ -1327,7 +1328,7 @@ export async function createPersonalServer(options = {}) {
             if (card) {
               connection = await saveDiscoveredAgent(card, urlValue, credentials, name || card.name);
             } else if (typedA2A) {
-              if (new URL(urlValue).pathname.endsWith('.json')) throw new APIError(400, 'agent_card_unavailable', '无法读取这个 Agent Card，请核对地址或访问令牌');
+              if (new URL(urlValue).pathname.endsWith('.json')) throw new APIError(400, 'agent_card_unavailable', t('servercore.connection.agentCardUnavailable'));
               connection = await saveConnection({ name: name || new URL(urlValue).hostname, type: 'a2a', url: urlValue, ...credentials });
             } else {
               const host = new URL(urlValue).hostname;
@@ -1365,9 +1366,9 @@ export async function createPersonalServer(options = {}) {
           connections: store.list('connection').map(publicConnection), memories: store.list('memory'),
           settings: { im: messenger.settings(), defaultMode: 'codex', codexAvailable: codex.available, codexVersion: codex.version,
             localAgentId: store.get('setting', 'local-agent')?.agentId || 'codex' },
-          runtime: { localOnly: true, database: 'SQLite WAL', queue: 'single-process', localMode: '本地统计与摘录，无需模型',
-            codexBoundary: '继承本机 Codex 提供商配置，shell 使用 read-only；独立 cwd 不是文件系统隔离，CLI 已配置工具仍遵守其自身权限。结果仅证明文档已保存。',
-            connectionBoundary: 'A2A message/send 与 tasks/get；MCP 2025 握手、会话 ID、JSON/SSE 响应、tools/list 与精确批准后的 tools/call。可选本机加密保存的 Bearer；无任意认证头、OAuth、反向请求、2026 新协议或远端回调。' },
+          runtime: { localOnly: true, database: 'SQLite WAL', queue: 'single-process', localMode: t('servercore.runtime.localMode'),
+            codexBoundary: t('servercore.runtime.codexBoundary'),
+            connectionBoundary: t('servercore.runtime.connectionBoundary') },
         });
       }
       if (method === 'GET' && path === '/api/events') {
@@ -1409,12 +1410,12 @@ export async function createPersonalServer(options = {}) {
         const [, threadId, attachmentId] = match;
         const thread = store.require('thread', threadId);
         if (!thread.kind || thread.purpose || thread.federatedAgentScope || !thread.memberIds?.includes('self')) {
-          throw new APIError(409, 'attachment_chat_scope', '附件可用于普通工作区聊天');
+          throw new APIError(409, 'attachment_chat_scope', t('servercore.attachment.workspaceChatOnly'));
         }
         if (method === 'POST' && !attachmentId) {
           const body = await readJSON(request, Math.ceil(chatAttachmentLimit / 3) * 4 + 4096);
-          if (Object.keys(body).some(key => !['name', 'mime', 'data', 'uploadId'].includes(key))) invalid('附件包含不支持的字段');
-          if (playrooms.current(threadId)?.state === 'published') throw new APIError(409, 'attachment_chat_scope', '公开群聊请使用文本资料');
+          if (Object.keys(body).some(key => !['name', 'mime', 'data', 'uploadId'].includes(key))) invalid(t('servercore.attachment.unsupportedFields'));
+          if (playrooms.current(threadId)?.state === 'published') throw new APIError(409, 'attachment_chat_scope', t('servercore.attachment.publicGroupText'));
           return json(response, 201, stageChatAttachment(store, threadId, body));
         }
         if (method === 'GET' && attachmentId) {
@@ -1428,8 +1429,8 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/messages$/))) {
         const threadId = match[1], body = await readJSON(request);
-        if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', '请从联邦会话发起新的调用');
-        if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', '角色准备请使用专用进度和取消入口');
+        if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', t('servercore.run.federatedCall'));
+        if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', t('servercore.agent.onboardingEntry'));
         const detected = await localAgents();
         if (store.require('thread', threadId).kind) messenger.sync(detected);
         const result = store.idempotent(`threads:${threadId}:messages`, body.clientId, body, () => {
@@ -1449,18 +1450,18 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)\/append-options$/))) {
         const thread = store.require('thread', match[1]);
-        if (!thread.memberIds?.includes('self')) throw new APIError(403, 'not_a_member', '你不是这个会话的成员');
+        if (!thread.memberIds?.includes('self')) throw new APIError(403, 'not_a_member', t('servercore.run.notMember'));
         return json(response, 200, appendOptions(store, thread));
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/withdraw$/))) {
         const threadId = match[1], body = await readJSON(request);
-        if (Object.keys(body).some(key => !['clientId', 'messageId'].includes(key)) || typeof body.messageId !== 'string' || !body.messageId) invalid('取回补充包含不支持的选项');
+        if (Object.keys(body).some(key => !['clientId', 'messageId'].includes(key)) || typeof body.messageId !== 'string' || !body.messageId) invalid(t('servercore.workspace.withdrawFields'));
         const record = store.idempotent(`threads:${threadId}:withdraw`, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
-          if (!thread.memberIds?.includes('self')) throw new APIError(403, 'not_a_member', '你不是这个会话的成员');
+          if (!thread.memberIds?.includes('self')) throw new APIError(403, 'not_a_member', t('servercore.run.notMember'));
           // The same task the append options named: a supplement is always taken back from the task it belongs to.
           const team = currentTaskTeam(store, thread);
-          if (!team) throw new APIError(404, 'not_found', '这个会话没有可以取回补充的任务');
+          if (!team) throw new APIError(404, 'not_found', t('servercore.run.noWithdrawTask'));
           return withdrawSupplement(store, team, body.messageId, now());
         });
         const thread = record.thread || record;
@@ -1469,30 +1470,30 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && (match = path.match(/^\/api\/threads\/([^/]+)\/(retry|reconcile|cancel)$/))) {
         const threadId = match[1], action = match[2], body = await readJSON(request);
-        if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', '请从联邦调用的许可入口处理这项运行');
-        if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', '角色准备请使用专用进度和取消入口');
+        if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', t('servercore.run.federatedCallRun'));
+        if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', t('servercore.agent.onboardingEntry'));
         const record = store.idempotent(`threads:${threadId}:${action}`, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const run = body.runId ? thread.runs.find((item) => item.id === body.runId) : action === 'cancel'
             ? thread.runs.find((item) => ['running', 'verifying'].includes(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
             : thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1);
-          if (!run) invalid('没有可以处理的运行记录');
+          if (!run) invalid(t('servercore.run.noRunRecord'));
           if (action !== 'cancel' && run.status === 'completed' &&
               thread.messages.some(message => message.runId === run.id && message.tormieNoteSaved)) {
             return { thread, runId: run.id };
           }
-          if (thread.taskTeam?.finishedAt) throw new APIError(409, 'task_team_finished', '这次任务已经结束');
+          if (thread.taskTeam?.finishedAt) throw new APIError(409, 'task_team_finished', t('servercore.run.taskFinished'));
           if (thread.taskTeam && action === 'reconcile' && !store.unresolved(run) && !run.requiresReconciliation) {
-            throw new APIError(409, 'task_team_run_resolved', '此步骤没有需要核查的远端结果');
+            throw new APIError(409, 'task_team_run_resolved', t('servercore.run.stepResolved'));
           }
           if (action === 'retry' && run.tormieNoteDismissedAt) return { thread, runId: run.id };
-          if (action === 'retry' && (run.sharedGroup || playrooms.current(threadId)?.state === 'published')) throw new APIError(409, 'shared_retry_message', '公开群聊请重新发一条消息，按当前公开范围和次数执行');
+          if (action === 'retry' && (run.sharedGroup || playrooms.current(threadId)?.state === 'published')) throw new APIError(409, 'shared_retry_message', t('servercore.run.publicRetry'));
           if (action === 'retry' && thread.taskTeam && run.groupTask) {
-            if (!body.runId) invalid('请选择要继续的原步骤');
+            if (!body.runId) invalid(t('servercore.run.chooseStep'));
             return { thread: messenger.retryTaskTeamStep(thread, run), runId: run.id };
           }
-          if (action === 'retry' && run.groupTask) throw new APIError(409, 'group_task_retry_message', '请核对已完成的步骤，再在原群聊发送新的分工。');
-          if (run.collaboration) throw new APIError(409, 'collaboration_control_required', '共创步骤请从作品卡片处理，不能作为普通聊天重复派工');
+          if (action === 'retry' && run.groupTask) throw new APIError(409, 'group_task_retry_message', t('servercore.run.groupTaskRetry'));
+          if (run.collaboration) throw new APIError(409, 'collaboration_control_required', t('servercore.run.collaborationControl'));
           if (action === 'cancel') {
             if (run.mode === 'codex' && (run.status === 'unknown' || run.stopUnconfirmed)) {
               run.status = 'unknown'; run.requiresReconciliation = true;
@@ -1519,33 +1520,33 @@ export async function createPersonalServer(options = {}) {
             }
             store.event(thread, 'cancelled', thread.summary, { runId: run.id });
           } else {
-            if (!terminal.includes(run.status)) throw new APIError(409, 'active_run', '任务仍在进行中');
-            if (action === 'retry' && store.get('mcp_request', run.id)) throw new APIError(409, 'mcp_request_retry_requires_discovery', '这是伙伴提出的工具申请，请回到聊天让伙伴重新搜索并申请；不会复制旧授权');
-            if (run.agentSchedule && action === 'retry' && !run.externalTaskId) throw new APIError(409, 'goal_retry_policy', '目标运行请从 Agent 设置中点击立即运行，按当前目标和每日次数重新安排');
-            if (run.workspaceTrigger && action === 'retry') throw new APIError(409, 'workspace_trigger_retry', '工作区触发使用原执行记录，不能从聊天重复发起');
+            if (!terminal.includes(run.status)) throw new APIError(409, 'active_run', t('servercore.run.active'));
+            if (action === 'retry' && store.get('mcp_request', run.id)) throw new APIError(409, 'mcp_request_retry_requires_discovery', t('servercore.run.mcpRequestRetry'));
+            if (run.agentSchedule && action === 'retry' && !run.externalTaskId) throw new APIError(409, 'goal_retry_policy', t('servercore.run.goalRetryPolicy'));
+            if (run.workspaceTrigger && action === 'retry') throw new APIError(409, 'workspace_trigger_retry', t('servercore.run.workspaceTriggerRetry'));
             const conversation=store.get('conversation_input',run.id);
-            if (['cancelled', 'closed_without_reply'].includes(conversation?.state)) throw new APIError(409,'conversation_cancelled','原本机会话已结束，请发送一条新消息。');
+            if (['cancelled', 'closed_without_reply'].includes(conversation?.state)) throw new APIError(409,'conversation_cancelled',t('servercore.run.conversationCancelled'));
             if (body.continueWithoutReply === true) {
               const session = conversation && store.get('conversation_session', conversation.sessionId);
               if (action !== 'reconcile' || !body.runId || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
                   !['unknown', 'sending'].includes(conversation?.state) || session?.adapter.id !== 'codex' ||
                   session.pendingRunId !== run.id || run.status !== 'unknown' || run.cancelPending) {
-                throw new APIError(409, 'codex_continue_unavailable', '仅能结束已停止、缺少回执的本机 Codex 私聊任务');
+                throw new APIError(409, 'codex_continue_unavailable', t('servercore.run.codexContinueUnavailable'));
               }
               run.continueWithoutReply = true;
             } else {
               delete run.continueWithoutReply;
             }
             if(conversation && !['prepared','not_sent'].includes(conversation.state)) {
-              if (action !== 'reconcile' || (run.stopUnconfirmed && !run.continueWithoutReply) || run.cancelPending) throw new APIError(409,'conversation_reconcile_required','请核查原会话，不能重复提交或绕过未确认的进程');
+              if (action !== 'reconcile' || (run.stopUnconfirmed && !run.continueWithoutReply) || run.cancelPending) throw new APIError(409,'conversation_reconcile_required',t('servercore.run.conversationReconcileRequired'));
               run.status='queued';run.phase='conversation_reconcile';delete run.error;delete run.finishedAt;thread.summary='已排队核查原会话，不会重新发送';
             } else if (run.mode === 'connection' && run.externalTaskId) {
               run.status = 'queued'; run.phase = 'reconcile'; delete run.error; delete run.finishedAt;
               thread.status = 'queued'; thread.summary = '已排队核查原远端任务，不会重新提交';
               store.event(thread, 'queued', thread.summary, { runId: run.id });
             } else {
-              if (action === 'reconcile') throw new APIError(409, 'no_remote_task', '没有远端 taskId，无法自动核查；请检查远端记录');
-              if (run.status === 'unknown' || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', '上次执行结果未知，不能重复提交；请先人工核查');
+              if (action === 'reconcile') throw new APIError(409, 'no_remote_task', t('servercore.run.noRemoteTask'));
+              if (run.status === 'unknown' || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', t('servercore.run.unknownExecution'));
               if (run.artifactHandoff) creation.assertArtifactHandoffRun(thread, run);
               messenger.retryMessageRun(thread, run);
             }
@@ -1567,7 +1568,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && (match = path.match(/^\/api\/artifacts\/([^/]+)(\/download)?$/))) {
         const artifact = store.require('artifact', match[1]);
-        if (digest(artifact.body) !== artifact.sha256) throw new APIError(500, 'artifact_corrupted', '成果哈希校验失败，无法作为已验证结果返回');
+        if (digest(artifact.body) !== artifact.sha256) throw new APIError(500, 'artifact_corrupted', t('servercore.run.artifactCorrupted'));
         if (!match[2]) return json(response, 200, artifact);
         response.setHeader('Content-Type', 'text/markdown; charset=utf-8');
         response.setHeader('Content-Disposition', `attachment; filename="${artifact.id}.md"`);
@@ -1575,7 +1576,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && path === '/api/memories') return json(response, 200, { memories: store.list('memory') });
       if (method === 'POST' && path === '/api/memories') {
-        const body = await readJSON(request), text = textValue(body.text, '记忆', 5000);
+        const body = await readJSON(request), text = textValue(body.text, t('servercore.validation.memoryField'), 5000);
         const memory = store.idempotent('memories:create', body.clientId, body, () => store.put('memory', { id: id('mem'), text, createdAt: now(), source: 'explicit_user' }));
         notify(); return json(response, 201, memory);
       }
@@ -1614,13 +1615,13 @@ export async function createPersonalServer(options = {}) {
       if (method === 'POST' && path === '/api/connections') return json(response, 201, await saveConnection(await readJSON(request)));
       if (method === 'DELETE' && (match = path.match(/^\/api\/connections\/([^/]+)$/))) {
         const connectionId = match[1];
-        if (store.list('thread').some(thread => thread.decisions.some(decision => decision.kind === 'provider_approval' && decision.providerConnectionId === connectionId && ['pending','sending','unknown'].includes(decision.state))) || store.list('provider_answer').some(answer => answer.connectionId === connectionId && ['queued','sending','unknown'].includes(answer.state))) throw new APIError(409, 'connection_in_use', '此连接仍有审批或待核查的选择，请先在原服务处理');
+        if (store.list('thread').some(thread => thread.decisions.some(decision => decision.kind === 'provider_approval' && decision.providerConnectionId === connectionId && ['pending','sending','unknown'].includes(decision.state))) || store.list('provider_answer').some(answer => answer.connectionId === connectionId && ['queued','sending','unknown'].includes(answer.state))) throw new APIError(409, 'connection_in_use', t('servercore.connection.inUseApprovals'));
         if (store.list('thread').some((thread) => thread.runs.some((run) => run.connectionId === connectionId &&
           (!['completed', 'failed', 'cancelled'].includes(run.status) || (run.status === 'cancelled' && !run.ownerConfirmedRemoteStopAt && ['sending', 'delivered', 'unknown'].includes(run.deliveryState) && !['canceled', 'cancelled'].includes(run.remoteStatus)))))) {
-          throw new APIError(409, 'connection_in_use', '此连接仍有进行中或待核查任务，请先处理任务');
+          throw new APIError(409, 'connection_in_use', t('servercore.connection.inUseRuns'));
         }
         remoteNodes.suppress(store.get('connection', connectionId));
-        if (nango.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', 'Nango 连接正在更新，请稍后核对');
+        if (nango.activeConnections.has(connectionId)) throw new APIError(409, 'nango_connection_busy', t('servercore.connection.nangoBusy'));
         // Revocation runs while the saved credential still exists; the local
         // removal never waits for an unconfirmed remote answer.
         const oauthResult = await mcpOAuth.disconnect(connectionId);
@@ -1632,16 +1633,16 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && (match = path.match(/^\/api\/connections\/([^/]+)\/tools$/))) {
         const connection = store.require('connection', match[1]);
-        if (connection.type !== 'mcp') invalid('仅 MCP 连接支持工具发现');
+        if (connection.type !== 'mcp') invalid(t('servercore.connection.mcpToolsOnly'));
         return json(response, 200, await discoverMCP(store, connection));
       }
-      if (path.startsWith('/api/')) throw new APIError(404, 'not_found', '找不到这个 API');
-      if (method !== 'GET' && method !== 'HEAD') throw new APIError(405, 'method_not_allowed', '不支持此请求方法');
+      if (path.startsWith('/api/')) throw new APIError(404, 'not_found', t('servercore.request.apiNotFound'));
+      if (method !== 'GET' && method !== 'HEAD') throw new APIError(405, 'method_not_allowed', t('servercore.request.methodNotAllowed'));
       const distDir = options.staticDir || join(appDir, 'dist');
       let decoded;
-      try { decoded = decodeURIComponent(path); } catch { invalid('路径编码无效'); }
+      try { decoded = decodeURIComponent(path); } catch { invalid(t('servercore.request.pathEncoding')); }
       let filename = resolve(distDir, `.${decoded}`);
-      if (filename !== distDir && !filename.startsWith(`${distDir}${sep}`)) throw new APIError(403, 'forbidden', '路径不允许');
+      if (filename !== distDir && !filename.startsWith(`${distDir}${sep}`)) throw new APIError(403, 'forbidden', t('servercore.request.pathForbidden'));
       if (options.staticAssetsDir && /^\/assets\/[A-Za-z0-9_.-]+$/.test(path)) {
         // Packaged HTML uses ../assets while the personal UI has a narrow root.
         // Map only flat resource names, never the renderer parent or its pages.
@@ -1649,13 +1650,13 @@ export async function createPersonalServer(options = {}) {
           const assets = await realpath(options.staticAssetsDir);
           filename = await realpath(join(assets, path.slice('/assets/'.length)));
           if (!filename.startsWith(`${assets}${sep}`) || !(await stat(filename)).isFile()) throw new Error();
-        } catch { throw new APIError(404, 'asset_not_found', '找不到这个界面资源'); }
+        } catch { throw new APIError(404, 'asset_not_found', t('servercore.request.assetNotFound')); }
       } else {
         try { if (!(await stat(filename)).isFile()) filename = join(distDir, 'index.html'); }
         catch { filename = join(distDir, 'index.html'); }
       }
       let content;
-      try { content = await readFile(filename); } catch { throw new APIError(503, 'ui_not_built', '请先构建 personal 前端，API 已启动'); }
+      try { content = await readFile(filename); } catch { throw new APIError(503, 'ui_not_built', t('servercore.request.uiNotBuilt')); }
       const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
       response.setHeader('Content-Type', `${mime[extname(filename)] || 'application/octet-stream'}${['.html', '.js', '.css'].includes(extname(filename)) ? '; charset=utf-8' : ''}`);
       response.end(method === 'HEAD' ? undefined : content);
@@ -1664,13 +1665,14 @@ export async function createPersonalServer(options = {}) {
       const expected = error instanceof APIError || error instanceof AssistantManagerError;
       json(response, expected ? error.status : 500, { error: {
         code: expected ? error.code : 'internal_error',
-        message: expected ? error.message : '本机服务遇到错误，任务状态已保留，请刷新核查',
+        message: expected ? error.message : t('servercore.error.localService'),
         ...(expected && error.requestId && { requestId: error.requestId }),
         ...(expected && error.rayId && { rayId: error.rayId }),
         ...(expected && error.serviceOrigin && { serviceOrigin: error.serviceOrigin }),
+        ...(expected && error.hint && { hint: error.hint }),
       } });
     } finally { if (mutating) activeMutations--; }
-  });
+  }));
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   remoteNodes.start(notify, options.nodePollMs);
@@ -1692,7 +1694,7 @@ export async function createPersonalServer(options = {}) {
     },
     registerExecutionProject: async (path, assertAccountCurrent = () => {}) => {
       const project = await executionProjects.register(path, () => {
-        if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', '工作区正在切换，请重新选择');
+        if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', t('servercore.workspace.switchingReselect'));
         assertAccountCurrent();
       });
       notify();
@@ -1701,7 +1703,7 @@ export async function createPersonalServer(options = {}) {
     managedMatrixAccount: () => ({ accountKey: friends.managedMatrixAccount() }),
     openManagedMatrix: deviceId => friends.openManagedMatrix(deviceId),
     openReceivedAgentCard: input => {
-      if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', '工作区正在切换，没有接受新的操作');
+      if (switchPrepared || shuttingDown) throw new APIError(409, 'workspace_switching', t('servercore.workspace.switching'));
       return friends.openReceivedCard(input);
     },
     createAgentFromTemplate: input => store.transaction(() => {

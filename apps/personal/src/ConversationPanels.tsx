@@ -7,11 +7,16 @@ import { WorkingDirectories } from "./WorkingDirectories";
 import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
+import { activeLocale, dateTimeFormat, numberFormat, t as translate } from "@agentstudio/i18n";
+import { LanguageSettings } from "./LanguageSettings";
+import { useI18n } from "./use-i18n";
 import type { AgentPickerTab } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
 import "./preferences.css";
 
-const errorText = (error: unknown) => error instanceof Error ? error.message : "暂时无法连接，内容已保留。";
+type PreferenceTab = "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
+
+const errorText = (error: unknown) => error instanceof Error ? error.message : translate("preferences.connectionError");
 const storage = {
   get<T>(name: string, fallback: T): T {
     try { return JSON.parse(localStorage.getItem(`agentstudio.personal.${name}`) || "null") ?? fallback; } catch { return fallback; }
@@ -34,6 +39,7 @@ export function Modal({
   className?: string;
   anchor?: HTMLElement;
 }) {
+  useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -95,7 +101,7 @@ export function Modal({
             className="icon-button"
             type="button"
             data-testid="personal-modal-close"
-            aria-label="关闭"
+            aria-label={translate("common.close")}
             onClick={onClose}
           >
             <X size={20} />
@@ -116,6 +122,7 @@ export function Reader({
   sources: Attachment[];
   onClose: () => void;
 }) {
+  useI18n();
   const [body, setBody] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [sourceError, setSourceError] = useState("");
@@ -162,7 +169,7 @@ export function Reader({
               storage.set("large-type", !large);
             }}
           >
-            字号 {large ? "大" : "标准"}
+            {translate("chatmedia.reader.fontSize", { size: translate(large ? "chatmedia.reader.fontSize.large" : "chatmedia.reader.fontSize.standard") })}
           </button>
           {desktop ? <button
             className="text-button"
@@ -173,7 +180,7 @@ export function Reader({
               setDownloadNote("");
               try {
                 const result = await desktop.saveArtifact(artifact.id);
-                if (!result.cancelled) setDownloadNote(`已保存 ${result.fileName ?? "报告"}`);
+                if (!result.cancelled) setDownloadNote(translate("chatmedia.reader.saved", { file: result.fileName ?? translate("library.type.report") }));
               } catch (error) {
                 setDownloadNote(errorText(error));
               } finally {
@@ -182,7 +189,7 @@ export function Reader({
             }}
           >
             <Download size={15} />
-            {saving ? "正在保存…" : "存储原文…"}
+            {saving ? translate("mcp.saving") : translate("chatmedia.reader.action.store")}
           </button> : <a
             className="text-button"
             data-testid="personal-reader-download"
@@ -190,7 +197,7 @@ export function Reader({
             download
           >
             <Download size={15} />
-            下载原文
+            {translate("chatmedia.reader.action.download")}
           </a>}
         </div>
       </div>
@@ -209,7 +216,7 @@ export function Reader({
           </p>
         ) : body === null ? (
           <p className="muted">
-            <Loader2 size={16} className="working" /> 正在打开原文…
+            <Loader2 size={16} className="working" /> {translate("chatmedia.reader.status.opening")}
           </p>
         ) : (
           <RichText
@@ -219,9 +226,7 @@ export function Reader({
               const found = sources.find((item) => item.id === id);
               if (found) setSource(found);
               else
-                setSourceError(
-                  "这处引用没有对应的已保存资料，报告仍可继续阅读。",
-                );
+                setSourceError(translate("chatmedia.reader.source.missing"));
             }}
           />
         )}
@@ -234,16 +239,16 @@ export function Reader({
           <ShieldCheck size={16} />
           <div>
             <strong>
-              {artifact.verifiedAt ? "文件已读回校验" : "尚无文件校验证据"}
+              {artifact.verifiedAt ? translate("chatmedia.reader.verify.verified") : translate("chatmedia.reader.verify.none")}
             </strong>
-            <p>校验说明保存的文件字节一致；内容判断仍可在对话中继续修订。</p>
+            <p>{translate("chatmedia.reader.verify.body")}</p>
             <details>
-              <summary>查看文件指纹</summary>
+              <summary>{translate("chatmedia.reader.fingerprint.label")}</summary>
               <code>{artifact.sha256}</code>
               <p>
-                {artifact.size.toLocaleString()} 字节
+                {translate("chatmedia.reader.bytes", { size: artifact.size.toLocaleString() })}
                 {artifact.verifiedAt
-                  ? `，校验于 ${new Date(artifact.verifiedAt).toLocaleString("zh-CN")}`
+                  ? translate("chatmedia.reader.verifiedAt", { date: dateTimeFormat(activeLocale(), { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(artifact.verifiedAt)) })
                   : ""}
               </p>
             </details>
@@ -258,7 +263,7 @@ export function Reader({
         >
           <div className="reader-scroll">
             <p className="section-intro">
-              这份原文随当前事情保存。关闭后继续阅读报告。
+              {translate("chatmedia.reader.source.intro")}
             </p>
             <RichText text={source.text} reading />
           </div>
@@ -284,7 +289,7 @@ export function Preferences({
   data: Bootstrap;
   onRefresh: () => Promise<void>;
   onClose: () => void;
-  initialTab?: "directories" | "connections" | "account" | "im" | "notifications" | "memory" | "about" | "testing";
+  initialTab?: PreferenceTab;
   onWelcome?: () => void;
   onOpenAgentPicker: (tab: AgentPickerTab) => void;
   runs?: readonly Run[];
@@ -293,9 +298,8 @@ export function Preferences({
   pendingAddress?: string;
   onPendingAddressUsed?: () => void;
 }) {
-  const [tab, setTab] = useState<"directories" | "connections" | "account" | "im" | "notifications" | "memory" | "about" | "testing">(
-    initialTab,
-  );
+  const { t } = useI18n();
+  const [tab, setTab] = useState<PreferenceTab>(initialTab);
   const [memory, setMemory] = useState("");
   const [allowSilence, setAllowSilence] = useState(data.settings.im?.allowSilence ?? true);
   const [error, setError] = useState("");
@@ -321,9 +325,9 @@ export function Preferences({
     }
   };
   return (
-    <Modal title="连接与偏好" onClose={onClose} className="preferences-modal">
+    <Modal title={t("preferences.title")} onClose={onClose} className="preferences-modal">
       <div className="preferences-layout">
-      <div className="preference-tabs" role="tablist" aria-label="设置分类" aria-orientation={verticalTabs ? "vertical" : "horizontal"} onKeyDown={event => {
+      <div className="preference-tabs" role="tablist" aria-label={t("preferences.tablist")} aria-orientation={verticalTabs ? "vertical" : "horizontal"} onKeyDown={event => {
         if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
         const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
@@ -334,14 +338,15 @@ export function Preferences({
       }}>
         {(
           [
-            ["connections", "连接"],
-            ...(desktopBridge()?.chooseExecutionProject ? [["directories", "工作目录"]] as const : []),
-            ["account", "账号"],
-            ["im", "聊天回应"],
-            ...(notificationSettings ? [["notifications", "通知"]] as const : []),
-            ["memory", "记忆"],
-            ["about", "运行说明"],
-            ["testing", "测试与引导"],
+            ["connections", t("preferences.tabs.connections")],
+            ["language", t("settings.language")],
+            ...(desktopBridge()?.chooseExecutionProject ? [["directories", t("preferences.tabs.directories")]] as const : []),
+            ["account", t("preferences.tabs.account")],
+            ["im", t("preferences.tabs.im")],
+            ...(notificationSettings ? [["notifications", t("preferences.tabs.notifications")]] as const : []),
+            ["memory", t("preferences.tabs.memory")],
+            ["about", t("preferences.tabs.about")],
+            ["testing", t("preferences.tabs.testing")],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -362,9 +367,10 @@ export function Preferences({
         ))}
       </div>
       <div className="preferences-content" key={tab} id="preference-panel" role="tabpanel" aria-labelledby={`preference-tab-${tab}`} tabIndex={0} data-testid="personal-preference-panel">
-        {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>聊天回应</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>允许静默</span></label><p className="section-intro">Agent 读取消息后，按自己的角色和风格选择文字回复、表情回应或保持安静。关闭后需要文字或表情回应；群聊可以单独设置。更改用于之后发送的消息。</p><p className="im-field-hint">各成员独立处理，不等待所有人发言。当前接入不支持的回应方式仍以普通文字显示。</p></section>}
+        {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>{t("preferences.tabs.im")}</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>{t("preferences.allowSilence")}</span></label><p className="section-intro">{t("preferences.silenceIntro")}</p><p className="im-field-hint">{t("preferences.silenceHint")}</p></section>}
         {tab === "directories" && <WorkingDirectories />}
         {tab === "notifications" && notificationSettings}
+        {tab === "language" && <LanguageSettings />}
         {tab === "account" && <><Friends accountOnly />{matrixSettings}</>}
         {tab === "testing" && <WorkspaceTools onRefresh={onRefresh} onWelcome={onWelcome} />}
         {tab === "connections" && (
@@ -372,20 +378,16 @@ export function Preferences({
         )}
         {tab === "memory" && (
           <>
-            <p className="section-intro">
-              只记住你明确保存的内容。这里的偏好会用于之后的执行，随时可以修正。
-            </p>
+            <p className="section-intro">{t("preferences.memoryIntro")}</p>
             {data.memories.length === 0 && (
-              <p className="quiet-empty">
-                还没有长期记忆。比如，你可以记住“报告先给结论，并保留来源”。
-              </p>
+              <p className="quiet-empty">{t("preferences.memoryEmpty")}</p>
             )}
             {data.memories.map((item) => (
               <div key={item.id} className="memory-row">
                 <p>{item.text}</p>
                 <button
                   className="icon-button"
-                  aria-label="移除这条记忆"
+                  aria-label={t("preferences.memoryRemove")}
                   disabled={busy}
                   onClick={() =>
                     void mutate(() =>
@@ -405,15 +407,13 @@ export function Preferences({
                 );
               }}
             >
-              <label className="sr-only" htmlFor="memory-input">
-                要记住的偏好
-              </label>
+              <label className="sr-only" htmlFor="memory-input">{t("preferences.memoryInputLabel")}</label>
               <textarea
                 id="memory-input"
                 data-testid="personal-memory-input"
                 value={memory}
                 onChange={(e) => setMemory(e.target.value)}
-                placeholder="有件事，希望你以后记住…"
+                placeholder={t("preferences.memoryPlaceholder")}
                 rows={3}
                 required
                 maxLength={4000}
@@ -424,7 +424,7 @@ export function Preferences({
                   data-testid="personal-memory-save"
                   disabled={busy || !memory.trim()}
                 >
-                  记住这件事
+                  {t("preferences.memorySave")}
                 </button>
               </div>
             </form>
@@ -433,28 +433,15 @@ export function Preferences({
         {tab === "about" && (
           <div className="about-copy">
             <h3>Pile In</h3>
-            <h3>对话可以关闭，事情会留下。</h3>
-            <p>
-              浏览器关闭后，正在运行的本地服务会继续工作。电脑休眠、离线或服务停止期间，不能保证执行继续；回来后会读取真实状态。
-            </p>
-            <h3>账号与资料</h3>
-            <p>
-              数据保存在这台电脑的本地工作区。本机助手沿用已有
-              {data.settings.localAgentId === "claude" ? " Claude Code " : " Codex "}
-              配置，向相应模型提供本次事情的上下文。远端服务使用它自己的账号、工具和权限。
-            </p>
-            <p>
-              每次执行只携带这件事的对话、所附文本和明确保存的记忆。当前版本面向本机单人使用，请勿把服务公开到网络。
-            </p>
-            <h3>决定不等于完成</h3>
-            <p>
-              你的选择、选择是否送达、动作是否执行和结果是否核验会分别记录。外部写入失联时先核查，不直接重复提交。
-            </p>
-            <h3>结果可以带走</h3>
-            <p>
-              报告保存为原始
-              Markdown，并附文件指纹。校验通过说明文件字节一致，不代表内容已经由你接受。
-            </p>
+            <h3>{t("preferences.aboutTagline")}</h3>
+            <p>{t("preferences.aboutLocalService")}</p>
+            <h3>{t("preferences.aboutAccountTitle")}</h3>
+            <p>{t("preferences.aboutAccountData", { agent: data.settings.localAgentId === "claude" ? "Claude Code" : "Codex" })}</p>
+            <p>{t("preferences.aboutAccountScope")}</p>
+            <h3>{t("preferences.aboutDecisionTitle")}</h3>
+            <p>{t("preferences.aboutDecisionBody")}</p>
+            <h3>{t("preferences.aboutResultTitle")}</h3>
+            <p>{t("preferences.aboutResultBody")}</p>
           </div>
         )}
         {error && (
@@ -472,6 +459,7 @@ export function Preferences({
 // now shows where the value stops and how much is hidden behind the toggle.
 const longValueLimit = 240;
 function DecisionValue({ value }: { value: unknown }) {
+  useI18n();
   const [open, setOpen] = useState(false);
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
   if (text.length <= longValueLimit) return <dd>{text}</dd>;
@@ -484,7 +472,7 @@ function DecisionValue({ value }: { value: unknown }) {
       data-testid={`personal-decision-value-${open ? "collapse" : "expand"}`}
       onClick={() => setOpen(current => !current)}
     >
-      {open ? "收起" : "展开全部"}
+      {open ? translate("approvals.value.collapse") : translate("approvals.value.expand")}
     </button>
   );
   // A collapsed value never scrolls, so its count and toggle cannot hide
@@ -493,7 +481,7 @@ function DecisionValue({ value }: { value: unknown }) {
   return (
     <dd className={open ? "decision-value-open" : "decision-value-collapsed"}>
       {open && toggle}
-      {open ? text : `${head}…（共 ${text.length.toLocaleString("en-US")} 个字符）`}
+      {open ? text : translate("approvals.value.collapsed", { head, count: numberFormat(activeLocale()).format(text.length) })}
       {!open && toggle}
     </dd>
   );
@@ -514,14 +502,15 @@ export function DecisionView({
   onOpenChat?: (threadId: string) => void;
   onEditTaskTeam?: () => void;
 }) {
+  useI18n();
   const pending = decision.state === "pending";
   const provider = decision.kind === "provider_approval";
   const localPermission = decision.kind === "acp_permission";
   const originalOnly = decision.authority === "original_app_only" || decision.capabilities?.response === "original_app";
   const responseState = decision.facts?.response || decision.deliveryState || "not_sent";
-  const heading = pending ? originalOnly ? "需要在原应用处理" : provider ? "需要你选择" : "需要你授权这项操作"
-    : decision.state === "sending" ? "正在同步你的选择" : decision.state === "unknown" ? "回传结果待核查"
-    : decision.state === "cancelled" ? "这项请求已失效" : provider ? responseState === "delivered" ? "选择已送达" : "原卡已处理" : "决定已记录";
+  const heading = pending ? originalOnly ? translate("approvals.decision.heading.originalOnly") : provider ? translate("approvals.decision.heading.provider") : translate("approvals.decision.heading.authorize")
+    : decision.state === "sending" ? translate("approvals.decision.heading.sending") : decision.state === "unknown" ? translate("approvals.decision.heading.unknown")
+    : decision.state === "cancelled" ? translate("approvals.decision.heading.cancelled") : provider ? responseState === "delivered" ? translate("approvals.decision.heading.delivered") : translate("approvals.decision.heading.handled") : translate("approvals.decision.heading.recorded");
   const preview =
     typeof decision.preview === "string"
       ? decision.preview
@@ -538,33 +527,33 @@ export function DecisionView({
     /* Protocol-specific previews remain available below. */
   }
   const labels: Record<string, string> = {
-    repoName: "仓库",
-    question: "问题",
-    path: "文件路径",
-    url: "网址",
-    content: "内容",
-    text: "内容",
-    title: "标题",
-    to: "接收人",
-    key: "记录",
-    value: "值",
+    repoName: translate("approvals.field.repoName"),
+    question: translate("approvals.field.question"),
+    path: translate("approvals.field.path"),
+    url: translate("approvals.field.url"),
+    content: translate("approvals.field.content"),
+    text: translate("approvals.field.text"),
+    title: translate("approvals.field.title"),
+    to: translate("approvals.field.to"),
+    key: translate("approvals.field.key"),
+    value: translate("approvals.field.value"),
   };
   const receipt: Record<string, string> = {
-    not_sent: "未发送",
-    sending: "发送中",
-    queued: "等待送达",
-    delivered: "已送达",
-    not_started: "尚未开始",
-    running: "进行中",
-    completed: "已返回结果",
-    failed: "未成功",
-    unknown: "待核查",
-    verified: "已记录核验范围",
-    not_provided: "未提供独立核验",
-    cancelled: "已停止本机等待",
-    not_observed: "尚未收到操作结果",
-    not_required: "未从本机回传",
-    stale: "未发送，原请求已变化",
+    not_sent: translate("approvals.receipt.notSent"),
+    sending: translate("approvals.receipt.sending"),
+    queued: translate("approvals.receipt.queued"),
+    delivered: translate("approvals.receipt.delivered"),
+    not_started: translate("approvals.receipt.notStarted"),
+    running: translate("approvals.receipt.running"),
+    completed: translate("approvals.receipt.completed"),
+    failed: translate("approvals.receipt.failed"),
+    unknown: translate("approvals.receipt.unknown"),
+    verified: translate("approvals.receipt.verified"),
+    not_provided: translate("approvals.receipt.notProvided"),
+    cancelled: translate("approvals.receipt.cancelled"),
+    not_observed: translate("approvals.receipt.notObserved"),
+    not_required: translate("approvals.receipt.notRequired"),
+    stale: translate("approvals.receipt.stale"),
   };
   const localService = (() => {
     try {
@@ -584,30 +573,30 @@ export function DecisionView({
       </div>
       <h3>{decision.title}</h3>
       <p>{decision.summary}</p>
-      {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">已完成：{decision.result.title}。{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>打开聊天</button>}</p>}
-      {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? "已在 Grok Bot 处理，状态已同步" : "从 Pile In 回传给 Grok Bot"}</p>}
+      {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
+      {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
           {decision.identity && (
             <div>
-              <dt>使用身份</dt>
+              <dt>{translate("approvals.decision.identity")}</dt>
               <dd>
-                {decision.identity.label}，
-                {localService ? "沿用连接时的服务登录；账号归属尚未独立核验" : decision.identity.authentication === "bearer"
-                  ? "使用该连接保存的凭据，由服务端验证账号"
-                  : "公开访问，不使用账号凭据"}
+                {decision.identity.label}{translate("common.separator")}
+                {localService ? translate("approvals.decision.identityLocal") : decision.identity.authentication === "bearer"
+                  ? translate("approvals.decision.identityBearer")
+                  : translate("approvals.decision.identityPublic")}
               </dd>
             </div>
           )}
           {readable.endpoint && (
             <div>
-              <dt>发送到</dt>
-              <dd>{localService ? `${decision.identity?.label || "个人 Agent"} · 通过这台 Mac 连接` : readable.endpoint}</dd>
+              <dt>{translate("approvals.decision.sendTo")}</dt>
+              <dd>{localService ? translate("approvals.decision.viaThisMac", { agent: decision.identity?.label || translate("approvals.decision.personalAgent") }) : readable.endpoint}</dd>
             </div>
           )}
           {readable.params?.name && (
             <div data-testid="personal-decision-tool">
-              <dt>调用工具</dt>
+              <dt>{translate("approvals.decision.tool")}</dt>
               <dd>{readable.params.name}</dd>
             </div>
           )}
@@ -622,18 +611,18 @@ export function DecisionView({
           {readable.readback && (
             <>
               <div data-testid="personal-decision-readback">
-                <dt>读回核验</dt>
+                <dt>{translate("approvals.decision.readback")}</dt>
                 <dd>
-                  {readable.readback.toolName || "未指定读回工具"}；
+                  {readable.readback.toolName || translate("approvals.decision.readbackToolMissing")}{translate("approvals.decision.clauseSeparator")}
                   {readable.readback.expected?.path === undefined
-                    ? "未提供预期对照，执行后只保存读回回执"
-                    : `核对 ${readable.readback.expected.path} 等于 ${JSON.stringify(readable.readback.expected.equals)}`}
+                    ? translate("approvals.decision.readbackNoExpectation")
+                    : translate("approvals.decision.readbackExpectation", { path: readable.readback.expected.path, value: JSON.stringify(readable.readback.expected.equals) })}
                 </dd>
               </div>
               {Object.entries(readable.readback.arguments ?? {}).map(
                 ([name, value]) => (
                   <div key={`readback-${name}`}>
-                    <dt>{`读回 ${labels[name] ?? name}`}</dt>
+                    <dt>{translate("approvals.decision.readbackField", { field: labels[name] ?? name })}</dt>
                     <DecisionValue value={value} />
                   </div>
                 ),
@@ -642,29 +631,29 @@ export function DecisionView({
           )}
           {readable.content?.request && (
             <div>
-              <dt>这次要求</dt>
+              <dt>{translate("approvals.decision.thisRequest")}</dt>
               <DecisionValue value={readable.content.request} />
             </div>
           )}
           {readable.content?.sources && readable.content.sources.length > 0 && (
             <div>
-              <dt>所附资料</dt>
+              <dt>{translate("approvals.decision.attachedSources")}</dt>
               <dd>
                 {readable.content.sources
                   .map((source) => source.name)
-                  .join("、")}
+                  .join(translate("approvals.decision.listSeparator"))}
               </dd>
             </div>
           )}
         </dl>
       )}
       <details open={localPermission || undefined}>
-        <summary data-testid="personal-decision-preview-open">{localPermission ? '本次操作的参数与目标' : '查看完整发送内容与技术信息'}</summary>
+        <summary data-testid="personal-decision-preview-open">{localPermission ? translate("approvals.decision.previewLocal") : translate("approvals.decision.previewFull")}</summary>
         <pre className="decision-preview" data-testid="personal-decision-preview" tabIndex={0}>
           {preview}
         </pre>
       </details>
-      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>请在原应用中处理这项权限，状态会同步到这里。</p>{onOpenOriginal && <button className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>打开原应用</button>}</div> : pending ? (
+      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>{translate("approvals.decision.originalHint")}</p>{onOpenOriginal && <button className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>{translate("approvals.decision.openOriginal")}</button>}</div> : pending ? (
         <>
         <div className="decision-actions">
           {decision.choices.map((choice) => (
@@ -677,43 +666,43 @@ export function DecisionView({
               data-testid={`personal-decision-${choice.key}`}
               onClick={() => onDecide(choice.key)}
             >
-              {busy ? "正在记录…" : choice.label}
+              {busy ? translate("approvals.decision.recording") : choice.label}
             </button>
           ))}
         </div>
         {decision.taskTeamDraft && onEditTaskTeam && <button type="button" className="im-text-button" disabled={busy}
-          data-testid="im-task-team-edit" onClick={onEditTaskTeam}>调整分工</button>}
-        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>在本次对话内复用这项授权</summary><p>仅允许相同工具、相同参数和所列读回。有效期 1 小时，最多 10 次相同操作，可以随时撤销。</p><button className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>对话内允许相同操作</button></details>}
+          data-testid="im-task-team-edit" onClick={onEditTaskTeam}>{translate("approvals.decision.editTaskTeam")}</button>}
+        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
         </>
       ) : (
         <div className="decision-receipt">
           <span>
-            选择：
-            {provider ? decision.choiceLabel || "请在原应用核查" : localPermission && decision.decision?.choice ? decision.choices.find(option => option.key === decision.decision?.choice)?.label : decision.decision?.choice === "approve"
-              ? "同意"
+            {translate("approvals.receipt.choice")}
+            {provider ? decision.choiceLabel || translate("approvals.receipt.checkInOriginal") : localPermission && decision.decision?.choice ? decision.choices.find(option => option.key === decision.decision?.choice)?.label : decision.decision?.choice === "approve"
+              ? translate("approvals.receipt.agreed")
               : decision.state === "cancelled"
-                ? "预览已失效"
-                : "未同意"}
+                ? translate("approvals.receipt.previewExpired")
+                : translate("approvals.receipt.notAgreed")}
           </span>
           {!localPermission && <span>
-            送达：
+            {translate("approvals.receipt.delivery")}
             {receipt[responseState] ?? responseState}
           </span>}
           {!provider && !localPermission && <span>
-            执行：
+            {translate("approvals.receipt.execution")}
             {receipt[decision.facts?.execution || decision.actionState || "not_started"] ??
               decision.actionState}
           </span>}
           {!provider && !localPermission && <span>
-            核验：
-            {(decision.facts?.verification || decision.verificationState) === "failed" ? decision.facts?.verificationScope === "mcp_explicit_readback" ? "读回核验未通过" : "核验未通过" : decision.facts?.verificationScope === "local_artifact_readback" ? "本机保存的结果已校验" : decision.facts?.verificationScope === "mcp_explicit_readback" && decision.verificationState === "verified" ? "指定读回符合预期" : receipt[decision.facts?.verification || decision.verificationState || "not_provided"] ??
+            {translate("approvals.receipt.verification")}
+            {(decision.facts?.verification || decision.verificationState) === "failed" ? decision.facts?.verificationScope === "mcp_explicit_readback" ? translate("approvals.receipt.readbackFailed") : translate("approvals.receipt.verificationFailed") : decision.facts?.verificationScope === "local_artifact_readback" ? translate("approvals.receipt.localArtifactVerified") : decision.facts?.verificationScope === "mcp_explicit_readback" && decision.verificationState === "verified" ? translate("approvals.receipt.readbackMatched") : receipt[decision.facts?.verification || decision.verificationState || "not_provided"] ??
               decision.verificationState}
           </span>}
-          {!provider && (decision.facts?.verificationScope !== "local_artifact_readback" && decision.facts?.localArtifactVerification === "verified" || decision.facts?.verificationScope === "local_artifact_readback" && decision.verificationState === "failed") && <span>本机保存的结果已校验</span>}
-          {provider && <span>后续操作结果请查看原聊天或原应用。</span>}
+          {!provider && (decision.facts?.verificationScope !== "local_artifact_readback" && decision.facts?.localArtifactVerification === "verified" || decision.facts?.verificationScope === "local_artifact_readback" && decision.verificationState === "failed") && <span>{translate("approvals.receipt.localArtifactVerified")}</span>}
+          {provider && <span>{translate("approvals.receipt.providerFollowUp")}</span>}
         </div>
       )}
-      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? `相同操作授权 · 剩余 ${decision.authorization.remaining}/${decision.authorization.maxUses} 次 · ${new Date(decision.authorization.expiresAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 到期` : decision.authorization.state === "revoked" ? "后续授权已撤销" : decision.authorization.state === "exhausted" ? "授权次数已用完" : "持续授权已到期"}</p>{decision.authorization.state === "active" && <button className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>撤销后续授权</button>}</div>}
+      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? translate("approvals.grant.active", { remaining: decision.authorization.remaining, max: decision.authorization.maxUses, time: dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(decision.authorization.expiresAt)) }) : decision.authorization.state === "revoked" ? translate("approvals.grant.revoked") : decision.authorization.state === "exhausted" ? translate("approvals.grant.exhausted") : translate("approvals.grant.expired")}</p>{decision.authorization.state === "active" && <button className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>{translate("approvals.grant.revoke")}</button>}</div>}
     </section>
   );
 }

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
 import { Plus, RefreshCw } from "lucide-react";
+import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
 import type { Connection } from "./types";
 
@@ -12,16 +14,22 @@ type RecoveryRecord = {
   connectionId?: string;
   originalConnectionId?: string;
 };
-const recoveryLabels: Record<RecoveryRecord["status"], string> = {
-  needs_reconciliation: "原会话结果需要核对",
-  revocation_unconfirmed: "远端会话撤销尚未确认",
-  recovered_connection: "已恢复为本机连接",
-  credential_cleanup_pending: "本机凭据清理待完成",
+/**
+ * The recovery states the server reports. The wording lives in the catalog, so
+ * this map only names the message each state reads.
+ */
+const recoveryStatusIds: Record<RecoveryRecord["status"], MessageId> = {
+  needs_reconciliation: "integrations.nango.recovery.state.needsReconciliation",
+  revocation_unconfirmed: "integrations.nango.recovery.state.revocationUnconfirmed",
+  recovered_connection: "integrations.nango.recovery.state.recoveredConnection",
+  credential_cleanup_pending: "integrations.nango.recovery.state.credentialCleanupPending",
 };
 
-const errorText = (error: unknown) => error instanceof Error ? error.message : "暂时无法连接，请稍后重试。";
+const errorText = (error: unknown) => error instanceof Error ? error.message : t("integrations.nango.error.connect");
+const formatTimestamp = (value: string | Date) => dateTimeFormat(activeLocale(), { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).format(typeof value === "string" ? new Date(value) : value);
 
 export function NangoConnect({ onConnected, refreshToken }: { onConnected: () => Promise<void>; refreshToken?: unknown }) {
+  useI18n();
   const [open, setOpen] = useState(false);
   const [baseUrl, setBaseUrl] = useState("https://api.nango.dev");
   const [apiKey, setApiKey] = useState("");
@@ -45,8 +53,8 @@ export function NangoConnect({ onConnected, refreshToken }: { onConnected: () =>
     setRecoveryLoading(true); setRecoveryError("");
     try {
       const result = await api<{ records: RecoveryRecord[] }>("/integrations/nango/recovery");
-      setRecoveryRecords(result.records.filter(record => Object.hasOwn(recoveryLabels, record.status)));
-    } catch { setRecoveryError("恢复记录暂时无法刷新，已有记录仍会保留。请稍后重试。"); }
+      setRecoveryRecords(result.records.filter(record => Object.hasOwn(recoveryStatusIds, record.status)));
+    } catch { setRecoveryError(t("integrations.nango.error.refreshRecovery")); }
     finally { setRecoveryLoading(false); }
   };
   useEffect(() => { void refreshRecovery(); }, [refreshToken]);
@@ -59,7 +67,7 @@ export function NangoConnect({ onConnected, refreshToken }: { onConnected: () =>
       const receipt = await api<{ id: string; retired: boolean; credentialCleanupPending?: boolean }>(`/integrations/nango/recovery/${encodeURIComponent(record.id)}/retire`, { clientId });
       retirementIds.current.delete(record.id);
       setRecoveryRecords(previous => previous.filter(item => item.id !== record.id));
-      setRecoveryNotice("本机恢复记录已清理；此操作没有撤销远端会话，原会话状态以 Nango 中的核对结果为准。");
+      setRecoveryNotice(t("integrations.nango.notice.retired"));
       if (receipt.credentialCleanupPending) setRecoveryCleanupPending(true);
       await refreshRecovery();
     } catch (error) { setRecoveryError(errorText(error)); }
@@ -78,74 +86,77 @@ export function NangoConnect({ onConnected, refreshToken }: { onConnected: () =>
     try {
       await api("/integrations/nango", { ...input, clientId: pending.current.clientId });
       pending.current = null; setApiKey(""); setOpen(false);
-      setNotice("Nango 已连接。会话有效期为 1 小时；请在下方选择 Agent 与聊天范围。");
+      setNotice(t("integrations.nango.notice.connected"));
       try { await onConnected(); }
-      catch { setNotice("Nango 已连接，但列表暂时未刷新。请重新检查连接列表；无需再次创建会话。"); }
+      catch { setNotice(t("integrations.nango.notice.connectedListStale")); }
     } catch (error) { setError(errorText(error)); await refreshRecovery(); }
     finally { busyRef.current = false; setBusy(false); }
   };
   return <div className="nango-connect" data-testid="personal-nango">
     {(recoveryRecords.length > 0 || recoveryError || recoveryNotice) && <div className="nango-receipt-warning" data-testid="personal-nango-recovery">
-      <p>请先到 Nango 核对这些会话。清理仅移除本机恢复记录及其恢复凭据，不会撤销任何结果未知的远端会话。</p>
+      <p>{t("integrations.nango.recovery.help")}</p>
       {recoveryRecords.map(record => <div className="nango-session" key={record.id} data-testid={`personal-nango-recovery-record-${record.id}`}>
         <strong>{record.integrationId}</strong>
-        <p>{recoveryLabels[record.status]}</p>
-        {record.expiresAt && <p>原会话过期时间：<time dateTime={record.expiresAt}>{new Date(record.expiresAt).toLocaleString("zh-CN")}</time></p>}
+        <p>{t(recoveryStatusIds[record.status])}</p>
+        {record.expiresAt && <p>{t("integrations.nango.recovery.expiresAt")}<time dateTime={record.expiresAt}>{formatTimestamp(record.expiresAt)}</time></p>}
         {record.status !== "recovered_connection" && <button type="button" className="text-button" data-testid={`personal-nango-recovery-retire-${record.id}`} disabled={busy || recoveryLoading} onClick={() => void retireRecovery(record)}>
-          {retiringId === record.id ? "正在清理本机记录…" : "已在 Nango 核对，清理本机恢复记录"}
+          {retiringId === record.id ? t("integrations.nango.recovery.retiring") : t("integrations.nango.recovery.retire")}
         </button>}
       </div>)}
-      <button type="button" className="text-button" data-testid="personal-nango-recovery-refresh" disabled={busy || recoveryLoading} onClick={() => void refreshRecovery()}><RefreshCw size={13} />刷新恢复记录</button>
+      <button type="button" className="text-button" data-testid="personal-nango-recovery-refresh" disabled={busy || recoveryLoading} onClick={() => void refreshRecovery()}><RefreshCw size={13} />{t("integrations.nango.recovery.refresh")}</button>
       {recoveryError && <p className="error-text" role="alert" data-testid="personal-nango-recovery-error">{recoveryError}</p>}
       {recoveryNotice && <p role="status" data-testid="personal-nango-recovery-notice">{recoveryNotice}</p>}
-      {recoveryCleanupPending && <p role="status" data-testid="personal-nango-recovery-cleanup-pending">恢复记录已清理，但本机凭据清理尚未完成，请稍后重新核对。</p>}
+      {recoveryCleanupPending && <p role="status" data-testid="personal-nango-recovery-cleanup-pending">{t("integrations.nango.recovery.cleanupPending")}</p>}
     </div>}
-    <button type="button" className="text-button integration-own-toggle" data-testid="personal-nango-toggle" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open); setError(""); }}><Plus size={15} aria-hidden="true" />连接 OAuth 工具（Nango）</button>
+    <button type="button" className="text-button integration-own-toggle" data-testid="personal-nango-toggle" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open); setError(""); }}><Plus size={15} aria-hidden="true" />{t("integrations.nango.action.toggle")}</button>
     {open && <form className="integration-url-form nango-form" data-testid="personal-nango-form" onSubmit={event => { event.preventDefault(); void connect(); }}>
-      <p className="field-help">只允许明确指定的一个 Nango 连接。会话有效期 1 小时，过期后需要手动续期。</p>
-      <label>Nango API 地址
+      <p className="field-help">{t("integrations.nango.help.singleConnection")}</p>
+      <label>{t("integrations.nango.field.baseUrl")}
         <input type="url" autoFocus required maxLength={2000} data-testid="personal-nango-base-url" disabled={busy} value={baseUrl} onChange={event => setBaseUrl(event.target.value)} />
       </label>
-      <label>API key
+      <label>{t("integrations.nango.field.apiKey")}
         <input type="password" autoComplete="new-password" spellCheck={false} required maxLength={8000} data-testid="personal-nango-api-key" disabled={busy} value={apiKey} onChange={event => setApiKey(event.target.value)} />
       </label>
-      <p className="field-help">仅保存在此工作区的加密凭据库，用于创建限定范围的会话，不交给 Agent。</p>
-      <label>Integration ID
+      <p className="field-help">{t("integrations.nango.help.credentials")}</p>
+      <label>{t("integrations.nango.field.integrationId")}
         <input required maxLength={200} autoComplete="off" spellCheck={false} data-testid="personal-nango-integration-id" disabled={busy} value={integrationId} onChange={event => setIntegrationId(event.target.value)} />
       </label>
-      <label>Connection ID（Nango 中已有的连接）
+      <label>{t("integrations.nango.field.connectionId")}
         <input required maxLength={200} autoComplete="off" spellCheck={false} data-testid="personal-nango-connection-id" disabled={busy} value={connectionId} onChange={event => setConnectionId(event.target.value)} />
       </label>
       <details className="credential-details">
-        <summary data-testid="personal-nango-tools-toggle">限制会话工具</summary>
-        <label>工具名称（每行一个，留空允许此连接的全部工具）
+        <summary data-testid="personal-nango-tools-toggle">{t("integrations.nango.field.toolsSummary")}</summary>
+        <label>{t("mcp.toolsLabel")}
           <textarea rows={3} maxLength={16000} data-testid="personal-nango-tools" disabled={busy} value={tools} onChange={event => setTools(event.target.value)} />
         </label>
       </details>
-      <p className="field-help">已有 Nango 会话 URL 和令牌也可通过“添加 MCP 地址”接入。</p>
+      <p className="field-help">{t("integrations.nango.help.existingSession", { label: t("connections.add.mcp") })}</p>
       <div className="form-actions">
-        <button type="button" className="text-button" data-testid="personal-nango-cancel" disabled={busy} onClick={() => { setApiKey(""); pending.current = null; setOpen(false); setError(""); }}>取消</button>
-        <button className="integration-button" data-testid="personal-nango-save" disabled={busy}>{busy ? "正在连接…" : "连接 Nango"}</button>
+        <button type="button" className="text-button" data-testid="personal-nango-cancel" disabled={busy} onClick={() => { setApiKey(""); pending.current = null; setOpen(false); setError(""); }}>{t("common.cancel")}</button>
+        <button className="integration-button" data-testid="personal-nango-save" disabled={busy}>{busy ? t("integrations.nango.action.connecting") : t("integrations.nango.action.connect")}</button>
         {error && <button type="button" className="text-button" data-testid="personal-nango-new-attempt" disabled={busy} onClick={event => {
           pending.current = null;
           event.currentTarget.form?.requestSubmit();
-        }}>已在 Nango 核对，发起新申请</button>}
+        }}>{t("integrations.nango.action.newAttempt")}</button>}
       </div>
     </form>}
     {notice && <p className="integration-notice" role="status" data-testid="personal-nango-notice">{notice}</p>}
     {error && <div>
       <p className="error-text" role="alert" data-testid="personal-nango-error">{error}</p>
-      <p className="field-help">普通重试会核对原申请。发起新申请可能创建额外会话，请先到 Nango 核对原申请结果。</p>
+      <p className="field-help">{t("integrations.nango.help.retry")}</p>
     </div>}
   </div>;
 }
 
 export function NangoSession({ connection, onRenewed }: { connection: Connection; onRenewed: () => Promise<void> }) {
-  const [now, setNow] = useState(Date.now);
+  useI18n();
+  const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [receiptWarning, setReceiptWarning] = useState("");
+  // Whether the warning on screen already mentions the local credential cleanup.
+  const [receiptCleanupNoted, setReceiptCleanupNoted] = useState(false);
   const clientId = useRef<string | null>(null);
   const busyRef = useRef(false);
   useEffect(() => {
@@ -163,31 +174,35 @@ export function NangoSession({ connection, onRenewed }: { connection: Connection
     try {
       const receipt = await api<RenewReceipt>(`/integrations/nango/${encodeURIComponent(connection.id)}/renew`, { clientId: clientId.current });
       if (receipt.previousRemoteRevocation === "unconfirmed") {
-        setReceiptWarning("新会话已创建，但旧 Nango 会话的远端撤销尚未确认，可能保持有效至原会话过期。请到 Nango 核对。" + (receipt.credentialCleanupPending ? "本机旧凭据清理也尚未完成。" : ""));
+        setReceiptCleanupNoted(Boolean(receipt.credentialCleanupPending));
+        setReceiptWarning(receipt.credentialCleanupPending
+          ? t("integrations.nango.receipt.unconfirmedWithCleanup")
+          : t("integrations.nango.receipt.unconfirmed"));
       } else if (receipt.credentialCleanupPending) {
+        setReceiptCleanupNoted(true);
         setReceiptWarning(previous => previous
-          ? previous.includes("本机旧凭据") ? previous : `${previous} 本机旧凭据清理也尚未完成。`
-          : "新会话已创建，但本机旧凭据清理尚未完成。连接已更新，请稍后重新核对。");
+          ? receiptCleanupNoted ? previous : `${previous} ${t("integrations.nango.receipt.cleanupPendingSuffix")}`
+          : t("integrations.nango.receipt.cleanupPendingOnly"));
       }
       clientId.current = null;
-      setNotice("新会话已创建。原会话的待审批请求需要重新发起。");
+      setNotice(t("integrations.nango.notice.renewed"));
       try { await onRenewed(); }
-      catch { setNotice("新会话已创建，但列表暂时未刷新。请重新检查连接列表；无需再次续期。"); }
+      catch { setNotice(t("integrations.nango.notice.renewedListStale")); }
       setNow(Date.now());
     } catch (error) { setError(errorText(error)); }
     finally { busyRef.current = false; setBusy(false); }
   };
   return <div className="nango-session" data-testid={`personal-nango-session-${connection.id}`}>
     <p className={expired ? "error-text" : "field-help"} data-testid={`personal-nango-expiry-${connection.id}`}>
-      {expired ? "Nango 会话已过期，需要手动续期。" : <>Nango 会话有效至 <time dateTime={connection.nango.expiresAt}>{expiresAt.toLocaleString("zh-CN")}</time>，不会自动续期。</>}
+      {expired ? t("integrations.nango.session.expired") : <>{t("integrations.nango.session.validUntilLabel")} <time dateTime={connection.nango.expiresAt}>{formatTimestamp(expiresAt)}</time>{t("integrations.nango.session.validUntilSuffix")}</>}
     </p>
-    <button type="button" className="text-button" data-testid={`personal-nango-renew-${connection.id}`} disabled={busy} onClick={() => void renew()}><RefreshCw size={13} />{busy ? "正在续期…" : "创建新会话"}</button>
+    <button type="button" className="text-button" data-testid={`personal-nango-renew-${connection.id}`} disabled={busy} onClick={() => void renew()}><RefreshCw size={13} />{busy ? t("integrations.nango.action.renewing") : t("integrations.nango.action.createSession")}</button>
     {error && <>
       <p className="error-text" role="alert" data-testid={`personal-nango-renew-error-${connection.id}`}>{error}</p>
-      <p className="field-help">普通重试会核对原申请。发起新申请可能创建额外会话，请先到 Nango 核对原续期结果。</p>
+      <p className="field-help">{t("integrations.nango.help.retryRenewal")}</p>
       <button type="button" className="text-button" data-testid={`personal-nango-renew-new-attempt-${connection.id}`} disabled={busy} onClick={() => {
         clientId.current = null; void renew();
-      }}>已在 Nango 核对，发起新申请</button>
+      }}>{t("integrations.nango.action.newAttempt")}</button>
     </>}
     {receiptWarning && <p className="nango-receipt-warning" role="status" data-testid={`personal-nango-renew-receipt-${connection.id}`}>{receiptWarning}</p>}
     {notice && <p className="integration-notice" role="status">{notice}</p>}

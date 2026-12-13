@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { EventStatus, EventTimeline, EventType, MatrixError, MatrixEvent, Method, MsgType, RelationType, Room, createClient } from "matrix-js-sdk";
 import { acknowledgedMatrixText, fetchFriendRoomEvent, MATRIX_FRIEND_AGENT_ASK, matrixDisplayName, matrixOwnAgentReceipt, readEncryptedMatrixMessages, readFriendAgentRoomQuestion, readFriendAgentRoomReply, sendMatrixText, sendScopedMatrixText, setMatrixReaction } from "../src/renderer/matrix/messages";
+// The desktop package does not depend on @agentstudio/i18n, and the app locale owner needs the DOM,
+// so this test sets the language through the built package the shared contract module reads.
+import { setActiveLocale } from "../../../packages/i18n/dist/index.js";
 
 import { downloadMatrixMedia, matrixMediaEvent, sendMatrixMedia } from "../src/renderer/matrix/media";
+
+// The card body follows the active language, so the default language keeps the wording the app had.
+setActiveLocale("zh-Hans");
 
 const own = "@alice:alpha.example";
 const roomId = "!example:alpha.example";

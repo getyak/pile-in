@@ -26,6 +26,8 @@ import type { useReceivedConversations } from "./use-received-conversations";
 import { WebAgentExcerpt, type WebExcerptSource } from "./WebAgentExcerpt";
 import { clearOwnedExcerptReceipt, readOwnedExcerptReceipt, writeOwnedExcerptReceipt,
   type OwnedExcerptReceipt } from "./owned-workspace-excerpt-receipts";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 
 type PendingSend = { receipt: OwnedSendReceipt; text?: string; state: "checking" | "unknown"; expiredDuringLookup?: true };
 
@@ -50,6 +52,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
   onSessionChanged: () => void;
   onConversationReady?: (key: string) => void;
 }) {
+  useI18n();
   const [catalogAppearance, setCatalogAppearance] = useState<SyncedAgentAppearance>();
   useEffect(() => {
     if (appearance !== undefined) return;
@@ -152,7 +155,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       setExcerptDialog(current => current && "recovery" in current ? current : undefined);
       replace(undefined);
     }
-    setError(error instanceof RequestError ? error.message : "工作区连接中断，请重试。");
+    setError(error instanceof RequestError ? error.message : t("webworkspace.chat.error.connection"));
   }, [agentId, clearPending, historyCache, initialThreadId, onSessionChanged, replace, sourceId]);
 
   useEffect(() => {
@@ -199,7 +202,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
           ? { operation: "read", threadId, clientId: crypto.randomUUID() }
           : { operation: "open", clientId: crypto.randomUUID() }, controller.signal);
         if (!current()) return;
-        if (threadId !== undefined && next.id !== threadId) throw new RequestError("来源 Mac 返回了另一条会话。", "owned_workspace_changed", 409);
+        if (threadId !== undefined && next.id !== threadId) throw new RequestError(t("webworkspace.chat.error.otherConversation"), "owned_workspace_changed", 409);
         if (historyCache) {
           const key = historyKey(sourceId, agentId, next.id);
           const { id, title, messages, truncated } = next;
@@ -253,7 +256,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     const delivery = draftSync.captureDelivery();
     if (!queueOwnedWorkspaceSend({ actorCode, accountOrigin, sourceId, agentId, threadId, clientId: crypto.randomUUID(),
       text, ...(directoryKey && { directoryKey }), createdAt: new Date().toISOString() })) {
-      setError("无法在此设备保存待发消息，草稿已保留。");
+      setError(t("friends.group.draftSaveFailed"));
       return;
     }
     stickToBottom.current = true;
@@ -275,7 +278,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     } catch (failure) {
       if (!signal.aborted) {
         if (webSessionChanged(failure)) report(failure);
-        else setRetryError({ runId, text: failure instanceof RequestError ? failure.message : "暂时无法重新运行。" });
+        else setRetryError({ runId, text: failure instanceof RequestError ? failure.message : t("webworkspace.chat.error.rerun") });
       }
     } finally {
       retrying.current = undefined;
@@ -311,20 +314,20 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
     setExcerptAttempt(undefined);
   }
 
-  const title = visibleThread?.title || initialTitle || "工作区 Agent";
+  const title = visibleThread?.title || initialTitle || t("webworkspace.agents.workspace");
   const draftBlocked = !threadId;
-  return <section className="web-chat" aria-label="Mac 工作区会话" data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
+  return <section className="web-chat" aria-label={t("webworkspace.chat.label.section")} data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
     <header className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
       <button className={desktopToolbar ? "im-icon" : "web-icon-button web-chat-back"} type="button" onClick={onClose}
-        aria-label={initialThreadId === undefined ? "返回 Agent 列表" : returnToInbox ? "返回会话列表" : "返回请求"}
+        aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
       <span className="web-identity" aria-hidden="true">{portrait
         ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
         : <Bot size={21} aria-hidden="true" />}</span>
       {desktopToolbar
-        ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || "Mac 工作区"}</small></div>
-        : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || "Mac 工作区"}</span></div>}
+        ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || t("webworkspace.chat.source.fallback")}</small></div>
+        : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
       {thread && <WebConversationOptions organization={organization} title={thread.title} inHeader
         conversation={`workspace/${sourceId}/${thread.id}`} />}
     </header>
@@ -332,11 +335,11 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       const pane = event.currentTarget;
       stickToBottom.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 48;
     }}>
-      <div className="web-chat-content web-owned-chat-timeline" role="log" aria-label="会话消息">
+      <div className="web-chat-content web-owned-chat-timeline" role="log" aria-label={t("webchat.chat.messages")}>
         {!thread && !error && !pending && <p role="status">{sourceOffline
-          ? `${sourceName || "来源 Mac"}离线，消息会在上线后送达。`
-          : cachedThread ? "正在同步最新消息…" : "正在连接来源 Mac…"}</p>}
-        {visibleThread?.truncated && <p role="status">这里显示最近的部分消息。</p>}
+          ? t("webworkspace.chat.offline.pending", { source: sourceName || t("webworkspace.chat.source.fallbackMac") })
+          : cachedThread ? t("webworkspace.chat.syncing") : t("webworkspace.chat.connecting")}</p>}
+        {visibleThread?.truncated && <p role="status">{t("webworkspace.chat.truncated")}</p>}
         {visibleThread?.messages.map(message => message.role === "user"
           ? <div key={message.id} className="web-owned-message-turn">
             <div className="web-owned-outgoing">
@@ -351,7 +354,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
               loginCommand={agentId === "agent_claude" ? "claude auth login" : undefined}
               feedback={retryError && retryError.runId === message.replyRetryRunId ? retryError.text : undefined}
               action={message.executionState === "failed" && message.replyRetryRunId
-                ? { label: "重新运行", testId: "web-owned-chat-retry-execution", disabled: Boolean(retryingRun),
+                ? { label: t("timeline.run.rerun"), testId: "web-owned-chat-retry-execution", disabled: Boolean(retryingRun),
                     onClick: () => void retryReply(message.id, message.replyRetryRunId!) } : undefined} />}
           </div>
           : <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
@@ -364,7 +367,7 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
                   const reviewedReadId = thread.readRequestId;
                   if (reviewedReadId) setExcerptDialog({ source: { threadId: thread.id, messageId: message.id, reviewedReadId, text: message.text } });
                 }}>
-                <Forward size={15} aria-hidden="true" />发送摘录
+                <Forward size={15} aria-hidden="true" />{t("webworkspace.chat.action.sendExcerpt")}
               </button>}
           </div>)}
         {outgoing.filter(row => !visibleThread?.messages.some(message => ownedWorkspaceMessageConfirmsSend(row, message)))
@@ -374,9 +377,9 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
             </div>
             <MessageDeliveryReceipt status={row.cancelRequested ? { state: "canceling" } : row} destination={sourceName}
               action={!row.cancelRequested && (row.state === "local" || row.state === "queued")
-                ? { label: "撤销待发", testId: "web-owned-chat-cancel-send", onClick: () => requestOwnedWorkspaceCancel(row) }
+                ? { label: t("webworkspace.chat.action.cancelSend"), testId: "web-owned-chat-cancel-send", onClick: () => requestOwnedWorkspaceCancel(row) }
                 : row.state === "unavailable"
-                  ? { label: "取回草稿", disabled: Boolean(draft), onClick: () => {
+                  ? { label: t("webworkspace.chat.action.reclaimDraft"), disabled: Boolean(draft), onClick: () => {
                       setDraft(row.text);
                       clearOwnedWorkspaceRow(row);
                       composerInput.current?.focus();
@@ -385,32 +388,32 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
         {pending && <div className="web-owned-outgoing" data-testid="web-owned-chat-send-recovery">
           {pending.text && <div className="web-message web-user-message" data-testid="web-owned-chat-pending-message"><RichText text={pending.text} /></div>}
           <MessageDeliveryReceipt status={{ state: pending.state }} destination={sourceName}
-            action={pending.state === "unknown" ? { label: "开始新草稿", testId: "web-owned-chat-new-draft", onClick: startNewDraft } : undefined} />
+            action={pending.state === "unknown" ? { label: t("webworkspace.chat.action.newDraft"), testId: "web-owned-chat-new-draft", onClick: startNewDraft } : undefined} />
         </div>}
       </div>
     </div>
     <form className="web-composer" onSubmit={send}>
       {excerptTargets && excerptAttempt && <div className="web-inline-status">
         <button ref={pendingExcerptButton} type="button" className="web-button" data-testid="web-owned-excerpt-pending"
-          onClick={() => setExcerptDialog({ recovery: excerptAttempt })}>核对上次摘录的发送结果</button>
+          onClick={() => setExcerptDialog({ recovery: excerptAttempt })}>{t("webworkspace.chat.excerpt.checkResult")}</button>
       </div>}
       {organization.error && <p role="alert">{organization.error}</p>}
       {error && <div className="web-inline-status" role="alert"><p>{error}</p>
-        {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>重试</button>}</div>}
+        {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>{t("common.retry")}</button>}</div>}
       <AccountDraftConflict draft={draftSync} />
-      {thread && directoryUnavailable && <p role="alert">原工作目录已不可用，请重新选择。草稿已保留。</p>}
+      {thread && directoryUnavailable && <p role="alert">{t("webworkspace.chat.directory.unavailable")}</p>}
       <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />
         {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
-          aria-label="来源电脑上的工作目录" disabled={!thread} title={sourceName} value={directoryKey}
+          aria-label={t("webworkspace.chat.directory.label")} disabled={!thread} title={sourceName} value={directoryKey}
           onChange={event => setSelection({ scope: directoryScope, key: event.target.value })}>
-          <option value="">专用目录</option>
-          {directoryUnavailable && <option value={directoryKey} disabled>{thread ? "目录不可用" : "正在确认目录…"}</option>}
-          {choices.map(item => <option key={item.key} value={item.key}>{item.name} · {sourceName ?? "来源电脑"}</option>)}
+          <option value="">{t("webworkspace.chat.directory.dedicated")}</option>
+          {directoryUnavailable && <option value={directoryKey} disabled>{thread ? t("webworkspace.chat.directory.unavailableOption") : t("webworkspace.chat.directory.confirming")}</option>}
+          {choices.map(item => <option key={item.key} value={item.key}>{item.name} · {sourceName ?? t("webworkspace.chat.directory.sourceFallback")}</option>)}
         </select>}</>}
-        send={<ChatSendButton testId="web-owned-chat-send" label="发送" sending={false} disabled={draftBlocked || directoryUnavailable || !draft.trim()} />}>
-        <textarea ref={composerInput} aria-label="给工作区 Agent 发消息" rows={1} maxLength={10000} value={draft}
+        send={<ChatSendButton testId="web-owned-chat-send" label={t("runner.send")} sending={false} disabled={draftBlocked || directoryUnavailable || !draft.trim()} />}>
+        <textarea ref={composerInput} aria-label={t("webworkspace.chat.composer.label")} rows={1} maxLength={10000} value={draft}
           onChange={event => setDraft(event.target.value)} onKeyDown={submitComposerOnEnter} readOnly={draftBlocked}
-          data-testid="web-owned-chat-input" placeholder="发送消息…" />
+          data-testid="web-owned-chat-input" placeholder={t("friends.chat.composerPlaceholder")} />
       </ChatComposer>
     </form>
     {excerptDialog && excerptTargets && <WebAgentExcerpt actorCode={actorCode} sourceId={sourceId} agentId={agentId}

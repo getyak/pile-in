@@ -24,7 +24,8 @@ export type DiscoveryRecommendation =
 
 export type ConfiguredContact = DiscoveredContact & {
   source: "existing_connection";
-  statusLabel: "已保存连接，发送时核对";
+  /** The friend service still sends its own label here; the client renders discovery.status.savedConnection. */
+  statusLabel: string;
 };
 
 export type HostDiscoveryResult = {

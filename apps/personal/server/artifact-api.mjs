@@ -3,10 +3,11 @@ import { extname } from 'node:path';
 import { APIError, digest } from './store.mjs';
 import { libraryVisibleAfterFederatedReview } from './federated-agent-artifacts.mjs';
 import { materialPromotionVisible, ownerMaterialThread } from './library-material-index.mjs';
+import { t } from './i18n.mjs';
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/plain', '.txt': 'text/plain' };
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
-const fields = (body, allowed) => { if (Object.keys(body).some(key => !allowed.includes(key))) fail(400, 'bad_request', '包含不支持的选项'); };
+const fields = (body, allowed) => { if (Object.keys(body).some(key => !allowed.includes(key))) fail(400, 'bad_request', t('serverrun.artifact.request.unsupportedOption')); };
 
 /** Owner-facing fixed capabilities. Agent callers exclusively use CreationService. */
 export class ArtifactAPI {
@@ -33,7 +34,7 @@ export class ArtifactAPI {
   preview(artifactId, revisionId) {
     const checks = this.service.artifacts.check(revisionId, { owner: true }, { final: true });
     const revision = this.service.artifacts.revision(artifactId, revisionId);
-    if (!checks.passed) fail(409, 'preview_not_checked', '这个版本尚未通过完整预览检查');
+    if (!checks.passed) fail(409, 'preview_not_checked', t('serverrun.artifact.preview.notChecked'));
     for (const [key, value] of this.previews) if (value.expiresAt <= Date.now()) this.previews.delete(key);
     if (this.previews.size >= 64) this.previews.delete(this.previews.keys().next().value);
     const preview = { id: randomBytes(24).toString('hex'), artifactId, revisionId, expiresAt: Date.now() + 30 * 60000,
@@ -42,7 +43,7 @@ export class ArtifactAPI {
   }
   getPreview(previewId) {
     const preview = this.previews.get(previewId);
-    if (!preview || preview.expiresAt <= Date.now()) fail(404, 'preview_expired', '预览已过期，请重新打开作品');
+    if (!preview || preview.expiresAt <= Date.now()) fail(404, 'preview_expired', t('serverrun.artifact.preview.expired'));
     return preview;
   }
   recoverOwnerOperations() {
@@ -52,14 +53,14 @@ export class ArtifactAPI {
         const metadataApplied = artifact.lastOwnerOperation?.id === operation.id && artifact.lastOwnerOperation?.action === operation.action && artifact.lastOwnerOperation?.expectedVersion === operation.expectedVersion;
         if (contribution) this.service.artifacts.revision(artifact.id, contribution.revisionId);
         if (contribution || metadataApplied) this.store.put('artifact_owner_operation', { ...operation, state: 'completed', result: artifact, recoveredAt: new Date().toISOString() });
-        else if (artifact.version === operation.expectedVersion) this.store.put('artifact_owner_operation', { ...operation, state: 'failed', error: { status: 409, code: 'interrupted_before_commit', message: '原操作在整合前中断；工作副本已保留，请查看后重新保存' } });
+        else if (artifact.version === operation.expectedVersion) this.store.put('artifact_owner_operation', { ...operation, state: 'failed', error: { status: 409, code: 'interrupted_before_commit', message: t('serverrun.artifact.operation.interrupted') } });
       } catch { /* Preserve an unprovable effect for explicit owner reconciliation. */ }
     }
   }
   ownerChange(artifactId, body) {
     if (body.action === 'reconcile-owner') return this.store.idempotent(`owner-resolution:${artifactId}`, body.clientId, body, () => {
       const artifact = this.store.require('workspace_artifact', artifactId), operation = this.store.require('artifact_owner_operation', body.operationId);
-      if (body.confirmedReviewed !== true || operation.artifactId !== artifactId || !['pending', 'unknown'].includes(operation.state) || artifact.version !== body.expectedVersion) fail(409, 'review_required', '请先核查当前版本、工作副本和原操作，再确认放弃未确认回执');
+      if (body.confirmedReviewed !== true || operation.artifactId !== artifactId || !['pending', 'unknown'].includes(operation.state) || artifact.version !== body.expectedVersion) fail(409, 'review_required', t('serverrun.artifact.reconcile.reviewRequired'));
       this.store.put('artifact_owner_operation', { ...operation, state: 'abandoned', reconciliation: { source: 'owner_reviewed_current_state', checkedAt: new Date().toISOString() } }); return artifact;
     });
     const route = `artifact-change:${artifactId}`, replay = this.store.replay(route, body.clientId, body);
@@ -67,7 +68,7 @@ export class ArtifactAPI {
       const operation = this.store.require('artifact_owner_operation', replay.value.id);
       if (operation.state === 'completed') return operation.result;
       if (operation.state === 'failed') fail(operation.error.status, operation.error.code, operation.error.message);
-      fail(409, 'operation_unknown', '原文件操作尚未核查，请查看已保存版本；没有重复执行');
+      fail(409, 'operation_unknown', t('serverrun.artifact.operation.unverified'));
     }
     const operation = { id: `owner_${digest(`${artifactId}:${body.clientId}`).slice(0, 32)}`, artifactId, action: body.action, expectedVersion: body.expectedVersion, revisionId: body.revisionId, state: 'pending' };
     this.store.idempotent(route, body.clientId, body, () => this.store.put('artifact_owner_operation', operation));
@@ -77,7 +78,7 @@ export class ArtifactAPI {
       const result = this.service.artifacts.ownerChange(artifactId, body, { owner: true, contactId: 'self', runId: operation.id });
       this.store.put('artifact_owner_operation', { ...operation, state: 'completed', result }); return result;
     } catch (error) {
-      const safe = { status: error.status || 500, code: error.code || 'operation_unknown', message: error.status ? error.message : '文件操作未确认，请核查已保存版本和工作副本' };
+      const safe = { status: error.status || 500, code: error.code || 'operation_unknown', message: error.status ? error.message : t('serverrun.artifact.operation.unconfirmed') };
       this.store.put('artifact_owner_operation', { ...operation, state: error.status ? 'failed' : 'unknown', error: safe }); fail(safe.status, safe.code, safe.message);
     }
   }
@@ -106,7 +107,7 @@ export class ArtifactAPI {
     if ((match = path.match(/^\/api\/library\/artifacts\/([A-Za-z0-9_-]+)(?:\/(files|preview|share|resolve-local|change))?$/))) {
       const artifactId = match[1], action = match[2];
       if (!materialPromotionVisible(this.store, this.store.get('workspace_artifact', artifactId))) {
-        fail(404, 'not_found', '找不到这条记录');
+        fail(404, 'not_found', t('servercore.request.recordNotFound'));
       }
       if (method === 'GET' && !action) return this.detail(artifactId);
       if (method === 'POST' && action) {
@@ -125,7 +126,7 @@ export class ArtifactAPI {
     if (method === 'GET' && (match = path.match(/^\/api\/library\/previews\/([a-f0-9]{48})(?:\/files\/([A-Za-z0-9_-]+))?$/))) {
       const preview = this.getPreview(match[1]);
       if (!match[2]) return preview;
-      const file = preview.files.find(item => item.id === match[2]); if (!file) fail(404, 'file_not_found', '这个文件不属于预览版本');
+      const file = preview.files.find(item => item.id === match[2]); if (!file) fail(404, 'file_not_found', t('serverrun.artifact.preview.fileNotFound'));
       const read = this.service.artifacts.read(preview.artifactId, preview.revisionId, { owner: true }, [file.path]);
       return { ...read.files[0], mime: file.mime };
     }

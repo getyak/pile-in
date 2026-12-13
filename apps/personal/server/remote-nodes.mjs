@@ -1,6 +1,7 @@
 import { publicAgentInfo } from './agent-info.mjs';
 import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
+import { t } from './i18n.mjs';
 
 import { deviceOrigin } from './device-network.mjs';
 import { fetchPeerPhoto, peerAvatarId, readSharedAppearance } from './peer-avatars.mjs';
@@ -12,46 +13,46 @@ export function nodePresence(node, clock = Date.now()) {
   return { state: node.status === 'attention' ? 'attention' : !recent ? 'offline' : node.status === 'reachable' ? 'online' : 'reconnecting', deviceName: node.name, lastSeenAt: lastSeenAt || null, checkedAt: node.checkedAt, reason: node.error || '' };
 }
 const safeName = value => typeof value === 'string' && value.trim() && value.length <= 100 && !/[\u0000-\u001f\u007f]/.test(value);
-const credentialChanged = () => new APIError(409, 'node_credentials_changed', '这台服务器已使用另一个令牌连接；请先处理旧任务并移除原连接');
-const nodePreviewChanged = () => new APIError(409, 'node_preview_changed', '设备身份或共享联系人已变化，请重新预览并选择联系人');
+const credentialChanged = () => new APIError(409, 'node_credentials_changed', t('serverconnect.nodes.credentialsChanged'));
+const nodePreviewChanged = () => new APIError(409, 'node_preview_changed', t('serverconnect.nodes.previewChanged'));
 
 function nodeInput(body) {
   const origin = originURL(body.url), token = validateBearerToken(body.token);
-  if (!token || !/^[A-Za-z0-9_-]{32,512}$/.test(token)) throw new APIError(400, 'node_token_required', '请填写节点生成的访问令牌');
-  if (origin.includes(token)) throw new APIError(400, 'invalid_node_url', '节点地址不能包含访问令牌');
+  if (!token || !/^[A-Za-z0-9_-]{32,512}$/.test(token)) throw new APIError(400, 'node_token_required', t('serverconnect.nodes.tokenRequired'));
+  if (origin.includes(token)) throw new APIError(400, 'invalid_node_url', t('serverconnect.nodes.urlWithToken'));
   return { origin, token };
 }
 
 function reviewAgentIDs(value) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > 100 || !value.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id)) ||
-      new Set(value).size !== value.length) throw new APIError(400, 'bad_request', '共享联系人列表无效');
+      new Set(value).size !== value.length) throw new APIError(400, 'bad_request', t('serverconnect.nodes.contactListInvalid'));
   return [...value].sort();
 }
 
 function assertRoutingDoesNotEchoToken(node, token) {
   if (node.id.includes(token) || node.agents.some(agent => agent.id.includes(token))) {
-    throw new APIError(400, 'invalid_node_manifest', '节点的身份和共享联系人标识不能包含访问令牌');
+    throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.identityWithToken'));
   }
 }
 
 async function inspect(origin, headers) {
   let response;
   try { response = await fetch(`${origin}/.well-known/agentroom-node.json`, { headers: { ...headers, Accept: 'application/json', 'AgentRoom-Appearance': '1' }, signal: AbortSignal.timeout(8000), redirect: 'error' }); }
-  catch { throw new APIError(502, 'node_unreachable', '暂时连不上这台服务器，请检查 Tailscale 和节点服务'); }
-  if ([401, 403].includes(response.status)) { await response.body?.cancel(); throw new APIError(401, 'node_unauthorized', '节点没有接受这个令牌，请核对服务器和令牌'); }
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) { await response.body?.cancel(); throw new APIError(502, 'invalid_node_manifest', '这个地址没有返回 AgentRoom 节点信息'); }
+  catch { throw new APIError(502, 'node_unreachable', t('serverconnect.nodes.unreachable')); }
+  if ([401, 403].includes(response.status)) { await response.body?.cancel(); throw new APIError(401, 'node_unauthorized', t('serverconnect.nodes.unauthorized')); }
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) { await response.body?.cancel(); throw new APIError(502, 'invalid_node_manifest', t('serverconnect.nodes.manifestMissing')); }
   let size = 0; const chunks = [];
   try {
     for await (const chunk of response.body) { size += chunk.length; if (size > 524_288) throw new Error(); chunks.push(chunk); }
-  } catch { throw new APIError(502, 'invalid_node_manifest', '节点信息不完整或超过大小限制'); }
+  } catch { throw new APIError(502, 'invalid_node_manifest', t('serverconnect.nodes.manifestTruncated')); }
   let manifest;
-  try { manifest = JSON.parse(Buffer.concat(chunks)); } catch { throw new APIError(502, 'invalid_node_manifest', '节点信息不是有效 JSON'); }
+  try { manifest = JSON.parse(Buffer.concat(chunks)); } catch { throw new APIError(502, 'invalid_node_manifest', t('serverconnect.nodes.manifestInvalidJSON')); }
   if (manifest?.protocol !== 'agentroom-node/1' || !/^node_[A-Za-z0-9_-]{1,100}$/.test(manifest.id) || !safeName(manifest.name) ||
-    !Array.isArray(manifest.agents) || (manifest.kind !== 'desktop' && !manifest.agents.length) || manifest.agents.length > (manifest.kind === 'desktop' ? 100 : 3) || new Set(manifest.agents.map(a => a?.id)).size !== manifest.agents.length) throw new APIError(400, 'invalid_node_manifest', '节点身份或助手列表无效');
+    !Array.isArray(manifest.agents) || (manifest.kind !== 'desktop' && !manifest.agents.length) || manifest.agents.length > (manifest.kind === 'desktop' ? 100 : 3) || new Set(manifest.agents.map(a => a?.id)).size !== manifest.agents.length) throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.identityInvalid'));
   const agents = manifest.agents.map(agent => {
     if (!(manifest.kind === 'desktop' ? typeof agent?.id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(agent.id) : ['codex', 'claude', 'pi'].includes(agent?.id)) || !safeName(agent.name) || agent.taskIdScheme !== 'messageId' ||
-      agent.url !== `${origin}/agents/${agent.id}`) throw new APIError(400, 'invalid_node_manifest', '节点中的助手地址必须属于同一台服务器');
+      agent.url !== `${origin}/agents/${agent.id}`) throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.agentAddressMismatch'));
     const deviceAccess = manifest.kind === 'desktop' && ['tools', 'chat', 'source'].includes(agent.deviceAccess) ? agent.deviceAccess : undefined;
     return { id: agent.id, name: agent.name, url: agent.url, agentInfo: publicAgentInfo(agent.agentInfo, { source: '来源设备' }), availability: ['configured', 'not_installed', 'login_required', 'unsupported', 'configuration_required'].includes(agent.availability) ? agent.availability : 'unknown', description: typeof agent.description === 'string' ? agent.description.slice(0, 300) : '',
       deviceAccess, ...(manifest.kind === 'desktop' ? { appearance: readSharedAppearance(agent.appearance) } : {}),
@@ -78,7 +79,7 @@ export class RemoteNodes {
     });
   }
   async preview(body) {
-    if (Object.keys(body).some(key => !['url', 'token'].includes(key))) throw new APIError(400, 'bad_request', '设备预览只接受地址和令牌');
+    if (Object.keys(body).some(key => !['url', 'token'].includes(key))) throw new APIError(400, 'bad_request', t('serverconnect.nodes.previewFieldsOnly'));
     const { origin, token } = nodeInput(body);
     const node = await inspect(origin, { Authorization: `Bearer ${token}` });
     assertRoutingDoesNotEchoToken(node, token);
@@ -86,14 +87,14 @@ export class RemoteNodes {
     return { id: node.id, name: redact(node.name), agents: node.agents.map(({ id, name, availability }) => ({ id, name: redact(name), availability })) };
   }
   async connect(body) {
-    if (!body || Object.keys(body).some(k => !['url', 'token', 'clientId', 'expectedNodeId', 'expectedAgentIds', 'selectedAgentIds'].includes(k))) throw new APIError(400, 'bad_request', '节点只接受地址、令牌、已核对的联系人和请求标识');
+    if (!body || Object.keys(body).some(k => !['url', 'token', 'clientId', 'expectedNodeId', 'expectedAgentIds', 'selectedAgentIds'].includes(k))) throw new APIError(400, 'bad_request', t('serverconnect.nodes.connectFieldsOnly'));
     const { origin, token } = nodeInput(body);
     const { expectedNodeId } = body;
     const expectedAgentIds = reviewAgentIDs(body.expectedAgentIds);
     const selectedAgentIds = reviewAgentIDs(body.selectedAgentIds);
     if (expectedNodeId !== undefined && (typeof expectedNodeId !== 'string' || !/^node_[A-Za-z0-9_-]{1,100}$/.test(expectedNodeId)) ||
         selectedAgentIds && (!expectedNodeId || !expectedAgentIds || !selectedAgentIds.length)) {
-      throw new APIError(400, 'bad_request', '请选择至少一位已预览的设备联系人');
+      throw new APIError(400, 'bad_request', t('serverconnect.nodes.selectContact'));
     }
     const fingerprint = this.store.vault.fingerprint(token, 'node', origin), input = { origin, credentialFingerprint: fingerprint };
     if (expectedNodeId !== undefined) input.expectedNodeId = expectedNodeId;
@@ -109,15 +110,15 @@ export class RemoteNodes {
     if (expectedNodeId && expectedNodeId !== node.id ||
         expectedAgentIds && (expectedAgentIds.length !== advertised.size || expectedAgentIds.some(id => !advertised.has(id))) ||
         selectedAgentIds?.some(id => !advertised.has(id))) throw nodePreviewChanged();
-    if (!node.agents.length) throw new APIError(409, 'node_empty', '这台设备尚未共享联系人，请先在来源设备选择联系人');
-    if (known && known.id !== node.id || this.list().some(n => n.id === node.id && n.origin !== origin)) throw new APIError(409, 'node_identity_changed', '服务器身份或地址已改变，请先核对并移除原连接');
+    if (!node.agents.length) throw new APIError(409, 'node_empty', t('serverconnect.nodes.noSharedContacts'));
+    if (known && known.id !== node.id || this.list().some(n => n.id === node.id && n.origin !== origin)) throw new APIError(409, 'node_identity_changed', t('serverconnect.nodes.identityChanged'));
     const created = [], retired = [];
     const save = () => {
       // Discovery awaited network I/O. Re-read authority inside the write
       // transaction; another enrollment may have committed while it waited.
       const current = this.list();
       const atOrigin = current.find(n => n.origin === origin);
-      if (atOrigin && atOrigin.id !== node.id || current.some(n => n.id === node.id && n.origin !== origin)) throw new APIError(409, 'node_identity_changed', '服务器身份或地址已改变，请先核对并移除原连接');
+      if (atOrigin && atOrigin.id !== node.id || current.some(n => n.id === node.id && n.origin !== origin)) throw new APIError(409, 'node_identity_changed', t('serverconnect.nodes.identityChanged'));
       const previousNode = this.store.get('remote_node', node.id);
       const existing = this.store.list('connection').filter(c => c.node?.id === node.id);
       const changed = atOrigin && previousNode.credentialFingerprint !== fingerprint;
@@ -126,7 +127,7 @@ export class RemoteNodes {
         const connectionIds = new Set(existing.map(connection => connection.id));
         if (this.store.list('thread').some(thread => thread.runs.some(run => connectionIds.has(run.connectionId) &&
             (['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run) || run.requiresReconciliation)))) {
-          throw new APIError(409, 'node_previous_tasks_pending', '请先完成或核查这台设备的原任务，再粘贴新邀请');
+          throw new APIError(409, 'node_previous_tasks_pending', t('serverconnect.nodes.previousTasksPending'));
         }
         for (const connection of existing) {
           const next = { ...connection, credentialVersion: (connection.credentialVersion || 0) + 1 };
@@ -164,20 +165,20 @@ export class RemoteNodes {
     return result;
   }
   check(nodeId) {
-    if (this.closed) throw new APIError(503, 'nodes_closed', '设备连接正在关闭');
+    if (this.closed) throw new APIError(503, 'nodes_closed', t('serverconnect.nodes.closed'));
     if (this.checks.has(nodeId)) return this.checks.get(nodeId);
     const promise = this.performCheck(nodeId).finally(() => this.checks.delete(nodeId));
     this.checks.set(nodeId, promise); return promise;
   }
   async performCheck(nodeId) {
     const node = this.store.require('remote_node', nodeId), connection = this.store.list('connection').find(c => c.node?.id === node.id);
-    if (!connection) throw new APIError(404, 'node_not_connected', '这个节点已经移除');
+    if (!connection) throw new APIError(404, 'node_not_connected', t('serverconnect.nodes.notConnected'));
     const headers = this.store.vault.authorization(connection);
     const stillCurrent = () => this.store.get('connection', connection.id)?.credentialRef === connection.credentialRef && !this.closed;
     try {
       const observed = await inspect(node.origin, headers);
-      if (!stillCurrent()) throw new APIError(409, 'node_removed', '设备连接已移除');
-      if (observed.id !== node.id) throw new APIError(409, 'node_identity_changed', '远端节点身份已变化，请核对后重新连接');
+      if (!stillCurrent()) throw new APIError(409, 'node_removed', t('serverconnect.nodes.removed'));
+      if (observed.id !== node.id) throw new APIError(409, 'node_identity_changed', t('serverconnect.nodes.remoteIdentityChanged'));
       const created = [];
       try {
         this.store.transaction(() => {

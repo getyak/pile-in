@@ -1,3 +1,5 @@
+import { t, type MessageId } from "@agentstudio/i18n";
+
 const maximumSessions = 100;
 const sessionId = /^[a-f0-9]{64}$/;
 
@@ -23,16 +25,21 @@ export function readAccountSessions(value: unknown, expectedCurrentSessionId?: s
   return rows;
 }
 
-const deviceTypes = {
-  mac: "Mac",
-  iphone: "iPhone",
-  ipad: "iPad",
-  browser: "浏览器",
-  unknown: "未知的 Pile In 设备",
-};
+/**
+ * The device labels the list shows. The wording lives in the catalog, so this
+ * map only names the message each device kind reads; the label itself is
+ * resolved when the list renders.
+ */
+const deviceTypeIds = {
+  mac: "devices.session.device.mac",
+  iphone: "devices.session.device.iphone",
+  ipad: "devices.session.device.ipad",
+  browser: "devices.session.device.browser",
+  unknown: "devices.session.device.unknown",
+} as const satisfies Record<string, MessageId>;
 
 export function accountSessionDevice(session: AccountSession): {
-  kind: keyof typeof deviceTypes;
+  kind: keyof typeof deviceTypeIds;
   name: string;
   type?: string;
   reference: string;
@@ -41,7 +48,7 @@ export function accountSessionDevice(session: AccountSession): {
   const kind = session.platform === "browser" ? "browser" :
     device && typeof device === "object" && "kind" in device &&
       (device.kind === "mac" || device.kind === "iphone" || device.kind === "ipad") ? device.kind : "unknown";
-  const label = deviceTypes[kind];
+  const label = t(deviceTypeIds[kind]);
   const registeredName = kind !== "unknown" && device && typeof device === "object" &&
     "kind" in device && device.kind === kind && "name" in device && typeof device.name === "string" &&
     !/[\p{Cc}\p{Bidi_Control}]/u.test(device.name) && new TextEncoder().encode(device.name).length <= 96

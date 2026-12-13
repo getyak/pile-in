@@ -1,9 +1,13 @@
+import { t, type MessageId } from "@agentstudio/i18n";
 import { api } from "./api";
 import type { FriendsProviderResult } from "./desktop-contract";
 import { desktopBridge } from "./native";
 
 export type FriendsProvider = "apple" | "google";
-export const friendsProviderLabels = { apple: "通过 Apple 继续", google: "通过 Google 继续" };
+export const friendsProviderLabels: Record<FriendsProvider, MessageId> = {
+  apple: "friendsign.provider.apple",
+  google: "friendsign.provider.google",
+};
 export type ProviderProof = { receipt: string; verifier: string };
 
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -30,7 +34,7 @@ function browserReturn(state: string, popup: Window, url: string, signal: AbortS
 export async function authenticateFriends(provider: FriendsProvider, signal: AbortSignal): Promise<(ProviderProof & { needsEmail: boolean; providerEmailCode: boolean }) | "email-required" | null> {
   const desktop = desktopBridge();
   const popup = desktop ? null : window.open("about:blank", "_blank", "popup,width=520,height=690");
-  if (!desktop && !popup) throw new Error("请允许打开登录窗口后重试。");
+  if (!desktop && !popup) throw new Error(t("friendsign.error.popupBlocked"));
   if (popup) popup.opener = null;
   try {
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -46,7 +50,7 @@ export async function authenticateFriends(provider: FriendsProvider, signal: Abo
       if (desktop) result = await desktop.openFriendsSignIn?.(state);
       else if (popup && tokenPattern.test(state) && url === `${location.origin}/auth/friends/start/${state}`) {
         result = await browserReturn(state, popup, url, signal);
-      } else throw new Error("无法打开 Pile In 登录页面。");
+      } else throw new Error(t("friendsign.error.loginPageFailed"));
     } finally {
       signal.removeEventListener("abort", cancel);
     }
@@ -56,6 +60,6 @@ export async function authenticateFriends(provider: FriendsProvider, signal: Abo
     };
     if ("status" in result && result.status === "email-required") return "email-required";
     if ("status" in result && result.status === "cancelled") return null;
-    throw new Error("登录验证未完成，请重试。");
+    throw new Error(t("friendsign.error.verificationIncomplete"));
   } finally { popup?.close(); }
 }

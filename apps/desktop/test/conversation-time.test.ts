@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { setActiveLocale } from "../../personal/src/i18n";
 import { conversationTime } from "../../personal/src/conversation-time";
 
 describe("conversation list dates", () => {
   const local = (year: number, month: number, day: number, hour = 12) => new Date(year, month - 1, day, hour);
+  beforeEach(() => setActiveLocale("zh-Hans"));
   it("reserves clock times for today's conversations", () => {
     expect(conversationTime(local(2026, 11, 11, 9).toISOString(), local(2026, 11, 11))).toBe("09:00");
     expect(conversationTime(local(2026, 11, 9).toISOString(), local(2026, 11, 11))).toBe("11/9");

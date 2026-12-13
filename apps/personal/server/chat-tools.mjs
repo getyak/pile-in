@@ -5,6 +5,7 @@ import { ToolSessions } from './tool-sessions.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
 import { bindChatAttachments, captureChatAttachment, chatAttachmentLimit, chatAttachmentName, chatMessageFileLimit, copyChatAttachment, readChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { messagesForRun } from './runtime.mjs';
+import { t } from './i18n.mjs';
 
 const fail = (code, message, status = 403) => { throw new APIError(status, code, message); };
 const str = maxLength => ({ type: 'string', minLength: 1, maxLength });
@@ -63,20 +64,20 @@ export class ChatTools {
   context({ threadId, runId }, { publishOnly = false } = {}) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(r => r.id === runId), contact = this.store.get('contact', run?.contactId);
     if (run?.sharedGroup || this.options.creation?.options?.groupSharing?.current(thread.id)?.state === 'published' || !['direct', 'group'].includes(thread.kind) || (!publishOnly && thread.purpose && !thread.sharedAgent) || !run || !['running', 'verifying'].includes(run.status) || (!publishOnly && (run.collaboration || run.agentSchedule))
-      || !contact || contact.kind !== 'agent' || !thread.memberIds.includes(contact.id)) fail('inactive_chat_tool', '当前运行不能调用聊天工具');
+      || !contact || contact.kind !== 'agent' || !thread.memberIds.includes(contact.id)) fail('inactive_chat_tool', t('serverchat.chattools.runInactive'));
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     const binding = contact.chatBackend || contact.binding;
     if (run.mode === 'codex') {
-      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi'].includes(run.localAgentId) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', '助手执行绑定已经改变');
+      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi'].includes(run.localAgentId) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
     } else if (run.mode === 'connection') {
       const connection = this.store.get('connection', run.connectionId), accepted = this.store.get('message_identity', run.id);
       const { id: _id, ...identity } = accepted || {};
-      if (binding?.type !== 'connection' || binding.connectionId !== run.connectionId || connection?.type !== 'a2a' || !accepted || !same(identity, connectionIdentity(connection))) fail('chat_scope_changed', '远端助手身份已经改变');
-    } else fail('inactive_chat_tool', '这个执行通道不支持聊天工具');
-    if (!run.participantMemberships || !same(membership(thread), membership({ members: run.participantMemberships }))) fail('chat_scope_changed', '原聊天的参与身份已经改变');
+      if (binding?.type !== 'connection' || binding.connectionId !== run.connectionId || connection?.type !== 'a2a' || !accepted || !same(identity, connectionIdentity(connection))) fail('chat_scope_changed', t('serverchat.chattools.remoteIdentityChanged'));
+    } else fail('inactive_chat_tool', t('serverchat.chattools.channelUnsupported'));
+    if (!run.participantMemberships || !same(membership(thread), membership({ members: run.participantMemberships }))) fail('chat_scope_changed', t('serverchat.chattools.participantIdentityChanged'));
     this.assertReads(run.chatToolReads);
     const audienceIds = run.participantMemberships.map(m => m.contactId);
-    if (!this.canReadMessage({ chatToolReads: run.chatToolReads }, audienceIds)) fail('chat_scope_changed', '已读取聊天资料的受众权限发生改变');
+    if (!this.canReadMessage({ chatToolReads: run.chatToolReads }, audienceIds)) fail('chat_scope_changed', t('serverchat.chattools.readAudienceChanged'));
     return { thread, run, contact, audienceIds };
   }
   sharingIdentity(threadId) { const rooms = this.store.list('play_room').filter(room => room.threadId === threadId && room.state === 'published'); return rooms.length ? digest(canonical(rooms.map(({ id, state, scopeVersion, closedAt }) => ({ id, state, scopeVersion, closedAt: closedAt || null })).sort((a,b) => a.id.localeCompare(b.id)))) : null; }
@@ -85,7 +86,7 @@ export class ChatTools {
     const target = this.store.get('thread', targetId || context.thread.id);
     const inSharedConversation = context.thread.sharedAgent && target?.id === context.thread.id;
     if (!target || this.publicRoom(target.id) || (target.purpose && !inSharedConversation) || (context.thread.sharedAgent && !inSharedConversation) || !['direct', 'group'].includes(target.kind) || !target.memberIds.includes(context.contact.id)
-      || (shared && !context.audienceIds.every(id => target.memberIds.includes(id)))) fail('room_not_visible', '这个聊天不在共同可见范围内');
+      || (shared && !context.audienceIds.every(id => target.memberIds.includes(id)))) fail('room_not_visible', t('serverchat.chattools.roomNotVisible'));
     return target;
   }
   ownerGroup(context, target) {
@@ -119,14 +120,14 @@ export class ChatTools {
   assertSnapshot(snapshot) {
     const thread = this.store.get('thread', snapshot.roomId);
     const directory = snapshot.scope === 'owner_group_directory';
-    if (!thread || (directory ? thread.kind !== 'group' || thread.purpose || thread.taskTeam || !thread.memberIds.includes('self') : this.publicRoom(thread.id)) || this.sharingIdentity(thread.id) !== (snapshot.sharingIdentity || null) || !same(membership(thread), snapshot.members) || !Object.entries(snapshot.bindings).every(([id, binding]) => this.store.get('contact', id) && this.identity(id) === binding)) fail('chat_scope_changed', '聊天成员或执行身份已经改变，请重新发起');
+    if (!thread || (directory ? thread.kind !== 'group' || thread.purpose || thread.taskTeam || !thread.memberIds.includes('self') : this.publicRoom(thread.id)) || this.sharingIdentity(thread.id) !== (snapshot.sharingIdentity || null) || !same(membership(thread), snapshot.members) || !Object.entries(snapshot.bindings).every(([id, binding]) => this.store.get('contact', id) && this.identity(id) === binding)) fail('chat_scope_changed', t('serverchat.chattools.membersChanged'));
   }
   assertReads(dependencies = []) {
     for (const dep of dependencies) {
       this.assertSnapshot(dep);
       if (dep.shareActionId) {
         const action = this.store.get('chat_action', dep.shareActionId), decision = action && this.store.get('thread', action.source.roomId)?.decisions.find(d => d.id === action.id);
-        if (!action?.share || decision?.decision?.choice !== 'approve' || !decision.result?.messageId) fail('chat_scope_changed', '转发授权已经失效');
+        if (!action?.share || decision?.decision?.choice !== 'approve' || !decision.result?.messageId) fail('chat_scope_changed', t('serverchat.chattools.forwardGrantExpired'));
         this.assertSnapshot(action.share);
       }
     }
@@ -163,10 +164,10 @@ export class ChatTools {
       visibleAfterMessageId: target.members.find(m => m.contactId === context.contact.id)?.visibleAfterMessageId || null };
     const boundary = Math.max(-1, ...context.audienceIds.map(id => {
       const member = target.members.find(m => m.contactId === id);
-      if (!member || !member.membershipId) fail('room_not_visible', '缺少有效的成员身份');
+      if (!member || !member.membershipId) fail('room_not_visible', t('serverchat.chattools.membershipMissing'));
       if (!member.visibleAfterMessageId) return -1;
       const index = target.messages.findIndex(m => m.id === member.visibleAfterMessageId);
-      if (index < 0) fail('room_not_visible', '缺少加入聊天时的可见起点');
+      if (index < 0) fail('room_not_visible', t('serverchat.chattools.visibleStartMissing'));
       return index;
     }));
     return messagesForRun(target, virtual).filter(message => {
@@ -182,7 +183,7 @@ export class ChatTools {
       let rooms = this.store.list('thread').filter(t => {
         try { this.directoryRoom(context, t.id); return !args.query || lower(t.title).includes(lower(args.query)); } catch { return false; }
       });
-      if (args.after) { const index = rooms.findIndex(t => t.id === args.after); if (index < 0) fail('invalid_cursor', '群目录游标不在可见范围内', 400); rooms = rooms.slice(index + 1); }
+      if (args.after) { const index = rooms.findIndex(t => t.id === args.after); if (index < 0) fail('invalid_cursor', t('serverchat.chattools.roomCursorOutOfRange'), 400); rooms = rooms.slice(index + 1); }
       const selected = rooms.slice(0, args.limit || 50);
       this.capture(context, selected.map(t => this.directorySnapshot(context, t)));
       return { rooms: selected.map(t => this.directoryEntry(context, t)), nextAfter: rooms.length > selected.length ? selected.at(-1).id : null };
@@ -193,7 +194,7 @@ export class ChatTools {
     }
     const target = this.room(context, args.roomId);
     let messages = this.visibleMessages(context, target);
-    if (args.before) { const index = messages.findIndex(m => m.id === args.before); if (index < 0) fail('invalid_cursor', '消息游标不在可见范围内', 400); messages = messages.slice(0, index); }
+    if (args.before) { const index = messages.findIndex(m => m.id === args.before); if (index < 0) fail('invalid_cursor', t('serverchat.chattools.messageCursorOutOfRange'), 400); messages = messages.slice(0, index); }
     if (args.query) messages = messages.filter(m => lower(m.text || '').includes(lower(args.query)));
     const limit = Math.min(args.limit || 20, 50);
     let remaining = 24000;
@@ -212,7 +213,7 @@ export class ChatTools {
   }
   requireContact(contactId, agentOnly = false) {
     const contact = this.store.get('contact', contactId);
-    if (!this.adopted(contact) || (agentOnly && contact.kind !== 'agent')) fail('contact_not_available', '请选择已经添加的 Agent 联系人');
+    if (!this.adopted(contact) || (agentOnly && contact.kind !== 'agent')) fail('contact_not_available', t('serverchat.chattools.agentContactRequired'));
     return contact;
   }
   taskBreakdown(task) {
@@ -224,11 +225,11 @@ export class ChatTools {
     }).join('\n');
   }
   captureFileSources(context, requestedIds) {
-    if (new Set(requestedIds).size !== requestedIds.length) fail('invalid_tool_input', '每份附件只能发送一次', 400);
+    if (new Set(requestedIds).size !== requestedIds.length) fail('invalid_tool_input', t('serverchat.chattools.attachmentOnce'), 400);
     const available = new Map(this.currentMessageAttachments(context).map(attachment => [attachment.id, attachment.media.id]));
     const sources = requestedIds.map(attachmentId => {
       const mediaId = available.get(attachmentId);
-      if (!mediaId) fail('attachment_not_found', '只能发送本轮已提交的附件', 404);
+      if (!mediaId) fail('attachment_not_found', t('serverchat.chattools.currentAttachmentOnly'), 404);
       return captureChatAttachment(this.store, context.thread.id, context.run.messageId, mediaId);
     });
     return sources;
@@ -236,23 +237,23 @@ export class ChatTools {
   assertReviewableFiles(text, files) {
     const payload = { text: text ?? '', files: files.map(file => ({ name: file.name, ...(file.text === undefined ? {} : { text: file.text }) })) };
     if (!same(payload, this.store.vault.redact(payload))) {
-      fail('credential_in_chat_files', '这条消息或附件包含已保存的凭据，请移除后再发送', 400);
+      fail('credential_in_chat_files', t('serverchat.chattools.credentialsInFiles'), 400);
     }
   }
   assertFileTarget(target) {
     if (!target.memberIds.includes('self') || target.purpose || target.sharedAgent || target.federatedAgentScope || this.publicRoom(target.id)) {
-      fail('attachment_chat_scope', '附件只能发给本机普通聊天');
+      fail('attachment_chat_scope', t('serverchat.chattools.attachmentLocalOnly'));
     }
   }
   prepare(context, name, args) {
-    if (context.thread.sharedAgent && [args.contactId, ...(args.memberIds || [])].some(id => id && !context.audienceIds.includes(id))) fail('room_not_visible', '请选择此共享会话中的联系人');
+    if (context.thread.sharedAgent && [args.contactId, ...(args.memberIds || [])].some(id => id && !context.audienceIds.includes(id))) fail('room_not_visible', t('serverchat.chattools.sharedContactRequired'));
     const artifactReads = structuredClone(this.store.require('thread', context.thread.id).runs.find(r => r.id === context.run.id).artifactReads || []);
-    if (artifactReads.length && !this.options.creation?.readDependenciesAllowed(context.thread.id, artifactReads, context.audienceIds)) fail('artifact_scope_changed', '已读取作品的共享范围发生改变，未发布聊天操作申请');
+    if (artifactReads.length && !this.options.creation?.readDependenciesAllowed(context.thread.id, artifactReads, context.audienceIds)) fail('artifact_scope_changed', t('serverchat.chattools.artifactScopeChanged'));
     const { attachmentIds: _attachmentIds, files: _files, ...input } = structuredClone(args);
     const actor = context.contact, target = name === 'add_room_member' || name === 'send_message' ? this.room(context, args.roomId, false) : null;
     if ((args.attachmentIds?.length || args.files?.length) &&
         (context.run.mode !== 'codex' || context.thread.sharedAgent || context.thread.federatedAgentScope)) {
-      fail('attachment_chat_scope', '仅本机普通聊天可申请发送文件');
+      fail('attachment_chat_scope', t('serverchat.chattools.fileRequestLocalOnly'));
     }
     if (args.attachmentIds?.length || args.files?.length) this.assertReviewableFiles(args.text, args.files || []);
     const fileSources = args.attachmentIds ? this.captureFileSources(context, args.attachmentIds) : [];
@@ -263,38 +264,38 @@ export class ChatTools {
     });
     const fileList = [...fileSources, ...generatedFiles];
     if (fileList.length > chatMessageFileLimit || fileList.reduce((size, file) => size + file.size, 0) > chatAttachmentLimit) {
-      fail('invalid_tool_input', `每条消息最多附 ${chatMessageFileLimit} 份文件，合计 20 MiB`, 400);
+      fail('invalid_tool_input', t('serverchat.chattools.messageFileLimit', { max: chatMessageFileLimit }), 400);
     }
     if (fileList.length) this.assertReviewableFiles(undefined, fileList);
     if (fileList.length && target) this.assertFileTarget(target);
     if ((name === 'send_message' || name === 'send_direct_message') && !args.text?.trim() && !fileList.length) {
-      fail('invalid_tool_input', '请输入消息或选择附件', 400);
+      fail('invalid_tool_input', t('serverchat.chattools.messageOrAttachmentRequired'), 400);
     }
     const memberIds = name === 'create_room' ? [...new Set(['self', actor.id, ...args.memberIds])] : name === 'send_direct_message' ? [...new Set(['self', actor.id, args.contactId])] : target.memberIds;
-    if (target?.taskTeam?.finishedAt) fail('task_team_finished', '这次任务已经结束', 409);
+    if (target?.taskTeam?.finishedAt) fail('task_team_finished', t('serverchat.task.finished'), 409);
     const task = args.taskSteps ? { title: args.name, text: args.text, steps: args.taskSteps, sourceMessageId: context.run.messageId } : null;
     if (task) {
       const plan = this.messenger.taskTeamPlan(context.thread, task, { requireIdentity: false });
       task.steps = task.steps.map((step, index) => ({ ...step, expectedIdentity: plan.steps[index].expectedIdentity }));
-      if (!same([...plan.memberIds, 'self'].sort(), [...memberIds].sort())) fail('invalid_task_team', '请让分工与组队成员对应', 400);
+      if (!same([...plan.memberIds, 'self'].sort(), [...memberIds].sort())) fail('invalid_task_team', t('serverchat.chattools.taskTeamMismatch'), 400);
     }
-    if (name === 'create_room' && memberIds.length < 3) fail('group_min_members', '群聊至少三位成员；两人请开始私聊', 400);
-    if (name === 'create_room' && (!args.name.trim() || !args.memberIds.length)) fail('invalid_tool_input', '请填写群名并选择成员', 400);
+    if (name === 'create_room' && memberIds.length < 3) fail('group_min_members', t('serverchat.chattools.groupMinMembers'), 400);
+    if (name === 'create_room' && (!args.name.trim() || !args.memberIds.length)) fail('invalid_tool_input', t('serverchat.chattools.groupNameMembersRequired'), 400);
     for (const member of memberIds) if (member !== actor.id && !target?.memberIds.includes(member)) this.requireContact(member);
-    if ((args.text || generatedFiles.length) && artifactReads.length && !this.options.creation?.readDependenciesAllowed(context.thread.id, artifactReads, memberIds)) fail('artifact_not_shared', '请先将引用的作品向全部目标成员共享，再发送包含该作品内容的消息');
+    if ((args.text || generatedFiles.length) && artifactReads.length && !this.options.creation?.readDependenciesAllowed(context.thread.id, artifactReads, memberIds)) fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMessage'));
     if (name === 'add_room_member') {
       this.requireContact(args.contactId, true);
-      if (target.kind !== 'group') fail('group_required', '请新建协作群后再添加成员', 400);
-      if (target.memberIds.includes(args.contactId)) fail('already_member', '这位伙伴已经在群里', 409);
-      if (args.version !== undefined && target.version !== args.version) fail('version_conflict', '群信息已经改变', 409);
+      if (target.kind !== 'group') fail('group_required', t('serverchat.chattools.groupRequired'), 400);
+      if (target.memberIds.includes(args.contactId)) fail('already_member', t('serverchat.chattools.alreadyMember'), 409);
+      if (args.version !== undefined && target.version !== args.version) fail('version_conflict', t('serverchat.chattools.groupChanged'), 409);
     }
     if (name === 'send_direct_message') {
       const recipient = this.requireContact(args.contactId);
-      if (recipient.kind !== 'agent') fail('human_delivery_unavailable', '真人联系人目前只保存在本机，尚不能远端投递');
-      if (recipient.id === actor.id) fail('invalid_recipient', '请选择另一位伙伴', 400);
+      if (recipient.kind !== 'agent') fail('human_delivery_unavailable', t('serverchat.chattools.humanDeliveryUnavailable'));
+      if (recipient.id === actor.id) fail('invalid_recipient', t('serverchat.chattools.otherPartnerRequired'), 400);
     }
     if (args.text !== undefined && !args.text.trim()) {
-      if (!fileList.length) fail('invalid_tool_input', '消息不能为空', 400);
+      if (!fileList.length) fail('invalid_tool_input', t('serverchat.chattools.messageRequired'), 400);
       input.text = '';
     }
     const affected = [...new Set([...memberIds, ...(name === 'add_room_member' ? [args.contactId] : [])])];
@@ -312,14 +313,14 @@ export class ChatTools {
   }
   call(inputContext, name, args, callId) {
     const context = this.context(inputContext), tool = CHAT_TOOLS.find(t => t.name === name);
-    if (!tool) fail('tool_unavailable', '没有这个聊天工具');
+    if (!tool) fail('tool_unavailable', t('serverchat.chattools.toolUnavailable'));
     validateArtifactInput(tool.inputSchema, args);
     this.store.updateThread(context.thread.id, thread => { thread.runs.find(r => r.id === context.run.id).chatToolsUsed = true; });
-    if (args.limit > 50 || (args.memberIds && !args.memberIds.length)) fail('invalid_tool_input', '工具参数超出范围', 400);
+    if (args.limit > 50 || (args.memberIds && !args.memberIds.length)) fail('invalid_tool_input', t('serverchat.chattools.argsOutOfRange'), 400);
     if (reads.has(name)) return this.read(context, name, args);
-    if (typeof callId !== 'string' || !callId || callId.length > 200) fail('invalid_call_id', '缺少调用标识', 400);
+    if (typeof callId !== 'string' || !callId || callId.length > 200) fail('invalid_call_id', t('serverchat.chattools.callIdRequired'), 400);
     const result = this.store.idempotent(`chat-tools:${context.thread.id}:${context.run.id}`, digest(callId), { name, args }, () => {
-      if (context.thread.decisions.filter(d => d.kind === 'chat_action' && d.runId === context.run.id).length >= 8) fail('budget_exceeded', '本轮最多提出 8 项聊天操作', 429);
+      if (context.thread.decisions.filter(d => d.kind === 'chat_action' && d.runId === context.run.id).length >= 8) fail('budget_exceeded', t('serverchat.chattools.actionBudget'), 429);
       const action = this.prepare(context, name, args), decisionId = id('dec');
       this.store.put('chat_action', { id: decisionId, ...action, sourceRunId: context.run.id, sourceMessageId: context.run.messageId, createdAt: now() });
       const decision = { id: decisionId, kind: 'chat_action', runId: context.run.id, version: 1,
@@ -328,40 +329,40 @@ export class ChatTools {
         preview: JSON.stringify(this.store.vault.redact(action.preview)), choices: [{ key: 'approve', label: action.task ? '建群并开始' : '允许' }, { key: 'reject', label: '不执行' }], state: 'pending', decision: null,
         createdAt: now(), deliveryState: 'not_sent', actionState: 'not_started', verificationState: 'not_provided' };
       const thread = this.store.require('thread', context.thread.id); thread.decisions.push(decision); this.store.put('thread', thread);
-      return { status: 'pending_approval', decisionId, notice: '已提交确认卡；尚未创建群聊、修改成员或发送消息。请等待本人批准。' };
+      return { status: 'pending_approval', decisionId, notice: t('serverchat.chattools.approvalSubmitted') };
     });
     this.options.notify?.({ threadId: context.thread.id }); return result;
   }
   respond(thread, decision, command) {
-    if (command.grantDuration && command.grantDuration !== 'once') fail('invalid_grant', '聊天操作只支持本次批准', 400);
-    if (!['approve', 'reject'].includes(command.choice)) fail('bad_request', '请选择允许或不执行', 400);
+    if (command.grantDuration && command.grantDuration !== 'once') fail('invalid_grant', t('serverchat.chattools.onceOnlyGrant'), 400);
+    if (!['approve', 'reject'].includes(command.choice)) fail('bad_request', t('serverchat.decisions.chooseApproveOrReject'), 400);
     const action = this.store.require('chat_action', decision.id);
     let task = action.task;
     if (command.taskTeam !== undefined) {
       const edited = command.taskTeam;
       if (!task || command.choice !== 'approve' || !edited || typeof edited !== 'object'
         || Object.keys(edited).some(key => !['title', 'text', 'steps', 'attachmentIds'].includes(key))) {
-        fail('invalid_task_team', '这条确认不能修改任务分工', 400);
+        fail('invalid_task_team', t('serverchat.chattools.taskTeamEditBlocked'), 400);
       }
       task = { ...edited, sourceMessageId: task.sourceMessageId };
     }
     let receipt, preview;
     if (command.choice === 'approve') {
       this.assertSnapshot(action.source); this.assertReads(action.reads);
-      if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(action.source.roomId, action.artifactReads, action.source.members.map(m => m.contactId))) fail('artifact_scope_changed', '已读取作品的共享范围发生改变，未执行聊天操作');
+      if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(action.source.roomId, action.artifactReads, action.source.members.map(m => m.contactId))) fail('artifact_scope_changed', t('serverchat.chattools.artifactScopeChangedNotExecuted'));
       const sourceRun = thread.runs.find(run => run.id === action.sourceRunId);
-      if (!sourceRun || ['cancelled', 'failed', 'unknown'].includes(sourceRun.status) || sourceRun.stopUnconfirmed) fail('inactive_decision', '原执行已取消或需要核查，未执行聊天操作', 409);
+      if (!sourceRun || ['cancelled', 'failed', 'unknown'].includes(sourceRun.status) || sourceRun.stopUnconfirmed) fail('inactive_decision', t('serverchat.chattools.sourceRunInactive'), 409);
       if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, sourceRun);
-      if (!command.taskTeam && !Object.entries(action.identities).every(([id, binding]) => this.store.get('contact', id) && this.identity(id) === binding)) fail('chat_scope_changed', '目标联系人的身份已经改变');
-      if (action.target) { this.assertSnapshot(action.target); if (this.store.require('thread', action.target.roomId).version !== action.target.version) fail('chat_scope_changed', '目标群信息已经改变'); }
+      if (!command.taskTeam && !Object.entries(action.identities).every(([id, binding]) => this.store.get('contact', id) && this.identity(id) === binding)) fail('chat_scope_changed', t('serverchat.chattools.targetIdentityChanged'));
+      if (action.target) { this.assertSnapshot(action.target); if (this.store.require('thread', action.target.roomId).version !== action.target.version) fail('chat_scope_changed', t('serverchat.chattools.targetGroupChanged')); }
       let target;
       if (task) {
         // The owner may already have built this same team by hand while the proposal waited; approving it now would start the work twice.
         const twin = this.store.list('thread').find(item => isOpenTaskTeamFor(item, thread, task, decision.createdAt));
-        if (twin) fail('task_team_duplicate', `这个聊天已经有一支队伍在做同样的分工（${twin.title}）。请先确认是否重复：拒绝这项提案，或调整分工后再批准。`, 409);
+        if (twin) fail('task_team_duplicate', t('serverchat.chattools.taskTeamDuplicate', { title: twin.title }), 409);
         const plan = this.messenger.taskTeamPlan(thread, task);
         if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(thread.id, action.artifactReads, ['self', ...plan.memberIds])) {
-          fail('artifact_not_shared', '请先将引用的作品向全部参与者共享', 403);
+          fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeParticipants'), 403);
         }
         target = this.messenger.createTaskTeam(thread, task, action);
         preview = { params: { arguments: { ...action.preview.params.arguments, 群名: plan.title, 内容: plan.summary,
@@ -386,13 +387,13 @@ export class ChatTools {
         }
         if ((action.input.text || action.generatedFiles?.length) && action.artifactReads.length &&
             !this.options.creation?.readDependenciesAllowed(thread.id, action.artifactReads, target.memberIds)) {
-          fail('artifact_not_shared', '请先将引用的作品向全部目标成员共享');
+          fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMembers'));
         }
         const copied = (action.fileSources || []).map(source =>
           copyChatAttachment(this.store, action.source.roomId, action.sourceMessageId, source, target.id, messageId));
         const generated = (action.generatedFiles || []).map(file => {
           const bytes = Buffer.from(file.text);
-          if (bytes.length !== file.size || digest(bytes) !== file.sha) fail('attachment_source_changed', '生成文件已经变化，请重新确认', 409);
+          if (bytes.length !== file.size || digest(bytes) !== file.sha) fail('attachment_source_changed', t('serverchat.chattools.generatedFileChanged'), 409);
           return stageChatAttachment(this.store, target.id, { name: file.name, mime: file.mime, data: bytes.toString('base64') });
         });
         if (generated.length) bindChatAttachments(this.store, target.id, { id: messageId, attachments: generated });
@@ -428,7 +429,7 @@ export class ChatTools {
   parseRemote(body) {
     let value; try { value = JSON.parse(body); } catch { return null; }
     if (value?.action !== 'tool_call') return null;
-    if (Object.keys(value).some(key => !['action', 'name', 'arguments', 'callId'].includes(key)) || typeof value.callId !== 'string' || !value.callId || value.callId.length > 160) fail('invalid_tool_input', '远端工具调用格式不正确', 400);
+    if (Object.keys(value).some(key => !['action', 'name', 'arguments', 'callId'].includes(key)) || typeof value.callId !== 'string' || !value.callId || value.callId.length > 160) fail('invalid_tool_input', t('serverchat.chattools.remoteCallFormat'), 400);
     return value;
   }
   currentMessageAttachments({ thread, run }) {
@@ -447,23 +448,23 @@ export class ChatTools {
   }
   stageReplyFiles(inputContext, args) {
     validateArtifactInput(replyWithFilesTool.inputSchema, args);
-    if (!args.files.length) fail('invalid_tool_input', '请选择要随回复发送的文件', 400);
+    if (!args.files.length) fail('invalid_tool_input', t('serverchat.chattools.replyFilesRequired'), 400);
     const { thread, run } = this.context(inputContext);
-    if (!this.canAttachReplyFiles({ thread, run })) fail('attachment_chat_scope', '当前回复不能发送文件');
+    if (!this.canAttachReplyFiles({ thread, run })) fail('attachment_chat_scope', t('serverchat.chattools.replyAttachmentScope'));
     this.assertFileTarget(thread);
     this.assertReviewableFiles(undefined, args.files);
     const files = args.files.map(file => {
       const name = chatAttachmentName(file.name);
       const suffix = name.match(/\.(md|csv|json|txt)$/i)?.[1].toLowerCase();
       if (!suffix || !file.text.trim() || !file.text.isWellFormed() || file.text.includes('\0')) {
-        fail('invalid_tool_input', '请提供带扩展名的文件和有效 UTF-8 文本', 400);
+        fail('invalid_tool_input', t('serverchat.chattools.replyFilesInvalid'), 400);
       }
       return { name, text: file.text, mime: generatedMime.get(suffix) || 'text/plain' };
     });
-    if (new Set(files.map(file => file.name.toLowerCase())).size !== files.length) fail('invalid_tool_input', '同一条回复中的文件名不能重复', 400);
+    if (new Set(files.map(file => file.name.toLowerCase())).size !== files.length) fail('invalid_tool_input', t('serverchat.chattools.replyFileNamesDuplicate'), 400);
     return this.store.transaction(() => {
       const previous = this.store.get(replyFilesRecord, run.id);
-      if (previous && !same(previous.files, files)) fail('reply_files_already_staged', '本条回复已有待发送的文件', 409);
+      if (previous && !same(previous.files, files)) fail('reply_files_already_staged', t('serverchat.chattools.replyFilesStaged'), 409);
       if (!previous) {
         this.store.put(replyFilesRecord, { id: run.id, threadId: thread.id, files });
         this.store.updateThread(thread.id, item => { item.runs.find(entry => entry.id === run.id).chatToolsUsed = true; });
@@ -475,7 +476,7 @@ export class ChatTools {
     const draft = this.store.get(replyFilesRecord, runId);
     if (!draft) return [];
     const { thread, run } = this.context({ threadId, runId });
-    if (draft.threadId !== threadId || !this.canAttachReplyFiles({ thread, run })) fail('attachment_chat_scope', '当前回复不能发送文件');
+    if (draft.threadId !== threadId || !this.canAttachReplyFiles({ thread, run })) fail('attachment_chat_scope', t('serverchat.chattools.replyAttachmentScope'));
     this.assertFileTarget(thread);
     this.assertReviewableFiles(undefined, draft.files);
     const attachments = draft.files.map(file => ({
@@ -493,10 +494,10 @@ export class ChatTools {
     validateArtifactInput(readMessageAttachmentTool.inputSchema, args);
     const context = this.context(inputContext);
     const attachment = this.currentMessageAttachments(context).find(item => item.id === args.attachmentId);
-    if (!attachment) fail('attachment_not_found', '当前消息不包含这份附件', 404);
+    if (!attachment) fail('attachment_not_found', t('serverchat.chattools.attachmentMissing'), 404);
     const { name, media, bytes } = readChatAttachment(this.store, context.thread.id, attachment.media.id, context.run.messageId);
     const offset = args.offset || 0;
-    if (offset > bytes.length) fail('invalid_tool_input', '偏移量超过附件大小', 400);
+    if (offset > bytes.length) fail('invalid_tool_input', t('serverchat.chattools.offsetTooLarge'), 400);
     let end = Math.min(bytes.length, offset + 12_000);
     if (args.encoding === 'utf8') {
       while (end > offset && end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
@@ -511,7 +512,7 @@ export class ChatTools {
         const text = decoder.decode(portion);
         if (text.includes('\0') || (nextOffset === offset && portion.length === 0)) throw new Error();
         return { ...result, text };
-      } catch { fail('attachment_text_unavailable', '这个文件不是可读 UTF-8 文本，请按原格式读取', 415); }
+      } catch { fail('attachment_text_unavailable', t('serverchat.chattools.attachmentNotUtf8'), 415); }
     }
     return result;
   }

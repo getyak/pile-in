@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
+import { t } from "@agentstudio/i18n";
+import { useI18n } from "./use-i18n";
 import { AgentShareMessages } from "./AgentShareMessages";
 import { Modal } from "./ConversationPanels";
 import { Avatar } from "./ContactAvatar";
@@ -28,22 +30,25 @@ function AccountResume({ conversationId }: { conversationId: string }) {
 }
 
 function ReturnToChats() {
+  useI18n();
   return <a className="friends-text agent-share-return" href="/app" data-testid="received-agent-resume-back">
-    <ArrowLeft size={17} aria-hidden="true" />返回会话
+    <ArrowLeft size={17} aria-hidden="true" />{t("requests.resume.back")}
   </a>;
 }
 
 function ResumeNotice({ loading }: { loading: boolean }) {
+  useI18n();
   return <section className="friends-panel agent-share-card" data-testid="received-agent-resume">
     <ReturnToChats />
-    <h1>Agent 原对话</h1>
-    <p role="status">{loading ? "正在核对原对话…" : "当前无法查看这段原对话。"}</p>
+    <h1>{t("requests.resume.heading")}</h1>
+    <p role="status">{loading ? t("requests.resume.loading") : t("requests.resume.unavailable")}</p>
   </section>;
 }
 
 function ReadOnlyConversation({ actorCode, browserAuthEpoch, conversationId }: {
   actorCode: string; browserAuthEpoch: number; conversationId: string;
 }) {
+  useI18n();
   const { getSnapshot } = useFriendsAccount();
   const [snapshot, setSnapshot] = useState<ReceivedAgentResume>();
   const [loading, setLoading] = useState(true);
@@ -162,15 +167,16 @@ function ReadOnlyConversation({ actorCode, browserAuthEpoch, conversationId }: {
     ? readFriendShareUrl(snapshot.pendingManageUrl, location.origin) : null;
   const firstApproval = card.requiresApproval === true && view.access === "unrequested" && view.messages.length === 0;
   const withdrawn = view.access === "unrequested" && view.messages.at(-1)?.status === "withdrawn";
-  const access = view.shareExpired ? "分享已到期" : {
-    pending: "等待所有者批准", denied: "未获访问权限",
-    unrequested: withdrawn ? "申请已撤回" : firstApproval ? "首条消息需所有者批准" : "访问权限已到期", allowed: "访客聊天已开放",
+  const access = view.shareExpired ? t("requests.invitation.status.shareExpired") : {
+    pending: t("requests.invitation.status.awaitingApproval"), denied: t("requests.invitation.status.denied"),
+    unrequested: withdrawn ? t("card.message.withdrawn") : firstApproval ? t("requests.resume.firstApproval") : t("requests.invitation.status.expired"),
+    allowed: t("requests.invitation.status.accepted"),
   }[view.access];
   return <section className="im-app agent-share-shell agent-share-resume" data-testid="received-agent-resume" data-conversation-id={conversationId}>
-    <section className="im-main agent-share-chat" aria-label="Agent 原对话">
+    <section className="im-main agent-share-chat" aria-label={t("requests.resume.heading")}>
       <header className="im-header im-conversation-header">
         <ReturnToChats />
-        <button type="button" className="im-chat-identity" aria-label={`查看 ${card.name} 的名片`}
+        <button type="button" className="im-chat-identity" aria-label={t("card.chat.profileLabel", { name: card.name })}
           data-testid="received-agent-resume-profile" onClick={() => setProfileOpen(true)}>
           <Avatar contact={sharedAgentPortrait(card)} />
           <span><strong data-testid="agent-share-name">{card.name}<ChevronRight size={13} aria-hidden="true" /></strong>
@@ -179,18 +185,18 @@ function ReadOnlyConversation({ actorCode, browserAuthEpoch, conversationId }: {
       </header>
       <div className="im-timeline" ref={timeline} role="region" aria-labelledby="agent-resume-title" data-testid="received-agent-resume-history">
         <div className="agent-share-resume-status">
-          <h1 id="agent-resume-title" tabIndex={-1} ref={heading}>Agent 原对话</h1>
-          <p className="friends-muted" role="status" data-testid="received-agent-resume-access">{access} · 仅查看记录</p>
+          <h1 id="agent-resume-title" tabIndex={-1} ref={heading}>{t("requests.resume.heading")}</h1>
+          <p className="friends-muted" role="status" data-testid="received-agent-resume-access">{access} · {t("requests.resume.readOnly")}</p>
           {pendingTarget?.kind === "card" && !pendingTarget.handoff && <a className="friends-text"
-            data-testid="received-agent-resume-manage-request" href={friendShareUrl("", pendingTarget)}>管理待审批申请</a>}
+            data-testid="received-agent-resume-manage-request" href={friendShareUrl("", pendingTarget)}>{t("requests.resume.manageRequest")}</a>}
         </div>
         <AgentShareMessages card={card} messages={view.messages} onProfile={() => setProfileOpen(true)}
-          onError={setNotice} onCopied={() => setNotice("已复制消息")} />
-        {!view.messages.length && <p className="friends-muted" data-testid="received-agent-resume-empty">暂无历史消息</p>}
+          onError={setNotice} onCopied={() => setNotice(t("card.notice.copied"))} />
+        {!view.messages.length && <p className="friends-muted" data-testid="received-agent-resume-empty">{t("card.empty.noHistory")}</p>}
       </div>
       <span role="status" className="agent-share-copy-notice">{notice}</span>
     </section>
-    {profileOpen && <Modal title="Agent 名片" className="im-dialog agent-shared-profile-dialog" onClose={() => setProfileOpen(false)}>
+    {profileOpen && <Modal title={t("card.title.card")} className="im-dialog agent-shared-profile-dialog" onClose={() => setProfileOpen(false)}>
       <SharedAgentProfile card={card} />
     </Modal>}
   </section>;
