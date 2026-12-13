@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
+import { serverNamespaces } from '@agentstudio/i18n';
 
 const root = new URL('../../../', import.meta.url);
 const prefix = 'agentroom-runner/';
@@ -35,9 +36,36 @@ function tarMember(name, contents, mode) {
   return [header, contents, Buffer.alloc((blockSize - contents.length % blockSize) % blockSize)];
 }
 
+// The archive carries no workspace package, so it ships a translator of its own: the server's shipped
+// language, with no request scope and no other language to fall back to. Every message the archived
+// modules render has to live in a server namespace, or the runner would answer with a raw id.
+function runnerTranslator(files) {
+  const catalogs = Object.fromEntries(Object.entries(serverNamespaces).map(([name, catalog]) => [name, catalog['zh-Hans']]));
+  for (const { name, contents } of files) {
+    for (const match of contents.toString('utf8').matchAll(/\bt\(\s*['"]([a-z][a-z0-9]*)\.[A-Za-z0-9.]+['"]/g)) {
+      if (!Object.hasOwn(catalogs, match[1])) throw new Error(`${name} renders a ${match[1]} message, which the runner's translator does not carry`);
+    }
+  }
+  const json = JSON.stringify(catalogs).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return `// Generated for the downloadable runner; the workspace package is not part of the archive.
+const catalogs = ${json};
+const interpolate = (text, params) => (params ? text.replace(/\\{(\\w+)\\}/g, (whole, name) => (params[name] === undefined ? whole : String(params[name]))) : text);
+export function activeServerLocale() { return 'zh-Hans'; }
+export function t(id, params) {
+  const separator = id.indexOf('.');
+  const message = separator > 0 ? catalogs[id.slice(0, separator)]?.[id.slice(separator + 1)] : undefined;
+  if (message === undefined) return id;
+  return interpolate(typeof message === 'object' && message !== null ? message.other : message, params);
+}
+export function withRequestLocale(_headers, run) { return run(); }
+`;
+}
+
 async function buildArchive() {
+  const files = await Promise.all(runtimeFiles.map(async name => ({ name, contents: await readFile(new URL(name, import.meta.url)) })));
   const sources = await Promise.all([
-    ...runtimeFiles.map(async name => tarMember(name, await readFile(new URL(name, import.meta.url)), 0o644)),
+    ...files.map(({ name, contents }) => tarMember(name, contents, 0o644)),
+    tarMember('i18n.mjs', Buffer.from(runnerTranslator(files)), 0o644),
     readFile(new URL('LICENSE', root)).then(contents => tarMember('LICENSE', contents, 0o644)),
     readFile(new URL('docs/personal/paired-runner.md', root)).then(contents => tarMember('README.md', contents, 0o644)),
   ]);
