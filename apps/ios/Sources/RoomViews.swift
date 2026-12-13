@@ -33,7 +33,11 @@ struct RoomRootView: View {
         .task(id: store.session?.code) {
             guard store.session != nil else { return }
             // watchFriends already loaded the account. Start source discovery without a second state read.
+            restoreChatIfAvailable()
             await store.refreshCompanions()
+            guard !Task.isCancelled, scenePhase == .active else { return }
+            restoreChatIfAvailable()
+            store.finishChatReturn()
         }
         .task(id: store.matrixOwner) {
             await matrix.restore(owner: store.matrixOwner)
@@ -50,7 +54,18 @@ struct RoomRootView: View {
             agentExcerptDraft = nil
             tab = .chats
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: store.returningChat?.id) { _, _ in restoreChatIfAvailable() }
+        .onChange(of: tab != .chats || !chatPath.isEmpty || sheet != nil) { _, navigating in
+            if navigating { store.finishChatReturn() }
+        }
+        .onChange(of: scenePhase) { previous, phase in
+            if previous == .active {
+                let current = tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : nil
+                store.saveBackgroundChat(current?.chatID)
+            } else if phase == .active, store.session != nil {
+                restoreChatIfAvailable()
+                store.saveBackgroundChat(nil)
+            }
             if phase != .active {
                 matrix.closeTextFilePreview()
                 if agentExcerptDraft?.submission == nil { agentExcerptDraft = nil }
@@ -91,6 +106,7 @@ struct RoomRootView: View {
             openSentRequests()
         }
         .onOpenURL { url in
+            store.finishChatReturn()
             if url == SentRequestAttributes.url {
                 if store.isRestoringAccount {
                     pendingSentSession = store.accountSessionID
@@ -400,6 +416,14 @@ struct RoomRootView: View {
         } else {
             path.wrappedValue.append(destination)
         }
+    }
+
+    private func restoreChatIfAvailable() {
+        guard scenePhase == .active, tab == .chats, chatPath.isEmpty, sheet == nil,
+              pendingSentSession == nil, store.noticeFocus == nil,
+              let chat = store.returningChat else { return }
+        store.finishChatReturn()
+        showChat(chat)
     }
 
     private func showChat(_ chat: RoomChat) {
@@ -725,7 +749,7 @@ private struct RoomChatList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
-                        .roomRowMenu(chatActions(chat))
+                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat))
                     }
                 }
                 .accessibilityIdentifier("room-chat-pinned")
@@ -1034,7 +1058,7 @@ private struct RoomAgentList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-agent-pinned-\(agent.id)")
-                        .roomRowMenu(agentActions(agent))
+                        .roomPinnedMenu(store.nickname(for: agent.id) ?? agent.name, actions: agentActions(agent))
                     }
                 }
                 .accessibilityIdentifier("room-agent-pinned")
@@ -1854,7 +1878,7 @@ private struct RoomFriendsList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-contact-pinned-\(contact.id)")
-                        .roomRowMenu(contactActions(contact))
+                        .roomPinnedMenu(contact.displayName, actions: contactActions(contact))
                     }
                     if let owner = store.matrixOwner, let matrixAccount {
                         ForEach(encryptedPins) { contact in
@@ -1865,7 +1889,7 @@ private struct RoomFriendsList: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("room-contact-pinned-matrix-\(contact.id)")
-                            .roomRowMenu(matrixActions(contact, owner: owner, account: matrixAccount))
+                            .roomPinnedMenu(contact.displayName, actions: matrixActions(contact, owner: owner, account: matrixAccount))
                         }
                     }
                 }

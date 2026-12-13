@@ -8,9 +8,13 @@ Open `AgentRoom.xcodeproj` and choose the AgentRoom scheme. After adding or remo
 
 GitHub Actions compiles the unsigned Simulator target when a pull request changes the native project. The signed Simulator UI tests and a configured iPhone verify system notification delivery separately.
 
+## Returning to a conversation
+
+A quick switch to another app keeps the current chat and its polling schedule. Changed Friends revisions and Agent activity still trigger a refresh. When leaving a chat for another app, Pile In stores a device-only Keychain digest bound to the login and conversation. After a process restart, account verification and the current chat directory must match before reopening it. Explicit navigation takes priority. Sign-out clears the digest. The marker contains no titles, messages, drafts or scroll positions.
+
 ## Contact and Agent actions
 
-Chats, Agents, and Friends put pinned items in a horizontal strip above the first conversation or contact. The strip scrolls with the list. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Searching and filtering shows matching rows, including pinned items. A full swipe right pins an eligible row. A short swipe right reveals Pin and available read controls. Swipe left to reveal archive and other available actions, then tap the desired action. Long-press opens the complete menu. Archived items can be restored from the filters.
+Chats, Agents, and Friends put pinned items in a horizontal strip above the first conversation or contact. Each pinned portrait carries a small pin. Long-press a portrait to open its own named action sheet. The strip fits whole items across the available width, snaps to portraits and scrolls vertically with the list. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Searching and filtering shows matching rows, including pinned items. A full swipe right pins an eligible row. A short swipe right reveals Pin and available read controls. Swipe left to reveal archive and other available actions, then tap the desired action. Long-press opens the complete menu. Archived items can be restored from the filters.
 
 When forwarding, groups with identical names show distinct searchable suffixes from their identifiers. The suffix stays visible as the search narrows.
 

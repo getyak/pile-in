@@ -538,19 +538,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         continueAfterFailure = false
         let (app, endpoint) = try await openIMFixture()
         defer { app.terminate() }
-        let fixture: Contract = try await read("contract", at: endpoint)
         let sent: Status = try await read("live-friend-message", at: endpoint)
         XCTAssertTrue(sent.ok)
         let cached = "Desktop followed up while the chat was open."
         wait(message(cached, in: app))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        wait(message(cached, in: app))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
         app.terminate()
 
         let fields = [URLQueryItem(name: "action", value: "messages")]
         let held: Status = try await read("hold-im", at: endpoint, queryItems: fields)
         XCTAssertTrue(held.ok)
         app.launch()
-        wait(identified("room-chat-list", in: app))
-        tap(identified("room-chat-" + fixture.peerCode, in: app))
+        wait(identified("room-chat-detail", in: app))
         wait(message(cached, in: app), timeout: 6)
         let released: Status = try await read("release-im", at: endpoint, queryItems: fields)
         XCTAssertTrue(released.ok, "The chat should already be readable while its latest network request is held.")
@@ -1014,7 +1017,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
 
         let chat = identified("room-chat-" + contacts.other, in: app)
         wait(chat)
-        chat.swipeRight(velocity: .fast)
+        // Start near the leading edge so both leading actions pass the full-swipe threshold.
+        let start = chat.coordinate(withNormalizedOffset: .init(dx: 0.08, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: chat.coordinate(withNormalizedOffset: .init(dx: 0.98, dy: 0.5)))
         let pinnedChat = identified("room-chat-pinned-" + contacts.other, in: app)
         wait(pinnedChat)
         capturePinned("Chats with pinned conversation", pin: pinnedChat, in: app)

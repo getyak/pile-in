@@ -450,6 +450,7 @@ final class RoomStore {
         if let saved = RoomKeychain.data(AccountCredentials.self, key: "account"),
            RoomHTTP.origin(serviceAddress) == saved.origin {
             account = saved
+            pendingReturn = RoomKeychain.data(String.self, key: "background-chat")
             // Only the verified refresh below may publish account data.
             if UIApplication.shared.applicationState != .background && UIApplication.shared.isProtectedDataAvailable {
                 let service = FriendsTransport(http: initialRead, origin: saved.origin)
@@ -2054,6 +2055,32 @@ final class RoomStore {
             return left == right ? $0.preferenceKey < $1.preferenceKey : left > right
         }
         if chats != sorted { chats = sorted }
+    }
+
+    private var pendingReturn: String?
+
+    func saveBackgroundChat(_ id: String?) {
+        guard let account, session != nil, pendingReturn == nil else { return }
+        guard let id, let chat = (chats + deviceChats).first(where: { $0.id == id }) else {
+            RoomKeychain.remove("background-chat")
+            return
+        }
+        let digest = Self.fingerprint(localPartition(account) + "\n" + chat.preferenceKey)
+        try? RoomKeychain.save(digest, key: "background-chat")
+    }
+
+    func finishChatReturn() {
+        guard pendingReturn != nil else { return }
+        pendingReturn = nil
+        RoomKeychain.remove("background-chat")
+    }
+
+    var returningChat: RoomChat? {
+        guard let pendingReturn, let account, session != nil, deferredInviteURL == nil else { return nil }
+        let prefix = localPartition(account) + "\n"
+        return (chats + deviceChats).first {
+            Self.fingerprint(prefix + $0.preferenceKey) == pendingReturn && organization(of: $0)?.archived != true
+        }
     }
 
     private func localPartition(_ account: AccountCredentials) -> String {
@@ -4735,6 +4762,8 @@ final class RoomStore {
 
     func openNotice(_ notice: RoomPushNotice) async {
         guard let current = noticeAccount(notice) else { return }
+        // An explicit notification wins even while its destination is being verified.
+        finishChatReturn()
         let sessionID = accountSessionID
         openingNotice = notice.presentationId
         noticeApprovalAuthority = nil
@@ -4917,6 +4946,7 @@ final class RoomStore {
     }
 
     private func clearAccount() {
+        finishChatReturn()
         launchRead?.task.cancel()
         launchRead = nil
         for load in portraitLoads.values { load.cancel() }
@@ -5050,7 +5080,7 @@ final class RoomStore {
         sendingFriendsText = [:]
         friendReactionWrites.removeAll()
         onlineSources = []
-        for key in ["account", "sources", "receipts", "shared-cards", "friend-read"] { RoomKeychain.remove(key) }
+        for key in ["account", "sources", "receipts", "shared-cards", "friend-read", "background-chat"] { RoomKeychain.remove(key) }
         rebuild()
     }
 
