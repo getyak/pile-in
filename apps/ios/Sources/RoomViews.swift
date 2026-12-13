@@ -249,7 +249,10 @@ struct RoomRootView: View {
             case .incomingInvite(let invite):
                 RoomIncomingInviteView(store: store, invite: invite)
             case .computer:
-                RoomComputerSetup(store: store, openChat: showChat)
+                RoomComputerSetup(store: store, openChat: showChat) {
+                    sheet = nil
+                    tab = .agents
+                }
             case .source:
                 RoomSourceView(store: store, openChat: showChat)
             case .sharedCard(let preview):

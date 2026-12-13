@@ -801,6 +801,7 @@ final class RoomStore {
                 return nil
             }
             if !didRestoreAccountCaches { restoreAccountSources(current, restoreLegacySharedCards: true) }
+            let restoredLink = session == nil ? deferredInviteURL : nil
             restoreFailed = false
             session = profile
             discardChangedFriendTimelines(from: contactState, to: state)
@@ -869,6 +870,12 @@ final class RoomStore {
             if !restoredLocalDirectory {
                 restoredLocalDirectory = true
                 Task { await restoreLocalPresentation(current, sessionID: sessionID) }
+            }
+            if let restoredLink {
+                Task {
+                    guard accountSessionID == sessionID, deferredInviteURL == restoredLink else { return }
+                    await handleIncomingURL(restoredLink)
+                }
             }
             return state
         } catch {

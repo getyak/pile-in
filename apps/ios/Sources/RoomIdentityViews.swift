@@ -1656,6 +1656,7 @@ private extension View {
 struct RoomComputerSetup: View {
     let store: RoomStore
     let openChat: (RoomChat) -> Void
+    let showAgents: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var refreshing = false
@@ -1686,11 +1687,12 @@ struct RoomComputerSetup: View {
                     }
                     Button {
                         refreshing = true
+                        let sessionID = store.accountSessionID
                         Task {
                             await store.refreshCompanions()
+                            guard store.accountSessionID == sessionID else { return }
                             checked = true
                             refreshing = false
-                            if !store.agents.isEmpty { dismiss() }
                         }
                     } label: {
                         if refreshing { ProgressView("Looking for Agents…") }
@@ -1698,7 +1700,7 @@ struct RoomComputerSetup: View {
                     }
                     .disabled(refreshing)
                     .accessibilityIdentifier("room-welcome-refresh")
-                    if checked && !refreshing && store.agents.isEmpty {
+                    if checked && !refreshing && !store.agents.contains(where: { !$0.isShared }) {
                         Text("No Agents found yet. Check that your Mac is online and has an Agent set up.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -1729,6 +1731,9 @@ struct RoomComputerSetup: View {
                         Text("Runner conversations open in Pile In on the web.")
                     }
                 }
+            }
+            .onChange(of: checked && store.agents.contains(where: { !$0.isShared })) { _, found in
+                if found { showAgents() }
             }
             .navigationTitle("Connect a computer")
             .navigationBarTitleDisplayMode(.inline)
