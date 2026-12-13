@@ -4,7 +4,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join, extname, sep } from 'node:path';
 import { APIError, digest, id } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
-import { t } from './i18n.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
 const text = (value, max, label, empty = false) => {
@@ -28,7 +28,7 @@ const tasks = { twin: ['打个招呼', '交换一个新点子', '留下一句想
 export class Playrooms {
   constructor(store, options = {}) {
     this.store = store; this.options = options; this.clock = options.now || Date.now; this.running = new Map(); this.rate = new Map();
-    this.server = createServer((req, res) => { void this.handle(req, res); });
+    this.server = createServer((req, res) => { void withRequestLocale(req.headers, () => this.handle(req, res)); });
     this.server.requestTimeout = 15000; this.server.headersTimeout = 10000;
     for (const job of store.list('play_job')) if (['running', 'queued', 'stopping'].includes(job.status)) store.put('play_job', { ...job, status: job.status === 'queued' ? 'failed' : 'unknown', error: '服务曾中断，这次请求没有自动重发。', finishedAt: this.stamp() });
   }

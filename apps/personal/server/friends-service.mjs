@@ -28,7 +28,7 @@ import { AgentCardSharing, agentCardActions, browserBoundAgentCardActions, publi
 import { nativeAgentCardPortrait, nativeContactPhoto, nativePortraitBytes } from './native-agent-card-portrait.mjs';
 
 import { PairedRunnerService } from './paired-runner-service.mjs';
-import { t } from './i18n.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 
 const API = '/api/friends';
 const matrixWebAdmission = '/api/friends/matrix-web/authorize';
@@ -1500,7 +1500,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     return json(response, 200, result);
   }
 
-  const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, async (request, response) => {
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, (request, response) => withRequestLocale(request.headers, async () => {
     try {
       // The loopback listener receives the original Host from the tunnel. Only the configured alias selects the legacy policy.
       const legacyRequest = legacyHost && request.headers.host === legacyHost;
@@ -2220,7 +2220,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       json(response, status, { error: { code, message, ...(retryAfter ? { retryAfter } : {}) } },
         { ...(requestId ? { 'X-Request-Id': requestId } : {}), ...(retryAfter ? { 'Retry-After': String(retryAfter) } : {}) });
     }
-  });
+  }));
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);

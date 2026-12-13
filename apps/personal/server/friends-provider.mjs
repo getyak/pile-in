@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
-import { t } from './i18n.mjs';
+import { t, serverHtmlLang } from './i18n.mjs';
 
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const token = () => randomBytes(32).toString('base64url');
@@ -286,5 +286,5 @@ export function writeProviderReturn(response, { client, ...result }, securityHea
     'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`,
     'Content-Type': 'text/html; charset=utf-8',
   });
-  response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · Pile In</title><style>body{color-scheme:light dark;font:16px system-ui;margin:18vh auto 0;padding:24px;max-width:26rem}h1{font-size:1.65rem}a{display:inline-block;padding:.7rem 1rem;color:white;background:#176649;border-radius:.65rem;text-decoration:none}</style><main><h1>${title}</h1>${resume}</main><script nonce="${nonce}">${script}</script></html>`);
+  response.end(`<!doctype html><html lang="${serverHtmlLang()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · Pile In</title><style>body{color-scheme:light dark;font:16px system-ui;margin:18vh auto 0;padding:24px;max-width:26rem}h1{font-size:1.65rem}a{display:inline-block;padding:.7rem 1rem;color:white;background:#176649;border-radius:.65rem;text-decoration:none}</style><main><h1>${title}</h1>${resume}</main><script nonce="${nonce}">${script}</script></html>`);
 }

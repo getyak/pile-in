@@ -7,7 +7,7 @@ import { directImageBodyLimit, directImageInput, directImagePath, friendsOrigin,
 import { isManagedDeviceId, isManagedMatrixUserId, managedMatrixPath, readManagedMatrixOrigin, readManagedMatrixResponse, revokeManagedMatrixDevice } from './friends-managed-matrix.mjs';
 import { friendsLoginDeviceHeader, loginDeviceName } from './friends-login-device.mjs';
 import { validateBearerToken } from './vault.mjs';
-import { t } from './i18n.mjs';
+import { t, activeServerLocale } from './i18n.mjs';
 
 const signInActions = new Set(['auth-start', 'auth-verify', 'auth-provider-start', 'auth-provider-finish']);
 const signInCompletions = new Set(['auth-verify', 'auth-provider-finish']);
@@ -105,7 +105,7 @@ export class FriendsClient {
     try {
       response = await this.fetch(this.origin + managedMatrixPath, {
         method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
-        headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId }),
+        headers: { ...headers, 'Content-Type': 'application/json', 'Accept-Language': activeServerLocale() }, body: JSON.stringify({ deviceId }),
       });
     } catch { throw sameSession() ? managedMatrixError(503) : loginChanged(); }
     if (!response.ok) {
@@ -192,7 +192,7 @@ export class FriendsClient {
     try {
       response = await this.fetch(fixedPath ? this.origin + fixedPath : this.endpoint, {
         method: input ? 'POST' : 'GET', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        headers: { ...headers,
+        headers: { ...headers, 'Accept-Language': activeServerLocale(),
           ...(device && { [friendsLoginDeviceHeader]: device }),
           ...(input && { 'Content-Type': 'application/json', Origin: this.origin }) },
         ...(input && { body: JSON.stringify(input) }),

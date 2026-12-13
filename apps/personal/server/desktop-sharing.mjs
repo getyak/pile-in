@@ -7,7 +7,7 @@ import { APIError, connectionIdentity, digest, id, now } from './store.mjs';
 import { isTailnetIP, tailnetAddresses } from './device-network.mjs';
 import { nativeSource } from './native-services.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
-import { t } from './i18n.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 
 const opaque = /^[A-Za-z0-9_-]{1,160}$/;
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
@@ -244,7 +244,7 @@ export class DesktopSharing {
     const config = this.config();
     if (this.closed || !config?.enabled || this.server?.listening) return;
     if (!this.addresses().includes(config.host)) { this.error = t('serverconnect.sharing.hostAddressMissing'); return; }
-    const server = http.createServer((request, response) => { void this.handle(request, response); });
+    const server = http.createServer((request, response) => { void withRequestLocale(request.headers, () => this.handle(request, response)); });
     server.requestTimeout = 15_000; server.headersTimeout = 10_000;
     server.maxConnections = 32;
     this.server = server;

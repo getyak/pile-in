@@ -36,6 +36,12 @@ export function t(id, params) {
   return translatorFor(activeServerLocale()).t(id, params);
 }
 
+/** The BCP 47 tag for the language this request asked for, for an HTML `lang` attribute. */
+export function serverHtmlLang() {
+  const locale = activeServerLocale();
+  return locale === 'zh-Hant' ? 'zh-TW' : locale === 'zh-Hans' ? 'zh-CN' : locale;
+}
+
 /** Runs one request in the language its client is rendering in. */
 export function withRequestLocale(headers, run) {
   const requested = headers?.['accept-language'];
