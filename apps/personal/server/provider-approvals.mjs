@@ -22,12 +22,12 @@ export class ProviderApprovals {
     this.store.put('native_approval_source', source);
   }
   choose(thread, decision, body) {
-    if (decision.authority === 'original_app_only') throw new APIError(409, 'original_app_required', t('servererrors.original_app_required'));
+    if (decision.authority === 'original_app_only') throw new APIError(409, 'original_app_required', t('servererrors.originalAppRequired'));
     const source = this.store.require('native_approval_source', decision.providerConnectionId);
     const connection = this.store.require('connection', source.id);
-    if (!sameIdentity(source, connection)) throw new APIError(409, 'approval_identity_changed', t('servererrors.approval_identity_changed'));
+    if (!sameIdentity(source, connection)) throw new APIError(409, 'approval_identity_changed', t('servererrors.approvalIdentityChanged'));
     const choice = decision.choices.find(item => item.key === body.choice);
-    if (!choice) throw new APIError(400, 'bad_choice', t('servererrors.bad_choice'));
+    if (!choice) throw new APIError(400, 'bad_choice', t('servererrors.badChoice'));
     const answer = { id: id('answer'), connectionId: source.id, cardId: decision.providerCardId, revision: decision.providerRevision,
       requestGeneration: decision.providerRequestGeneration || null,
       choice: choice.key, label: choice.label, decisionId: decision.id, threadId: thread.id, state: 'queued' };

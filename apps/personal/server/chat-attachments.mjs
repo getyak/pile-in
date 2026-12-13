@@ -9,8 +9,8 @@ export const chatAttachmentLimit = 20 * 1024 * 1024;
 export const chatMessageFileLimit = 5;
 const draftLifetime = 7 * 24 * 60 * 60 * 1000;
 
-const unavailable = () => new APIError(404, 'attachment_not_found', t('servererrors.attachment_not_found'));
-const invalid = () => new APIError(400, 'invalid_attachment', t('servererrors.invalid_attachment'));
+const unavailable = () => new APIError(404, 'attachment_not_found', t('servererrors.attachmentNotFound'));
+const invalid = () => new APIError(400, 'invalid_attachment', t('servererrors.invalidAttachment'));
 
 function descriptor(row) {
   return { name: row.name, text: '', size: row.size, media: { id: row.id, threadId: row.thread_id, kind: row.kind, mime: row.mime, size: row.size } };
@@ -38,12 +38,12 @@ export function stageChatAttachment(store, threadId, { name, mime, data, uploadI
     const existing = store.db.prepare('SELECT id, thread_id, name, mime, kind, size, sha FROM chat_attachments WHERE id=?').get(id);
     if (existing) {
       if (existing.thread_id !== threadId || existing.name !== name || existing.mime !== safeMime || existing.sha !== sha) {
-        throw new APIError(409, 'attachment_conflict', t('servererrors.attachment_conflict'));
+        throw new APIError(409, 'attachment_conflict', t('servererrors.attachmentConflict'));
       }
       return descriptor(existing);
     }
     const drafts = store.db.prepare('SELECT COUNT(*) AS count, COALESCE(SUM(size),0) AS bytes FROM chat_attachments WHERE message_id IS NULL').get();
-    if (drafts.count >= 100 || drafts.bytes + bytes.length > 10 * chatAttachmentLimit) throw new APIError(409, 'attachment_draft_limit', t('servererrors.attachment_draft_limit'));
+    if (drafts.count >= 100 || drafts.bytes + bytes.length > 10 * chatAttachmentLimit) throw new APIError(409, 'attachment_draft_limit', t('servererrors.attachmentDraftLimit'));
     store.db.prepare('INSERT INTO chat_attachments (id,thread_id,name,mime,kind,size,sha,bytes,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
       .run(id, threadId, name, safeMime, kind, bytes.length, sha, bytes, Date.now());
     return descriptor({ id, thread_id: threadId, name, mime: safeMime, kind, size: bytes.length });
@@ -54,7 +54,7 @@ export function draftChatAttachment(store, threadId, id) {
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(id)) throw invalid();
   const row = store.db.prepare('SELECT id, thread_id, message_id, name, mime, kind, size FROM chat_attachments WHERE thread_id=? AND id=?').get(threadId, id);
   if (!row) throw unavailable();
-  if (row.message_id) throw new APIError(409, 'attachment_already_sent', t('servererrors.attachment_already_sent'));
+  if (row.message_id) throw new APIError(409, 'attachment_already_sent', t('servererrors.attachmentAlreadySent'));
   return descriptor(row);
 }
 
@@ -89,7 +89,7 @@ export function copyChatAttachment(store, sourceThreadId, sourceMessageId, sourc
       WHERE thread_id=? AND message_id=? AND id=? AND sha=? AND name=? AND size=? AND mime=? AND kind=?
   `).get(sourceThreadId, sourceMessageId, source.id, source.sha, source.name, source.size, source.mime, source.kind);
   if (!row || row.bytes.byteLength !== source.size || createHash('sha256').update(row.bytes).digest('hex') !== source.sha) {
-    throw new APIError(409, 'attachment_source_changed', t('servererrors.attachment_source_changed'));
+    throw new APIError(409, 'attachment_source_changed', t('servererrors.attachmentSourceChanged'));
   }
   const id = randomUUID();
   store.db.prepare('INSERT INTO chat_attachments (id,thread_id,message_id,name,mime,kind,size,sha,bytes,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')

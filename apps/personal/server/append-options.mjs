@@ -82,13 +82,13 @@ export function appendOptions(store, thread) {
 
 export function withdrawSupplement(store, thread, messageId, stamp) {
   const message = thread.messages.find(item => item.id === messageId);
-  if (!message || message.role !== 'user' || message.contactId !== SELF) throw new APIError(404, 'not_found', t('servererrors.supplement_missing'));
-  if (message.withdrawnAt) throw new APIError(409, 'already_withdrawn', t('servererrors.already_withdrawn'));
+  if (!message || message.role !== 'user' || message.contactId !== SELF) throw new APIError(404, 'not_found', t('servererrors.supplementMissing'));
+  if (message.withdrawnAt) throw new APIError(409, 'already_withdrawn', t('servererrors.alreadyWithdrawn'));
   const runs = thread.runs.filter(run => run.messageId === message.id);
-  if (!runs.length) throw new APIError(409, 'nothing_queued', t('servererrors.nothing_queued'));
-  if (planMessage(thread, message)) throw new APIError(409, 'supplement_is_plan', t('servererrors.supplement_is_plan'));
-  if ((message.attachments || []).some(attachment => attachment.media)) throw new APIError(409, 'supplement_has_attachment', t('servererrors.supplement_has_attachment'));
-  if (!runs.every(run => undispatchedRun(store, run))) throw new APIError(409, 'supplement_dispatched', t('servererrors.supplement_dispatched'));
+  if (!runs.length) throw new APIError(409, 'nothing_queued', t('servererrors.nothingQueued'));
+  if (planMessage(thread, message)) throw new APIError(409, 'supplement_is_plan', t('servererrors.supplementIsPlan'));
+  if ((message.attachments || []).some(attachment => attachment.media)) throw new APIError(409, 'supplement_has_attachment', t('servererrors.supplementHasAttachment'));
+  if (!runs.every(run => undispatchedRun(store, run))) throw new APIError(409, 'supplement_dispatched', t('servererrors.supplementDispatched'));
   for (const run of runs) Object.assign(run, { status: 'cancelled', finishedAt: stamp, error: '已取回，未派发' });
   message.withdrawnAt = stamp;
   thread.summary = '已取回一条尚未派发的补充';

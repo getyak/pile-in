@@ -31,7 +31,7 @@ export function addGroupReplyFile(store, files, args) {
       files.reduce((total, file) => total + Buffer.byteLength(file.text), Buffer.byteLength(text)) > maximumGeneratedReplyBytes ||
       store.vault.redact(name) !== name ||
       store.vault.redact(text) !== text || files.some(file => file.name === name)) {
-    throw new APIError(400, 'invalid_group_reply_file', t('servererrors.invalid_group_reply_file'));
+    throw new APIError(400, 'invalid_group_reply_file', t('servererrors.invalidGroupReplyFile'));
   }
   files.push({ name, text });
   return { staged: true, name };
@@ -78,7 +78,7 @@ export function createPlayExecutor(store, options = {}) {
         return structuredClone(context);
       }, {
         validate: (_identity, name, args) => {
-          if (signal.aborted) throw new APIError(401, 'invalid_session', t('servererrors.invalid_session'));
+          if (signal.aborted) throw new APIError(401, 'invalid_session', t('servererrors.invalidSession'));
           options.authorize?.(job);
           if (name === 'room_read' && Object.keys(args).length) throw new Error('Room read takes no arguments');
         },

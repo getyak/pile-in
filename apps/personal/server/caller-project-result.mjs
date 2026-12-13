@@ -7,8 +7,8 @@ import { APIError, digest, now } from './store.mjs';
 
 const receiptKind = 'caller_project_result_save';
 const ownerKind = 'caller_project_result_owner';
-const denied = () => new APIError(403, 'project_scope', t('servererrors.project_scope'));
-const changed = () => new APIError(409, 'project_export_changed', t('servererrors.project_export_changed'));
+const denied = () => new APIError(403, 'project_scope', t('servererrors.projectScope'));
+const changed = () => new APIError(409, 'project_export_changed', t('servererrors.projectExportChanged'));
 
 const sameProject = (a, b) => a.root === b.root && a.inode === b.inode && a.device === b.device;
 const publicReceipt = ({ projectId, projectName, filename, sha256, savedAt }) => ({ projectId, projectName, filename, sha256, savedAt });

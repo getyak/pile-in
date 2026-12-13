@@ -10,9 +10,9 @@ const authorizationWindow = 4_000;
 const maximumPendingSends = 24;
 const maximumReceipts = 10_000;
 const stoppedState = "CASE WHEN claim_hash IS NULL THEN 'unavailable' ELSE 'unknown' END";
-const busy = () => new APIError(429, 'owned_workspace_busy', t('servererrors.owned_workspace_busy'));
-const unavailable = () => new APIError(404, 'owned_workspace_unavailable', t('servererrors.owned_workspace_unavailable'));
-const conflicted = () => new APIError(409, 'owned_workspace_changed', t('servererrors.owned_workspace_changed'));
+const busy = () => new APIError(429, 'owned_workspace_busy', t('servererrors.ownedWorkspaceBusy'));
+const unavailable = () => new APIError(404, 'owned_workspace_unavailable', t('servererrors.ownedWorkspaceUnavailable'));
+const conflicted = () => new APIError(409, 'owned_workspace_changed', t('servererrors.ownedWorkspaceChanged'));
 
 export class OwnedWorkspaceSendQueue {
   constructor(db, dataDir) {

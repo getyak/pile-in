@@ -22,15 +22,15 @@ const fields = {
   recheck: ['agentId', 'jobId'],
   retry: ['agentId', 'jobId'],
 };
-const invalid = () => new APIError(400, 'web_agent_input', t('servererrors.web_agent_input'));
+const invalid = () => new APIError(400, 'web_agent_input', t('servererrors.webAgentInput'));
 // A refused search names the search term, so a reader does not go looking for a problem in their message.
-const invalidSearch = () => new APIError(400, 'web_agent_search_query', t('servererrors.web_agent_search_query'));
-const unavailable = () => new APIError(404, 'web_agent_unavailable', t('servererrors.web_agent_unavailable'));
-const unresolved = () => new APIError(409, 'web_agent_result_unresolved', t('servererrors.web_agent_result_unresolved'));
-const conflict = () => new APIError(409, 'web_agent_conflict', t('servererrors.web_agent_conflict'));
+const invalidSearch = () => new APIError(400, 'web_agent_search_query', t('servererrors.webAgentSearchQuery'));
+const unavailable = () => new APIError(404, 'web_agent_unavailable', t('servererrors.webAgentUnavailable'));
+const unresolved = () => new APIError(409, 'web_agent_result_unresolved', t('servererrors.webAgentResultUnresolved'));
+const conflict = () => new APIError(409, 'web_agent_conflict', t('servererrors.webAgentConflict'));
 // A turn that is still queued or running is why a second message cannot be sent, so it says so instead of
 // reporting a state conflict the reader cannot act on.
-const busy = () => new APIError(409, 'web_agent_busy', t('servererrors.web_agent_busy'));
+const busy = () => new APIError(409, 'web_agent_busy', t('servererrors.webAgentBusy'));
 // A retry has to be replay-safe: the same failed turn always derives the same client id, so a repeated click, or a
 // response that never arrived, returns the turn it already created instead of dispatching the remote task twice.
 const retryClientId = (owner, agent, source) => {
@@ -121,12 +121,12 @@ const clip = (value, limit) => {
 
 // A refused attachment names the file and the limit it broke, so the reader can fix it without guessing.
 const fileProblem = message => new APIError(400, 'web_agent_file', message);
-const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || t('servererrors.file_default');
+const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || t('servererrors.fileDefault');
 
 function normalizeFiles(value) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw invalid();
-  if (value.length > 3) throw new APIError(400, 'web_agent_file', t('servererrors.web_agent_file'));
+  if (value.length > 3) throw new APIError(400, 'web_agent_file', t('servererrors.webAgentFile'));
   let bytes = 0;
   const files = [];
   for (const file of value) {
@@ -134,12 +134,12 @@ function normalizeFiles(value) {
         file.name.length > 100 || /[\\/\u0000-\u001f\u007f]/u.test(file.name) ||
         invalidControl.test(file.text) || Object.keys(file).some(key => !['name', 'text'].includes(key))) throw invalid();
     const name = printableName(file.name);
-    if (!fileTypes.test(file.name)) throw fileProblem(t('servererrors.file_type', { name }));
+    if (!fileTypes.test(file.name)) throw fileProblem(t('servererrors.fileType', { name }));
     const size = Buffer.byteLength(file.text);
-    if (!size) throw fileProblem(t('servererrors.file_empty', { name }));
-    if (size > maxFileBytes) throw fileProblem(t('servererrors.file_size', { name, limit: maxFileBytes / 1024 }));
+    if (!size) throw fileProblem(t('servererrors.fileEmpty', { name }));
+    if (size > maxFileBytes) throw fileProblem(t('servererrors.fileSize', { name, limit: maxFileBytes / 1024 }));
     bytes += size;
-    if (bytes > maxAttachmentBytes) throw new APIError(400, 'web_agent_file', t('servererrors.attachment_total', { limit: maxAttachmentBytes / 1024 }));
+    if (bytes > maxAttachmentBytes) throw new APIError(400, 'web_agent_file', t('servererrors.attachmentTotal', { limit: maxAttachmentBytes / 1024 }));
     files.push({ name: file.name, text: file.text });
   }
   return files;
@@ -411,7 +411,7 @@ export class WebAgentService {
     const old = readReceipt();
     if (old) return receiptView(old);
     if (hosted) {
-      if (processorVersion !== hosted.version) throw new APIError(409, 'pile_in_ai_processor_changed', t('servererrors.pile_in_ai_processor_changed'));
+      if (processorVersion !== hosted.version) throw new APIError(409, 'pile_in_ai_processor_changed', t('servererrors.pileInAiProcessorChanged'));
       if (files !== undefined) throw invalid();
       validatePileInAiQuestion(text);
     }

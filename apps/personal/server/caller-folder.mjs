@@ -4,8 +4,8 @@ import { homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { APIError, digest } from './store.mjs';
 
-const denied = () => new APIError(403, 'folder_unavailable', t('servererrors.folder_unavailable'));
-const conflict = () => new APIError(409, 'folder_changed', t('servererrors.folder_changed'));
+const denied = () => new APIError(403, 'folder_unavailable', t('servererrors.folderUnavailable'));
+const conflict = () => new APIError(409, 'folder_changed', t('servererrors.folderChanged'));
 const schema = (name, description, fields) => ({
   name, description, inputSchema: { type: 'object', additionalProperties: false, required: fields,
     properties: Object.fromEntries(fields.map(field => [field, { type: 'string' }])) },
@@ -133,7 +133,7 @@ export class CallerFolders {
     if (!project || project.root === homedir() || !record || (binding && binding.callerMxid !== owner)) throw denied();
     const { files, truncated } = run(project);
     const safe = files.filter(file => allowedText(this.store, file.path) && allowedText(this.store, file.text));
-    if (!safe.length) throw new APIError(400, 'folder_empty', t('servererrors.folder_empty'));
+    if (!safe.length) throw new APIError(400, 'folder_empty', t('servererrors.folderEmpty'));
     const token = randomUUID();
     this.#offers.clear();
     this.#offers.set(token, { until: this.clock() + 120_000, project, registration: record.registration ?? 'legacy',

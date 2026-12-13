@@ -8,7 +8,7 @@ import { digest, APIError } from './store.mjs';
 
 export const PI_CONVERSATION_VERSION='0.85.1';
 const MAX_FILE_BYTES=64*1024*1024;
-const invalid=()=>new APIError(409,'conversation_session_invalid',t('servererrors.conversation_session_invalid'));
+const invalid=()=>new APIError(409,'conversation_session_invalid',t('servererrors.conversationSessionInvalid'));
 const textOf=content=>typeof content==='string'?content:(content || []).filter(x=>x.type==='text').map(x=>x.text || '').join('');
 
 async function directory(path) {

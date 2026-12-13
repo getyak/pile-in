@@ -212,7 +212,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       const contact = messenger.publicContact(requireAgent(agentId));
       const run = thread.runs.findLast(run => run.messageId === messageId);
       if (run?.id !== runId || contact.availability !== 'ready' || !retryableRun(thread, message, run, contact)) {
-        throw new APIError(409, 'owned_workspace_retry_unavailable', t('servererrors.owned_workspace_retry_unavailable'));
+        throw new APIError(409, 'owned_workspace_retry_unavailable', t('servererrors.ownedWorkspaceRetryUnavailable'));
       }
       if (run.mode === 'codex') store.assertExecutorReady(run.localAgentId);
       const retry = messenger.retryMessageRun(thread, run);

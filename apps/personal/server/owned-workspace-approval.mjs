@@ -59,7 +59,7 @@ export function createOwnedRoomApprovals({ store, decisions, availableAgent, thr
   function command(request) {
     if (!reviewFingerprint.test(request.receiptKey ?? '') || !reviewFingerprint.test(request.reviewTag ?? '')
         || !approvalChoices.has(request.choice) || !Number.isSafeInteger(request.version) || request.version < 1) {
-      throw new APIError(400, 'owned_workspace_invalid', t('servererrors.owned_workspace_invalid'));
+      throw new APIError(400, 'owned_workspace_invalid', t('servererrors.ownedWorkspaceInvalid'));
     }
     return { choice: request.choice, version: request.version, clientId: `web-approval-${request.receiptKey}` };
   }

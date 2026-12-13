@@ -7,12 +7,12 @@ import { APIError, digest, terminal } from './store.mjs';
 const ownerId = 'self';
 const inherit = 'inherit';
 const cliAgents = new Set(['codex', 'claude', 'pi']);
-const unavailable = (message = t('servererrors.directory_unavailable')) => new APIError(409, 'working_directory_unavailable', message);
+const unavailable = (message = t('servererrors.directoryUnavailable')) => new APIError(409, 'working_directory_unavailable', message);
 const bindingOf = contact => JSON.stringify(contact?.binding || null);
 const registry = 'agent_execution_project';
 const preferences = 'agent_execution_preference';
-const invalid = () => new APIError(400, 'invalid_directory', t('servererrors.invalid_directory'));
-const changed = () => new APIError(409, 'directory_conflict', t('servererrors.directory_conflict'));
+const invalid = () => new APIError(400, 'invalid_directory', t('servererrors.invalidDirectory'));
+const changed = () => new APIError(409, 'directory_conflict', t('servererrors.directoryConflict'));
 const live = run => !terminal.includes(run.status) || run.requiresReconciliation || run.stopUnconfirmed;
 
 async function exists(path) {
@@ -32,7 +32,7 @@ export class AgentExecutionProjects {
   }
 
   assertEnabled() {
-    if (!this.enabled) throw new APIError(404, 'not_found', t('servererrors.directory_desktop_only'));
+    if (!this.enabled) throw new APIError(404, 'not_found', t('servererrors.directoryDesktopOnly'));
   }
 
   contact(contactId) {
@@ -55,7 +55,7 @@ export class AgentExecutionProjects {
   project(projectId) {
     const permitted = typeof projectId === 'string' && this.store.get('agent_execution_project', projectId);
     const project = permitted && this.store.get('project_resource', projectId);
-    if (!project) throw unavailable(t('servererrors.directory_register'));
+    if (!project) throw unavailable(t('servererrors.directoryRegister'));
     return project;
   }
 
@@ -101,7 +101,7 @@ export class AgentExecutionProjects {
 
   remoteSelection(thread, key) {
     const match = this.remoteChoices(thread).find(item => item.key === key);
-    if (!match) throw new APIError(403, 'directory_revoked', t('servererrors.directory_revoked'));
+    if (!match) throw new APIError(403, 'directory_revoked', t('servererrors.directoryRevoked'));
     return { ...this.snapshot(this.peer(thread), match.projectId), remoteKey: key };
   }
 
@@ -148,9 +148,9 @@ export class AgentExecutionProjects {
 
   checkSharedName(projectId, name) {
     const shared = this.sharedDirectories().filter(item => item.projectId !== projectId);
-    if (shared.length >= 64) throw unavailable(t('servererrors.directory_limit'));
+    if (shared.length >= 64) throw unavailable(t('servererrors.directoryLimit'));
     if (!name.trim() || name.length > 80 || /[\\/\p{Cc}\p{Cf}]/u.test(name) || shared.some(item => item.name === name)) {
-      throw unavailable(t('servererrors.directory_name'));
+      throw unavailable(t('servererrors.directoryName'));
     }
   }
 
@@ -178,7 +178,7 @@ export class AgentExecutionProjects {
       }
       this.store.put(registry, { ...record, grant: action === 'enable' ? { scope, nonce: randomUUID() } : null });
     } else if (action === 'forget' || action === 'replace') {
-      if (entry.busy) throw unavailable(t('servererrors.directory_busy'));
+      if (entry.busy) throw unavailable(t('servererrors.directoryBusy'));
       if (action === 'replace') {
         if (projectId === replacementId) throw invalid();
         this.project(replacementId);
@@ -231,7 +231,7 @@ export class AgentExecutionProjects {
   accept(thread, projectId) {
     const contact = this.peer(thread);
     if (projectId !== this.effective(thread.id, contact)) {
-      throw new APIError(409, 'working_directory_changed', t('servererrors.working_directory_changed'));
+      throw new APIError(409, 'working_directory_changed', t('servererrors.workingDirectoryChanged'));
     }
     return projectId === null ? null : this.snapshot(contact, projectId);
   }
@@ -247,7 +247,7 @@ export class AgentExecutionProjects {
         (run.workingProject.remoteKey && this.remoteSelection(thread, run.workingProject.remoteKey).projectId !== project.id)) throw changed();
     if (contact.id !== run.contactId || run.mode !== 'codex' || run.sharedGroup || run.agentSchedule || run.workspaceTrigger ||
         contact.binding.localAgentId !== run.localAgentId || bindingOf(contact) !== run.workingProject.binding) {
-      throw unavailable(t('servererrors.directory_binding'));
+      throw unavailable(t('servererrors.directoryBinding'));
     }
     return { project, contact };
   }
@@ -256,15 +256,15 @@ export class AgentExecutionProjects {
     const { project } = this.authorize(thread, run);
     const directory = await this.projects.target(project.id, '', true).catch(() => null);
     if (!directory || String(directory.info.dev) !== project.device || String(directory.info.ino) !== project.inode) {
-      throw unavailable(t('servererrors.directory_moved'));
+      throw unavailable(t('servererrors.directoryMoved'));
     }
     if (run.localAgentId === 'pi' && run.executionSnapshot?.runtime?.protocol !== 'acp') {
       // Pi migrates legacy project commands before it checks project trust.
       const [commands, prompts] = await Promise.all([
         exists(join(directory.path, '.pi', 'commands')),
         exists(join(directory.path, '.pi', 'prompts')),
-      ]).catch(() => { throw unavailable(t('servererrors.directory_verify')); });
-      if (commands && !prompts) throw unavailable(t('servererrors.directory_migrate'));
+      ]).catch(() => { throw unavailable(t('servererrors.directoryVerify')); });
+      if (commands && !prompts) throw unavailable(t('servererrors.directoryMigrate'));
     }
     this.authorize(thread, run);
     return directory.path;

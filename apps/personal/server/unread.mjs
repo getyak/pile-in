@@ -106,7 +106,7 @@ export class UnreadMessages {
     return this.store.transaction(() => {
       const thread = this.store.require('thread', threadId);
       const index = typeof messageId === 'string' ? thread.messages.findIndex(message => message.id === messageId && message.role === 'assistant') : -1;
-      if (index < 0) throw new APIError(400, 'bad_request', t('servererrors.reply_required'));
+      if (index < 0) throw new APIError(400, 'bad_request', t('servererrors.replyRequired'));
       const cursor = this.store.get('thread_read', threadId);
       const previous = cursor ? thread.messages.findIndex(message => message.id === cursor.messageId) : -1;
       const changed = index > previous;

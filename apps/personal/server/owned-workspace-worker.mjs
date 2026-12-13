@@ -61,7 +61,7 @@ async function serviceDurableSends({ pending, directories, scope, current, isSto
   try {
     if (!grantCurrent()) return;
     result = chats.receiveDurableSend(request, () => {
-      if (!grantCurrent()) throw new APIError(503, 'owned_workspace_send_grant_expired', t('servererrors.owned_workspace_send_grant_expired'));
+      if (!grantCurrent()) throw new APIError(503, 'owned_workspace_send_grant_expired', t('servererrors.ownedWorkspaceSendGrantExpired'));
     });
   } catch (error) {
     if (![400, 403, 404].includes(error?.status) && error?.code !== 'idempotency_conflict') throw error;

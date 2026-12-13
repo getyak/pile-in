@@ -51,13 +51,13 @@ export class ConversationSessions {
     const lane=digest(`${thread.id}\n${run.contactId}`), scopeKey=scopeFor(thread,run,adapter), fullHash=hash(context);
     const existing=this.store.get('conversation_input',run.id);
     if (existing) {
-      if (existing.state!=='prepared') throw new APIError(409,'conversation_reconcile_required',t('servererrors.conversation_reconcile_required'));
-      if (existing.fullHash!==fullHash || existing.scopeKey!==scopeKey) throw new APIError(409,'conversation_input_changed',t('servererrors.conversation_input_changed'));
+      if (existing.state!=='prepared') throw new APIError(409,'conversation_reconcile_required',t('servererrors.conversationReconcileRequired'));
+      if (existing.fullHash!==fullHash || existing.scopeKey!==scopeKey) throw new APIError(409,'conversation_input_changed',t('servererrors.conversationInputChanged'));
       return {session:this.store.require('conversation_session',existing.sessionId),manifest:existing,context:existing.context};
     }
     const binding=this.store.get('conversation_binding',lane);
     let previous=binding && this.store.require('conversation_session',binding.sessionId);
-    if (previous && ['awaiting_result','reconcile_required'].includes(previous.state)) throw new APIError(409,'conversation_reconcile_required',t('servererrors.conversation_previous_pending'));
+    if (previous && ['awaiting_result','reconcile_required'].includes(previous.state)) throw new APIError(409,'conversation_reconcile_required',t('servererrors.conversationPreviousPending'));
     const supplied=materials(context), current=new Map(supplied.map(item=>[item.key,item.hash]));
     let reason;
     if (previous && previous.scopeKey!==scopeKey) reason='identity_or_membership_changed';
@@ -88,13 +88,13 @@ export class ConversationSessions {
 
   bindPrompt(runId,prompt) {
     const manifest=this.store.require('conversation_input',runId);
-    if(manifest.state!=='prepared' || manifest.promptHash && manifest.promptHash!==digest(prompt))throw new APIError(409,'conversation_input_changed',t('servererrors.conversation_fixed'));
+    if(manifest.state!=='prepared' || manifest.promptHash && manifest.promptHash!==digest(prompt))throw new APIError(409,'conversation_input_changed',t('servererrors.conversationFixed'));
     const next={...manifest,promptHash:digest(prompt),bytes:Buffer.byteLength(prompt)};this.store.put('conversation_input',next);this.publishSummary(next);return next;
   }
 
   markSending(runId) {
     const manifest=this.store.require('conversation_input',runId), session=this.store.require('conversation_session',manifest.sessionId);
-    if (manifest.state!=='prepared' || session.state!=='ready') throw new APIError(409,'conversation_reconcile_required',t('servererrors.conversation_redispatch'));
+    if (manifest.state!=='prepared' || session.state!=='ready') throw new APIError(409,'conversation_reconcile_required',t('servererrors.conversationRedispatch'));
     this.store.put('conversation_input',{...manifest,state:'sending',sentAt:now()});
     this.store.put('conversation_session',{...session,state:'awaiting_result',pendingRunId:runId});
     this.publishSummary({...manifest,state:'sending'});
@@ -102,14 +102,14 @@ export class ConversationSessions {
 
   recordResult(runId,receipt) {
     const manifest=this.store.require('conversation_input',runId);
-    if (!['sending','unknown','result_received'].includes(manifest.state)) throw new APIError(409,'conversation_receipt_conflict',t('servererrors.conversation_receipt_conflict'));
+    if (!['sending','unknown','result_received'].includes(manifest.state)) throw new APIError(409,'conversation_receipt_conflict',t('servererrors.conversationReceiptConflict'));
     this.store.put('conversation_input',{...manifest,state:'result_received',receipt});
     this.publishSummary({...manifest,state:'result_received'});
   }
 
   commit(thread,run) {
     const manifest=this.store.get('conversation_input',run.id); if (!manifest) return;
-    if (manifest.state!=='result_received') throw new APIError(409,'conversation_receipt_missing',t('servererrors.conversation_receipt_missing'));
+    if (manifest.state!=='result_received') throw new APIError(409,'conversation_receipt_missing',t('servererrors.conversationReceiptMissing'));
     const session=this.store.require('conversation_session',manifest.sessionId);
     const ownOutputs=thread.messages.filter(message=>message.runId===run.id && message.role==='assistant').map(message=>({key:`message:${message.id}`,hash:hash(messageBody(message))}));
     this.store.put('conversation_session',{...session,state:'ready',pendingRunId:null,materials:unique([...manifest.materials,...ownOutputs]),
@@ -188,7 +188,7 @@ export class ConversationSessions {
     const manifest=this.store.require('conversation_input',run.id), session=this.store.require('conversation_session',manifest.sessionId);
     const current=new Map(materials(context).map(item=>[item.key,item.hash]));
     if (scopeFor(thread,run,session.adapter)!==manifest.scopeKey || !manifest.materials.every(item=>current.get(item.key)===item.hash) || !canRead(session)) {
-      throw new APIError(409,'conversation_visibility_changed',t('servererrors.conversation_visibility_changed'));
+      throw new APIError(409,'conversation_visibility_changed',t('servererrors.conversationVisibilityChanged'));
     }
   }
 }

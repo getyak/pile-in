@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { APIError } from './store.mjs';
 
-const unavailable = () => new APIError(503, 'credential_vault_unavailable', t('servererrors.credential_vault_unavailable'));
+const unavailable = () => new APIError(503, 'credential_vault_unavailable', t('servererrors.credentialVaultUnavailable'));
 const bindingFor = (connection) => ({ connectionId: connection.id, type: connection.type, url: connection.url, version: connection.credentialVersion || 1 });
 
 export function validateBearerToken(token) {
   if (token === undefined || token === '') return null;
   if (typeof token !== 'string' || token.length < 8 || token.length > 8000 || !/^[\x21-\x7e]+$/.test(token)) {
-    throw new APIError(400, 'invalid_bearer_token', t('servererrors.invalid_bearer_token'));
+    throw new APIError(400, 'invalid_bearer_token', t('servererrors.invalidBearerToken'));
   }
   return token;
 }
@@ -65,10 +65,10 @@ export class CredentialVault {
 
   assertPrivateLocation() {
     const root = spawnSync('git', ['-C', this.directory, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000 });
-    if (root.error) throw new APIError(503, 'vault_location_unverified', t('servererrors.vault_location_unverified'));
+    if (root.error) throw new APIError(503, 'vault_location_unverified', t('servererrors.vaultLocationUnverified'));
     if (root.status !== 0) return;
     const ignored = spawnSync('git', ['-C', root.stdout.trim(), 'check-ignore', '--quiet', '--', this.keyPath], { encoding: 'utf8', timeout: 3000 });
-    if (ignored.status !== 0) throw new APIError(400, 'unsafe_vault_location', t('servererrors.unsafe_vault_location'));
+    if (ignored.status !== 0) throw new APIError(400, 'unsafe_vault_location', t('servererrors.unsafeVaultLocation'));
   }
 
   loadKey(create = false) {
@@ -141,7 +141,7 @@ export class CredentialVault {
   authorization(connection) {
     if (!connection.credentialRef) return {};
     const record = this.readRecord(connection.credentialRef);
-    if (JSON.stringify(record.binding) !== JSON.stringify(bindingFor(connection))) throw new APIError(409, 'credential_binding_changed', t('servererrors.credential_binding_changed'));
+    if (JSON.stringify(record.binding) !== JSON.stringify(bindingFor(connection))) throw new APIError(409, 'credential_binding_changed', t('servererrors.credentialBindingChanged'));
     return { Authorization: `Bearer ${this.decrypt(record)}` };
   }
 
@@ -161,7 +161,7 @@ export class CredentialVault {
 
   remove(ref) {
     try { unlinkSync(this.recordPath(ref)); syncDirectory(this.recordsDirectory); }
-    catch (error) { if (error.code !== 'ENOENT') throw new APIError(503, 'credential_cleanup_pending', t('servererrors.credential_cleanup_pending')); }
+    catch (error) { if (error.code !== 'ENOENT') throw new APIError(503, 'credential_cleanup_pending', t('servererrors.credentialCleanupPending')); }
   }
 
   removeForConnection(connectionId) {

@@ -49,17 +49,17 @@ const defaultChoices = [
   { key: 'deny', label: '不允许' },
 ];
 
-const invalid = () => new APIError(400, 'mobile_invalid_input', t('servererrors.mobile_invalid_input'));
-const forbidden = () => new APIError(403, 'mobile_access_denied', t('servererrors.mobile_access_denied'));
-const missing = () => new APIError(404, 'mobile_not_found', t('servererrors.record_missing'));
-const expired = () => new APIError(409, 'mobile_enrollment_used', t('servererrors.mobile_enrollment_used'));
-const pairingExpired = () => new APIError(409, 'mobile_pairing_expired', t('servererrors.mobile_pairing_expired'));
-const pairingLimited = () => new APIError(429, 'mobile_pairing_limited', t('servererrors.mobile_pairing_limited'));
-const invalidDevice = () => new APIError(401, 'mobile_device_required', t('servererrors.mobile_device_required'));
-const invalidOwner = () => new APIError(401, 'mobile_owner_required', t('servererrors.mobile_owner_required'));
-const retiredSource = () => new APIError(403, 'mobile_source_retired', t('servererrors.mobile_source_retired'));
-const upstreamUnavailable = () => new APIError(503, 'mobile_owner_unavailable', t('servererrors.mobile_owner_unavailable'));
-const invalidConfig = () => new APIError(500, 'mobile_config_invalid', t('servererrors.mobile_config_invalid'));
+const invalid = () => new APIError(400, 'mobile_invalid_input', t('servererrors.mobileInvalidInput'));
+const forbidden = () => new APIError(403, 'mobile_access_denied', t('servererrors.mobileAccessDenied'));
+const missing = () => new APIError(404, 'mobile_not_found', t('servererrors.recordMissing'));
+const expired = () => new APIError(409, 'mobile_enrollment_used', t('servererrors.mobileEnrollmentUsed'));
+const pairingExpired = () => new APIError(409, 'mobile_pairing_expired', t('servererrors.mobilePairingExpired'));
+const pairingLimited = () => new APIError(429, 'mobile_pairing_limited', t('servererrors.mobilePairingLimited'));
+const invalidDevice = () => new APIError(401, 'mobile_device_required', t('servererrors.mobileDeviceRequired'));
+const invalidOwner = () => new APIError(401, 'mobile_owner_required', t('servererrors.mobileOwnerRequired'));
+const retiredSource = () => new APIError(403, 'mobile_source_retired', t('servererrors.mobileSourceRetired'));
+const upstreamUnavailable = () => new APIError(503, 'mobile_owner_unavailable', t('servererrors.mobileOwnerUnavailable'));
+const invalidConfig = () => new APIError(500, 'mobile_config_invalid', t('servererrors.mobileConfigInvalid'));
 
 function sourceOrigin(value) {
   try {
@@ -147,7 +147,7 @@ async function body(request, keys) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 130_000) throw new APIError(413, 'mobile_input_too_large', t('servererrors.mobile_input_too_large'));
+    if (size > 130_000) throw new APIError(413, 'mobile_input_too_large', t('servererrors.mobileInputTooLarge'));
     chunks.push(chunk);
   }
   let value;
@@ -382,7 +382,7 @@ export function createMobileCompanion({
     enabledDevice: deviceId => sessionScope(store.get(accessKind, deviceId)), guard: guardRequest });
 
   function authorize(stillCurrent) {
-    if (closing) throw new APIError(503, 'mobile_source_unavailable', t('servererrors.mobile_source_unavailable'));
+    if (closing) throw new APIError(503, 'mobile_source_unavailable', t('servererrors.mobileSourceUnavailable'));
     guardRequest();
     if (!stillCurrent()) throw invalidOwner();
   }
@@ -453,7 +453,7 @@ export function createMobileCompanion({
           onPairingPrompt(null);
           throw pairingLimited();
         }
-        throw new APIError(403, 'mobile_pairing_code_incorrect', t('servererrors.mobile_pairing_code_incorrect'));
+        throw new APIError(403, 'mobile_pairing_code_incorrect', t('servererrors.mobilePairingCodeIncorrect'));
       }
       if (entry.receipt) {
         if (entry.receipt.attempt !== attempt || !sessionScope(store.get(accessKind, digest(entry.receipt.deviceToken)))) throw pairingExpired();
@@ -672,7 +672,7 @@ export function createMobileCompanion({
     const { requests } = await sharing.inbox();
     const record = requests.find(item => item.requestId === requestId && availableAgent(item.localAgentId));
     if (!record) throw missing();
-    if (command.version !== 1) throw new APIError(409, 'version_conflict', t('servererrors.version_conflict'));
+    if (command.version !== 1) throw new APIError(409, 'version_conflict', t('servererrors.versionConflict'));
     if (!defaultChoices.some(choice => choice.key === command.choice)) throw invalid();
     const cardScope = await revalidate();
     await sharing.decide({ conversationId: record.id, requestId, decision: command.choice, expectedStatus: 'pending' }, cardScope);
@@ -694,7 +694,7 @@ export function createMobileCompanion({
     const command = { choice: field(input.choice, 300), version: input.version, clientId: requestId,
       ...(review && { consentDigest: review, consentDeviceId: deviceId }), ...(legacy && { replacesLegacy: legacy }) };
     if (cardRequestPattern.test(id)) {
-      if (review) throw new APIError(400, 'mobile_approval_consent_unsupported', t('servererrors.mobile_approval_consent_unsupported'));
+      if (review) throw new APIError(400, 'mobile_approval_consent_unsupported', t('servererrors.mobileApprovalConsentUnsupported'));
       return cardApprovals(id, command, access);
     }
     await access.revalidate();
@@ -711,12 +711,12 @@ export function createMobileCompanion({
       const expected = consentKey && consentDigest(approval, sourceIdentity, deviceId, consentKey);
       if (!expected || !timingSafeEqual(Buffer.from(review, 'hex'), Buffer.from(expected, 'hex')) ||
           !approval.choices.some(choice => choice.key === command.choice)) {
-        throw new APIError(409, 'mobile_approval_consent_changed', t('servererrors.mobile_approval_consent_changed'));
+        throw new APIError(409, 'mobile_approval_consent_changed', t('servererrors.mobileApprovalConsentChanged'));
       }
       if (legacy) {
         const route = `decisions:${id}`;
         if (store.replay(route, legacy.clientId, legacy).found) {
-          throw new APIError(409, 'mobile_approval_legacy_attempt_recorded', t('servererrors.mobile_approval_legacy_attempt_recorded'));
+          throw new APIError(409, 'mobile_approval_legacy_attempt_recorded', t('servererrors.mobileApprovalLegacyAttemptRecorded'));
         }
         // A different fingerprint under the old key blocks its delayed write in the same SQLite transaction.
         store.idempotent(route, legacy.clientId, { retiredMobileApproval: legacy }, () => ({ retired: true }));
@@ -734,7 +734,7 @@ export function createMobileCompanion({
   function requireWriteReceipt(current) {
     try { authorize(current); } catch {
       // The upstream write may have completed before the local access changed.
-      throw new APIError(503, 'mobile_receipt_unconfirmed', t('servererrors.mobile_receipt_unconfirmed'));
+      throw new APIError(503, 'mobile_receipt_unconfirmed', t('servererrors.mobileReceiptUnconfirmed'));
     }
   }
 
@@ -974,7 +974,7 @@ export function createMobileCompanion({
     } catch (error) {
       // Internal failures may carry upstream URLs or private request details.
       if (!response.destroyed) {
-        const problem = error instanceof APIError ? error : new APIError(500, 'mobile_source_unavailable', t('servererrors.mobile_source_busy'));
+        const problem = error instanceof APIError ? error : new APIError(500, 'mobile_source_unavailable', t('servererrors.mobileSourceBusy'));
         json(response, problem.status, { error: { code: problem.code, message: problem.message } });
       }
     } finally {

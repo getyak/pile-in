@@ -24,11 +24,11 @@ const browserFields = {
   cancel: ['runnerId', 'jobId'], revoke: ['runnerId'],
 };
 const actions = { ...workerFields, ...browserFields, pair: ['code', 'name', 'harness', 'platform'] };
-const invalid = () => new APIError(400, 'runner_invalid', t('servererrors.runner_invalid'));
-const unavailable = () => new APIError(404, 'runner_not_found', t('servererrors.runner_not_found'));
-const unauthorized = () => new APIError(401, 'runner_unauthorized', t('servererrors.runner_unauthorized'));
-const conflict = () => new APIError(409, 'runner_conflict', t('servererrors.runner_conflict'));
-const loginChanged = () => new APIError(409, 'friend_login_changed', t('servererrors.friend_login_changed'));
+const invalid = () => new APIError(400, 'runner_invalid', t('servererrors.runnerInvalid'));
+const unavailable = () => new APIError(404, 'runner_not_found', t('servererrors.runnerNotFound'));
+const unauthorized = () => new APIError(401, 'runner_unauthorized', t('servererrors.runnerUnauthorized'));
+const conflict = () => new APIError(409, 'runner_conflict', t('servererrors.runnerConflict'));
+const loginChanged = () => new APIError(409, 'friend_login_changed', t('servererrors.friendLoginChanged'));
 // Scoped keys keep the existing table shape and are invisible to an older server's exact hash lookup.
 const pairTargetKey = (hash, platform, harness) => `${hash}.${platform}.${harness}`;
 const iso = value => value === null ? null : new Date(value).toISOString();
@@ -126,7 +126,7 @@ export class PairedRunnerService {
         return this.worker(runner, input, time);
       });
     }
-    if (authorization) throw new APIError(403, 'runner_wrong_role', t('servererrors.runner_wrong_role'));
+    if (authorization) throw new APIError(403, 'runner_wrong_role', t('servererrors.runnerWrongRole'));
     if (!accountPattern.test(session?.code || '')) throw unauthorized();
     if (input.actorCode !== undefined && input.actorCode !== session.code) throw loginChanged();
     return this.transaction(() => this.browser(session.code, input, time));
@@ -151,7 +151,7 @@ export class PairedRunnerService {
       .get(codeHash, codeHash + '.*', now);
     if (!invite) throw unavailable();
     if (invite.code_hash !== codeHash && invite.code_hash !== pairTargetKey(codeHash, input.platform, input.harness)) {
-      throw new APIError(409, 'runner_pair_target_mismatch', t('servererrors.runner_pair_target_mismatch'));
+      throw new APIError(409, 'runner_pair_target_mismatch', t('servererrors.runnerPairTargetMismatch'));
     }
     const token = randomBytes(32).toString('base64url');
     const id = randomUUID();
@@ -168,7 +168,7 @@ export class PairedRunnerService {
       const active = this.db.prepare('SELECT COUNT(*) count FROM paired_runners WHERE owner=? AND revoked_at IS NULL').get(owner).count;
       const recent = this.db.prepare('SELECT COUNT(*) count FROM paired_runners WHERE owner=? AND created_at>?').get(owner, now - 86_400_000).count;
       if (active >= 10 || recent >= 20) {
-        throw new APIError(429, 'runner_limit', t('servererrors.runner_limit'));
+        throw new APIError(429, 'runner_limit', t('servererrors.runnerLimit'));
       }
       const code = randomBytes(12).toString('base64url');
       this.db.prepare('DELETE FROM runner_pair_codes WHERE expires_at<=? OR owner=?').run(now, owner);
@@ -210,9 +210,9 @@ export class PairedRunnerService {
       if (previous.text !== text) throw conflict();
       return { jobId: previous.id };
     }
-    if (!publicRunner(runner, now).ready) throw new APIError(409, 'runner_offline', t('servererrors.runner_offline'));
+    if (!publicRunner(runner, now).ready) throw new APIError(409, 'runner_offline', t('servererrors.runnerOffline'));
     if (this.db.prepare(`SELECT id FROM paired_runner_turns WHERE runner_id=? AND status IN ('queued', 'running')`).get(runnerId)) {
-      throw new APIError(409, 'runner_busy', t('servererrors.runner_busy'));
+      throw new APIError(409, 'runner_busy', t('servererrors.runnerBusy'));
     }
     const jobId = randomUUID();
     this.db.prepare(`INSERT INTO paired_runner_turns (id,runner_id,client_id,text,status,created_at,deadline)

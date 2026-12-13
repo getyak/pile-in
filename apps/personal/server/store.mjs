@@ -96,7 +96,7 @@ export class PersonalStore {
 
   require(kind, key) {
     const value = this.get(kind, key);
-    if (!value) throw new APIError(404, 'not_found', t('servererrors.record_missing'));
+    if (!value) throw new APIError(404, 'not_found', t('servererrors.recordMissing'));
     return value;
   }
 
@@ -142,7 +142,7 @@ export class PersonalStore {
   assertExecutorReady(agentId) {
     const threads = this.list('thread');
     this.reconcileMatrixOwnAgentStops(threads);
-    if (threads.some(thread => thread.runs.some(run => run.stopUnconfirmed && (run.localAgentId || 'codex') === agentId)) || this.list('play_job').some(job => job.backend === agentId && ['unknown', 'stopping'].includes(job.status)) || this.list('agent_card_execution_fence').some(job => job.backend === agentId)) throw new APIError(409, 'local_agent_stop_unconfirmed', t('servererrors.local_agent_stop_unconfirmed'));
+    if (threads.some(thread => thread.runs.some(run => run.stopUnconfirmed && (run.localAgentId || 'codex') === agentId)) || this.list('play_job').some(job => job.backend === agentId && ['unknown', 'stopping'].includes(job.status)) || this.list('agent_card_execution_fence').some(job => job.backend === agentId)) throw new APIError(409, 'local_agent_stop_unconfirmed', t('servererrors.localAgentStopUnconfirmed'));
   }
 
   reconcileMatrixOwnAgentStops(threads = this.list('thread')) {
@@ -194,7 +194,7 @@ export class PersonalStore {
 
   idempotent(route, key, input, fn, previousInput) {
     if (typeof key !== 'string' || key.length < 8 || key.length > 160) {
-      throw new APIError(400, 'bad_request', t('servererrors.client_id_invalid'));
+      throw new APIError(400, 'bad_request', t('servererrors.clientIdInvalid'));
     }
     const fingerprint = digest(JSON.stringify(input));
     return this.transaction(() => {
@@ -202,7 +202,7 @@ export class PersonalStore {
       if (previous) {
         if (previous.fingerprint !== fingerprint &&
             (previousInput === undefined || previous.fingerprint !== digest(JSON.stringify(previousInput)))) {
-          throw new APIError(409, 'idempotency_conflict', t('servererrors.idempotency_conflict'));
+          throw new APIError(409, 'idempotency_conflict', t('servererrors.idempotencyConflict'));
         }
         return JSON.parse(previous.body);
       }
@@ -213,10 +213,10 @@ export class PersonalStore {
   }
 
   replay(route, key, input) {
-    if (typeof key !== 'string' || key.length < 8 || key.length > 160) throw new APIError(400, 'bad_request', t('servererrors.client_id_invalid'));
+    if (typeof key !== 'string' || key.length < 8 || key.length > 160) throw new APIError(400, 'bad_request', t('servererrors.clientIdInvalid'));
     const previous = this.db.prepare('SELECT fingerprint,body FROM idempotency WHERE route=? AND key=?').get(route, key);
     if (!previous) return { found: false };
-    if (previous.fingerprint !== digest(JSON.stringify(input))) throw new APIError(409, 'idempotency_conflict', t('servererrors.idempotency_conflict'));
+    if (previous.fingerprint !== digest(JSON.stringify(input))) throw new APIError(409, 'idempotency_conflict', t('servererrors.idempotencyConflict'));
     return { found: true, value: JSON.parse(previous.body) };
   }
 
@@ -311,9 +311,9 @@ export class PersonalStore {
   }
 
   appendRun(thread, input) {
-    if (thread.taskTeam?.finishedAt) throw new APIError(409, 'task_team_finished', t('servererrors.task_team_finished'));
+    if (thread.taskTeam?.finishedAt) throw new APIError(409, 'task_team_finished', t('servererrors.taskTeamFinished'));
     if (thread.runs.some((run) => (thread.kind !== 'group' || run.contactId === input.contactId) && (this.unresolved(run) || run.requiresReconciliation))) {
-      throw new APIError(409, 'unknown_execution', t('servererrors.unknown_execution'));
+      throw new APIError(409, 'unknown_execution', t('servererrors.unknownExecution'));
     }
     const pending = thread.runs.filter((run) => run.status === 'needs_input' && (thread.kind !== 'group' || run.contactId === input.contactId));
     if (!input.preservePending && (!input.reuseMessageId || (thread.kind === 'group' && input.contactId))) for (const previous of pending) {
