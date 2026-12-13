@@ -202,7 +202,7 @@ resolveLocale({ candidates: ["zh-TW"] });              // "zh-Hant"
 - `apps/marketing`：`locales.mjs`、`locales.test.mjs` 与 `test` 脚本；首页、Agent 页与指南页补齐四种语言共十二个页面语言组合，演示文案抽到 `src/demo-copy.js` 并按页面语言选取，`sitemap.mjs`、`public/sitemap.xml`、`public/llms.txt` 与 `vite.config.js` 登记全部路由，`seo.test.mjs` 改为按语言登记遍历；新增 `docs/getting-started.zh-TW.md` 与 `docs/getting-started.ja.md`。
 - 本设计文档与文档索引、client test ID 的更新。
 
-- 服务端请求错误补充：`servererrors` 覆盖设备配对、审批、账号、工作目录、附件和会话恢复等 API 错误。请求按语言返回提示，HTTP 状态码和错误码保持不变。无请求上下文时沿用简体中文。覆盖检查同时校验客户端和服务端词条及其占位符。后台任务写入的历史状态、模型指令和命令行提示仍需单独处理。
+- 服务端请求错误补充：`servererrors` 覆盖设备配对、审批、账号、工作目录、附件和会话恢复等 API 错误。另由 `serveractions` 处理工具范围、群聊邀请、项目读取、共同编辑、助手安装和调度校验。请求按语言返回提示，HTTP 状态码和错误码保持不变。无请求上下文时沿用简体中文。覆盖检查同时校验客户端和服务端词条及其占位符。后台任务写入的历史状态、模型指令和命令行提示仍需单独处理。
 
 未交付：`contact-presence.ts`、`contact-directory.mjs` 的中文是与其他层产生的值做比较的字面量，需要跨层配合才能迁移；服务端 `host-discovery.mjs` 下发的 `statusLabel` 与由它拼出的 `reason`（「已保存连接，发送时核对；沿用已有会话。」）仍是中文，客户端已改为渲染目录值；`apps/personal/friends.html` 的静态 `<title>` 与 `lang="zh-CN"` 仍是中文（运行时按语言覆盖）；默认所有者显示名「你」（持久化到服务端，改动涉及数据契约）仍是中文；服务端用户文案的其余文件（第二波后剩 75 个文件 / 792 行含中文，其中包含本轮按规则保留的持久化串与协议串）、`mcp-oauth.mjs` 的「服务没有签发令牌（…）」（嵌套模板，反向核对覆盖不到）与它的 HTML `lang="zh-CN"`（桌面回环回调与移动端回调都不在请求语言作用域内，该页今天在任何语言下都渲染简中）、旧 Matrix 工作区的语言选择入口、`apps/desktop/src/main/worker.mjs` 的启动提示与 `renderer/guest/index.html` 的静态标题、iOS 的 `.lproj`、移动端、账号级同步、lint 规则。
 

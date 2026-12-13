@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { access, mkdir, readFile, writeFile, rename, realpath, stat, lstat, mkdtemp, rm, chmod } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir } from 'node:os';
@@ -186,7 +187,7 @@ function registryDetails(item) {
   };
 }
 function cleanRegistry(body, platform, arch, previous, observedAt) {
-  if (!body || !Array.isArray(body.agents) || body.agents.length > 500) fail(502, 'invalid_registry', '官方目录格式暂不可用');
+  if (!body || !Array.isArray(body.agents) || body.agents.length > 500) fail(502, 'invalid_registry', t('serveractions.registryFormat'));
   const seen = new Set(),
     entries = [];
   for (const item of body.agents) {
@@ -771,10 +772,10 @@ export class AssistantManager {
     expectedVersion
   } = {}) {
     await this.ready;
-    if (this.closed) fail(503, 'manager_closed', '助手管理已停止');
-    if (!this.storageAvailable) fail(503, 'storage_unavailable', '助手管理目录暂不可写，请检查后再安装');
-    if (!safeId(agentId) || !['install', 'update'].includes(action) || typeof clientId !== 'string' || !clientId || clientId.length > 128 || /[\u0000\r\n]/.test(clientId)) fail(400, 'invalid_install', '请选择助手和安装操作');
-    if (expectedVersion !== undefined && !safeVersion(expectedVersion)) fail(400, 'invalid_version', '请选择目录中显示的版本');
+    if (this.closed) fail(503, 'manager_closed', t('serveractions.managerClosed'));
+    if (!this.storageAvailable) fail(503, 'storage_unavailable', t('serveractions.managerStorage'));
+    if (!safeId(agentId) || !['install', 'update'].includes(action) || typeof clientId !== 'string' || !clientId || clientId.length > 128 || /[\u0000\r\n]/.test(clientId)) fail(400, 'invalid_install', t('serveractions.installAction'));
+    if (expectedVersion !== undefined && !safeVersion(expectedVersion)) fail(400, 'invalid_version', t('serveractions.installVersion'));
     const fingerprint = hash({
         agentId,
         action,
@@ -782,22 +783,22 @@ export class AssistantManager {
       }),
       existing = this.state.requests[clientId];
     if (existing) {
-      if (existing.fingerprint !== fingerprint) fail(409, 'request_conflict', '这次安装请求内容已变化，请重新发起');
+      if (existing.fingerprint !== fingerprint) fail(409, 'request_conflict', t('serveractions.installChanged'));
       const op = this.state.operations.find(item => item.id === existing.operationId);
       if (op) return publicOperation(op);
-      fail(409, 'request_expired', '这次安装记录已归档，请重新发起');
+      fail(409, 'request_expired', t('serveractions.installArchived'));
     }
     let plan = this.descriptor(agentId);
     if (!plan) {
       await this.refresh();
       plan = this.descriptor(agentId);
     }
-    if (!plan) fail(409, 'install_unsupported', '这个助手暂不能自动安装，请查看项目主页或重新检查目录');
-    if (expectedVersion !== undefined && expectedVersion !== plan.version) fail(409, 'version_changed', '目录版本已更新，请重新检查后再安装');
+    if (!plan) fail(409, 'install_unsupported', t('serveractions.installUnsupported'));
+    if (expectedVersion !== undefined && expectedVersion !== plan.version) fail(409, 'version_changed', t('serveractions.catalogUpdated'));
     const runtime = packageRuntime(plan);
     if (runtime && !(await this.findCommand(runtime))) fail(409, `${runtime}_missing`, runtimeMissing[runtime]);
-    if (this.state.operations.some(op => op.agentId === agentId && ['queued', 'running'].includes(op.state))) fail(409, 'install_in_progress', '这个助手正在安装或升级');
-    if (this.closed) fail(503, 'manager_closed', '助手管理已停止');
+    if (this.state.operations.some(op => op.agentId === agentId && ['queued', 'running'].includes(op.state))) fail(409, 'install_in_progress', t('serveractions.installBusy'));
+    if (this.closed) fail(503, 'manager_closed', t('serveractions.managerClosed'));
     const entry = this.state.catalog.registry.find(item => item.id === agentId);
     const op = {
       id: `assistant_${randomUUID()}`,
@@ -859,7 +860,7 @@ export class AssistantManager {
     let staging;
     try {
       const plan = this.validatePlan(op._plan);
-      if (!plan) fail(400, 'invalid_plan', '安装信息已失效，请刷新目录');
+      if (!plan) fail(400, 'invalid_plan', t('serveractions.installExpired'));
       op.state = 'running';
       op.progress = '准备独立版本目录';
       op.updatedAt = this.stamp();
@@ -888,7 +889,7 @@ export class AssistantManager {
             signal: controller.signal,
             onChild: child => this.trackInstallerChild(op, controller, child)
           });
-          if (result.code !== 0) fail(503, 'install_failed', '安装未完成，请检查网络和运行环境后重试');
+          if (result.code !== 0) fail(503, 'install_failed', t('serveractions.installIncomplete'));
         };
         if (runtime === 'npm') {
           await runInstaller(['install', '--prefix', staging, '--no-audit', '--no-fund', '--save-exact', `${plan.package}@${plan.version}`]);
@@ -900,11 +901,11 @@ export class AssistantManager {
         fetch: this.fetch,
         signal: controller.signal
       });
-      if (controller.signal.aborted || this.closed) fail(409, 'install_interrupted', '安装已停止');
+      if (controller.signal.aborted || this.closed) fail(409, 'install_interrupted', t('serveractions.installStopped'));
       const directory = join('versions', op.agentId, `${plan.version}-${hash(plan).slice(0, 12)}`),
         final = join(this.root, directory),
         relativeCommand = relative(staging, command);
-      if (!safeRelative(relativeCommand)) fail(400, 'invalid_executable', '安装结果不可用');
+      if (!safeRelative(relativeCommand)) fail(400, 'invalid_executable', t('serveractions.installUnavailable'));
       await ownedDirectory(this.root, ['versions', op.agentId], {
         create: true
       });
@@ -988,7 +989,7 @@ export class AssistantManager {
       await this.queue.catch(() => {});
       await this.refreshing?.catch(() => {});
       await this.persistence;
-      if (this.hasPendingOperations()) fail(503, 'stop_unconfirmed', '安装进程停止尚未确认，暂不能切换或重置工作区');
+      if (this.hasPendingOperations()) fail(503, 'stop_unconfirmed', t('serveractions.installPending'));
     })();
     return this.closing;
   }

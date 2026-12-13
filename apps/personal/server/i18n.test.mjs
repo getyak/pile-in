@@ -1,6 +1,8 @@
 // The request-scoped language: a request states the language its client renders in.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { groupText } from './group-sharing.mjs';
+import { MCPAccess } from './mcp-access.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { activeServerLocale, t, withRequestLocale } from './i18n.mjs';
 
@@ -52,5 +54,19 @@ test('file limits and OAuth refusal codes remain intact in localized errors', ()
   });
   withRequestLocale({ 'accept-language': 'ja' }, () => {
     assert.equal(t('servererrors.oauthTokenRejected', { code: 'invalid_grant' }), 'サービスがトークンを発行しませんでした（invalid_grant）');
+  });
+});
+
+test('tool and group validation helpers use the current request language', () => {
+  const access = new MCPAccess({ list: () => [] });
+  withRequestLocale({ 'accept-language': 'en' }, () => {
+    assert.throws(() => access.save('unconfigured', {}), {
+      status: 400, code: 'invalid_mcp_access', message: 'Provide the complete tool scope and version.',
+    });
+  });
+  withRequestLocale({ 'accept-language': 'ja' }, () => {
+    assert.throws(() => groupText('abcdef', 5), {
+      status: 400, code: 'invalid_input', message: '5 文字以内で入力してください。',
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { APIError, id, now } from './store.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 import { artifactTools } from './artifact-tools.mjs';
@@ -61,17 +62,17 @@ export class CollaborationRuntime {
     this.service.notify({ threadId: thread.id }); return { threadId: thread.id, runId: run.id };
   }
   approvedRevision(work) { const grant = this.store.require('capability_grant', work.grantId); return (grant.producedRevisionIds || []).at(-1) || grant.baseRevisionId || null; }
-  finalContext(work) { const grant = this.store.require('capability_grant', work.grantId), thread = this.store.require('thread', work.threadId), participant = work.participants.find(item => !grant.revokedContacts.includes(item.contactId) && thread.memberIds.includes(item.contactId)); if (!participant) fail('grant_revoked', '本轮已经没有可继续验收的获准参与者'); return { mode: 'work', grantId: work.grantId, contactId: participant.contactId, workId: work.id }; }
+  finalContext(work) { const grant = this.store.require('capability_grant', work.grantId), thread = this.store.require('thread', work.threadId), participant = work.participants.find(item => !grant.revokedContacts.includes(item.contactId) && thread.memberIds.includes(item.contactId)); if (!participant) fail('grant_revoked', t('serveractions.participants')); return { mode: 'work', grantId: work.grantId, contactId: participant.contactId, workId: work.id }; }
   requireDocumentEntry(work, revision) {
     const { entryPath } = this.service.artifacts.documentPresentation(revision);
-    if (!entryPath) fail('document_entry_required', '正文尚未交付。请在提交时指定要打开的正文文件。');
-    if (!allowedPath(work.publishPaths || ['**'], entryPath)) fail('document_entry_not_shared', '正文入口不在本轮交付的文件范围内');
+    if (!entryPath) fail('document_entry_required', t('serveractions.mainRequired'));
+    if (!allowedPath(work.publishPaths || ['**'], entryPath)) fail('document_entry_not_shared', t('serveractions.mainOutside'));
   }
   finalize(work) {
     const expected = this.approvedRevision(work), artifact = this.store.require('workspace_artifact', work.artifactId);
     try {
       this.service.grant(this.finalContext(work));
-      if (!expected || artifact.headRevisionId !== expected) fail('version_conflict', '作品有未纳入本轮授权的新版本，未共享或覆盖该版本');
+      if (!expected || artifact.headRevisionId !== expected) fail('version_conflict', t('serveractions.versionExcluded'));
       const checks = this.service.artifacts.check(expected, this.finalContext(work), { final: true });
       work.finalRevisionId = expected; work.finalChecks = checks;
       if (!checks.passed) { work.status = 'blocked'; this.store.put('collaboration', work); return; }
@@ -90,7 +91,7 @@ export class CollaborationRuntime {
   resumeAfterLocal(artifactId) { for (const work of this.store.list('collaboration').filter(work => work.artifactId === artifactId && work.status === 'waiting_local_changes' && work.steps.every(finished))) this.finalize(work); }
   ensureArtifact(work, context) {
     this.service.workInput(work);
-    if (work.artifactId && this.store.require('workspace_artifact', work.artifactId).headRevisionId !== this.approvedRevision(work)) fail('version_conflict', '作品已有未批准的新版本，请重新审核；尚未共享该版本');
+    if (work.artifactId && this.store.require('workspace_artifact', work.artifactId).headRevisionId !== this.approvedRevision(work)) fail('version_conflict', t('serveractions.versionReview'));
     if (!work.artifactId) {
       this.store.transaction(() => {
         const artifact = this.service.artifacts.create({ title: work.title, kind: work.kind }, context), grant = this.store.require('capability_grant', work.grantId);
@@ -112,7 +113,7 @@ export class CollaborationRuntime {
     work = this.store.require('collaboration', work.id);
     if (!work.artifactId || work.publishRevoked || !revisionId) return;
     const grant = this.store.require('capability_grant', work.grantId), revision = this.service.artifacts.revision(work.artifactId, revisionId);
-    if (!grant.producedRevisionIds.includes(revisionId) || revision.state !== 'committed' || !revision.deliveredAt) fail('permission_required', '只能共享本轮实际产生并已交付的版本');
+    if (!grant.producedRevisionIds.includes(revisionId) || revision.state !== 'committed' || !revision.deliveredAt) fail('permission_required', t('serveractions.versionScope'));
     const existing = this.store.list('artifact_link').find(link => link.artifactId === work.artifactId && link.threadId === work.threadId);
     const version = (existing?.version || 0) + 1;
     this.store.put('artifact_link', { id: existing?.id || id('link'), artifactId: work.artifactId, threadId: work.threadId, revisionId, follow: false, paths: work.publishPaths || ['**'],
@@ -129,7 +130,7 @@ export class CollaborationRuntime {
     let stage;
     if (current.resumeStageId) {
       stage = this.store.require('artifact_stage', current.resumeStageId);
-      if (stage.contactId !== context.contactId || stage.artifactId !== artifact.id) fail('step_not_owned', '保留副本不属于这个步骤');
+      if (stage.contactId !== context.contactId || stage.artifactId !== artifact.id) fail('step_not_owned', t('serveractions.copyScope'));
       stage.runId = runId; this.store.put('artifact_stage', stage); delete current.resumeStageId;
     } else stage = this.service.artifacts.stage(artifact.id, runId, artifact.headRevisionId, context);
     current.stageId = stage.id; this.store.put('collaboration', refreshed);
@@ -140,9 +141,9 @@ export class CollaborationRuntime {
     if (name === 'collaboration_status' || name === 'task_claim') return { workId: work.id, artifactId: work.artifactId, stepId: step.id, task: step.task, writePaths: step.writePaths,
       steps: work.steps.map(item => ({ id: item.id, contactId: item.contactId, task: item.task, status: item.status, dependencies: item.dependencies })), messages: work.messages.filter(item => item.toContactId === context.contactId) };
     if (name === 'artifact_write') {
-      if (step.submittedRevisionId) fail('step_already_submitted', '本步骤已经提交，请完成步骤或提出新的子步骤');
+      if (step.submittedRevisionId) fail('step_already_submitted', t('serveractions.stepSubmitted'));
       args = { ...args, path: args.path.normalize('NFC') };
-      if (!allowedPath(step.writePaths, args.path)) fail('permission_required', '文件不在本步骤的修改范围内');
+      if (!allowedPath(step.writePaths, args.path)) fail('permission_required', t('serveractions.fileScope'));
       return this.service.artifacts.write(context.stageId, args, context);
     }
     if (name === 'artifact_check') {
@@ -152,8 +153,8 @@ export class CollaborationRuntime {
     if (name === 'artifact_submit') {
       if (step.submittedRevisionId) return { artifactId: work.artifactId, revisionId: step.submittedRevisionId, alreadySubmitted: true };
       const entryPath = args.entryPath?.normalize('NFC');
-      if (entryPath && !allowedPath(step.writePaths, entryPath)) fail('permission_required', '正文入口不在本步骤的修改范围内');
-      if (entryPath && !allowedPath(work.publishPaths || ['**'], entryPath)) fail('document_entry_not_shared', '正文入口不在本轮交付的文件范围内');
+      if (entryPath && !allowedPath(step.writePaths, entryPath)) fail('permission_required', t('serveractions.mainScope'));
+      if (entryPath && !allowedPath(work.publishPaths || ['**'], entryPath)) fail('document_entry_not_shared', t('serveractions.mainOutside'));
       const contribution = this.service.artifacts.submit(context.stageId, context, { entryPath }); contribution.summary = args.summary; this.store.put('artifact_contribution', contribution);
       const lastDocumentStep = work.kind === 'document' && work.steps.every(item => item.id === step.id || finished(item));
       const result = this.service.artifacts.integrate(contribution.id, context, {
@@ -165,17 +166,17 @@ export class CollaborationRuntime {
       return { artifactId: work.artifactId, revisionId: result.revision.id, contributionId: contribution.id, checks: result.checks, materializationState: result.artifact.materializationState };
     }
     if (name === 'task_complete') {
-      if (!step.submittedRevisionId) fail('contribution_required', '请先通过工具提交这次实际修改，再确认步骤完成');
+      if (!step.submittedRevisionId) fail('contribution_required', t('serveractions.submitFirst'));
       step.completionRequested = true; step.summary = args.summary; this.store.put('collaboration', work); return { stepId: step.id, state: 'completion_requested', notice: '执行器结束后由宿主确认完成' };
     }
     if (name === 'task_delegate') {
-      if (work.steps.length >= 24) fail('budget_exceeded', '本轮共创已达到 24 个步骤');
+      if (work.steps.length >= 24) fail('budget_exceeded', t('serveractions.stepLimit'));
       const participant = grant.participants.find(item => item.contactId === args.contactId);
-      if (!participant || grant.revokedContacts.includes(args.contactId)) fail('permission_required', '这位伙伴不在已批准的参与范围内');
+      if (!participant || grant.revokedContacts.includes(args.contactId)) fail('permission_required', t('serveractions.partnerScope'));
       const writePaths = args.writePaths || participant.writePaths;
-      if (writePaths.some(path => !allowedPath(participant.writePaths, path))) fail('permission_required', '派工不能扩大这位伙伴的修改范围');
+      if (writePaths.some(path => !allowedPath(participant.writePaths, path))) fail('permission_required', t('serveractions.delegateScope'));
       const dependencies = args.dependsOnStepIds || [];
-      if (dependencies.some(dependency => dependency === step.id || !work.steps.some(item => item.id === dependency))) fail('invalid_dependency', '子步骤不能依赖仍在等待它的父步骤');
+      if (dependencies.some(dependency => dependency === step.id || !work.steps.some(item => item.id === dependency))) fail('invalid_dependency', t('serveractions.parentWait'));
       const lineage = [step], seen = new Set([step.id]);
       for (let ancestor = work.steps.find(item => item.id === step.parentId); ancestor && !seen.has(ancestor.id);
         ancestor = work.steps.find(item => item.id === ancestor.parentId)) {
@@ -188,23 +189,23 @@ export class CollaborationRuntime {
       work.steps.push(child); this.store.put('collaboration', work); return { stepId: child.id, state: 'queued', notice: '派工已保存，没有等待子步骤完成；需要等待时使用 task_yield 释放执行槽' };
     }
     if (name === 'task_yield') {
-      if (!args.waitForStepIds.length || args.waitForStepIds.some(dependency => dependency === step.id || !work.steps.some(item => item.id === dependency))) fail('invalid_dependency', '请指定要等待的真实子步骤');
+      if (!args.waitForStepIds.length || args.waitForStepIds.some(dependency => dependency === step.id || !work.steps.some(item => item.id === dependency))) fail('invalid_dependency', t('serveractions.childRequired'));
       const dependencies = [...new Set([...step.dependencies, ...args.waitForStepIds])];
       const reaches = (from, target, seen = new Set()) => { if (from === target) return true; if (seen.has(from)) return false; seen.add(from); return (work.steps.find(item => item.id === from)?.dependencies || []).some(next => reaches(next, target, seen)); };
-      if (dependencies.some(dependency => reaches(dependency, step.id))) fail('dependency_cycle', '等待将产生循环依赖，请调整分工');
+      if (dependencies.some(dependency => reaches(dependency, step.id))) fail('dependency_cycle', t('serveractions.cycle'));
       if (!step.submittedRevisionId) {
         const staged = this.service.artifacts.readStage(context.stageId, context).files, base = this.service.artifacts.revision(work.artifactId, this.store.require('artifact_stage', context.stageId).baseRevisionId);
-        if (staged.length !== Object.keys(base.files).length || staged.some(file => base.files[file.path]?.sha256 !== file.sha256)) fail('unsubmitted_changes', '先提交当前修改，或在开始写文件前派工并等待；工作副本已保留');
+        if (staged.length !== Object.keys(base.files).length || staged.some(file => base.files[file.path]?.sha256 !== file.sha256)) fail('unsubmitted_changes', t('serveractions.workingCopy'));
       }
       step.dependencies = dependencies; step.checkpoint = args.checkpoint; step.status = 'waiting_dependency'; this.store.put('collaboration', work);
       return { stepId: step.id, state: step.status, notice: '工作检查点已保存，请结束本次回复；执行器关闭后会释放槽并安排依赖' };
     }
     if (name === 'collaboration_message') {
-      if (!grant.participants.some(item => item.contactId === args.contactId) || grant.revokedContacts.includes(args.contactId)) fail('permission_required', '只能向已批准的伙伴交接');
+      if (!grant.participants.some(item => item.contactId === args.contactId) || grant.revokedContacts.includes(args.contactId)) fail('permission_required', t('serveractions.handoff'));
       const message = { id: id('handoff'), fromContactId: context.contactId, toContactId: args.contactId, text: args.text, createdAt: now() };
       work.messages.push(message); this.store.put('collaboration', work); return { messageId: message.id, state: 'saved' };
     }
-    fail('tool_unavailable', '这个工具不能在当前阶段执行');
+    fail('tool_unavailable', t('serveractions.stage'));
   }
   halt(work, step, reason) {
     step.status = 'blocked'; step.error = haltMessages[reason];
@@ -325,7 +326,7 @@ export class CollaborationRuntime {
   resumePreviews() { for (const work of this.store.list('collaboration').filter(item => item.status === 'waiting_preview')) this.requestPreview(work); }
   recordPreviewCheck(workId, revisionId, checks) {
     const work = this.store.require('collaboration', workId);
-    if (work.status !== 'waiting_preview' || work.finalRevisionId !== revisionId) fail('version_conflict', '预览检查不属于当前待交付版本');
+    if (work.status !== 'waiting_preview' || work.finalRevisionId !== revisionId) fail('version_conflict', t('serveractions.preview'));
     const artifact = this.store.require('workspace_artifact', work.artifactId);
     this.service.grant(this.finalContext(work));
     work.previewChecks = { passed: checks?.passed === true && Array.isArray(checks.errors) && checks.errors.length === 0, errors: (checks?.errors || ['预览未返回检查记录']).slice(0, 30).map(text => String(text).slice(0, 500)), viewports: checks?.viewports || [], checkedAt: now(), scope: 'native_page_load_and_narrow_layout', revisionId };
@@ -359,19 +360,19 @@ export class CollaborationRuntime {
         return this.revokeWork(workId, '所有者停止本轮创作');
       } else if (body.action === 'retry') {
         const step = work.steps.find(item => item.id === body.stepId);
-        if (!step || step.status !== 'blocked' || work.status === 'unknown' || work.steps.some(item => item.activeRunId) || thread.runs.some(run => run.collaboration?.workId === workId && (run.status === 'unknown' || run.stopUnconfirmed || run.requiresReconciliation))) fail('reconciliation_required', '原执行或停止状态尚未核查，不能重复执行');
+        if (!step || step.status !== 'blocked' || work.status === 'unknown' || work.steps.some(item => item.activeRunId) || thread.runs.some(run => run.collaboration?.workId === workId && (run.status === 'unknown' || run.stopUnconfirmed || run.requiresReconciliation))) fail('reconciliation_required', t('serveractions.rerun'));
         this.service.grant({ grantId: work.grantId, contactId: step.contactId });
-        if (step.submittedRevisionId) fail('contribution_already_saved', '这次贡献已经保存，请通过新的讨论计划继续；不会重复提交');
+        if (step.submittedRevisionId) fail('contribution_already_saved', t('serveractions.contribution'));
         step.status = 'queued'; step.resumeStageId = step.stageId; work.status = 'queued'; delete step.error; delete work.haltReason;
       } else if (body.action === 'reconcile') {
         const step = work.steps.find(step => step.id === body.stepId), run = thread.runs.find(run => run.id === body.runId);
-        if (body.confirmedStopped !== true) fail('process_stop_confirmation_required', '请先核查对应执行器已停止，并查看已保存的版本和回执');
-        if (!step || !run || step.runIds.at(-1) !== run.id || step.status !== 'unknown' || !['abandon', 'adopt_saved'].includes(body.choice)) fail('version_conflict', '原未确认步骤已改变，请重新核查');
+        if (body.confirmedStopped !== true) fail('process_stop_confirmation_required', t('serveractions.verifyStop'));
+        if (!step || !run || step.runIds.at(-1) !== run.id || step.status !== 'unknown' || !['abandon', 'adopt_saved'].includes(body.choice)) fail('version_conflict', t('serveractions.stepChanged'));
         run.status = body.choice === 'adopt_saved' ? 'completed' : 'cancelled'; run.stopUnconfirmed = false; run.requiresReconciliation = false; run.cancelPending = false; run.reconciliation = { source: 'owner_confirmed_stopped', choice: body.choice, checkedAt: now() };
-        if (body.choice === 'adopt_saved') { const contribution = this.store.get('artifact_contribution', step.contributionId); if (!contribution || contribution.state !== 'integrated' || contribution.runId !== run.id || contribution.revisionId !== step.submittedRevisionId) fail('contribution_required', '没有可按此执行身份核对的已整合贡献'); this.service.artifacts.revision(work.artifactId, contribution.revisionId); step.status = 'completed'; work.status = 'queued'; delete work.haltReason; }
+        if (body.choice === 'adopt_saved') { const contribution = this.store.get('artifact_contribution', step.contributionId); if (!contribution || contribution.state !== 'integrated' || contribution.runId !== run.id || contribution.revisionId !== step.submittedRevisionId) fail('contribution_required', t('serveractions.mergedContribution')); this.service.artifacts.revision(work.artifactId, contribution.revisionId); step.status = 'completed'; work.status = 'queued'; delete work.haltReason; }
         else { step.status = 'cancelled'; work.status = 'cancelled'; const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant); }
         delete step.activeRunId; this.store.put('thread', thread);
-      } else fail('invalid_control', '请选择停止或重试一个已核查失败的步骤');
+      } else fail('invalid_control', t('serveractions.failedStep'));
       this.store.put('collaboration', work); return work;
     });
     if (body.action === 'retry' || (body.action === 'reconcile' && body.choice === 'adopt_saved')) this.enqueueNext(workId);
