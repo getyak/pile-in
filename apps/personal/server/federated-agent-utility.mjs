@@ -10,6 +10,7 @@ import { friendAgentDisplayName, friendAgentProfileLifetime, friendConversationC
 import { FederatedAgentDirectory, readFederatedAgentDirectory, shareableIdentityPaths, validIdentityText } from './federated-agent-directory.mjs';
 import { APIError, digest } from './store.mjs';
 import { callerProjectReceipt, registerCallerProjectOwner, saveCallerProjectResult, selectedCallerProject } from './caller-project-result.mjs';
+import { t } from './i18n.mjs';
 
 const runtimeBindings = 'federated_agent_runtime_binding';
 const peerDirectories = 'federated_agent_peer_cards';
@@ -21,9 +22,9 @@ const rejectedCalls = 'federated_agent_rejected_call';
 const outgoingIdentity = 'federated_agent_outgoing_identity';
 const workspaceProposals = 'agent_workspace_proposal';
 const maxLease = 60_000;
-const paused = () => new APIError(503, 'agent_call_authority_paused', '正在等待当前加密好友关系的同步凭据');
-const changed = () => new APIError(403, 'agent_call_access_changed', '当前 Matrix 账号、来源设备或好友关系已变化');
-const invalid = () => new APIError(400, 'federated_authority_invalid', '联邦调用凭据格式无效');
+const paused = () => new APIError(503, 'agent_call_authority_paused', t('serverconnect.federated.credentialsPending'));
+const changed = () => new APIError(403, 'agent_call_access_changed', t('serverconnect.federated.identityChanged'));
+const invalid = () => new APIError(400, 'federated_authority_invalid', t('serverconnect.federated.credentialsInvalid'));
 const token = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,512}$/u.test(value);
 const mxid = value => token(value) && /^@[^:]+:.+$/.test(value);
 const roomId = value => token(value) && value.startsWith('!') && value.length > 1;
@@ -318,7 +319,7 @@ export class FederatedAgentUtility {
 
   async #replace(input) {
     const snapshot = readSnapshot(input, this.clock());
-    if (this.snapshot && snapshot.sequence <= this.snapshot.sequence) throw new APIError(409, 'federated_authority_version_conflict', '联邦作用范围已更新');
+    if (this.snapshot && snapshot.sequence <= this.snapshot.sequence) throw new APIError(409, 'federated_authority_version_conflict', t('serverconnect.federated.scopeUpdated'));
     if (!sameOwner(snapshot.owner, this.snapshot?.owner)) this.proof = null;
     this.snapshot = snapshot;
     for (const publication of this.publishing) {
@@ -506,7 +507,7 @@ export class FederatedAgentUtility {
         }
       } else if (canonical(rejected.recipientDevice) !== canonical(device) || rejected.event.publicationId !== envelope.publicationId) throw changed();
       else if (rejected.fingerprint && rejected.fingerprint !== fingerprint) {
-        throw new APIError(409, 'idempotency_conflict', '相同的调用标识对应不同请求内容');
+        throw new APIError(409, 'idempotency_conflict', t('serverconnect.federated.idempotencyConflict'));
       }
       const transactionId = digest(canonical(['device-rejection', id, envelope.transactionId]));
       if (rejected?.transactionId !== transactionId) {
@@ -699,14 +700,14 @@ export class FederatedAgentUtility {
       if (this.host.suspended) throw paused();
       const target = this.#deviceCards(channel, scopeKey).find(({ card, device }) => card.publicationId === publicationId &&
         targetKey(card.publicationId, device) === selectedTarget);
-      if (!target?.card.allowTemplateImport) throw new APIError(403, 'agent_template_unavailable', '这位好友当前没有开放这个模板');
-      if (templateKey(target.card) !== input.templateKey) throw new APIError(409, 'agent_template_changed', '模板版本已变化，请重新打开并选择文件');
+      if (!target?.card.allowTemplateImport) throw new APIError(403, 'agent_template_unavailable', t('serverconnect.federated.templateUnavailable'));
+      if (templateKey(target.card) !== input.templateKey) throw new APIError(409, 'agent_template_changed', t('serverconnect.federated.templateChanged'));
       const revisions = files.map(file => {
         const original = target.card.identityFiles?.find(candidate => candidate.path === file.path && candidate.revision === file.revision && candidate.shareId === file.shareId);
-        if (!original) throw new APIError(409, 'agent_template_changed', '模板版本已变化，请重新打开并选择文件');
+        if (!original) throw new APIError(409, 'agent_template_changed', t('serverconnect.federated.templateChanged'));
         return { path: original.path, text: original.text };
       });
-      if (!this.#templateRuntimes().some(option => option.id === localAgentId)) throw new APIError(409, 'local_agent_unavailable', '请选择已经就绪的本机运行器');
+      if (!this.#templateRuntimes().some(option => option.id === localAgentId)) throw new APIError(409, 'local_agent_unavailable', t('serverconnect.federated.localRunnerRequired'));
       return this.application.createAgentFromTemplate({ name, localAgentId, files: revisions, ...directory });
     });
     this.host.options.onChange?.({ contactId: result.contactId });
@@ -992,7 +993,7 @@ export class FederatedAgentUtility {
     const ownEnabled = new Set(publications.filter(agent => agent.ownerMxid === owner.ownerMxid).map(agent => agent.agentId));
     const own = candidates.map(candidate => ({ agentId: candidate.agentId, name: candidate.name, enabled: ownEnabled.has(candidate.agentId) }));
     for (const agentId of ownEnabled) {
-      if (!candidates.some(candidate => candidate.agentId === agentId)) own.push({ agentId, name: '当前不可用的 Agent', enabled: true });
+      if (!candidates.some(candidate => candidate.agentId === agentId)) own.push({ agentId, name: t('serverconnect.federated.agentUnavailable'), enabled: true });
     }
     const relatedPeers = new Set([...group.members.keys(), ...this.store.list('agent_call_request').flatMap(record =>
       record.scope.ownerMxid === owner.ownerMxid && record.scope.roomId === groupRoomId ? [record.scope.callerMxid] : [])]);

@@ -3,6 +3,7 @@ import { APIError, digest } from './store.mjs';
 import { avatarChoices, normalizeAgentAvatar } from './agent-avatar.mjs';
 import { normalizeEmail } from './friends-account.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
+import { t } from './i18n.mjs';
 
 export const agentCardActions = {
   'card-create': ['clientId', 'localAgentId', 'name', 'description', 'audience', 'recipient', 'shareDuration', 'requireApproval', 'profile', 'onboarding', 'mobileSource'],
@@ -62,18 +63,18 @@ const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const friendPattern = /^AR-(?:[0-9A-F]{4}-){2}[0-9A-F]{4}$/;
 const randomToken = () => randomBytes(32).toString('base64url');
 const error = (status, code, message) => new APIError(status, code, message);
-const invalid = () => error(400, 'invalid_input', '请检查分享信息');
-const unavailable = () => error(404, 'card_unavailable', '这张 Agent 名片已失效');
-const required = () => error(401, 'card_conversation_required', '请从名片开启对话');
-const denied = () => error(403, 'card_access_denied', '这次对话的授权已失效');
-const shareEnded = () => error(403, 'card_share_expired', '这次分享已到期，仅可查看已有对话');
-const mismatch = () => error(403, 'card_recipient_mismatch', '当前账号不是这张名片的受邀者');
-const stale = () => error(409, 'card_request_changed', '对话申请已变化，请刷新后重试');
-const revokedShare = () => error(409, 'card_share_revoked', '上次分享已撤销，请创建新链接');
-const shareChanged = () => error(409, 'card_share_changed', '这份分享已变化，请刷新后确认');
-const notRenewable = () => error(409, 'card_share_not_renewable', '这份分享无法续期，请检查状态或创建新链接');
-const invalidHandoff = () => error(409, 'card_handoff_invalid', '打开 App 的授权已失效，请从原网页重试');
-const limited = () => error(429, 'card_rate_limited', '这张名片的使用量已达上限，请稍后重试');
+const invalid = () => error(400, 'invalid_input', t('serverconnect.card.invalidInput'));
+const unavailable = () => error(404, 'card_unavailable', t('serverconnect.card.unavailable'));
+const required = () => error(401, 'card_conversation_required', t('serverconnect.card.conversationRequired'));
+const denied = () => error(403, 'card_access_denied', t('serverconnect.card.accessDenied'));
+const shareEnded = () => error(403, 'card_share_expired', t('serverconnect.card.shareExpired'));
+const mismatch = () => error(403, 'card_recipient_mismatch', t('serverconnect.card.recipientMismatch'));
+const stale = () => error(409, 'card_request_changed', t('serverconnect.card.requestChanged'));
+const revokedShare = () => error(409, 'card_share_revoked', t('serverconnect.card.shareRevoked'));
+const shareChanged = () => error(409, 'card_share_changed', t('serverconnect.card.shareChanged'));
+const notRenewable = () => error(409, 'card_share_not_renewable', t('serverconnect.card.shareNotRenewable'));
+const invalidHandoff = () => error(409, 'card_handoff_invalid', t('serverconnect.card.handoffInvalid'));
+const limited = () => error(429, 'card_rate_limited', t('serverconnect.card.rateLimited'));
 
 function validate(pattern, value) {
   if (typeof value !== 'string' || !pattern.test(value)) throw invalid();
@@ -88,7 +89,7 @@ function field(value, limit, optional = false) {
 // Text a person typed is refused before it is trimmed. A finished Agent reply keeps field(), so a job result
 // that happens to carry a control character is not turned into a failed job.
 function draftField(value, limit, optional = false) {
-  if (hasControlCharacters(value)) throw error(400, controlCharacterCode, '内容里有不可见的控制字符，请删掉后再发送。');
+  if (hasControlCharacters(value)) throw error(400, controlCharacterCode, t('serverconnect.card.controlCharacters'));
   return field(value, limit, optional);
 }
 
@@ -286,13 +287,13 @@ export class AgentCardSharing {
       if (!conversation) {
         if (this.shareExpired(card)) throw unavailable();
         if (card.audience !== 'public' && !this.eligible(card, ctx.session)) {
-          if (!ctx.session) throw error(401, 'card_login_required', '请验证受邀邮箱后继续');
+          if (!ctx.session) throw error(401, 'card_login_required', t('serverconnect.card.loginRequired'));
           throw mismatch();
         }
         throw required();
       }
       if (input.conversationId !== undefined && validate(uuidPattern, input.conversationId) !== conversation.id) {
-        throw error(409, 'card_conversation_changed', '当前对话已切换，请重新打开名片');
+        throw error(409, 'card_conversation_changed', t('serverconnect.card.conversationChanged'));
       }
       if (action === 'card-view') return this.view(card, conversation);
       if (action === 'card-observe-read' || action === 'card-open-read') {
@@ -321,8 +322,8 @@ export class AgentCardSharing {
       return this.handoff(conversation, accountSessionHash);
     }
     if (accountAgentCardActions.has(action)) {
-      if (!ctx.session) throw error(401, 'friend_login_required', '请先登录 Pile In 账号');
-      if (input.actorCode !== ctx.session.code) throw error(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+      if (!ctx.session) throw error(401, 'friend_login_required', t('servercore.friends.loginRequired'));
+      if (input.actorCode !== ctx.session.code) throw error(409, 'friend_login_changed', t('serverconnect.card.loginChanged'));
       if (action === 'card-received') return this.received(input, ctx.session, ctx.origin);
       if (action === 'card-received-portrait') {
         const [card] = this.receivedRows(ctx.session.code, { cardId: validate(uuidPattern, input.cardId) });
@@ -681,7 +682,7 @@ export class AgentCardSharing {
       const sessionBinding = this.accounts.mac('received-card-browser-session-v1', ctx.browserSessionHash, card.id, conversation.id);
       if (input.sessionBinding !== undefined) {
         if (validate(/^[a-f0-9]{64}$/, input.sessionBinding) !== sessionBinding) {
-          throw error(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+          throw error(409, 'friend_login_changed', t('serverconnect.card.loginChanged'));
         }
         return { confirmed: true };
       }
@@ -949,10 +950,10 @@ export class AgentCardSharing {
     if (this.shareExpired(card, now)) throw unavailable();
     const guest = card.audience === 'public';
     if (!guest) {
-      if (!session) throw error(401, 'card_login_required', '请验证受邀邮箱后继续');
+      if (!session) throw error(401, 'card_login_required', t('serverconnect.card.loginRequired'));
       if (!this.eligible(card, session)) throw mismatch();
       if (this.invitationDeclined(card.id, session.code)) {
-        throw error(403, 'card_invitation_declined', '你已拒绝这次邀请，可以请对方重新分享');
+        throw error(403, 'card_invitation_declined', t('serverconnect.card.invitationDeclined'));
       }
     }
     const count = this.db.prepare('SELECT count(*) AS n FROM agent_card_conversations WHERE card_id=? AND created_at>?')
@@ -1129,7 +1130,7 @@ export class AgentCardSharing {
       const current = this.conversation(conversation.id);
       const access = this.access(current, now);
       if (access === 'denied' || requireAllowed && access !== 'allowed') throw denied();
-      if (access === 'pending' || this.busy(conversation.id)) throw error(409, 'card_busy', '请等上一条消息处理完再发送');
+      if (access === 'pending' || this.busy(conversation.id)) throw error(409, 'card_busy', t('serverconnect.card.busy'));
       const conversationUsage = this.db.prepare("SELECT count(*) AS n FROM agent_card_messages WHERE conversation_id=? AND role='visitor'")
         .get(conversation.id);
       const cardUsage = this.db.prepare(`SELECT count(*) AS n FROM agent_card_messages m JOIN agent_card_conversations c ON c.id=m.conversation_id
@@ -1277,7 +1278,7 @@ export class AgentCardSharing {
       if (!sessionHash || !this.db.prepare(`SELECT 1 FROM friend_login_sessions
         WHERE token_hash=? AND code=? AND device_key=? AND browser=? AND expires_at>?`)
         .get(sessionHash, session.code, session.device, Number(browser), now)) {
-        throw error(401, 'friend_login_required', '请先登录 Pile In 账号');
+        throw error(401, 'friend_login_required', t('servercore.friends.loginRequired'));
       }
       const card = this.db.prepare(`SELECT a.* FROM agent_cards a JOIN agent_card_conversations c ON c.card_id=a.id
         WHERE c.id=? AND a.owner=?`).get(id, session.code);

@@ -1,6 +1,7 @@
 import { normalizeAgentAvatar } from './agent-avatar.mjs';
 import { canonical } from './decisions.mjs';
 import { APIError, digest, id } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const kind = 'federated_agent_directory';
 const maxAgents = 30;
@@ -22,12 +23,12 @@ const cardFields = ['agentId', 'publicationId', 'publicationVersion', 'name', 'a
 export const shareableIdentityPaths = ['IDENTITY.md', 'SOUL.md', 'AGENTS.md'];
 export const validIdentityText = text => typeof text === 'string' && Buffer.byteLength(text) <= 2048 && !text.includes('\0');
 
-const badDirectory = () => new APIError(400, 'federated_agent_directory_invalid', '好友的 Agent 名片目录格式无效');
-const friendUnverified = () => new APIError(403, 'federated_agent_friend_unverified', '请先确认当前加密好友会话与成员身份');
-const revisionConflict = () => new APIError(409, 'federated_agent_directory_conflict', '展示列表已更新，请刷新后重新确认');
-const agentUnavailable = () => new APIError(409, 'federated_agent_unavailable', '所选 Agent 已不可发布，请刷新后重新选择');
-const invalidSkill = () => new APIError(400, 'federated_agent_invalid_skill', '请选择该 Agent 当前可发布的技能名称');
-const invalidIdentity = () => new APIError(409, 'federated_agent_identity_changed', '已分享的身份版本发生变化，请刷新后选择当前版本');
+const badDirectory = () => new APIError(400, 'federated_agent_directory_invalid', t('serverconnect.federated.directoryInvalid'));
+const friendUnverified = () => new APIError(403, 'federated_agent_friend_unverified', t('serverconnect.federated.friendUnverified'));
+const revisionConflict = () => new APIError(409, 'federated_agent_directory_conflict', t('serverconnect.federated.directoryConflict'));
+const agentUnavailable = () => new APIError(409, 'federated_agent_unavailable', t('serverconnect.federated.agentUnpublishable'));
+const invalidSkill = () => new APIError(400, 'federated_agent_invalid_skill', t('serverconnect.federated.skillInvalid'));
+const invalidIdentity = () => new APIError(409, 'federated_agent_identity_changed', t('serverconnect.federated.identityVersionChanged'));
 
 function readIdentityFiles(value, withText = false) {
   if (value === undefined) return [];
@@ -166,7 +167,7 @@ export class FederatedAgentDirectory {
     const revision = (previous?.revision ?? 0) + 1;
     const fits = value => Buffer.byteLength(JSON.stringify({ version: 1, revision, cards: value })) <= maxDirectoryBytes;
     if (!fits(cards)) {
-      if (enforceSize) throw new APIError(400, 'federated_agent_directory_too_large', '这位好友的分享目录超过大小限制，请减少已选文件或技能');
+      if (enforceSize) throw new APIError(400, 'federated_agent_directory_too_large', t('serverconnect.federated.directoryTooLarge'));
       // Optional details can be compacted to deliver a current directory, including withdrawals.
       const minimal = cards.map(({ identityFiles: _identity, allowTemplateImport: _template, ...card }) => ({ ...card, skills: [] }));
       while (!fits(minimal)) minimal.pop();

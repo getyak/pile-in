@@ -1,9 +1,10 @@
 import { APIError, digest, now } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const kind = 'federated_call_workspace_edit';
 const draftKey = (jobId, path) => `fedit_${digest(JSON.stringify([jobId, path])).slice(0, 40)}`;
-const invalid = () => new APIError(400, 'invalid_workspace_edit', '只能为获准的工作区文档提出纯文本修改');
-const changed = () => new APIError(409, 'workspace_edit_changed', '修改草稿已更新，请重新核对');
+const invalid = () => new APIError(400, 'invalid_workspace_edit', t('serverconnect.federated.editInvalid'));
+const changed = () => new APIError(409, 'workspace_edit_changed', t('serverconnect.federated.editChanged'));
 
 export function editableWorkspaceDocument(path) {
   return typeof path === 'string' && /^(docs|blogs|canvas)\//.test(path);
