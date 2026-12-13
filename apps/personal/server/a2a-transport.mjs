@@ -1,5 +1,6 @@
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory, RestTransportFactory, Role, TaskState } from './integration-sdks.mjs';
 import { APIError, id } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const legacyCompat = { enabled: true };
 const cardResolver = new DefaultAgentCardResolver({ legacyCompat });
@@ -28,7 +29,7 @@ export function selectA2AInterface(rawCard) {
     extendedAgentCard: rawCard.capabilities?.extendedAgentCard === true || rawCard.supportsAuthenticatedExtendedCard === true,
   };
   if (Array.isArray(rawCard.capabilities?.extensions) && rawCard.capabilities.extensions.some(item => item?.required === true)) {
-    throw new APIError(400, 'unsupported_a2a_extension', '该 Agent 要求当前客户端不支持的 A2A 扩展');
+    throw new APIError(400, 'unsupported_a2a_extension', t('serverconnect.a2a.extensionUnsupported'));
   }
   // Some older cards published only a name and URL. Fill in the legacy
   // fields that the SDK requires for normalization, without persisting them.
@@ -46,11 +47,11 @@ export function selectA2AInterface(rawCard) {
     && typeof item.protocolVersion === 'string' && /^(0\.3|1\.0)(?:\.\d+)?$/.test(item.protocolVersion)
     && (!item.protocolVersion.startsWith('0.3') || !item.tenant));
   const preferred = supported?.[0];
-  if (!preferred) throw new APIError(400, 'unsupported_a2a_binding', '该 Agent 没有可用的 A2A 1.0 或 0.3 JSON-RPC / HTTP+JSON 接口');
+  if (!preferred) throw new APIError(400, 'unsupported_a2a_binding', t('serverconnect.a2a.bindingUnsupported'));
   const selected = supported.find(item => item.protocolBinding === preferred.protocolBinding && item.protocolVersion.startsWith('1.0')) ?? preferred;
   const tenant = selected.tenant ?? '';
   if (typeof tenant !== 'string' || tenant.length > 256 || /[\u0000-\u0020\u007f]/.test(tenant) || dotSegment(tenant)) {
-    throw new APIError(400, 'invalid_a2a_tenant', '该 Agent 提供的租户标识无效');
+    throw new APIError(400, 'invalid_a2a_tenant', t('serverconnect.a2a.tenantInvalid'));
   }
   const protocolVersion = selected.protocolVersion.startsWith('1.0') ? '1.0' : '0.3';
   return { url: selected.url, protocolBinding: selected.protocolBinding, protocolVersion, tenant, capabilities };
@@ -67,7 +68,7 @@ export function a2aSendTarget(connection, transport) {
 export async function readA2AJSON(response, limit) {
   if (!/\bjson\b/i.test(response.headers.get('content-type') || '') || !response.body) {
     await response.body?.cancel().catch(() => {});
-    throw new APIError(502, 'unsupported_response', 'A2A 服务必须返回 JSON');
+    throw new APIError(502, 'unsupported_response', t('serverconnect.a2a.jsonRequired'));
   }
   const reader = response.body.getReader();
   let size = 0;
@@ -77,7 +78,7 @@ export async function readA2AJSON(response, limit) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) throw new APIError(502, 'remote_response_limit', 'A2A 响应超过大小限制，结果尚未确认');
+      if (size > limit) throw new APIError(502, 'remote_response_limit', t('serverconnect.a2a.responseTooLarge'));
       chunks.push(value);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -199,12 +200,12 @@ function validateWireIdentity(payload, protocolBinding, method, vault) {
   const identifier = task ? value.id : value.messageId ?? value.message_id;
   if (typeof identifier !== 'string' || !identifier.trim() || identifier.length > 512 || /[\u0000-\u001f\u007f]/.test(identifier) ||
       (task && protocolBinding === 'HTTP+JSON' && dotSegment(identifier)) || vault.redactString(identifier) !== identifier) {
-    throw new APIError(502, 'invalid_a2a_identity', '远端返回的标识无效，结果尚未确认');
+    throw new APIError(502, 'invalid_a2a_identity', t('serverconnect.a2a.identityInvalid'));
   }
   const parts = task ? [task.status?.message?.parts, ...(Array.isArray(task.artifacts) ? task.artifacts.map(item => item?.parts) : [])] : [value.parts];
   if (parts.some(items => items != null && (!Array.isArray(items) || items.some(part =>
     !part || typeof part !== 'object' || ((part.kind === 'text' || Object.hasOwn(part, 'text')) && typeof part.text !== 'string'))))) {
-    throw new APIError(502, 'invalid_remote_response', '远端返回的 A2A 内容格式无效，结果尚未确认');
+    throw new APIError(502, 'invalid_remote_response', t('serverconnect.a2a.contentInvalid'));
   }
 }
 
@@ -216,7 +217,7 @@ export async function callStandardA2A(connection, method, params, signal, vault,
   const viewPart = part => partView(part, endpoint, vault, noteOrigins);
   const fetchImpl = async (input, init) => {
     const url = new URL(input);
-    if (url.origin !== endpoint.origin || url.username || url.password) throw new APIError(400, 'cross_origin_agent_card', 'A2A 接口的来源与连接地址不一致');
+    if (url.origin !== endpoint.origin || url.username || url.password) throw new APIError(400, 'cross_origin_agent_card', t('serverconnect.a2a.originMismatch'));
     const headers = new Headers(init.headers);
     for (const [key, value] of Object.entries(authorization)) headers.set(key, value);
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -227,11 +228,11 @@ export async function callStandardA2A(connection, method, params, signal, vault,
     const response = await fetch(url, { ...init, body, headers, redirect: 'error', signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new APIError(502, 'remote_http_error', `远端返回 HTTP ${response.status}，结果尚未确认`);
+      throw new APIError(502, 'remote_http_error', t('serverconnect.remote.httpStatusUnconfirmed', { status: response.status }));
     }
     const payload = await readA2AJSON(response, 2_000_000);
     if (sdkRequest && (payload?.jsonrpc !== '2.0' || payload?.id !== requestId)) {
-      throw new APIError(502, 'invalid_remote_response', '远端 JSON-RPC 响应标识不匹配');
+      throw new APIError(502, 'invalid_remote_response', t('serverrun.remote.idMismatch'));
     }
     validateWireIdentity(payload, protocolBinding, method, vault);
     return Response.json(sdkRequest ? { ...payload, id: sdkRequest.id } : payload);
@@ -242,7 +243,7 @@ export async function callStandardA2A(connection, method, params, signal, vault,
     const client = await factory.createFromAgentCard({ name: connection.name,
       supportedInterfaces: [{ url: endpoint.href, protocolBinding, protocolVersion, tenant }] });
     if (method === 'tasks/get' || method === 'tasks/cancel') {
-      if (protocolBinding === 'HTTP+JSON' && dotSegment(params.id)) throw new APIError(502, 'invalid_a2a_identity', '远端返回的任务标识不能用于操作');
+      if (protocolBinding === 'HTTP+JSON' && dotSegment(params.id)) throw new APIError(502, 'invalid_a2a_identity', t('serverconnect.a2a.taskIdentifierUnusable'));
       const args = { id: params.id };
       const task = method === 'tasks/get' ? await client.getTask(args, { signal }) : await client.cancelTask(args, { signal });
       return vault.redact(taskView(task, viewPart));
@@ -256,6 +257,6 @@ export async function callStandardA2A(connection, method, params, signal, vault,
   } catch (error) {
     if (error instanceof APIError) throw error;
     // SDK errors can contain raw upstream response bodies.
-    throw new APIError(502, 'invalid_a2a_response', 'A2A 服务没有返回可确认的结果');
+    throw new APIError(502, 'invalid_a2a_response', t('serverconnect.a2a.noConfirmableResult'));
   }
 }
