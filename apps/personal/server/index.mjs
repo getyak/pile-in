@@ -541,7 +541,7 @@ export async function createPersonalServer(options = {}) {
             if (![401, 403].includes(error?.upstreamStatus)) throw error;
             throw new APIError(401, token ? 'integration_auth_rejected' : 'integration_auth_required', token
               ? '服务没有接受这个访问令牌，请核对后重试，或改为浏览器授权'
-              : '这个服务需要授权：填写它签发的访问令牌后重试，或改为浏览器授权');
+              : '这个服务需要授权：填写它签发的访问令牌后重试，或改为浏览器授权', undefined, 'browser_authorization');
           }
           if (verifyTools) checkedAt = now();
         }
@@ -1669,6 +1669,7 @@ export async function createPersonalServer(options = {}) {
         ...(expected && error.requestId && { requestId: error.requestId }),
         ...(expected && error.rayId && { rayId: error.rayId }),
         ...(expected && error.serviceOrigin && { serviceOrigin: error.serviceOrigin }),
+        ...(expected && error.hint && { hint: error.hint }),
       } });
     } finally { if (mutating) activeMutations--; }
   }));

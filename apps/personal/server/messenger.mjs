@@ -656,8 +656,11 @@ export class Messenger {
       const federatedJob = federatedCallId && this.store.get('federated_call_job', federatedCallId);
       const matrixOrigin = federatedJob && this.store.get('agent_call_request', federatedJob.requestKey)?.scope;
       const localName = run?.localAgentId ? ({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi', gemini: 'Gemini CLI', opencode: 'OpenCode' }[run.localAgentId] || run.localAgentId) : null;
+      // A label the client must not read as a name: this source could not be confirmed.
+      const unverified = !native && !connection && (run?.mode === 'connection' || Boolean(decision.providerConnectionId) || !localName);
       const source = {
-        label: native ? 'Grok Bot' : connection ? connection.type === 'mcp' ? 'MCP 工具' : '远端 Agent' : run?.mode === 'connection' || decision.providerConnectionId ? '来源待核对' : localName || '来源待核对',
+        label: native ? 'Grok Bot' : connection ? connection.type === 'mcp' ? 'MCP 工具' : '远端 Agent' : unverified ? '来源待核对' : localName,
+        unverified,
         name: connection?.name || decision.identity?.label || null,
         connectionId: connectionId || null,
         botId: native?.instanceId || null,

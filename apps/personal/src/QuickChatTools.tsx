@@ -84,6 +84,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
+  const [errorHint, setErrorHint] = useState("");
   const [notice, setNotice] = useState("");
   const mounted = useRef(false);
   const busyRef = useRef(false);
@@ -126,7 +127,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     busyRef.current = true;
     setBusy(operation);
     setError("");
-    setErrorCode("");
+    setErrorCode(""); setErrorHint("");
     setNotice("");
     try {
       await task();
@@ -134,6 +135,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
       if (!mounted.current) return;
       setError(describeError(cause));
       setErrorCode(cause instanceof RequestError ? cause.code : "");
+      setErrorHint(cause instanceof RequestError ? cause.hint ?? "" : "");
       if (cause instanceof RequestError && cause.code === "integration_preview_changed") setPreview(null);
       if (cause instanceof RequestError && ["version_conflict", "mcp_chat_already_enabled", "mcp_connection_changed", "not_found"].includes(cause.code)) {
         if (["mcp_connection_changed", "not_found"].includes(cause.code)) setPreview(null);
@@ -223,7 +225,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     const sensitive = containsConnectionSecret(value);
     setAddress(sensitive ? "" : value);
     setPreview(null);
-    setErrorCode("");
+    setErrorCode(""); setErrorHint("");
     setError(sensitive ? t("quicktools.error.secretInAddress") : "");
   };
   const previewPastedAddress = (value: string) => {
@@ -236,7 +238,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   // A preview is bound to the token it was made with, so it cannot be kept.
   // Re-inspecting after a pause keeps the address the user already pasted.
   const updateToken = (value: string) => {
-    setToken(value); setPreview(null); setError(""); setErrorCode("");
+    setToken(value); setPreview(null); setError(""); setErrorCode(""); setErrorHint("");
     if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
     if (!value.trim() || !address.trim()) return;
     tokenTimer.current = window.setTimeout(() => {
@@ -268,7 +270,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     <section className="im-quick-chat-tools im-form" data-testid="im-quick-chat-tools" aria-busy={locked || (!catalog && !error)}>
       {error && <p role="alert" className="error-text" data-testid="im-quick-chat-tool-error">{error}</p>}
       {/* A pasted address that needs a grant has no other way out of this panel. */}
-      {offersBrowserAuthorization(error, errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={() => onOpenConnections(pastedAddress())}>{t("quicktools.action.authorizeInSettings")}</button>}
+      {offersBrowserAuthorization(errorHint, errorCode) && onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-authorize-settings" disabled={locked} onClick={() => onOpenConnections(pastedAddress())}>{t("quicktools.action.authorizeInSettings")}</button>}
       {notice && <p role="status" className="integration-notice" data-testid="im-quick-chat-tool-notice">{notice}</p>}
       {!catalog && !error && <p role="status" className="field-help">{t("quicktools.loading")}</p>}
       {!catalog && error && <button type="button" className="integration-button" disabled={locked}

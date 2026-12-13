@@ -7,7 +7,11 @@
 // request (background work, scheduled jobs) and every persisted text keeps the language Pile In
 // shipped in.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createTranslator, isLocale, namespaces } from '@agentstudio/i18n';
+import { createTranslator, isLocale, namespaces, serverNamespaces } from '@agentstudio/i18n';
+
+// The server answers with its own namespaces; the client ones stay available so a
+// shared message id keeps one wording everywhere.
+const catalogs = { ...namespaces, ...serverNamespaces };
 
 const fallbackLocale = 'zh-Hans';
 const storage = new AsyncLocalStorage();
@@ -16,7 +20,7 @@ const translators = new Map();
 function translatorFor(locale) {
   let translator = translators.get(locale);
   if (!translator) {
-    translator = createTranslator({ locale, namespaces });
+    translator = createTranslator({ locale, namespaces: catalogs });
     translators.set(locale, translator);
   }
   return translator;

@@ -287,7 +287,7 @@ export type Contact = {
 };
 export type Approval = Decision & {
   threadId: string; threadTitle: string; contact: Contact | null;
-  source?: { label: string; name: string | null; connectionId: string | null; botId: string | null; requestText: string | null; threadKind: "direct" | "group" | "task";
+  source?: { label: string; unverified?: boolean; name: string | null; connectionId: string | null; botId: string | null; requestText: string | null; threadKind: "direct" | "group" | "task";
     matrix?: { roomId: string; requesterMxid: string } };
 };
 export type Bootstrap = {

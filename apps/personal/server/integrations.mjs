@@ -276,7 +276,7 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
       // Only an MCP service can be authorized in a browser, so only its
       // message offers that second way in.
       if (challenge?.code === 'integration_auth_required') {
-        throw new APIError(401, 'integration_auth_required', '这个服务需要授权：填写它签发的访问令牌后重新预览，或改为浏览器授权');
+        throw new APIError(401, 'integration_auth_required', '这个服务需要授权：填写它签发的访问令牌后重新预览，或改为浏览器授权', undefined, 'browser_authorization');
       }
       throw challenge ?? error;
     }

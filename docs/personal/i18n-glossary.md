@@ -499,7 +499,14 @@
 - `apps/personal/server/group-routing.mjs` 的中文路由正则与 `agent-avatar.mjs` 按中文角色词取头像色：中文在这里是行为依据。
 - `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 中文键名（操作 / 发起人 / 群名 / 成员 / 分工 / 附件）由界面与模型共读，改名需要单独设计。
 
-### 2.2 构建或运行时约束下保留的中文
+### 2.2 改为语言中立信号（不再按中文比较）
+
+以下值过去由客户端按中文字面量比较，现已改为服务端下发的判别值；中文本身随后可以随请求语言翻译：
+
+- 审批来源占位标签「来源待核对」（`apps/personal/server/messenger.mjs` 的 `approvals()`）：`source` 增加 `unverified` 布尔值，`apps/personal/src/approval-identity.ts` 读它，不再比较标签文本。
+- MCP 握手被拒时提示里的「浏览器授权」（`integrations.mjs`、`index.mjs`）：`APIError` 的 `hint` 为 `browser_authorization`，`apps/personal/src/integration-errors.ts` 读它，不再在消息里找词。
+
+### 2.3 构建或运行时约束下保留的中文
 
 - `apps/desktop/src/main/worker.mjs` 的启动失败提示：utility process 的纯 `.mjs`，构建只复制它本身、运行时不带 `packages/i18n/dist`，且该串经 `startup_error` IPC 传给主进程；要翻译必须同时改 IPC 契约与构建脚本。
 - `apps/desktop/src/renderer/guest/index.html` 的静态 `<title>`：该页运行 `apps/personal/src/guest.tsx`，它在运行时用 `playrooms.page.title` 覆盖标题，与 `friends.html` 的做法一致。

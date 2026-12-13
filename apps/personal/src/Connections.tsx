@@ -107,6 +107,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [errorCode, setErrorCode] = useState("");
+  const [errorHint, setErrorHint] = useState("");
   const [browserNote, setBrowserNote] = useState("");
   const [flowError, setFlowError] = useState("");
   const [notice, setNotice] = useState("");
@@ -142,14 +143,14 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     if (!source || source.flowId !== flowId) return;
     oauthSource.current = null;
     lastAddressMode.current = "mcp";
-    setManual("mcp"); setUrl(source.url); setName(source.name); setToken(""); setError(""); setErrorCode("");
+    setManual("mcp"); setUrl(source.url); setName(source.name); setToken(""); setError(""); setErrorCode(""); setErrorHint("");
   };
   useEffect(() => {
     const value = pendingAddress?.trim() || "";
     if (!value || value === usedAddress.current) return;
     usedAddress.current = value;
     lastAddressMode.current = "mcp";
-    setManual("mcp"); setUrl(value); setName(""); setToken(""); setError(""); setErrorCode("");
+    setManual("mcp"); setUrl(value); setName(""); setToken(""); setError(""); setErrorCode(""); setErrorHint("");
     onPendingAddressUsed?.();
   }, [pendingAddress, onPendingAddressUsed]);
   useEffect(() => {
@@ -173,11 +174,11 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     // not hold local discovery, server nodes or a completed enrollment hostage.
     if (nativeAvailable) void native({ kind: "services" }).then(value => {
       if (current()) setCatalog(value);
-    }).catch(error => { if (current()) { setError(message(error)); setErrorCode(""); } });
+    }).catch(error => { if (current()) { setError(message(error)); setErrorCode(""); setErrorHint(""); } });
     try {
       const value = await api<Integrations>(force ? "/integrations/refresh" : "/integrations", force ? {} : undefined);
       if (current()) setIntegrations(value);
-    } catch (error) { if (current()) { setError(message(error)); setErrorCode(""); } }
+    } catch (error) { if (current()) { setError(message(error)); setErrorCode(""); setErrorHint(""); } }
     finally { if (current()) setLoading(false); }
   }, [native, nativeAvailable]);
   useEffect(() => {
@@ -290,9 +291,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   useEffect(() => { if (flow?.progress.state === "input") loginInput.current?.focus(); }, [flow?.flowId, flow?.progress.state]);
   const perform = async (id: string, work: () => Promise<unknown>, reloadAfter = true) => {
     if (busyRef.current) return;
-    busyRef.current = true; setBusy(id); setError(""); setErrorCode(""); setNotice("");
+    busyRef.current = true; setBusy(id); setError(""); setErrorCode(""); setErrorHint(""); setNotice("");
     try { await work(); if (reloadAfter && mounted.current) await refresh(); }
-    catch (e) { if (mounted.current) { setError(message(e)); setErrorCode(e instanceof RequestError ? e.code : ""); } }
+    catch (e) { if (mounted.current) { setError(message(e)); setErrorCode(e instanceof RequestError ? e.code : ""); setErrorHint(e instanceof RequestError ? e.hint ?? "" : ""); } }
     finally { busyRef.current = false; if (mounted.current) setBusy(""); }
   };
   const removeConnection = async (connection: { id: string; name: string }) => {
@@ -320,14 +321,14 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       setInputValue(""); await applyProgress(await native({ kind: "local-login", agentId }), { scope: "local", title: t("connections.login.title", { name: agent.name }) });
     }, false);
   };
-  const closeAddress = () => { setToken(""); setError(""); setErrorCode(""); setManual(null); };
+  const closeAddress = () => { setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setManual(null); };
   const toggleAddress = (mode: AddressMode, trigger: HTMLElement) => {
     if (busyRef.current) return;
     if (manual === mode) { closeAddress(); return; }
     if (lastAddressMode.current !== mode) { setName(""); setUrl(""); }
     lastAddressMode.current = mode;
     manualTrigger.current = trigger;
-    setToken(""); setError(""); setErrorCode(""); setManual(mode);
+    setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setManual(mode);
   };
   const addressType = manual === "advanced" ? type : manual;
   const offerAuthorization = addressType === "mcp" && ["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && Boolean(url.trim());
@@ -345,8 +346,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   }}>
     <label>{detectAgent ? t("connections.form.nameOptional") : t("connections.form.name")}<input required={!detectAgent} autoFocus={!detectAgent} disabled={Boolean(busy)} value={name} onChange={event => setName(event.target.value)} placeholder={detectAgent ? t("connections.form.namePlaceholderAgent") : addressType === "a2a" ? t("connections.form.namePlaceholderA2a") : t("connections.form.namePlaceholderMcp")} data-testid="personal-connection-name" /></label>
     {manual === "advanced" && <label>{t("connections.form.type")}<select disabled={Boolean(busy)} value={type} onChange={event => setType(event.target.value as Connection["type"])} data-testid="personal-connection-type"><option value="a2a">{t("connections.form.typeA2a")}</option><option value="mcp">{t("connections.form.typeMcp")}</option></select></label>}
-    <label>{manual === "advanced" ? t("connections.form.serviceUrl") : addressType === "a2a" ? t("nodes.connect.url") : t("connections.form.mcpUrl")}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => { setUrl(event.target.value); setError(""); setErrorCode(""); }} placeholder="https://…" data-testid="personal-connection-url" /></label>
-    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">{t("connections.form.credentials")}</summary><label>{t("nodes.connect.token")}{t("nodes.connect.tokenOptional")}<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => { setToken(event.target.value); setError(""); setErrorCode(""); }} data-testid="personal-connection-token" /></label><p className="field-help">{t("connections.form.credentialHelp")}</p></details>
+    <label>{manual === "advanced" ? t("connections.form.serviceUrl") : addressType === "a2a" ? t("nodes.connect.url") : t("connections.form.mcpUrl")}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => { setUrl(event.target.value); setError(""); setErrorCode(""); setErrorHint(""); }} placeholder="https://…" data-testid="personal-connection-url" /></label>
+    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">{t("connections.form.credentials")}</summary><label>{t("nodes.connect.token")}{t("nodes.connect.tokenOptional")}<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => { setToken(event.target.value); setError(""); setErrorCode(""); setErrorHint(""); }} data-testid="personal-connection-token" /></label><p className="field-help">{t("connections.form.credentialHelp")}</p></details>
     {error && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
     {/* A refused handshake is the moment the browser route stops being a hint. */}
     {offerAuthorization && <button type="button" className="secondary-button" data-testid="personal-mcp-authorize-error" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")}
@@ -532,12 +533,12 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {ownOpen && <form className="integration-url-form" onSubmit={event => { event.preventDefault(); void perform("own-service", async () => { if (containsConnectionSecret(ownUrl)) throw new Error(t("connections.own.secretInUrl")); await api("/integrations/connect", bodyFor("own-service", { url: ownUrl, ...(ownToken ? { token: ownToken } : {}) })); requestBodies.current.delete("own-service"); if (mounted.current) { setOwnUrl(""); setOwnToken(""); setOwnOpen(false); } }); }}>
         <label>{t("connections.form.serviceUrl")}<input type="url" required placeholder={t("connections.own.urlPlaceholder")} data-testid="personal-own-service-url" disabled={Boolean(busy)} value={ownUrl} onChange={event => setOwnUrl(event.target.value)} /></label>
         <details className="credential-details"><summary>{t("connections.own.credentials")}</summary><label>{t("nodes.connect.token")}{t("nodes.connect.tokenOptional")}<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={ownToken} onChange={event => setOwnToken(event.target.value)} data-testid="personal-own-service-token" /></label><p className="field-help">{t("connections.own.credentialHelp")}</p></details>
-        {offersBrowserAuthorization(error, errorCode) && ownUrl.trim() && <button type="button" className="secondary-button" data-testid="personal-own-service-authorize" disabled={Boolean(busy)} onClick={() => {
+        {offersBrowserAuthorization(errorHint, errorCode) && ownUrl.trim() && <button type="button" className="secondary-button" data-testid="personal-own-service-authorize" disabled={Boolean(busy)} onClick={() => {
           // Only the typed MCP form can authorize in a browser, so the address
           // moves there instead of being typed a second time. The address was
           // checked when it was submitted, and an edited one is checked again.
-          if (containsConnectionSecret(ownUrl)) { setError(t("connections.own.secretInUrlShort")); setErrorCode(""); return; }
-          lastAddressMode.current = "mcp"; setManual("mcp"); setUrl(ownUrl); setName(""); setToken(""); setError(""); setErrorCode(""); setOwnToken(""); setOwnOpen(false);
+          if (containsConnectionSecret(ownUrl)) { setError(t("connections.own.secretInUrlShort")); setErrorCode(""); setErrorHint(""); return; }
+          lastAddressMode.current = "mcp"; setManual("mcp"); setUrl(ownUrl); setName(""); setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setOwnToken(""); setOwnOpen(false);
         }}>{t("connections.own.useMcpForm")}</button>}
         <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => { setOwnToken(""); setOwnOpen(false); }}>{t("common.cancel")}</button><button className="integration-button" disabled={Boolean(busy)} data-testid="personal-own-service-save">{busy === "own-service" ? t("connections.own.detecting") : t("connections.connect")}</button></div>
       </form>}
