@@ -796,7 +796,7 @@ export default {
   "route.documentInvalid": "振り分けが有効な文書を返さなかったため、実在しない成果は作成されていません",
   "route.questionMissing": "振り分け計画に確認が必要な質問がありません",
   "route.connectionInvalid": "振り分けが利用できない、またはカタログにない接続を選んだため、外部送信はありません",
-  "acp.resultNeedsReview": "助手は中止前に結果を返しました。元の記録は確認のために保持されています",
+  "acp.resultNeedsReview": "アシスタントは中止前に結果を返しました。元の記録は確認のために保持されています",
   "acp.stopUnconfirmed": "元の ACP プロセスの停止はまだ確認されていません",
   "mcp.federatedProofMissing": "このフェデレーション操作の実行証拠がありません",
   "mcp.toolUnknown": "選択した MCP ツールはリモートの tools/list にありません。ツールを再度取得して選んでください",

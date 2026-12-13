@@ -521,7 +521,7 @@
 | 长期许可 | long-lived permission | 長期許可 | 長期許可 | 「许可」未入表 |
 ### 1.24 阶段 2：服务端第二波（`serverrun` / `serverchat` / `serverconnect` / `serverfriends`）
 
-服务端 38 个源文件的请求作用域文案已迁入四个命名空间（合计 525 键，四语言全覆盖；服务端目录 481 → 1006 键）。沿用既有取值：
+服务端 36 个源文件的请求作用域文案已迁入四个命名空间（合计 525 键，四语言全覆盖；服务端目录 481 → 1006 键）。沿用既有取值：
 
 | 简体中文 | English | 繁體中文 | 日本語 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -556,6 +556,20 @@
 - **日语未翻译或混入繁体字 48 条**：`assistants`、`chatlist`、`chatmedia`、`common`、`connections`、`contacts`、`discovery`、`friends`、`matrixagents`、`matrixchat`、`message`、`nodes`、`profile`、`requests`、`webworkspace`。其中 27 条是整句简中，2 条是中文句子（`chatmedia.media.ariaRemove`、`matrixagents.draft.updated`），19 条混入繁体专用字（`來源`、`裝置`、`核驗`）。
 
 修正后复扫：繁体含简体专用字 0 条、日语含非日语汉字 0 条、日语含繁体专用字 0 条。仍然与简中相同的日语条目只有 4 条，都是日语本就相同的词（`requests.owner.label`「所有者 {name}」、`workdirs.entry.inUse`「使用中」、`workdirs.picker.updating`「更新中」、`chatmedia.emoji.name.flagChina`「中国国旗」）。
+
+### 1.26 独立评审后的修正
+
+第二波推送后做了一次独立评审，结论是 FAIL，已按发现修正：
+
+- **四个新增服务端键的日语值其实是中文**（P1）：`serverchat.playrooms.inputTooLong`、`serverchat.roomie.adviceTooLong`、`serverchat.roomie.adviceInvalid`、`serverconnect.discovery.prepareRolesTitle`。上一条 §1.25 的复扫只覆盖客户端目录，没有覆盖 `packages/i18n/src/catalogs/server/`，所以漏掉了这四条。
+- **三个自带 HTTP server 的服务没有请求语言作用域**（P1）：`playrooms.mjs`、`desktop-sharing.mjs`、`friends-service.mjs` 的 handler 现在都包了 `withRequestLocale`；`friends-client.mjs` 用 `activeServerLocale()` 把语言作为 `Accept-Language` 转发给好友服务；`friends-provider.mjs` 的 HTML `lang` 改为 `serverHtmlLang()`。
+- **同一批目录里「作品」的日语不一致**（P2）：九个新增键用 `作品`，其余三十九条用 `成果物`，已统一为 `成果物`（术语表取值仍待确认）。
+- **第一波遗留的两条日语中文残留**（P2）：`servercore.connection.inUseApprovals` 的 `服务` 与 `serverrun.acp.resultNeedsReview` 的 `助手`。
+- **客户端目录漏掉的三条**（P3）：`agentprofile.onboarding.introTitle` 的 `合适`、`matrixconversations.settings.managedServer` / `settings.useManaged` 的 `托管`（术语表 §1.9 建议「管理サーバー」）。
+- **繁体的一个简体字**（P3）：`groupchat.invite.headingHint` 的 `昵` → `暱`；`playrooms.case.travel.subtitle` 的弯引号按台湾用法改为「」。
+- **文档数字**（P2）：第二波实际改动 36 个源文件（不是 38），两波合计 47 个（不是 49）。
+
+评审同时确认：默认简中渲染逐字不变（588 处 `t()` 调用源码重建比对 0 问题）、没有模块顶层 `t()`、没有按相等比较的中文标识符被翻译、没有持久化串被迁移、占位符四语言一致、好友关系判别值与群邀请识别两处渲染层改动安全。
 
 ## 2. 不翻译
 

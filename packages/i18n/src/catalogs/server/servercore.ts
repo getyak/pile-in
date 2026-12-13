@@ -506,7 +506,7 @@ export default {
     "connection.confirmPreviewFields": "プレビューの確認には元のアドレス、アクセストークン、プレビュー資格情報、リクエスト ID のみ指定できます",
     "connection.typeUnsupported": "この接続の種類はサポートされていません",
     "connection.idempotencyConflict": "同じ clientId のリクエスト内容が異なります",
-    "connection.inUseApprovals": "この接続には未処理の承認や確認待ちの選択が残っています。先に元のサービスで処理してください",
+    "connection.inUseApprovals": "この接続には未処理の承認や確認待ちの選択が残っています。先に元のサービス側で処理してください",
     "connection.inUseRuns": "この接続には実行中のタスクや確認待ちのタスクが残っています。先にタスクを処理してください",
     "connection.nangoBusy": "Nango の接続を更新中です。少し経ってから確認してください",
     "connection.mcpToolsOnly": "ツールの検出に対応しているのは MCP 接続だけです",

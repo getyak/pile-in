@@ -263,7 +263,7 @@ export default {
     "people.presenceHint": "「剛剛活躍」表示最近造訪過。狀態未知不代表離線，也不表示已讀。",
     "invite.headingShared": "給朋友留一個位置",
     "invite.headingDraft": "只分享這次想做的事",
-    "invite.headingHint": "朋友點開連結、起個昵稱、接受邀請，就能進這個群。",
+    "invite.headingHint": "朋友點開連結、起個暱稱、接受邀請，就能進這個群。",
     "invite.recipientHint": "邀請將發到與 {name} 的私聊。有效期內，持連結的人可以加入。",
     "recipe.twin.label": "認識我的數位分身",
     "recipe.twin.brief": "來認識我的數位分身。這裡可以交流想法、問問題，也可以一起玩一輪默契競猜。",

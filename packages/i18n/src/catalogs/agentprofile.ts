@@ -979,7 +979,7 @@ export default {
     "options.refreshing": "モデルを読み込み中…",
     "options.providerUnavailable": "{provider}（現在利用不可）",
     "onboarding.title": "アシスタントに役割を提案させる",
-    "onboarding.introTitle": "まずあなたの仕事を知ったうえで、合适なパートナーを準備します。",
+    "onboarding.introTitle": "まずあなたの仕事を知ったうえで、適切なパートナーを準備します。",
     "onboarding.introBody": "まずアシスタントが実際に実行できるかを試し、次に既存の役割とグループチャットを参考にして提案します。選んだ後にだけ連絡先が作成されます。",
     "onboarding.loading": "ワークスペースを読み込んでいます…",
     "onboarding.agentLabel": "どのアシスタントに準備させるか",
