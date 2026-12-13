@@ -187,7 +187,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         defer { app.terminate() }
         try await signIn(fixture, at: endpoint, in: app)
         tap(identified("room-my-devices", in: app))
-        tap(prefix("room-device-DV-", ending: "", in: app))
+        tap(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-device-DV-")).firstMatch)
         send("From my phone", in: app)
         wait(message("From my phone", in: app))
     }
