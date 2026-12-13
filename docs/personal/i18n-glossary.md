@@ -485,6 +485,40 @@
 | 退出 Pile In / 窗口 / 检查更新… / 关于 Pile In | Quit Pile In / Window / Check for Updates… / About Pile In | 結束 Pile In / 視窗 / 檢查更新… / 關於 Pile In | Pile In を終了 / ウインドウ / アップデートを確認… / Pile In について | 是否照抄 macOS 各语言菜单原文 |
 | 工作间没有启动 | The workspace did not start | 工作間沒有啟動 | ワークスペースが起動しませんでした | 简中「工作间」是历史遗留，见 §1.21 |
 
+### 1.23 阶段 2：服务端第一波（`servercore` / `serverrun` / `serverchat` / `serverconnect`）
+
+服务端 11 个源文件的请求作用域文案已迁入四个命名空间（合计 481 键，四语言全覆盖；`serverfriends` 仍是空骨架）。沿用既有取值的写法：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 读回 | read-back | 讀回 | 読み戻し | 与 `runs.receipt.readback` 一致 |
+| 执行记录 | execution record | 執行紀錄 | 実行記録 | 与 `runs.details.events` 一致 |
+| 额度 | quota | 額度 | 利用枠 | 与 `webchat.hosted.quota`、`owneractivity.grant.exhausted` 一致；本批把 `agent.usageRefresh` 的「残量配额」改回「利用枠」 |
+| 协作 | collaboration | 協作 | 協作 | 与 `matrixagents.chat.readOnly` 一致 |
+| 令牌 / 访问令牌 | token / access token | 權杖 / 存取權杖 | トークン / アクセストークン | 沿用 §1.1 |
+| 身份 | identity | 身分 | 身元 | 沿用 §3.1 |
+| 回执 | receipt | 回執 | 受領確認 | 沿用 §1.7 |
+| 浏览器授权 | browser authorization | 瀏覽器授權 | ブラウザ認可 | 沿用 §1.2；错误体仍带 `hint: "browser_authorization"` |
+| 接入服务 | Attached service | 接入服務 | 接続されたサービス | 新键；客户端 `discovery.page.location.connectedService` 的英文是 "Connected service"，按「撞键改新键英文」避开 |
+| 这次任务已经结束 | This task is already complete（`serverchat.task.finished`）/ This task has already ended（`servercore.run.taskFinished`） | 這次任務已經結束 | このタスクはすでに完了しています / このタスクはすでに終了しています | 两条中文相同、日语不同，按「四语言都相同才复用」各留一条，英文分开 |
+| 请选择置顶或取消置顶 | Choose whether to pin or to unpin | 請選擇置頂或取消置頂 | 固定するか解除するかを選択してください | 与客户端 `matrixsetup.error.pinStateRequired` 的日语不同，英文改写以避开冲突 |
+| {name} 需要是当前群内允许回应的本机伙伴，才能接收协作步骤 | {name} must be a local partner that may respond in this group to take a collaboration step | {name} 必須是這個群組內允許回應的本機夥伴，才能接收協作步驟 | {name} はこのグループ内で応答が許可されている本機のパートナーでなければ、協作ステップを受け取れません | `serverchat.group.localPartnerRequired` |
+
+存疑（暂按此执行，待确认）：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 存疑点 |
+| --- | --- | --- | --- | --- |
+| 集成 | integration | 整合 | 連携 | 术语表未收；客户端 `integrations` 命名空间未出现该词 |
+| 标识 | identifier | 識別碼 | 識別子 | §1.22 已把「標識／識別碼／識別子／ID」列为待统一 |
+| 会话（Nango / MCP 的服务会话） | session | 會話 | セッション | 术语表把「会话」定为 對話／会話，这里指服务端会话；与 `integrations.nango.recovery.*` 的「原會話」对齐 |
+| 并发调用 | concurrent calls | 並行呼叫 | 同時実行の呼び出し | 术语表未收 |
+| 分工步骤 | group assignment step | 分工步驟 | 分担ステップ | 「分组任务」与「分工」的差别未确认 |
+| 工具调用标识 | tool call identifier | 工具呼叫識別碼 | ツール呼び出し識別子 | 日语更自然的是「呼び出し ID」 |
+| 共享版本 | shared version | 共享版本 | 共有バージョン | 是否改「共有の版」 |
+| 作品共享范围 | the shared scope | 成果的分享範圍 | 成果の共有範囲 | 中文侧「作品／成果」混用，是否统一为「成果物」 |
+| 会话 ID（`runtime.connectionBoundary`） | session ID | 工作階段 ID | セッション ID | 繁体「工作階段 ID」与「工作階段識別碼」二选一 |
+| Pile In 授权（浏览器授权页标题） | Pile In authorization | Pile In 授權 | Pile In 認可 | 英文是否用 Title Case |
+| 长期许可 | long-lived permission | 長期許可 | 長期許可 | 「许可」未入表 |
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
