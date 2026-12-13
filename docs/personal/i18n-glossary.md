@@ -519,6 +519,44 @@
 | 会话 ID（`runtime.connectionBoundary`） | session ID | 工作階段 ID | セッション ID | 繁体「工作階段 ID」与「工作階段識別碼」二选一 |
 | Pile In 授权（浏览器授权页标题） | Pile In authorization | Pile In 授權 | Pile In 認可 | 英文是否用 Title Case |
 | 长期许可 | long-lived permission | 長期許可 | 長期許可 | 「许可」未入表 |
+### 1.24 阶段 2：服务端第二波（`serverrun` / `serverchat` / `serverconnect` / `serverfriends`）
+
+服务端 38 个源文件的请求作用域文案已迁入四个命名空间（合计 525 键，四语言全覆盖；服务端目录 481 → 1006 键）。沿用既有取值：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 作品 | Artifact | 作品 | 成果物 | 复用客户端 `creation.scope.artifact`（`serverrun` 第二波未新增同义键） |
+| 分工 | Division of work | 分工 | 役割分担 | 与 `task.dialog.field.work` 一致 |
+| 发送回执 | delivery receipt | 傳送回執 | 送信レシート | 与 `friends.chat.draftReceiptCheck` 一致 |
+| 共同便笺 | The shared notes | 共同便箋 | 共通のメモ | 与客户端 `playrooms.room.notes.title` 一致；为避开英文撞键加了限定词 |
+
+存疑（暂按此执行，待确认）：
+
+| 简体中文 | English | 存疑点 |
+| --- | --- | --- |
+| 聚餐 | dining | 日语译作「食事会」；若要贴字面可改「聚餐会」 |
+| 联邦作用范围已更新 | The federated scope was updated | 「作用范围」译作 federated scope，未沿用别处 scope 的译法 |
+| 请选择已经就绪的本机运行器 | Choose a local runner that is already ready | 别处「本机助手」译作 local assistant，这里「运行器」用 local runner |
+| 当前不可用的 Agent | This Agent is not available | 这是显示名占位而非错误句，英文读起来像错误信息 |
+| 这位好友当前没有开放这个模板 | does not offer this template | 「开放」译作 offer，也可能是 publishes |
+| 执行器 | executor | 繁中「執行器」/ 日语「実行環境」，与 §1.1「运行器 → 執行器 / ランナー」易混 |
+| 依赖 / 分工 / 物化 / 指纹 / 本地卷 / 硬链接 / 入口 | dependency / division of work / materialize / fingerprint / local volume / hard link / entry | 术语表未收；繁中取「相依 / 分工 / 實體化 / 指紋 / 本機磁碟區 / 硬連結 / 入口」，日语取「依存 / 分担 / 実体化 / フィンガープリント / ローカルボリューム / ハードリンク / エントリ」 |
+| 方案 / 正文 / 归档 | proposal / body text / archive | 日语「プラン / 本文 / アーカイブ」，繁中「方案 / 正文 / 封存」 |
+| 采用（群聊建议） | use | 是否应为 follow / adopt |
+| 原执行已取消或需要核查 | a check | 「核查」未用 verification |
+| 轮数 | the round count | 指 AI 讨论轮次 |
+| 请输入 1–{max} 字 | Enter 1–{max} characters | 保留原文 en-dash（U+2013） |
+| 作品共享范围 | the shared scope | 繁中「分享範圍」/ 日语「共有範囲」，与 §1.17「成果的分享範圍」是否统一 |
+
+### 1.25 客户端目录校对（繁体与日语）
+
+同一批里修正了客户端目录的两类缺陷，共 78 条，四语言键数与占位符不变：
+
+- **繁体简体泄漏 30 条**：`agentprofile`、`chatlist`、`chatmedia`、`common`、`contacts`、`friends`、`matrixchat`、`message`、`playrooms`、`requests`、`webworkspace` 的繁体值整句或半句仍是简体。
+- **日语未翻译或混入繁体字 48 条**：`assistants`、`chatlist`、`chatmedia`、`common`、`connections`、`contacts`、`discovery`、`friends`、`matrixagents`、`matrixchat`、`message`、`nodes`、`profile`、`requests`、`webworkspace`。其中 27 条是整句简中，2 条是中文句子（`chatmedia.media.ariaRemove`、`matrixagents.draft.updated`），19 条混入繁体专用字（`來源`、`裝置`、`核驗`）。
+
+修正后复扫：繁体含简体专用字 0 条、日语含非日语汉字 0 条、日语含繁体专用字 0 条。仍然与简中相同的日语条目只有 4 条，都是日语本就相同的词（`requests.owner.label`「所有者 {name}」、`workdirs.entry.inUse`「使用中」、`workdirs.picker.updating`「更新中」、`chatmedia.emoji.name.flagChina`「中国国旗」）。
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
@@ -532,6 +570,11 @@
 - 聊天正文里的线缆占位符 `[图片]` / `[附件]`（`apps/personal/server/friends-message-content.mjs` 等）随消息持久化，改动会破坏历史消息与客户端解析。
 - `apps/personal/server/group-routing.mjs` 的中文路由正则与 `agent-avatar.mjs` 按中文角色词取头像色：中文在这里是行为依据。
 - `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 中文键名（操作 / 发起人 / 群名 / 成员 / 分工 / 附件）由界面与模型共读，改名需要单独设计。
+- 好友诊断报告正文（`apps/personal/src/friends-diagnostics.ts`）只进支持报告，不在界面渲染，保留中文；其中的 `step` 已按语言渲染。
+- `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 的取值（「临时组队并开始」「创建群聊」「添加群成员」「发送群消息」「发送给伙伴（本人可见）」）与 `decision.title/summary/choices[].label`、`playrooms.mjs` 的清单项与 `agentName`/`hostName` 默认值、`roomie.mjs` 的默认描述与消息正文：都写入 store 或随消息持久化，按写入时的语言保存。
+- `apps/personal/server/remote-nodes.mjs` 的 `来源设备`：随 `inspect()` 的 `agentInfo.source` 写入 `remote_node` store，翻译会造成「写入一种语言、读出另一种」。
+- `apps/personal/server/agent-card-sharing.mjs` 的 `访客`：写入 `agent_card_conversations.nickname` 的默认值。
+- `apps/personal/server/friends-account.mjs` 的 `Pile In 用户` 与 `Pile In 登录验证码`：前者是联系人默认名，后者是一次性外发的邮件内容。
 
 ### 2.2 改为语言中立信号（不再按中文比较）
 
