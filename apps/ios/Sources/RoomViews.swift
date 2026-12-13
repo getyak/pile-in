@@ -39,6 +39,7 @@ struct RoomRootView: View {
             restoreChatIfAvailable()
             store.finishChatReturn()
         }
+        .task(id: store.session?.code) { await store.boundInitialPlaceholder() }
         .task(id: store.matrixOwner) {
             await matrix.restore(owner: store.matrixOwner)
         }

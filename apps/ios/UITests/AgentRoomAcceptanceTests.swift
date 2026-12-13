@@ -1480,11 +1480,12 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertFalse(identified("room-welcome-computer", in: app).exists)
         tap(tab("Agents", in: app))
         wait(agent, timeout: 6)
-        let released: Status = try await read("release-im", at: endpoint, queryItems: fields)
-        XCTAssertTrue(released.ok)
         tap(agent)
         XCTAssertFalse(identified("room-agent-pair-workspace", in: app).exists)
         tap(app.buttons["room-open-agent-chat"])
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        let released: Status = try await read("release-im", at: endpoint, queryItems: fields)
+        XCTAssertTrue(released.ok)
         wait(identified("room-chat-detail", in: app))
         let prompt = fixture.inference?.owned.prompt ?? "Continue the source conversation."
         send(prompt, in: app)
@@ -2295,13 +2296,12 @@ final class AgentRoomAcceptanceTests: XCTestCase {
 
     @MainActor private func capturePinned(_ name: String, pin: XCUIElement, in app: XCUIApplication,
                                           file: StaticString = #filePath, line: UInt = #line) {
-        let frame = pin.frame
         let viewport = app.frame
         let context = CIContext()
 
-        func sample(_ image: CGImage, x: CGFloat) -> [UInt8]? {
+        func sample(_ image: CGImage, x: CGFloat, y: CGFloat) -> [UInt8]? {
             let scale = CGFloat(image.width) / viewport.width
-            let rect = CGRect(x: (x - 6) * scale, y: (frame.minY + 16) * scale, width: 12 * scale, height: 12 * scale)
+            let rect = CGRect(x: (x - 6) * scale, y: (y - 6) * scale, width: 12 * scale, height: 12 * scale)
             guard let crop = image.cropping(to: rect.integral) else { return nil }
             let input = CIImage(cgImage: crop)
             let average = CIFilter.areaAverage()
@@ -2315,9 +2315,10 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         }
 
         for _ in 0..<12 {
+            let frame = pin.frame
             let screenshot = app.screenshot()
-            guard let image = screenshot.image.cgImage, let portrait = sample(image, x: frame.midX),
-                  let background = sample(image, x: viewport.maxX - 20),
+            guard let image = screenshot.image.cgImage, let portrait = sample(image, x: frame.midX, y: frame.midY),
+                  let background = sample(image, x: viewport.maxX - 6, y: frame.midY),
                   zip(portrait, background).contains(where: { abs(Int($0.0) - Int($0.1)) >= 14 }) else { continue }
             let attachment = XCTAttachment(screenshot: screenshot)
             attachment.name = name

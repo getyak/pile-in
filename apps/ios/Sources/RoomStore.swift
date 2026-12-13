@@ -344,6 +344,13 @@ final class RoomStore {
     @ObservationIgnored private var cachedWorkspaceAgents: [RoomAgent] = []
     @ObservationIgnored private var loadedDirectory = false
     private(set) var checkingInitialDirectory = true
+    @ObservationIgnored private var directoryTask: Task<Bool, Never>?
+
+    func boundInitialPlaceholder() async {
+        guard checkingInitialDirectory, session != nil else { return }
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        checkingInitialDirectory = false
+    }
 
     private struct CachedPortrait: Codable, Sendable {
         let id: String
@@ -843,6 +850,11 @@ final class RoomStore {
                     cachedWorkspaceAgents = saved.agents
                 }
                 savedPortraits = photos
+                for photo in photos {
+                    let request = RoomPortraitRequest(sessionID: sessionID, route: .workspace(photo.id),
+                                                      avatar: photo.avatar, revision: photo.revision)
+                    portraitCache[request] = RoomPortraitImage.decode(photo.png)
+                }
             }
             let restoredLink = session == nil ? deferredInviteURL : nil
             restoreFailed = false
@@ -989,13 +1001,25 @@ final class RoomStore {
         }
     }
 
-    private func refreshSourceState(_ current: AccountCredentials) async {
+    // Opening a cached item only needs the directory, not every paired computer.
+    private func refreshDirectory(_ current: AccountCredentials) async -> Bool {
+        if let directoryTask { return await directoryTask.value }
+        let sessionID = accountSessionID
+        let task = Task { await self.fetchDirectory(current) }
+        directoryTask = task
+        let result = await task.value
+        guard accountSessionID == sessionID else { return false }
+        directoryTask = nil
+        checkingInitialDirectory = false
+        return result
+    }
+
+    private func fetchDirectory(_ current: AccountCredentials) async -> Bool {
         let service = FriendsTransport(http: http, origin: current.origin)
         let sessionID = accountSessionID
         func isCurrent() -> Bool {
             !Task.isCancelled && accountSessionID == sessionID && account?.token == current.token
         }
-        defer { if isCurrent() { checkingInitialDirectory = false } }
         let knownSources = Set(sourceCredentials.map(\.sourceId)).union(accountSources.map(\.id))
         let lists: [String: [String]] = supportsSourceRetirement && !knownSources.isEmpty
             ? ["knownSourceIds": Array(knownSources.sorted().prefix(100))] : [:]
@@ -1029,13 +1053,27 @@ final class RoomStore {
                     saveLocalValue(cached, key: "agent-directory", account: current)
                 }
             }
-            if !accountWorkspaceRoutes.isEmpty,
-               let index = try? await service.action(RoomAccountWorkspaceThreadIndex.self, "owned-agent-thread-index",
-                   token: current.token, fields: ["actorCode": current.profile.code]), isCurrent() {
+            return true
+        }
+        return false
+    }
+
+    private func refreshSourceState(_ current: AccountCredentials) async {
+        let sessionID = accountSessionID
+        func isCurrent() -> Bool {
+            !Task.isCancelled && accountSessionID == sessionID && account?.token == current.token
+        }
+        let refreshed = await refreshDirectory(current)
+        guard isCurrent() else { return }
+        if refreshed, !accountWorkspaceRoutes.isEmpty {
+            let service = FriendsTransport(http: http, origin: current.origin)
+            if let index = try? await service.action(RoomAccountWorkspaceThreadIndex.self, "owned-agent-thread-index",
+                token: current.token, fields: ["actorCode": current.profile.code]), isCurrent() {
                 applyAccountWorkspaceIndex(index)
                 rebuild()
             }
         }
+        guard isCurrent() else { return }
         let sources = sourceCredentials
         await withTaskGroup(of: Void.self) { group in
             var pending = sources.makeIterator()
@@ -1268,6 +1306,12 @@ final class RoomStore {
         if agent.isShared {
             guard let cached = sharedCards[agent.id], cached.canRead else { return nil }
             return sharedChat(cached.card)
+        }
+        if !loadedDirectory, agentRoutes[agent.id] == nil, let current = account {
+            let sessionID = accountSessionID
+            _ = await refreshDirectory(current)
+            guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token,
+                  agents.contains(where: { $0.id == agent.id }) else { return nil }
         }
         let relay = accountWorkspaceRoutes[agent.id]
         if let route = agentRoutes[agent.id], let transport = source(route.sourceId),
@@ -1861,7 +1905,7 @@ final class RoomStore {
     func loadMessages(chat: RoomChat) async -> Bool {
         guard !Task.isCancelled, let current = account else { return false }
         if !loadedDirectory, chat.id.hasPrefix("workspace/"), threadRoutes[chat.id] == nil {
-            await refreshCompanions()
+            _ = await refreshDirectory(current)
             guard !Task.isCancelled, account?.token == current.token else { return false }
         }
         await hydrateLocalTimeline(chat, account: current)
@@ -3968,12 +4012,7 @@ final class RoomStore {
 
     func cachedPortrait(_ request: RoomPortraitRequest) -> UIImage? {
         guard canLoadPortrait(request) else { return nil }
-        if let image = portraitCache[request] { return image }
-        guard case .workspace(let id) = request.route,
-              let saved = savedPortraits.first(where: {
-                  $0.id == id && $0.avatar == request.avatar && $0.revision == request.revision
-              }) else { return nil }
-        return RoomPortraitImage.decode(saved.png)
+        return portraitCache[request]
     }
 
     func loadPortrait(_ request: RoomPortraitRequest) async -> UIImage? {
@@ -5058,6 +5097,8 @@ final class RoomStore {
         receivedAgentPageCount = 0
         receivedAgentMutation = 0
         receivedAgentLastAttempt = nil
+        directoryTask?.cancel()
+        directoryTask = nil
         refreshTask?.cancel()
         refreshTask = nil
         refreshID = nil
