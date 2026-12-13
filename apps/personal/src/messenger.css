@@ -121,12 +121,17 @@
 .im-message:focus-within .im-message-actions,
 .im-message-actions:has(.im-reaction-trigger[data-state="open"]) { opacity: 1; transition-delay: 0s; }
 .im-message-actions .im-icon { width: 27px; height: 27px; padding: 5px; }
-.im-reply-quote { box-sizing: border-box; width: 100%; max-width: 100%; border-left: 3px solid var(--im-blue); border-radius: 3px 8px 8px 3px; padding: 6px 10px; background: #2388d10a; font-size: 13px; line-height: 1.45; color: var(--im-ink); margin: 0 0 8px; overflow-wrap: anywhere; }
-.im-quote-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
-.im-reply-jump:hover .im-quote-author, .im-reply-jump:focus-visible .im-quote-author { text-decoration: underline; }
-.im-reply-jump { display: block; text-align: start; border-block: 0; border-right: 0; cursor: pointer; }
+.im-reply-quote {
+  box-sizing: border-box; min-width: 0; max-width: min(100%, 28em); margin: 1px 0 6px; padding: 2px 0 2px 8px;
+  border: 0; border-inline-start: 2px solid color-mix(in srgb, var(--im-blue) 48%, transparent);
+  background: transparent; color: var(--im-muted); text-align: start; font-size: 13px; line-height: 1.45;
+}
+.im-quote-text { max-width: 27em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+.im-quote-author { font-weight: 600; color: color-mix(in srgb, var(--im-blue) 72%, currentColor); margin-inline-end: .15em; }
+.im-reply-jump { display: block; cursor: pointer; }
+.im-reply-quote:is(:hover, :focus-visible) { border-inline-start-color: currentColor; }
+.im-reply-quote:is(:hover, :focus-visible) .im-quote-author { text-decoration: underline; }
 .im-message:focus-visible .im-bubble { outline: 2px solid var(--im-blue); outline-offset: 2px; }
-.im-quote-author { font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--im-blue); display: block; font-weight: 600; }
 .im-attachment { display: flex; align-items: center; gap: 8px; padding: 8px 0; color: var(--im-blue); font-size: 12px; }
 .im-attachment > svg { flex: none; }
 .im-attachment > strong { min-width: 0; overflow-wrap: anywhere; text-align: start; font-weight: 550; }
@@ -147,6 +152,10 @@
 .im-composer-hint { text-align: center; color: var(--im-muted); font-size: 9px; padding-top: 8px; }
 .im-composer-reply { display: flex; align-items: center; gap: 11px; padding: 10px 10px 14px; color: var(--im-blue); }
 .im-composer-reply > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.im-composer-reply.is-quote { padding: 6px 8px; color: var(--im-muted); }
+.im-composer-reply.is-quote > span { padding-inline-start: 8px; border-inline-start: 2px solid color-mix(in srgb, var(--im-blue) 48%, transparent); overflow: hidden; overflow-wrap: anywhere; }
+.im-composer-reply.is-quote strong { color: var(--im-blue); font-size: 12px; }
+.im-composer-reply.is-quote small { font-size: 13px; }
 .im-composer-reply strong { font-size: 11px; font-weight: 600; }
 .im-composer-reply small { display: block; font-size: 11px; color: var(--im-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .im-draft-files { display: flex; flex-wrap: wrap; gap: 8px; max-height: min(180px, 30vh); overflow-y: auto; padding: 3px 0 9px; }
@@ -513,8 +522,9 @@
 .im-message.outgoing .im-pending-chat-text { color: #fff; font-size: 15px; line-height: 1.7; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .im-pending-chat-text ~ .im-text-button { color: #fff; text-decoration: underline; margin-inline-end: 10px; }
 .im-message.outgoing .im-message-notice, .im-message.outgoing .im-field-hint { color: #fff; }
-.im-message.outgoing .im-reply-quote { color: #fff; border-color: rgb(255 255 255 / 75%); background: rgb(255 255 255 / 12%); }
-.im-message.outgoing .im-quote-author, .im-message.outgoing .im-attachment { color: #fff; }
+.im-message.outgoing .im-reply-quote { color: rgb(255 255 255 / 83%); border-color: rgb(255 255 255 / 48%); }
+.im-message.outgoing .im-quote-author { color: rgb(255 255 255 / 94%); }
+.im-message.outgoing .im-attachment { color: #fff; }
 .im-header-actions { gap: 3px; }
 .im-focus-toggle { border-radius: 8px; }
 .im-welcome-toolbar { position: absolute; inset: 18px 24px auto; display: flex; -webkit-app-region: drag; }

@@ -282,8 +282,8 @@ const useStyles = makeStyles((c) => ({
   },
   lines: { backgroundColor: c.bg, borderRadius: 12, paddingHorizontal: space.md, paddingVertical: space.xs },
   excluded: { opacity: 0.45 },
-  lineText: { color: c.text, fontSize: font.small + 1, lineHeight: 19, fontFamily: font.family },
-  speaker: { fontWeight: "600" },
+  lineText: { borderStartWidth: 2, borderStartColor: c.border, paddingStart: space.sm, color: c.muted, fontSize: font.small + 1, lineHeight: 19, fontFamily: font.family },
+  speaker: { color: c.accent, fontWeight: "600" },
   error: { color: c.danger, fontSize: font.small, fontFamily: font.family },
   actions: { flexDirection: "row", gap: space.sm },
 }));

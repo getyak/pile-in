@@ -55,9 +55,10 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .device dd { margin: 0 0 6px; overflow-wrap: anywhere; }
 #verification { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #verification p, .sas { width: 100%; }
-.reply-quote { margin: 5px 0 7px; border-inline-start: 2px solid var(--line); padding-inline-start: 8px; min-width: 0; }
-.reply-quote button, .reply-quote small { display: block; text-align: start; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reply-quote button { width: 100%; min-height: 44px; border: 0; padding-inline: 8px; background: transparent; }
+.reply-quote { margin: 3px 0 5px; min-width: 0; }
+.reply-quote, .reply-draft span { border-inline-start: 2px solid color-mix(in srgb, var(--accent) 48%, transparent); padding-inline-start: 8px; font-size: .83rem; }
+.reply-quote button, .reply-quote small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: start; color: var(--muted); white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
+.reply-quote button { width: 100%; min-height: 44px; border: 0; padding: 0; background: transparent; }
 .message:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .history-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; padding-inline: clamp(12px, 4vw, 38px); max-height: 38dvh; overflow: auto; }
 .history-tools :focus-visible { outline-offset: -3px; }

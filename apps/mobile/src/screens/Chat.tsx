@@ -384,5 +384,5 @@ const useStyles = makeStyles((c) => ({
   sendDisabled: { backgroundColor: c.surfaceAlt },
   menuBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end", paddingHorizontal: space.md },
   menu: { backgroundColor: c.surface, borderRadius: 16, padding: space.lg, gap: space.sm },
-  menuQuote: { color: c.muted, fontSize: font.small, marginBottom: space.xs, fontFamily: font.family },
+  menuQuote: { borderStartWidth: 2, borderStartColor: c.border, paddingStart: space.sm, color: c.muted, fontSize: font.small, marginBottom: space.xs, fontFamily: font.family },
 }));

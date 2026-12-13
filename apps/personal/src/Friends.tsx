@@ -500,7 +500,8 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
         const welcomeOnDay = index === welcomeBefore && sentAt.toDateString() === new Date(acceptedTime).toDateString();
         const previous = messages[index - 1], next = messages[index + 1];
         const startsDay = (workspace || webThread) && !welcomeOnDay && startsPeerMessageDay(sentAt, new Date(previous?.createdAt ?? NaN));
-        const quote = message.replyTo && <FriendReplyQuote target={byMessageId.get(message.replyTo)}
+        const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
+        const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.from === profile.code ? t("timeline.sender.you") : friend.name}
           onJump={id => jumpToFriendMessage(list.current, id)} />;
         const body = <>
           <span dir="auto" data-friend-message-body>{message.image ? friendMessageDisplay(message, Boolean(media)) : <ChatWebLink text={friendMessageDisplay(message)}><GroupInvitationMessage text={message.text} ownMessage={mine} /></ChatWebLink>}</span>

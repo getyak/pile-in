@@ -188,12 +188,15 @@
 .friends-reply-action:hover, .friends-reply-jump:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .friends-reply-context {
   display: block; min-width: 0; max-width: 100%; box-sizing: border-box;
-  margin-block: 3px; padding: 3px 7px; border-inline-start: 2px solid var(--friends-accent);
+  margin-block: 3px; padding: 2px 8px; border-inline-start: 2px solid color-mix(in srgb, var(--friends-accent) 48%, transparent);
+  color: var(--im-muted, var(--pile-muted)); line-height: 1.45;
   font-size: .82rem; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.friends-quote-copy { max-width: 27em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+.friends-quote-copy bdi { font-weight: 600; }
 .friends-reply-preview {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-width: 0; padding: 3px 6px; border: 1px solid var(--friends-border); border-radius: 8px;
+  min-width: 0; padding: 3px 6px;
 }
 .friends-reply-preview .friends-reply-context { flex: 1; }
 .friends-reply-preview .friends-reply-context span { display: block; overflow: hidden; text-overflow: ellipsis; }

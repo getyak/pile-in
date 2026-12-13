@@ -14,11 +14,13 @@ export function FriendReplyButton({ disabled, onReply }: { disabled: boolean; on
     title={t("timeline.action.reply")} data-testid="friends-reply-message" onClick={onReply}><Reply size={15} /></button>;
 }
 
-export function FriendReplyQuote({ target, onJump }: { target?: FriendReplyTarget; onJump: (id: string) => void }) {
+export function FriendReplyQuote({ target, author, onJump }: { target?: FriendReplyTarget; author?: string; onJump: (id: string) => void }) {
   useI18n();
   if (!target) return <small className="friends-reply-context" data-testid="friends-reply-quote">{t("friendmedia.reply.older")}</small>;
   return <button type="button" className="friends-reply-context friends-reply-jump" data-testid="friends-reply-quote"
-    title={t("friendmedia.reply.viewQuoted")} onClick={() => onJump(target.id)}>{preview(target.text)}</button>;
+    title={t("friendmedia.reply.viewQuoted")} onClick={() => onJump(target.id)}>
+    <span className="friends-quote-copy">{author && <bdi>{author} </bdi>}{preview(target.text)}</span>
+  </button>;
 }
 
 export function FriendReplyPreview({ target, disabled, onCancel }: {

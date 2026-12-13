@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { AtSign, Bot, Check, Reply, X } from "lucide-react";
+import { AtSign, Bot, Check, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { AgentMentionPicker } from "./AgentMentionPicker";
@@ -328,8 +328,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   }
 
   return <div className="im-composer-area matrix-chat-composer-area">
-    {replyTo && <div className="im-composer-reply" data-testid="matrix-composer-quote" data-reply-to={replyTo}>
-      <Reply size={17} aria-hidden="true" />
+    {replyTo && <div className="im-composer-reply is-quote" data-testid="matrix-composer-quote" data-reply-to={replyTo}>
       <span><strong>{t("matrixchat.reply.label", { name: replySenderName })}</strong><small>{original?.text?.slice(0, 120) || t("timeline.reply.unavailable")}</small></span>
       <button type="button" className="im-icon" data-testid="matrix-cancel-reply" aria-label={t("matrixchat.reply.cancel")} onClick={() => {
         setQueuedCard(undefined); save({ replyTo: undefined, replyAgent: undefined }); input.current?.focus();

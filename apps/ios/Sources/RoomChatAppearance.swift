@@ -106,6 +106,29 @@ struct RoomBubbleShape: Shape {
 }
 
 
+struct RoomReplyExcerpt: View {
+    let sender: String
+    let text: String
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let author = Text(verbatim: sender.count > 24 ? String(sender.prefix(23)) + "…" : sender).fontWeight(.semibold)
+            .foregroundColor(RoomTheme.accent)
+        let excerpt = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        Text("\(author)  \(excerpt)")
+            .font(.footnote)
+            .foregroundStyle(Color.primary.opacity(contrast == .increased ? 1 : 0.66))
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 2)
+            .padding(.leading, 8)
+            .overlay(alignment: .leading) {
+                Capsule().fill(RoomTheme.accent.opacity(contrast == .increased ? 1 : 0.48)).frame(width: 2)
+            }
+            .contentShape(Rectangle())
+    }
+}
+
 extension View {
     /// Chat bubble background. `grouping` describes the run of messages from one sender.
     func roomMessageBubble(isMine: Bool, grouping: RoomBubbleGrouping = .single) -> some View {

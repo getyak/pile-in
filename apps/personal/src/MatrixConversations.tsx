@@ -736,7 +736,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
       </details> : agent && byline}
       {message.replyTo && (original?.text != null ? <button type="button" className="im-reply-quote matrix-reply-quote"
         data-testid="matrix-message-quote" data-reply-to={message.replyTo} onClick={() => onJump?.(original.id)}>
-        <span>{original.agent?.name || original.senderName || t("matrixchat.reply.senderOriginal")}</span>{original.text.slice(0, 120)}
+        <span className="im-quote-text"><bdi className="im-quote-author">{original.agent?.name || original.senderName || t("matrixchat.reply.senderOriginal")}</bdi>{" "}{original.text}</span>
       </button> : <div className="im-reply-quote" data-testid="matrix-message-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
       {isGroup ? <>
         {bubble}
