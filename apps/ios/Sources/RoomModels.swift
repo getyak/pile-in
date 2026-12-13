@@ -1106,7 +1106,8 @@ struct FriendState: Decodable, Sendable {
     let mobileInboxRevisions: Bool?
     let mobileHistoryTail: Bool?
     private let mobileInboxReadPositions: Bool?
-    struct DevicePeer: Decodable, Sendable {
+    struct DevicePeer: Decodable, Sendable, Equatable {
+        let online: Bool?
         let code: String
         let name: String
         let kind: String

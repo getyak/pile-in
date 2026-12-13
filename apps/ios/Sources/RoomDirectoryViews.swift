@@ -77,8 +77,8 @@ extension View {
             .navigationLinkIndicatorVisibility(.hidden)
     }
 
-    func roomDirectoryHeadingRow() -> some View {
-        listRowInsets(EdgeInsets(top: 6, leading: 21, bottom: 8, trailing: 21))
+    func roomActiveFilterRow() -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: 21, bottom: 2, trailing: 21))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
     }
@@ -90,38 +90,11 @@ extension View {
     }
 }
 
-struct RoomDirectoryHeading: View {
-    let title: LocalizedStringKey
-    var activeFilter: String?
-    var clearFilters: (() -> Void)?
+struct RoomActiveFilter: View {
+    let selection: String
+    let action: () -> Void
 
     var body: some View {
-        if let activeFilter, let clearFilters {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    heading.fixedSize()
-                    Spacer(minLength: 0)
-                    reset(activeFilter, action: clearFilters).fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    heading
-                    reset(activeFilter, action: clearFilters)
-                }
-            }
-        } else {
-            heading
-        }
-    }
-
-    private var heading: some View {
-        Text(title)
-            .font(.largeTitle.weight(.bold))
-            .tracking(-0.8)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func reset(_ selection: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Text(selection)
@@ -529,7 +502,6 @@ struct RoomRestoringView: View {
         let failed = store.restoreFailed && !retrying
         NavigationStack {
             List {
-                RoomDirectoryHeading(title: "Chats").roomDirectoryHeadingRow()
                 VStack(spacing: 16) {
                     if !failed { RoomDirectoryPlaceholder() }
                     if failed {
@@ -630,5 +602,102 @@ struct RoomAgentWelcome: View {
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("room-welcome-" + id)
+    }
+}
+
+struct RoomDevicePicker: View {
+    let store: RoomStore
+    let openChat: (RoomChat) -> Void
+    @State private var presented = false
+    @State private var selectedID: String?
+
+    var body: some View {
+        let peers = store.devicePeers
+        let online = peers.filter { store.deviceOnline($0) == true }
+        let count = online.count
+        Button { presented = true } label: {
+            HStack(spacing: 10) {
+                Text("My devices").fontWeight(.medium)
+                if peers.contains(where: { $0.unread }) {
+                    Image(systemName: "envelope.fill").font(.caption).foregroundStyle(RoomTheme.accent)
+                        .accessibilityLabel("Unread")
+                }
+                Spacer(minLength: 4)
+                dot(count > 0)
+                Text(count, format: .number).monospacedDigit().fontWeight(.semibold)
+                    .accessibilityLabel("\(count) online")
+                Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(RoomTheme.surface, in: .rect(cornerRadius: 16))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("room-my-devices")
+        .sheet(isPresented: $presented, onDismiss: {
+            defer { selectedID = nil }
+            if let chat = store.deviceChats.first(where: { $0.id == selectedID }) { openChat(chat) }
+        }) {
+            NavigationStack {
+                let remaining = peers.filter { store.deviceOnline($0) != true }
+                List(online + remaining, id: \.code) { peer in
+                    Button {
+                        selectedID = peer.code
+                        presented = false
+                    } label: {
+                        row(peer)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("room-device-\(peer.code)")
+                }
+                .contentMargins(.top, 8, for: .scrollContent)
+                .navigationTitle("My devices")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { presented = false }
+                    }
+                }
+                .task { await store.refreshFriendDirectory() }
+                .onChange(of: store.devicePeers.isEmpty) { if store.devicePeers.isEmpty { presented = false } }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func dot(_ online: Bool) -> some View {
+        Circle().fill(online ? RoomTheme.online : Color.secondary).frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+
+    private func row(_ peer: FriendState.DevicePeer) -> some View {
+        let online = store.deviceOnline(peer)
+        let names = store.deviceAgents(peer.code).map(\.name)
+        let icon = ["mac": "desktopcomputer", "iphone": "iphone", "ipad": "ipad", "browser": "globe"][peer.kind]
+        return HStack(spacing: 12) {
+            Image(systemName: icon ?? "display").foregroundStyle(RoomTheme.accent)
+                .frame(width: 40, height: 40).background(RoomTheme.avatarSurface, in: .circle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: peer.name).font(.body.weight(.medium)).lineLimit(2)
+                HStack(spacing: 6) {
+                    dot(online == true)
+                    Text(online.map { $0 ? String(localized: "Online") : String(localized: "Offline") }
+                         ?? String(localized: "Unknown")).layoutPriority(1)
+                    if !names.isEmpty { Text(verbatim: "· " + names.joined(separator: ", ")).lineLimit(1) }
+                }
+                .font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+            }
+            Spacer(minLength: 0)
+            if peer.unread {
+                Image(systemName: "envelope.fill").foregroundStyle(RoomTheme.accent).accessibilityLabel("Unread")
+            }
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(.rect)
     }
 }

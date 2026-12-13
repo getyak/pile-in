@@ -1270,6 +1270,20 @@ test('a scoped action rejects its previous account error after a new login', asy
   } finally { release(); }
 });
 
+test('device presence expires independently of login and returns on authenticated activity', async t => {
+  const f = await fixture(t);
+  const [a, b] = [f.desktop().client(), f.desktop().client()];
+  await login(a, f.outbox, 'mine@example.org');
+  f.advance(65_000);
+  await login(b, f.outbox, 'mine@example.org');
+  const [peer] = (await a.state()).devicePeers;
+  assert.equal(peer.online, true);
+  f.advance(90_000);
+  assert.deepEqual((await a.state()).devicePeers, [{ ...peer, online: false }]);
+  assert.equal((await b.state()).devicePeers[0].online, true);
+  assert.deepEqual((await a.state()).devicePeers, [peer]);
+});
+
 test('device chats are directional, receipt-safe and scoped to two active logins', async t => {
   const f = await fixture(t);
   const [a,b,c,d] = Array.from({ length: 4 }, () => f.desktop().client());

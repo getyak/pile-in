@@ -699,45 +699,18 @@ private struct RoomChatList: View {
             : []
         let pinnedIDs = Set(pinned.map(\.id))
         List {
-            RoomDirectoryHeading(title: "Chats", activeFilter: activeChatFilter) {
-                showsArchived = false
-                filter = .all
-            }
-            .roomDirectoryHeadingRow()
-            if !showsArchived, query.isEmpty, filter == .all, !store.deviceChats.isEmpty {
-                Menu {
-                    ForEach(store.deviceChats) { device in
-                        Button { openChat(device) } label: {
-                            Label(device.title, systemImage: device.isUnread ? "envelope.badge" : "bubble.left")
-                            let names = store.deviceAgents(device.id).map(\.name)
-                            if !names.isEmpty { Text(names.joined(separator: ", ")) }
-                        }
-                        .accessibilityIdentifier("room-device-\(device.id)")
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "desktopcomputer.and.iphone")
-                        Text("My devices").fontWeight(.medium)
-                        Spacer()
-                        if let unread = store.deviceChats.first(where: { $0.isUnread }) {
-                            Text(unread.title).lineLimit(1)
-                            Image(systemName: "circle.fill").font(.caption2)
-                        } else {
-                            Text(store.deviceChats.count == 1 ? store.deviceChats[0].title : String(store.deviceChats.count))
-                                .foregroundStyle(RoomTheme.secondaryText).lineLimit(1)
-                        }
-                        Image(systemName: "chevron.down").font(.caption)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(RoomTheme.accent)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .background(RoomTheme.surface, in: .rect(cornerRadius: 16))
+            if let selection = activeChatFilter {
+                RoomActiveFilter(selection: selection) {
+                    showsArchived = false
+                    filter = .all
                 }
-                .accessibilityIdentifier("room-my-devices")
-                .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 8, trailing: 14))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                .roomActiveFilterRow()
+            }
+            if !showsArchived, query.isEmpty, filter == .all, !store.deviceChats.isEmpty {
+                RoomDevicePicker(store: store, openChat: openChat)
+                    .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 8, trailing: 14))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             if !pinned.isEmpty {
                 RoomPinnedGrid {
@@ -1038,10 +1011,12 @@ private struct RoomAgentList: View {
         let mine = listed.filter { !$0.isShared }
         let shared = listed.filter(\.isShared)
         List {
-            RoomDirectoryHeading(title: "Agents", activeFilter: activeAgentFilter) {
-                filter = RoomAgentDirectoryFilter()
+            if let selection = activeAgentFilter {
+                RoomActiveFilter(selection: selection) {
+                    filter = RoomAgentDirectoryFilter()
+                }
+                .roomActiveFilterRow()
             }
-            .roomDirectoryHeadingRow()
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { agent in
@@ -1317,8 +1292,8 @@ private struct RoomInboxView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(RoomTheme.surface.ignoresSafeArea())
-        .navigationTitle("Inbox")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
         .accessibilityIdentifier("room-approval-list")
     }
@@ -1853,10 +1828,12 @@ private struct RoomFriendsList: View {
             matrix.owner == owner && matrix.account == nil && !matrix.isBusy ? owner : nil
         }
         List {
-            RoomDirectoryHeading(title: "Friends", activeFilter: activeContactFilter(labels: labels)) {
-                filter = RoomContactDirectoryFilter()
+            if let selection = activeContactFilter(labels: labels) {
+                RoomActiveFilter(selection: selection) {
+                    filter = RoomContactDirectoryFilter()
+                }
+                .roomActiveFilterRow()
             }
-            .roomDirectoryHeadingRow()
             if !pins.isEmpty || !encryptedPins.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pins) { contact in
