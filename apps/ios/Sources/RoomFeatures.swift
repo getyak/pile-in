@@ -919,8 +919,8 @@ struct RoomChatView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.top, chat.kind == .friend && continuesRun(entry.message, after: entry.previous,
-                                                                     previousTime: entry.previousTime) ? -7 : 0)
+                .padding(.top, chat.kind == .friend && joinsBubble(entry.previous, entry.message)
+                    && continuesRun(entry.message, after: entry.previous, previousTime: entry.previousTime) ? -7 : 0)
                 .id(entry.id)
                 // The row is what gets inserted, so the transition has to live here: a
                 // transition on the bubble inside it never runs on its own.
@@ -1247,12 +1247,16 @@ struct RoomChatView: View {
         }
     }
 
+    // Keep the sender name and avatar grouped even when media interrupts a text run.
+    private func joinsBubble(_ first: RoomMessage?, _ second: RoomMessage?) -> Bool {
+        chat.kind != .friend || (first?.separatesDirectRun == false && second?.separatesDirectRun == false)
+    }
+
     /// Two neighbouring rows stay in one run when the same sender wrote both, neither quotes
     /// another message, and no time divider separates them. The Matrix timeline uses the same
     /// rule, so both paths group the same way.
     private func continuesRun(_ later: RoomMessage?, after earlier: RoomMessage?, previousTime: Date?) -> Bool {
         guard let later, let earlier else { return false }
-        if chat.kind == .friend && (later.separatesDirectRun || earlier.separatesDirectRun) { return false }
         return RoomChatTimeGrouping.continuesRun(
             sameAuthor: later.hasSameAuthor(as: earlier),
             laterQuotes: later.replyTo != nil, earlierQuotes: earlier.replyTo != nil,
@@ -1264,7 +1268,8 @@ struct RoomChatView: View {
                             next: RoomMessage?, offersExcerpt: Bool, scroll: ScrollViewProxy) -> some View {
         let startsGroup = !continuesRun(message, after: previous, previousTime: previousTime)
         let endsGroup = !continuesRun(next, after: message, previousTime: message.time ?? previousTime)
-        let grouping = RoomBubbleGrouping(hasPrevious: !startsGroup, hasNext: !endsGroup)
+        let grouping = RoomBubbleGrouping(hasPrevious: !startsGroup && joinsBubble(previous, message),
+                                          hasNext: !endsGroup && joinsBubble(message, next))
         let quote = message.replyTo.flatMap { target in messages.first { $0.id == target } }
         let quoteHistory = quote == nil && message.replyTo != nil ? historyContext : nil
         let reactions = reactionControls(for: message)
@@ -1301,7 +1306,7 @@ struct RoomChatView: View {
                 } : nil, reactions: reactions, onOpenPhoto: message.friendImage != nil && photoScope != nil ? {
                     photoViewer = RoomChatPhotoViewer(scope: photoScope, messageID: message.id)
                 } : nil, direct: chat.kind == .friend, photoScope: photoScope, photoLoader: { scope in
-                    try await store.readFriendImage(message, chat: chat, scope: scope)
+                    try await store.readInlinePhoto(message, chat: chat, scope: scope)
                 }, onOpenMedia: store.friendMediaScope(in: chat) != nil ? { file in
                     openMedia(file, for: message)
                 } : nil, imagePreview: { file in

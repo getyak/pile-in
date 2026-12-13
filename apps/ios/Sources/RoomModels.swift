@@ -535,6 +535,24 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// Direct photo reads and writes share a 24-request account limit. Reserve half for
+/// explicit opens and sends, even when several conversations appear in one minute.
+struct RoomPhotoPreviewBudget {
+    private var session: UUID?
+    private var requests: [ContinuousClock.Instant] = []
+
+    mutating func admit(sessionID: UUID, now: ContinuousClock.Instant = .now) -> Bool {
+        if session != sessionID {
+            session = sessionID
+            requests.removeAll()
+        }
+        requests.removeAll { $0.duration(to: now) >= .seconds(60) }
+        guard requests.count < 12 else { return false }
+        requests.append(now)
+        return true
+    }
+}
+
 extension RoomMessage {
     var standaloneEmoji: Bool {
         guard replyTo == nil, friendImage == nil, friendMedia == nil, textAttachments.isEmpty,

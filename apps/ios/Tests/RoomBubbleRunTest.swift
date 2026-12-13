@@ -12,6 +12,14 @@ struct RoomBubbleRunTest {
                                               earlier: earlier, calendar: calendar)
         }
 
+        var budget = RoomPhotoPreviewBudget()
+        let session = UUID()
+        let now = ContinuousClock.Instant.now
+        for _ in 0..<12 { precondition(budget.admit(sessionID: session, now: now)) }
+        precondition(!budget.admit(sessionID: session, now: now.advanced(by: .seconds(59))))
+        precondition(budget.admit(sessionID: session, now: now.advanced(by: .seconds(60))))
+        precondition(budget.admit(sessionID: UUID(), now: now))
+
         func sample(_ text: String) -> RoomMessage {
             RoomMessage(id: "one", text: text, sender: "Test", isMine: true, time: base)
         }

@@ -76,6 +76,7 @@ final class RoomStore {
     private(set) var supportsFriendReplies = false
     private(set) var supportsFriendReactions = false
     private var supportsFriendImageWrites = false
+    @ObservationIgnored private var previewBudget = RoomPhotoPreviewBudget()
     private var friendImageEligibility: [String: RoomFriendImageScope] = [:]
     private(set) var supportsSourceRetirement = false
     private(set) var supportsPrivateReadPositions = false
@@ -2843,6 +2844,15 @@ final class RoomStore {
             await reviewFriendImageAccess(error, account: current, scope: scope)
             throw error
         }
+    }
+
+    func readInlinePhoto(_ message: RoomMessage, chat: RoomChat, scope: RoomFriendImageScope) async throws -> RoomFriendPhoto {
+        // Avoid starting full network reads for rows passing through a fast scroll.
+        try await Task.sleep(for: .milliseconds(200))
+        guard friendImageScope(in: chat) == scope, previewBudget.admit(sessionID: scope.sessionID) else {
+            throw CancellationError()
+        }
+        return try await readFriendImage(message, chat: chat, scope: scope)
     }
 
     func readFriendImage(_ message: RoomMessage, chat: RoomChat, scope: RoomFriendImageScope) async throws -> RoomFriendPhoto {
