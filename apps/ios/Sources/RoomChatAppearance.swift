@@ -117,7 +117,7 @@ struct RoomReplyExcerpt: View {
         let excerpt = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         Text("\(author)  \(excerpt)")
             .font(.footnote)
-            .foregroundStyle(contrast == .increased ? Color.primary : RoomTheme.secondaryText)
+            .foregroundStyle(Color.primary.opacity(contrast == .increased ? 1 : 0.66))
             .lineLimit(2)
             .multilineTextAlignment(.leading)
             .padding(.vertical, 2)
