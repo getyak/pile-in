@@ -1,0 +1,14 @@
+.device-chats { margin: 4px 10px 10px; color: var(--accent, #433bc4); background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 12px; }
+.device-chats button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 12px; text-align: start; font: inherit; font-size: 13px; border: 0; background: transparent; color: inherit; cursor: pointer; min-height: 42px; border-radius: 12px; }
+.device-chats button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+.device-chats button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.device-chats span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.device-chats strong { flex: none; margin-inline-end: auto; }
+.device-chats svg, .device-chats i { flex: none; }
+.device-chats i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.device-agent-sheet { max-height: 85dvh; max-width: min(680px, 94vw); width: 100%; border-radius: 18px; border: 1px solid #8883; padding: 16px; background: Canvas; color: CanvasText; }
+.device-agent-sheet::backdrop { background: #14162a55; }
+.device-agent-sheet .im-owned-workspace-chat { height: min(68dvh, 660px); }
+.device-agent-sheet > button { display: block; margin: 5px 0; padding: 10px; cursor: pointer; width: 100%; background: #80809012; color: inherit; border-radius: 10px; border: 0; }
+@media (prefers-color-scheme: dark) { .device-chats { color: var(--accent, #b8b4ff); } }
+.device-chat-icon { width: 34px; height: 34px; display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: var(--accent, #433bc4); background: color-mix(in srgb, currentColor 9%, transparent); }

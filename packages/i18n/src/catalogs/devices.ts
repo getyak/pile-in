@@ -10,6 +10,10 @@ import type { NamespaceCatalogs } from "../types.js";
  * profile.account.confirmSignOut and social.editor.chooseAgent.
  */
 const en = {
+  "chats.title": "My devices",
+  "chats.agents": "Open Agent chat",
+  "chats.insert": "Insert device draft",
+  "chats.unavailable": "No available Agents on this device",
   "sharing.title": "Share this device",
   "sharing.state.online": "Sharing is on",
   "sharing.state.waiting": "Waiting for a connection",
@@ -87,6 +91,10 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "chats.title": "我的设备",
+    "chats.agents": "打开 Agent 对话",
+    "chats.insert": "插入设备对话草稿",
+    "chats.unavailable": "这台设备暂无可用的 Agent",
     "sharing.title": "共享此设备",
     "sharing.state.online": "共享中",
     "sharing.state.waiting": "等待连接",
@@ -161,6 +169,10 @@ export default {
     "session.aria.signOut": "退出 {description}",
   },
   "zh-Hant": {
+    "chats.title": "我的裝置",
+    "chats.agents": "開啟 Agent 對話",
+    "chats.insert": "插入裝置對話草稿",
+    "chats.unavailable": "此裝置目前沒有可用的 Agent",
     "sharing.title": "分享這台裝置",
     "sharing.state.online": "分享中",
     "sharing.state.waiting": "等待連線",
@@ -235,6 +247,10 @@ export default {
     "session.aria.signOut": "登出 {description}",
   },
   ja: {
+    "chats.title": "自分のデバイス",
+    "chats.agents": "エージェントとの会話を開く",
+    "chats.insert": "デバイスの下書きを挿入",
+    "chats.unavailable": "このデバイスで利用できるエージェントはありません",
     "sharing.title": "この端末を共有",
     "sharing.state.online": "共有中",
     "sharing.state.waiting": "接続待ち",

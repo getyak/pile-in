@@ -45,6 +45,16 @@ final class RoomStore {
     private var renderedAgentReadTails: [String: AgentReadTail] = [:]
     private var sharedReadHeads: [String: SharedReadHead] = [:]
     private(set) var agents: [RoomAgent] = []
+    private(set) var deviceChats: [RoomChat] = []
+
+    func deviceAgents(_ id: String) -> [RoomAgent] {
+        guard let peer = contactState?.devicePeers?.first(where: { $0.code == id }) else { return [] }
+        return agents.filter { agent in
+            guard !agent.isShared, let sourceID = agentRoutes[agent.id]?.sourceId ?? accountWorkspaceRoutes[agent.id]?.sourceID else { return false }
+            return peer.sourceIds.contains(sourceID)
+        }
+    }
+
     private(set) var friends: [RoomFriend] = []
     private(set) var contactPreferences: [String: RoomContactPreference]?
     private(set) var acceptedFriends: [RoomFriend] = []
@@ -1933,7 +1943,7 @@ final class RoomStore {
 
     private func recoverHistoryGap(chatID: String, groupScope: String?, page: [RoomMessage], cursor: String?,
                                    using service: FriendsTransport, account current: AccountCredentials) async throws -> [RoomMessage]? {
-        guard contactState?.mobileHistoryTail == true, cursor != nil, let first = page.first?.id,
+        guard !chatID.hasPrefix("DV-"), contactState?.mobileHistoryTail == true, cursor != nil, let first = page.first?.id,
               let history = friendsMessageHistory[chatID], let tail = history.latest.last?.id,
               !page.contains(where: { $0.id == tail }) else { return nil }
         let group = groupScope != nil
@@ -2178,6 +2188,7 @@ final class RoomStore {
         guard let session, session.code == account?.profile.code else { return nil }
         switch chat.kind {
         case .friend:
+            if deviceChats.contains(where: { $0.id == chat.id }) { return .device }
             guard friends.contains(where: { $0.id == chat.id }) else { return nil }
             if let relationship = contactState?.relationships?.first(where: { $0.person.code == chat.id && $0.state == "accepted" }) {
                 return .accepted(version: relationship.version)
@@ -2410,7 +2421,7 @@ final class RoomStore {
 
     func canObserveFriendsRead(_ chat: RoomChat) -> Bool {
         switch chat.kind {
-        case .friend: friends.contains { $0.id == chat.id }
+        case .friend: friends.contains { $0.id == chat.id } || deviceChats.contains { $0.id == chat.id }
         case .group:
             supportsGroupReadPositions && groupAccess.scope(for: chat.id) != nil
                 && groupDetails[chat.id]?.room.membership == "joined"
@@ -2523,7 +2534,7 @@ final class RoomStore {
         case .group(let joined):
             destination = .group(id: chat.id)
             groupScope = joined
-        case .workspace:
+        case .device, .workspace:
             return nil
         }
         return RoomFriendReactionContext(sessionID: accountSessionID, actorCode: session.code,
@@ -4894,6 +4905,7 @@ final class RoomStore {
         pendingAgentReads.removeAll()
         renderedAgentReadTails = [:]
         sharedReadHeads = [:]
+        deviceChats = []
         friendPreviews = [:]
         loadedChatPreviews = [:]
         nextChatPreviewRead = [:]
@@ -5045,7 +5057,8 @@ final class RoomStore {
         let old = versions(previous)
         let active = versions(current)
         let readable = Set(active.keys).union((current.socialContacts ?? []).filter(\.canMessage).map(\.person.code))
-        for id in Set(friends.map(\.id)).union(friendLoads.keys)
+            .union((current.devicePeers ?? []).map(\.code))
+        for id in Set(friends.map(\.id)).union(deviceChats.map(\.id)).union(friendLoads.keys)
             where !readable.contains(id) || old[id] != active[id] {
             discardFriendTimeline(id)
         }
@@ -5464,6 +5477,11 @@ final class RoomStore {
     }
 
     private func rebuild() {
+        let devices = (contactState?.devicePeers ?? []).filter { $0.code.hasPrefix("DV-") }.map { peer in
+            RoomChat(id: peer.code, title: peer.name, summary: String(localized: "My devices"),
+                     kind: .friend, time: nil, unreadCount: peer.unread ? 1 : 0)
+        }
+        if devices != deviceChats { deviceChats = devices }
         var contacts: [String: RoomAccount] = [:]
         var times: [String: Date] = [:]
         var todo: [RoomApproval] = []

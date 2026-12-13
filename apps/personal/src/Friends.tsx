@@ -1,7 +1,9 @@
+import type { DevicePeer } from "./DeviceChats";
+import { DeviceAgent } from "./DeviceAgent";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import type { ConversationRead, ConversationReadHead } from "./conversation-reading";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, Check, Ellipsis, Hand, ImagePlus, Link2, RefreshCw, Search, UserPlus } from "lucide-react";
+import { ArrowLeft, MonitorSmartphone, Check, Ellipsis, Hand, ImagePlus, Link2, RefreshCw, Search, UserPlus } from "lucide-react";
 import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
 import { api, key, RequestError } from "./api";
 import { FriendMessageReactions, FriendRoom, FriendRooms, type FriendReaction, type FriendRoomSummary, type SourceAgent } from "./FriendsGroups";
@@ -69,6 +71,7 @@ type Relationship = {
 type Invitation = { id: string; expiresAt: string; claims: number; revealable?: boolean };
 type ProfileAgent = { id: string; name: string };
 export type FriendsState = {
+  devicePeers?: DevicePeer[];
   cardSentRequests?: boolean;
   cardOwnedShares?: boolean;
   cardContactShares?: boolean;
@@ -245,8 +248,8 @@ type FriendChatMedia = {
 
 type WorkspaceFriendChat = { toolbar: ReactNode; onBack: () => void; covered: boolean };
 
-function FriendChat({ profile, friend, friendshipAt, workspace, webThread, social, revision, refreshCount, accountRefreshes, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, onBack, handoff, media, contact, onConversationReady }: {
-  profile: Person; friend: Person; friendshipAt?: string; workspace?: WorkspaceFriendChat; webThread?: boolean;
+function FriendChat({ profile, device, friend, friendshipAt, workspace, webThread, social, revision, refreshCount, accountRefreshes, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, onBack, handoff, media, contact, onConversationReady }: {
+  device?: DevicePeer; profile: Person; friend: Person; friendshipAt?: string; workspace?: WorkspaceFriendChat; webThread?: boolean;
   social: boolean; revision?: number; refreshCount: number;
   accountRefreshes?: boolean; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onBack: () => void; handoff?: FriendChatDraft;
   media?: FriendChatMedia;
@@ -254,7 +257,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   contact?: { hidden: boolean; open: (trigger: HTMLButtonElement) => void; buttonRef: RefObject<HTMLButtonElement | null> };
 }) {
   useI18n();
-  const draftSync = useAccountConversationDraft(profile.code, handoff ? undefined : `direct/${friend.code}`, handoff?.text);
+  const draftSync = useAccountConversationDraft(profile.code, handoff || device ? undefined : `direct/${friend.code}`, handoff?.text);
   const { text: draft, edit: setDraft } = draftSync;
   const [replyTarget, setReplyTarget] = useState<FriendReplyTarget | null>(null);
   const [image, setImage] = useState<string>();
@@ -487,7 +490,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
     <span><Hand size={15} aria-hidden="true" />{t("friends.chat.friendshipWelcome")}</span>
   </div>;
   const openContact = (trigger: HTMLButtonElement) => { history.cancelOlder(); contact?.open(trigger); };
-  const portrait = <Avatar contact={friendPersonPortrait(friend.code, friend.name)} size="small" />;
+  const portrait = device ? <span className="device-chat-icon"><MonitorSmartphone size={20} /></span> : <Avatar contact={friendPersonPortrait(friend.code, friend.name)} size="small" />;
   const ownPortrait = workspace ? <Avatar contact={friendPersonPortrait(profile.code, profile.name)} size="small" /> : undefined;
   const contactPortrait = contact ? <button type="button" className="friends-chat-avatar" ref={contact.buttonRef}
     data-testid="friends-chat-contact" aria-label={t("friends.chat.viewFriendCard")} title={t("friends.chat.viewFriendCard")} onClick={event => openContact(event.currentTarget)}>{portrait}</button> : portrait;
@@ -510,10 +513,13 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
           {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
             actorCode={profile.code} messageId={message.id} target={fileTarget} />}
         </>;
-        const reply = messageReplies && <FriendReplyButton disabled={busy || lockedDraft} onReply={() => {
+        const reply = messageReplies && <>
+          {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code}
+            sources={device.sourceIds} draft={message.text} messageId={message.id} />}
+          <FriendReplyButton disabled={busy || lockedDraft} onReply={() => {
           setReplyTarget(message);
           composerInput.current?.focus();
-        }} />;
+        }} /></>;
         const layout = (picker?: ReactNode, details?: ReactNode) => <div className="im-peer-message-body">
           {quote}
           <div className="im-peer-message-line">
@@ -613,6 +619,7 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
   const form = <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
       {!webThread && attachments}
       <ChatComposer tools={<>
+        {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code} sources={device.sourceIds} draft={draft} />}
         {canAttachFiles && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles || Boolean(image)} />}
         {canSendImage && <label className="im-icon im-file-button" title={t("friends.chat.chooseFriendImage")}>
           <ImagePlus size={18} aria-hidden="true" />
@@ -637,9 +644,9 @@ function FriendChat({ profile, friend, friendshipAt, workspace, webThread, socia
       {workspace.toolbar}
       {contact ? <ConversationIdentity name={friend.name} portrait={portrait} status={t("friends.chat.direct")} className="im-chat-contact-trigger"
         testId="friends-chat-contact" onOpen={openContact} buttonRef={contact.buttonRef} opensDialog={false} />
-        : <>{portrait}<div className="im-header-copy"><strong dir="auto">{friend.name}</strong><small>{t("friends.chat.direct")}</small></div></>}
+        : <>{portrait}<div className="im-header-copy"><strong dir="auto">{friend.name}</strong><small>{t(device ? "devices.chats.title" : "friends.chat.direct")}</small></div></>}
     </header> : webThread
-      ? <WebFriendHeader name={friend.name} avatar={portrait} detail={t("friends.chat.directWithFriend")} backId="friends-chat-back" busy={busy} onBack={onBack}
+      ? <WebFriendHeader name={friend.name} avatar={portrait} detail={t(device ? "devices.chats.title" : "friends.chat.directWithFriend")} backId="friends-chat-back" busy={busy} onBack={onBack}
           contactRef={contact?.buttonRef} onOpenContact={contact && openContact} />
       : <header className="friends-row">
       <button type="button" className="friends-button" onClick={onBack} disabled={busy} data-testid="friends-chat-back"><ArrowLeft size={16} />{t("contacts.group.sectionFriends")}</button>
@@ -1235,7 +1242,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const contactName = (person: Person) => preferences.get(person.code)?.alias || person.name;
   const socialEnabled = Boolean(state?.socialProfile);
   const imageRelationship = accepted.find(item => item.person.code === selected?.code);
-  const selectedFriend = imageRelationship?.person ??
+  const selectedDevice = state?.devicePeers?.find(peer => peer.code === selected?.code);
+  const selectedFriend = selectedDevice ?? imageRelationship?.person ??
     socialContacts.find(item => item.person.code === selected?.code && item.canMessage)?.person;
   useEffect(() => { if (selected && !selectedFriend) setSelected(null); }, [selected, selectedFriend]);
   const mayOpenImage = (snapshot: FriendsState | null) => Boolean(imageRelationship && snapshot?.auth?.signedIn &&
@@ -1434,8 +1442,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       friend={{ ...selectedFriend, name: contactName(selectedFriend) }} friendshipAt={imageRelationship?.updatedAt}
       workspace={workspaceChat} webThread={Boolean(webWorkspace?.onCloseChat)} social={socialEnabled}
       revision={state.revision} refreshCount={refreshCount} accountRefreshes={watchInWorkspace}
-      messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} onConversationReady={onConversationReady}
-      contact={{ hidden: profileOverChat, buttonRef: chatContactButton, open: trigger => {
+      device={selectedDevice} messageReactions={!selectedDevice && state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} onConversationReady={onConversationReady}
+      contact={selectedDevice ? undefined : { hidden: profileOverChat, buttonRef: chatContactButton, open: trigger => {
         chatContactTrigger.current = trigger;
         setViewedProfile(selectedFriend);
         setProfileFromChat(true);

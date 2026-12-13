@@ -14,6 +14,7 @@ struct RoomChatView: View {
     let openProfile: (String, Bool) -> Void
     @State private var timestampReveal: CGFloat = 0
     @State private var selectedMember: RoomMessage?
+    let openDeviceAgent: (RoomAgent, String) -> Void
     let stageForward: (RoomChat, String) -> Bool
     let excerpt: RoomAgentExcerptRoute?
     let stageExcerpt: (RoomAgentExcerptRoute, String) -> Bool
@@ -508,6 +509,20 @@ struct RoomChatView: View {
                 ToolbarItem(placement: .principal) {
                     titleDisclosure(purpose: "View Agent details") { openProfile(id, true) }
                         .accessibilityIdentifier("room-chat-agent")
+                }
+            }
+            if !store.deviceAgents(chat.id).isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Section(draft.isEmpty ? String(localized: "Open Agent chat") : String(localized: "Copy draft to Agent chat")) {
+                            ForEach(store.deviceAgents(chat.id)) { agent in
+                                Button(agent.name) { openDeviceAgent(agent, draft) }
+                            }
+                        }
+                    } label: {
+                        Label("Agents", systemImage: "sparkles")
+                    }
+                    .accessibilityIdentifier("room-device-agents")
                 }
             }
             if store.tracksAgentRun(in: chat) {
@@ -1240,7 +1255,10 @@ struct RoomChatView: View {
                     photoViewer = RoomChatPhotoViewer(scope: photoScope, messageID: message.id)
                 } : nil, onOpenMedia: store.friendMediaScope(in: chat) != nil ? { file in
                     openMedia(file, for: message)
-                } : nil, quoteHistory: quoteHistory.map { context in
+                } : nil, deviceAgents: store.deviceAgents(chat.id), sendToDeviceAgent: { agent in
+                    guard let text = shareableText(for: request) else { return }
+                    openDeviceAgent(agent, text)
+                }, quoteHistory: quoteHistory.map { context in
                     .init(isLoading: activeHistoryRequest?.replyID == message.id, isBusy: activeHistoryRequest != nil,
                           canRetry: olderHistoryError?.context == context && olderHistoryError?.replyID == message.id,
                           load: { requestOlderHistory(context, replyID: message.id) })
@@ -1573,7 +1591,7 @@ struct RoomChatView: View {
             store.chats.first(where: { $0.kind == .friend && $0.id == friend.id })
                 ?? RoomChat(id: friend.id, title: friend.name, summary: "", kind: .friend, time: nil, unreadCount: 0)
         }
-        return (direct + store.chats.filter { $0.kind == .group })
+        return (store.deviceChats + direct + store.chats.filter { $0.kind == .group })
             .filter { $0.id != chat.id && store.canStageForward(to: $0) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -2086,6 +2104,8 @@ private struct RoomMessageBubble: View {
     let reactions: RoomFriendReactionMenu?
     let onOpenPhoto: (() -> Void)?
     var onOpenMedia: ((RoomFriendMediaFile) -> Void)? = nil
+    var deviceAgents: [RoomAgent] = []
+    var sendToDeviceAgent: ((RoomAgent) -> Void)? = nil
     var quoteHistory: QuoteHistory? = nil
     var pinAction: (pinned: Bool, update: () -> Void)? = nil
     var grouping: RoomBubbleGrouping = .single
@@ -2110,6 +2130,11 @@ private struct RoomMessageBubble: View {
         HStack(alignment: .bottom, spacing: RoomBubbleMetrics.avatarSpacing) {
             if message.isMine {
                 Spacer(minLength: min(oppositeInset, 76))
+            } else if showsAvatar, message.senderId?.hasPrefix("DV-") == true {
+                Image(systemName: "desktopcomputer.and.iphone")
+                    .foregroundStyle(RoomTheme.accent)
+                    .frame(width: RoomBubbleMetrics.avatarSize, height: RoomBubbleMetrics.avatarSize)
+                    .background(RoomTheme.avatarSurface, in: Circle())
             } else if showsAvatar, let avatar {
                 let portrait = RoomAvatar(name: message.sender, kind: senderKind,
                                           size: RoomBubbleMetrics.avatarSize, content: avatar, store: store)
@@ -2185,6 +2210,13 @@ private struct RoomMessageBubble: View {
                     }
                     .roomMessageReplySwipe(isEnabled: onReply != nil) { onReply?() }
                     .contextMenu {
+                        if !deviceAgents.isEmpty, let sendToDeviceAgent {
+                            Menu("Copy to Agent chat", systemImage: "sparkles") {
+                                ForEach(deviceAgents) { agent in
+                                    Button(agent.name) { sendToDeviceAgent(agent) }
+                                }
+                            }
+                        }
                         if let reactions {
                             Menu("React", systemImage: "face.smiling") { reactions.actions }
                                 .disabled(reactions.isDisabled)

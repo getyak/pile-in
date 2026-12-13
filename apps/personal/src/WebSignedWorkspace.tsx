@@ -1,3 +1,4 @@
+import { DeviceChats } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
@@ -266,7 +267,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     {(inboxOpen || welcomeOrigin) && <ErrorBoundary className="web-view-error" testId="web-view-error"
       message={t("webworkspace.error.inbox")}>
       <ConversationWorkspace route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
-        agents={agents} people={people} rooms={state.rooms ?? []} friendInbox={state.friendInbox}
+        agents={agents} people={people} rooms={state.rooms ?? []} devicePeers={state.devicePeers} friendInbox={state.friendInbox}
         conversationDraftPreviews={state.conversationDraftPreviews}
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
         receivedAgentExcerpt={state.receivedAgentExcerpt} ownedAgentThreads={state.ownedAgentThreads}
@@ -411,8 +412,9 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
   </section>;
 }
 
-function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
+  devicePeers?: FriendsState["devicePeers"];
   friendInbox?: FriendsState["friendInbox"];
   conversationDraftPreviews?: FriendsState["conversationDraftPreviews"];
   receivedConversations?: FriendsState["receivedConversations"];
@@ -506,7 +508,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   const listedAgent = agents.find(agent => agent.id === route.agent);
   const officialSelection = route.guide === "scout" || route.agent === PILE_IN_AI_ID && (!listedAgent || Boolean(listedAgent.hosted));
   const agent = route.guide === "scout" ? officialAgent : listedAgent;
-  const person = people.find(person => person.code === route.person);
+  const person = people.find(person => person.code === route.person) ?? devicePeers?.find(peer => peer.code === route.person);
   const [, workspaceSource, workspaceAgent] = route.workspace?.match(/^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{1,128})$/) ?? [];
   const workspaceEntry = owned.threads.find(item => item.sourceId === workspaceSource && item.agentId === workspaceAgent &&
     (!route.thread || item.id === route.thread));
@@ -753,6 +755,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         </div>
       </header>
       <div className="web-inbox-items">
+        {!archived && !term && !unreadOnly && <DeviceChats peers={devicePeers} open={peer => go({ view: "chats", person: peer.code })} />}
         {(loadingAgents || loadingRunners) && <p role="status">{t("webworkspace.loading.agents")}</p>}
         {(error || runnerError) && <div className="web-inline-status" role="alert">{[error, runnerError].filter(Boolean).join(" ")}
           <button type="button" className="web-button" onClick={onReload}>{t("common.retry")}</button></div>}

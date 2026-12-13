@@ -731,6 +731,7 @@ struct RoomFriendsHistoryContext: Equatable, Sendable {
     enum Scope: Codable, Equatable, Sendable {
         case accepted(version: Int)
         case mutualContact
+        case device
         case group(UUID)
         case workspace(String)
     }
@@ -1075,6 +1076,14 @@ struct FriendState: Decodable, Sendable {
     let mobileInboxRevisions: Bool?
     let mobileHistoryTail: Bool?
     private let mobileInboxReadPositions: Bool?
+    struct DevicePeer: Decodable, Sendable {
+        let code: String
+        let name: String
+        let kind: String
+        let unread: Bool
+        let sourceIds: [String]
+    }
+    var devicePeers: [DevicePeer]? = nil
     let friendInbox: FriendUnreadInbox?
     let conversationPreferences: [RoomConversationPreference]?
     let conversationReads: [RoomConversationRead]?

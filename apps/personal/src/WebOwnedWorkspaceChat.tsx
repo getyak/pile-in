@@ -36,11 +36,12 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
   agentId: string;
+  deviceDraft?: string;
   initialThreadId?: string;
   initialTitle?: string;
   initialDirectory?: string;
@@ -400,6 +401,8 @@ export function WebOwnedWorkspaceChat({ actorCode, sourceId, sourceName, agentId
       {organization.error && <p role="alert">{organization.error}</p>}
       {error && <div className="web-inline-status" role="alert"><p>{error}</p>
         {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>{t("common.retry")}</button>}</div>}
+      {deviceDraft && !draft && threadId && <button type="button" data-testid="device-insert-draft"
+        onClick={() => setDraft(deviceDraft)}>{t("devices.chats.insert")}</button>}
       <AccountDraftConflict draft={draftSync} />
       {thread && directoryUnavailable && <p role="alert">{t("webworkspace.chat.directory.unavailable")}</p>}
       <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />

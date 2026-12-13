@@ -140,6 +140,7 @@ struct RoomRootView: View {
                     VStack(spacing: 0) {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
                                      compose: { sheet = .compose },
+                                     openDevice: { chatPath.append(.chat(.init($0, store: store))) },
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
                     .toolbar {
@@ -282,6 +283,20 @@ struct RoomRootView: View {
                                      follow(.contact(route), in: path)
                                  }
                              },
+                             openDeviceAgent: { agent, text in
+                                 let login = store.accountSessionID
+                                 Task {
+                                     guard store.deviceAgents(id).contains(agent), let target = await store.openAgent(agent),
+                                           login == store.accountSessionID, tab == owner, path.wrappedValue.last == destination,
+                                           store.deviceAgents(id).contains(where: { $0.id == agent.id }),
+                                           target.agentID == agent.id else { return }
+                                     if !text.isEmpty {
+                                         drafts.append(text, chatID: target.id, access: store.draftAccess(in: target), store: store)
+                                     }
+                                     openedChats[target.id] = target
+                                     follow(.chat(.init(target, store: store)), in: path)
+                                 }
+                             },
                              stageForward: { target, text in
                                  guard tab == owner, path.wrappedValue.last == destination, sheet == nil,
                                        scenePhase == .active, agentExcerptDraft?.route.target.chatID != target.id,
@@ -390,6 +405,7 @@ struct RoomRootView: View {
     }
 
     private func chatForDestination(_ id: String) -> RoomChat? {
+        if let device = store.deviceChats.first(where: { $0.id == id }) { return device }
         if let chat = store.chats.first(where: { $0.id == id }) { return chat }
         if store.friends.contains(where: { $0.id == id }) { return openedChats[id] }
         return nil
@@ -593,6 +609,7 @@ private struct RoomChatList: View {
     let matrix: RoomMatrixTransport
     let isActive: Bool
     let compose: () -> Void
+    let openDevice: (RoomChat) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
     @State private var search = ""
@@ -647,6 +664,41 @@ private struct RoomChatList: View {
                 filter = .all
             }
             .roomDirectoryHeadingRow()
+            if !showsArchived, query.isEmpty, filter == .all, !store.deviceChats.isEmpty {
+                Menu {
+                    ForEach(store.deviceChats) { device in
+                        Button { openDevice(device) } label: {
+                            Label(device.title, systemImage: device.isUnread ? "envelope.badge" : "bubble.left")
+                            let names = store.deviceAgents(device.id).map(\.name)
+                            if !names.isEmpty { Text(names.joined(separator: ", ")) }
+                        }
+                        .accessibilityIdentifier("room-device-\(device.id)")
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "desktopcomputer.and.iphone")
+                        Text("My devices").fontWeight(.medium)
+                        Spacer()
+                        if let unread = store.deviceChats.first(where: { $0.isUnread }) {
+                            Text(unread.title).lineLimit(1)
+                            Image(systemName: "circle.fill").font(.caption2)
+                        } else {
+                            Text(store.deviceChats.count == 1 ? store.deviceChats[0].title : String(store.deviceChats.count))
+                                .foregroundStyle(RoomTheme.secondaryText).lineLimit(1)
+                        }
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(RoomTheme.accent)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .background(RoomTheme.surface, in: .rect(cornerRadius: 16))
+                }
+                .accessibilityIdentifier("room-my-devices")
+                .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 8, trailing: 14))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
             if !pinned.isEmpty {
                 RoomPinnedStrip {
                     ForEach(pinned) { chat in

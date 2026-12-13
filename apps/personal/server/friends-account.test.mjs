@@ -1269,3 +1269,38 @@ test('a scoped action rejects its previous account error after a new login', asy
     assert.deepEqual((await client.state()).profile, current.profile);
   } finally { release(); }
 });
+
+test('device chats are directional, receipt-safe and scoped to two active logins', async t => {
+  const f = await fixture(t);
+  const [a,b,c,d] = Array.from({ length: 4 }, () => f.desktop().client());
+  for (const client of [a,b,c,d]) {
+    await login(client, f.outbox, client === d ? 'other@example.org' : 'mine@example.org');
+    f.advance(65_000);
+  }
+  const { devicePeers, profile } = await a.state();
+  assert.equal(devicePeers.length, 2);
+  assert.deepEqual((await d.state()).devicePeers, []);
+  const code = devicePeers[1].code;
+  const fields = { code, actorCode: profile.code };
+  const send = { ...fields, action: 'send', clientId: randomUUID(), receiptVersion: 1,
+    content: { version: 1, parts: [{ type: 'text', text: 'hello' }] } };
+  const first = await a.act(send);
+  assert.deepEqual(await a.act(send), first);
+  for (const other of [b,c,d]) await assert.rejects(other.act({ action: 'messages', code }));
+  const peer = (await b.state()).devicePeers.find(p => p.unread);
+  assert.ok(peer);
+  assert.ok(!(await c.state()).devicePeers.some(p => p.unread));
+  const inbound = await b.act({ action: 'messages', code: peer.code });
+  assert.equal(inbound.messages[0].from, peer.code);
+  assert.equal(inbound.messages[0].text, 'hello');
+  await b.act({ action: 'read-position', actorCode: profile.code, code: peer.code, messageId: first.message.id });
+  assert.ok(!(await b.state()).devicePeers.some(p => p.unread));
+  await b.act({ ...send, code: peer.code, clientId: randomUUID(), replyTo: first.message.id });
+  const thread = await a.act({ action: 'messages', ...fields, includeOutgoingReceipts: true });
+  assert.equal(thread.messages.length, 2);
+  assert.equal(thread.messages[0].outgoingClientId, send.clientId);
+  assert.equal(thread.messages[1].replyTo, first.message.id);
+  await assert.rejects(a.act({ ...send, clientId: randomUUID(), code: devicePeers[0].code, replyTo: first.message.id }));
+  await b.act({ action: 'auth-logout' });
+  await assert.rejects(a.act(send));
+});
