@@ -164,7 +164,7 @@ struct RoomRootView: View {
                     VStack(spacing: 0) {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
                                      welcome: welcome,
-                                     openDevice: { chatPath.append(.chat(.init($0, store: store))) },
+                                     openChat: showChat,
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
                     .toolbar {
@@ -213,7 +213,8 @@ struct RoomRootView: View {
                 NavigationStack(path: $friendPath) {
                     VStack(spacing: 0) {
                         RoomFriendsList(store: store, matrix: matrix, openChat: showChat, addFriend: { sheet = .addFriend },
-                                        openContact: { friendPath.append(.contact($0)) })
+                                        openContact: { friendPath.append(.contact($0)) },
+                                        openMatrixContact: showMatrixContact)
                     }
                     .toolbar {
                         RoomHeaderActions(addFriend: { sheet = .addFriend }, scan: { sheet = .scan },
@@ -648,7 +649,7 @@ private struct RoomChatList: View {
     let matrix: RoomMatrixTransport
     let isActive: Bool
     let welcome: RoomAgentWelcome
-    let openDevice: (RoomChat) -> Void
+    let openChat: (RoomChat) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
     @State private var search = ""
@@ -706,7 +707,7 @@ private struct RoomChatList: View {
             if !showsArchived, query.isEmpty, filter == .all, !store.deviceChats.isEmpty {
                 Menu {
                     ForEach(store.deviceChats) { device in
-                        Button { openDevice(device) } label: {
+                        Button { openChat(device) } label: {
                             Label(device.title, systemImage: device.isUnread ? "envelope.badge" : "bubble.left")
                             let names = store.deviceAgents(device.id).map(\.name)
                             if !names.isEmpty { Text(names.joined(separator: ", ")) }
@@ -741,7 +742,7 @@ private struct RoomChatList: View {
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { chat in
-                        NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
+                        Button { openChat(chat) } label: {
                             RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.pinnedPortraitSize,
@@ -1005,6 +1006,7 @@ private struct RoomAgentList: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var search = ""
     @State private var filter = RoomAgentDirectoryFilter()
+    @State private var pinnedAgent: RoomAgent?
     @State private var agentToShare: RoomAgent?
     @State private var removal: Removal?
 
@@ -1043,9 +1045,7 @@ private struct RoomAgentList: View {
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { agent in
-                        NavigationLink {
-                            RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
-                        } label: {
+                        Button { pinnedAgent = agent } label: {
                             RoomPinnedIdentity(name: store.nickname(for: agent.id) ?? agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
                                 avatar(agent, size: RoomDirectoryMetrics.pinnedPortraitSize)
                             }
@@ -1105,6 +1105,9 @@ private struct RoomAgentList: View {
             ToolbarItem(placement: .topBarLeading) { filterMenu }
         }
         .refreshable { await store.refresh() }
+        .navigationDestination(item: $pinnedAgent) { agent in
+            RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
+        }
         .sheet(item: $agentToShare) { agent in RoomAgentSharingView(store: store, agent: agent) }
         .alert("Remove Agent?", isPresented: Binding(
             get: { removal != nil },
@@ -1122,6 +1125,7 @@ private struct RoomAgentList: View {
             Text("The Agent will move to Removed Agents on this iPhone. You can restore it from the filter.")
         }
         .onChange(of: store.accountSessionID) {
+            pinnedAgent = nil
             agentToShare = nil
             removal = nil
             filter = RoomAgentDirectoryFilter()
@@ -1734,6 +1738,7 @@ private struct RoomFriendsList: View {
     let openChat: (RoomChat) -> Void
     let addFriend: () -> Void
     let openContact: (RoomContactRoute) -> Void
+    let openMatrixContact: (String) -> Void
 
     @State private var search = ""
     @State private var filter = RoomContactDirectoryFilter()
@@ -1868,7 +1873,9 @@ private struct RoomFriendsList: View {
                     }
                     if let owner = store.matrixOwner, let matrixAccount {
                         ForEach(encryptedPins) { contact in
-                            matrixContactLink(contact.room, owner: owner) {
+                            Button {
+                                if store.matrixOwner == owner, let peer = contact.room.peer { openMatrixContact(peer) }
+                            } label: {
                                 RoomPinnedIdentity(name: contact.displayName) {
                                     RoomMatrixAvatarView(matrix: matrix, owner: owner, room: contact.room, size: RoomDirectoryMetrics.pinnedPortraitSize)
                                 }

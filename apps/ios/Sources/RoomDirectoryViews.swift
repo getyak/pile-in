@@ -67,15 +67,13 @@ extension View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .background(RoomTheme.surface, in: .rect(cornerRadius: 17))
-            .navigationLinkIndicatorVisibility(.hidden)
-    }
+        }
 
     func roomDirectoryGroupedRow() -> some View {
         listRowInsets(EdgeInsets(top: 3, leading: 9, bottom: 3, trailing: 9))
             .listRowBackground(RoomTheme.surface)
             .listRowSeparatorTint(RoomTheme.incomingOutline)
-            .navigationLinkIndicatorVisibility(.hidden)
-    }
+        }
 
     func roomDirectoryHeadingRow() -> some View {
         listRowInsets(EdgeInsets(top: 6, leading: 21, bottom: 8, trailing: 21))
@@ -288,7 +286,6 @@ struct RoomPinnedGrid<Content: View>: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: side, maximum: side), spacing: 14)], spacing: 12) {
             content
         }
-        .navigationLinkIndicatorVisibility(.hidden)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
