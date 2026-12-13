@@ -1001,7 +1001,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()
         let fixture: Contract = try await read("contract", at: endpoint)
-        let contacts: DirectoryContacts = try await read("prepare-directories", at: endpoint)
+        let contacts: DirectoryContacts = try await read("prepare-directories", at: endpoint,
+                                                        queryItems: [.init(name: "wrapPins", value: "1")])
         let app = XCUIApplication()
         app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
@@ -1054,6 +1055,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(identified("room-contact-pin-action", in: app))
         let pinnedFriend = identified("room-contact-pinned-" + contacts.other, in: app)
         wait(pinnedFriend)
+        XCTAssertTrue(pinnedFriend.isHittable)
+        XCTAssertGreaterThan(pinnedFriend.frame.minY, firstPinnedFriend.frame.maxY)
+        XCTAssertEqual(pinnedFriend.frame.minX, firstPinnedFriend.frame.minX, accuracy: 1)
         capturePinned("Friends with pinned contacts", pin: pinnedFriend, in: app)
         pinnedFriend.press(forDuration: 1)
         tap(identified("room-contact-pin-action", in: app))
@@ -2296,30 +2300,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
 
     @MainActor private func capturePinned(_ name: String, pin: XCUIElement, in app: XCUIApplication,
                                           file: StaticString = #filePath, line: UInt = #line) {
-        let viewport = app.frame
+        // Inspect the actual control. Its position and the page margins change with grid width.
         let context = CIContext()
-
-        func sample(_ image: CGImage, x: CGFloat, y: CGFloat) -> [UInt8]? {
-            let scale = CGFloat(image.width) / viewport.width
-            let rect = CGRect(x: (x - 6) * scale, y: (y - 6) * scale, width: 12 * scale, height: 12 * scale)
-            guard let crop = image.cropping(to: rect.integral) else { return nil }
-            let input = CIImage(cgImage: crop)
-            let average = CIFilter.areaAverage()
-            average.inputImage = input
-            average.extent = input.extent
-            guard let output = average.outputImage else { return nil }
-            var pixel = [UInt8](repeating: 0, count: 4)
-            context.render(output, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+        func pixel(_ image: CIImage) -> [UInt8] {
+            var result = [UInt8](repeating: 0, count: 4)
+            context.render(image, toBitmap: &result, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
                            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
-            return Array(pixel.prefix(3))
+            return Array(result.prefix(3))
         }
 
         for _ in 0..<12 {
-            let frame = pin.frame
+            guard let image = pin.screenshot().image.cgImage else { continue }
+            let input = CIImage(cgImage: image)
+            let high = input.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: input.extent)])
+            let low = input.applyingFilter("CIAreaMinimum", parameters: [kCIInputExtentKey: CIVector(cgRect: input.extent)])
+            guard zip(pixel(high), pixel(low)).contains(where: { Int($0.0) - Int($0.1) >= 40 }) else { continue }
             let screenshot = app.screenshot()
-            guard let image = screenshot.image.cgImage, let portrait = sample(image, x: frame.midX, y: frame.midY),
-                  let background = sample(image, x: viewport.maxX - 6, y: frame.midY),
-                  zip(portrait, background).contains(where: { abs(Int($0.0) - Int($0.1)) >= 14 }) else { continue }
             let attachment = XCTAttachment(screenshot: screenshot)
             attachment.name = name
             attachment.lifetime = .keepAlways

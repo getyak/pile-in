@@ -284,12 +284,13 @@ struct RoomPinnedGrid<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 12) {
+        let side = RoomDirectoryMetrics.pinnedPortraitSize
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: side, maximum: side), spacing: 14)], spacing: 12) {
             content
         }
         .navigationLinkIndicatorVisibility(.hidden)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
     }
 }
