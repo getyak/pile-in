@@ -169,18 +169,15 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   width: 100%;
   margin: 2px 0 4px;
   border-inline-start-width: 2px;
-  border-inline-start-color: var(--web-accent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--web-accent) 7%, transparent);
-  color: var(--web-ink);
+  border-inline-start-color: color-mix(in srgb, var(--web-accent) 48%, transparent);
+  color: var(--web-muted);
 }
 /* The owner's bubble carries white ink, so a quote and a bare link inside it keep that ink. A link card and a
    button-styled link are left alone: the card paints its own surface and keeps its own ink, and the button
    draws its own border. */
 .web-peer-message.mine .web-peer-bubble .friends-reply-context {
-  color: #fff;
-  background: color-mix(in srgb, #fff 18%, transparent);
-  border-inline-start-color: rgb(255 255 255 / 75%);
+  color: rgb(255 255 255 / 86%);
+  border-inline-start-color: rgb(255 255 255 / 48%);
 }
 .web-peer-message.mine .web-peer-bubble a:not(.chat-web-link):not(.friends-button) { color: #fff; text-decoration: underline; }
 /* A link card keeps its own ink even where the bubble's ink is white; this rule only has to outrank the

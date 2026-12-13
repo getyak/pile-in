@@ -942,21 +942,17 @@ private struct RoomMatrixChatView: View {
                     scroll.scrollTo(target.displayID, anchor: .center)
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Label("Quoted message", systemImage: "arrowshape.turn.up.left")
+                let sender = messages.first(where: { $0.id == quote.eventID })?.sender ?? String(localized: "Quoted message")
+                Group {
                     switch quote.body {
-                    case .text(let text): Text(verbatim: text).lineLimit(2)
-                    case .image: Text("Image attachment")
+                    case .text(let text): RoomReplyExcerpt(sender: sender, text: text)
+                    case .image: RoomReplyExcerpt(sender: sender, text: String(localized: "Image attachment"))
                     }
                 }
-                .multilineTextAlignment(.leading)
-                .padding(.leading, 7)
                 .frame(minHeight: 44, alignment: .leading)
-                .overlay(alignment: .leading) { Capsule().fill(RoomTheme.accent).frame(width: 2) }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(.caption)
             .accessibilityHint("Go to the quoted message")
             .accessibilityIdentifier("room-matrix-reply-jump-\(message.id)")
         case .earlier:
@@ -1051,10 +1047,9 @@ private struct RoomMatrixChatView: View {
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 if let original, case .text(let text) = original.body {
-                    Label("Replying to message", systemImage: "arrowshape.turn.up.left")
-                        .font(.caption.weight(.semibold))
                     if let excerpt = RoomMatrixReplyTargets.excerpt(text) {
-                        Text(verbatim: excerpt).font(.footnote).lineLimit(2)
+                        RoomReplyExcerpt(sender: original.sender, text: excerpt)
+                            .accessibilityHint("Replying to message")
                     }
                 } else {
                     Text("This quote is unavailable. Your draft is still here.")

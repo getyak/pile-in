@@ -456,7 +456,8 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
                 actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
             : <Avatar contact={friendPersonPortrait(message.from, message.name)} size="tiny" />;
           const author = message.name + (message.agentId ? " · Agent" : "");
-          const quote = message.replyTo && <FriendReplyQuote target={byMessageId.get(message.replyTo)}
+          const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
+          const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.name}
             onJump={id => jumpToFriendMessage(timeline.current, id)} />;
           const body = <>
             <span dir="auto" data-friend-message-body={message.text ? true : undefined}><ChatWebLink text={friendMessageDisplay(message)}>{friendMessageDisplay(message)}</ChatWebLink></span>

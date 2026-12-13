@@ -12,7 +12,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Check, ChevronRight, Copy, FileText, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Reply, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, AtSign, Check, ChevronRight, Copy, FileText, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -2096,7 +2096,7 @@ function Messenger() {
             </div>}
             {appendBusy && <span role="status" data-testid="im-append-status">{appendBusy}</span>}
           </div>}
-          {replyMessage && <div className="im-composer-reply"><Reply size={17} /><span><strong>{translate("matrixchat.reply.label", { name: replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant") })}</strong><small>{replyMessage.text.slice(0, 90)}</small></span><IconButton label={translate("matrixchat.reply.cancel")} onClick={() => editDraft({ replyTo: undefined })}><X size={16} /></IconButton></div>}
+          {replyMessage && <div className="im-composer-reply is-quote"><span><strong>{translate("matrixchat.reply.label", { name: replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant") })}</strong><small>{replyMessage.text.slice(0, 90)}</small></span><IconButton label={translate("matrixchat.reply.cancel")} onClick={() => editDraft({ replyTo: undefined })}><X size={16} /></IconButton></div>}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}

@@ -1322,8 +1322,8 @@ struct RoomChatView: View {
             if let replyTarget {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Replying").font(.caption.weight(.medium))
-                        RoomReplyExcerpt(text: replyTarget.text)
+                        RoomReplyExcerpt(sender: replyTarget.sender, text: replyTarget.text)
+                            .accessibilityHint("Replying")
                         if !store.supportsFriendReplies {
                             Text("Replies are unavailable on this server. Remove the quote to send.")
                                 .font(.caption)
@@ -2064,21 +2064,6 @@ private struct RoomChatPhotoTaskKey<Attempt: Equatable>: Equatable {
     let attempt: Attempt
 }
 
-private struct RoomReplyExcerpt: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption)
-            .lineLimit(2)
-            .multilineTextAlignment(.leading)
-            .padding(.leading, 7)
-            .overlay(alignment: .leading) {
-                Capsule().fill(RoomTheme.accent).frame(width: 2)
-            }
-    }
-}
-
 private struct RoomMessageBubble: View {
     struct QuoteHistory {
         let isLoading: Bool
@@ -2261,7 +2246,7 @@ private struct RoomMessageBubble: View {
     private func bubbleContent(blocks: [RoomAgentMarkdownBlock]?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             if let quote {
-                Button(action: onJump) { RoomReplyExcerpt(text: quote.text) }
+                Button(action: onJump) { RoomReplyExcerpt(sender: quote.sender, text: quote.text) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Go to the quoted message")
                     .accessibilityValue(timestampAccessibilityValue, isEnabled: onOpenPhoto == nil && message.time != nil)
