@@ -296,7 +296,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <button type="button" className="im-reply-quote im-reply-jump" data-testid="im-reply-quote"
           data-reply-to={reply.id} onClick={event => jumpTo(event.currentTarget.closest<HTMLElement>(".im-timeline"), reply.id)}>
-          <span>{reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend")}</span>{reply.text.slice(0, 120)}
+          <span className="im-quote-author">{reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend")}</span>
+          <span className="im-quote-text">{reply.text.trim() || reply.attachments?.map(file => file.name).join(", ")}</span>
         </button> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
