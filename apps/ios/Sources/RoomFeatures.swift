@@ -39,6 +39,7 @@ struct RoomChatView: View {
     @State private var dictationError: String?
     @State private var isDictating = false
     @State private var inputPress: RoomDictationPressGesture.Event?
+    @State private var quickPhoto: PhotosPickerItem?
     @State private var directFile: RoomDirectFile?
     @State private var directFileURL: URL?
     @State private var directAttempt: UUID?
@@ -46,7 +47,7 @@ struct RoomChatView: View {
     @State private var pickingScope: RoomFriendsHistoryContext.Scope?
 
     private var directScope: RoomFriendsHistoryContext.Scope? {
-        isActiveChat && chat.kind == .friend ? store.friendMediaScope(in: chat) : nil
+        chat.kind == .friend ? store.friendMediaScope(in: chat) : nil
     }
     @State private var visibleTailID: String?
     @State private var visibleAgentReplies: Set<String> = []
@@ -652,6 +653,20 @@ struct RoomChatView: View {
             } else { receiveTextFiles(result, pickerID: pickerID) }
         } onCancellation: {
             if textFilePickerID == pickerID { textFilePickerID = nil }
+        }
+        .task(id: directScope) {
+            if let retry = store.directRetry(in: chat), directFile == nil {
+                directFile = retry
+                draft = retry.caption ?? draft
+                replyTarget = store.messages[chat.id]?.first { $0.id == retry.replyID }
+                fileError = String(localized: "Couldn’t confirm the upload. Retry to resume.")
+            }
+        }
+        .onChange(of: quickPhoto) { _, item in
+            guard let item, canPickPhoto, isActiveChat else { return }
+            quickPhoto = nil
+            photoSelectionScope = photoScope
+            photoSelection = .picker(item)
         }
         .task(id: directFileURL) { await prepareDirectFile() }
         .task(id: directAttempt) { await uploadDirectFile() }
@@ -1342,7 +1357,7 @@ struct RoomChatView: View {
     }
 
     private func canQuote(_ message: RoomMessage) -> Bool {
-        guard isActiveChat, !sending, photoSend.request == nil, store.sharedReadOnlyNotice(chat) == nil else { return false }
+        guard isActiveChat, !sending, directFile?.caption == nil, photoSend.request == nil, store.sharedReadOnlyNotice(chat) == nil else { return false }
         if chat.kind != .agent { return store.supportsFriendReplies }
         return excerpt == nil && textAttachmentDraft.pending == nil && !message.text.isEmpty
     }
@@ -1385,7 +1400,7 @@ struct RoomChatView: View {
                         Image(systemName: "xmark").frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
-                    .disabled(sending || photoSend.request != nil)
+                    .disabled(sending || photoSend.request != nil || directFile?.caption != nil)
                     .accessibilityLabel("Remove quote")
                     .accessibilityIdentifier("room-cancel-reply")
                 }
@@ -1520,7 +1535,8 @@ struct RoomChatView: View {
         let excerptSending = excerptAttempt != nil || excerptSubmission != nil
         let text = excerptSending ? Binding.constant("") : photoDraft == nil ? $draft : $photoCaption
         let editable = directFile?.caption == nil && photoSend.request == nil && textAttachmentDraft.pending == nil && excerptSubmission == nil && excerptAttempt == nil
-        return HStack(alignment: .bottom, spacing: 6) {
+        let showSend = sending || directFile != nil || photoDraft != nil || !textAttachmentDraft.files.isEmpty || !text.wrappedValue.isEmpty || !editable || isComposing
+        return HStack(alignment: .bottom, spacing: 0) {
             if showsAttachmentOffers {
                 Button {
                     composerFocused = false
@@ -1529,7 +1545,7 @@ struct RoomChatView: View {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 34, height: 34)
                         .background(LinearGradient(colors: [Color.indigo, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
@@ -1545,7 +1561,7 @@ struct RoomChatView: View {
                 .contentShape(.rect)
                 .gesture(RoomDictationPressGesture { inputPress = $0 })
                 .accessibilityHint("Touch and hold to dictate into the draft.")
-                .padding(.leading, showsAttachmentOffers ? 0 : 14)
+                .padding(.leading, showsAttachmentOffers ? 4 : 14)
             if editable && photoDraft == nil {
                 RoomChatDictationButton(inputPress: inputPress, isEnabled: isActiveChat && !sending && !isComposing && store.messages[chat.id] != nil,
                                         isDictating: $isDictating, onTranscript: { transcript in
@@ -1557,7 +1573,23 @@ struct RoomChatView: View {
                 }, onFailure: { dictationError = $0 })
                 .id(sessionID)
             }
-            if sending || directFile != nil || photoDraft != nil || !textAttachmentDraft.files.isEmpty || !text.wrappedValue.isEmpty || !editable || isComposing {
+            if !showSend && !isDictating && directScope != nil {
+                if canPickPhoto {
+                    PhotosPicker(selection: $quickPhoto, matching: .images) {
+                        Image(systemName: "photo").font(.system(size: 21, weight: .medium)).frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("Photos").accessibilityIdentifier("room-quick-photo")
+                }
+                if canPickFiles {
+                    Button {
+                        composerFocused = false
+                        pickingScope = directScope
+                        showsTextFileImporter = true
+                    } label: {
+                        Image(systemName: "folder").font(.system(size: 21, weight: .medium)).frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("Files & Drives").accessibilityIdentifier("room-quick-file")
+                }
+            }
+            if showSend {
                 Button(action: send) {
                     Image(systemName: editable || sending ? "paperplane.fill" : "arrow.clockwise")
                         .font(.body.weight(.semibold))
@@ -1572,7 +1604,11 @@ struct RoomChatView: View {
                 .accessibilityIdentifier("room-message-send")
             }
         }
-        .roomComposerSurface(focused: composerFocused, reduceMotion: reduceMotion)
+        .padding(.trailing, 5)
+        .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 23))
+        .tint(RoomTheme.accent)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
         .sensoryFeedback(.impact(weight: .light), trigger: sendFeedback)
         .onChange(of: composerFocused) { _, focused in
             if focused { dictationError = nil }
@@ -1841,11 +1877,15 @@ struct RoomChatView: View {
             Spacer()
             if sending { ProgressView() }
             else {
-                Button { directFile = nil; fileError = nil } label: {
+                Button {
+                    store.discardDirectFile(file, chat: chat)
+                    directFile = nil
+                    fileError = nil
+                } label: {
                     Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
                 }.accessibilityLabel("Remove attachment").accessibilityIdentifier("room-direct-file-remove")
             }
-        }.padding(.horizontal, 20).accessibilityIdentifier("room-direct-file-draft")
+        }.padding(.horizontal, 20).accessibilityElement(children: .contain).accessibilityIdentifier("room-direct-file-draft")
     }
 
     private func prepareDirectFile() async {

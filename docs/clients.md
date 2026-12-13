@@ -975,4 +975,4 @@ The unfiltered Chats list uses `my-devices` and `my-device-<device code>` on des
 
 iPhone uses `room-my-devices`, `room-device-<device code>`, the normal RoomChatView and `room-device-agents`. The normal text forwarding picker includes devices.
 
-Device attachments use friends-media-input and friends-media-open on desktop and Web. On iPhone open room-chat-add, select a photo or room-owned-text-attachment-picker for Files, inspect room-direct-file-draft and use room-direct-file-remove or room-message-send. Direct chats accept one file up to 16 MiB per send. Hold room-message-composer to dictate without sending.
+Device attachments use friends-media-input and friends-media-open on desktop and Web. On iPhone use room-quick-photo or room-quick-file from the empty composer or open room-chat-add, select a photo or room-owned-text-attachment-picker for Files, inspect room-direct-file-draft and use room-direct-file-remove or room-message-send. Direct chats accept one file up to 16 MiB per send. Hold room-message-composer to dictate without sending.

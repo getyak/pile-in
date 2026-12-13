@@ -194,10 +194,17 @@ struct RoomDirectFile: Sendable {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let limit = RoomFriendMediaFile.maximumBytes
-        guard let data = try handle.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit,
-              url.lastPathComponent.utf16.count <= 180 else {
+        let expected = try handle.seekToEnd()
+        try handle.seek(toOffset: 0)
+        guard expected > 0, expected <= limit, url.lastPathComponent.utf16.count <= 180 else {
             throw RoomServerError(status: 400, message: String(localized: "Choose a nonempty file up to 16 MB with a shorter name."))
         }
+        var data = Data()
+        while let part = try handle.read(upToCount: min(65536, limit + 1 - data.count)), !part.isEmpty {
+            data.append(part)
+            if data.count > limit { throw CocoaError(.fileReadTooLarge) }
+        }
+        guard data.count == expected else { throw CocoaError(.fileReadCorruptFile) }
         let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
         return RoomDirectFile(name: url.lastPathComponent, mime: type ?? "application/octet-stream", data: data)
     }

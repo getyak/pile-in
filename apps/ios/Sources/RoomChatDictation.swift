@@ -62,7 +62,7 @@ struct RoomChatDictationButton: View {
             Group {
                 switch dictation.phase {
                 case .idle:
-                    Image(systemName: "mic.fill")
+                    Image(systemName: "mic")
                 case .authorizing, .finishing:
                     ProgressView().tint(RoomTheme.accent)
                 case .recording:
@@ -70,12 +70,12 @@ struct RoomChatDictationButton: View {
                 }
             }
             .contentTransition(.symbolEffect(.replace))
-            .font(.body.weight(.semibold))
+            .font(.system(size: 21, weight: .medium))
             .frame(width: 44, height: 44)
-            .foregroundStyle(isCancelling ? Color.white : dictation.phase == .recording ? RoomTheme.onAccent : RoomTheme.accent)
+            .foregroundStyle(isCancelling ? Color.white : dictation.phase == .recording ? RoomTheme.onAccent : Color.primary)
             .background {
                 Circle().fill(dictation.phase == .recording
-                    ? (isCancelling ? Color.red : RoomTheme.actionFill) : RoomTheme.secondarySurface)
+                    ? (isCancelling ? Color.red : RoomTheme.actionFill) : Color.clear)
                     .padding(dictation.phase == .recording ? 0 : 4)
             }
             .contentShape(.rect)

@@ -428,6 +428,7 @@ final class RoomStore {
     @ObservationIgnored private var noticeApprovalAuthority: RoomApprovalNoticeAuthority?
     private var receipts: [String: Receipt] = [:]
     private var pendingTextAttachments: [String: (scope: RoomOwnedTextAttachmentScope, draft: RoomOwnedTextAttachmentDraft)] = [:]
+    private var directRetries: [String: (scope: RoomFriendsHistoryContext.Scope, file: RoomDirectFile)] = [:]
     private var pendingPhotos: [String: (scope: RoomFriendImageScope, request: RoomFriendImageSend)] = [:]
     private var friendsTextOutbox: [String: FriendsTextSubmission] = [:]
     private var sendingFriendsText: [String: UUID] = [:]
@@ -2679,6 +2680,22 @@ final class RoomStore {
         return chat.kind == .group ? scope : nil
     }
 
+    func directRetry(in chat: RoomChat) -> RoomDirectFile? {
+        guard let item = directRetries[chat.id], friendMediaScope(in: chat) == item.scope else { return nil }
+        return item.file
+    }
+
+    func discardDirectFile(_ file: RoomDirectFile, chat: RoomChat) {
+        guard directRetries[chat.id]?.file.id == file.id, let current = account else { return }
+        directRetries.removeValue(forKey: chat.id)
+        let api = FriendsTransport(http: http, origin: current.origin)
+        Task {
+            struct Reply: Decodable, Sendable { let ok: Bool }
+            _ = try? await api.action(Reply.self, "media-abandon", token: current.token,
+                                      fields: ["id": file.id, "actorCode": current.profile.code])
+        }
+    }
+
     func sendDirectFile(_ file: RoomDirectFile, chat: RoomChat, scope: RoomFriendsHistoryContext.Scope) async throws {
         struct Offset: Decodable, Sendable { let id: String; let offset: Int }
         guard let current = account, chat.kind == .friend, let caption = file.caption else { throw CancellationError() }
@@ -2690,6 +2707,8 @@ final class RoomStore {
         let error = RoomServerError(status: 409, message: String(localized: "Couldn’t confirm the upload. Retry to resume."))
         let api = FriendsTransport(http: http, origin: current.origin)
         let base = ["actorCode": current.profile.code, "id": file.id]
+        try checkAccess()
+        directRetries[chat.id] = (scope, file)
         let hash = await Task.detached { SHA256.hash(data: file.data).map { String(format: "%02x", $0) }.joined() }.value
         try checkAccess()
         var fields = base
@@ -2721,6 +2740,7 @@ final class RoomStore {
         try checkAccess()
         guard result.confirms(file.clientID, messageID: result.message.id, required: true),
               result.message.from == current.profile.code, result.message.content?.files?.first?.sha256 == hash else { throw error }
+        if directRetries[chat.id]?.file.id == file.id { directRetries.removeValue(forKey: chat.id) }
         _ = await loadMessages(chat: chat)
     }
 
@@ -4987,6 +5007,7 @@ final class RoomStore {
         receipts = [:]
         pendingTextAttachments = [:]
         pendingPhotos = [:]
+        directRetries = [:]
         friendsTextOutbox = [:]
         sendingFriendsText = [:]
         friendReactionWrites.removeAll()
