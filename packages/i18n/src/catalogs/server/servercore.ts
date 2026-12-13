@@ -118,7 +118,7 @@ const en = {
   "run.federatedCall": "Start a new call from a federated conversation",
   "run.federatedCallRun": "Handle this run from the permission entry of the federated call",
   "run.noRunRecord": "There is no run record to handle",
-  "run.taskFinished": "This task has already finished",
+  "run.taskFinished": "This task has already ended",
   "run.stepResolved": "This step has no remote result waiting for a check",
   "run.publicRetry": "In a public group chat, send a new message; it runs with the current public scope and count",
   "run.chooseStep": "Choose the original step to continue",
