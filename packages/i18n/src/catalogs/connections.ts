@@ -561,7 +561,7 @@ export default {
     "custom.authDetail": "本機に認証情報を保存済みです。ID と権限は相手サービスが検証します。",
     "nav.label": "接続を追加",
     "nav.addTools": "ツールを追加",
-    "section.sources": "Agent の來源",
+    "section.sources": "Agent のソース",
     "section.personalAgents": "あなたの個人 Agent",
     "section.tools": "ツール接続",
     "section.other": "その他の接続方法",

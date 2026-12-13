@@ -266,7 +266,7 @@ export default {
     "workspace.account.connecting": "正在連線 Pile In…",
     "workspace.account.expired": "登入已過期，請重新登入以繼續。",
     "options.menu.label": "{title}的對話選項",
-    "media.ariaPreview": "预览附件 {n}：{name}",
+    "media.ariaPreview": "預覽附件 {n}：{name}",
     "media.ariaRemove": "移除附件 {n}：{name}",
   },
   ja: {
@@ -351,7 +351,7 @@ export default {
     "workspace.account.connecting": "Pile In に接続しています…",
     "workspace.account.expired": "セッションの有効期限が切れました。続けるにはもう一度サインインしてください。",
     "options.menu.label": "{title} の会話オプション",
-    "media.ariaPreview": "预览附件 {n}：{name}",
-    "media.ariaRemove": "移除附件 {n}：{name}",
+    "media.ariaPreview": "添付 {n} をプレビュー：{name}",
+    "media.ariaRemove": "添付 {n} を削除：{name}",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

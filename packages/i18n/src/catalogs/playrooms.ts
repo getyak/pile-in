@@ -375,7 +375,7 @@ export default {
     "form.nicknamePlaceholder": "一個暱稱就好",
     "action.joining": "正在給你留座位…",
     "action.join": "接受邀請，加入群聊",
-    "invitation.scopeNote": "接受邀請後可見本群已公開的背景、訊息和作品，可以一起聊天、改便箋、玩小游戏。無需註冊，也不需要提供你的其他資料。",
+    "invitation.scopeNote": "接受邀請後可見本群已公開的背景、訊息和作品，可以一起聊天、改便箋、玩小遊戲。無需註冊，也不需要提供你的其他資料。",
     "empty.title": "這扇門暫時沒打開。",
     "action.retry": "再試一次",
     "footer.guestNote": "AI 會有不確定的時候。重要安排，一起確認後再行動。",

@@ -272,8 +272,8 @@ export default {
     "access.status.lapsed": "已失效",
     "access.audience.friend": "好友定向分享",
     "access.audience.email": "信箱定向分享",
-    "resume.bindingChanged": "登录状态或原对话已改变。",
-    "error.listUpdated": "共享会话列表已更新，稍后自动重新读取。",
+    "resume.bindingChanged": "登入狀態或原對話已變更。",
+    "error.listUpdated": "共享對話列表已更新，稍後自動重新讀取。",
   },
   ja: {
     "channel.friend": "フレンド共有",
@@ -358,7 +358,7 @@ export default {
     "access.status.lapsed": "失効",
     "access.audience.friend": "フレンド限定共有",
     "access.audience.email": "メールアドレス限定共有",
-    "resume.bindingChanged": "登录状态或原对话已改变。",
-    "error.listUpdated": "共享会话列表已更新，稍后自动重新读取。",
+    "resume.bindingChanged": "ログイン状態または元の会話が変わりました。",
+    "error.listUpdated": "共有会話の一覧が更新されました。しばらくすると自動的に読み直します。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

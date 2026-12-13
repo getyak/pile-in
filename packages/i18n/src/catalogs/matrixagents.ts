@@ -721,6 +721,6 @@ export default {
     "folder.afterChange": "変更後",
     "folder.applyLocal": "この端末に適用",
     "folder.clearUnavailable": "ディレクトリが一時的に利用できません。選択を解除します",
-    "draft.updated": "草稿已更新",
+    "draft.updated": "下書きを更新しました",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

@@ -767,7 +767,7 @@ export default {
     "avatar.ariaLabel": "Agent 頭像",
     "avatar.defaultName": "新夥伴",
     "avatar.giveALook": "給這位夥伴一個樣子",
-    "avatar.lookHint": "選定後一直保留。工作时，狀態會亮起來。",
+    "avatar.lookHint": "選定後一直保留。工作時，狀態會亮起來。",
     "avatar.chooseLook": "選擇外觀",
     "avatar.newSet": "換一組",
     "avatar.candidatesLabel": "頭像候選",

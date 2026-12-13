@@ -19,12 +19,12 @@ export default {
     "copy.failed": "暫時無法複製，請選取文字複製",
     "copy.label": "複製訊息",
     "send.label": "傳送訊息",
-    "webLink.viewAddress": "查看 {host} 的网址",
+    "webLink.viewAddress": "查看 {host} 的網址",
   },
   ja: {
     "copy.failed": "コピーできません。テキストを選択してコピーしてください",
     "copy.label": "メッセージをコピー",
     "send.label": "メッセージを送信",
-    "webLink.viewAddress": "查看 {host} 的网址",
+    "webLink.viewAddress": "{host} のアドレスを表示",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;
