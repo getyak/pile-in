@@ -1609,6 +1609,9 @@ struct RoomChatView: View {
         .tint(RoomTheme.accent)
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
+        .onChange(of: isDictating) { _, active in
+            if active { dictationError = nil }
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: sendFeedback)
         .onChange(of: composerFocused) { _, focused in
             if focused { dictationError = nil }

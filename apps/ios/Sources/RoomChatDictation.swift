@@ -90,10 +90,10 @@ struct RoomChatDictationButton: View {
         .accessibilityIdentifier("room-chat-dictation")
         .accessibilityAction(named: Text("Dictate in English")) { start(locale: Locale(identifier: "en-US")) }
         .accessibilityAction(named: Text("Dictate in Mandarin")) { start(locale: Locale(identifier: "zh-CN")) }
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .bottomTrailing) {
             if dictation.phase != .idle || dictation.needsLanguageChoice {
                 status
-                    .alignmentGuide(.top) { $0[.bottom] + 10 }
+                    .offset(y: -54)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6)))
             }
         }
