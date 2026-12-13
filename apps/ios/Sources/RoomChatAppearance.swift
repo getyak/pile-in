@@ -145,9 +145,11 @@ extension View {
 
 /// Soft vertical wash behind a conversation, lighter than the page around it.
 struct RoomChatBackground: View {
+    var direct = false
+
     var body: some View {
         LinearGradient(
-            colors: [RoomTheme.chatBackground, RoomTheme.page],
+            colors: direct ? [Color(uiColor: .systemBackground)] : [RoomTheme.chatBackground, RoomTheme.page],
             startPoint: .top,
             endPoint: .bottom
         )
@@ -652,5 +654,28 @@ enum RoomHaptics {
 
     static func selection() {
         UISelectionFeedbackGenerator().selectionChanged()
+    }
+}
+
+extension View {
+    func directTextBubble(mine: Bool, grouping: RoomBubbleGrouping = .single) -> some View {
+        let top: CGFloat = grouping.hasPrevious ? 5 : 20
+        let bottom: CGFloat = grouping.hasNext ? 5 : 20
+        let shape = UnevenRoundedRectangle(topLeadingRadius: mine ? 20 : top,
+            bottomLeadingRadius: mine ? 20 : bottom, bottomTrailingRadius: mine ? bottom : 20,
+            topTrailingRadius: mine ? top : 20, style: .continuous)
+        return padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .foregroundStyle(mine ? Color.white : Color.primary)
+            .tint(mine ? Color.white : Color.accentColor)
+            .background {
+                if mine {
+                    shape.fill(LinearGradient(colors: [Color(red: 0.53, green: 0.19, blue: 0.86),
+                                                       Color(red: 0.37, green: 0.25, blue: 0.89)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else {
+                    shape.fill(Color(uiColor: .secondarySystemBackground))
+                }
+            }
     }
 }

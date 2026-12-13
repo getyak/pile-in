@@ -6,7 +6,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct RoomFriendImageScope: Equatable, Sendable {
+struct RoomFriendImageScope: Hashable, Sendable {
     let sessionID: UUID
     let peer: String
     let relationshipVersion: Int
@@ -219,19 +219,21 @@ struct RoomDirectFileLabel: View {
     var body: some View {
         Group {
             if let thumbnail {
-                Image(uiImage: thumbnail).resizable().scaledToFit()
-                    .frame(maxWidth: 220, maxHeight: 260)
-                    .clipShape(.rect(cornerRadius: 14))
+                RoomInlinePhoto(image: thumbnail)
                     .accessibilityLabel(file.name)
             } else {
                 HStack(spacing: 10) {
                     Image(systemName: file.icon).font(.title3)
+                        .foregroundStyle(.indigo).frame(width: 40, height: 40)
+                        .background(.indigo.opacity(0.11), in: .circle)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(file.name).lineLimit(2).truncationMode(.middle)
+                        Text(file.name).font(.subheadline.weight(.semibold)).lineLimit(2).truncationMode(.middle)
                         Text(Int64(file.bytes), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
                     }
-                    Image(systemName: "arrow.down.circle").font(.title3)
-                }.frame(minHeight: 44)
+                    Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 20))
             }
         }
         .task(id: file.id) {
@@ -247,6 +249,48 @@ struct RoomDirectFileLabel: View {
                 ] as CFDictionary)
             }.value
             if !Task.isCancelled, let image { thumbnail = UIImage(cgImage: image) }
+        }
+    }
+}
+
+/// Bounds the crop for very tall screenshots and panoramas. Tapping opens the full image.
+struct RoomInlinePhoto: View {
+    let image: UIImage
+
+    var body: some View {
+        let aspect = min(1.65, max(0.64, image.size.width / max(1, image.size.height)))
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        Color(uiColor: .secondarySystemBackground)
+            .aspectRatio(aspect, contentMode: .fit)
+            .frame(maxWidth: min(242, 260 * aspect))
+            .overlay { Image(uiImage: image).resizable().scaledToFill() }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5) }
+            .contentShape(shape)
+    }
+}
+
+struct RoomDirectPhotoLabel: View {
+    let descriptor: RoomFriendImageDescriptor
+    let load: () async throws -> RoomFriendPhoto
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                RoomInlinePhoto(image: thumbnail)
+            } else {
+                Label("Open photo", systemImage: "photo")
+                    .frame(minHeight: 44).padding(.horizontal, 14)
+                    .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 20))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Open photo")
+        .task(id: descriptor) {
+            thumbnail = nil
+            guard let photo = try? await load(), !Task.isCancelled else { return }
+            thumbnail = try? photo.preview(matching: descriptor)
         }
     }
 }
