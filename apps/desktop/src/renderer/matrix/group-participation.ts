@@ -1,3 +1,4 @@
+import { t } from "../../shared/locale";
 import { EventStatus, EventType, KnownMembership, MatrixError, MatrixEvent, Method, MsgType, RelationType, type MatrixClient, type Room } from "matrix-js-sdk";
 import {
   MATRIX_GROUP_AGENT_PROFILE, MATRIX_GROUP_PARTICIPATION, MATRIX_GROUP_PUBLIC_AGENT, MATRIX_GROUP_TURN,
@@ -209,7 +210,7 @@ export class MatrixGroupParticipationRuntime {
   async setupMemberAgents(client: MatrixClient, roomId: string, assertAllowed: () => boolean, signal: AbortSignal) {
     const generated = await client.getStateEvent(roomId, EventType.RoomPowerLevels, "");
     signal.throwIfAborted();
-    if (!assertAllowed()) throw new Error("需要房间管理权限才能开放群成员的 Agent 设置");
+    if (!assertAllowed()) throw new Error(t("matrixclient.error.needRoomAdmin"));
     if (generated.events?.[MATRIX_GROUP_PUBLIC_AGENT] === 0) return;
     // Preserve homeserver and room-version defaults, including every other event's power.
     await client.sendStateEvent(roomId, EventType.RoomPowerLevels, {
@@ -220,7 +221,7 @@ export class MatrixGroupParticipationRuntime {
   async setPolicy(client: MatrixClient, room: Room, enabled: boolean, signal: AbortSignal) {
     const own = client.getUserId();
     if (!own || !this.synced(client) || !this.groupAllowed(room) || !room.currentState.maySendStateEvent(MATRIX_GROUP_PARTICIPATION, own)) {
-      throw new Error("需要群设置权限才能允许主动参与");
+      throw new Error(t("matrixclient.group.needSettingsRights"));
     }
     signal.throwIfAborted();
     await client.sendStateEvent(room.roomId, MATRIX_GROUP_PARTICIPATION, { version: 1, enabled }, "");
@@ -235,11 +236,11 @@ export class MatrixGroupParticipationRuntime {
       signal.throwIfAborted();
       if (!own || !device || !isGroupEventId(ownerMembershipEventId) || !this.synced(client) || !this.groupAllowed(room) ||
           room.getMember(own)?.events.member?.getId() !== ownerMembershipEventId ||
-          !room.currentState.maySendStateEvent(MATRIX_GROUP_PUBLIC_AGENT, own)) throw new Error("需要群权限才能调整 Agent 的公开参与");
+          !room.currentState.maySendStateEvent(MATRIX_GROUP_PUBLIC_AGENT, own)) throw new Error(t("matrixclient.group.needRights"));
     };
     assertCurrent();
     if (!own || !device || !isGroupEventId(ownerMembershipEventId) || (enabled && (!usableName(name) || !isMatrixGroupGrantId(grantId))))
-      throw new Error("此 Agent 暂时不可用");
+      throw new Error(t("matrixclient.group.agentUnavailable"));
     const lookup = async () => {
       try { return ownerPublications(await client.getStateEvent(room.roomId, MATRIX_GROUP_PUBLIC_AGENT, own), ownerMembershipEventId); }
       catch (error) {
@@ -249,10 +250,10 @@ export class MatrixGroupParticipationRuntime {
     };
     const previous = await lookup();
     const existing = previous.find(agent => agent.agentId === agentId);
-    if (enabled && !existing && previous.length >= maxPublicAgentsPerOwner) throw new Error("本群已达到你的 Agent 上限");
+    if (enabled && !existing && previous.length >= maxPublicAgentsPerOwner) throw new Error(t("matrixclient.group.agentLimitReached"));
     assertCurrent();
     const audience = enabled && joinedAudience(room, 1);
-    if (enabled && !audience) throw new Error("等待群成员同步后再启用 Agent");
+    if (enabled && !audience) throw new Error(t("matrixclient.group.membersSyncing"));
     const profile = audience && typeof name === "string" ?
       await withScopedMatrixRecipients(room, members => {
         assertCurrent();
@@ -268,7 +269,7 @@ export class MatrixGroupParticipationRuntime {
     const agents = (await lookup()).filter(agent => agent.agentId !== agentId);
     assertCurrent();
     if (profile && grantId) {
-      if (agents.length >= maxPublicAgentsPerOwner) throw new Error("本群已达到你的 Agent 上限");
+      if (agents.length >= maxPublicAgentsPerOwner) throw new Error(t("matrixclient.group.agentLimitReached"));
       agents.push({ agentId, sourceDeviceId: device, grantId, proactive: input.proactive === true, profileEventId: profile.event_id });
     }
     // Matrix v11/v12 state authorization binds an @-prefixed state key to its exact sender.
@@ -317,25 +318,25 @@ export class MatrixGroupParticipationRuntime {
     const cached = this.recovery.get(key);
     const previous = eventForTransaction(room, client.getUserId(), transactionId);
     if (previous && (previous.isDecryptionFailure() || previous.getType() === EventType.RoomMessageEncrypted)) {
-      throw new Error("已有发送记录，等待原消息解密后可以确认");
+      throw new Error(t("matrixclient.message.awaitingDecryption"));
     }
     if (cached && cached.at + matrixGroupWindowMs > Date.now() || previous) {
       const turn = previous ? readMatrixGroupTurn(previous.getOriginalContent()[MATRIX_GROUP_TURN]) : cached?.turn;
       const expected = turn && !turn.proactive ? turn.targets : undefined;
-      if (JSON.stringify(expected) !== JSON.stringify(targets)) throw new Error("相同的发送标识对应不同 Agent");
+      if (JSON.stringify(expected) !== JSON.stringify(targets)) throw new Error(t("matrixclient.group.transactionMismatch"));
       return turn;
     }
     if (!this.groupAllowed(room) || !this.synced(client) || !humanPrompt(text)) {
-      if (targets) throw new Error("等待群同步后再提及 Agent，正文最多 8 KB");
+      if (targets) throw new Error(t("matrixclient.group.mentionPendingSync"));
       return;
     }
     const roster = publications(room);
     const audience = joinedAudience(room);
     let turn: MatrixGroupTurn | undefined;
     if (targets) {
-      if (!audience || !acceptedTargets(roster, targets)) throw new Error("群成员或所提及的 Agent 已变化，请重新选择");
+      if (!audience || !acceptedTargets(roster, targets)) throw new Error(t("matrixclient.group.targetsChanged"));
       turn = readMatrixGroupTurn({ targets, audience });
-      if (!turn) throw new Error("群成员或所提及的 Agent 已变化，请重新选择");
+      if (!turn) throw new Error(t("matrixclient.group.targetsChanged"));
     } else {
       const policyEventId = allowProactive && policy(room);
       const candidate = policyEventId && audience && (chooseMatrixGroupProactiveAgent(transactionId, roster) ??

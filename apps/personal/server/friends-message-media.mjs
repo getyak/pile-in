@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const identifier = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const sha256 = /^[0-9a-f]{64}$/;
@@ -14,16 +15,16 @@ const mimeTypes = new Set([
   'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav',
   'application/pdf', 'text/plain',
 ]);
-const invalid = () => new APIError(400, 'invalid_friend_media', '无法识别附件内容');
-const denied = () => new APIError(403, 'friend_media_denied', '无法访问此附件');
-const conflict = () => new APIError(409, 'friend_media_changed', '附件或会话已变化');
-const expired = () => new APIError(409, 'friend_media_expired', '附件已过期，请重新选择原件');
-const audienceChanged = () => new APIError(409, 'friend_media_audience_changed', '收件范围已变化，请重新选择附件');
+const invalid = () => new APIError(400, 'invalid_friend_media', t('serverfriends.media.invalidContent'));
+const denied = () => new APIError(403, 'friend_media_denied', t('serverfriends.media.accessDenied'));
+const conflict = () => new APIError(409, 'friend_media_changed', t('serverfriends.media.changed'));
+const expired = () => new APIError(409, 'friend_media_expired', t('serverfriends.media.expired'));
+const audienceChanged = () => new APIError(409, 'friend_media_audience_changed', t('serverfriends.media.audienceChanged'));
 // A file that does not add up to the promised hash leaves nothing worth resuming, so the draft is dropped and the
 // sender is told to upload the file again rather than handed an offset that can never complete.
-const corrupt = () => new APIError(409, 'friend_media_corrupt', '附件校验失败，请重新上传');
+const corrupt = () => new APIError(409, 'friend_media_corrupt', t('serverfriends.media.corrupt'));
 // An upload that never finished is the sender's own unfinished work, not a permission problem.
-const incomplete = () => new APIError(409, 'friend_media_incomplete', '附件还没上传完，请重新上传');
+const incomplete = () => new APIError(409, 'friend_media_incomplete', t('serverfriends.media.incomplete'));
 
 export const friendMediaActions = {
   'media-start': ['actorCode', 'code', 'groupId', 'id', 'name', 'mime', 'bytes', 'sha256'],
@@ -129,7 +130,7 @@ export class FriendMessageMedia {
     const total = this.db.prepare('SELECT COALESCE(SUM(bytes),0) AS bytes FROM friend_message_media').get().bytes;
     const pending = draft && this.db.prepare('SELECT COUNT(*) AS count FROM friend_message_media WHERE owner=? AND message_id IS NULL').get(owner).count;
     if (own + bytes > accountLimit || total + bytes > serviceLimit || pending >= 20) {
-      throw new APIError(409, 'friend_media_quota', '附件存储空间不足');
+      throw new APIError(409, 'friend_media_quota', t('serverfriends.media.quota'));
     }
   }
 

@@ -114,7 +114,7 @@ test('existing cards have no fake run; exact rejection is queued once, external 
  let thread=store.list('thread')[0],decision=thread.decisions[0];assert.equal(thread.runs.length,0);assert.equal(thread.messages.length,0);
  const approval=messenger.approvals()[0];
  assert.equal(approval.contact.id,'connection_con_qa');
- assert.deepEqual(approval.source,{label:'Grok Bot',name:'QA',connectionId:'con_qa',botId:'qa',requestText:null,threadKind:'direct'});
+ assert.deepEqual(approval.source,{label:'Grok Bot',unverified:false,name:'QA',connectionId:'con_qa',botId:'qa',requestText:null,threadKind:'direct'});
  sync.choose(thread,decision,{choice:'opaque-reject',clientId:'request1'});store.put('thread',thread);
  await sync.tick();await sync.tick();assert.equal(calls.filter(c=>c.method.endsWith('/respond')).length,1);
  assert.equal(calls.find(c=>c.method.endsWith('/respond')).params.choice,'opaque-reject');
@@ -149,7 +149,7 @@ test('approval sources distinguish same-name Bots, preserve accepted contacts, a
  store.put('contact',{...contact,name:'现在的名称'});
  const accepted=messenger.approvals().find(a=>a.threadId===thread.id);
  assert.equal(accepted.contact.name,'发起时的名称');
- assert.deepEqual(accepted.source,{label:'Grok Bot',name:'New Bot',connectionId:'con_a',botId:'bot_a',requestText:'整理项目计划',threadKind:'group'});
+ assert.deepEqual(accepted.source,{label:'Grok Bot',unverified:false,name:'New Bot',connectionId:'con_a',botId:'bot_a',requestText:'整理项目计划',threadKind:'group'});
  store.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run('contact','connection_con_b');
  store.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run('connection','con_b');
  const missing=messenger.approvals().find(a=>a.source.botId==='bot_b');

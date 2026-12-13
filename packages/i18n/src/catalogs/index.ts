@@ -16,7 +16,9 @@ import friendsign from "./friendsign.js";
 import matrixagentcard from "./matrixagentcard.js";
 import matrixchat from "./matrixchat.js";
 import matrixagents from "./matrixagents.js";
+import matrixclient from "./matrixclient.js";
 import matrixconversations from "./matrixconversations.js";
+import matrixsetup from "./matrixsetup.js";
 import messenger from "./messenger.js";
 import library from "./library.js";
 import mcp from "./mcp.js";
@@ -39,6 +41,11 @@ import webworkspace from "./webworkspace.js";
 import workdirs from "./workdirs.js";
 import groupchat from "./groupchat.js";
 import dining from "./dining.js";
+import desktopdialog from "./desktopdialog.js";
+import desktopmenu from "./desktopmenu.js";
+import desktopnotification from "./desktopnotification.js";
+import desktopstatus from "./desktopstatus.js";
+import desktopupdate from "./desktopupdate.js";
 import playrooms from "./playrooms.js";
 import roomie from "./roomie.js";
 import requests from "./requests.js";
@@ -55,6 +62,6 @@ import chatmedia from "./chatmedia.js";
 import append from "./append.js";
 
 /** Every namespace, in every shipped language. Clients pass this to createTranslator. */
-export const namespaces = { agentprofile, agentworkspace, append, approvals, artifactworkspace, assistants, card, chatlist, chatmedia, common, composer, connections, contacts, contactprefs, creation, devices, dining, discovery, federated, friendmedia, friends, friendsign, groupchat, integrations, library, localagents, matrixagentcard, matrixagents, matrixchat, matrixconversations, mcp, messenger, message, nav, nodes, owneractivity, playrooms, preferences, profile, quicktools, requests, roomie, runner, runs, settings, sharing, social, task, time, timeline, toolaccess, webchat, webworkspace, workdirs };
+export const namespaces = { agentprofile, agentworkspace, append, approvals, artifactworkspace, assistants, card, chatlist, chatmedia, common, composer, connections, contacts, contactprefs, creation, desktopdialog, desktopmenu, desktopnotification, desktopstatus, desktopupdate, devices, dining, discovery, federated, friendmedia, friends, friendsign, groupchat, integrations, library, localagents, matrixagentcard, matrixagents, matrixchat, matrixclient, matrixconversations, matrixsetup, mcp, messenger, message, nav, nodes, owneractivity, playrooms, preferences, profile, quicktools, requests, roomie, runner, runs, settings, sharing, social, task, time, timeline, toolaccess, webchat, webworkspace, workdirs };
 
 export type MessageId = MessageIdOf<typeof namespaces>;

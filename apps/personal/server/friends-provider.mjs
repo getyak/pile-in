@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
+import { t, serverHtmlLang } from './i18n.mjs';
 
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const token = () => randomBytes(32).toString('base64url');
@@ -23,9 +24,9 @@ function openEmail(value, receipt) {
 
 const appleMailDomains = new Set(['icloud.com', 'me.com', 'mac.com', 'privaterelay.appleid.com']);
 const lifetime = 10 * 60_000;
-const invalid = () => new APIError(400, 'friend_provider_invalid', '登录请求无效或已过期，请重新登录');
-const invalidReceipt = () => new APIError(422, 'friend_provider_invalid', '登录请求无效或已过期，请重新登录');
-const unavailable = () => new APIError(503, 'friend_provider_unavailable', '此登录方式暂时不可用');
+const invalid = () => new APIError(400, 'friend_provider_invalid', t('serverfriends.provider.invalidRequest'));
+const invalidReceipt = () => new APIError(422, 'friend_provider_invalid', t('serverfriends.provider.invalidRequest'));
+const unavailable = () => new APIError(503, 'friend_provider_unavailable', t('serverfriends.provider.unavailable'));
 export const providerStartPath = '/auth/friends/start/';
 export const providerCallbackPath = '/auth/friends/callback/';
 
@@ -240,7 +241,7 @@ export class FriendsProviderLogin {
   confirmEmail(input, identity, emailKey, now) {
     const challenge = this.readReceipt(input.providerReceipt, input.providerVerifier, identity, now);
     if (!challenge?.requires_email) throw invalidReceipt();
-    if (challenge.email_key !== emailKey) throw new APIError(422, 'friend_provider_email_mismatch', '请验证与所选登录方式一致的邮箱地址。');
+    if (challenge.email_key !== emailKey) throw new APIError(422, 'friend_provider_email_mismatch', t('serverfriends.provider.emailMismatch'));
     // The caller runs this after creating or recovering the email account, in the same transaction.
     return () => {
       this.db.prepare(`
@@ -274,8 +275,10 @@ export function writeProviderReturn(response, { client, ...result }, securityHea
   const nonce = token();
   const returnURL = client === 'web' ? '' :
     `${client === 'mac' ? 'agentroom' : 'agentstudio'}://friends-auth?${new URLSearchParams(result)}`;
-  const title = result.receipt && !result.status ? '已完成验证' : result.status === 'cancelled' ? '已取消登录' : '请返回继续登录';
-  const resume = returnURL ? `<a href="${returnURL.replaceAll('&', '&amp;')}">返回 Pile In</a>` : '<p>可以关闭此页，回到 Pile In。</p>';
+  const title = result.receipt && !result.status ? t('serverfriends.provider.verifiedTitle')
+    : result.status === 'cancelled' ? t('serverfriends.provider.cancelledTitle') : t('serverfriends.provider.resumeTitle');
+  const resume = returnURL ? t('serverfriends.provider.returnLink', { url: returnURL.replaceAll('&', '&amp;') })
+    : t('serverfriends.provider.returnClose');
   const script = returnURL ? `window.location.replace(${JSON.stringify(returnURL)});` :
     `const result=${JSON.stringify(result)}; const channel=new BroadcastChannel('agentroom-friends-'+result.state); channel.postMessage(result); channel.close(); window.close();`;
   response.writeHead(200, {
@@ -283,5 +286,5 @@ export function writeProviderReturn(response, { client, ...result }, securityHea
     'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`,
     'Content-Type': 'text/html; charset=utf-8',
   });
-  response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · Pile In</title><style>body{color-scheme:light dark;font:16px system-ui;margin:18vh auto 0;padding:24px;max-width:26rem}h1{font-size:1.65rem}a{display:inline-block;padding:.7rem 1rem;color:white;background:#176649;border-radius:.65rem;text-decoration:none}</style><main><h1>${title}</h1>${resume}</main><script nonce="${nonce}">${script}</script></html>`);
+  response.end(`<!doctype html><html lang="${serverHtmlLang()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · Pile In</title><style>body{color-scheme:light dark;font:16px system-ui;margin:18vh auto 0;padding:24px;max-width:26rem}h1{font-size:1.65rem}a{display:inline-block;padding:.7rem 1rem;color:white;background:#176649;border-radius:.65rem;text-decoration:none}</style><main><h1>${title}</h1>${resume}</main><script nonce="${nonce}">${script}</script></html>`);
 }

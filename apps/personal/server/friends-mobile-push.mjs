@@ -2,6 +2,7 @@ import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:http2';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const day = 86_400_000;
 const tokenPattern = /^(?:[a-f0-9]{2}){16,128}$/;
@@ -10,7 +11,7 @@ const pushVersion = '1';
 const retryDelays = [1000, 5000, 30_000, 120_000];
 const serverErrorRetryFloor = 15 * 60_000;
 const retryable = status => status == null || status === 429 || status >= 500;
-const invalid = () => new APIError(400, 'mobile_push_invalid', '通知参数无效');
+const invalid = () => new APIError(400, 'mobile_push_invalid', t('serverfriends.mobile.pushInvalid'));
 const retiredActivityTokenReasons = new Set(['BadDeviceToken', 'DeviceTokenNotForTopic', 'Unregistered', 'ExpiredToken']);
 const maxApplePushErrorBytes = 1024;
 const deliveryTables = ['mobile_push_delivery', 'mobile_push_group_delivery'];
@@ -58,7 +59,7 @@ export class FriendsMobilePush {
   get enabled() { return typeof this.send === 'function'; }
 
   register(sessionToken, token, groupMessages) {
-    if (!this.enabled) throw new APIError(503, 'mobile_push_unconfigured', '这个服务尚未开启 iPhone 通知');
+    if (!this.enabled) throw new APIError(503, 'mobile_push_unconfigured', t('serverfriends.mobile.pushUnconfigured'));
     if (typeof token !== 'string' || !tokenPattern.test(token) || (groupMessages !== undefined && groupMessages !== 1)) throw invalid();
     const sessionHash = digest(sessionToken);
     this.db.prepare('DELETE FROM mobile_push_devices WHERE token=? AND session_hash<>?').run(token, sessionHash);
@@ -124,7 +125,8 @@ export class FriendsMobilePush {
     if (!approval && !result) {
       this.db.prepare('INSERT INTO mobile_push_message_events(receipt,message_id) VALUES (?,?)').run(receipt, eventId);
     }
-    const body = result ? '你的 Agent 申请有新结果' : approval ? '有一条请求待处理' : group ? '收到一条好友群消息' : '收到一条好友消息';
+    const body = result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
+      : group ? t('serverfriends.mobile.pushGroupMessage') : t('serverfriends.mobile.pushFriendMessage');
     const threadId = result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
     const payload = {
       aps: { alert: { title: 'Pile In', body }, sound: 'default', 'thread-id': threadId },

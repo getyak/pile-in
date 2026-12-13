@@ -1,6 +1,6 @@
 import { activeLocale, t, type Locale } from "@agentstudio/i18n";
 
-type Correlation = { requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number };
+type Correlation = { requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number; hint?: string };
 
 export class RequestError extends Error {
   readonly code: string;
@@ -10,6 +10,8 @@ export class RequestError extends Error {
   readonly serviceOrigin?: string;
   // Seconds the service asked the caller to wait, when it stated one.
   readonly retryAfter?: number;
+  // A way out of this error the server names itself, so no client reads its message.
+  readonly hint?: string;
   readonly occurredAt = new Date().toISOString();
 
   constructor(message: string, code: string, status: number, correlation: Correlation = {}) {
@@ -20,6 +22,7 @@ export class RequestError extends Error {
     this.rayId = safeIdentifier(correlation.rayId);
     this.serviceOrigin = correlation.serviceOrigin;
     this.retryAfter = safeSeconds(correlation.retryAfter);
+    this.hint = correlation.hint;
   }
 }
 

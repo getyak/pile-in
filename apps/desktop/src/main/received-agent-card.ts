@@ -1,7 +1,8 @@
 import { readFriendShareUrl } from "@agentstudio/personal/friend-share-links";
+import { t } from "../shared/locale";
 
 export function readReceivedAgentCard(value: unknown, configuredOrigin: string) {
-  const invalid = () => new Error("邀请地址或对话标识无效");
+  const invalid = () => new Error(t("desktopstatus.invitation.invalidAddress"));
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
   const input = value as Record<string, unknown>;
   if (Object.keys(input).some(key => !["actorCode", "conversationId", "url", "openReadVersion"].includes(key))) throw invalid();

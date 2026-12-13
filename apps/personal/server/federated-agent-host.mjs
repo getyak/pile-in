@@ -10,6 +10,7 @@ import { createPlayExecutor } from './play-executor.mjs';
 import { FederatedAgentArtifacts } from './federated-agent-artifacts.mjs';
 import { FederatedWorkspaceEdits } from './federated-workspace-edits.mjs';
 import { APIError, digest, now } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const jobs = 'federated_call_job';
 const receipts = 'federated_call_receipt';
@@ -19,9 +20,9 @@ const attempts = 'federated_call_attempt';
 const requests = 'agent_call_request';
 const workspaceReads = 'federated_call_workspace_read';
 const receiptLifetime = 86_400_000;
-const accessChanged = () => new APIError(403, 'agent_call_access_changed', '这次联邦调用的身份、权限或执行绑定已变化');
-const versionConflict = () => new APIError(409, 'version_conflict', '联邦调用状态已更新，请刷新后重试');
-const stopUnconfirmed = () => new APIError(409, 'agent_call_stop_unconfirmed', '原执行的停止尚未核实，已保留原记录与运行目录');
+const accessChanged = () => new APIError(403, 'agent_call_access_changed', t('serverconnect.federated.accessChanged'));
+const versionConflict = () => new APIError(409, 'version_conflict', t('serverconnect.federated.versionConflict'));
+const stopUnconfirmed = () => new APIError(409, 'agent_call_stop_unconfirmed', t('serverconnect.federated.stopUnconfirmed'));
 const terminal = ['completed', 'cancelled', 'blocked', 'failed', 'unknown'];
 const deferred = new Set(['agent_call_access_changed', 'agent_call_concurrency_limit', 'agent_call_authority_paused', 'unknown_execution']);
 const unconfirmed = new Set(['aborted', 'output_limit', 'timeout', 'stop_unconfirmed']);
@@ -134,7 +135,7 @@ export class FederatedAgentHost {
   #readWorkspaceFile(jobId, args) {
     return this.store.transaction(() => {
       const job = this.#assertJob(jobId, 'tool');
-      if (!this.workspaces || !job.workspaceFiles?.length) throw new APIError(403, 'workspace_read_forbidden', '本次运行没有读取这份资料的此版本权限');
+      if (!this.workspaces || !job.workspaceFiles?.length) throw new APIError(403, 'workspace_read_forbidden', t('serverconnect.federated.workspaceReadForbidden'));
       const file = this.workspaces.readForAgentCall(job.binding.contactId, job.workspaceFiles, args);
       const id = digest(JSON.stringify([job.id, file.path, file.revision]));
       if (!this.store.get(workspaceReads, id)) this.store.put(workspaceReads, { id, runId: job.id, path: file.path, revision: file.revision, readAt: now() });
@@ -143,7 +144,7 @@ export class FederatedAgentHost {
   }
 
   authorizeMCP(jobId, phase) {
-    if (this.suspended || this.stop.signal.aborted) throw new APIError(409, 'agent_call_authority_paused', '来源暂时不能核对联邦工具权限');
+    if (this.suspended || this.stop.signal.aborted) throw new APIError(409, 'agent_call_authority_paused', t('serverconnect.federated.authorityPaused'));
     const job = this.#assertJob(jobId, phase);
     return { job, request: this.permissions.getRequest(job.requestKey) };
   }
@@ -161,7 +162,7 @@ export class FederatedAgentHost {
   async #callMCP(jobId, name, args, callId, signal) {
     const { job } = this.authorizeMCP(jobId, 'tool');
     const mcp = this.options.mcpAccess;
-    if (!mcp || !job.federatedMCP?.length) throw new APIError(403, 'mcp_access_changed', '本次联邦调用没有外部工具范围');
+    if (!mcp || !job.federatedMCP?.length) throw new APIError(403, 'mcp_access_changed', t('serverconnect.federated.mcpScopeMissing'));
     const context = { threadId: job.threadId, runId: job.runId, federatedCallId: job.id, signal };
     if (name !== 'mcp_search') return mcp.request(context, args, callId);
     const result = await mcp.search(context, args);
@@ -175,7 +176,7 @@ export class FederatedAgentHost {
     this.store.transaction(() => {
       this.#assertJob(job.id, 'dispatch');
       this.store.assertExecutorReady(job.binding.execution?.agentId || this.#contact(job.binding.contactId).binding.localAgentId);
-      if (this.store.get(attempts, job.id)) throw new APIError(409, 'agent_call_already_dispatched', '原调用已记录派发尝试，需核查原运行');
+      if (this.store.get(attempts, job.id)) throw new APIError(409, 'agent_call_already_dispatched', t('serverconnect.federated.alreadyDispatched'));
       this.store.put(attempts, { id: job.id, threadId: job.threadId, runId: job.runId, attemptedAt: now() });
     });
   }
@@ -397,7 +398,7 @@ export class FederatedAgentHost {
       }
     } catch (error) {
       if (!unconfirmed.has(error.code) || !this.store.get(attempts, job.id)) throw error;
-      const interrupted = new APIError(503, 'codex_interrupted', '原调用执行结果尚未确认，已保留原运行。');
+      const interrupted = new APIError(503, 'codex_interrupted', t('serverconnect.federated.executionUnconfirmed'));
       interrupted.stopUnconfirmed = error.code === 'stop_unconfirmed';
       throw interrupted;
     }
@@ -411,7 +412,7 @@ export class FederatedAgentHost {
     if (this.options.mcpAccess?.hasFederatedRequest(job.id)) return '已向所有者申请外部工具操作，等待审批。';
     if (this.store.require(jobs, job.id).mcpCatalogRead) return '已核对来源设备的外部工具。需要执行时，可以提出具体操作。';
     const body = typeof output?.markdown === 'string' && output.markdown.trim();
-    if (!body || Buffer.byteLength(body) > 64_000) throw new APIError(502, 'agent_call_result_invalid', '联邦助手未返回有效的文本结果');
+    if (!body || Buffer.byteLength(body) > 64_000) throw new APIError(502, 'agent_call_result_invalid', t('serverconnect.federated.resultInvalid'));
     return this.store.vault.redactString(body);
   }
 

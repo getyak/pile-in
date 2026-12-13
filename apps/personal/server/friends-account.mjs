@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const minute = 60_000;
 const codeLifetime = 10 * minute;
@@ -8,14 +9,14 @@ const codePattern = /^\d{6}$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const randomToken = () => randomBytes(32).toString('base64url');
-const invalidCode = () => new APIError(422, 'friend_login_invalid_code', '验证码无效或已过期');
-const slowDown = seconds => new APIError(429, 'friend_login_rate_limited', `验证码请求过于频繁，请等待 ${seconds} 秒后再试`, seconds);
-const mailUnavailable = () => new APIError(503, 'friend_login_unavailable', '暂时无法发送验证码，请稍后再试');
+const invalidCode = () => new APIError(422, 'friend_login_invalid_code', t('serverfriends.account.invalidCode'));
+const slowDown = seconds => new APIError(429, 'friend_login_rate_limited', t('serverfriends.account.rateLimited', { seconds }), seconds);
+const mailUnavailable = () => new APIError(503, 'friend_login_unavailable', t('serverfriends.account.mailUnavailable'));
 
 export function normalizeEmail(value) {
   const email = typeof value === 'string' && value.length <= 254 ? value.trim().toLowerCase() : '';
   if (!emailPattern.test(email) || email.split('@')[0].split('.').some(part => !part)) {
-    throw new APIError(400, 'friend_login_invalid_email', '请填写有效的邮箱地址');
+    throw new APIError(400, 'friend_login_invalid_email', t('serverfriends.account.invalidEmail'));
   }
   return email;
 }
@@ -138,7 +139,7 @@ export class FriendsAccounts {
   claim(input, identity, readProof, invalidProof) {
     // Older clients send this field when signing into an existing account.
     const { useExisting } = input;
-    if (useExisting !== undefined && useExisting !== true) throw new APIError(400, 'invalid_input', '请检查填写的内容');
+    if (useExisting !== undefined && useExisting !== true) throw new APIError(400, 'invalid_input', t('serverfriends.service.invalidInput'));
     const now = this.directory.clock();
     const result = this.directory.transaction(() => {
       const claim = readProof(now);
@@ -183,7 +184,7 @@ export class FriendsAccounts {
 
   requireExpectedSession(code, identity, current, expected) {
     if (expected !== undefined && (!identity.browser || expected !== this.mac('session-view', current) || this.session(identity)?.code !== code)) {
-      throw new APIError(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+      throw new APIError(409, 'friend_login_changed', t('contactprefs.prefs.loginChanged'));
     }
   }
 
@@ -211,10 +212,10 @@ export class FriendsAccounts {
     const current = digest(identity.token);
     return this.directory.transaction(() => {
       this.requireExpectedSession(code, identity, current, expected);
-      if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new APIError(400, 'invalid_input', '请检查会话标识');
+      if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw new APIError(400, 'invalid_input', t('serverfriends.account.sessionIdRequired'));
       const row = this.db.prepare('SELECT token_hash FROM friend_login_sessions WHERE code=? AND expires_at>? AND token_hash<>?')
         .all(code, this.directory.clock(), current).find(item => this.mac('session-view', item.token_hash) === id);
-      if (!row) throw new APIError(404, 'friend_session_unavailable', '找不到此账号的其他会话');
+      if (!row) throw new APIError(404, 'friend_session_unavailable', t('serverfriends.account.sessionUnavailable'));
       this.db.prepare('DELETE FROM friend_login_sessions WHERE code=? AND token_hash=?').run(code, row.token_hash);
       return this.listSessions(code, current);
     });

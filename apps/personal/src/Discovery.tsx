@@ -322,7 +322,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
         <section className="discovery-section" aria-label={t("discovery.page.section.publicAgents")}>
           <div className="discovery-section-heading"><h2>{t("discovery.page.section.publicAgents")}</h2><a href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
           {!search && <div className="discovery-actions discovery-shortcuts">
-            {["图像生成", "网页研究", "航班"].map(label => <button key={label} type="button" className="im-secondary" onClick={() => onQuery(label)}>{label}</button>)}
+            {([["discovery.page.shortcut.image", "图像生成"], ["discovery.page.shortcut.web", "网页研究"], ["discovery.page.shortcut.flights", "航班"]] as const).map(([id, query]) => <button key={id} type="button" className="im-secondary" onClick={() => onQuery(query)}>{t(id)}</button>)}
           </div>}
           <div className="discovery-cards">{cards.map(({ entry, skills }) => <button type="button" key={entry.id} data-testid={`discovery-result-${entry.id}`}
             className="discovery-card" disabled={saving.current} aria-pressed={target?.kind === "url" && target.url === entry.url}

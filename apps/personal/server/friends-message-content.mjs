@@ -1,14 +1,15 @@
 import { APIError } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
+import { t } from './i18n.mjs';
 
-const invalidContent = () => new APIError(400, 'invalid_message_content', '无法识别消息内容');
+const invalidContent = () => new APIError(400, 'invalid_message_content', t('serverfriends.message.invalidContent'));
 // Whitespace, control characters, zero-width and bidi format characters all render as nothing, so a message made
 // only of them would reach the reader as an empty bubble.
 const blank = /^[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff]*$/;
 export const hasVisibleText = value => typeof value === 'string' && !blank.test(value);
 // The Agent side already refuses these, and a reader can neither see nor remove them once they are stored.
 export { hasControlCharacters };
-const controlCharacters = () => new APIError(400, controlCharacterCode, '消息里有不可见的控制字符，请删掉后再发送。');
+const controlCharacters = () => new APIError(400, controlCharacterCode, t('servercore.validation.messageControlCharacters'));
 const mediaId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 export function messageInput(input, textLimit, { typed = false } = {}) {
@@ -83,6 +84,6 @@ export function committedReceipt(clientId, messageId) {
 
 export function wantsSendReceipt(input) {
   if (input.receiptVersion === undefined) return false;
-  if (input.receiptVersion !== 1) throw new APIError(400, 'invalid_receipt_version', '无法识别发送回执版本');
+  if (input.receiptVersion !== 1) throw new APIError(400, 'invalid_receipt_version', t('serverfriends.message.receiptVersion'));
   return true;
 }

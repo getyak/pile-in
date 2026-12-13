@@ -196,7 +196,7 @@ export default {
     "menu.unmute": "取消靜音",
     "menu.moveUp": "向上移動",
     "menu.moveDown": "向下移動",
-    "error.unreadNotSaved": "暂时无法保存这段会话的未读状态。",
+    "error.unreadNotSaved": "暫時無法儲存這段對話的未讀狀態。",
   },
   ja: {
     "filter.all": "すべての会話",
@@ -261,6 +261,6 @@ export default {
     "menu.unmute": "ミュートを解除",
     "menu.moveUp": "上へ移動",
     "menu.moveDown": "下へ移動",
-    "error.unreadNotSaved": "暂时无法保存这段会话的未读状态。",
+    "error.unreadNotSaved": "この会話の未読状態を現在保存できません。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

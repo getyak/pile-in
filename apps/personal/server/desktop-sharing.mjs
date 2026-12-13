@@ -7,6 +7,7 @@ import { APIError, connectionIdentity, digest, id, now } from './store.mjs';
 import { isTailnetIP, tailnetAddresses } from './device-network.mjs';
 import { nativeSource } from './native-services.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 
 const opaque = /^[A-Za-z0-9_-]{1,160}$/;
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
@@ -23,7 +24,7 @@ function dispatchContext(parts) {
   if (typeof payload?.request !== 'string' || !payload.request.trim()) return { request: content, content: '' };
   // Older receivers can send a fresh ID when interpreting a result as an A2A tool round.
   if (payload.agentroomTools && (payload.toolResults?.length || payload.omittedToolResults > 0)) {
-    fail(409, 'device_tool_round_unsupported', '请核查原设备任务，命令没有再次执行');
+    fail(409, 'device_tool_round_unsupported', t('serverrun.run.deviceToolRoundUnsupported'));
   }
   const messages = payload.context?.messages;
   const references = Array.isArray(messages) && messages.length ? { messages } : { sources: payload.sources };
@@ -108,11 +109,11 @@ export class DesktopSharing {
     if (thread.sharedAgent && !run.deviceToolGrant) {
       const parent = this.sharedWorkParent(thread, run) || this.sharedToolParent(thread, run);
       if (parent) return this.assertRun(thread, parent);
-      fail(403, 'device_tools_required', '来源设备尚未授权这次工具执行');
+      fail(403, 'device_tools_required', t('serverconnect.sharing.toolsRequired'));
     }
     if (!run.deviceToolGrant) {
       if (run.mode === 'codex' && chatCLIs.has(run.localAgentId) && run.executionSnapshot?.runtime?.protocol !== 'acp') return 'chat';
-      fail(403, 'device_tools_required', '来源设备尚未授权这次工具执行');
+      fail(403, 'device_tools_required', t('serverconnect.sharing.toolsRequired'));
     }
     const config = this.config(), grant = run.deviceToolGrant;
     const contact = this.store.get('contact', run.contactId);
@@ -125,14 +126,14 @@ export class DesktopSharing {
       const scope = this.scopeFor(invitation, contact);
       if (this.closed || this.suspended || !config?.enabled || !thread.sharedAgent || !sameBinding ||
           invitation?.recipientAddress !== grant.address || !scope || scope.version !== grant.version) {
-        fail(403, 'device_tools_revoked', '本次请求的设备或联系人授权已改变，任务未派发');
+        fail(403, 'device_tools_revoked', t('serverconnect.sharing.toolsRevoked'));
       }
       return 'shared';
     }
     if (this.closed || this.suspended || !config?.enabled || config.toolGrantVersion !== grant.version ||
         !config.trustedPeerAddresses?.includes(grant.address) || !config.contactIds.includes(run.contactId) ||
         !sameBinding || contact.externalGuest || contact.groupLegacy) {
-      fail(403, 'device_tools_revoked', '本次请求的设备或联系人授权已改变，任务未派发');
+      fail(403, 'device_tools_revoked', t('serverconnect.sharing.toolsRevoked'));
     }
     return 'tools';
   }
@@ -150,8 +151,8 @@ export class DesktopSharing {
     const pending = this.operation.then(work, work); this.operation = pending.catch(() => {}); return pending;
   }
   async apply(body) {
-    if (this.closed) fail(503, 'sharing_closed', '设备共享正在关闭');
-    if (!body || typeof body.enabled !== 'boolean' || Object.keys(body).some(k => !['enabled', 'host', 'name', 'contactIds', 'trustedPeerAddresses'].includes(k))) fail(400, 'invalid_sharing', '请检查设备共享设置');
+    if (this.closed) fail(503, 'sharing_closed', t('serverconnect.sharing.closed'));
+    if (!body || typeof body.enabled !== 'boolean' || Object.keys(body).some(k => !['enabled', 'host', 'name', 'contactIds', 'trustedPeerAddresses'].includes(k))) fail(400, 'invalid_sharing', t('serverconnect.sharing.invalidSettings'));
     const previous = this.config();
     if (!body.enabled) {
       if (previous) this.store.put('setting', { ...previous, enabled: false, toolGrantVersion: id('tools') });
@@ -162,13 +163,13 @@ export class DesktopSharing {
     const contacts = this.contacts();
     if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name) || !this.addresses().includes(body.host) ||
       !Array.isArray(body.contactIds) || body.contactIds.length > 100 || body.contactIds.some(value => !contacts.some(c => c.id === value))) {
-      fail(400, 'invalid_sharing', '请选择本机 Tailscale 地址、设备名称和要共享的联系人');
+      fail(400, 'invalid_sharing', t('serverconnect.sharing.selectHost'));
     }
     const existingPeers = previous?.trustedPeerAddresses || [];
     const addresses = Object.hasOwn(body, 'trustedPeerAddresses') ? body.trustedPeerAddresses : existingPeers;
     if (!Array.isArray(addresses) || addresses.length > 20 ||
         addresses.some(address => !isTailnetIP(address) && !(body.host === '127.0.0.1' && address === '127.0.0.1'))) {
-      fail(400, 'invalid_trusted_peers', '请输入受信任设备的 Tailscale IPv4 地址');
+      fail(400, 'invalid_trusted_peers', t('serverconnect.sharing.invalidTrustedPeers'));
     }
     const trustedPeerAddresses = [...new Set(addresses)].sort();
     const contactIds = [...new Set(body.contactIds)];
@@ -187,11 +188,11 @@ export class DesktopSharing {
     await this.listen(); this.notify(); return this.status();
   }
   invitation(body = {}) {
-    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_invitation', '请检查设备邀请');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_invitation', t('serverconnect.sharing.invalidInvitation'));
     const keys = Object.keys(body);
     const hasGrantId = typeof body.grantId === 'string' && opaque.test(body.grantId);
     const config = this.config();
-    if (this.closed || this.suspended) fail(503, 'sharing_paused', '工作区正在关闭或切换');
+    if (this.closed || this.suspended) fail(503, 'sharing_paused', t('serverconnect.sharing.paused'));
     if (keys.length === 2 && hasGrantId && body.revoke === true) {
       const grant = this.store.get('device_share_grant', body.grantId);
       if (grant) {
@@ -201,30 +202,30 @@ export class DesktopSharing {
       }
       return { revoked: true };
     }
-    if (!config?.enabled || !this.server?.listening) fail(409, 'sharing_unavailable', '请先开启设备共享，并确认 Tailscale 已连接');
+    if (!config?.enabled || !this.server?.listening) fail(409, 'sharing_unavailable', t('serverconnect.sharing.unavailable'));
     if (!keys.length) return { url: this.url(config), token: this.store.vault.authorization(config).Authorization.slice(7) };
     let grant;
     if (keys.length === 1 && hasGrantId) {
       grant = this.store.get('device_share_grant', body.grantId);
-      if (!grant) fail(404, 'invitation_not_found', '这份设备邀请已撤销');
+      if (!grant) fail(404, 'invitation_not_found', t('serverconnect.sharing.invitationRevoked'));
     } else if (keys.length === 2 && Object.hasOwn(body, 'recipientAddress') && Object.hasOwn(body, 'contactIds')) {
       grant = this.shareWith(config, body);
-    } else fail(400, 'invalid_invitation', '请检查设备邀请');
+    } else fail(400, 'invalid_invitation', t('serverconnect.sharing.invalidInvitation'));
     return { url: this.url(config), token: this.store.vault.authorization(grant).Authorization.slice(7), grantId: grant.id };
   }
   shareWith(config, { recipientAddress, contactIds }) {
     if (!isTailnetIP(recipientAddress) && !(config.host === '127.0.0.1' && recipientAddress === '127.0.0.1')) {
-      fail(400, 'invalid_invitation_recipient', '请输入接收设备的 Tailscale IPv4 地址');
+      fail(400, 'invalid_invitation_recipient', t('serverconnect.sharing.invalidRecipient'));
     }
-    if (!Array.isArray(contactIds) || contactIds.length === 0 || contactIds.length > 100) fail(400, 'invalid_invitation_contacts', '请选择要共享的 Agent');
+    if (!Array.isArray(contactIds) || contactIds.length === 0 || contactIds.length > 100) fail(400, 'invalid_invitation_contacts', t('serverconnect.sharing.invalidInvitationContacts'));
     const contacts = new Map(this.contacts().map(contact => [contact.id, contact]));
     const grants = this.store.list('device_share_grant');
     const previous = grants.find(grant => grant.recipientAddress === recipientAddress);
-    if (!previous && grants.length >= 20) fail(409, 'invitation_limit', '共享设备已达上限，请先撤销一项邀请');
+    if (!previous && grants.length >= 20) fail(409, 'invitation_limit', t('serverconnect.sharing.invitationLimit'));
     const scopes = [...new Set(contactIds)].map(contactId => {
       const contact = contacts.get(contactId);
       const identity = this.shareIdentity(contact);
-      if (!identity) fail(400, 'invalid_invitation_contacts', '请选择支持独立会话的 Agent');
+      if (!identity) fail(400, 'invalid_invitation_contacts', t('serverconnect.sharing.independentSessionRequired'));
       return this.scopeFor(previous, contact) || { contactId, identity, version: id('scope') };
     });
     const grant = previous ? { ...previous, scopes }
@@ -242,8 +243,8 @@ export class DesktopSharing {
     if (this.binding) return this.binding;
     const config = this.config();
     if (this.closed || !config?.enabled || this.server?.listening) return;
-    if (!this.addresses().includes(config.host)) { this.error = '没有找到原 Tailscale 地址，请连接 Tailscale 后重试'; return; }
-    const server = http.createServer((request, response) => { void this.handle(request, response); });
+    if (!this.addresses().includes(config.host)) { this.error = t('serverconnect.sharing.hostAddressMissing'); return; }
+    const server = http.createServer((request, response) => { void withRequestLocale(request.headers, () => this.handle(request, response)); });
     server.requestTimeout = 15_000; server.headersTimeout = 10_000;
     server.maxConnections = 32;
     this.server = server;
@@ -258,9 +259,9 @@ export class DesktopSharing {
       }
       this.error = '';
     }
-    catch { this.server = null; this.error = '共享端口暂时不可用，请检查 Tailscale 或端口占用'; }
+    catch { this.server = null; this.error = t('serverconnect.sharing.portUnavailable'); }
     finally { if (this.binding === binding) this.binding = null; }
-    server.on('error', () => { this.error = '设备共享连接中断，请重新开启共享'; this.notify(); });
+    server.on('error', () => { this.error = t('serverconnect.sharing.connectionInterrupted'); this.notify(); });
   }
   start() {
     void this.saveStartup();
@@ -292,9 +293,9 @@ export class DesktopSharing {
     if (proposal?.state === 'draft' || ['queued', 'running', 'waiting_preview', 'cancelling'].includes(work?.status) ||
         linked.some(({ child }) => ['queued', 'running', 'verifying'].includes(child.status))) return { state: 'working', children };
     let workReply = '';
-    if (work?.status === 'completed') workReply = '来源设备已完成并保存作品。';
-    else if (proposal?.state === 'rejected') workReply = '来源设备未批准这次作品方案。';
-    else if (['blocked', 'failed', 'cancelled'].includes(work?.status)) workReply = '来源设备的共创步骤未完成。';
+    if (work?.status === 'completed') workReply = t('serverconnect.sharing.workCompleted');
+    else if (proposal?.state === 'rejected') workReply = t('serverconnect.sharing.workRejected');
+    else if (['blocked', 'failed', 'cancelled'].includes(work?.status)) workReply = t('serverconnect.sharing.workIncomplete');
     return { children, workReply };
   }
   taskView(task) {
@@ -310,8 +311,8 @@ export class DesktopSharing {
         (artifact && this.store.get('artifact', artifact.id)?.body) || '';
     };
     const reply = state === 'completed' ? [visibleReply(run), ...progress.children.map(child => visibleReply(child) ||
-      (child.status !== 'completed' ? '来源设备的工具请求未完成。' : '')), progress.workReply].filter(Boolean).join('\n\n') : '';
-    const statusMessage = run?.error || (state === 'input-required' ? '请在来源设备查看并处理这次请求的审批。' : '');
+      (child.status !== 'completed' ? t('serverconnect.sharing.toolRequestIncomplete') : '')), progress.workReply].filter(Boolean).join('\n\n') : '';
+    const statusMessage = run?.error || (state === 'input-required' ? t('serverconnect.sharing.approvalPending') : '');
     return { kind: 'task', id: task.messageId, status: { state, timestamp: run?.finishedAt || thread?.updatedAt || task.createdAt,
       ...(statusMessage ? { message: { kind: 'message', role: 'agent', messageId: `${task.messageId}_status`, parts: [{ kind: 'text', text: statusMessage }] } } : {}) },
       metadata: { nodeId: this.identity.nodeId, uncertain: state === 'unknown', externalEffectsVerified: false },
@@ -325,17 +326,17 @@ export class DesktopSharing {
       const address = request.socket.remoteAddress?.replace(/^::ffff:/, ''), tokenHash = digest(token);
       const legacy = matchesToken(tokenHash, config?.tokenHash);
       const grant = !legacy && this.store.list('device_share_grant').find(value => value.recipientAddress === address && matchesToken(tokenHash, value.tokenHash));
-      if (!config?.enabled || !token || (!legacy && !grant)) fail(401, 'unauthorized', '设备访问令牌无效');
-      if (this.closed || this.suspended) fail(503, 'sharing_paused', '工作区正在关闭或切换');
-      if (request.headers.origin || request.headers['sec-fetch-site'] === 'cross-site') fail(403, 'browser_forbidden', '请通过 Pile In 连接设备');
-      if (!isTailnetIP(address) && !(config.host === '127.0.0.1' && address === '127.0.0.1')) fail(403, 'tailnet_required', '设备共享仅允许 Tailscale 网络');
+      if (!config?.enabled || !token || (!legacy && !grant)) fail(401, 'unauthorized', t('serverconnect.sharing.tokenInvalid'));
+      if (this.closed || this.suspended) fail(503, 'sharing_paused', t('serverconnect.sharing.paused'));
+      if (request.headers.origin || request.headers['sec-fetch-site'] === 'cross-site') fail(403, 'browser_forbidden', t('serverconnect.sharing.browserForbidden'));
+      if (!isTailnetIP(address) && !(config.host === '127.0.0.1' && address === '127.0.0.1')) fail(403, 'tailnet_required', t('serverconnect.sharing.tailnetRequired'));
       const publicURL = this.url(config);
-      if (!publicURL || request.headers.host !== new URL(publicURL).host) fail(403, 'host_forbidden', '设备地址不匹配');
+      if (!publicURL || request.headers.host !== new URL(publicURL).host) fail(403, 'host_forbidden', t('serverconnect.sharing.hostMismatch'));
       const generation = grant ? grant.id : config.generation;
       const current = () => {
         const configNow = this.config(), grantNow = grant && this.store.get('device_share_grant', grant.id);
         if (this.closed || this.suspended || !configNow?.enabled || configNow.generation !== config.generation ||
-            grant && (!grantNow || grantNow.recipientAddress !== address || !matchesToken(tokenHash, grantNow.tokenHash))) fail(401, 'sharing_revoked', '这次共享已停用');
+            grant && (!grantNow || grantNow.recipientAddress !== address || !matchesToken(tokenHash, grantNow.tokenHash))) fail(401, 'sharing_revoked', t('serverconnect.sharing.revoked'));
         return { config: configNow, grant: grantNow };
       };
       const visible = (current, contact) => current.grant ? Boolean(this.scopeFor(current.grant, contact)) : current.config.contactIds.includes(contact.id);
@@ -344,7 +345,7 @@ export class DesktopSharing {
         const scope = this.scopeFor(grant, this.store.get('contact', contactId));
         const scoped = scope && task?.deviceShareVersion === scope.version;
         if (!task || task.contactId !== contactId || (grant ? !scoped : task.devicePeer && (task.devicePeer !== address || !trusted(config)))) {
-          fail(404, 'task_not_found', '这个联系人没有该任务');
+          fail(404, 'task_not_found', t('serverconnect.sharing.taskNotFound'));
         }
       };
       if (request.method === 'GET' && request.url === '/.well-known/agentroom-node.json') {
@@ -365,43 +366,43 @@ export class DesktopSharing {
         const latest = current();
         const contact = this.store.get('contact', avatarMatch[1]);
         const photo = this.shareable(contact) && visible(latest, contact) && contactPhoto(this.messenger.publicContact(contact));
-        if (!photo) fail(404, 'avatar_not_found', '联系人没有共享照片');
+        if (!photo) fail(404, 'avatar_not_found', t('serverconnect.sharing.avatarNotFound'));
         response.writeHead(200, { 'content-type': 'image/png', 'content-length': photo.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         response.end(photo);
         return;
       }
       const match = request.url?.match(/^\/agents\/([A-Za-z0-9_-]{1,160})$/);
-      if (request.method !== 'POST' || !match) fail(404, 'not_found', '未知设备接口');
-      if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json') fail(415, 'content_type', '请求必须使用 JSON');
+      if (request.method !== 'POST' || !match) fail(404, 'not_found', t('serverconnect.sharing.unknownEndpoint'));
+      if (request.headers['content-type']?.split(';')[0].trim() !== 'application/json') fail(415, 'content_type', t('serverconnect.sharing.contentTypeRequired'));
       let size = 0; const chunks = [];
-      for await (const chunk of request) { size += chunk.length; if (size > 2_000_000) fail(413, 'request_too_large', '消息超过大小限制'); chunks.push(chunk); }
+      for await (const chunk of request) { size += chunk.length; if (size > 2_000_000) fail(413, 'request_too_large', t('serverconnect.sharing.messageTooLarge')); chunks.push(chunk); }
       let rpc;
-      try { rpc = JSON.parse(Buffer.concat(chunks)); } catch { fail(400, 'invalid_json', '消息不是有效 JSON'); }
-      if (rpc?.jsonrpc !== '2.0' || !['number', 'string'].includes(typeof rpc.id)) fail(400, 'invalid_rpc', '无效的设备请求');
+      try { rpc = JSON.parse(Buffer.concat(chunks)); } catch { fail(400, 'invalid_json', t('serverconnect.sharing.invalidJSON')); }
+      if (rpc?.jsonrpc !== '2.0' || !['number', 'string'].includes(typeof rpc.id)) fail(400, 'invalid_rpc', t('serverconnect.sharing.invalidRPC'));
       rpcId = rpc.id;
       const contactId = match[1];
       if (rpc.method === 'tasks/get') {
-        if (!opaque.test(rpc.params?.id || '')) fail(400, 'invalid_task', '任务标识无效');
+        if (!opaque.test(rpc.params?.id || '')) fail(400, 'invalid_task', t('serverconnect.sharing.invalidTaskId'));
         const task = this.store.get('shared_task', `${generation}_${rpc.params.id}`);
         assertTask(task, current());
         return send(200, { jsonrpc: '2.0', id: rpcId, result: this.taskView(task) });
       }
-      if (rpc.method !== 'message/send') fail(400, 'method_not_found', '不支持此设备操作');
+      if (rpc.method !== 'message/send') fail(400, 'method_not_found', t('serverconnect.sharing.methodNotFound'));
       const message = rpc.params?.message;
       if (message?.kind !== 'message' || message.role !== 'user' || typeof message.messageId !== 'string' || message.messageId.length < 8 || !opaque.test(message.messageId) ||
-        !Array.isArray(message.parts) || !message.parts.length || message.parts.length > 20 || message.parts.some(p => p?.kind !== 'text' || typeof p.text !== 'string' || !p.text.trim())) fail(400, 'invalid_message', '请输入带稳定标识的文本消息');
+        !Array.isArray(message.parts) || !message.parts.length || message.parts.length > 20 || message.parts.some(p => p?.kind !== 'text' || typeof p.text !== 'string' || !p.text.trim())) fail(400, 'invalid_message', t('serverconnect.sharing.invalidMessage'));
       const taskId = `${generation}_${message.messageId}`, fingerprint = digest(JSON.stringify({ contactId, message }));
       const previous = this.store.get('shared_task', taskId);
       if (previous) {
         assertTask(previous, current());
-        if (previous.fingerprint !== fingerprint) fail(409, 'idempotency_conflict', '相同消息标识的内容发生变化');
+        if (previous.fingerprint !== fingerprint) fail(409, 'idempotency_conflict', t('serverconnect.sharing.idempotencyConflict'));
         return send(200, { jsonrpc: '2.0', id: rpcId, result: this.taskView(previous) });
       }
       await this.refreshContacts(); const latest = current();
       const contact = this.contacts().find(c => c.id === contactId && visible(latest, c));
       const scope = this.scopeFor(latest.grant, contact);
       const access = contact ? this.access(contact, Boolean(scope) || trusted(latest.config)) : 'source';
-      if (access === 'source') fail(409, 'contact_unavailable', '这位联系人需要从来源设备或受信任的设备使用');
+      if (access === 'source') fail(409, 'contact_unavailable', t('serverconnect.sharing.contactUnavailable'));
       const { request: userRequest, content, legacyToolRounds } = access === 'tools' ? dispatchContext(message.parts)
         : { request: '请以你的联系人身份回复对方提供的对话。只使用所附内容，不读取这台机器的其他聊天或记忆。', content: message.parts.map(p => p.text).join('\n\n') };
       const task = this.store.transaction(() => {
@@ -409,10 +410,10 @@ export class DesktopSharing {
         const existing = this.store.get('shared_task', taskId);
         if (existing) {
           assertTask(existing, latest);
-          if (existing.fingerprint !== fingerprint) fail(409, 'idempotency_conflict', '相同消息标识的内容发生变化');
+          if (existing.fingerprint !== fingerprint) fail(409, 'idempotency_conflict', t('serverconnect.sharing.idempotencyConflict'));
           return existing;
         }
-        if (this.store.list('shared_task').filter(t => active.includes(this.store.get('thread', t.threadId)?.runs[0]?.status)).length >= 100) fail(429, 'queue_full', '设备待处理消息已满，请稍后再试');
+        if (this.store.list('shared_task').filter(t => active.includes(this.store.get('thread', t.threadId)?.runs[0]?.status)).length >= 100) fail(429, 'queue_full', t('serverconnect.sharing.queueFull'));
         const stamp = now(), thread = { id: id('thr'), purpose: 'device_request', title: `设备消息 · ${contact.name}`, kind: 'direct', memberIds: ['self', contact.id],
           members: [{ contactId: 'self', membershipId: id('membership'), visibleAfterMessageId: null }, { contactId: contact.id, membershipId: id('membership'), visibleAfterMessageId: null }], responsePolicies: {}, allowSilence: false, version: 1,
           createdAt: stamp, updatedAt: stamp, status: 'queued', summary: '', messages: [], runs: [], artifacts: [], decisions: [], events: [], memoryIds: [], ...(scope ? { sharedAgent: true } : {}) };
@@ -430,7 +431,7 @@ export class DesktopSharing {
       });
       this.kick(); this.notify(); return send(200, { jsonrpc: '2.0', id: rpcId, result: this.taskView(task) });
     } catch (error) {
-      if (!response.headersSent && !response.destroyed) send(error.status || 500, { jsonrpc: '2.0', id: rpcId, error: { code: -32000, message: error.status ? error.message : '设备请求未完成，请核查原任务' } });
+      if (!response.headersSent && !response.destroyed) send(error.status || 500, { jsonrpc: '2.0', id: rpcId, error: { code: -32000, message: error.status ? error.message : t('serverconnect.sharing.requestIncomplete') } });
     }
   }
 }

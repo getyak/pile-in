@@ -3,27 +3,28 @@ import { publicAgentInfo } from './agent-info.mjs';
 import { advertisesTormieNoteActions, readA2AJSON, selectA2AInterface } from './a2a-transport.mjs';
 import { APIError } from './store.mjs';
 import { validateGroupAvatar } from './group-avatar.mjs';
+import { t } from './i18n.mjs';
 
 // Fixed first-party documented endpoints; adding one performs discovery only.
 export const TOOL_PRESETS = Object.freeze([
-  { id: 'deepwiki', name: 'DeepWiki', description: '查阅公开代码仓库的文档', type: 'mcp', url: 'https://mcp.deepwiki.com/mcp', account: '公开服务，无需登录', auth: 'none', website: 'https://docs.devin.ai/work-with-devin/deepwiki-mcp' },
-  { id: 'exa', name: 'Exa 搜索', description: '搜索公开网页与技术资料', type: 'mcp', url: 'https://mcp.exa.ai/mcp', account: '公开入口，无需填写密钥', auth: 'none', website: 'https://exa.ai/mcp' },
-  { id: 'notion', name: 'Notion', description: '读取与更新你的 Notion 页面和数据库', type: 'mcp', url: 'https://mcp.notion.com/mcp', account: '在浏览器中授权你的 Notion 账号', auth: 'oauth', website: 'https://developers.notion.com/guides/mcp/get-started-with-mcp' },
-  { id: 'linear', name: 'Linear', description: '查看与更新你的 Linear 议题和项目', type: 'mcp', url: 'https://mcp.linear.app/mcp', account: '在浏览器中授权你的 Linear 账号', auth: 'oauth', website: 'https://linear.app/docs/mcp' },
-  { id: 'gitlab', name: 'GitLab', description: '读取与更新你的 GitLab 项目、议题与合并请求', type: 'mcp', url: 'https://gitlab.com/api/v4/mcp', account: '在浏览器中授权你的 GitLab 账号（需先在 GitLab 里允许访问 MCP 服务器）', auth: 'oauth', website: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/' },
-  { id: 'sentry', name: 'Sentry', description: '查看与更新你的 Sentry 报错和议题', type: 'mcp', url: 'https://mcp.sentry.dev/mcp', account: '在浏览器中授权你的 Sentry 账号', auth: 'oauth', website: 'https://docs.sentry.io/product/sentry-mcp/' },
-  { id: 'supabase', name: 'Supabase', description: '读取与更新你的 Supabase 项目和数据库', type: 'mcp', url: 'https://mcp.supabase.com/mcp', account: '在浏览器中授权你的 Supabase 账号', auth: 'oauth', website: 'https://supabase.com/docs/guides/ai-tools/mcp' },
-  { id: 'github', name: 'GitHub', description: '读取仓库、议题与拉取请求', type: 'mcp', url: 'https://api.githubcopilot.com/mcp/', account: '需要你的 GitHub 访问令牌', auth: 'token', website: 'https://github.com/github/github-mcp-server' },
+  { id: 'deepwiki', name: 'DeepWiki', get description() { return t('serverconnect.preset.deepwikiDescription'); }, type: 'mcp', url: 'https://mcp.deepwiki.com/mcp', get account() { return t('serverconnect.preset.deepwikiAccount'); }, auth: 'none', website: 'https://docs.devin.ai/work-with-devin/deepwiki-mcp' },
+  { id: 'exa', name: 'Exa 搜索', get description() { return t('serverconnect.preset.exaDescription'); }, type: 'mcp', url: 'https://mcp.exa.ai/mcp', get account() { return t('serverconnect.preset.exaAccount'); }, auth: 'none', website: 'https://exa.ai/mcp' },
+  { id: 'notion', name: 'Notion', get description() { return t('serverconnect.preset.notionDescription'); }, type: 'mcp', url: 'https://mcp.notion.com/mcp', get account() { return t('serverconnect.preset.notionAccount'); }, auth: 'oauth', website: 'https://developers.notion.com/guides/mcp/get-started-with-mcp' },
+  { id: 'linear', name: 'Linear', get description() { return t('serverconnect.preset.linearDescription'); }, type: 'mcp', url: 'https://mcp.linear.app/mcp', get account() { return t('serverconnect.preset.linearAccount'); }, auth: 'oauth', website: 'https://linear.app/docs/mcp' },
+  { id: 'gitlab', name: 'GitLab', get description() { return t('serverconnect.preset.gitlabDescription'); }, type: 'mcp', url: 'https://gitlab.com/api/v4/mcp', get account() { return t('serverconnect.preset.gitlabAccount'); }, auth: 'oauth', website: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/' },
+  { id: 'sentry', name: 'Sentry', get description() { return t('serverconnect.preset.sentryDescription'); }, type: 'mcp', url: 'https://mcp.sentry.dev/mcp', get account() { return t('serverconnect.preset.sentryAccount'); }, auth: 'oauth', website: 'https://docs.sentry.io/product/sentry-mcp/' },
+  { id: 'supabase', name: 'Supabase', get description() { return t('serverconnect.preset.supabaseDescription'); }, type: 'mcp', url: 'https://mcp.supabase.com/mcp', get account() { return t('serverconnect.preset.supabaseAccount'); }, auth: 'oauth', website: 'https://supabase.com/docs/guides/ai-tools/mcp' },
+  { id: 'github', name: 'GitHub', get description() { return t('serverconnect.preset.githubDescription'); }, type: 'mcp', url: 'https://api.githubcopilot.com/mcp/', get account() { return t('serverconnect.preset.githubAccount'); }, auth: 'token', website: 'https://github.com/github/github-mcp-server' },
 ]);
 
 export function integrationURL(value) {
   let url;
-  try { url = new URL(value); } catch { throw new APIError(400, 'invalid_connection_url', '请粘贴服务提供的连接地址'); }
+  try { url = new URL(value); } catch { throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.urlRequired')); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new APIError(400, 'invalid_connection_url', '使用不含密码或查询参数的 HTTP(S) 连接地址；访问令牌请单独填写');
+    throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.urlPlain'));
   }
   if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-    throw new APIError(400, 'invalid_connection_url', '远程服务需要 HTTPS；本机服务可以使用回环地址');
+    throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.urlHttps'));
   }
   return url.href;
 }
@@ -58,7 +59,7 @@ function declaresPayment(extension) {
 
 const objectMap = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const declaredSchemes = card => card?.securitySchemes ?? card?.security_schemes;
-const unsupportedCardAuth = () => new APIError(400, 'unsupported_a2a_auth', '该 Agent 要求当前客户端不支持的认证方式。可以连接公开或使用 HTTP Bearer 令牌的接口');
+const unsupportedCardAuth = () => new APIError(400, 'unsupported_a2a_auth', t('serverconnect.integration.authUnsupported'));
 
 function isBearerScheme(definition) {
   const scheme = definition?.httpAuthSecurityScheme ?? definition?.http_auth_security_scheme;
@@ -99,14 +100,14 @@ function cardBoundary(card, fallbackSchemes) {
 }
 
 function authRequired() {
-  return new APIError(401, 'integration_auth_required', '这个服务需要访问令牌，请填写后重新预览');
+  return new APIError(401, 'integration_auth_required', t('serverconnect.integration.authRequired'));
 }
 
 function discoveryChallenge(status, token) {
   if ([401, 403].includes(status)) {
-    return token ? new APIError(401, 'integration_auth_rejected', '服务没有接受这个访问令牌，请核对后重新预览') : authRequired();
+    return token ? new APIError(401, 'integration_auth_rejected', t('serverconnect.integration.authRejected')) : authRequired();
   }
-  if (status === 402) return new APIError(402, 'integration_payment_required', '此服务的连接信息需要付费才能读取');
+  if (status === 402) return new APIError(402, 'integration_payment_required', t('serverconnect.integration.paymentRequired'));
 }
 
 function cardProfile(card, token) {
@@ -130,7 +131,7 @@ function assertNoRoutingCredential(token, ...values) {
     let decoded = value;
     try { decoded = decodeURIComponent(value); } catch { /* Check the raw value below. */ }
     if (value.includes(token) || decoded.includes(token)) {
-      throw new APIError(400, 'invalid_connection_url', 'A2A 的地址和租户标识不能包含连接令牌');
+      throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.credentialInUrl'));
     }
   }
 }
@@ -203,15 +204,15 @@ export async function inspectAgentCard(value, { token, fetch: fetcher = fetch, t
     const publicProfile = cardProfile(card, token);
     if (!publicProfile || (typeof card.url !== 'string' && !Array.isArray(card.supportedInterfaces))) {
       if (preview && (explicitCard || Array.isArray(card?.supportedInterfaces) || typeof card?.protocolVersion === 'string')) {
-        throw new APIError(400, 'invalid_agent_card', '这个地址返回的 Agent Card 缺少名称或协议地址');
+        throw new APIError(400, 'invalid_agent_card', t('serverconnect.integration.cardIncomplete'));
       }
       continue;
     }
     const { url, ...a2aTransport } = selectA2AInterface(card);
     let endpoint;
     try { endpoint = new URL(url, input); }
-    catch { throw new APIError(400, 'invalid_connection_url', '服务提供了无效的 A2A 接口地址'); }
-    if (endpoint.origin !== input.origin) throw new APIError(400, 'cross_origin_agent_card', '服务提供了另一个网站的地址。请向服务方核对后，直接粘贴那个连接地址');
+    catch { throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.cardAddressInvalid')); }
+    if (endpoint.origin !== input.origin) throw new APIError(400, 'cross_origin_agent_card', t('serverconnect.integration.cardCrossOrigin'));
     assertNoRoutingCredential(token, endpoint.href, a2aTransport.tenant);
     const safeEndpoint = integrationURL(endpoint.href);
     verifyRoute?.(safeEndpoint, a2aTransport);
@@ -225,7 +226,7 @@ export async function inspectAgentCard(value, { token, fetch: fetcher = fetch, t
     if (authorizedProfile && advertisesTormieNoteActions(endpoint, extended)) a2aCard.noteActions = true;
     const extendedExtensions = extended?.capabilities?.extensions;
     if (preview && authorizedProfile && Array.isArray(extendedExtensions) && extendedExtensions.some(item => item?.required === true)) {
-      throw new APIError(400, 'unsupported_a2a_extension', '该 Agent 要求当前客户端不支持的 A2A 扩展');
+      throw new APIError(400, 'unsupported_a2a_extension', t('serverconnect.a2a.extensionUnsupported'));
     }
     const extendedBoundary = preview && cardBoundary(extended, declaredSchemes(card));
     const loadAvatar = authorizedProfile ? () => cardAvatar(extended.iconUrl, endpoint, token, request) : null;
@@ -241,7 +242,7 @@ export async function inspectAgentCard(value, { token, fetch: fetcher = fetch, t
   return null;
 }
 
-export const previewChanged = () => new APIError(409, 'integration_preview_changed', '连接信息已变化或预览已过期，请重新检查后确认');
+export const previewChanged = () => new APIError(409, 'integration_preview_changed', t('serverconnect.integration.previewChanged'));
 
 export function connectionPreview({ fetch: fetcher, inspectMCP }) {
   const secret = randomBytes(32);
@@ -251,7 +252,7 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
   const binding = info => [info.requiresAuth, info.paymentDeclared, info.session?.protocolVersion ?? null];
   const input = (url, token) => {
     const normalized = integrationURL(url);
-    if (normalized.length > 2048) throw new APIError(400, 'invalid_connection_url', '连接地址过长');
+    if (normalized.length > 2048) throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.urlTooLong'));
     assertNoRoutingCredential(token, normalized);
     return normalized;
   };
@@ -262,26 +263,26 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
       if (card) return { ...card, skills: previewSkills(card.a2aCard.skills, token) };
       if (type === 'a2a') {
         if (verifyRoute) throw previewChanged();
-        throw new APIError(400, 'agent_card_unavailable', '无法读取 A2A Agent Card，请核对地址或访问令牌');
+        throw new APIError(400, 'agent_card_unavailable', t('serverconnect.integration.cardUnavailableA2A'));
       }
       if (new URL(url).pathname.endsWith('.json')) {
-        throw new APIError(400, 'agent_card_unavailable', '无法读取这个 Agent Card，请核对地址或访问令牌');
+        throw new APIError(400, 'agent_card_unavailable', t('serverconnect.integration.cardUnavailable'));
       }
     }
     let inspected;
     try { inspected = await inspectMCP(url, token, signal); }
     catch (error) {
-      if (signal.aborted) throw new APIError(502, 'remote_timeout', '服务未在时限内返回连接信息，请稍后重新预览');
+      if (signal.aborted) throw new APIError(502, 'remote_timeout', t('serverconnect.integration.previewTimeout'));
       const challenge = discoveryChallenge(error.upstreamStatus, token);
       // Only an MCP service can be authorized in a browser, so only its
       // message offers that second way in.
       if (challenge?.code === 'integration_auth_required') {
-        throw new APIError(401, 'integration_auth_required', '这个服务需要授权：填写它签发的访问令牌后重新预览，或改为浏览器授权');
+        throw new APIError(401, 'integration_auth_required', t('serverconnect.integration.browserAuthorization'), undefined, 'browser_authorization');
       }
       throw challenge ?? error;
     }
     const host = new URL(url).hostname;
-    return { type: 'mcp', url, name: cardText(inspected.name, 100, token) || (host === 'localhost' ? '本机工具' : `${host} 的工具`).slice(0, 100),
+    return { type: 'mcp', url, name: cardText(inspected.name, 100, token) || (host === 'localhost' ? t('serverconnect.integration.localTools') : t('serverconnect.integration.hostTools', { host })).slice(0, 100),
       skills: previewSkills(inspected.tools, token), requiresAuth: Boolean(token), paymentDeclared: false, session: inspected.session };
   };
   return {
@@ -315,6 +316,6 @@ export function connectionPreview({ fetch: fetcher, inspectMCP }) {
 
 export function presetConnection(id, presets = TOOL_PRESETS) {
   const item = presets.find(preset => preset.id === id);
-  if (!item) throw new APIError(400, 'unknown_integration', '这个连接入口不可用，请刷新列表');
+  if (!item) throw new APIError(400, 'unknown_integration', t('serverconnect.preset.unavailable'));
   return { name: item.name, type: item.type, url: integrationURL(item.url), presetId: item.id, auth: item.auth || 'none' };
 }

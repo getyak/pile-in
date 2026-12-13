@@ -17,10 +17,13 @@ export const connectionIdentity = connection => ({ connectionId: connection.id, 
   credentialRef: connection.credentialRef || null, credentialVersion: connection.credentialVersion || 0 });
 
 export class APIError extends Error {
-  constructor(status, code, message, retryAfter) {
+  constructor(status, code, message, retryAfter, hint) {
     super(message); this.status = status; this.code = code;
     // A caller that has to wait learns how long, the way Telegram's FLOOD_WAIT_X states it.
     if (Number.isFinite(retryAfter) && retryAfter > 0) this.retryAfter = Math.ceil(retryAfter);
+    // A way out of this error that does not depend on reading its message, which the
+    // client renders in the language of the request.
+    if (hint) this.hint = hint;
   }
 }
 

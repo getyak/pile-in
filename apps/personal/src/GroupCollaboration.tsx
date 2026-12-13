@@ -47,7 +47,7 @@ export function GroupCollaboration({ thread, contacts, owner, inviteFriend, onSe
     const invitation = await api<{ url: string | null; invitationVersion?: number }>(`/playrooms/${snapshot.id}/invite`, {});
     const url = invitation.url && groupInvitationUrl(invitation.url, snapshot.id);
     if (!url) throw new Error(t('groupchat.error.webInviteUnavailable'));
-    const text = `邀请你加入群聊「${thread.title}」\n${url.href}`;
+    const text = `${t('groupchat.invitation.body', { title: thread.title })}\n${url.href}`;
     if (pendingInvite.current?.text !== text) pendingInvite.current = { text, clientId: key() };
     await onSendInvite(inviteFriend, text, pendingInvite.current.clientId);
     setSentInvite({ roomId: snapshot.id, version: invitation.invitationVersion, origin: url.origin });

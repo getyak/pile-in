@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { integrationURL } from './integrations.mjs';
+import { t } from './i18n.mjs';
 
 // OAuth 2.1 authorization code with PKCE for remote MCP servers. This utility
 // owns discovery, dynamic registration, the loopback callback and the tokens.
@@ -16,13 +17,13 @@ const refreshWindowMs = 120_000;
 const maxMetadataBytes = 64_000;
 const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'];
 
-const invalidInput = () => new APIError(400, 'invalid_oauth_request', '授权请求只接受服务目录项或一个 MCP 地址');
-const metadataUnavailable = () => new APIError(502, 'oauth_metadata_unavailable', '无法读取服务的授权信息，请稍后重试');
-const crossOrigin = () => new APIError(400, 'oauth_metadata_cross_origin', '服务提供的授权信息不在同一站点，已拒绝');
+const invalidInput = () => new APIError(400, 'invalid_oauth_request', t('serverconnect.oauth.requestInvalid'));
+const metadataUnavailable = () => new APIError(502, 'oauth_metadata_unavailable', t('serverconnect.oauth.metadataUnavailable'));
+const crossOrigin = () => new APIError(400, 'oauth_metadata_cross_origin', t('serverconnect.oauth.metadataCrossOrigin'));
 const supportedAuthMethods = ['none', 'client_secret_basic', 'client_secret_post'];
-const registrationUnavailable = () => new APIError(400, 'oauth_registration_unavailable', '这个服务不支持自动注册客户端，请改用访问令牌连接');
-const tokenUnknown = () => new APIError(502, 'oauth_token_outcome_unknown', '令牌交换结果尚未确认，没有自动重试。请重新发起授权');
-const reauthorizationRequired = () => new APIError(401, 'mcp_authorization_required', '这个服务的授权已失效，请重新授权后再使用');
+const registrationUnavailable = () => new APIError(400, 'oauth_registration_unavailable', t('serverconnect.oauth.registrationUnavailable'));
+const tokenUnknown = () => new APIError(502, 'oauth_token_outcome_unknown', t('serverconnect.oauth.tokenOutcomeUnknown'));
+const reauthorizationRequired = () => new APIError(401, 'mcp_authorization_required', t('serverconnect.oauth.authorizationExpired'));
 
 function secureURL(value) {
   let url;
@@ -42,12 +43,12 @@ const matches = (left, right) => left.length === right.length && timingSafeEqual
 const boundedErrorCode = value => (typeof value === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(value) ? value : null);
 const unretryableRefusals = new Set(['invalid_scope', 'unsupported_response_type', 'unauthorized_client', 'invalid_request']);
 const denialMessage = error => error === 'access_denied'
-  ? '服务拒绝了这次授权。请在浏览器核对账号和访问权限后重试'
+  ? t('serverconnect.oauth.deniedByService')
   : unretryableRefusals.has(error)
-    ? '服务不接受这次授权请求的范围或方式，重新发起也会得到同样的结果；请向服务方确认这个连接方式'
+    ? t('serverconnect.oauth.requestRefused')
     : error === 'temporarily_unavailable'
-      ? '服务暂时无法完成这次授权，请稍后重新发起'
-      : '服务没有完成这次授权，请重新发起';
+      ? t('serverconnect.oauth.serviceTemporarilyUnavailable')
+      : t('serverconnect.oauth.serviceIncomplete');
 
 async function readBoundedJSON(response, limit = maxMetadataBytes) {
   const reader = response.body?.getReader();
@@ -75,10 +76,10 @@ function parseChallenge(header) {
 // The page carries no token, code or state; it only tells the browser to return.
 function callbackPage(accepted) {
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Pile In 授权</title>' +
+    t('serverconnect.oauth.pageHead') +
     '<style>body{font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:12vh auto;max-width:32rem;padding:0 24px;color:#1c1c1e}h1{font-size:20px}p{color:#48484a}</style>' +
-    `</head><body><h1>${accepted ? '已收到授权' : '这次授权没有完成'}</h1>` +
-    `<p>${accepted ? '请回到 Pile In，连接会自动完成核对。' : '请回到 Pile In 查看原因并重新发起授权。'}</p></body></html>`;
+    `</head><body><h1>${accepted ? t('serverconnect.oauth.pageAccepted') : t('serverconnect.oauth.pageIncomplete')}</h1>` +
+    `<p>${accepted ? t('serverconnect.oauth.pageReturnAccepted') : t('serverconnect.oauth.pageReturnFailed')}</p></body></html>`;
 }
 
 function defaultListen(port) {
@@ -143,7 +144,7 @@ export class MCPOAuth {
   async discover(url, signal) {
     const endpoint = new URL(integrationURL(url));
     const probe = await this.probe(endpoint.href, signal);
-    if (probe.status !== 401) throw new APIError(400, 'oauth_not_advertised', '这个地址没有要求浏览器授权，请按普通 MCP 连接添加');
+    if (probe.status !== 401) throw new APIError(400, 'oauth_not_advertised', t('serverconnect.oauth.browserNotRequired'));
     const candidates = [];
     if (probe.resourceMetadata) candidates.push(probe.resourceMetadata);
     candidates.push(`${endpoint.origin}/.well-known/oauth-protected-resource${endpoint.pathname.replace(/\/+$/, '')}`,
@@ -170,11 +171,11 @@ export class MCPOAuth {
     }
     // The specification requires refusing to continue without declared PKCE support.
     if (!Array.isArray(metadata.code_challenge_methods_supported) || !metadata.code_challenge_methods_supported.includes('S256')) {
-      throw new APIError(400, 'oauth_pkce_unsupported', '这个服务没有声明 PKCE 支持，无法安全授权');
+      throw new APIError(400, 'oauth_pkce_unsupported', t('serverconnect.oauth.pkceUnsupported'));
     }
     const methods = Array.isArray(metadata.token_endpoint_auth_methods_supported) ? metadata.token_endpoint_auth_methods_supported : ['none'];
     const authMethod = supportedAuthMethods.find(method => methods.includes(method));
-    if (!authMethod) throw new APIError(400, 'oauth_client_auth_unsupported', '这个服务要求的客户端认证方式暂不支持');
+    if (!authMethod) throw new APIError(400, 'oauth_client_auth_unsupported', t('serverconnect.oauth.clientAuthUnsupported'));
     const resource = secureURL(safeText(protectedResource?.resource, 2048) ?? endpoint.href);
     if (!sameOrigin(resource, endpoint)) throw crossOrigin();
     const scopes = (Array.isArray(protectedResource?.scopes_supported) ? protectedResource.scopes_supported : []).filter(value => safeText(value, 100)).slice(0, 20);
@@ -198,30 +199,30 @@ export class MCPOAuth {
     try {
       response = await this.fetch(discovery.registrationEndpoint, { method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
         headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) });
-    } catch { throw new APIError(502, 'oauth_registration_failed', '客户端注册结果尚未确认，请稍后重新发起授权'); }
+    } catch { throw new APIError(502, 'oauth_registration_failed', t('serverconnect.oauth.registrationOutcomeUnknown')); }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       const message = response.status === 401 || response.status === 403
-        ? `服务未允许自动注册客户端（HTTP ${response.status}）。请核对服务端的接入要求`
-        : `服务拒绝注册客户端（HTTP ${response.status}）。请核对服务端的接入要求`;
+        ? t('serverconnect.oauth.registrationNotAllowed', { status: response.status })
+        : t('serverconnect.oauth.registrationRejected', { status: response.status });
       throw new APIError(502, 'oauth_registration_rejected', message);
     }
     const registration = await readBoundedJSON(response);
     const clientId = safeText(registration?.client_id, 512);
-    if (!clientId) throw new APIError(502, 'oauth_registration_rejected', '服务没有返回可用的客户端标识');
+    if (!clientId) throw new APIError(502, 'oauth_registration_rejected', t('serverconnect.oauth.clientIdMissing'));
     // The registration response describes the client the server actually
     // created. Some providers register a public PKCE client even when their
     // metadata only advertises confidential clients.
     const authMethod = registration.token_endpoint_auth_method ?? discovery.authMethod;
     if (!supportedAuthMethods.includes(authMethod)) {
-      throw new APIError(502, 'oauth_registration_rejected', '服务为客户端分配了暂不支持的认证方式');
+      throw new APIError(502, 'oauth_registration_rejected', t('serverconnect.oauth.clientAuthMethodUnsupported'));
     }
     const record = { id: id('mcp_oauth_client'), issuer: discovery.issuer, scope: discovery.scope, authMethod,
       clientId, redirectUri, createdAt: now() };
     if (authMethod !== 'none') {
       let secret = null;
       try { secret = validateBearerToken(registration.client_secret); } catch { secret = null; }
-      if (!secret) throw new APIError(502, 'oauth_registration_rejected', '服务要求客户端密钥，但没有返回可用的密钥');
+      if (!secret) throw new APIError(502, 'oauth_registration_rejected', t('serverconnect.oauth.clientSecretMissing'));
       this.store.vault.secrets.add(secret);
       record.secretRef = this.store.vault.create(secret, { id: record.id, type: 'mcp_oauth_client', url: discovery.issuer, credentialVersion: 1 });
     }
@@ -241,7 +242,7 @@ export class MCPOAuth {
     let url = input.url, name = input.name, presetId;
     if (input.presetId) {
       const preset = this.preset?.(input.presetId);
-      if (!preset) throw new APIError(400, 'unknown_integration', '这个连接入口不可用，请刷新列表');
+      if (!preset) throw new APIError(400, 'unknown_integration', t('serverconnect.preset.unavailable'));
       url = preset.url; name = name || preset.name; presetId = preset.presetId;
     }
     if (name !== undefined && !safeText(name, 100)) throw invalidInput();
@@ -249,9 +250,9 @@ export class MCPOAuth {
     // connection owns the endpoint it was approved against.
     const replaced = input.connectionId ? this.store.require('connection', input.connectionId) : null;
     if (replaced) {
-      if (replaced.type !== 'mcp') throw new APIError(409, 'oauth_connection_mismatch', '只有 MCP 连接可以重新授权');
+      if (replaced.type !== 'mcp') throw new APIError(409, 'oauth_connection_mismatch', t('serverconnect.oauth.reauthorizeOnlyMcp'));
       if (url === undefined) url = replaced.url;
-      else if (replaced.url !== integrationURL(url)) throw new APIError(409, 'oauth_connection_mismatch', '要重新授权的连接与这个地址不一致');
+      else if (replaced.url !== integrationURL(url)) throw new APIError(409, 'oauth_connection_mismatch', t('serverconnect.oauth.reauthorizeAddressMismatch'));
     }
     if (typeof url !== 'string' || !url) throw invalidInput();
     // Two grants for one address leave two connections that only differ by
@@ -260,19 +261,19 @@ export class MCPOAuth {
     if (!replaced) {
       const endpoint = integrationURL(url);
       const existing = this.store.list('connection').some(item => item.type === 'mcp' && item.url === endpoint && this.store.get('mcp_oauth_connection', item.id));
-      if (existing) throw new APIError(409, 'oauth_connection_exists', '这个地址已有浏览器授权的连接，请对它点「重新授权」而不是再授权一次');
+      if (existing) throw new APIError(409, 'oauth_connection_exists', t('serverconnect.oauth.connectionExists'));
     }
     const endpoint = integrationURL(url);
     const active = this.mobileFlow(mobile?.deviceId);
     if (active) {
       if (active.flow.url === endpoint) return this.mobileStatus(active.flow.id, mobile.deviceId);
-      throw new APIError(409, 'oauth_flow_busy', '请先完成或取消这台设备正在进行的授权');
+      throw new APIError(409, 'oauth_flow_busy', t('serverconnect.oauth.deviceBusy'));
     }
     const keys = [endpoint, ...(mobile ? [mobile.deviceId] : [])];
     const busy = keys.some(key => this.pendingStarts.has(key)) || this.store.list('mcp_oauth_flow').some(flow =>
       (flow.status === 'waiting' || flow.status === 'exchanging') &&
       (flow.url === endpoint || (mobile && flow.mobileDeviceId === mobile.deviceId)));
-    if (busy) throw new APIError(409, 'oauth_flow_busy', '这个服务正在授权，请先完成或取消已有的授权');
+    if (busy) throw new APIError(409, 'oauth_flow_busy', t('serverconnect.oauth.flowBusy'));
     for (const key of keys) this.pendingStarts.add(key);
     let listener, client, verifierRef;
     try {
@@ -314,7 +315,7 @@ export class MCPOAuth {
 
   async openListener() {
     try { return await this.listen(0); }
-    catch { throw new APIError(503, 'oauth_callback_unavailable', '无法在本机启动授权回调，请稍后重试'); }
+    catch { throw new APIError(503, 'oauth_callback_unavailable', t('serverconnect.oauth.callbackUnavailable')); }
   }
 
   handleCallback(active, request, response) {
@@ -373,7 +374,7 @@ export class MCPOAuth {
 
   mobileStatus(flowId, deviceId) {
     const flow = this.store.get('mcp_oauth_flow', flowId);
-    if (flow?.mobileDeviceId !== deviceId) throw new APIError(404, 'not_found', '找不到这次授权流程');
+    if (flow?.mobileDeviceId !== deviceId) throw new APIError(404, 'not_found', t('serverconnect.oauth.flowNotFound'));
     const active = this.flows.get(flowId);
     const progress = active?.callback
       ? this.publicFlow({ ...flow, status: 'callback_received' })
@@ -403,11 +404,11 @@ export class MCPOAuth {
     const { flow } = active;
     if (params.has('error')) { this.finish(active, 'failed', denialMessage(params.get('error')), boundedErrorCode(params.get('error'))); return; }
     const code = params.get('code');
-    if (!code || !safeText(code, 4096)) { this.finish(active, 'failed', '授权回调缺少授权码'); return; }
+    if (!code || !safeText(code, 4096)) { this.finish(active, 'failed', t('serverconnect.oauth.callbackCodeMissing')); return; }
     this.finish(active, 'exchanging');
     let verifier;
     try { verifier = this.store.vault.authorization({ id: flow.id, type: 'mcp_oauth_flow', url: flow.url, credentialVersion: 1, credentialRef: flow.verifierRef }).Authorization.slice(7); }
-    catch { this.record(flow.id, 'failed', '授权流程的校验信息已失效，请重新发起'); return; }
+    catch { this.record(flow.id, 'failed', t('serverconnect.oauth.verifierExpired')); return; }
     try {
       const client = this.store.require('mcp_oauth_client', flow.clientRef);
       const tokens = await this.requestTokens(flow, client, { grant_type: 'authorization_code', code, redirect_uri: flow.redirectUri, code_verifier: verifier });
@@ -425,8 +426,8 @@ export class MCPOAuth {
       // set. A short one would rewrite every matching character of the record,
       // so that record keeps our own words and no service text at all.
       const short = code.length < 8;
-      const own = unknown ? tokenUnknown().message : refused ? '服务没有接受这次授权签发的令牌，请重新授权' : '授权没有完成，请重新发起';
-      const message = short || refused ? own : (cause instanceof APIError ? cause.message : '授权没有完成，请重新发起');
+      const own = unknown ? tokenUnknown().message : refused ? t('serverconnect.oauth.tokenNotAccepted') : t('serverconnect.oauth.incomplete');
+      const message = short || refused ? own : (cause instanceof APIError ? cause.message : t('serverconnect.oauth.incomplete'));
       this.record(flow.id, unknown ? 'unknown' : 'failed', message, null, short ? null : code);
     } finally {
       this.dropVerifier(flow);
@@ -472,13 +473,13 @@ export class MCPOAuth {
 
   expire(flowId) {
     const active = this.flows.get(flowId);
-    if (active) this.finish(active, 'expired', '这次授权已超时，请重新发起');
+    if (active) this.finish(active, 'expired', t('serverconnect.oauth.timedOut'));
   }
 
   cancel(flowId) {
     const active = this.flows.get(flowId);
-    if (!active) throw new APIError(404, 'not_found', '找不到这次授权流程');
-    this.finish(active, 'cancelled', '已取消这次授权');
+    if (!active) throw new APIError(404, 'not_found', t('serverconnect.oauth.flowNotFound'));
+    this.finish(active, 'cancelled', t('serverconnect.oauth.cancelled'));
     return { id: flowId, state: 'cancelled' };
   }
 
@@ -486,7 +487,7 @@ export class MCPOAuth {
     const active = this.flows.get(flowId);
     if (active) return this.publicFlow({ ...active.flow, authorizationUrl: active.authorizationUrl });
     const flow = this.store.get('mcp_oauth_flow', flowId);
-    if (!flow) throw new APIError(404, 'not_found', '找不到这次授权流程');
+    if (!flow) throw new APIError(404, 'not_found', t('serverconnect.oauth.flowNotFound'));
     return this.publicFlow(flow);
   }
 
@@ -520,7 +521,7 @@ export class MCPOAuth {
       // request that never reached the endpoint leaves the grant as it was,
       // and the next use can try again.
       if (cause?.name === 'TimeoutError' || cause?.name === 'AbortError' || ['UND_ERR_SOCKET', 'ECONNRESET', 'EPIPE'].includes(cause?.cause?.code)) throw tokenUnknown();
-      throw new APIError(503, 'oauth_token_endpoint_unreachable', '无法连接服务的令牌端点，授权状态没有改变，请稍后重试');
+      throw new APIError(503, 'oauth_token_endpoint_unreachable', t('serverconnect.oauth.tokenEndpointUnreachable'));
     }
     if (response.status >= 500) { await response.body?.cancel().catch(() => {}); throw tokenUnknown(); }
     if (!response.ok) {
@@ -535,8 +536,8 @@ export class MCPOAuth {
     if (!payload || typeof payload !== 'object') throw tokenUnknown();
     let accessToken = null, refreshToken = null;
     try { accessToken = validateBearerToken(payload.access_token); if (payload.refresh_token) refreshToken = validateBearerToken(payload.refresh_token); }
-    catch { throw new APIError(502, 'oauth_token_rejected', '服务签发的令牌格式不受支持'); }
-    if (!accessToken) throw new APIError(502, 'oauth_token_rejected', '服务没有返回访问令牌');
+    catch { throw new APIError(502, 'oauth_token_rejected', t('serverconnect.oauth.tokenFormatUnsupported')); }
+    if (!accessToken) throw new APIError(502, 'oauth_token_rejected', t('serverconnect.oauth.accessTokenMissing'));
     // Only a validated secret enters the workspace-wide redaction set, so a
     // service cannot rewrite unrelated responses with a short or malformed
     // value it chose itself.
@@ -595,7 +596,7 @@ export class MCPOAuth {
 
   async replace(flow, client, tokens, check, revalidate) {
     const connectionId = flow.replaces;
-    if (this.activeConnections.has(connectionId)) throw new APIError(409, 'oauth_connection_busy', '这个连接正在更新，请稍后核对');
+    if (this.activeConnections.has(connectionId)) throw new APIError(409, 'oauth_connection_busy', t('serverconnect.oauth.connectionBusy'));
     this.activeConnections.add(connectionId);
     try { return await this.rotate(connectionId, flow, client, tokens, this.store.get('mcp_oauth_connection', connectionId), check, revalidate); }
     finally { this.activeConnections.delete(connectionId); }
@@ -644,7 +645,7 @@ export class MCPOAuth {
   }
 
   async refresh(connectionId, metadata) {
-    if (this.activeConnections.has(connectionId)) throw new APIError(409, 'oauth_connection_busy', '这个连接正在更新，请稍后核对');
+    if (this.activeConnections.has(connectionId)) throw new APIError(409, 'oauth_connection_busy', t('serverconnect.oauth.connectionBusy'));
     this.activeConnections.add(connectionId);
     let refreshTokenRotated = false;
     try {
@@ -692,7 +693,7 @@ export class MCPOAuth {
     // to report: another credential owner keeps the field for its own answer.
     if (!metadata) return {};
     if (this.activeConnections.has(connectionId) || this.refreshing.has(connectionId)) {
-      throw new APIError(409, 'oauth_connection_busy', '这个连接的授权正在更新，请稍后核对');
+      throw new APIError(409, 'oauth_connection_busy', t('serverconnect.oauth.authorizationBusy'));
     }
     const connection = this.store.get('connection', connectionId);
     let token = null;
@@ -711,7 +712,7 @@ export class MCPOAuth {
     for (const flow of this.store.list('mcp_oauth_flow')) {
       if (['waiting', 'exchanging'].includes(flow.status)) {
         this.store.put('mcp_oauth_flow', { ...flow, status: flow.status === 'exchanging' ? 'unknown' : 'expired',
-          message: flow.status === 'exchanging' ? '授权在令牌交换期间中断，结果尚未确认；请重新发起授权' : '这次授权已超时，请重新发起', settledAt: now() });
+          message: flow.status === 'exchanging' ? t('serverconnect.oauth.exchangeInterrupted') : t('serverconnect.oauth.timedOut'), settledAt: now() });
         this.dropVerifier(flow);
       } else if (flow.settledAt && Date.parse(flow.settledAt) + flowRetentionMs < Date.now()) {
         // Authorization endpoints of an old attempt no longer need to stay here.
@@ -727,7 +728,7 @@ export class MCPOAuth {
       this.flows.delete(flowId);
       await active.listener?.close();
       this.dropVerifier(active.flow);
-      this.record(flowId, 'cancelled', '应用关闭，这次授权已取消');
+      this.record(flowId, 'cancelled', t('serverconnect.oauth.appClosed')); 
     }
     await Promise.allSettled(this.exchanges);
   }

@@ -1,5 +1,5 @@
-// The retained Matrix workspace has no language owner of its own, so it pins the shipped language.
-import "../../shared/locale";
+// The retained Matrix workspace has no language owner of its own, so it follows the main process.
+import { adoptDesktopLocale, t } from "../../shared/locale";
 import { matrixQuestionFromDisplayMentions, type MatrixDisplayMention } from "../../../../personal/src/matrix-mentions";
 import {
   ClientEvent, createClient, EventStatus, EventType, GuestAccess, HistoryVisibility, IndexedDBStore, JoinRule, KnownMembership,
@@ -42,6 +42,8 @@ interface RuntimePort {
   changed(): void;
   authorityChanged(kind: "rooms" | "owner"): void;
   deviceInboxChanged(): void;
+  locale: string | null;
+  onLocaleChanged(callback: (locale: string) => void): void;
 }
 
 declare global { interface Window { agentRoomMatrixRuntime: RuntimePort } }
@@ -61,6 +63,8 @@ declare module "matrix-js-sdk/lib/@types/event" {
 }
 
 const port = window.agentRoomMatrixRuntime;
+// The preload already handed the resolved language to the shared locale module; later changes arrive here.
+port.onLocaleChanged(locale => adoptDesktopLocale(locale));
 const suppressLogs = () => {};
 const logger = {
   trace: suppressLogs, debug: suppressLogs, info: suppressLogs,
@@ -160,7 +164,7 @@ const mediaSends = new Map<string, { roomId: string; signal: AbortSignal; assert
 function serverFetch(origin: string, sharePresence?: () => boolean): typeof fetch {
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    if (url.origin !== origin || !url.pathname.startsWith("/_matrix/")) throw new Error("Matrix 地址与当前账号不一致");
+    if (url.origin !== origin || !url.pathname.startsWith("/_matrix/")) throw new Error(t("matrixclient.error.matrixOriginMismatch"));
     // The SDK stops its fetch timeout once headers arrive. Keep the send deadline through the JSON acknowledgement.
     let signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
     const roomSend = /^\/_matrix\/client\/[^/]+\/rooms\/([^/]+)\/send\/([^/]+)\/([^/]+)$/.exec(url.pathname);
@@ -168,19 +172,19 @@ function serverFetch(origin: string, sharePresence?: () => boolean): typeof fetc
     const attachment = roomSend && mediaSends.get(roomSend[3]!);
     if (attachment) {
       if (roomSend[2] !== EventType.RoomMessageEncrypted ||
-          decodeURIComponent(roomSend[1]!) !== attachment.roomId) throw new MatrixMediaError("附件只能发送到原加密会话");
+          decodeURIComponent(roomSend[1]!) !== attachment.roomId) throw new MatrixMediaError(t("matrixclient.error.mediaWrongRoom"));
       attachment.assertAllowed();
       signal = signal ? AbortSignal.any([signal, attachment.signal]) : attachment.signal;
     }
     if (guard && (roomSend[2] !== EventType.RoomMessageEncrypted || decodeURIComponent(roomSend[1]!) !== guard.roomId)) {
-      throw new Error("好友事件只能发送到原加密会话");
+      throw new Error(t("matrixclient.error.friendEventWrongRoom"));
     }
     if (roomSend?.[2] === EventType.RoomMessageEncrypted) {
       const deadline = new AbortController();
       window.setTimeout(() => deadline.abort(), shortRequestDeadlineMs);
       signal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
       if (guard) {
-        if (!guard.active()) throw new Error("好友或 Agent 状态已变化");
+        if (!guard.active()) throw new Error(t("matrixclient.error.stateChanged"));
         guard.signal.throwIfAborted();
         signal = AbortSignal.any([signal, guard.signal]);
       }
@@ -201,12 +205,12 @@ async function cryptoDatabasePrefix(session: MatrixCryptoSession) {
 
 async function recoverRoomKeys(next: MatrixClient, previous: MatrixCryptoSession, signal: AbortSignal) {
   const archive = createClient({ baseUrl: previous.homeserver, userId: previous.userId, deviceId: previous.deviceId, logger,
-    fetchFn: async () => { throw new Error("仅可在本机读取旧设备密钥"); } });
+    fetchFn: async () => { throw new Error(t("matrixclient.error.oldDeviceKeysLocalOnly")); } });
   try {
     await archive.initRustCrypto({ cryptoDatabasePrefix: await cryptoDatabasePrefix(previous), storagePassword: previous.storagePassword });
     signal.throwIfAborted();
     const source = archive.getCrypto(), target = next.getCrypto();
-    if (!source || !target) throw new MatrixActionError("无法恢复本机房间密钥");
+    if (!source || !target) throw new MatrixActionError(t("matrixclient.error.roomKeysRestoreFailed"));
     const keys = await source.exportRoomKeysAsJson();
     signal.throwIfAborted();
     if (keys !== "[]") await target.importRoomKeysAsJson(keys);
@@ -237,7 +241,7 @@ async function restore(session: MatrixSessionRecord, signal: AbortSignal, previo
     await next.initRustCrypto({ cryptoDatabasePrefix: prefix, storagePassword: session.storagePassword });
     if (previous) {
       if (previous.homeserver !== session.homeserver || previous.userId !== session.userId || previous.deviceId === session.deviceId) {
-        throw new MatrixActionError("房间密钥与当前 Matrix 账号不匹配");
+        throw new MatrixActionError(t("matrixclient.error.roomKeysAccountMismatch"));
       }
       await recoverRoomKeys(next, previous, signal);
     }
@@ -460,7 +464,7 @@ async function priorMember(active: MatrixClient, room: Room, eventId: string, us
   const raw = await active.fetchRoomEvent(room.roomId, eventId);
   const event = new MatrixEvent(raw);
   if (event.getType() === EventType.RoomMember && event.getStateKey() === userId && event.getId() === eventId) return event;
-  throw new Error("无法验证房间成员事件");
+  throw new Error(t("matrixclient.error.memberEventUnverified"));
 }
 
 async function resolveMembership(active: MatrixClient, room: Room, member: MatrixEvent, mxid: string) {
@@ -889,7 +893,7 @@ async function sendInFriendAgentRoom<T>(active: MatrixClient, scope: MatrixFrien
   if (!proof || !owner || !room || edge?.state !== "verified" || owner.ownerMxid !== scope.owner.ownerMxid ||
       owner.sourceDeviceId !== scope.owner.sourceDeviceId || owner.sourceGeneration !== scope.owner.sourceGeneration ||
       edge.channelGeneration !== scope.channelGeneration || edge.membershipGeneration !== scope.membershipGeneration) {
-    throw new MatrixActionError("好友私聊或来源设备已变化，请重试");
+    throw new MatrixActionError(t("matrixclient.error.friendChatChanged"));
   }
   const isCurrent = () => {
     const participants = contactParticipants(room);
@@ -902,12 +906,12 @@ async function sendInFriendAgentRoom<T>(active: MatrixClient, scope: MatrixFrien
     const ids = new Set(members.map(member => member.userId));
     return isCurrent() && ids.size === 2 && ids.has(scope.owner.ownerMxid) && ids.has(scope.peerMxid);
   };
-  if (!isCurrent() || guardedContactSends.has(transactionId)) throw new MatrixActionError("好友私聊正在核对，请重试原消息");
+  if (!isCurrent() || guardedContactSends.has(transactionId)) throw new MatrixActionError(t("matrixclient.error.friendChatChecking"));
   const guard = { roomId: room.roomId, active: isCurrent, signal };
   guardedContactSends.set(transactionId, guard);
   try {
     const result = await send(room, stillAllowed);
-    if (!isCurrent()) throw new MatrixActionError("好友私聊在发送确认时发生变化");
+    if (!isCurrent()) throw new MatrixActionError(t("matrixclient.error.friendChatChangedOnConfirm"));
     return result;
   } finally {
     guardedContactSends.delete(transactionId);
@@ -919,27 +923,27 @@ async function recoverFriendReplyTarget(active: MatrixClient, scope: MatrixFrien
   const current = () => !signal.aborted && active === client && authorityEpoch === epoch &&
     active.getUserId() === scope.owner.ownerMxid && active.getDeviceId() === scope.owner.sourceDeviceId &&
     verifiedContactPeer(active, scope.roomId) === scope.peerMxid && receipts.get(scope.roomId)?.getId() === scope.channelGeneration;
-  if (!room || !current()) throw new MatrixActionError("好友私聊正在核对，请重试原消息");
+  if (!room || !current()) throw new MatrixActionError(t("matrixclient.error.friendChatChecking"));
   const event = decryptedFriendEvent(room, eventId) ??
     await fetchFriendRoomEvent(active, room.roomId, eventId, sender, AbortSignal.any([signal, AbortSignal.timeout(5_000)]));
-  if (!current()) throw new MatrixActionError("好友私聊在同步原消息时发生变化");
+  if (!current()) throw new MatrixActionError(t("matrixclient.error.friendChatChangedOnSync"));
   return decryptedFriendEvent(room, eventId) ?? event;
 }
 
 async function sendAgentReceipt(receipt: AgentDeviceReceipt, signal: AbortSignal) {
   const { owner, recipientMxid, recipientIdentityKey, roomId, channelRoomId, membershipGeneration, channelGeneration, transactionId } = receipt;
   if ((roomId !== channelRoomId && "kind" in receipt.event) || receipt.ownerMxid !== owner.ownerMxid || !receipt.recipientDevice || !receipt.createdAt) {
-    throw new MatrixActionError("Agent 回执的原发起设备不可用");
+    throw new MatrixActionError(t("matrixclient.error.agentReceiptDeviceUnavailable"));
   }
   if (receipt.roomReply) {
     const active = client, event = receipt.event, device = receipt.recipientDevice;
     const { eventId: originalEventId, name } = receipt.roomReply;
     if (!active || roomId !== channelRoomId || "kind" in event || event.state !== "succeeded" || !event.result ||
-        !isMatrixMessageId(originalEventId)) throw new MatrixActionError("Agent 回复与原加密私聊不匹配");
+        !isMatrixMessageId(originalEventId)) throw new MatrixActionError(t("matrixclient.error.agentReplyMismatch"));
     const text = event.result;
     const scope = { owner, peerMxid: recipientMxid, roomId, channelGeneration, membershipGeneration };
     const original = await recoverFriendReplyTarget(active, scope, originalEventId, recipientMxid, signal);
-    if (!original) throw new MatrixActionError("暂时无法核对原加密私聊问题");
+    if (!original) throw new MatrixActionError(t("matrixclient.error.agentQuestionUnverifiable"));
     const eventId = await sendInFriendAgentRoom(active, scope, transactionId, signal, (room, stillAllowed) =>
       sendScopedMatrixText(active, room, text, transactionId, stillAllowed, { name, publicationId: event.publicationId }, originalEventId,
         undefined, original),
@@ -947,7 +951,7 @@ async function sendAgentReceipt(receipt: AgentDeviceReceipt, signal: AbortSignal
       edge.deviceKeys?.[device.deviceId]?.edKey === device.edKey &&
       Boolean(readFriendAgentRoomQuestion(decryptedFriendEvent(room, originalEventId) ?? original, room.roomId, recipientMxid,
         device.curveKey, event.publicationId)));
-    if (!isMatrixMessageId(eventId)) throw new MatrixActionError("未确认加密私聊里的 Agent 回复");
+    if (!isMatrixMessageId(eventId)) throw new MatrixActionError(t("matrixclient.error.agentReplyUnconfirmed"));
     return { transactionId, eventId };
   }
   const base = { version: 1 as const, transactionId, addressedTo: recipientMxid, createdAt: receipt.createdAt, roomId: channelRoomId, membershipGeneration, channelGeneration };
@@ -964,7 +968,7 @@ async function sendAgentReceipt(receipt: AgentDeviceReceipt, signal: AbortSignal
 async function sendAgentDevice(delivery: AgentDeviceSend, signal: AbortSignal, needsCrossSigning = false) {
   const { owner, peerIdentityKey, peerDevice } = delivery;
   const envelope = readAgentDeviceEnvelope(delivery.envelope);
-  if (!envelope) throw new MatrixActionError("Agent 消息无法编码");
+  if (!envelope) throw new MatrixActionError(t("matrixclient.error.agentMessageUnencodable"));
   const { addressedTo, roomId, membershipGeneration, channelGeneration, transactionId } = envelope;
   const active = client, cryptoApi = active?.getCrypto(), epoch = authorityEpoch;
   signal.throwIfAborted();
@@ -976,16 +980,16 @@ async function sendAgentDevice(delivery: AgentDeviceSend, signal: AbortSignal, n
       edge.channelGeneration !== channelGeneration || (edge.friendshipOnly && (needsCrossSigning || !isFriendshipAgentEnvelope(envelope))) ||
       (peerDevice && (!edge.peerDeviceIds.includes(peerDevice.deviceId) ||
         edge.deviceKeys[peerDevice.deviceId]?.curveKey !== peerDevice.curveKey || edge.deviceKeys[peerDevice.deviceId]?.edKey !== peerDevice.edKey))) {
-    throw new MatrixActionError("等待核对 Agent 消息的收件设备");
+    throw new MatrixActionError(t("matrixclient.error.agentRecipientDevicePending"));
   }
-  if ((envelope.kind === "folder" || envelope.kind === "folder-call") && !peerDevice) throw new MatrixActionError("没有指定已验证的设备");
+  if ((envelope.kind === "folder" || envelope.kind === "folder-call") && !peerDevice) throw new MatrixActionError(t("matrixclient.error.noVerifiedDevice"));
   if (envelope.kind === "group-call") {
     const { group } = envelope;
     const observed = proof.groups?.find(candidate => candidate.roomId === group.roomId);
     if (observed?.state !== "verified" || observed.members[addressedTo] !== group.ownerJoinEventId ||
         observed.members[owner.ownerMxid] !== group.requesterJoinEventId ||
         !observed.agents.some(agent => agent.ownerMxid === addressedTo && agent.sourceDeviceId === peerDevice?.deviceId && agent.eventId === group.enableEventId)) {
-      throw new MatrixActionError("群成员或 Agent 共享状态已变化，请刷新后重新申请");
+      throw new MatrixActionError(t("matrixclient.error.groupShareChanged"));
     }
   }
   const targets = peerDevice ? [peerDevice.deviceId] : edge.peerDeviceIds;
@@ -999,11 +1003,11 @@ async function sendAgentDevice(delivery: AgentDeviceSend, signal: AbortSignal, n
         return entry.userId !== addressedTo || !targets.includes(entry.deviceId) || !curve || !cipher || typeof cipher !== "object" ||
           Object.keys(cipher).length !== 1 || !Object.prototype.hasOwnProperty.call(cipher, curve);
       }) ||
-      new Set(batch.batch.map(entry => entry.deviceId)).size !== batch.batch.length) throw new MatrixActionError("收件设备已发生变化，请重试");
+      new Set(batch.batch.map(entry => entry.deviceId)).size !== batch.batch.length) throw new MatrixActionError(t("matrixclient.error.recipientDeviceChanged"));
   const messages = { [addressedTo]: Object.fromEntries(batch.batch.map(({ deviceId, payload }) => [deviceId, payload])) };
   await active.http.authedRequest(Method.Put, `/sendToDevice/${EventType.RoomMessageEncrypted}/${encodeURIComponent(transactionId)}`, undefined, { messages }, { abortSignal: signal });
   signal.throwIfAborted();
-  if (sessionChanged()) throw new MatrixActionError("Agent 消息确认时发现好友关系变化");
+  if (sessionChanged()) throw new MatrixActionError(t("matrixclient.error.friendRelationChangedOnConfirm"));
   return { transactionId, eventId: `olm:${transactionId}` };
 
   function sessionChanged() { return active !== client || epoch !== authorityEpoch; }
@@ -1070,7 +1074,7 @@ function roomSummary(room: Room): MatrixRoomSummary | undefined {
     event.getType() === EventType.RoomMessage && (event.getContent().msgtype === MsgType.Text
       ? typeof event.getContent().body === "string" : Boolean(matrixMediaEvent(event)))) : undefined;
   const lastMedia = last && matrixMediaEvent(last)?.media;
-  const lastMessage: string | undefined = lastMedia ? (lastMedia.kind === "image" ? "图片" : lastMedia.kind === "audio" ? "语音" : `文件 · ${lastMedia.name}`) :
+  const lastMessage: string | undefined = lastMedia ? (lastMedia.kind === "image" ? t("webworkspace.preview.image") : lastMedia.kind === "audio" ? t("matrixconversations.media.voice") : t("matrixconversations.media.file", { name: lastMedia.name })) :
     last?.getContent().body?.slice(0, 150);
   return {
     id: room.roomId, membership, encrypted,
@@ -1204,7 +1208,7 @@ function memberName(room: Room, sender: string) {
 
 function requireRoom(roomId: string): Room {
   const room = client?.getRoom(roomId);
-  if (!room) throw new MatrixActionError("等待同步房间");
+  if (!room) throw new MatrixActionError(t("matrixclient.error.roomSyncPending"));
   return room;
 }
 
@@ -1216,7 +1220,7 @@ function mediaRequest(active: MatrixClient, signal: AbortSignal) {
   return (path: string, init: RequestInit) => {
     signal.throwIfAborted();
     const token = active.getAccessToken();
-    if (client !== active || !token) throw new MatrixMediaError("Matrix 账号已变化，请重试");
+    if (client !== active || !token) throw new MatrixMediaError(t("matrixclient.error.accountChanged"));
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${token}`);
     return fetchMedia(new URL(path, origin).href, { ...init, headers, signal, cache: "no-store" });
@@ -1247,7 +1251,7 @@ function contactRoomFenced(peer: string, roomId: string) {
 
 function openContactRoom(peer: string, roomId: string, generation: string | undefined, active: MatrixClient) {
   const removal = readContactRemoval(peer);
-  if (client !== active || removal?.generation !== generation) throw new MatrixActionError("好友关系已变化，请重试");
+  if (client !== active || removal?.generation !== generation) throw new MatrixActionError(t("matrixclient.error.friendRelationChangedRetry"));
   if (removal && !removal.reopened.includes(roomId)) {
     localStorage.setItem(contactRemovalKey(peer), JSON.stringify({ ...removal, reopened: [...removal.reopened, roomId] }));
   }
@@ -1290,7 +1294,7 @@ async function setContactPreference(
   active: MatrixClient, roomId: string, peer: string, change: MatrixContactPreferenceChange, signal: AbortSignal,
 ) {
   const owner = active.getUserId(), device = active.getDeviceId();
-  if (!owner || !device) throw new MatrixActionError("请先登录 Matrix");
+  if (!owner || !device) throw new MatrixActionError(t("matrixclient.error.signInFirst"));
   const room = active.getRoom(roomId);
   const receipt = verifiedContactPeer(active, roomId) === peer && receipts.get(roomId)?.getId();
   const assertCurrent = () => {
@@ -1298,17 +1302,17 @@ async function setContactPreference(
     if (client !== active || account?.mxid !== owner || account.deviceId !== device ||
         !room || active.getRoom(roomId) !== room || room.getMember(peer)?.membership !== KnownMembership.Join ||
         !receipt || verifiedContactPeer(active, roomId) !== peer || receipts.get(roomId)?.getId() !== receipt) {
-      throw new MatrixActionError("好友或 Matrix 账号已变化，请重新打开联系人");
+      throw new MatrixActionError(t("matrixclient.error.contactChanged"));
     }
   };
   assertCurrent();
   const type = matrixContactPreferenceEventType(await contactPreferenceKey(active, peer), change.field);
   assertCurrent();
   if (state !== "ready" || !liveSyncAt || Date.now() - liveSyncAt >= 60_000) {
-    throw new MatrixActionError("正在同步 Matrix 联系人，请稍后重试");
+    throw new MatrixActionError(t("matrixclient.error.contactsSyncing"));
   }
   const token = active.getAccessToken();
-  if (!token) throw new MatrixActionError("请先登录 Matrix");
+  if (!token) throw new MatrixActionError(t("matrixclient.error.signInFirst"));
   const origin = active.getHomeserverUrl();
   const path = `/_matrix/client/v3/user/${encodeURIComponent(owner)}/account_data/${encodeURIComponent(type)}`;
   const previous = active.store.getAccountData(type);
@@ -1317,10 +1321,10 @@ async function setContactPreference(
     body: JSON.stringify({ value: change.value }), signal: AbortSignal.any([signal, AbortSignal.timeout(shortRequestDeadlineMs)]),
     cache: "no-store",
   });
-  if (!response.ok) throw new MatrixActionError("联系人设置暂时无法同步，请重试");
+  if (!response.ok) throw new MatrixActionError(t("matrixclient.error.contactSettingsSyncFailed"));
   const acknowledgement: unknown = await response.json();
   if (!acknowledgement || typeof acknowledgement !== "object" || Array.isArray(acknowledgement)) {
-    throw new MatrixActionError("联系人设置暂时无法同步，请重试");
+    throw new MatrixActionError(t("matrixclient.error.contactSettingsSyncFailed"));
   }
   assertCurrent();
   // A /sync that arrived during the write can already contain a more recent value.
@@ -1454,23 +1458,23 @@ function confirmContact(active: MatrixClient, room: Room): Promise<void> {
   const operation = (async () => {
     const participants = contactParticipants(room);
     if (!participants || participants.recipient !== account?.mxid || contactRoomFenced(participants.initiator, room.roomId) || !roomSummary(room)?.encrypted ||
-        !contactPolicyAllows(room, participants)) throw new MatrixActionError("好友邀请的来源或成员发生变化");
+        !contactPolicyAllows(room, participants)) throw new MatrixActionError(t("matrixclient.error.invitationMembersChanged"));
     const lookup = membershipLookup(room, participants);
     const membership = await lookup?.inFlight;
     if (!membership || client !== active || membershipLookup(room, participants) !== lookup ||
         localStorage.getItem(key) !== participants.initiator || contactRoomFenced(participants.initiator, room.roomId) || !contactPolicyAllows(room, participants)) {
-      throw new MatrixActionError("等待核对好友邀请，可在同步后继续确认");
+      throw new MatrixActionError(t("matrixclient.error.invitationChecking"));
     }
     const transactionId = `agentroom-contact-${membership.recipientJoin.slice(1)}`;
     const receipt = await active.sendEvent(room.roomId, MATRIX_CONTACT_ACCEPT, { roomId: room.roomId, ...participants, membership }, transactionId);
     const wire = await active.fetchRoomEvent(room.roomId, receipt.event_id);
     if (client !== active || contactRoomFenced(participants.initiator, room.roomId) || membershipLookup(room, participants) !== lookup)
-      throw new MatrixActionError("好友邀请的成员发生变化");
+      throw new MatrixActionError(t("matrixclient.error.invitationMemberChanged"));
     const persisted = new MatrixEvent(wire);
     await active.decryptEventIfNeeded(persisted);
-    if (client !== active || contactRoomFenced(participants.initiator, room.roomId)) throw new MatrixActionError("好友关系已变化");
+    if (client !== active || contactRoomFenced(participants.initiator, room.roomId)) throw new MatrixActionError(t("matrixclient.error.friendRelationChanged"));
     if (persisted.getId() !== receipt.event_id || !matchesReceipt(persisted, room, participants, membership)) {
-      throw new MatrixActionError("好友确认正在同步，请稍后继续");
+      throw new MatrixActionError(t("matrixclient.error.invitationSyncing"));
     }
     receipts.set(room.roomId, persisted);
     const draft = shareDraft(room.roomId);
@@ -1498,7 +1502,7 @@ function waitForJoined(active: MatrixClient, roomId: string): Promise<Room> {
         close(); resolve(room);
       }
     };
-    const timer = setTimeout(() => { close(); reject(new MatrixActionError("已请求加入，等待同步后可继续确认")); }, 15_000);
+    const timer = setTimeout(() => { close(); reject(new MatrixActionError(t("matrixclient.error.joinRequested"))); }, 15_000);
     active.on(ClientEvent.Sync, check);
     check();
   });
@@ -1517,7 +1521,7 @@ function isOfficialWelcomeGroup(room: Room) {
 
 async function joinOfficialWelcome(active: MatrixClient, signal: AbortSignal, retry?: true) {
   const config = officialWelcomeRoom, owner = account, deviceId = active.getDeviceId();
-  if (!config || !owner || !deviceId || state !== "ready") throw new MatrixActionError("迎新群还在连接，请稍后再试");
+  if (!config || !owner || !deviceId || state !== "ready") throw new MatrixActionError(t("matrixclient.error.welcomeRoomConnecting"));
   const { roomId, via } = config;
   const { mxid } = owner;
   const attemptKey = encodeURIComponent(`${MATRIX_WELCOME_ACCOUNT_DATA}.${roomId}`);
@@ -1525,7 +1529,7 @@ async function joinOfficialWelcome(active: MatrixClient, signal: AbortSignal, re
   const assertCurrent = () => {
     signal.throwIfAborted();
     if (active !== client || account?.mxid !== mxid || active.getUserId() !== mxid || active.getDeviceId() !== deviceId) {
-      throw new MatrixActionError("Matrix 账号已变化，请重试");
+      throw new MatrixActionError(t("matrixclient.error.accountChanged"));
     }
   };
   const result = await enrollOfficialWelcome({
@@ -1534,7 +1538,7 @@ async function joinOfficialWelcome(active: MatrixClient, signal: AbortSignal, re
       const status = await active.http.authedRequest<{ next_batch?: string; rooms?: Partial<Record<"join" | "leave" | "invite", object>> }>(
         Method.Get, "/sync", welcomeMembershipQuery(roomId), undefined, { abortSignal: signal },
       );
-      if (!status.next_batch) throw new MatrixActionError("暂时无法确认迎新群的成员状态");
+      if (!status.next_batch) throw new MatrixActionError(t("matrixclient.error.welcomeMembersUnknown"));
       if (status.rooms?.leave && Object.hasOwn(status.rooms.leave, roomId)) return "left";
       if (status.rooms?.join && Object.hasOwn(status.rooms.join, roomId)) return "join";
       if (status.rooms?.invite && Object.hasOwn(status.rooms.invite, roomId)) return "invite";
@@ -1559,16 +1563,16 @@ async function joinOfficialWelcome(active: MatrixClient, signal: AbortSignal, re
         Method.Post, `/join/${encodeURIComponent(roomId)}`, { via, server_name: via },
         { reason: welcomeContactCaption }, { abortSignal: signal },
       );
-      if (accepted.room_id !== roomId) throw new MatrixActionError("迎新群与官方房间不一致");
+      if (accepted.room_id !== roomId) throw new MatrixActionError(t("matrixclient.error.welcomeRoomMismatch"));
     },
     waitForMember: async () => {
       const room = await waitForJoined(active, roomId);
       assertCurrent();
-      if (!isOfficialWelcomeGroup(room)) throw new MatrixActionError("迎新群的成员或加密设置不符合要求");
+      if (!isOfficialWelcomeGroup(room)) throw new MatrixActionError(t("matrixclient.error.welcomeRoomNotCompliant"));
     },
   }, retry);
   assertCurrent();
-  if (result === "retry") throw new MatrixActionError("上一次连接尚未确认，请重试");
+  if (result === "retry") throw new MatrixActionError(t("matrixclient.error.previousJoinUnconfirmed"));
   welcomeRoomLeft = result === "left";
   return { snapshot: snapshot() };
 }
@@ -1578,17 +1582,17 @@ async function registerMatrixAccount(auth: MatrixClient, username: string, passw
   try { return await auth.registerRequest(input); }
   catch (error) {
     if (!(error instanceof MatrixError)) throw error;
-    if (error.errcode === "M_USER_IN_USE") throw new MatrixActionError("用户名已被使用，请登录或换一个用户名");
+    if (error.errcode === "M_USER_IN_USE") throw new MatrixActionError(t("matrixclient.error.usernameTaken"));
     const flows: unknown = error.data.flows;
     const session = error.data.session;
     if (error.httpStatus !== 401 || typeof session !== "string" || !Array.isArray(flows) ||
         !flows.some(flow => Array.isArray(flow?.stages) && flow.stages.length === 1 && flow.stages[0] === "m.login.dummy")) {
-      throw new MatrixActionError("请在该 homeserver 完成注册，再用现有账号登录");
+      throw new MatrixActionError(t("matrixclient.error.registerOnServer"));
     }
     try { return await auth.registerRequest({ ...input, auth: { type: "m.login.dummy", session } }); }
     catch (retryError) {
       if (retryError instanceof MatrixError && retryError.errcode === "M_USER_IN_USE") {
-        throw new MatrixActionError("用户名已被使用，请登录或换一个用户名");
+        throw new MatrixActionError(t("matrixclient.error.usernameTaken"));
       }
       throw retryError;
     }
@@ -1622,14 +1626,14 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
   }
   if (command.action === "friend-agent-room-question") {
     const active = client;
-    if (!active) throw new MatrixActionError("请先连接 Matrix");
+    if (!active) throw new MatrixActionError(t("matrixclient.error.connectFirst"));
     const { scope, text, transactionId, publicationId, name, replyTo, message } = command;
     const defaultMentions: MatrixDisplayMention[] = [{ kind: "agent", start: 0, card: { name } }];
     const { body, displayMentions, mentionMxids } = message ?? { body: "@" + name + " " + text, displayMentions: defaultMentions };
-    if (matrixQuestionFromDisplayMentions(body, displayMentions) !== text) throw new MatrixActionError("Agent 问题与私聊正文不匹配");
+    if (matrixQuestionFromDisplayMentions(body, displayMentions) !== text) throw new MatrixActionError(t("matrixclient.error.agentQuestionMismatch"));
     const quoted = replyTo ? await recoverFriendReplyTarget(active, scope, replyTo, scope.peerMxid, signal) : undefined;
     if (replyTo && (!quoted || !readFriendAgentRoomReply(quoted, scope.roomId, scope.peerMxid, publicationId))) {
-      throw new MatrixActionError("暂时无法核对曾在这里回复的这位 Agent");
+      throw new MatrixActionError(t("matrixclient.error.agentIdentityUnknown"));
     }
     const friendAgentRoomEventId = await sendInFriendAgentRoom(active, scope, transactionId, signal, (room, stillAllowed) =>
       withScopedMatrixRecipients(room, stillAllowed, () => sendMatrixText(active, room, body, transactionId,
@@ -1637,7 +1641,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         { friendAgentPublicationId: publicationId, ...(quoted && { verifiedReplyTarget: quoted }) })),
       quoted && replyTo ? room => Boolean(readFriendAgentRoomReply(decryptedFriendEvent(room, replyTo) ?? quoted, room.roomId,
         scope.peerMxid, publicationId)) : undefined);
-    if (!isMatrixMessageId(friendAgentRoomEventId)) throw new MatrixActionError("原加密私聊消息尚未确认");
+    if (!isMatrixMessageId(friendAgentRoomEventId)) throw new MatrixActionError(t("matrixclient.error.originalMessageUnconfirmed"));
     return { snapshot: snapshot(scope.roomId, true), friendAgentRoomEventId };
   }
   if (command.action === "agent-device-receipt") return { snapshot: { state, account, rooms: [] }, deviceAck: await sendAgentReceipt(command.receipt, signal) };
@@ -1658,7 +1662,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
   }
   if (command.action === "status") return { snapshot: snapshot() };
   if (command.action === "login" || command.action === "register") {
-    if (client) throw new MatrixActionError("请先退出当前 Matrix 账号");
+    if (client) throw new MatrixActionError(t("matrixclient.error.signOutFirst"));
     const auth = createClient({ baseUrl: command.homeserver, fetchFn: serverFetch(command.homeserver), logger });
     const login = command.action === "register" ? await registerMatrixAccount(auth, command.username, command.password) : await auth.loginRequest({
       type: "m.login.password",
@@ -1667,11 +1671,11 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       initial_device_display_name: "Pile In",
     });
     if (!login.user_id || !login.device_id || !login.access_token) {
-      throw new MatrixActionError(command.action === "register" ? "请用新账号重新登录" : "服务端没有提供可用的 Matrix 登录");
+      throw new MatrixActionError(command.action === "register" ? t("matrixclient.error.signInWithNewAccount") : t("matrixclient.error.noLoginProvided"));
     }
     const session = { homeserver: command.homeserver, userId: login.user_id, deviceId: login.device_id,
       accessToken: login.access_token, storagePassword: command.storagePassword };
-    if (command.username.startsWith("@") && session.userId !== command.username) throw new MatrixActionError("服务端返回了不同的 Matrix 账号");
+    if (command.username.startsWith("@") && session.userId !== command.username) throw new MatrixActionError(t("matrixclient.error.accountMismatch"));
     officialWelcomeRoom = command.welcomeRoom;
     await restore(session, signal);
     return { snapshot: snapshot(), session };
@@ -1680,7 +1684,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     stopCompatibilityJobs();
     let notice: string | undefined;
     if (client) try { await client.logout(); }
-    catch { notice = "已退出本机，服务器注销尚未确认"; }
+    catch { notice = t("matrixclient.notice.signedOutLocally"); }
     client?.stopClient();
     client = undefined; account = undefined; verification = undefined; state = "signed-out";
     officialWelcomeRoom = undefined; welcomeRoomLeft = false;
@@ -1700,20 +1704,20 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     acceptancePrefix = undefined;
     return { snapshot: { ...snapshot(), notice } };
   }
-  if (!client || !account) throw new MatrixActionError("请先登录 Matrix");
+  if (!client || !account) throw new MatrixActionError(t("matrixclient.error.signInFirst"));
   switch (command.action) {
     case "welcome-join":
       return joinOfficialWelcome(client, signal, command.retry);
     case "profile-name-set": {
       const active = client;
       await active.setDisplayName(command.name);
-      if (client !== active || !account) throw new MatrixActionError("Matrix 账号已变化，请重试");
+      if (client !== active || !account) throw new MatrixActionError(t("matrixclient.error.accountChanged"));
       account = { ...account, displayName: command.name };
       changed();
       return { snapshot: snapshot() };
     }
     case "presence-share-set": {
-      if (!presencePreferenceKey) throw new MatrixActionError("请先登录 Matrix");
+      if (!presencePreferenceKey) throw new MatrixActionError(t("matrixclient.error.signInFirst"));
       if (command.enabled) localStorage.setItem(presencePreferenceKey, "1");
       else localStorage.removeItem(presencePreferenceKey);
       account = { ...account, sharePresence: command.enabled };
@@ -1722,7 +1726,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     }
     case "contact-alias-set": {
       const peer = verifiedContactPeer(client, command.roomId);
-      if (!peer) throw new MatrixActionError("请先确认这位好友");
+      if (!peer) throw new MatrixActionError(t("matrixclient.error.confirmFriendFirst"));
       return setContactPreference(client, command.roomId, peer, { field: "alias", value: command.name || null }, signal);
     }
     case "contact-preference-set":
@@ -1736,14 +1740,14 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const room = requireRoom(command.roomId);
       const peerMxid = verifiedContactPeer(active, command.roomId);
       const receiptId = receipts.get(command.roomId)?.getId();
-      if (!peerMxid || !receiptId) throw new MatrixActionError("请先确认这位好友");
+      if (!peerMxid || !receiptId) throw new MatrixActionError(t("matrixclient.error.confirmFriendFirst"));
       const cryptoApi = active.getCrypto();
-      if (!cryptoApi) throw new MatrixActionError("正在准备加密会话");
+      if (!cryptoApi) throw new MatrixActionError(t("matrixclient.error.encryptionPreparing"));
       const useDirectory = async () => {
         const trust = await cryptoApi.getUserVerificationStatus(peerMxid);
         return trust.isCrossSigningVerified() || trust.wasCrossSigningVerified() || trust.needsUserApproval;
       };
-      if (await useDirectory()) throw new MatrixActionError("好友核验状态已变化，请从 Agent 名片与授权管理分享");
+      if (await useDirectory()) throw new MatrixActionError(t("matrixclient.error.verificationStateChanged"));
       const key = shareDraftKey(command.roomId);
       const names = [...new Set(command.entries.map(entry => entry.name))];
       const transaction = `agentroom-preview-${crypto.randomUUID()}`;
@@ -1760,7 +1764,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       } finally {
         guardedContactSends.delete(transaction);
       }
-      if (!isCurrent()) throw new MatrixActionError("好友或 Agent 状态已变化，请重试");
+      if (!isCurrent()) throw new MatrixActionError(t("matrixclient.error.friendOrAgentChanged"));
       localStorage.setItem(key, JSON.stringify({ roomId: command.roomId, peerMxid, receiptId, draftId: transaction, preview: true,
         selections: command.entries.map(({ agentId, visibilityVersion }) => ({ agentId, visibilityVersion, skillIds: [] })) } satisfies MatrixShareDraft));
       invalidateAuthority("rooms");
@@ -1770,32 +1774,32 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     case "keys-export": {
       const active = client;
       const cryptoApi = active.getCrypto();
-      if (!cryptoApi) throw new MatrixActionError("Matrix 加密尚未就绪");
+      if (!cryptoApi) throw new MatrixActionError(t("matrixclient.error.encryptionNotReady"));
       const keys = await cryptoApi.exportRoomKeysAsJson();
-      if (keys === "[]") throw new MatrixActionError("本机还没有可导出的房间密钥");
+      if (keys === "[]") throw new MatrixActionError(t("matrixclient.error.noRoomKeysToExport"));
       const encryptedKeys = await encryptMatrixKeyFile(keys, command.passphrase);
       signal.throwIfAborted();
-      if (client !== active) throw new MatrixActionError("Matrix 账号已切换");
+      if (client !== active) throw new MatrixActionError(t("matrixclient.error.accountSwitched"));
       return { snapshot: snapshot(), encryptedKeys };
     }
     case "keys-import": {
       const active = client;
       const cryptoApi = active.getCrypto();
-      if (!cryptoApi) throw new MatrixActionError("Matrix 加密尚未就绪");
+      if (!cryptoApi) throw new MatrixActionError(t("matrixclient.error.encryptionNotReady"));
       try {
         const keys = await decryptMatrixKeyFile(command.encryptedKeys, command.passphrase);
         signal.throwIfAborted();
         if (client !== active) throw new Error();
         await cryptoApi.importRoomKeysAsJson(keys);
       } catch {
-        throw new MatrixActionError("无法导入房间密钥，请检查文件和密码");
+        throw new MatrixActionError(t("matrixclient.error.roomKeysImportFailed"));
       }
       receiptLookups.clear();
       changed();
-      return { snapshot: { ...snapshot(), notice: "已导入房间密钥，正在解密历史消息" } };
+      return { snapshot: { ...snapshot(), notice: t("matrixclient.notice.roomKeysImported") } };
     }
     case "friend-preview": {
-      if (command.mxid === account.mxid) throw new MatrixActionError("请选择其他账号");
+      if (command.mxid === account.mxid) throw new MatrixActionError(t("matrixclient.error.selectAnotherAccount"));
       const active = client;
       const existing = primaryFriendRoom(command.mxid);
       const preview: MatrixFriendPreview = { mxid: command.mxid };
@@ -1813,11 +1817,11 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         } catch { /* The exact address remains available if the remote profile is private or unreachable. */ }
       }
       signal.throwIfAborted();
-      if (client !== active) throw new MatrixActionError("Matrix 账号已变化，请重试");
+      if (client !== active) throw new MatrixActionError(t("matrixclient.error.accountChanged"));
       return { snapshot: { ...snapshot(), friendPreview: preview } };
     }
     case "friend-request": {
-      if (command.mxid === account.mxid) throw new MatrixActionError("请选择其他账号");
+      if (command.mxid === account.mxid) throw new MatrixActionError(t("matrixclient.error.selectAnotherAccount"));
       const existing = primaryFriendRoom(command.mxid);
       if (existing) return { snapshot: snapshot(existing.id) };
       const active = client;
@@ -1833,7 +1837,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       return { snapshot: snapshot(room_id) };
     }
     case "group-create": {
-      if (command.members.includes(account.mxid)) throw new MatrixActionError("群创建者已经是群成员");
+      if (command.members.includes(account.mxid)) throw new MatrixActionError(t("matrixclient.error.creatorAlreadyMember"));
       const active = client;
       const { room_id } = await active.createRoom({
         name: command.title, invite: command.members, preset: Preset.PrivateChat, initial_state: encryptionSettings,
@@ -1842,14 +1846,14 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       try {
         await groupParticipation.setupMemberAgents(active, room_id, () => client === active, signal);
       } catch {
-        notice = "群聊已创建，群成员的 Agent 设置权限待同步";
+        notice = t("matrixclient.notice.groupCreated");
       }
       return { snapshot: { ...snapshot(room_id), ...(notice && { notice }) } };
     }
     case "group-invite": {
       const room = requireRoom(command.roomId);
       const view = roomSummary(room);
-      if (view?.kind !== "group" || !view?.encrypted || view.membership !== "join") throw new MatrixActionError("请先加入加密群聊");
+      if (view?.kind !== "group" || !view?.encrypted || view.membership !== "join") throw new MatrixActionError(t("matrixclient.error.joinGroupFirst"));
       await client.invite(room.roomId, command.mxid);
       break;
     }
@@ -1857,7 +1861,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const active = client, room = requireRoom(command.roomId), own = account.mxid;
       const allowed = () => liveGroupClient(active) && groupPolicyAllows(room) &&
         room.currentState.maySendStateEvent(EventType.RoomPowerLevels, own);
-      if (!allowed()) throw new MatrixActionError("需要房间管理权限才能开放群成员的 Agent 设置");
+      if (!allowed()) throw new MatrixActionError(t("matrixclient.error.needRoomAdmin"));
       await groupParticipation.setupMemberAgents(active, room.roomId, allowed, signal);
       const participation = await groupParticipation.view(active, room);
       return { snapshot: { ...snapshot(room.roomId, true), groupParticipation: participation &&
@@ -1913,7 +1917,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const active = client, room = requireRoom(command.roomId), ownMxid = account.mxid;
       const sourceDeviceId = active.getDeviceId();
       if (!sourceDeviceId || !groupPolicyAllows(room) || !room.currentState.maySendStateEvent(MATRIX_GROUP_AGENT, ownMxid)) {
-        throw new MatrixActionError("需要加密群聊的设置权限才能调整 Agent 展示");
+        throw new MatrixActionError(t("matrixclient.error.needGroupSettings"));
       }
       const key = JSON.stringify([ownMxid, command.agentId]);
       const previous = room.currentState.getStateEvents(MATRIX_GROUP_AGENT, key);
@@ -1927,11 +1931,11 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const active = client;
       const original = requireRoom(command.roomId);
       const before = roomSummary(original);
-      if (!before?.encrypted || before.membership === "leave" || before.contactRemovalPending) throw new MatrixActionError("此邀请目前无法验证为加密会话");
+      if (!before?.encrypted || before.membership === "leave" || before.contactRemovalPending) throw new MatrixActionError(t("matrixclient.error.invitationNotEncrypted"));
       if (before.membership === "join" && (before.kind !== "contact" || before.accepted)) break;
       const invited = contactParticipants(original);
       if (invited) {
-        if (invited.recipient !== account.mxid) throw new MatrixActionError("此邀请属于另一位账号");
+        if (invited.recipient !== account.mxid) throw new MatrixActionError(t("matrixclient.error.invitationOtherAccount"));
         const generation = readContactRemoval(invited.initiator)?.generation;
         const previous = shareDraft(command.roomId);
         if (command.agentSelections && (!previous || command.agentSelectionsEdited)) {
@@ -1939,7 +1943,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
           const inviteEvent = before.membership === "invite" && member?.getSender() === invited.initiator && member.getContent().membership === KnownMembership.Invite
             ? member.getId() : before.membership === "join" ? (await membershipLookup(original, invited)?.inFlight)?.invitation : undefined;
           if (client !== active || readContactRemoval(invited.initiator)?.generation !== generation ||
-              contactParticipants(original)?.initiator !== invited.initiator) throw new MatrixActionError("好友邀请已变化");
+              contactParticipants(original)?.initiator !== invited.initiator) throw new MatrixActionError(t("matrixclient.error.friendInvitationChanged"));
           const draft: MatrixShareDraft = { roomId: command.roomId, peerMxid: invited.initiator, selections: command.agentSelections,
             showAllFriendProfiles: true,
             ...(inviteEvent?.startsWith("$") ? { invitationId: inviteEvent } : {}) };
@@ -1957,7 +1961,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     case "leave": {
       const active = client, room = requireRoom(command.roomId), ownMxid = account.mxid;
       if (command.approvalMembership && !mayCancelMatrixApproval(snapshot().rooms.find(room => room.id === command.roomId), command.action, command.approvalMembership)) {
-        throw new MatrixActionError("邀请状态已变化，请刷新审批");
+        throw new MatrixActionError(t("matrixclient.error.invitationStatusChanged"));
       }
       const membership = room.currentState.getStateEvents(EventType.RoomMember, ownMxid);
       compatibilityJobs.get(room.roomId)?.abort.abort();
@@ -1979,7 +1983,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const visibleRooms = snapshot().rooms;
       const contact = visibleRooms.find(room => room.id === command.roomId);
       if (contact?.kind !== "contact" || !contact.peerMxid ||
-          !(contact.contactRemovalPending || (contact.accepted && !contact.primaryContactRoomId))) throw new MatrixActionError("请从好友列表移除联系人");
+          !(contact.contactRemovalPending || (contact.accepted && !contact.primaryContactRoomId))) throw new MatrixActionError(t("matrixclient.error.removeContactFirst"));
       const related = visibleRooms.filter(room => room.kind === "contact" && room.peerMxid === contact.peerMxid);
       for (const room of related) compatibilityJobs.get(room.id)?.abort.abort();
       const rooms = related.filter(room => room.membership !== "leave" && (!contact.contactRemovalPending || room.contactRemovalPending));
@@ -2002,7 +2006,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         }
       }));
       changed();
-      if (results.some(result => result.status === "rejected")) throw new MatrixActionError("部分会话尚未退出，请重试");
+      if (results.some(result => result.status === "rejected")) throw new MatrixActionError(t("matrixclient.error.leaveIncomplete"));
       break;
     }
     case "own-agent-context": {
@@ -2016,7 +2020,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const matches = original !== undefined && await textDigest(original) === command.humanTextHash;
       const current = await ownAgentContext(active, requested.roomId);
       signal.throwIfAborted();
-      if (client !== active) throw new MatrixActionError("Matrix 账号已切换");
+      if (client !== active) throw new MatrixActionError(t("matrixclient.error.accountSwitched"));
       const receipt = room && original !== undefined && matches && current && sameMatrixOwnAgentScope(requested, current.scope) ?
         matrixOwnAgentReceipt(room, current.scope.ownerMxid, current.scope.peerMxid, command.transactionId, original, current.joins,
           sender => memberName(room, sender)) : undefined;
@@ -2026,7 +2030,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const active = client, { scope: requested } = command;
       const scope = (await ownAgentContext(active, requested.roomId))?.scope;
       signal.throwIfAborted();
-      if (active !== client || !scope || !sameMatrixOwnAgentScope(scope, requested)) throw new MatrixActionError("私聊参与者已变化，请重新打开会话");
+      if (active !== client || !scope || !sameMatrixOwnAgentScope(scope, requested)) throw new MatrixActionError(t("matrixclient.error.participantsChanged"));
       const room = requireRoom(requested.roomId);
       await sendScopedMatrixText(active, room, command.text, command.transactionId, async members => {
         const users = new Set(members.map(member => member.userId));
@@ -2041,9 +2045,9 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     case "send": {
       const room = requireRoom(command.roomId);
       const summary = roomSummary(room);
-      if (!summary || !canSendMatrixText(summary)) throw new MatrixActionError("等待加入加密会话并确认好友关系");
+      if (!summary || !canSendMatrixText(summary)) throw new MatrixActionError(t("matrixclient.error.waitEncryptedFriend"));
       const active = client;
-      if (command.groupAgentTargets && summary.kind !== "group") throw new MatrixActionError("此会话不支持群 Agent 提及");
+      if (command.groupAgentTargets && summary.kind !== "group") throw new MatrixActionError(t("matrixclient.error.groupAgentUnsupported"));
       const groupTurn = summary.kind === "group" ? await groupParticipation.pinTurn(active, room, command.transactionId, command.text,
         command.groupAgentTargets, !command.replyTo && !command.mentionMxids?.length && !command.displayMentions?.length && !command.agentCard && !command.contactCard, signal) : undefined;
       signal.throwIfAborted();
@@ -2059,12 +2063,12 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       };
       let sent: boolean;
       if ((command.agentCard || command.contactCard) && summary.kind === "group") {
-        if (command.agentCard?.publicationId) throw new MatrixActionError("群聊名片不能携带私聊共享标识");
+        if (command.agentCard?.publicationId) throw new MatrixActionError(t("matrixclient.error.cardShareIdInGroup"));
         // Profile-only cards use the same encrypted recipient and history rules as group text.
         sent = await send();
       } else if (command.agentCard || command.contactCard) {
         const peer = verifiedContactPeer(active, room.roomId);
-        if (!peer || summary.peerMembership !== KnownMembership.Join) throw new MatrixActionError("请在已加入的好友私聊中分享名片");
+        if (!peer || summary.peerMembership !== KnownMembership.Join) throw new MatrixActionError(t("matrixclient.error.shareCardInFriendChat"));
         const owner = account.mxid;
         sent = await withScopedMatrixRecipients(room, members => {
           const users = new Set(members.map(member => member.userId));
@@ -2084,15 +2088,15 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         signal.throwIfAborted();
         const summary = roomSummary(room);
         if (active !== client || active.getRoom(room.roomId) !== room || !summary || !canSendMatrixText(summary)) {
-          throw new MatrixMediaError("等待加入加密会话并确认好友关系");
+          throw new MatrixMediaError(t("matrixclient.error.waitEncryptedFriend"));
         }
       };
       const owner = account.mxid;
       const participants = contactParticipants(room);
       const peer = participants ? verifiedContactPeer(active, room.roomId) : undefined;
-      if (participants && !peer) throw new MatrixMediaError("请先确认这位好友");
+      if (participants && !peer) throw new MatrixMediaError(t("matrixclient.error.confirmFriendFirst"));
       const guard = { roomId: room.roomId, signal, assertAllowed };
-      if (mediaSends.has(command.transactionId)) throw new MatrixMediaError("附件正在发送，请稍后重试");
+      if (mediaSends.has(command.transactionId)) throw new MatrixMediaError(t("matrixclient.media.sendingInProgress"));
       mediaSends.set(command.transactionId, guard);
       try {
         await sendMatrixMedia(active, room, command.media, command.transactionId, mediaRequest(active, signal), assertAllowed,
@@ -2114,18 +2118,18 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         const summary = roomSummary(room);
         if (active !== client || active.getRoom(room.roomId) !== room || !summary?.encrypted || summary.membership !== "join" ||
             (summary.kind === "contact" && !summary.accepted && !summary.contactHistoryAvailable)) {
-          throw new MatrixMediaError("此加密会话中的附件已不可用");
+          throw new MatrixMediaError(t("matrixclient.media.unavailableInConversation"));
         }
         const attachment = matrixMediaEvent(room.findEventById(command.eventId));
-        if (!attachment) throw new MatrixMediaError("附件已不可用");
+        if (!attachment) throw new MatrixMediaError(t("matrixclient.media.unavailable"));
         return attachment;
       };
       const attachment = resolve();
       if (command.action === "media-preview" && attachment.media.mime === "application/octet-stream") {
-        throw new MatrixMediaError("此格式可保存到本机");
+        throw new MatrixMediaError(t("matrixclient.media.savedLocally"));
       }
       const mediaData = await downloadMatrixMedia(attachment, mediaRequest(active, signal));
-      if (resolve().file.url !== attachment.file.url) throw new MatrixMediaError("附件已变化，请重试");
+      if (resolve().file.url !== attachment.file.url) throw new MatrixMediaError(t("matrixclient.media.changed"));
       return { snapshot: snapshot(room.roomId), mediaData };
     }
     case "pin-set":
@@ -2139,21 +2143,21 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         if (active !== client || account?.mxid !== own || account.deviceId !== device ||
             active.getRoom(room.roomId) !== room || !membership ||
             room.currentState.getStateEvents(EventType.RoomMember, own)?.getId() !== membership) {
-          throw new MatrixActionError("Matrix 会话已变化，请重新打开群聊");
+          throw new MatrixActionError(t("matrixclient.error.conversationChanged"));
         }
         const pins = groupPins(room);
-        if (!pins) throw new MatrixActionError("请先加入加密群聊");
+        if (!pins) throw new MatrixActionError(t("matrixclient.error.joinGroupFirst"));
         if (command.action === "pin-open" && (room.getLiveTimeline() !== live || pins.unavailableEventIds?.includes(command.eventId))) {
-          throw new MatrixActionError("这条置顶消息当前不可查看");
+          throw new MatrixActionError(t("matrixconversations.media.pinnedUnavailable"));
         }
-        if (command.action === "pin-set" && !pins.canEdit) throw new MatrixActionError("需要群聊的置顶管理权限");
+        if (command.action === "pin-set" && !pins.canEdit) throw new MatrixActionError(t("matrixclient.error.needPinRights"));
       };
       guard();
       const pins = await readRoomPins(active, room, signal);
       guard();
       const { eventId } = command;
       if (command.action === "pin-open") {
-        if (!pins.includes(eventId)) throw new MatrixActionError("这条消息已取消置顶");
+        if (!pins.includes(eventId)) throw new MatrixActionError(t("matrixclient.error.pinRemoved"));
         const fetchEvent = async () => {
           const raw = await active.http.authedRequest<ConstructorParameters<typeof MatrixEvent>[0]>(
             Method.Get, `/rooms/${encodeURIComponent(room.roomId)}/event/${encodeURIComponent(eventId)}`, undefined, undefined,
@@ -2163,7 +2167,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
           if (event.getId() !== eventId || event.getRoomId() !== room.roomId || event.isRedacted() ||
               event.getWireType() !== EventType.RoomMessageEncrypted || event.isState() ||
               event.getUnsigned()["m.relations"]?.["m.replace"]) {
-            throw new MatrixActionError("这条置顶消息当前不可查看");
+            throw new MatrixActionError(t("matrixconversations.media.pinnedUnavailable"));
           }
           return event;
         };
@@ -2171,12 +2175,12 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
         await active.decryptEventIfNeeded(event);
         guard();
         const message = pinnedMessage(room, event, eventId);
-        if (!message) throw new MatrixActionError("这条置顶消息当前不可查看");
+        if (!message) throw new MatrixActionError(t("matrixconversations.media.pinnedUnavailable"));
         const confirmed = await fetchEvent();
         const ciphertext: unknown = event.getWireContent().ciphertext;
         if (confirmed.getSender() !== message.sender || typeof ciphertext !== "string" ||
             !ciphertext || confirmed.getWireContent().ciphertext !== ciphertext) {
-          throw new MatrixActionError("这条置顶消息当前不可查看");
+          throw new MatrixActionError(t("matrixconversations.media.pinnedUnavailable"));
         }
         return { snapshot: { ...snapshot(room.roomId, true), pinnedMessage: message } };
       }
@@ -2184,7 +2188,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       if (!next) return { snapshot: snapshot(room.roomId, true) };
       if (command.active) {
         const event = room.getLiveTimeline().getEvents().find(candidate => candidate.getId() === eventId);
-        if (!event || !pinnedMessage(room, event, eventId)) throw new MatrixActionError("这条消息当前无法置顶");
+        if (!event || !pinnedMessage(room, event, eventId)) throw new MatrixActionError(t("matrixclient.error.pinNotAllowed"));
       }
       guard();
       await active.http.authedRequest(Method.Put, matrixPinnedStatePath(room.roomId), undefined, { pinned: next },
@@ -2198,10 +2202,10 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const room = requireRoom(command.roomId);
       await setMatrixReaction(active, room, command.eventId, command.emoji, () => {
         signal.throwIfAborted();
-        if (active !== client || active.getRoom(room.roomId) !== room) throw new MatrixActionError("Matrix 会话已变化，请刷新后重试");
+        if (active !== client || active.getRoom(room.roomId) !== room) throw new MatrixActionError(t("matrixclient.error.matrixConversationChanged"));
         const summary = roomSummary(room);
         if (!summary || !canSendMatrixText(summary)) {
-          throw new MatrixActionError("等待加入加密会话并确认好友关系");
+          throw new MatrixActionError(t("matrixclient.error.waitEncryptedFriend"));
         }
       });
       signal.throwIfAborted();
@@ -2216,7 +2220,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     }
     case "verify-setup":
       if (verification) {
-        if (!verifiedContactPeer(client, command.roomId)) throw new MatrixActionError("请先确认这位好友");
+        if (!verifiedContactPeer(client, command.roomId)) throw new MatrixActionError(t("matrixclient.error.confirmFriendFirst"));
         await prepareMatrixIdentity(client, verification);
       }
       break;
@@ -2244,9 +2248,9 @@ port.listen((id, command) => {
       (command.action === "agent-device-send" && ["directory", "friend-directory", "profile-card", "profile-roster"].includes(command.delivery.envelope.kind))) directoryCommands.add(controller);
   void execute(command, controller.signal).then(result => port.reply(id, result), error => {
     port.reply(id, { error: error instanceof MatrixActionError || error instanceof MatrixVerificationError || error instanceof MatrixMediaError ? error.message
-      : command.action === "login" ? "无法登录 Matrix，请检查服务器与账号"
-      : command.action === "register" ? "无法完成注册，请检查服务器设置，或试着用该账号登录"
-      : "暂时无法完成 Matrix 操作，请重试" });
+      : command.action === "login" ? t("matrixclient.error.loginFailed")
+      : command.action === "register" ? t("matrixclient.error.registerFailed")
+      : t("matrixclient.error.actionFailed") });
   }).finally(() => {
     activeCommands.delete(id);
     directoryCommands.delete(controller);

@@ -5,6 +5,7 @@ import { FriendsDining } from './friends-dining.mjs';
 import { generatedReplyFiles } from './friends-message-media.mjs';
 import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
+import { t } from './i18n.mjs';
 
 export const friendGroupActions = {
   'group-create': ['title', 'people', 'clientId'],
@@ -33,9 +34,9 @@ const MAX_WAIT = 300_000;
 const LEASE = 135_000;
 const MAX_MESSAGE_PINS = 50;
 export const SOURCE_WORK_LIFETIME = 24 * 60 * 60 * 1000;
-const invalid = () => new APIError(400, 'invalid_group_input', '请检查群聊内容');
-const forbidden = () => new APIError(403, 'group_access_denied', '你无法进行这项群聊操作');
-const conflict = () => new APIError(409, 'group_state_changed', '群聊状态已变化，请刷新');
+const invalid = () => new APIError(400, 'invalid_group_input', t('serverfriends.groups.invalidInput'));
+const forbidden = () => new APIError(403, 'group_access_denied', t('serverfriends.groups.accessDenied'));
+const conflict = () => new APIError(409, 'group_state_changed', t('serverfriends.groups.stateChanged'));
 const format = time => new Date(time).toISOString();
 function leaseEnds(createdAt, claimedAt, source) {
   return source ? createdAt + SOURCE_WORK_LIFETIME : claimedAt + LEASE;
@@ -50,7 +51,7 @@ function clean(value, limit) {
 function cleanName(value, limit, label) {
   if (typeof value !== 'string' || value.length > limit) throw invalid();
   if (hasControlCharacters(value)) {
-    throw new APIError(400, controlCharacterCode, `${label}里有不可见的控制字符，请删掉后再保存。`);
+    throw new APIError(400, controlCharacterCode, t('serverfriends.groups.controlCharacters', { label }));
   }
   const name = value.trim();
   if (!name) throw invalid();
@@ -251,7 +252,7 @@ export class FriendGroups {
   }
 
   create(code, input) {
-    const title = cleanName(input.title, 80, '群名称'), clientId = id(input.clientId);
+    const title = cleanName(input.title, 80, t('contacts.group.nameLabel')), clientId = id(input.clientId);
     if (!Array.isArray(input.people) || input.people.length < 1 || input.people.length > 7 ||
         input.people.some(peer => typeof peer !== 'string' || !friendCode.test(peer) || peer === code)) throw invalid();
     const people = [...new Set(input.people)].sort();
@@ -265,7 +266,7 @@ export class FriendGroups {
       }
       if (people.some(person => this.directory.row(code, person)?.state !== 'accepted')) throw forbidden();
       if (this.db.prepare('SELECT COUNT(*) AS n FROM friend_groups WHERE owner=?').get(code).n >= 64) {
-        throw new APIError(409, 'group_limit', '创建的好友群已达上限');
+        throw new APIError(409, 'group_limit', t('serverfriends.groups.limitReached'));
       }
       const group = { id: `fg_${randomUUID()}`, owner: code, title };
       this.db.prepare('INSERT INTO friend_groups VALUES (?,?,?,?,?,?)').run(group.id, code, title, clientId, invitees, this.directory.clock());
@@ -313,7 +314,7 @@ export class FriendGroups {
 
   agent(code, device, input, remove, authorizeSource) {
     const agentId = id(input.agentId);
-    const name = remove ? null : cleanName(input.name, 64, 'Agent 名称');
+    const name = remove ? null : cleanName(input.name, 64, t('serverfriends.groups.agentNameLabel'));
     let recipients = null;
     if (input.access === 'source') {
       if (!Array.isArray(input.recipients) || input.recipients.length < 1 || input.recipients.length > 7 ||
@@ -510,7 +511,7 @@ export class FriendGroups {
       if (Boolean(existing) === pinned) return { ok: true };
       if (pinned) {
         const { count } = this.db.prepare('SELECT count(*) AS count FROM friend_group_message_pins WHERE group_id=?').get(group.id);
-        if (count >= MAX_MESSAGE_PINS) throw new APIError(409, 'group_pin_limit', '此群已有 50 条置顶消息，请先取消一条');
+        if (count >= MAX_MESSAGE_PINS) throw new APIError(409, 'group_pin_limit', t('serverfriends.groups.pinLimit'));
         this.db.prepare('INSERT INTO friend_group_message_pins VALUES (?,?,?)').run(messageId, group.id, this.directory.clock());
       } else {
         this.db.prepare('DELETE FROM friend_group_message_pins WHERE group_id=? AND message_id=?').run(group.id, messageId);
@@ -582,7 +583,7 @@ export class FriendGroups {
         return result(old);
       }
       if (sharingExcerpt && audienceVersion !== shareAudience(group.id, this.members(group.id))) {
-        throw new APIError(409, 'group_share_audience_changed', '群成员已变化，请核对后重新确认分享');
+        throw new APIError(409, 'group_share_audience_changed', t('serverfriends.groups.shareAudienceChanged'));
       }
       const agent = target && this.db.prepare('SELECT * FROM friend_group_agents WHERE id=? AND group_id=? AND removed=0').get(target, group.id);
       if (target && !agent) throw conflict();
@@ -592,7 +593,7 @@ export class FriendGroups {
         SELECT COUNT(*) AS n FROM friend_group_jobs WHERE agent_id=? AND
         ((state='queued' AND created_at>?) OR (state='running' AND claimed_at>?))
       `).get(agent.id, stamp - MAX_WAIT, stamp - LEASE).n >= 3) {
-        throw new APIError(409, 'group_agent_busy', '这位 Agent 有待处理消息，请稍后再试');
+        throw new APIError(409, 'group_agent_busy', t('serverfriends.groups.agentBusy'));
       }
       this.db.prepare(`
         INSERT INTO friend_group_messages(id,group_id,sender,text,client_id,target_agent_id,created_at,reply_to,share_audience)

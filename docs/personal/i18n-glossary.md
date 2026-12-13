@@ -455,6 +455,122 @@
 | 来源 Mac 未执行此操作。 | The source Mac did not carry out this action. | 來源 Mac 未執行此操作。 | 元の Mac はこの操作を実行しませんでした。 | 被 `dev/` 两个验收脚本断言 |
 | 登录状态或原对话已改变。 | The sign-in state or the original conversation has changed. | 登入狀態或原對話已改變。 | サインインの状態か元の会話が変わりました。 | 「登录状态」统一译 sign-in，与 `friendsign` 一致 |
 
+### 1.22 阶段 2：桌面端（`desktopmenu` / `desktopdialog` / `desktopnotification` / `desktopupdate` / `desktopstatus` / `matrixsetup` / `matrixclient`）
+
+桌面端 26 个文件的 544 行中文已迁入七个新命名空间（目录共 61 个命名空间 / 4498 键）。沿用既有取值的写法：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 配对码 | Pairing code | 配對碼 | ペアリングコード | 与既有术语一致 |
+| 作品 / 工作区 / 审批 / 项目 | Artifact / Workspace / Approval / Project | 作品 / 工作區 / 審批 / 專案 | 成果物 / ワークスペース / 承認 / プロジェクト | 沿用术语表既有取值 |
+| 邀请 | An invitation | 邀請 | 招待 | 沿用术语表既有取值 |
+| 无效的 {name} | Invalid {name} | 無效的 {name} | 無効な {name} | `field()` 的段名本身也是消息 id |
+| 已退出本机，服务器注销尚未确认 | Signed out on this device; the server sign-out is not confirmed yet | 已登出本機，伺服器註銷尚未確認 | 本機からはサインアウトしましたが、サーバーのサインアウトは未確認です | 复用 `matrixclient.notice.signedOutLocally` |
+| 附件 | Attachment | 附件 | 添付ファイル | 兜底文件名 `matrixclient.media.fallbackName` |
+
+存疑（暂按此执行，待确认）：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 存疑点 |
+| --- | --- | --- | --- | --- |
+| 本机后台 | The local background service | 本機背景服務 | ローカルバックグラウンド | 繁体「背景服務」不自然；备选「本機背景行程」 |
+| 本机助手 | The local assistant | 本機助理 | ローカルアシスタント | 繁体「助理」与「助手」二选一 |
+| 访客 | A visitor | 訪客 | 訪問者 | 术语表未收 |
+| Matrix 后台 | The Matrix background | Matrix 背景服務 | Matrix のバックグラウンド | 实际是渲染进程，备选「Matrix 執行環境」 |
+| 迎新群 | The welcome group | 迎新群組 | ウェルカムグループ | 产品词未入表，备选「歡迎群」 |
+| 标识 | ID / identifier | 標識 | ID・識別子 | 既有目录混用「標識／識別碼／識別子／ID」，未统一 |
+| 回应表情 | Reaction emoji | 回應表情 | リアクションの絵文字 | 「回应」未入表 |
+| 自动化验收 | Automation acceptance | 自動化驗收 | 自動受け入れテスト | 日语措辞待定 |
+| 服务返回内容 | Service response | 服務回傳內容 | サービスからの応答 | 繁体是否改「服務回應內容」 |
+| 原服务 | The original service | 原服務 | 原サービス | 日语「元のサービス」更自然 |
+| 退出 Pile In / 窗口 / 检查更新… / 关于 Pile In | Quit Pile In / Window / Check for Updates… / About Pile In | 結束 Pile In / 視窗 / 檢查更新… / 關於 Pile In | Pile In を終了 / ウインドウ / アップデートを確認… / Pile In について | 是否照抄 macOS 各语言菜单原文 |
+| 工作间没有启动 | The workspace did not start | 工作間沒有啟動 | ワークスペースが起動しませんでした | 简中「工作间」是历史遗留，见 §1.21 |
+
+### 1.23 阶段 2：服务端第一波（`servercore` / `serverrun` / `serverchat` / `serverconnect`）
+
+服务端 11 个源文件的请求作用域文案已迁入四个命名空间（合计 481 键，四语言全覆盖；`serverfriends` 仍是空骨架）。沿用既有取值的写法：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 读回 | read-back | 讀回 | 読み戻し | 与 `runs.receipt.readback` 一致 |
+| 执行记录 | execution record | 執行紀錄 | 実行記録 | 与 `runs.details.events` 一致 |
+| 额度 | quota | 額度 | 利用枠 | 与 `webchat.hosted.quota`、`owneractivity.grant.exhausted` 一致；本批把 `agent.usageRefresh` 的「残量配额」改回「利用枠」 |
+| 协作 | collaboration | 協作 | 協作 | 与 `matrixagents.chat.readOnly` 一致 |
+| 令牌 / 访问令牌 | token / access token | 權杖 / 存取權杖 | トークン / アクセストークン | 沿用 §1.1 |
+| 身份 | identity | 身分 | 身元 | 沿用 §3.1 |
+| 回执 | receipt | 回執 | 受領確認 | 沿用 §1.7 |
+| 浏览器授权 | browser authorization | 瀏覽器授權 | ブラウザ認可 | 沿用 §1.2；错误体仍带 `hint: "browser_authorization"` |
+| 接入服务 | Attached service | 接入服務 | 接続されたサービス | 新键；客户端 `discovery.page.location.connectedService` 的英文是 "Connected service"，按「撞键改新键英文」避开 |
+| 这次任务已经结束 | This task is already complete（`serverchat.task.finished`）/ This task has already ended（`servercore.run.taskFinished`） | 這次任務已經結束 | このタスクはすでに完了しています / このタスクはすでに終了しています | 两条中文相同、日语不同，按「四语言都相同才复用」各留一条，英文分开 |
+| 请选择置顶或取消置顶 | Choose whether to pin or to unpin | 請選擇置頂或取消置頂 | 固定するか解除するかを選択してください | 与客户端 `matrixsetup.error.pinStateRequired` 的日语不同，英文改写以避开冲突 |
+| {name} 需要是当前群内允许回应的本机伙伴，才能接收协作步骤 | {name} must be a local partner that may respond in this group to take a collaboration step | {name} 必須是這個群組內允許回應的本機夥伴，才能接收協作步驟 | {name} はこのグループ内で応答が許可されている本機のパートナーでなければ、協作ステップを受け取れません | `serverchat.group.localPartnerRequired` |
+
+存疑（暂按此执行，待确认）：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 存疑点 |
+| --- | --- | --- | --- | --- |
+| 集成 | integration | 整合 | 連携 | 术语表未收；客户端 `integrations` 命名空间未出现该词 |
+| 标识 | identifier | 識別碼 | 識別子 | §1.22 已把「標識／識別碼／識別子／ID」列为待统一 |
+| 会话（Nango / MCP 的服务会话） | session | 會話 | セッション | 术语表把「会话」定为 對話／会話，这里指服务端会话；与 `integrations.nango.recovery.*` 的「原會話」对齐 |
+| 并发调用 | concurrent calls | 並行呼叫 | 同時実行の呼び出し | 术语表未收 |
+| 分工步骤 | group assignment step | 分工步驟 | 分担ステップ | 「分组任务」与「分工」的差别未确认 |
+| 工具调用标识 | tool call identifier | 工具呼叫識別碼 | ツール呼び出し識別子 | 日语更自然的是「呼び出し ID」 |
+| 共享版本 | shared version | 共享版本 | 共有バージョン | 是否改「共有の版」 |
+| 作品共享范围 | the shared scope | 成果的分享範圍 | 成果の共有範囲 | 中文侧「作品／成果」混用，是否统一为「成果物」 |
+| 会话 ID（`runtime.connectionBoundary`） | session ID | 工作階段 ID | セッション ID | 繁体「工作階段 ID」与「工作階段識別碼」二选一 |
+| Pile In 授权（浏览器授权页标题） | Pile In authorization | Pile In 授權 | Pile In 認可 | 英文是否用 Title Case |
+| 长期许可 | long-lived permission | 長期許可 | 長期許可 | 「许可」未入表 |
+### 1.24 阶段 2：服务端第二波（`serverrun` / `serverchat` / `serverconnect` / `serverfriends`）
+
+服务端 36 个源文件的请求作用域文案已迁入四个命名空间（合计 525 键，四语言全覆盖；服务端目录 481 → 1006 键）。沿用既有取值：
+
+| 简体中文 | English | 繁體中文 | 日本語 | 备注 |
+| --- | --- | --- | --- | --- |
+| 作品 | Artifact | 作品 | 成果物 | 复用客户端 `creation.scope.artifact`（`serverrun` 第二波未新增同义键） |
+| 分工 | Division of work | 分工 | 役割分担 | 与 `task.dialog.field.work` 一致 |
+| 发送回执 | delivery receipt | 傳送回執 | 送信レシート | 与 `friends.chat.draftReceiptCheck` 一致 |
+| 共同便笺 | The shared notes | 共同便箋 | 共通のメモ | 与客户端 `playrooms.room.notes.title` 一致；为避开英文撞键加了限定词 |
+
+存疑（暂按此执行，待确认）：
+
+| 简体中文 | English | 存疑点 |
+| --- | --- | --- |
+| 聚餐 | dining | 日语译作「食事会」；若要贴字面可改「聚餐会」 |
+| 联邦作用范围已更新 | The federated scope was updated | 「作用范围」译作 federated scope，未沿用别处 scope 的译法 |
+| 请选择已经就绪的本机运行器 | Choose a local runner that is already ready | 别处「本机助手」译作 local assistant，这里「运行器」用 local runner |
+| 当前不可用的 Agent | This Agent is not available | 这是显示名占位而非错误句，英文读起来像错误信息 |
+| 这位好友当前没有开放这个模板 | does not offer this template | 「开放」译作 offer，也可能是 publishes |
+| 执行器 | executor | 繁中「執行器」/ 日语「実行環境」，与 §1.1「运行器 → 執行器 / ランナー」易混 |
+| 依赖 / 分工 / 物化 / 指纹 / 本地卷 / 硬链接 / 入口 | dependency / division of work / materialize / fingerprint / local volume / hard link / entry | 术语表未收；繁中取「相依 / 分工 / 實體化 / 指紋 / 本機磁碟區 / 硬連結 / 入口」，日语取「依存 / 分担 / 実体化 / フィンガープリント / ローカルボリューム / ハードリンク / エントリ」 |
+| 方案 / 正文 / 归档 | proposal / body text / archive | 日语「プラン / 本文 / アーカイブ」，繁中「方案 / 正文 / 封存」 |
+| 采用（群聊建议） | use | 是否应为 follow / adopt |
+| 原执行已取消或需要核查 | a check | 「核查」未用 verification |
+| 轮数 | the round count | 指 AI 讨论轮次 |
+| 请输入 1–{max} 字 | Enter 1–{max} characters | 保留原文 en-dash（U+2013） |
+| 作品共享范围 | the shared scope | 繁中「分享範圍」/ 日语「共有範囲」，与 §1.17「成果的分享範圍」是否统一 |
+
+### 1.25 客户端目录校对（繁体与日语）
+
+同一批里修正了客户端目录的两类缺陷，共 78 条，四语言键数与占位符不变：
+
+- **繁体简体泄漏 30 条**：`agentprofile`、`chatlist`、`chatmedia`、`common`、`contacts`、`friends`、`matrixchat`、`message`、`playrooms`、`requests`、`webworkspace` 的繁体值整句或半句仍是简体。
+- **日语未翻译或混入繁体字 48 条**：`assistants`、`chatlist`、`chatmedia`、`common`、`connections`、`contacts`、`discovery`、`friends`、`matrixagents`、`matrixchat`、`message`、`nodes`、`profile`、`requests`、`webworkspace`。其中 27 条是整句简中，2 条是中文句子（`chatmedia.media.ariaRemove`、`matrixagents.draft.updated`），19 条混入繁体专用字（`來源`、`裝置`、`核驗`）。
+
+修正后复扫：繁体含简体专用字 0 条、日语含非日语汉字 0 条、日语含繁体专用字 0 条。仍然与简中相同的日语条目只有 4 条，都是日语本就相同的词（`requests.owner.label`「所有者 {name}」、`workdirs.entry.inUse`「使用中」、`workdirs.picker.updating`「更新中」、`chatmedia.emoji.name.flagChina`「中国国旗」）。
+
+### 1.26 独立评审后的修正
+
+第二波推送后做了一次独立评审，结论是 FAIL，已按发现修正：
+
+- **四个新增服务端键的日语值其实是中文**（P1）：`serverchat.playrooms.inputTooLong`、`serverchat.roomie.adviceTooLong`、`serverchat.roomie.adviceInvalid`、`serverconnect.discovery.prepareRolesTitle`。上一条 §1.25 的复扫只覆盖客户端目录，没有覆盖 `packages/i18n/src/catalogs/server/`，所以漏掉了这四条。
+- **三个自带 HTTP server 的服务没有请求语言作用域**（P1）：`playrooms.mjs`、`desktop-sharing.mjs`、`friends-service.mjs` 的 handler 现在都包了 `withRequestLocale`；`friends-client.mjs` 用 `activeServerLocale()` 把语言作为 `Accept-Language` 转发给好友服务；`friends-provider.mjs` 的 HTML `lang` 改为 `serverHtmlLang()`。
+- **同一批目录里「作品」的日语不一致**（P2）：九个新增键用 `作品`，其余三十九条用 `成果物`，已统一为 `成果物`（术语表取值仍待确认）。
+- **第一波遗留的两条日语中文残留**（P2）：`servercore.connection.inUseApprovals` 的 `服务` 与 `serverrun.acp.resultNeedsReview` 的 `助手`。
+- **客户端目录漏掉的三条**（P3）：`agentprofile.onboarding.introTitle` 的 `合适`、`matrixconversations.settings.managedServer` / `settings.useManaged` 的 `托管`（术语表 §1.9 建议「管理サーバー」）。
+- **繁体的一个简体字**（P3）：`groupchat.invite.headingHint` 的 `昵` → `暱`；`playrooms.case.travel.subtitle` 的弯引号按台湾用法改为「」。
+- **文档数字**（P2）：第二波实际改动 36 个源文件（不是 38），两波合计 47 个（不是 49）。
+
+评审同时确认：默认简中渲染逐字不变（588 处 `t()` 调用源码重建比对 0 问题）、没有模块顶层 `t()`、没有按相等比较的中文标识符被翻译、没有持久化串被迁移、占位符四语言一致、好友关系判别值与群邀请识别两处渲染层改动安全。
+
 ## 2. 不翻译
 
 产品名与协议名保持原样：Pile In、Agent、Codex、Claude Code、Pi、Matrix、MCP、ACP、A2A、Live Activity、TestFlight、macOS、iOS。
@@ -468,6 +584,23 @@
 - 聊天正文里的线缆占位符 `[图片]` / `[附件]`（`apps/personal/server/friends-message-content.mjs` 等）随消息持久化，改动会破坏历史消息与客户端解析。
 - `apps/personal/server/group-routing.mjs` 的中文路由正则与 `agent-avatar.mjs` 按中文角色词取头像色：中文在这里是行为依据。
 - `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 中文键名（操作 / 发起人 / 群名 / 成员 / 分工 / 附件）由界面与模型共读，改名需要单独设计。
+- 好友诊断报告正文（`apps/personal/src/friends-diagnostics.ts`）只进支持报告，不在界面渲染，保留中文；其中的 `step` 已按语言渲染。
+- `apps/personal/server/chat-tools.mjs` 的 `preview.params.arguments` 的取值（「临时组队并开始」「创建群聊」「添加群成员」「发送群消息」「发送给伙伴（本人可见）」）与 `decision.title/summary/choices[].label`、`playrooms.mjs` 的清单项与 `agentName`/`hostName` 默认值、`roomie.mjs` 的默认描述与消息正文：都写入 store 或随消息持久化，按写入时的语言保存。
+- `apps/personal/server/remote-nodes.mjs` 的 `来源设备`：随 `inspect()` 的 `agentInfo.source` 写入 `remote_node` store，翻译会造成「写入一种语言、读出另一种」。
+- `apps/personal/server/agent-card-sharing.mjs` 的 `访客`：写入 `agent_card_conversations.nickname` 的默认值。
+- `apps/personal/server/friends-account.mjs` 的 `Pile In 用户` 与 `Pile In 登录验证码`：前者是联系人默认名，后者是一次性外发的邮件内容。
+
+### 2.2 改为语言中立信号（不再按中文比较）
+
+以下值过去由客户端按中文字面量比较，现已改为服务端下发的判别值；中文本身随后可以随请求语言翻译：
+
+- 审批来源占位标签「来源待核对」（`apps/personal/server/messenger.mjs` 的 `approvals()`）：`source` 增加 `unverified` 布尔值，`apps/personal/src/approval-identity.ts` 读它，不再比较标签文本。
+- MCP 握手被拒时提示里的「浏览器授权」（`integrations.mjs`、`index.mjs`）：`APIError` 的 `hint` 为 `browser_authorization`，`apps/personal/src/integration-errors.ts` 读它，不再在消息里找词。
+
+### 2.3 构建或运行时约束下保留的中文
+
+- `apps/desktop/src/main/worker.mjs` 的启动失败提示：utility process 的纯 `.mjs`，构建只复制它本身、运行时不带 `packages/i18n/dist`，且该串经 `startup_error` IPC 传给主进程；要翻译必须同时改 IPC 契约与构建脚本。
+- `apps/desktop/src/renderer/guest/index.html` 的静态 `<title>`：该页运行 `apps/personal/src/guest.tsx`，它在运行时用 `playrooms.page.title` 覆盖标题，与 `friends.html` 的做法一致。
 
 ## 3. 语气与写法
 

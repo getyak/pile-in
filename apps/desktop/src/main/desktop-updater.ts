@@ -1,5 +1,6 @@
 import type { DesktopUpdate } from "@agentstudio/personal/desktop-contract";
 import type { UpdateRelease } from "./update-release";
+import { t } from "../shared/locale";
 
 const pollInterval = 4 * 60 * 60_000;
 const waitInterval = 10_000;
@@ -127,7 +128,7 @@ export class DesktopUpdater {
       }
     } catch {
       if (signal.aborted) return;
-      this.publish("error", this.file ? "更新未能完成，点击重试" : "下载或校验失败，点击重试");
+      this.publish("error", this.file ? t("desktopupdate.failed") : t("desktopupdate.downloadFailed"));
     }
   }
 

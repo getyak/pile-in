@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { NativeIntegrationReply } from "@agentstudio/personal/desktop-contract";
+import { t } from "../shared/locale";
 
 export function localExecutionEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...env, PATH: [env.PATH, join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].filter(Boolean).join(delimiter) };
@@ -18,35 +19,35 @@ export class LocalLoginHost {
   constructor(private options: { env?: NodeJS.ProcessEnv; onChanged(): void; timeoutMs?: number }) {}
 
   begin(agentId: "codex" | "claude"): NativeIntegrationReply {
-    if (process.env.AGENTROOM_AUTOMATION_MODE === "background") return { state: "failed", message: "后台验收不打开登录浏览器，请使用明确协调的可见验收。" };
-    if (this.stopped) return { state: "failed", message: "应用正在退出，没有开始新的登录。" };
+    if (process.env.AGENTROOM_AUTOMATION_MODE === "background") return { state: "failed", message: t("desktopstatus.login.automationNoBrowser") };
+    if (this.stopped) return { state: "failed", message: t("desktopstatus.login.quitting") };
     for (const flow of this.flows.values()) if (flow.agentId === agentId && flow.progress.state === "waiting") return flow.progress;
     const env = localExecutionEnv(this.options.env);
     const command = agentId === "codex" ? env.AGENTSTUDIO_CODEX_BIN || "codex" : "claude";
     const candidates = command.includes("/") ? [command] : String(env.PATH).split(delimiter).filter(Boolean).map(path => join(path, command));
     const executable = candidates.find(path => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } });
-    if (!executable) return { state: "failed", message: "没有找到这个助手，请先安装后重新检查" };
+    if (!executable) return { state: "failed", message: t("desktopstatus.login.assistantNotFound") };
     const flowId = randomUUID();
-    const progress: NativeIntegrationReply = { flowId, state: "waiting", message: "请在助手打开的浏览器页面中完成登录，随后回到这里检查。没有切换模型提供方。" };
+    const progress: NativeIntegrationReply = { flowId, state: "waiting", message: t("desktopstatus.login.completeInBrowser") };
     // Ignore all output: it may contain short-lived login links or credentials.
     const child = spawn(realpathSync(executable), agentId === "codex" ? ["login"] : ["auth", "login"], { env, stdio: "ignore", windowsHide: true });
     const flow: Flow = { agentId, child, progress, timer: setTimeout(() => {
       if (flow.progress.state !== "waiting") return;
-      flow.progress = { flowId, state: "failed", message: "这次登录等待已结束。可以重新检查登录状态，已有配置不会删除。" };
+      flow.progress = { flowId, state: "failed", message: t("desktopstatus.login.waitEnded") };
       this.terminate(flow); this.options.onChanged();
     }, this.options.timeoutMs || 300_000) };
     flow.timer.unref(); this.flows.set(flowId, flow);
-    child.once("error", () => { clearTimeout(flow.timer); flow.progress = { flowId, state: "failed", message: "助手登录没有启动，请检查安装后重试" }; this.options.onChanged(); });
+    child.once("error", () => { clearTimeout(flow.timer); flow.progress = { flowId, state: "failed", message: t("desktopstatus.login.didNotStart") }; this.options.onChanged(); });
     child.once("close", code => {
       clearTimeout(flow.timer); if (flow.killTimer) clearTimeout(flow.killTimer);
       if (flow.progress.state === "waiting") flow.progress = { flowId, state: code === 0 ? "ready" : "failed",
-        message: code === 0 ? "登录过程已结束，请重新检查并点击使用这个助手。" : "助手没有确认登录，请重新检查或重试。" };
+        message: code === 0 ? t("desktopstatus.login.finished") : t("desktopstatus.login.notConfirmed") };
       this.options.onChanged();
     });
     return progress;
   }
 
-  status(id: string): NativeIntegrationReply { return this.flows.get(id)?.progress || { state: "failed", message: "登录等待已结束，请重新检查状态。" }; }
+  status(id: string): NativeIntegrationReply { return this.flows.get(id)?.progress || { state: "failed", message: t("desktopstatus.login.waitEndedStatus") }; }
   cancel(id: string): NativeIntegrationReply {
     const flow = this.flows.get(id);
     if (!flow) return { state: "cancelled", flowId: id };

@@ -1,3 +1,4 @@
+import { t } from "../../shared/locale";
 import { EventType, type MatrixEvent } from "matrix-js-sdk";
 import { matrixContactCardBody, readMatrixContactCard, type MatrixMessage } from "../../../../personal/src/matrix-contract";
 import { welcomeContactCaption } from "../../shared/official-welcome";
@@ -12,7 +13,7 @@ export function officialWelcomeCard(event: MatrixEvent, roomId: string): MatrixM
   const card = readMatrixContactCard({ mxid: sender, name: displayname }) ?? readMatrixContactCard({ mxid: sender, name: defaultName });
   if (!card) return;
   return { id, sender, senderName: card.name, sentAt: event.getTs(),
-    text: matrixContactCardBody(card, welcomeContactCaption), contactCard: card, welcomeContact: true };
+    text: matrixContactCardBody(card, t("matrixclient.welcome.caption")), contactCard: card, welcomeContact: true };
 }
 
 export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: MatrixMessage[], roomId: string, ownMembership?: MatrixEvent) {

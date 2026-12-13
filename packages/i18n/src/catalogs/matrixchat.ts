@@ -207,7 +207,7 @@ export default {
     "composer.placeholderAskAgent": "問 Agent…",
     "composer.placeholderSendCardOrAsk": "傳送名片或輸入問題…",
     "composer.placeholderSendCard": "按 Enter 傳送名片…",
-    "error.originalUnrecoverable": "原发送记录无法恢复。请先核对对方是否已收到消息。",
+    "error.originalUnrecoverable": "原發送紀錄無法恢復。請先核對對方是否已收到訊息。",
   },
   ja: {
     "error.mentionGone": "メンションされたフレンドはすでに会話にいません。",
@@ -272,6 +272,6 @@ export default {
     "composer.placeholderAskAgent": "Agent に質問…",
     "composer.placeholderSendCardOrAsk": "カードを送るか質問を入力…",
     "composer.placeholderSendCard": "Enter でカードを送信…",
-    "error.originalUnrecoverable": "原发送记录无法恢复。请先核对对方是否已收到消息。",
+    "error.originalUnrecoverable": "元の送信記録を復元できません。先に相手がメッセージを受け取ったか確認してください。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

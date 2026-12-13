@@ -1,4 +1,5 @@
 import { APIError } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const string = (maxLength = 4000) => ({ type: 'string', minLength: 1, maxLength });
 const list = (maxItems = 32) => ({ type: 'array', items: string(240), maxItems });
@@ -27,7 +28,7 @@ export const artifactTools = mode => ARTIFACT_TOOLS.filter(tool => mode === 'wor
 export function validateArtifactInput(schema, value, path = 'arguments') {
   const types = Array.isArray(schema.type) ? schema.type : [schema.type];
   const type = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value;
-  const fail = () => { throw new APIError(400, 'invalid_tool_input', `${path} 不符合工具参数要求`); };
+  const fail = () => { throw new APIError(400, 'invalid_tool_input', t('serverrun.artifact.tool.invalidInput', { path })); };
   if (!types.includes(type)) fail();
   if (schema.enum && !schema.enum.includes(value)) fail();
   if (type === 'string' && (value.length < (schema.minLength || 0) || value.length > (schema.maxLength || 2_000_000))) fail();

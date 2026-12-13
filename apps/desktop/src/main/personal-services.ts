@@ -7,6 +7,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { NotSentError, SERVICES, type AvatarImage, type ConnectorSummary, type DirectConnectorEvent, type LoginProgress, type ServiceId, type NativeApproval } from "./connectors/types";
 import type { InboundMessage } from "./connectors/protocol";
 import type { ConnectorsEnv } from "./connectors/manager";
+import { t } from "../shared/locale";
 
 export type PersonalServiceInstance = { instanceId: string; name: string; url: string; token: string; service?: ServiceId };
 export type PersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: PersonalServiceInstance[] };
@@ -78,7 +79,7 @@ export class PersonalServices {
   }
 
   services() {
-    return SERVICES.map((service) => ({ ...service, notice: "使用服务自身已有对话；不会导入历史。需要在原服务处理的决定不会自动批准。" }));
+    return SERVICES.map((service) => ({ ...service, notice: t("desktopstatus.services.notice") }));
   }
   hasUnresolvedTasks() { return this.storageFault || this.manifest.tasks.some(task => unresolved(task)) || Boolean(this.manifest.approvals?.some(card => card.state === "pending")); }
   hasPendingLogin() {
@@ -143,12 +144,12 @@ export class PersonalServices {
   async publicProgress(flowId: string): Promise<PublicPersonalServicesProgress> {
     const progress = await this.progress(flowId);
     if (progress.state === "ready") return { state: "ready", instances: progress.instances.map(({ instanceId, name }) => ({ instanceId, name })) };
-    if (progress.state === "failed" && /This account has no Grok Bot/.test(progress.message)) return { state: "failed", message: "这次登录的账号没有可连接的 Grok Bot。请核对是否使用了原 App 中的同一个账号；已有连接保留。" };
-    if (progress.state === "failed" && /^Grok sign-in timed out/.test(progress.message)) return { state: "failed", message: "这次 Grok 登录已超时，旧链接已失效。请重新连接，并只使用新一轮登录页面。" };
-    if (progress.state === "failed") return { state: "failed", message: /^Sign-in page (could not load|load timed out)/.test(progress.message) ? "登录页面未能载入，请检查网络后重新连接；已有登录信息与连接保留。" : "登录未完成，请检查原服务的登录页面或重新连接；已有连接仍保留。" };
-    if (progress.state === "input") return { state: "input", message: "请按原服务的说明完成连接。凭据仅保存在本机。", label: progress.label, secret: progress.secret,
-      ...(progress.link ? { link: progress.link } : {}), ...(progress.error ? { error: "服务未接受此次输入，请核对后重试。" } : {}) };
-    if (progress.state === "choose") return { state: "choose", message: "选择你要接入的个人助手", choices: progress.choices };
+    if (progress.state === "failed" && /This account has no Grok Bot/.test(progress.message)) return { state: "failed", message: t("desktopstatus.services.noGrokBotAccount") };
+    if (progress.state === "failed" && /^Grok sign-in timed out/.test(progress.message)) return { state: "failed", message: t("desktopstatus.services.grokSignInTimedOut") };
+    if (progress.state === "failed") return { state: "failed", message: /^Sign-in page (could not load|load timed out)/.test(progress.message) ? t("desktopstatus.services.signInPageFailedToLoad") : t("desktopstatus.services.signInIncomplete") };
+    if (progress.state === "input") return { state: "input", message: t("desktopstatus.services.followInstructions"), label: progress.label, secret: progress.secret,
+      ...(progress.link ? { link: progress.link } : {}), ...(progress.error ? { error: t("desktopstatus.services.inputRejected") } : {}) };
+    if (progress.state === "choose") return { state: "choose", message: t("desktopstatus.services.chooseAssistant"), choices: progress.choices };
     if (progress.state === "waiting") {
       let link: { label: string; url: string } | undefined;
       if (progress.link) try {
@@ -157,15 +158,15 @@ export class PersonalServices {
         const allowed = ["challenge", "uuid", "mode", "redirectTarget", "supportsSelectedTeamLogin"];
         if ((url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1")) && !url.username && !url.password && !url.hash
           && url.origin === base.origin && url.pathname === `${base.pathname.replace(/\/$/, "")}/loginDeepControl` && url.searchParams.has("challenge") && url.searchParams.has("uuid")
-          && [...url.searchParams.keys()].every(key => allowed.includes(key))) link = { label: "本次 Grok 登录链接", url: url.href };
+          && [...url.searchParams.keys()].every(key => allowed.includes(key))) link = { label: t("connections.flow.grokLoginLink"), url: url.href };
       } catch { /* Never expose callback URLs, credentials or malformed links. */ }
       const grok = /Grok sign-in/i.test(progress.message);
-      const message = grok ? /interrupted/.test(progress.message) ? "暂未查到登录回执，正在重试同一次请求。请保留当前登录页，不必重新登录。"
-        : /browser unavailable/.test(progress.message) ? "登录页面未能自动打开。请复制本次登录链接，在常用浏览器中完成验证。"
-        : "请完成本次 Grok 登录；收到服务回执后才会接入。原 App 已登录仍需授权这个连接。"
-        : /^Loading sign-in page/.test(progress.message) ? "正在载入登录页面，准备好后会打开窗口。首次加载可能较慢，可以随时取消。"
-        : /checking|connecting|creating/i.test(progress.message) ? "正在核对账号与可用助手…" : "请在原服务的登录页面完成验证，完成后会自动接入。";
-      return { state: "waiting", message, ...(link ? { link, expiresAt: progress.expiresAt } : {}), ...(progress.actions ? { actions: progress.actions.map(action => ({ ...action, label: action.id === "api-key" ? "改用访问密钥" : action.label })) } : {}) };
+      const message = grok ? /interrupted/.test(progress.message) ? t("desktopstatus.services.receiptNotFoundYet")
+        : /browser unavailable/.test(progress.message) ? t("desktopstatus.services.signInPageDidNotOpen")
+        : t("desktopstatus.services.completeGrokSignIn")
+        : /^Loading sign-in page/.test(progress.message) ? t("desktopstatus.services.loadingSignInPage")
+        : /checking|connecting|creating/i.test(progress.message) ? t("desktopstatus.services.checkingAccount") : t("desktopstatus.services.verifyInOriginal");
+      return { state: "waiting", message, ...(link ? { link, expiresAt: progress.expiresAt } : {}), ...(progress.actions ? { actions: progress.actions.map(action => ({ ...action, label: action.id === "api-key" ? t("desktopstatus.services.useAccessKey") : action.label })) } : {}) };
     }
     return { state: "cancelled" };
   }
@@ -179,8 +180,8 @@ export class PersonalServices {
   async remove(instanceId: string) {
     await this.initialize();
     if (!validId.test(instanceId) || !this.manager!.registrations().some((entry) => entry.instanceId === instanceId)) throw new Error("Unknown personal service instance");
-    if (this.manifest.tasks.some((task) => task.instanceId === instanceId && unresolved(task))) throw new Error("该连接仍有执行或待核查结果，请先在原服务核查，不能移除核查渠道");
-    if (this.manifest.approvals?.some(card => card.instanceId === instanceId && card.state === "pending")) throw new Error("该连接仍有待处理审批，请先处理后再移除");
+    if (this.manifest.tasks.some((task) => task.instanceId === instanceId && unresolved(task))) throw new Error(t("desktopstatus.services.connectionHasUnresolvedWork"));
+    if (this.manifest.approvals?.some(card => card.instanceId === instanceId && card.state === "pending")) throw new Error(t("desktopstatus.services.connectionHasPendingApproval"));
     await this.manager!.remove(instanceId);
     this.avatarImages.delete(instanceId);
   }
@@ -193,7 +194,7 @@ export class PersonalServices {
     this.stopping = true;
     await this.initializing?.catch(() => {});
     if (this.server && !this.storageFault) {
-      for (const task of this.manifest.tasks) if (unresolved(task) && !task.approvalWait && !this.manifest.approvals?.some(card => card.instanceId === task.instanceId && card.replyTo === task.messageId)) { task.state = "unknown"; task.uncertain = true; task.updatedAt = now(); task.explanation = "应用已关闭，原服务执行尚未确认；不会自动重发。"; }
+      for (const task of this.manifest.tasks) if (unresolved(task) && !task.approvalWait && !this.manifest.approvals?.some(card => card.instanceId === task.instanceId && card.replyTo === task.messageId)) { task.state = "unknown"; task.uncertain = true; task.updatedAt = now(); task.explanation = t("desktopstatus.services.appClosedUnconfirmed"); }
       try { this.save(); } catch { /* durable prior records remain for restart reconciliation */ }
     }
     try { if (this.manager) await this.manager.stop(); }
@@ -249,11 +250,11 @@ export class PersonalServices {
         if (!task.uncertain && ["working", "input-required"].includes(task.state) && (task.approvalWait || knownApproval)) {
           this.sends.set(task.id, { accepted: true, completionReady: task.state === "working" && task.text.length > 0, buffered: [] }); continue;
         }
-        task.state = "unknown"; task.uncertain = true; task.updatedAt = now(); task.explanation = "应用已重启。原服务可能已收到内容；只保留查询，不自动重发。";
+        task.state = "unknown"; task.uncertain = true; task.updatedAt = now(); task.explanation = t("desktopstatus.services.appRestartedUnconfirmed");
       }
     }
     const server = createServer((req, res) => { void this.handle(req, res).catch(() => {
-      if (!res.headersSent) this.json(res, 500, { error: { code: "personal_service_error", message: "个人服务响应未能确认" } });
+      if (!res.headersSent) this.json(res, 500, { error: { code: "personal_service_error", message: t("desktopstatus.services.responseUnconfirmed") } });
     }); });
     try {
       await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(this.manifest.chosenPort, "127.0.0.1", resolve); });
@@ -265,14 +266,14 @@ export class PersonalServices {
       if (this.options.createManager) manager = await this.options.createManager({ directory: this.directory, partitionPrefix: "persist:agentstudio-personal-services", onEvent });
       else {
         const { safeStorage } = await import("electron");
-        if (!safeStorage.isEncryptionAvailable()) throw new Error("系统凭据加密不可用；未开始登录，请恢复后重试");
+        if (!safeStorage.isEncryptionAvailable()) throw new Error(t("desktopstatus.services.keychainUnavailable"));
         const { ConnectorManager, connectorsEnvFromProcess } = await import("./connectors/manager");
         manager = new ConnectorManager({ ...(this.options.env ?? connectorsEnvFromProcess()), port: 0 }, this.directory,
           { partitionPrefix: "persist:agentstudio-personal-services", eventSink: onEvent, disableTracing: true });
       }
       try { await manager.start(); } catch (error) { await manager.stop().catch(() => {}); throw error; }
       if (existsSync(join(this.directory, "connectors.bin")) && !manager.registrations().length) {
-        await manager.stop(); throw new Error("保存的个人连接未能恢复，原凭据文件已保留；请恢复系统凭据访问后重试");
+        await manager.stop(); throw new Error(t("desktopstatus.services.savedConnectionsNotRestored"));
       }
       this.manager = manager;
       for (const entry of manager.registrations()) this.secrets.add(entry.token);
@@ -288,7 +289,7 @@ export class PersonalServices {
   private taskResult(task: TaskRecord) {
     return { kind: "task", id: task.id, contextId: task.instanceId,
       status: { state: task.state, timestamp: task.updatedAt, ...(task.explanation ? { message: { kind: "message", role: "agent", messageId: `${task.id}_status`, parts: [{ kind: "text", text: task.explanation }] } } : {}) },
-      ...(task.state === "completed" ? { artifacts: [{ artifactId: `${task.id}_result`, name: "服务返回内容", parts: [{ kind: "text", text: task.text.join("\n\n") }] }] } : {}),
+      ...(task.state === "completed" ? { artifacts: [{ artifactId: `${task.id}_result`, name: t("desktopstatus.services.resultName"), parts: [{ kind: "text", text: task.text.join("\n\n") }] }] } : {}),
       metadata: { source: "personal-service", receiptScope: "single_active_service_conversation", uncertain: Boolean(task.uncertain), replayAllowed: false } };
   }
   private async handle(req: IncomingMessage, res: ServerResponse) {
@@ -363,7 +364,7 @@ export class PersonalServices {
     // Return a durable terminal task so the caller can read it back instead of
     // losing the receipt and classifying this as an uncertain external send.
     if (this.manager!.list().find((entry) => entry.id === instanceId)?.status !== "ready") {
-      task.state = "failed"; task.explanation = "服务尚未就绪，本次内容未发送。请等连接恢复后发送新消息。";
+      task.state = "failed"; task.explanation = t("desktopstatus.services.notReadyToSend");
       this.manifest.tasks.push(task); this.save();
       return this.json(res, 200, { jsonrpc: "2.0", id: body.id, result: this.taskResult(task) });
     }
@@ -384,10 +385,10 @@ export class PersonalServices {
       if (this.stopping) return;
       if (error instanceof NotSentError) {
         this.sends.delete(task.id); task.state = "failed"; task.uncertain = false; task.updatedAt = now();
-        task.explanation = "原服务还有待处理的对话，本次新消息未发送。请先处理原任务。"; this.save(); return;
+        task.explanation = t("desktopstatus.services.pendingConversation"); this.save(); return;
       }
       this.sends.delete(task.id); task.state = "unknown"; task.uncertain = true; task.updatedAt = now();
-      task.explanation = "发送响应未能确认，原服务可能已收到。请在原服务核查；不会自动重发。"; this.save();
+      task.explanation = t("desktopstatus.services.sendUnconfirmed"); this.save();
     }
   }
   private event(instanceId: string, raw: DirectConnectorEvent) {
@@ -426,7 +427,7 @@ export class PersonalServices {
       const relatedSend = related && this.sends.get(related.id);
       if (relatedSend && !relatedSend.accepted) { relatedSend.buffered.push(raw); this.save(); return; }
       if (related && card.state === "pending" && relatedSend?.accepted) {
-        related.approvalWait = true; related.state = "input-required"; related.explanation = "Grok Bot 等待你选择审批卡上的选项。";
+        related.approvalWait = true; related.state = "input-required"; related.explanation = t("desktopstatus.services.grokWaitingForChoice");
         this.sends.get(related.id)!.completionReady = false;
       }
       this.save(); return;
@@ -439,13 +440,13 @@ export class PersonalServices {
     const event = raw.type === "message" ? { ...raw, text: this.clean(raw.text) } : raw;
     if (event.type === "input_required" && event.messageId === task.messageId) {
       send.completionReady = false;
-      task.state = "input-required"; task.explanation = "服务需要你在原服务处理一个步骤；此处不会自动选择或批准。";
+      task.state = "input-required"; task.explanation = t("desktopstatus.services.needsStep");
     } else if (event.type === "uncertain" && event.messageId === task.messageId) {
-      task.state = "unknown"; task.uncertain = true; task.explanation = "服务回复归属或执行状态未能确认。请在原服务核查；不会自动重发。";
+      task.state = "unknown"; task.uncertain = true; task.explanation = t("desktopstatus.services.replyAttributionUnknown");
     } else if (event.type === "message") {
       if (event.history) return;
       if (event.from_user) {
-        task.state = "unknown"; task.uncertain = true; task.explanation = "原服务出现另一条用户消息，回复归属无法确定。请在原服务核查；不会自动覆盖或重发。";
+        task.state = "unknown"; task.uncertain = true; task.explanation = t("desktopstatus.services.anotherUserMessage");
       } else if (event.reply_to === task.messageId && event.text.trim()) {
         task.text.push(event.text);
         if (task.state === "working" && !event.provisional) send.completionReady = true;
@@ -453,7 +454,7 @@ export class PersonalServices {
       // Uncorrelated replies, history and autonomous provider messages are never results.
     } else if (event.type === "approval_request") {
       send.completionReady = false;
-      task.state = "input-required"; task.explanation = "服务需要你处理一个决定。请打开原服务核对；此处不会自动选择或批准。";
+      task.state = "input-required"; task.explanation = t("desktopstatus.services.needsDecision");
     } else if (event.type === "status" && event.state === "working" && task.state === "input-required") {
       task.state = "working"; task.approvalWait = false; task.explanation = undefined;
       // Earlier partial text cannot complete the resumed phase on an idle-only event.

@@ -1,4 +1,4 @@
-import { t } from "@agentstudio/i18n";
+import { activeLocale, t } from "@agentstudio/i18n";
 import { desktopBridge } from "./native";
 import type { DesktopMethod } from "./desktop-contract";
 import { beginBrowserFriendsAuth } from "./friends-browser-auth";
@@ -23,13 +23,13 @@ export async function api<T>(
       if (path === "/friends") throw friendsTransportError(error);
       throw error;
     });
-    const result = response.body as { error?: { message?: string; code?: string; requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number } } | null;
+    const result = response.body as { error?: { message?: string; code?: string; requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number; hint?: string } } | null;
     if (response.status < 200 || response.status >= 300)
       throw new RequestError(
         result?.error?.message ?? t("common.error.workspaceUnreachable"),
         result?.error?.code ?? "request_failed",
         response.status,
-        path === "/friends" ? result?.error : undefined,
+        { ...(path === "/friends" ? result?.error : undefined), ...(result?.error?.hint ? { hint: result.error.hint } : {}) },
       );
     return response.body as T;
   }
@@ -42,8 +42,7 @@ export async function api<T>(
     const response = await fetch(`/api${path}`, {
       signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       method: method ?? (body === undefined ? "GET" : "POST"),
-      headers:
-        body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: { "Accept-Language": activeLocale(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (path === "/friends") return await readFriendsResponse<T>(response);
@@ -53,6 +52,7 @@ export async function api<T>(
         result?.error?.message ?? t("common.error.cannotComplete"),
         result?.error?.code ?? "request_failed",
         response.status,
+        { ...(result?.error?.hint ? { hint: result.error.hint } : {}) },
       );
     return result as T;
   } catch (error) {

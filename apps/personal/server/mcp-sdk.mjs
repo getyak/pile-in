@@ -2,14 +2,15 @@ import { MCPClient, StreamableHTTPClientTransport } from './integration-sdks.mjs
 import { canonical, connectionBinding } from './decisions.mjs';
 import { integrationURL } from './integrations.mjs';
 import { APIError, connectionIdentity, id, now } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const maxResponseBytes = 2_000_000;
 const timeoutMs = 15_000;
-const invalidReply = () => new APIError(502, 'invalid_remote_response', '远端未返回有效的对应 JSON-RPC 结果');
+const invalidReply = () => new APIError(502, 'invalid_remote_response', t('serverconnect.mcp.invalidReply'));
 
 function requireVersion(version) {
-  if (!versions.includes(version)) throw new APIError(502, 'unsupported_mcp_version', '此版本的 MCP 工具发现仅支持 2025-03-26 至 2025-11-25 握手协议');
+  if (!versions.includes(version)) throw new APIError(502, 'unsupported_mcp_version', t('serverconnect.mcp.versionUnsupported'));
   return version;
 }
 
@@ -42,7 +43,7 @@ class PersonalMCPTransport extends StreamableHTTPClientTransport {
     this.onmessage = (message, extra) => {
       if (this.received) return;
       if (Object.hasOwn(message, 'id')) {
-        if (message.method) return this.fail(new APIError(502, 'unsupported_server_request', '此版本不支持 MCP 服务端反向请求'));
+        if (message.method) return this.fail(new APIError(502, 'unsupported_server_request', t('serverrun.remote.serverRequestUnsupported')));
         if (message.id !== this.wireId) {
           if (!this.responseIsSSE) this.fail(invalidReply());
           return;
@@ -71,7 +72,7 @@ function boundedResponse(response, sse, fail) {
     transform(chunk, controller) {
       bytes += chunk.byteLength;
       if (bytes > maxResponseBytes) {
-        const error = new APIError(502, 'remote_response_limit', '远端响应超过 2 MB，结果尚未确认');
+        const error = new APIError(502, 'remote_response_limit', t('serverrun.remote.responseTooLarge'));
         controller.error(error);
         fail(error);
         return;
@@ -119,7 +120,7 @@ async function exchange(store, connection, method, params, requestId, signal, as
       const posted = options.method === 'POST' && JSON.parse(options.body);
       const postedMethod = posted?.method;
       if (new URL(url).href !== endpoint.href || !postedMethod || postedMethod !== permitted[sent++]) {
-        throw new APIError(502, 'unsupported_mcp_exchange', 'MCP 请求超出本次传输范围');
+        throw new APIError(502, 'unsupported_mcp_exchange', t('serverconnect.mcp.exchangeOutOfScope'));
       }
       combined.throwIfAborted();
       const headers = new Headers(options.headers);
@@ -128,7 +129,7 @@ async function exchange(store, connection, method, params, requestId, signal, as
         for (const [key, value] of Object.entries(store.vault.authorization(target))) headers.set(key, value);
         if (claimExact) {
           if (canonical(posted.params) !== canonical(params) || canonical(store.vault.redact(params)) !== canonical(params)) {
-            throw new APIError(409, 'effect_changed', '本次传输的参数与批准内容不一致，未发送');
+            throw new APIError(409, 'effect_changed', t('serverconnect.mcp.parametersChanged'));
           }
           claimExact();
         }
@@ -141,11 +142,11 @@ async function exchange(store, connection, method, params, requestId, signal, as
         response = await fetch(endpoint, { ...options, headers, redirect: 'error',
           signal: options.signal ? AbortSignal.any([combined, options.signal]) : combined });
       } catch {
-        throw new APIError(502, 'remote_transport_failed', 'MCP 连接中断，结果尚未确认');
+        throw new APIError(502, 'remote_transport_failed', t('serverconnect.mcp.transportInterrupted'));
       }
       const reject = async error => { await response.body?.cancel().catch(() => {}); throw error; };
       if (postedMethod === 'notifications/initialized') {
-        if (response.status !== 202 && response.status !== 204) return reject(new APIError(502, 'mcp_initialize_failed', 'MCP 初始化通知未被接受'));
+        if (response.status !== 202 && response.status !== 204) return reject(new APIError(502, 'mcp_initialize_failed', t('serverconnect.mcp.initializeRejected')));
         await response.body?.cancel().catch(() => {});
         return new Response(null, { status: response.status });
       }
@@ -155,19 +156,19 @@ async function exchange(store, connection, method, params, requestId, signal, as
         // retried here; the workspace records the state and the next use
         // renews the grant instead of failing the same way.
         if (response.status === 401 && store.mcpUnauthorized?.(target) === true) {
-          return reject(new APIError(401, 'mcp_authorization_required', '这个服务的授权已失效，请重新授权后再使用'));
+          return reject(new APIError(401, 'mcp_authorization_required', t('serverconnect.oauth.authorizationExpired')));
         }
-        const error = new APIError(502, 'remote_http_error', `远端返回 HTTP ${response.status}，结果尚未确认`);
+        const error = new APIError(502, 'remote_http_error', t('serverconnect.remote.httpStatusUnconfirmed', { status: response.status }));
         error.upstreamStatus = response.status;
         return reject(error);
       }
       const sessionId = response.headers.get('mcp-session-id');
       if (initialization && sessionId && store.vault.redactString(sessionId) !== sessionId) {
-        return reject(new APIError(502, 'credential_echo_in_session', '服务会话标识回显了凭据，已拒绝保存'));
+        return reject(new APIError(502, 'credential_echo_in_session', t('serverconnect.mcp.credentialEcho')));
       }
       const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
       transport.responseIsSSE = type === 'text/event-stream';
-      if (!transport.responseIsSSE && type !== 'application/json') return reject(new APIError(502, 'unsupported_response', '远端必须返回 application/json 或 text/event-stream'));
+      if (!transport.responseIsSSE && type !== 'application/json') return reject(new APIError(502, 'unsupported_response', t('serverrun.remote.contentTypeUnsupported')));
       if (!response.body || response.status === 202) return reject(invalidReply());
       return boundedResponse(response, transport.responseIsSSE, transport.fail);
     },
@@ -186,10 +187,10 @@ async function exchange(store, connection, method, params, requestId, signal, as
     return store.vault.redact(result);
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
-    if (deadline.aborted) throw new APIError(502, 'remote_timeout', 'MCP 远端未在时限内返回，结果尚未确认');
+    if (deadline.aborted) throw new APIError(502, 'remote_timeout', t('serverconnect.mcp.remoteTimeout'));
     if (failed.signal.aborted) throw failed.signal.reason;
     if (error instanceof APIError) throw error;
-    if (Number.isInteger(error?.code)) throw new APIError(502, 'remote_rejected', `远端拒绝请求（代码 ${error.code}），未确认任何外部效果`);
+    if (Number.isInteger(error?.code)) throw new APIError(502, 'remote_rejected', t('serverrun.remote.rejected', { code: error.code }));
     throw invalidReply();
   } finally {
     await client.close();
@@ -206,7 +207,7 @@ export async function initializeMCP(store, connection, signal, persist = true, o
   // A rotation this handshake performed is the same connection with a new
   // credential; any other identity change happened while it was running.
   if (!current || (rotated ? current.credentialRef !== rotated.credentialRef : canonical(connectionIdentity(current)) !== canonical(connectionIdentity(connection)))) {
-    throw new APIError(409, 'approval_identity_changed', '握手期间连接已移除或更换凭据，未恢复旧连接');
+    throw new APIError(409, 'approval_identity_changed', t('serverconnect.mcp.connectionReplaced'));
   }
   return store.put('connection', { ...current, ...initialized });
 }
@@ -221,19 +222,19 @@ export async function readMCPCatalog(store, connection, signal, persist = true, 
     configured = await initializeMCP(store, { ...configured, initializedAt: null, sessionId: null }, signal, persist, onServerName);
     result = await list();
   }
-  if (!Array.isArray(result?.tools)) throw new APIError(502, 'invalid_remote_response', '远端未返回 tools 数组');
+  if (!Array.isArray(result?.tools)) throw new APIError(502, 'invalid_remote_response', t('serverconnect.mcp.toolsMissing'));
   const tools = [...result.tools], cursors = new Set();
   let catalogBytes = Buffer.byteLength(JSON.stringify(result.tools));
   while (result.nextCursor !== undefined && result.nextCursor !== null) {
-    if (typeof result.nextCursor !== 'string' || !result.nextCursor || cursors.has(result.nextCursor) || cursors.size >= 20 || tools.length >= 1000) throw new APIError(502, 'invalid_tool_catalog', '工具目录分页无效或超过上限，未使用不完整目录');
+    if (typeof result.nextCursor !== 'string' || !result.nextCursor || cursors.has(result.nextCursor) || cursors.size >= 20 || tools.length >= 1000) throw new APIError(502, 'invalid_tool_catalog', t('serverconnect.mcp.catalogPageInvalid'));
     cursors.add(result.nextCursor);
     result = await list({ cursor: result.nextCursor });
-    if (!Array.isArray(result?.tools)) throw new APIError(502, 'invalid_tool_catalog', '工具目录分页未返回 tools');
+    if (!Array.isArray(result?.tools)) throw new APIError(502, 'invalid_tool_catalog', t('serverconnect.mcp.catalogPageMissingTools'));
     catalogBytes += Buffer.byteLength(JSON.stringify(result.tools));
-    if (catalogBytes > maxResponseBytes) throw new APIError(502, 'invalid_tool_catalog', '完整工具目录超过 2 MB，未使用不完整目录');
+    if (catalogBytes > maxResponseBytes) throw new APIError(502, 'invalid_tool_catalog', t('serverconnect.mcp.catalogTooLarge'));
     tools.push(...result.tools);
   }
-  if (tools.length > 1000 || tools.some(tool => !tool || typeof tool.name !== 'string') || new Set(tools.map(tool => tool.name)).size !== tools.length) throw new APIError(502, 'invalid_tool_catalog', '工具目录超过上限或存在重复、无效工具');
+  if (tools.length > 1000 || tools.some(tool => !tool || typeof tool.name !== 'string') || new Set(tools.map(tool => tool.name)).size !== tools.length) throw new APIError(502, 'invalid_tool_catalog', t('serverconnect.mcp.catalogInvalid'));
   // The catalog belongs to the saved connection, which a renewal during this
   // read may have replaced.
   const saved = persist && typeof store.get === 'function' ? store.get('connection', configured.id) : null;
@@ -266,7 +267,7 @@ export function callMCPTool(store, connection, params, signal, requestId, assert
   return exchange(store, connection, 'tools/call', params, requestId, signal, () => {
     const current = store.get('connection', connection.id);
     if (!current || canonical(connectionBinding(current)) !== canonical(connectionBinding(connection))) {
-      throw new APIError(403, 'mcp_access_changed', '工具连接已改变');
+      throw new APIError(403, 'mcp_access_changed', t('serverconnect.mcp.connectionChanged'));
     }
     assertAccess();
   }, claimExact);
