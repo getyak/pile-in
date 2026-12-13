@@ -1716,7 +1716,11 @@ struct RoomComputerSetup: View {
                 if let url = setupURL {
                     Section {
                         Text("Open this link on your computer. Sign in with the same account and follow the steps to run Codex or Pi. On Windows, use WSL 2.")
-                        Text(url.absoluteString).font(.footnote.monospaced()).textSelection(.enabled)
+                        if let host = url.host() {
+                            Label(host, systemImage: "globe")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Button {
                             UIPasteboard.general.url = url
                             copied = true

@@ -483,12 +483,14 @@ struct RoomRestoringView: View {
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 34)
+                .padding(.top, 16)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
             .roomList()
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarVisibility(.visible, for: .navigationBar)
         }
         .task {
             do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
