@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { APIError, terminal } from './store.mjs';
 import { currentTaskTeam } from './task-identity.mjs';
 
@@ -81,13 +82,13 @@ export function appendOptions(store, thread) {
 
 export function withdrawSupplement(store, thread, messageId, stamp) {
   const message = thread.messages.find(item => item.id === messageId);
-  if (!message || message.role !== 'user' || message.contactId !== SELF) throw new APIError(404, 'not_found', '找不到这条补充');
-  if (message.withdrawnAt) throw new APIError(409, 'already_withdrawn', '这条补充已经取回');
+  if (!message || message.role !== 'user' || message.contactId !== SELF) throw new APIError(404, 'not_found', t('servererrors.supplement_missing'));
+  if (message.withdrawnAt) throw new APIError(409, 'already_withdrawn', t('servererrors.already_withdrawn'));
   const runs = thread.runs.filter(run => run.messageId === message.id);
-  if (!runs.length) throw new APIError(409, 'nothing_queued', '这条消息没有排队中的补充');
-  if (planMessage(thread, message)) throw new APIError(409, 'supplement_is_plan', '这条消息是任务计划本身，不能取回');
-  if ((message.attachments || []).some(attachment => attachment.media)) throw new APIError(409, 'supplement_has_attachment', '带附件的补充不能取回');
-  if (!runs.every(run => undispatchedRun(store, run))) throw new APIError(409, 'supplement_dispatched', '这条补充已经派发，无法取回');
+  if (!runs.length) throw new APIError(409, 'nothing_queued', t('servererrors.nothing_queued'));
+  if (planMessage(thread, message)) throw new APIError(409, 'supplement_is_plan', t('servererrors.supplement_is_plan'));
+  if ((message.attachments || []).some(attachment => attachment.media)) throw new APIError(409, 'supplement_has_attachment', t('servererrors.supplement_has_attachment'));
+  if (!runs.every(run => undispatchedRun(store, run))) throw new APIError(409, 'supplement_dispatched', t('servererrors.supplement_dispatched'));
   for (const run of runs) Object.assign(run, { status: 'cancelled', finishedAt: stamp, error: '已取回，未派发' });
   message.withdrawnAt = stamp;
   thread.summary = '已取回一条尚未派发的补充';

@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -6,8 +7,8 @@ import { APIError, digest, now } from './store.mjs';
 
 const receiptKind = 'caller_project_result_save';
 const ownerKind = 'caller_project_result_owner';
-const denied = () => new APIError(403, 'project_scope', '请选择已在你的工作区登记的项目目录');
-const changed = () => new APIError(409, 'project_export_changed', '原保存请求或项目文件已变化，请核对后重试');
+const denied = () => new APIError(403, 'project_scope', t('servererrors.project_scope'));
+const changed = () => new APIError(409, 'project_export_changed', t('servererrors.project_export_changed'));
 
 const sameProject = (a, b) => a.root === b.root && a.inode === b.inode && a.device === b.device;
 const publicReceipt = ({ projectId, projectName, filename, sha256, savedAt }) => ({ projectId, projectName, filename, sha256, savedAt });

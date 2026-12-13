@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest } from './store.mjs';
 import { assistantReadPosition } from './unread.mjs';
 
@@ -211,7 +212,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       const contact = messenger.publicContact(requireAgent(agentId));
       const run = thread.runs.findLast(run => run.messageId === messageId);
       if (run?.id !== runId || contact.availability !== 'ready' || !retryableRun(thread, message, run, contact)) {
-        throw new APIError(409, 'owned_workspace_retry_unavailable', '原回复当前无法重新运行，请在原会话核对');
+        throw new APIError(409, 'owned_workspace_retry_unavailable', t('servererrors.owned_workspace_retry_unavailable'));
       }
       if (run.mode === 'codex') store.assertExecutorReady(run.localAgentId);
       const retry = messenger.retryMessageRun(thread, run);

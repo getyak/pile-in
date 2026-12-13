@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { APIError, id } from './store.mjs';
 import { friendsOrigin } from './friends-service.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
@@ -15,7 +16,7 @@ const labelIdPattern = /^label_[a-f0-9-]{36}$/;
 const profileCodePattern = /^AR(?:-[0-9A-F]{4}){3}$/;
 const mxid = value => value.length <= 255 && /^@[^:\s/?#]+:[^\s/?#]+$/u.test(value);
 const roomId = value => value.length <= 255 && /^![^\s/?#]+$/u.test(value);
-const invalidTarget = () => new APIError(400, 'contact_label_target_invalid', '联系人或 Agent 的标签目标无效');
+const invalidTarget = () => new APIError(400, 'contact_label_target_invalid', t('servererrors.contact_label_target_invalid'));
 const normalizedNameKey = name => name.toLowerCase();
 
 function readTarget(value) {
@@ -86,10 +87,10 @@ function update(state, input) {
     for (const key of Object.keys(assignments)) unassign(assignments, key, labelId);
     return true;
   }
-  if (labelIndex < 0) throw new APIError(404, 'contact_label_not_found', '找不到这个标签，请刷新后重试');
+  if (labelIndex < 0) throw new APIError(404, 'contact_label_not_found', t('servererrors.contact_label_not_found'));
   if (labels[labelIndex].name === name) return false;
   if (labels.some(label => label.id !== labelId && normalizedNameKey(label.name) === normalizedNameKey(name))) {
-    throw new APIError(409, 'contact_label_name_conflict', '这个标签名称已存在，请换一个名称');
+    throw new APIError(409, 'contact_label_name_conflict', t('servererrors.contact_label_name_conflict'));
   }
   labels[labelIndex].name = name;
   return true;
@@ -99,12 +100,12 @@ export function changeContactLabels(store, body) {
   const { action, labelId } = body;
   const fields = typeof action === 'string' && Object.hasOwn(actions, action) ? actions[action] : [];
   if (!fields.length || Object.keys(body).length !== fields.length + 1 || !fields.every(field => Object.hasOwn(body, field))) {
-    throw new APIError(400, 'contact_label_action_invalid', '标签操作参数无效');
+    throw new APIError(400, 'contact_label_action_invalid', t('servererrors.contact_label_action_invalid'));
   }
   const target = fields.includes('target') ? readTarget(body.target) : undefined;
   const name = fields.includes('name') ? readContactLabelName(body.name) : undefined;
   if (fields.includes('labelId') && (typeof labelId !== 'string' || !labelIdPattern.test(labelId))) {
-    throw new APIError(400, 'contact_label_id_invalid', '请选择一个有效的标签');
+    throw new APIError(400, 'contact_label_id_invalid', t('servererrors.contact_label_id_invalid'));
   }
   return store.transaction(() => {
     if (action === 'assign' && target.contactId) store.require('contact', target.contactId);

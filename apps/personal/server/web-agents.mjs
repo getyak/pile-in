@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { APIError } from './store.mjs';
@@ -21,15 +22,15 @@ const fields = {
   recheck: ['agentId', 'jobId'],
   retry: ['agentId', 'jobId'],
 };
-const invalid = () => new APIError(400, 'web_agent_input', '请检查 Agent 请求');
+const invalid = () => new APIError(400, 'web_agent_input', t('servererrors.web_agent_input'));
 // A refused search names the search term, so a reader does not go looking for a problem in their message.
-const invalidSearch = () => new APIError(400, 'web_agent_search_query', '搜索词不能为空，不能超过 100 个字符，也不能包含不可见的控制字符。');
-const unavailable = () => new APIError(404, 'web_agent_unavailable', '找不到这个 Agent 或会话记录');
-const unresolved = () => new APIError(409, 'web_agent_result_unresolved', '请先核查上一条远程任务的结果。');
-const conflict = () => new APIError(409, 'web_agent_conflict', '请求状态已改变，请刷新后重试');
+const invalidSearch = () => new APIError(400, 'web_agent_search_query', t('servererrors.web_agent_search_query'));
+const unavailable = () => new APIError(404, 'web_agent_unavailable', t('servererrors.web_agent_unavailable'));
+const unresolved = () => new APIError(409, 'web_agent_result_unresolved', t('servererrors.web_agent_result_unresolved'));
+const conflict = () => new APIError(409, 'web_agent_conflict', t('servererrors.web_agent_conflict'));
 // A turn that is still queued or running is why a second message cannot be sent, so it says so instead of
 // reporting a state conflict the reader cannot act on.
-const busy = () => new APIError(409, 'web_agent_busy', '上一条消息还在处理中，请等它完成或先停止。');
+const busy = () => new APIError(409, 'web_agent_busy', t('servererrors.web_agent_busy'));
 // A retry has to be replay-safe: the same failed turn always derives the same client id, so a repeated click, or a
 // response that never arrived, returns the turn it already created instead of dispatching the remote task twice.
 const retryClientId = (owner, agent, source) => {
@@ -119,13 +120,13 @@ const clip = (value, limit) => {
 };
 
 // A refused attachment names the file and the limit it broke, so the reader can fix it without guessing.
-const fileProblem = (name, detail) => new APIError(400, 'web_agent_file', `${name} ${detail}`);
-const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || '附件';
+const fileProblem = message => new APIError(400, 'web_agent_file', message);
+const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || t('servererrors.file_default');
 
 function normalizeFiles(value) {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw invalid();
-  if (value.length > 3) throw new APIError(400, 'web_agent_file', '最多添加 3 个文件');
+  if (value.length > 3) throw new APIError(400, 'web_agent_file', t('servererrors.web_agent_file'));
   let bytes = 0;
   const files = [];
   for (const file of value) {
@@ -133,12 +134,12 @@ function normalizeFiles(value) {
         file.name.length > 100 || /[\\/\u0000-\u001f\u007f]/u.test(file.name) ||
         invalidControl.test(file.text) || Object.keys(file).some(key => !['name', 'text'].includes(key))) throw invalid();
     const name = printableName(file.name);
-    if (!fileTypes.test(file.name)) throw fileProblem(name, '不是受支持的文本文件（.txt、.md、.csv、.tsv、.json、.log、.yaml、.yml）');
+    if (!fileTypes.test(file.name)) throw fileProblem(t('servererrors.file_type', { name }));
     const size = Buffer.byteLength(file.text);
-    if (!size) throw fileProblem(name, '是空文件');
-    if (size > maxFileBytes) throw fileProblem(name, `超过单个文件 ${maxFileBytes / 1024} KB 的上限`);
+    if (!size) throw fileProblem(t('servererrors.file_empty', { name }));
+    if (size > maxFileBytes) throw fileProblem(t('servererrors.file_size', { name, limit: maxFileBytes / 1024 }));
     bytes += size;
-    if (bytes > maxAttachmentBytes) throw new APIError(400, 'web_agent_file', `附件合计超过 ${maxAttachmentBytes / 1024} KB 的上限`);
+    if (bytes > maxAttachmentBytes) throw new APIError(400, 'web_agent_file', t('servererrors.attachment_total', { limit: maxAttachmentBytes / 1024 }));
     files.push({ name: file.name, text: file.text });
   }
   return files;
@@ -410,7 +411,7 @@ export class WebAgentService {
     const old = readReceipt();
     if (old) return receiptView(old);
     if (hosted) {
-      if (processorVersion !== hosted.version) throw new APIError(409, 'pile_in_ai_processor_changed', '云端处理方已更新，请查看说明后重发。');
+      if (processorVersion !== hosted.version) throw new APIError(409, 'pile_in_ai_processor_changed', t('servererrors.pile_in_ai_processor_changed'));
       if (files !== undefined) throw invalid();
       validatePileInAiQuestion(text);
     }

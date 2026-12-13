@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -95,7 +96,7 @@ export class PersonalStore {
 
   require(kind, key) {
     const value = this.get(kind, key);
-    if (!value) throw new APIError(404, 'not_found', '找不到这条记录');
+    if (!value) throw new APIError(404, 'not_found', t('servererrors.record_missing'));
     return value;
   }
 
@@ -141,7 +142,7 @@ export class PersonalStore {
   assertExecutorReady(agentId) {
     const threads = this.list('thread');
     this.reconcileMatrixOwnAgentStops(threads);
-    if (threads.some(thread => thread.runs.some(run => run.stopUnconfirmed && (run.localAgentId || 'codex') === agentId)) || this.list('play_job').some(job => job.backend === agentId && ['unknown', 'stopping'].includes(job.status)) || this.list('agent_card_execution_fence').some(job => job.backend === agentId)) throw new APIError(409, 'local_agent_stop_unconfirmed', '这个本机助手的停止状态尚未确认，请先核查原任务或邀请房间；没有再次启动执行');
+    if (threads.some(thread => thread.runs.some(run => run.stopUnconfirmed && (run.localAgentId || 'codex') === agentId)) || this.list('play_job').some(job => job.backend === agentId && ['unknown', 'stopping'].includes(job.status)) || this.list('agent_card_execution_fence').some(job => job.backend === agentId)) throw new APIError(409, 'local_agent_stop_unconfirmed', t('servererrors.local_agent_stop_unconfirmed'));
   }
 
   reconcileMatrixOwnAgentStops(threads = this.list('thread')) {
@@ -193,7 +194,7 @@ export class PersonalStore {
 
   idempotent(route, key, input, fn, previousInput) {
     if (typeof key !== 'string' || key.length < 8 || key.length > 160) {
-      throw new APIError(400, 'bad_request', 'clientId 必须是 8–160 字符的唯一请求标识');
+      throw new APIError(400, 'bad_request', t('servererrors.client_id_invalid'));
     }
     const fingerprint = digest(JSON.stringify(input));
     return this.transaction(() => {
@@ -201,7 +202,7 @@ export class PersonalStore {
       if (previous) {
         if (previous.fingerprint !== fingerprint &&
             (previousInput === undefined || previous.fingerprint !== digest(JSON.stringify(previousInput)))) {
-          throw new APIError(409, 'idempotency_conflict', '相同 clientId 的请求内容不同');
+          throw new APIError(409, 'idempotency_conflict', t('servererrors.idempotency_conflict'));
         }
         return JSON.parse(previous.body);
       }
@@ -212,10 +213,10 @@ export class PersonalStore {
   }
 
   replay(route, key, input) {
-    if (typeof key !== 'string' || key.length < 8 || key.length > 160) throw new APIError(400, 'bad_request', 'clientId 必须是 8–160 字符的唯一请求标识');
+    if (typeof key !== 'string' || key.length < 8 || key.length > 160) throw new APIError(400, 'bad_request', t('servererrors.client_id_invalid'));
     const previous = this.db.prepare('SELECT fingerprint,body FROM idempotency WHERE route=? AND key=?').get(route, key);
     if (!previous) return { found: false };
-    if (previous.fingerprint !== digest(JSON.stringify(input))) throw new APIError(409, 'idempotency_conflict', '相同 clientId 的请求内容不同');
+    if (previous.fingerprint !== digest(JSON.stringify(input))) throw new APIError(409, 'idempotency_conflict', t('servererrors.idempotency_conflict'));
     return { found: true, value: JSON.parse(previous.body) };
   }
 
@@ -310,9 +311,9 @@ export class PersonalStore {
   }
 
   appendRun(thread, input) {
-    if (thread.taskTeam?.finishedAt) throw new APIError(409, 'task_team_finished', '这次任务已经结束');
+    if (thread.taskTeam?.finishedAt) throw new APIError(409, 'task_team_finished', t('servererrors.task_team_finished'));
     if (thread.runs.some((run) => (thread.kind !== 'group' || run.contactId === input.contactId) && (this.unresolved(run) || run.requiresReconciliation))) {
-      throw new APIError(409, 'unknown_execution', '原任务执行结果尚未确认，请先核查，补充内容不会重新提交该操作');
+      throw new APIError(409, 'unknown_execution', t('servererrors.unknown_execution'));
     }
     const pending = thread.runs.filter((run) => run.status === 'needs_input' && (thread.kind !== 'group' || run.contactId === input.contactId));
     if (!input.preservePending && (!input.reuseMessageId || (thread.kind === 'group' && input.contactId))) for (const previous of pending) {

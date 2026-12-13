@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { mkdir, readdir, lstat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolSessions } from './tool-sessions.mjs';
@@ -30,7 +31,7 @@ export function addGroupReplyFile(store, files, args) {
       files.reduce((total, file) => total + Buffer.byteLength(file.text), Buffer.byteLength(text)) > maximumGeneratedReplyBytes ||
       store.vault.redact(name) !== name ||
       store.vault.redact(text) !== text || files.some(file => file.name === name)) {
-    throw new APIError(400, 'invalid_group_reply_file', '请选择未重复使用的文件名，每个文件最多 48 KiB，本条回复合计最多 80 KiB');
+    throw new APIError(400, 'invalid_group_reply_file', t('servererrors.invalid_group_reply_file'));
   }
   files.push({ name, text });
   return { staged: true, name };
@@ -77,7 +78,7 @@ export function createPlayExecutor(store, options = {}) {
         return structuredClone(context);
       }, {
         validate: (_identity, name, args) => {
-          if (signal.aborted) throw new APIError(401, 'invalid_session', '本次工具会话已经失效');
+          if (signal.aborted) throw new APIError(401, 'invalid_session', t('servererrors.invalid_session'));
           options.authorize?.(job);
           if (name === 'room_read' && Object.keys(args).length) throw new Error('Room read takes no arguments');
         },
