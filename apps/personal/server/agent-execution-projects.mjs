@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -6,12 +7,12 @@ import { APIError, digest, terminal } from './store.mjs';
 const ownerId = 'self';
 const inherit = 'inherit';
 const cliAgents = new Set(['codex', 'claude', 'pi']);
-const unavailable = (message = '这段会话无法使用本机工作目录') => new APIError(409, 'working_directory_unavailable', message);
+const unavailable = (message = t('servererrors.directoryUnavailable')) => new APIError(409, 'working_directory_unavailable', message);
 const bindingOf = contact => JSON.stringify(contact?.binding || null);
 const registry = 'agent_execution_project';
 const preferences = 'agent_execution_preference';
-const invalid = () => new APIError(400, 'invalid_directory', '请检查工作目录设置');
-const changed = () => new APIError(409, 'directory_conflict', '目录或使用情况已变化，请刷新后重试');
+const invalid = () => new APIError(400, 'invalid_directory', t('servererrors.invalidDirectory'));
+const changed = () => new APIError(409, 'directory_conflict', t('servererrors.directoryConflict'));
 const live = run => !terminal.includes(run.status) || run.requiresReconciliation || run.stopUnconfirmed;
 
 async function exists(path) {
@@ -31,7 +32,7 @@ export class AgentExecutionProjects {
   }
 
   assertEnabled() {
-    if (!this.enabled) throw new APIError(404, 'not_found', '本机桌面工作区才提供运行目录设置');
+    if (!this.enabled) throw new APIError(404, 'not_found', t('servererrors.directoryDesktopOnly'));
   }
 
   contact(contactId) {
@@ -54,7 +55,7 @@ export class AgentExecutionProjects {
   project(projectId) {
     const permitted = typeof projectId === 'string' && this.store.get('agent_execution_project', projectId);
     const project = permitted && this.store.get('project_resource', projectId);
-    if (!project) throw unavailable('请通过桌面的目录选择器登记这个项目');
+    if (!project) throw unavailable(t('servererrors.directoryRegister'));
     return project;
   }
 
@@ -100,7 +101,7 @@ export class AgentExecutionProjects {
 
   remoteSelection(thread, key) {
     const match = this.remoteChoices(thread).find(item => item.key === key);
-    if (!match) throw new APIError(403, 'directory_revoked', '此工作目录已不再对你的其他设备开放');
+    if (!match) throw new APIError(403, 'directory_revoked', t('servererrors.directoryRevoked'));
     return { ...this.snapshot(this.peer(thread), match.projectId), remoteKey: key };
   }
 
@@ -147,9 +148,9 @@ export class AgentExecutionProjects {
 
   checkSharedName(projectId, name) {
     const shared = this.sharedDirectories().filter(item => item.projectId !== projectId);
-    if (shared.length >= 64) throw unavailable('最多开放 64 个工作目录');
+    if (shared.length >= 64) throw unavailable(t('servererrors.directoryLimit'));
     if (!name.trim() || name.length > 80 || /[\\/\p{Cc}\p{Cf}]/u.test(name) || shared.some(item => item.name === name)) {
-      throw unavailable('请先设置一个简短且不重复的目录名称');
+      throw unavailable(t('servererrors.directoryName'));
     }
   }
 
@@ -177,7 +178,7 @@ export class AgentExecutionProjects {
       }
       this.store.put(registry, { ...record, grant: action === 'enable' ? { scope, nonce: randomUUID() } : null });
     } else if (action === 'forget' || action === 'replace') {
-      if (entry.busy) throw unavailable('任务还在使用这个目录，请在任务结束后再操作');
+      if (entry.busy) throw unavailable(t('servererrors.directoryBusy'));
       if (action === 'replace') {
         if (projectId === replacementId) throw invalid();
         this.project(replacementId);
@@ -230,7 +231,7 @@ export class AgentExecutionProjects {
   accept(thread, projectId) {
     const contact = this.peer(thread);
     if (projectId !== this.effective(thread.id, contact)) {
-      throw new APIError(409, 'working_directory_changed', '工作目录已调整，请核对后重新发送');
+      throw new APIError(409, 'working_directory_changed', t('servererrors.workingDirectoryChanged'));
     }
     return projectId === null ? null : this.snapshot(contact, projectId);
   }
@@ -246,7 +247,7 @@ export class AgentExecutionProjects {
         (run.workingProject.remoteKey && this.remoteSelection(thread, run.workingProject.remoteKey).projectId !== project.id)) throw changed();
     if (contact.id !== run.contactId || run.mode !== 'codex' || run.sharedGroup || run.agentSchedule || run.workspaceTrigger ||
         contact.binding.localAgentId !== run.localAgentId || bindingOf(contact) !== run.workingProject.binding) {
-      throw unavailable('本机 Agent 的运行绑定已变化，请重新发送');
+      throw unavailable(t('servererrors.directoryBinding'));
     }
     return { project, contact };
   }
@@ -255,15 +256,15 @@ export class AgentExecutionProjects {
     const { project } = this.authorize(thread, run);
     const directory = await this.projects.target(project.id, '', true).catch(() => null);
     if (!directory || String(directory.info.dev) !== project.device || String(directory.info.ino) !== project.inode) {
-      throw unavailable('工作目录已移动、替换或暂时不可访问，请重新选择');
+      throw unavailable(t('servererrors.directoryMoved'));
     }
     if (run.localAgentId === 'pi' && run.executionSnapshot?.runtime?.protocol !== 'acp') {
       // Pi migrates legacy project commands before it checks project trust.
       const [commands, prompts] = await Promise.all([
         exists(join(directory.path, '.pi', 'commands')),
         exists(join(directory.path, '.pi', 'prompts')),
-      ]).catch(() => { throw unavailable('暂时无法核对 Pi 的项目目录，请检查目录权限'); });
-      if (commands && !prompts) throw unavailable('这个项目的 Pi 命令目录需要迁移，请先在 Pi 中处理');
+      ]).catch(() => { throw unavailable(t('servererrors.directoryVerify')); });
+      if (commands && !prompts) throw unavailable(t('servererrors.directoryMigrate'));
     }
     this.authorize(thread, run);
     return directory.path;

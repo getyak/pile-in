@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { spawn as nativeSpawn, execFileSync } from 'node:child_process';
 import { access, mkdir, readFile, realpath, lstat, writeFile, chmod } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -47,7 +48,7 @@ export async function boundedDownload(fetcher, href, {
   signal
 } = {}) {
   let url = webURL(href);
-  if (!url) fail(400, 'invalid_download', '下载地址不受支持');
+  if (!url) fail(400, 'invalid_download', t('serveractions.downloadUrl'));
   for (let redirects = 0; redirects <= 4; redirects++) {
     const response = await abortable(fetcher(url, {
       redirect: 'manual',
@@ -58,13 +59,13 @@ export async function boundedDownload(fetcher, href, {
     }), signal);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const next = webURL(new URL(response.headers.get('location') || '', url).href);
-      if (!next || redirects === 4) fail(502, 'invalid_redirect', '下载地址跳转不可用');
+      if (!next || redirects === 4) fail(502, 'invalid_redirect', t('serveractions.redirect'));
       url = next;
       continue;
     }
-    if (!response.ok) fail(502, 'download_failed', '暂时无法读取官方目录或版本');
+    if (!response.ok) fail(502, 'download_failed', t('serveractions.registryRead'));
     const declared = Number(response.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > limit) fail(413, 'download_too_large', '下载内容超过大小限制');
+    if (Number.isFinite(declared) && declared > limit) fail(413, 'download_too_large', t('serveractions.downloadLimit'));
     const chunks = [];
     let bytes = 0;
     if (response.body?.getReader) {
@@ -79,7 +80,7 @@ export async function boundedDownload(fetcher, href, {
           bytes += value.length;
           if (bytes > limit) {
             await reader.cancel();
-            fail(413, 'download_too_large', '下载内容超过大小限制');
+            fail(413, 'download_too_large', t('serveractions.downloadLimit'));
           }
           chunks.push(Buffer.from(value));
         }
@@ -93,18 +94,18 @@ export async function boundedDownload(fetcher, href, {
       }
     } else {
       const b = Buffer.from(await abortable(response.arrayBuffer(), signal));
-      if (b.length > limit) fail(413, 'download_too_large', '下载内容超过大小限制');
+      if (b.length > limit) fail(413, 'download_too_large', t('serveractions.downloadLimit'));
       chunks.push(b);
     }
     return Buffer.concat(chunks);
   }
-  fail(502, 'download_failed', '下载失败');
+  fail(502, 'download_failed', t('serveractions.downloadFailed'));
 }
 export async function ownedExecutable(root, path) {
   const realRoot = await realpath(root),
     real = await realpath(path);
-  if (real !== realRoot && !real.startsWith(realRoot + sep)) fail(400, 'escaped_install', '安装程序指向了版本目录之外');
-  if (!(await lstat(real)).isFile()) fail(400, 'invalid_executable', '安装结果没有可运行程序');
+  if (real !== realRoot && !real.startsWith(realRoot + sep)) fail(400, 'escaped_install', t('serveractions.installerOutside'));
+  if (!(await lstat(real)).isFile()) fail(400, 'invalid_executable', t('serveractions.missingExecutable'));
   await access(real, constants.X_OK);
   return real;
 }
@@ -255,11 +256,11 @@ export async function ownedDirectory(root, parts, {
   create = false
 } = {}) {
   const rootInfo = await lstat(root);
-  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) fail(400, 'unsafe_directory', '安装目录包含外部链接，未改动链接目标');
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) fail(400, 'unsafe_directory', t('serveractions.installLink'));
   const realRoot = await realpath(root);
   let directory = root;
   for (const part of parts) {
-    if (!safeRelative(part) || part.includes('/')) fail(400, 'unsafe_directory', '安装目录无效');
+    if (!safeRelative(part) || part.includes('/')) fail(400, 'unsafe_directory', t('serveractions.installDirectory'));
     directory = join(directory, part);
     if (create) {
       try {
@@ -272,7 +273,7 @@ export async function ownedDirectory(root, parts, {
     }
     const info = await lstat(directory),
       physical = await realpath(directory);
-    if (info.isSymbolicLink() || !info.isDirectory() || !physical.startsWith(realRoot + sep)) fail(400, 'unsafe_directory', '安装目录包含外部链接，未改动链接目标');
+    if (info.isSymbolicLink() || !info.isDirectory() || !physical.startsWith(realRoot + sep)) fail(400, 'unsafe_directory', t('serveractions.installLink'));
   }
   return directory;
 }
@@ -291,7 +292,7 @@ export async function installerEnvironment(root, inherited) {
   const userconfig = join(base, 'npmrc');
   try {
     const info = await lstat(userconfig);
-    if (info.isSymbolicLink() || !info.isFile()) fail(400, 'unsafe_directory', '安装配置文件包含外部链接，未改动链接目标');
+    if (info.isSymbolicLink() || !info.isFile()) fail(400, 'unsafe_directory', t('serveractions.configLink'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -353,7 +354,7 @@ export async function extractTarGzip(bytes, directory) {
       maxOutputLength: 512 * 1024 * 1024
     });
   } catch {
-    fail(400, 'invalid_archive', '无法解压安装包或解压大小超过限制');
+    fail(400, 'invalid_archive', t('serveractions.extractLimit'));
   }
   const seen = new Set();
   let total = 0,
@@ -363,33 +364,33 @@ export async function extractTarGzip(bytes, directory) {
     if (header.every(n => n === 0)) break;
     const field = (start, length) => header.subarray(start, start + length).toString('utf8').split('\0')[0];
     const checksumText = field(148, 8).trim();
-    if (!/^[0-7]+$/.test(checksumText)) fail(400, 'invalid_archive', '安装包校验头无效');
+    if (!/^[0-7]+$/.test(checksumText)) fail(400, 'invalid_archive', t('serveractions.checksumHeader'));
     const checksum = [...header].reduce((sum, n, index) => sum + (index >= 148 && index < 156 ? 32 : n), 0);
-    if (checksum !== Number.parseInt(checksumText, 8)) fail(400, 'invalid_archive', '安装包校验头无效');
+    if (checksum !== Number.parseInt(checksumText, 8)) fail(400, 'invalid_archive', t('serveractions.checksumHeader'));
     const prefix = field(345, 155),
       name = field(0, 100),
       raw = prefix ? `${prefix}/${name}` : name,
       path = safeRelative(raw.replace(/\/$/, '')),
       kind = field(156, 1) || '0';
-    if (++count > 10000) fail(400, 'unsafe_archive', '安装包条目过多');
+    if (++count > 10000) fail(400, 'unsafe_archive', t('serveractions.entryLimit'));
     const sizeText = field(124, 12).trim();
-    if (!/^[0-7]+$/.test(sizeText)) fail(400, 'invalid_archive', '安装包文件大小无效');
+    if (!/^[0-7]+$/.test(sizeText)) fail(400, 'invalid_archive', t('serveractions.packageSize'));
     const size = Number.parseInt(sizeText, 8);
-    if (!Number.isSafeInteger(size) || size < 0 || (total += size) > 512 * 1024 * 1024 || offset + 512 + size > tar.length) fail(400, 'invalid_archive', '安装包文件大小超限');
+    if (!Number.isSafeInteger(size) || size < 0 || (total += size) > 512 * 1024 * 1024 || offset + 512 + size > tar.length) fail(400, 'invalid_archive', t('serveractions.packageLimit'));
     // tar -C directory . commonly emits exactly one empty root-directory header.
     // It grants no path access and must not be confused with a file or a link.
     if (kind === '5' && (raw === '.' || raw === './')) {
-      if (size !== 0 || seen.has('')) fail(400, 'unsafe_archive', '安装包根目录条目无效');
+      if (size !== 0 || seen.has('')) fail(400, 'unsafe_archive', t('serveractions.packageRoot'));
       seen.add('');
       offset += 512;
       continue;
     }
-    if (!path || !['0', '5'].includes(kind) || seen.has(path)) fail(400, 'unsafe_archive', '安装包包含不受支持的路径、链接或条目');
+    if (!path || !['0', '5'].includes(kind) || seen.has(path)) fail(400, 'unsafe_archive', t('serveractions.packageEntry'));
     seen.add(path);
     const destination = resolve(directory, path);
-    if (!destination.startsWith(resolve(directory) + sep)) fail(400, 'unsafe_archive', '安装包路径越界');
+    if (!destination.startsWith(resolve(directory) + sep)) fail(400, 'unsafe_archive', t('serveractions.packagePath'));
     if (kind === '5') {
-      if (size !== 0) fail(400, 'invalid_archive', '安装包目录条目无效');
+      if (size !== 0) fail(400, 'invalid_archive', t('serveractions.packageDirectory'));
       await mkdir(destination, {
         recursive: true,
         mode: 0o700
@@ -406,7 +407,7 @@ export async function extractTarGzip(bytes, directory) {
     }
     offset += 512 + Math.ceil(size / 512) * 512;
   }
-  if (!count) fail(400, 'empty_archive', '安装包没有文件');
+  if (!count) fail(400, 'empty_archive', t('serveractions.packageEmpty'));
 }
 export async function installBinary(plan, directory, {
   fetch: fetcher,
@@ -416,7 +417,7 @@ export async function installBinary(plan, directory, {
     limit: MAX_DOWNLOAD_BYTES,
     signal
   });
-  if (createHash('sha256').update(bytes).digest('hex') !== plan.sha256.toLowerCase()) fail(400, 'checksum_mismatch', '安装包校验失败，没有启用新版本');
+  if (createHash('sha256').update(bytes).digest('hex') !== plan.sha256.toLowerCase()) fail(400, 'checksum_mismatch', t('serveractions.packageVerification'));
   const cmd = join(directory, plan.cmd);
   if (/\.(?:tar\.gz|tgz)(?:\?|$)/i.test(plan.archive)) {
     await extractTarGzip(bytes, directory);
@@ -436,13 +437,13 @@ export async function installBinary(plan, directory, {
 export async function npmExecutable(directory, plan) {
   const pkgDir = join(directory, 'node_modules', plan.package),
     body = JSON.parse(await readFile(join(pkgDir, 'package.json'), 'utf8'));
-  if (body.name !== plan.package || body.version !== plan.version) fail(400, 'package_mismatch', '安装结果与选定版本不同，没有启用');
+  if (body.name !== plan.package || body.version !== plan.version) fail(400, 'package_mismatch', t('serveractions.packageVersion'));
   const bins = typeof body.bin === 'string' ? {
     [plan.bin || plan.package.split('/').at(-1)]: body.bin
   } : body.bin;
-  if (!bins || typeof bins !== 'object') fail(400, 'missing_binary', '安装包未提供可运行助手');
+  if (!bins || typeof bins !== 'object') fail(400, 'missing_binary', t('serveractions.packageAssistant'));
   const relativeBin = bins[plan.bin] || Object.values(bins)[0];
-  if (!safeRelative(relativeBin)) fail(400, 'invalid_binary', '安装包可执行路径无效');
+  if (!safeRelative(relativeBin)) fail(400, 'invalid_binary', t('serveractions.executablePath'));
   const command = join(pkgDir, relativeBin);
   await chmod(command, 0o755);
   return ownedExecutable(directory, command);

@@ -530,7 +530,7 @@ export class MCPOAuth {
       // only used when it is a plain bounded token, so nothing a service wrote
       // freely reaches the record or the renderer.
       const refused = await readBoundedJSON(response);
-      throw new APIError(401, 'oauth_token_rejected', `服务没有签发令牌（${boundedErrorCode(refused?.error) ?? `HTTP ${response.status}`}）`);
+      throw new APIError(401, 'oauth_token_rejected', t('servererrors.oauthTokenRejected', { code: boundedErrorCode(refused?.error) ?? `HTTP ${response.status}` }));
     }
     const payload = await readBoundedJSON(response);
     if (!payload || typeof payload !== 'object') throw tokenUnknown();

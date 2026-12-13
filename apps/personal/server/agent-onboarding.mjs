@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { defaultAgentAvatar, normalizeAgentAvatar } from './agent-avatar.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,9 +44,9 @@ export class AgentOnboarding {
     if (Object.keys(body).some(k => !['clientId', 'agentId', 'configuration', 'goal', 'includeRecentMessages', 'includeMemories'].includes(k))) invalid('角色准备包含不支持的选项');
     for (const key of ['includeRecentMessages', 'includeMemories']) if (body[key] !== undefined && typeof body[key] !== 'boolean') invalid('请选择是否参考群聊和记忆');
     const agent = detected.agents.find(x => x.id === body.agentId);
-    if (!agent?.installed || !agent.execution.supported || agent.auth.status !== 'configured') throw new APIError(409, 'agent_unavailable', '请先安装并登录一个可执行的本机助手');
-    if (this.store.list('thread').some(t => t.runs.some(r => r.stopUnconfirmed && (r.localAgentId || 'codex') === body.agentId))) throw new APIError(409, 'stop_unconfirmed', '这个助手的停止状态尚未确认，请先核查原任务');
-    if (this.store.list('agent_onboarding').some(j => j.agentId === body.agentId && active.includes(j.status))) throw new APIError(409, 'onboarding_active', '这个助手已经在准备角色，请打开现有进度');
+    if (!agent?.installed || !agent.execution.supported || agent.auth.status !== 'configured') throw new APIError(409, 'agent_unavailable', t('servererrors.agentUnavailable'));
+    if (this.store.list('thread').some(t => t.runs.some(r => r.stopUnconfirmed && (r.localAgentId || 'codex') === body.agentId))) throw new APIError(409, 'stop_unconfirmed', t('servererrors.assistantStopPending'));
+    if (this.store.list('agent_onboarding').some(j => j.agentId === body.agentId && active.includes(j.status))) throw new APIError(409, 'onboarding_active', t('servererrors.onboardingActive'));
     let executionSnapshot;
     try { executionSnapshot = resolveExecution(agent.profile, body.configuration || {}); } catch (error) { invalid(error.message); }
     const goal = body.goal == null || body.goal === '' ? '' : value(body.goal, 1500, '使用目标');
@@ -83,7 +84,7 @@ export class AgentOnboarding {
     const check = () => { if (signal.aborted || this.store.require('agent_onboarding', job.id).status === 'cancelled') throw signal.reason || new Error('角色准备已取消'); };
     const invoke = async (prompt, phase) => {
       check();
-      if (this.store.list('thread').some(t => t.runs.some(r => r.stopUnconfirmed && (r.localAgentId || 'codex') === job.agentId))) throw new APIError(409, 'stop_unconfirmed_barrier', '这个助手的停止状态尚未确认，请先核查原任务');
+      if (this.store.list('thread').some(t => t.runs.some(r => r.stopUnconfirmed && (r.localAgentId || 'codex') === job.agentId))) throw new APIError(409, 'stop_unconfirmed_barrier', t('servererrors.assistantStopPending'));
       this.update(job.id, { status: phase });
       const workspace = join(this.store.dataDir, 'workspaces', `${run.id}-${phase}`); mkdirSync(workspace, { recursive: true, mode: 0o700 });
       const result = await (this.options.execute || executeLocalAgent)({ id: job.agentId, executionSnapshot: job.executionSnapshot, workspace, signal,
@@ -104,7 +105,7 @@ export class AgentOnboarding {
     } catch (error) {
       const stopUnconfirmed = error.code === 'stop_unconfirmed' || error.stopUnconfirmed;
       if (this.store.require('agent_onboarding', job.id).status !== 'cancelled' || stopUnconfirmed) this.update(job.id, { status: signal.aborted || stopUnconfirmed ? 'interrupted' : 'failed', error: this.store.vault.redactString(error.message || '角色准备未完成'), errorCode: error.code || 'onboarding_failed', suggestions: [] });
-      if (stopUnconfirmed) { const failure = new APIError(503, 'stop_unconfirmed', '本机助手的停止状态尚未确认，请先核查；没有再次派工。'); failure.stopUnconfirmed = true; throw failure; }
+      if (stopUnconfirmed) { const failure = new APIError(503, 'stop_unconfirmed', t('servererrors.stopUnconfirmed')); failure.stopUnconfirmed = true; throw failure; }
       throw error;
     }
   }
@@ -132,7 +133,7 @@ export class AgentOnboarding {
 
   adopt(jobId, suggestionId) {
     const job = this.store.require('agent_onboarding', jobId);
-    if (job.status !== 'completed' || job.probe.status !== 'passed') throw new APIError(409, 'onboarding_incomplete', '角色准备尚未完成，不能采用建议');
+    if (job.status !== 'completed' || job.probe.status !== 'passed') throw new APIError(409, 'onboarding_incomplete', t('servererrors.onboardingIncomplete'));
     const suggestion = job.suggestions.find(s => s.id === suggestionId);
     if (!suggestion) invalid('找不到这条角色建议');
     if (suggestion.contactId) return this.messenger.publicContact(this.store.require('contact', suggestion.contactId));

@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { APIError } from './store.mjs';
@@ -38,28 +39,28 @@ export class ToolSessions {
   async handle(request, response) {
     const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); response.end(JSON.stringify(body)); };
     try {
-      if (request.headers.origin || request.headers.host !== `127.0.0.1:${this.server.address().port}`) fail(403, 'invalid_origin', '工具接口仅接受本机执行器');
+      if (request.headers.origin || request.headers.host !== `127.0.0.1:${this.server.address().port}`) fail(403, 'invalid_origin', t('serveractions.localRunner'));
       const match = /^\/s\/([a-f0-9]{48})$/.exec(request.url || '');
       const entry = match && this.sessions.get(match[1]);
       const authorization = request.headers.authorization;
-      if (!entry || entry.expires < Date.now() || !authorization?.startsWith('Bearer ') || !timingSafeEqual(entry.tokenHash, fingerprint(authorization.slice(7)))) fail(401, 'invalid_session', '本次工具会话已经失效');
+      if (!entry || entry.expires < Date.now() || !authorization?.startsWith('Bearer ') || !timingSafeEqual(entry.tokenHash, fingerprint(authorization.slice(7)))) fail(401, 'invalid_session', t('serveractions.toolExpired'));
       if (request.method === 'GET') return send(200, { tools: entry.tools });
-      if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') fail(400, 'invalid_request', '需要 JSON 工具调用');
+      if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') fail(400, 'invalid_request', t('serveractions.toolJson'));
       const chunks = []; let size = 0;
-      for await (const chunk of request) { size += chunk.length; if (size > 2_000_000) fail(413, 'input_limit', '工具输入超过上限'); chunks.push(chunk); }
+      for await (const chunk of request) { size += chunk.length; if (size > 2_000_000) fail(413, 'input_limit', t('serveractions.toolSize')); chunks.push(chunk); }
       let input;
-      try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail(400, 'invalid_json', '工具输入不是有效 JSON'); }
-      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['name', 'arguments', 'callId'].includes(k)) || typeof input.callId !== 'string' || !input.callId || input.callId.length > 200 || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) fail(400, 'invalid_request', '工具调用缺少名称、参数或调用标识');
-      if (!entry.tools.some(tool => tool.name === input.name)) fail(403, 'tool_unavailable', '本次会话没有这个工具');
+      try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail(400, 'invalid_json', t('serveractions.invalidJson')); }
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['name', 'arguments', 'callId'].includes(k)) || typeof input.callId !== 'string' || !input.callId || input.callId.length > 200 || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) fail(400, 'invalid_request', t('serveractions.callFields'));
+      if (!entry.tools.some(tool => tool.name === input.name)) fail(403, 'tool_unavailable', t('serveractions.sessionTool'));
       entry.validate(entry.context, input.name, input.arguments, input.callId);
       const hash = fingerprint(JSON.stringify({ name: input.name, arguments: input.arguments })).toString('hex');
       const previous = entry.calls.get(input.callId);
-      if (previous && previous.hash !== hash) fail(409, 'idempotency_conflict', '同一工具调用标识的参数发生变化');
-      if (!previous && entry.calls.size >= 200) fail(429, 'budget_exceeded', '工具调用预算已用完');
+      if (previous && previous.hash !== hash) fail(409, 'idempotency_conflict', t('serveractions.callChanged'));
+      if (!previous && entry.calls.size >= 200) fail(429, 'budget_exceeded', t('serveractions.callBudget'));
       const record = previous || { hash, result: null }; if (!previous) entry.calls.set(input.callId, record);
       if (!record.result) {
         record.result = Promise.resolve().then(() => {
-          if (entry.controller.signal.aborted) fail(401, 'invalid_session', '本次工具会话已经失效');
+          if (entry.controller.signal.aborted) fail(401, 'invalid_session', t('serveractions.toolExpired'));
           return entry.handler({ ...entry.context, signal: entry.controller.signal }, input.name, input.arguments, input.callId);
         }).then(result => { if (!entry.retainResult(input.name)) record.result = null; return result; });
       }

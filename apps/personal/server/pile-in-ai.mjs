@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { APIError } from './store.mjs';
 
 export const pileInAiId = 'pile-in-ai';
@@ -112,8 +113,8 @@ export class PileInAiLedger {
 
   reserve(id, owner, config, now) {
     const status = this.state(owner, config, now);
-    if (status.state === 'quota') throw new APIError(429, 'pile_in_ai_quota', '今天的体验次数已用完。');
-    if (status.state !== 'ready') throw new APIError(503, 'pile_in_ai_unavailable', '云端助手暂时无法接收新消息，请稍后重试。');
+    if (status.state === 'quota') throw new APIError(429, 'pile_in_ai_quota', t('servererrors.pileInAiQuota'));
+    if (status.state !== 'ready') throw new APIError(503, 'pile_in_ai_unavailable', t('servererrors.pileInAiUnavailable'));
     this.db.prepare('INSERT INTO pile_in_ai_usage(id,owner,day,month,cost) VALUES (?,?,?,?,?)')
       .run(id, owner, status.day, status.month, status.reserved);
   }
@@ -159,7 +160,7 @@ function fits(messages) {
 
 export function validatePileInAiQuestion(question) {
   if (!fits([persona, { role: 'user', content: question }])) {
-    throw new APIError(400, 'pile_in_ai_message_too_long', '这条消息太长，请缩短后再发给云端助手。');
+    throw new APIError(400, 'pile_in_ai_message_too_long', t('servererrors.pileInAiMessageTooLong'));
   }
 }
 

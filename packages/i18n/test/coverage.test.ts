@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { coverage, coverageSummary } from "../src/coverage.js";
 import { namespaces } from "../src/catalogs/index.js";
+import { serverNamespaces } from "../src/catalogs/server/index.js";
 import type { NamespaceCatalogs } from "../src/types.js";
 
 describe("shipped catalogs", () => {
+  it("cover server messages and preserve all placeholders in every language", () => {
+    expect(coverage(serverNamespaces)).toEqual([]);
+  });
+
   it("translate every message into every shipped language", () => {
     expect(coverage(namespaces)).toEqual([]);
   });

@@ -1,8 +1,9 @@
+import { t } from './i18n.mjs';
 import {APIError} from './store.mjs';
 
 const icons=['room','spark','code','compass','leaf','coffee'];
 const colors=['teal','blue','violet','orange','rose'];
-const invalid=()=>{throw new APIError(400,'invalid_group_avatar','请选择提供的图案和配色，或重新选择一张 PNG、JPG、WebP 图片');};
+const invalid=()=>{throw new APIError(400,'invalid_group_avatar',t('servererrors.invalidGroupAvatar'));};
 
 /** Only bounded raster data is persisted; URLs and executable image formats are never accepted. */
 export function validateGroupAvatar(value){

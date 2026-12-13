@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
@@ -23,10 +24,10 @@ export const maximumOwnedApprovalPreviews = 24;
 const approvalCategories = new Set(['tool', 'agent', 'provider', 'permission', 'action']);
 const executionStates = new Set(['waiting-login', 'waiting-agent', 'running', 'needs-check', 'failed']);
 export const maximumWorkspaceResultBytes = 60_000;
-const invalid = () => new APIError(400, 'owned_workspace_invalid', '请检查工作区操作');
-const unavailable = () => new APIError(404, 'owned_workspace_unavailable', '这个工作区或 Agent 当前不可用');
-const conflicted = () => new APIError(409, 'owned_workspace_changed', '工作区状态已变化，请刷新后重试');
-const offline = () => new APIError(503, 'owned_workspace_offline', '来源 Mac 当前未连接');
+const invalid = () => new APIError(400, 'owned_workspace_invalid', t('servererrors.ownedWorkspaceInvalid'));
+const unavailable = () => new APIError(404, 'owned_workspace_unavailable', t('servererrors.ownedWorkspaceUnavailable'));
+const conflicted = () => new APIError(409, 'owned_workspace_changed', t('servererrors.ownedWorkspaceChanged'));
+const offline = () => new APIError(503, 'owned_workspace_offline', t('servererrors.ownedWorkspaceOffline'));
 
 export const ownedWorkspaceRelayActions = {
   'owned-workspace-submit': ['actorCode', 'sourceId', 'agentId', 'threadId', 'operation', 'clientId', 'text',
@@ -282,8 +283,8 @@ export class OwnedWorkspaceRelay {
 
   act(input, session, browser, token) {
     const isPublisher = publisherActions.has(input.action);
-    if (!session || isPublisher && browser) throw new APIError(401, 'friend_login_required', '请先登录 Pile In 账号');
-    if (input.actorCode !== session.code) throw new APIError(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+    if (!session || isPublisher && browser) throw new APIError(401, 'friend_login_required', t('servererrors.friendLoginRequired'));
+    if (input.actorCode !== session.code) throw new APIError(409, 'friend_login_changed', t('servererrors.friendLoginChanged'));
     const sourceId = validate(input.sourceId, identifier);
     return this.directory.transaction(() => {
       const now = this.clock();
@@ -423,7 +424,7 @@ export class OwnedWorkspaceRelay {
       AND (agent_id=?)=? AND (COALESCE(operation,'') IN ('approval-detail','approval-answer'))=?`)
       .get(source.owner, previewAgent, Number(preview), Number(approval));
     if (count.n >= (approval ? maximumQueuedApprovalDecisions : preview ? maximumQueuedPreviews : maximumQueuedChatCommands)) {
-      throw new APIError(429, 'owned_workspace_busy', '目前有较多未完成的工作区操作');
+      throw new APIError(429, 'owned_workspace_busy', t('servererrors.ownedWorkspaceBusy'));
     }
     let queued = operation;
     if (operation.operation === 'approval-answer') {

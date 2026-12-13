@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { constants } from 'node:fs';
 import { open, mkdir, lstat, realpath, readFile, stat } from 'node:fs/promises';
 import { join, dirname, isAbsolute } from 'node:path';
@@ -7,7 +8,7 @@ import { digest, APIError } from './store.mjs';
 
 export const PI_CONVERSATION_VERSION='0.85.1';
 const MAX_FILE_BYTES=64*1024*1024;
-const invalid=()=>new APIError(409,'conversation_session_invalid','原会话文件或回执无法核对，已保留原任务，没有重新发送');
+const invalid=()=>new APIError(409,'conversation_session_invalid',t('servererrors.conversationSessionInvalid'));
 const textOf=content=>typeof content==='string'?content:(content || []).filter(x=>x.type==='text').map(x=>x.text || '').join('');
 
 async function directory(path) {

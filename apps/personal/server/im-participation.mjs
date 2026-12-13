@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { APIError, now } from './store.mjs';
 
 export const REACTIONS = Object.freeze(['👍', '❤️', '😂', '🎉', '🤔', '👀', '✅']);
@@ -10,7 +11,7 @@ export function participationDecision(output, run) {
   try { decision = JSON.parse(output); } catch { /* Markdown remains valid in ordinary direct/explicit chat. */ }
   const strict = strictParticipation(run);
   if (!strict && (!hasIMPolicy(run) || !decision || !['reply', 'reaction', 'silence'].includes(decision.action))) return { action: 'reply', text: output };
-  const invalid = () => { throw new APIError(502, 'invalid_participation_decision', 'Agent 没有返回有效的 IM 参与决定；未发布回复，也未将失败当作静默。'); };
+  const invalid = () => { throw new APIError(502, 'invalid_participation_decision', t('servererrors.invalidParticipationDecision')); };
   if (!decision || typeof decision !== 'object' || Array.isArray(decision)) invalid();
   const group = run.conversationSnapshot?.kind === 'group';
   if (decision.action === 'reply' && Object.keys(decision).every(key => key === 'action' || key === 'text' || (group && key === 'replyTo')) &&
@@ -21,7 +22,7 @@ export function participationDecision(output, run) {
   }
   if (decision.action === 'reaction' && Object.keys(decision).every(key => ['action', 'emoji'].includes(key)) && REACTIONS.includes(decision.emoji)) return { action: 'reaction', emoji: decision.emoji };
   if (decision.action === 'silence' && Object.keys(decision).every(key => ['action', 'reason'].includes(key)) && typeof decision.reason === 'string' && decision.reason.trim() && decision.reason.length <= 1000) {
-    if (run.imPolicy?.allowSilence === false || run.responsePolicy === 'always') throw new APIError(502, 'silence_disabled', '本次 IM 设置不允许静默，Agent 尚未给出有效回应');
+    if (run.imPolicy?.allowSilence === false || run.responsePolicy === 'always') throw new APIError(502, 'silence_disabled', t('servererrors.silenceDisabled'));
     return { action: 'silence', reason: decision.reason.trim() };
   }
   invalid();

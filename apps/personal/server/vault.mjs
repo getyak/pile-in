@@ -1,16 +1,17 @@
+import { t } from './i18n.mjs';
 import { randomBytes, randomUUID, createCipheriv, createDecipheriv, createHmac } from 'node:crypto';
 import { mkdirSync, chmodSync, lstatSync, readFileSync, readdirSync, openSync, writeFileSync, fsyncSync, closeSync, linkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { APIError } from './store.mjs';
 
-const unavailable = () => new APIError(503, 'credential_vault_unavailable', '本机凭据库或密钥无法读取。原文件已保留，请修复后再试；不会生成新密钥覆盖原凭据。');
+const unavailable = () => new APIError(503, 'credential_vault_unavailable', t('servererrors.credentialVaultUnavailable'));
 const bindingFor = (connection) => ({ connectionId: connection.id, type: connection.type, url: connection.url, version: connection.credentialVersion || 1 });
 
 export function validateBearerToken(token) {
   if (token === undefined || token === '') return null;
   if (typeof token !== 'string' || token.length < 8 || token.length > 8000 || !/^[\x21-\x7e]+$/.test(token)) {
-    throw new APIError(400, 'invalid_bearer_token', 'Bearer token 必须是 8–8000 个可见 ASCII 字符，不能包含空格、换行或控制字符');
+    throw new APIError(400, 'invalid_bearer_token', t('servererrors.invalidBearerToken'));
   }
   return token;
 }
@@ -64,10 +65,10 @@ export class CredentialVault {
 
   assertPrivateLocation() {
     const root = spawnSync('git', ['-C', this.directory, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000 });
-    if (root.error) throw new APIError(503, 'vault_location_unverified', '无法核对凭据库的 Git 排除状态，未生成密钥');
+    if (root.error) throw new APIError(503, 'vault_location_unverified', t('servererrors.vaultLocationUnverified'));
     if (root.status !== 0) return;
     const ignored = spawnSync('git', ['-C', root.stdout.trim(), 'check-ignore', '--quiet', '--', this.keyPath], { encoding: 'utf8', timeout: 3000 });
-    if (ignored.status !== 0) throw new APIError(400, 'unsafe_vault_location', '凭据库必须位于 Git 已忽略的目录或仓库之外；未生成密钥');
+    if (ignored.status !== 0) throw new APIError(400, 'unsafe_vault_location', t('servererrors.unsafeVaultLocation'));
   }
 
   loadKey(create = false) {
@@ -140,7 +141,7 @@ export class CredentialVault {
   authorization(connection) {
     if (!connection.credentialRef) return {};
     const record = this.readRecord(connection.credentialRef);
-    if (JSON.stringify(record.binding) !== JSON.stringify(bindingFor(connection))) throw new APIError(409, 'credential_binding_changed', '连接的凭据身份绑定已改变，请重新建立连接并核对');
+    if (JSON.stringify(record.binding) !== JSON.stringify(bindingFor(connection))) throw new APIError(409, 'credential_binding_changed', t('servererrors.credentialBindingChanged'));
     return { Authorization: `Bearer ${this.decrypt(record)}` };
   }
 
@@ -160,7 +161,7 @@ export class CredentialVault {
 
   remove(ref) {
     try { unlinkSync(this.recordPath(ref)); syncDirectory(this.recordsDirectory); }
-    catch (error) { if (error.code !== 'ENOENT') throw new APIError(503, 'credential_cleanup_pending', '连接已移除，但本机加密凭据清理未完成；重试删除可继续清理'); }
+    catch (error) { if (error.code !== 'ENOENT') throw new APIError(503, 'credential_cleanup_pending', t('servererrors.credentialCleanupPending')); }
   }
 
   removeForConnection(connectionId) {

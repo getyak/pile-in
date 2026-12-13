@@ -1,6 +1,10 @@
 // The request-scoped language: a request states the language its client renders in.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { groupText } from './group-sharing.mjs';
+import { ProjectResources } from './project-resources.mjs';
+import { MCPAccess } from './mcp-access.mjs';
+import { readContactLabelName } from './contact-label-name.mjs';
 import { activeServerLocale, t, withRequestLocale } from './i18n.mjs';
 
 test('without a request the server answers in the language Pile In shipped in', () => {
@@ -28,4 +32,55 @@ test('the language does not leak out of the request that asked for it', async ()
   });
   assert.equal(await inside, '言語');
   assert.equal(t('settings.language'), '语言');
+});
+
+test('concurrent validation errors keep their status and code in each request language', async () => {
+  const messages = {
+    en: 'Label names must contain 1–24 characters and no control characters.',
+    'zh-Hans': '标签名称须为 1–24 个字符，且不能包含控制字符',
+    'zh-Hant': '標籤名稱須為 1–24 個字元，且不能包含控制字元',
+    ja: 'ラベル名は制御文字を含まない 1～24 文字にしてください。',
+  };
+  await Promise.all(Object.entries(messages).map(([locale, message]) =>
+    withRequestLocale({ 'accept-language': locale }, async () => {
+      await Promise.resolve();
+      assert.throws(() => readContactLabelName(''), { status: 400, code: 'contact_label_name_invalid', message });
+    })));
+  assert.throws(() => readContactLabelName(''), { message: messages['zh-Hans'] });
+});
+
+test('file limits and OAuth refusal codes remain intact in localized errors', () => {
+  withRequestLocale({ 'accept-language': 'en' }, () => {
+    assert.equal(t('servererrors.fileSize', { name: 'notes.md', limit: 48 }), 'notes.md exceeds the 48 KB per-file limit.');
+  });
+  withRequestLocale({ 'accept-language': 'ja' }, () => {
+    assert.equal(t('servererrors.oauthTokenRejected', { code: 'invalid_grant' }), 'サービスがトークンを発行しませんでした（invalid_grant）');
+  });
+});
+
+test('tool and group validation helpers use the current request language', () => {
+  const access = new MCPAccess({ list: () => [] });
+  withRequestLocale({ 'accept-language': 'en' }, () => {
+    assert.throws(() => access.save('unconfigured', {}), {
+      status: 400, code: 'invalid_mcp_access', message: 'Provide the complete tool scope and version.',
+    });
+  });
+  withRequestLocale({ 'accept-language': 'ja' }, () => {
+    assert.throws(() => groupText('abcdef', 5), {
+      status: 400, code: 'invalid_input', message: '5 文字以内で入力してください。',
+    });
+  });
+});
+
+test('a project path reports the required kind in the request language', async () => {
+  const resources = new ProjectResources({ require: () => project });
+  const project = await resources.inspect(import.meta.dirname);
+  await withRequestLocale({ 'accept-language': 'en' }, async () => {
+    await assert.rejects(resources.target('fixture', 'i18n.test.mjs', true), {
+      status: 403, code: 'project_scope', message: 'This path isn’t a directory.',
+    });
+    await assert.rejects(resources.target('fixture', '', false), {
+      status: 403, code: 'project_scope', message: 'This path isn’t a file.',
+    });
+  });
 });

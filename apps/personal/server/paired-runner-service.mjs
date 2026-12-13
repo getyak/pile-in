@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
 
@@ -23,11 +24,11 @@ const browserFields = {
   cancel: ['runnerId', 'jobId'], revoke: ['runnerId'],
 };
 const actions = { ...workerFields, ...browserFields, pair: ['code', 'name', 'harness', 'platform'] };
-const invalid = () => new APIError(400, 'runner_invalid', '请检查运行器请求');
-const unavailable = () => new APIError(404, 'runner_not_found', '找不到这个运行器或配对码');
-const unauthorized = () => new APIError(401, 'runner_unauthorized', '请登录 Pile In，或在本机重新配对');
-const conflict = () => new APIError(409, 'runner_conflict', '运行状态已改变，请刷新后重试');
-const loginChanged = () => new APIError(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+const invalid = () => new APIError(400, 'runner_invalid', t('servererrors.runnerInvalid'));
+const unavailable = () => new APIError(404, 'runner_not_found', t('servererrors.runnerNotFound'));
+const unauthorized = () => new APIError(401, 'runner_unauthorized', t('servererrors.runnerUnauthorized'));
+const conflict = () => new APIError(409, 'runner_conflict', t('servererrors.runnerConflict'));
+const loginChanged = () => new APIError(409, 'friend_login_changed', t('servererrors.friendLoginChanged'));
 // Scoped keys keep the existing table shape and are invisible to an older server's exact hash lookup.
 const pairTargetKey = (hash, platform, harness) => `${hash}.${platform}.${harness}`;
 const iso = value => value === null ? null : new Date(value).toISOString();
@@ -125,7 +126,7 @@ export class PairedRunnerService {
         return this.worker(runner, input, time);
       });
     }
-    if (authorization) throw new APIError(403, 'runner_wrong_role', '运行器凭据无法管理浏览器中的设备');
+    if (authorization) throw new APIError(403, 'runner_wrong_role', t('servererrors.runnerWrongRole'));
     if (!accountPattern.test(session?.code || '')) throw unauthorized();
     if (input.actorCode !== undefined && input.actorCode !== session.code) throw loginChanged();
     return this.transaction(() => this.browser(session.code, input, time));
@@ -150,7 +151,7 @@ export class PairedRunnerService {
       .get(codeHash, codeHash + '.*', now);
     if (!invite) throw unavailable();
     if (invite.code_hash !== codeHash && invite.code_hash !== pairTargetKey(codeHash, input.platform, input.harness)) {
-      throw new APIError(409, 'runner_pair_target_mismatch', '配对码与当前系统或助手不一致，请核对网页上的选择');
+      throw new APIError(409, 'runner_pair_target_mismatch', t('servererrors.runnerPairTargetMismatch'));
     }
     const token = randomBytes(32).toString('base64url');
     const id = randomUUID();
@@ -167,7 +168,7 @@ export class PairedRunnerService {
       const active = this.db.prepare('SELECT COUNT(*) count FROM paired_runners WHERE owner=? AND revoked_at IS NULL').get(owner).count;
       const recent = this.db.prepare('SELECT COUNT(*) count FROM paired_runners WHERE owner=? AND created_at>?').get(owner, now - 86_400_000).count;
       if (active >= 10 || recent >= 20) {
-        throw new APIError(429, 'runner_limit', '配对已达上限，请撤销闲置设备或稍后重试');
+        throw new APIError(429, 'runner_limit', t('servererrors.runnerLimit'));
       }
       const code = randomBytes(12).toString('base64url');
       this.db.prepare('DELETE FROM runner_pair_codes WHERE expires_at<=? OR owner=?').run(now, owner);
@@ -209,9 +210,9 @@ export class PairedRunnerService {
       if (previous.text !== text) throw conflict();
       return { jobId: previous.id };
     }
-    if (!publicRunner(runner, now).ready) throw new APIError(409, 'runner_offline', '本机运行器尚未就绪，请检查状态后再发送');
+    if (!publicRunner(runner, now).ready) throw new APIError(409, 'runner_offline', t('servererrors.runnerOffline'));
     if (this.db.prepare(`SELECT id FROM paired_runner_turns WHERE runner_id=? AND status IN ('queued', 'running')`).get(runnerId)) {
-      throw new APIError(409, 'runner_busy', '请等当前回复完成后再发送');
+      throw new APIError(409, 'runner_busy', t('servererrors.runnerBusy'));
     }
     const jobId = randomUUID();
     this.db.prepare(`INSERT INTO paired_runner_turns (id,runner_id,client_id,text,status,created_at,deadline)
