@@ -749,7 +749,7 @@ private struct RoomChatList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
-                        .roomRowMenu(chatActions(chat))
+                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat))
                     }
                 }
                 .accessibilityIdentifier("room-chat-pinned")
@@ -1058,7 +1058,7 @@ private struct RoomAgentList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-agent-pinned-\(agent.id)")
-                        .roomRowMenu(agentActions(agent))
+                        .roomPinnedMenu(store.nickname(for: agent.id) ?? agent.name, actions: agentActions(agent))
                     }
                 }
                 .accessibilityIdentifier("room-agent-pinned")
@@ -1878,7 +1878,7 @@ private struct RoomFriendsList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-contact-pinned-\(contact.id)")
-                        .roomRowMenu(contactActions(contact))
+                        .roomPinnedMenu(contact.displayName, actions: contactActions(contact))
                     }
                     if let owner = store.matrixOwner, let matrixAccount {
                         ForEach(encryptedPins) { contact in
@@ -1889,7 +1889,7 @@ private struct RoomFriendsList: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("room-contact-pinned-matrix-\(contact.id)")
-                            .roomRowMenu(matrixActions(contact, owner: owner, account: matrixAccount))
+                            .roomPinnedMenu(contact.displayName, actions: matrixActions(contact, owner: owner, account: matrixAccount))
                         }
                     }
                 }
