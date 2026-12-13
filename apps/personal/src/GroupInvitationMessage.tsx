@@ -20,8 +20,9 @@ export function GroupInvitationMessage({ text, ownMessage = false }: { text: str
   const newline = text.lastIndexOf("\n");
   const link = text.slice(newline + 1);
   const url = groupInvitationUrl(link);
-  // The sender's workspace redacts its own invitation token from the Friends readback.
-  if (ownMessage && text.startsWith("邀请你加入群聊「") && link.endsWith("#[REDACTED]") &&
+  // The sender's workspace redacts its own invitation token from the Friends readback. The body is
+  // written in the sender's language, so the redacted link is what identifies an invitation.
+  if (ownMessage && link.endsWith("#[REDACTED]") &&
       groupInvitationUrl(link.replace("[REDACTED]", "x".repeat(43)))) {
     return <>{text.slice(0, newline + 1)}<span>{t('groupchat.invitation.sentBadge')}</span></>;
   }

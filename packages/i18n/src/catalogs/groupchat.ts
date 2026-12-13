@@ -4,8 +4,12 @@ import type { NamespaceCatalogs } from "../types.js";
  * Group collaboration: the collaboration panel, the guest conversation view, the
  * shared group works and the group invitation message.
  *
- * Two strings stay Chinese on purpose and are not in this catalog: the
- * invitation body sent to a friend ("\u9080\u8bf7\u4f60\u52a0\u5165\u7fa4\u804a\u300c") is matched by exact text in the iOS app and by the other clients, and the public role descriptions are the instructions an Agent receives.
+ * The public role descriptions stay Chinese on purpose and are not in this catalog:
+ * they are the instructions an Agent receives.
+ *
+ * The invitation body sent to a friend is in this catalog and is written in the
+ * sender's language. Clients recognise an invitation by its link, not by its body
+ * text, so a localized body does not change what a client recognises.
  */
 const en = {
   "tab.people": "All of us",
@@ -113,6 +117,7 @@ const en = {
   "work.defaultChoice3": "Sit and daydream until sunset",
   "invitation.sentBadge": "Group invitation link sent",
   "invitation.openLink": "Open the group invitation · {host}",
+  "invitation.body": "You are invited to the group chat “{title}”",
   "roster.removeLabel": "Remove {name} from the group",
   "state.executionUnknown": "The run needs checking",
   "state.ready": "Can take part",
@@ -230,6 +235,7 @@ export default {
     "work.defaultChoice3": "坐着发呆到日落",
     "invitation.sentBadge": "已发送群邀请链接",
     "invitation.openLink": "打开群邀请 · {host}",
+    "invitation.body": "邀请你加入群聊「{title}」",
     "roster.removeLabel": "移除 {name}",
     "state.executionUnknown": "执行待核查",
     "state.ready": "可以参与",
@@ -344,6 +350,7 @@ export default {
     "work.defaultChoice3": "坐著發呆到日落",
     "invitation.sentBadge": "已傳送群邀請連結",
     "invitation.openLink": "開啟群邀請 · {host}",
+    "invitation.body": "邀請你加入群聊「{title}」",
     "roster.removeLabel": "移除 {name}",
     "state.executionUnknown": "執行待核查",
     "state.ready": "可以參與",
@@ -458,6 +465,7 @@ export default {
     "work.defaultChoice3": "日没までぼんやりする",
     "invitation.sentBadge": "グループ招待リンクを送信しました",
     "invitation.openLink": "グループ招待を開く · {host}",
+    "invitation.body": "グループチャット「{title}」に招待されています",
     "roster.removeLabel": "{name} をグループから削除",
     "state.executionUnknown": "実行の確認待ち",
     "state.ready": "参加できます",

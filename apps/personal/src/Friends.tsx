@@ -141,7 +141,7 @@ function contactHost(origin: string | undefined) {
 
 function FriendProfile({ person, viewer, social, origin, serviceHost, relationship, friendVersion, revision, busy, labelTarget, receivedInvitations, sharedAgentNames = [], scopedAgentShares, editable, back, onFollow, onMessage }: {
   person: Person; viewer: Person; social: boolean; origin: string; revision?: number; busy: boolean; back: () => void;
-  serviceHost?: string; relationship?: "好友" | "互相关注"; friendVersion?: number;
+  serviceHost?: string; relationship?: "friend" | "mutual"; friendVersion?: number;
   labelTarget?: string; receivedInvitations?: (hasProfileAgentNames: boolean) => ReactNode;
   sharedAgentNames?: string[]; scopedAgentShares?: boolean; editable: boolean;
   onFollow: (following: boolean) => void; onMessage: () => void;
@@ -1244,7 +1244,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const profileSocialContact = socialContacts.find(item => item.person.code === viewedProfile?.code);
   const profileFriend = viewedProfile && (socialEnabled || profileRelationship)
     ? profileRelationship?.person ?? profileSocialContact?.person ?? viewedProfile : null;
-  const profileRelation = profileRelationship ? "好友" : profileSocialContact?.canMessage ? "互相关注" : undefined;
+  const profileRelation = profileRelationship ? "friend" : profileSocialContact?.canMessage ? "mutual" : undefined;
   const scopedAgentShares = Boolean(!offline && profileRelationship && state?.auth?.signedIn && state.cardContactShares);
   const sharedAgentNames = !offline && profileRelationship
     ? (state?.profileAgents ?? [...(state?.localProfileAgents ?? []), ...(state?.otherProfileAgents ?? [])]).map(agent => agent.name)
