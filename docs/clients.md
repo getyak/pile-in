@@ -971,6 +971,6 @@ The optional native project selector uses `matrix-agent-folder`. A granted turn 
 
 ### My devices
 
-The unfiltered Chats list uses `my-devices` and `my-device-<device code>` on desktop and Web. The selected thread uses `friends-chat`, `friends-message-input` and `friends-send`. On eligible sources use `device-agents` or `device-message-agents-<message ID>`, then `device-agent-<source ID>-<agent ID>` and optionally `device-insert-draft`. The Agent has its own Send action. Run `AGENTROOM_EVIDENCE_DIR=$(mktemp -d) node dev/device-chat-acceptance.mjs` after building personal.
+The unfiltered Chats list uses `my-devices` and `my-device-<device code>` on desktop and Web. The selected thread uses `friends-chat`, `friends-message-input` and `friends-send`. On eligible sources use `device-agents` or `device-message-agents-<message ID>`, then `device-agent-<source ID>-<agent ID>` and optionally `device-insert-draft`. The Agent has its own Send action. Run `AGENTROOM_EVIDENCE_DIR=$(mktemp -d) node dev/device-chat-acceptance.mjs` after building personal. The companion script `dev/device-agent-acceptance.mjs` checks the explicit send through a live local workspace relay with an isolated executor.
 
 iPhone uses `room-my-devices`, `room-device-<device code>`, the normal RoomChatView and `room-device-agents`. The normal text forwarding picker includes devices.

@@ -175,6 +175,24 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testDeviceChatUsesFriendComposer() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        guard fixture.accountWorkspace == true else { throw XCTSkip("Requires account workspace") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+        tap(identified("room-my-devices", in: app))
+        tap(prefix("room-device-DV-", ending: "", in: app))
+        send("From my phone", in: app)
+        wait(message("From my phone", in: app))
+    }
+
+    @MainActor
     func testRequestedWorkspacePairingAgentAndApproval() async throws {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()

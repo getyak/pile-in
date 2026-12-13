@@ -976,6 +976,6 @@ Pi guest profiles allow bounded display names and declarative thinking maps. For
 
 ### Private device conversations
 
-Verified Friends state includes `devicePeers` for up to 99 other unexpired login sessions. Each entry has a directional `DV-` code bound to both sessions, a display name, kind, unread flag, optional latest timestamp in milliseconds and published workspace source IDs. A login is not evidence of live connectivity. Browser sessions are destinations, never workspace publishers. The directory provides no additional workspace authorization.
+Verified Friends state includes `devicePeers` among the 100 most recent unexpired login sessions, excluding the caller. Each entry has a directional `DV-` code bound to both sessions, a display name, kind, unread flag, optional latest timestamp in milliseconds and published workspace source IDs. A login is not evidence of live connectivity. Browser sessions are destinations, never workspace publishers. The directory provides no additional workspace authorization.
 
 Use that code with `messages`, `message-history`, `read-position` and text `send` (including reply IDs and v1 receipts). The service rechecks membership for each request. Device messages are stored by Friends, outside the social graph and account-wide drafts. They are not Matrix-encrypted. Expiry prevents access and deleting either session cascades to its messages. Re-login does not restore them. Images, file parts and reactions are not supported here. Sending a message never runs an Agent.

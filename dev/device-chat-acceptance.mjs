@@ -30,14 +30,14 @@ try {
     return result.json();
   };
   const signIn = async (name, email) => {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ viewport: { width: name === "Phone" ? 390 : 1440, height: 900 } });
     const { challengeId } = await act(context, 'auth-start', { email });
     const { profile } = await act(context, 'auth-verify', { challengeId, code: codes.get(email), name });
     return { code: profile.code, context };
   };
   const one = await signIn('Kai', 'device-owner@example.test');
   clock += 65000;
-  const two = await signIn('Kai', 'device-owner@example.test');
+  const two = await signIn('Phone', 'device-owner@example.test');
   const pages = await Promise.all([one, two].map(async ({ context }) => {
     const page = await context.newPage();
     const response = await context.request.get(service.origin + '/api/friends');

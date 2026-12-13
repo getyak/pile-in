@@ -887,11 +887,13 @@ class FriendDirectory {
   // A device thread belongs to two live sign-ins, not the account-wide friend graph.
   // A new session on the same machine cannot inherit either endpoint.
   devicePeers(owner, current, target) {
-    const peers = this.db.prepare(`
+    const sessions = this.db.prepare(`
       SELECT token_hash, browser, device_name, device_kind, device_key
-      FROM friend_login_sessions WHERE code=? AND token_hash<>? AND expires_at>?
-      ORDER BY expires_at DESC LIMIT 99
-    `).all(owner, current, this.clock());
+      FROM friend_login_sessions WHERE code=? AND expires_at>?
+      ORDER BY expires_at DESC, token_hash LIMIT 100
+    `).all(owner, this.clock());
+    if (!sessions.some(row => row.token_hash === current)) return target === undefined ? [] : undefined;
+    const peers = sessions.filter(row => row.token_hash !== current);
     const peerCode = peer => 'DV-' + digest(JSON.stringify([owner, current, peer])).slice(0, 32);
     if (target !== undefined) return peers.find(row => peerCode(row.token_hash) === target)?.token_hash;
     const source = this.db.prepare(`SELECT source_id FROM mobile_discovered_sources WHERE owner=? AND publisher_device=?

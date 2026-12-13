@@ -729,7 +729,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       } } : undefined} /></li>;
   };
 
-  return <main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox || undefined}
+  return <main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !devicePeers?.length || undefined}
     data-loading={loadingAgents || loadingRunners || undefined} data-testid="web-conversations">
     <aside className="web-inbox" ref={inboxRef} onKeyDown={moveInboxFocus} aria-label={archived ? t("webworkspace.inbox.archivedLabel") : t("card.inbox.label")}>
       <header className="web-inbox-header">
