@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.11"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "0.1.12"
+    CURRENT_PROJECT_VERSION: "17"
 packages:
   MatrixRustSDK:
     url: https://github.com/matrix-org/matrix-rust-components-swift
