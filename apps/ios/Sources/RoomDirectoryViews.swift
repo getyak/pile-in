@@ -613,10 +613,10 @@ struct RoomDevicePicker: View {
 
     var body: some View {
         let peers = store.devicePeers
-        let count = peers.count { store.deviceOnline($0) == true }
+        let online = peers.filter { store.deviceOnline($0) == true }
+        let count = online.count
         Button { presented = true } label: {
             HStack(spacing: 10) {
-                Image(systemName: "desktopcomputer.and.iphone").foregroundStyle(RoomTheme.accent)
                 Text("My devices").fontWeight(.medium)
                 if peers.contains(where: { $0.unread }) {
                     Image(systemName: "envelope.fill").font(.caption).foregroundStyle(RoomTheme.accent)
@@ -641,7 +641,8 @@ struct RoomDevicePicker: View {
             if let chat = store.deviceChats.first(where: { $0.id == selectedID }) { openChat(chat) }
         }) {
             NavigationStack {
-                List(store.devicePeers, id: \.code) { peer in
+                let remaining = peers.filter { store.deviceOnline($0) != true }
+                List(online + remaining, id: \.code) { peer in
                     Button {
                         selectedID = peer.code
                         presented = false
@@ -651,6 +652,7 @@ struct RoomDevicePicker: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("room-device-\(peer.code)")
                 }
+                .contentMargins(.top, 8, for: .scrollContent)
                 .navigationTitle("My devices")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
