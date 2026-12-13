@@ -886,6 +886,20 @@ class FriendDirectory {
 
   // A device thread belongs to two live sign-ins, not the account-wide friend graph.
   // A new session on the same machine cannot inherit either endpoint.
+  // A login can outlive the client by months. Keep recent activity in memory,
+  // keyed by the same session digest that scopes device chats.
+  activeDevices = new Map();
+
+  noteDeviceActivity(sessionHash) {
+    const now = this.clock();
+    this.activeDevices.delete(sessionHash);
+    this.activeDevices.set(sessionHash, now + 90_000);
+    for (const [key, until] of this.activeDevices) {
+      if (until > now && this.activeDevices.size <= 10_000) break;
+      this.activeDevices.delete(key);
+    }
+  }
+
   devicePeers(owner, current, target) {
     const sessions = this.db.prepare(`
       SELECT token_hash, browser, device_name, device_kind, device_key
@@ -908,6 +922,7 @@ class FriendDirectory {
       const name = names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : names[i] + ' · ' + code.slice(-6);
       const lastMessageAt = Math.max(latest.get(current, peer)?.created_at || 0, latest.get(peer, current)?.created_at || 0);
       return { code, name, kind: row.device_kind || (row.browser ? 'browser' : 'app'),
+        online: this.activeDevices.get(peer) > this.clock(),
         sourceIds: row.browser ? [] : source.all(owner, row.device_key, owner, row.device_key).map(r => r.source_id),
         unread: Boolean(unread.get(peer, current)), ...(lastMessageAt && { lastMessageAt }) };
     });
@@ -1842,6 +1857,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       }
       const accountIdentity = readAccountToken(request, cookieKey(accountCookieName));
       const session = accounts.session(accountIdentity);
+      if (session) directory.noteDeviceActivity(digest(accountIdentity.token));
       const authorizeMobileWrite = scope => {
         if (!scope || typeof scope !== 'object' || Array.isArray(scope) ||
             Object.keys(scope).some(key => !['sourceId', 'sourceOrigin', 'proof'].includes(key)) ||
@@ -2075,6 +2091,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         const loginIdentity = { ...identity, deviceInfo: readFriendsLoginDevice(request.headers, identity.browser) };
         const verified = isProvider ? providerLogin.finish(input, loginIdentity) : accounts.verify(input, loginIdentity,
           linking ? (emailKey, now) => providerLogin.confirmEmail(input, identity, emailKey, now) : undefined);
+        directory.noteDeviceActivity(digest(verified.token));
         directory.bump(verified.profile.code);
         return json(response, 200, {
           ...state(verified.profile, true, verified.token),

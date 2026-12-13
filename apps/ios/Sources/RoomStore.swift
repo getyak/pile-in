@@ -49,8 +49,20 @@ final class RoomStore {
     private(set) var agents: [RoomAgent] = []
     private(set) var deviceChats: [RoomChat] = []
 
+    private(set) var devicePeers: [FriendState.DevicePeer] = []
+
+    func deviceOnline(_ peer: FriendState.DevicePeer) -> Bool? {
+        if let online = peer.online { return online }
+        // Older servers expose only workspace reachability, never browser activity.
+        let linked = sources.filter { peer.sourceIds.contains($0.id) }
+        if linked.contains(where: { $0.status == "online" }) { return true }
+        if !linked.isEmpty, linked.count == peer.sourceIds.count,
+           linked.allSatisfy({ $0.status == "offline" }) { return false }
+        return nil
+    }
+
     func deviceAgents(_ id: String) -> [RoomAgent] {
-        guard let peer = contactState?.devicePeers?.first(where: { $0.code == id }) else { return [] }
+        guard let peer = devicePeers.first(where: { $0.code == id }) else { return [] }
         return agents.filter { agent in
             guard !agent.isShared, let sourceID = agentRoutes[agent.id]?.sourceId ?? accountWorkspaceRoutes[agent.id]?.sourceID else { return false }
             return peer.sourceIds.contains(sourceID)
@@ -5134,6 +5146,7 @@ final class RoomStore {
         renderedAgentReadTails = [:]
         sharedReadHeads = [:]
         deviceChats = []
+        devicePeers = []
         friendPreviews = [:]
         loadedChatPreviews = [:]
         nextChatPreviewRead = [:]
@@ -5712,7 +5725,9 @@ final class RoomStore {
     }
 
     private func rebuild() {
-        let devices = (contactState?.devicePeers ?? []).filter { $0.code.hasPrefix("DV-") }.map { peer in
+        let peers = (contactState?.devicePeers ?? []).filter { $0.code.hasPrefix("DV-") }
+        if peers != devicePeers { devicePeers = peers }
+        let devices = peers.map { peer in
             RoomChat(id: peer.code, title: peer.name, summary: String(localized: "My devices"),
                      kind: .friend, time: nil, unreadCount: peer.unread ? 1 : 0)
         }
