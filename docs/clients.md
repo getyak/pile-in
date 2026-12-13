@@ -2,6 +2,10 @@
 
 ## Native iPhone client
 
+On cold start, Chats shows only the animated mark until the saved account is verified. The first state request has a five-second inactivity timeout and a seven-second resource budget. A transient failure offers inline retry (`room-restore-retry`) and confirmed sign-out while foreground sync continues with normal timeouts. A rejected session returns to login.
+
+Empty Chats and Agents offer `room-welcome-computer`, `room-welcome-shared` and `room-welcome-friend`. Mac discovery (`room-welcome-refresh`) and address/code pairing (`room-welcome-manual`) use the existing workspace flows. `room-runner-copy` copies the configured service’s public setup URL for Web Runner on Linux, Windows via WSL 2, or macOS. Runner chats remain on the web. Friends can share an Agent link to paste into `room-welcome-link` and explicitly preview with `room-welcome-preview`.
+
 Signed-in users can open and continue their own Mac Agent conversations from Agents and Chats. The source workspace shows whether it is online. Manual private pairing remains available in Settings → Workspaces for a configured direct source.
 
 On the Mac, Scout's conversation → My Workspaces (我的工作区) opens `im-owned-workspace-catalog` from `im-owned-workspaces-open`. It lists other sources by workspace ID. In Chats, rows use `im-owned-chat-<sourceId>-<threadId>` with `im-owned-conversations-more` for pagination. Opening a row shows the original remote thread in `im-main`, using `im-owned-workspace-chat` for the chat pane and `web-owned-chat-input` for its composer. The Web workspace opens the same original chat from its Agents workspace directory.

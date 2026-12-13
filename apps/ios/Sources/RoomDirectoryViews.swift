@@ -414,24 +414,143 @@ struct RoomIdentitySurface: ViewModifier {
     }
 }
 
-struct RoomRestoringView: View {
+private struct RoomAgentMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var connecting = false
+
     var body: some View {
-        VStack(spacing: 17) {
-            Image("PileInMark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 76, height: 76)
-                .accessibilityHidden(true)
-            ProgressView("Restoring your session…")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .tint(RoomTheme.accent)
+        ZStack {
+            Image(systemName: "bubble.right.fill")
+                .font(.system(size: 67))
+                .foregroundStyle(RoomTheme.accent.opacity(0.19))
+                .rotationEffect(.degrees(12))
+                .offset(x: 21, y: -10)
+            Image(systemName: "bubble.left.fill")
+                .font(.system(size: 77))
+                .foregroundStyle(RoomTheme.primaryButtonTint.gradient)
+                .overlay {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(.white)
+                        .symbolEffect(.variableColor.iterative, isActive: connecting && !reduceMotion)
+                        .offset(y: -5)
+                }
+                .rotationEffect(.degrees(-8))
+                .offset(x: -12, y: 8)
+            Image(systemName: "sparkle")
+                .font(.system(size: 27))
+                .foregroundStyle(RoomTheme.accent)
+                .offset(x: 57, y: -36)
         }
-        .multilineTextAlignment(.center)
-        .modifier(RoomIdentitySurface())
-        .frame(maxWidth: 270)
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoomTheme.page.ignoresSafeArea())
+        .frame(width: 146, height: 112)
+        .accessibilityHidden(true)
+    }
+}
+
+struct RoomRestoringView: View {
+    let store: RoomStore
+    @State private var slow = false
+    @State private var retrying = false
+    @State private var confirmLogout = false
+
+    var body: some View {
+        let failed = store.restoreFailed && !retrying
+        NavigationStack {
+            List {
+                RoomDirectoryHeading(title: "Chats").roomDirectoryHeadingRow()
+                VStack(spacing: 16) {
+                    RoomAgentMark(connecting: !failed)
+                    if failed {
+                        Text("Can’t connect to Pile In").font(.title3.bold())
+                        Text("Check your connection. We’ll keep trying.").foregroundStyle(.secondary)
+                        RoomPrimaryButton(title: "Try again") {
+                            retrying = true
+                            Task {
+                                await store.refreshFriendDirectory()
+                                retrying = false
+                            }
+                        }
+                        .accessibilityIdentifier("room-restore-retry")
+                        Button("Sign out", role: .destructive) { confirmLogout = true }
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                            .confirmationDialog("Sign out?", isPresented: $confirmLogout) {
+                                Button("Sign out", role: .destructive) { Task { await store.signOut() } }
+                            }
+                    } else if slow || retrying {
+                        Text("Connecting…").font(.headline).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 34)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            .roomList()
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .task {
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            slow = true
+        }
+    }
+}
+
+struct RoomAgentWelcome: View {
+    let connect: () -> Void
+    let shared: () -> Void
+    let friend: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            RoomAgentMark().padding(.top, 16)
+            Text("Add your first Agent")
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+                .padding(.top, 14)
+            Text("Start a task here and get the reply on your phone.")
+                .font(.subheadline)
+                .foregroundStyle(RoomTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
+                .padding(.top, 7)
+            VStack(spacing: 0) {
+                option("Connect a computer", "macOS, Linux or Windows", "laptopcomputer", "computer", connect)
+                Divider().padding(.leading, 68)
+                option("Use a friend’s Agent", "Open a shared Agent link", "link", "shared", shared)
+            }
+            .background(RoomTheme.surface, in: .rect(cornerRadius: 23))
+            .padding(.vertical, 24)
+            Button(action: friend) { Label("Add a friend", systemImage: "person.badge.plus").frame(minHeight: 44) }
+                .font(.body.weight(.medium))
+                .foregroundStyle(RoomTheme.accent)
+                .accessibilityIdentifier("room-welcome-friend")
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 500)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func option(_ title: LocalizedStringKey, _ detail: LocalizedStringKey, _ icon: String,
+                        _ id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title3.weight(.medium))
+                    .foregroundStyle(RoomTheme.accent)
+                    .frame(width: 42, height: 42)
+                    .background(RoomTheme.avatarSurface, in: .circle)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("room-welcome-" + id)
     }
 }

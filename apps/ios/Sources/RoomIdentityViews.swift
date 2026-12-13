@@ -1652,3 +1652,89 @@ private extension View {
             .background(RoomTheme.secondarySurface, in: .rect(cornerRadius: 12))
     }
 }
+
+struct RoomComputerSetup: View {
+    let store: RoomStore
+    let openChat: (RoomChat) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    @State private var refreshing = false
+    @State private var checked = false
+
+    private var setupURL: URL? {
+        RoomHTTP.origin(store.serviceAddress)?.appending(path: "app").appending(queryItems: [
+            URLQueryItem(name: "view", value: "agents"), URLQueryItem(name: "setup", value: "runner")
+        ])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Open Pile In on your Mac and sign in with the same account. Your Agents will appear on this iPhone.")
+                    ForEach(store.sources) { source in
+                        if source.paired {
+                            NavigationLink(source.name) {
+                                RoomPairedWorkspaceView(store: store, workspace: source, openChat: openChat)
+                            }
+                        } else if let origin = source.pairingOrigin {
+                            NavigationLink(source.name) {
+                                RoomSourceView(store: store, openChat: openChat, embedded: true,
+                                               pairingOrigin: origin, sourceId: source.id)
+                            }
+                        }
+                    }
+                    Button {
+                        refreshing = true
+                        Task {
+                            await store.refreshCompanions()
+                            checked = true
+                            refreshing = false
+                            if !store.agents.isEmpty { dismiss() }
+                        }
+                    } label: {
+                        if refreshing { ProgressView("Looking for Agents…") }
+                        else { Label("Find my Agents", systemImage: "arrow.clockwise") }
+                    }
+                    .disabled(refreshing)
+                    .accessibilityIdentifier("room-welcome-refresh")
+                    if checked && !refreshing && store.agents.isEmpty {
+                        Text("No Agents found yet. Check that your Mac is online and has an Agent set up.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    NavigationLink {
+                        RoomSourceView(store: store, openChat: openChat, embedded: true)
+                    } label: {
+                        Label("Pair with an address and code", systemImage: "number")
+                    }
+                    .accessibilityIdentifier("room-welcome-manual")
+                } header: {
+                    Label("Mac", systemImage: "laptopcomputer")
+                }
+                if let url = setupURL {
+                    Section {
+                        Text("Open this link on your computer. Sign in with the same account and follow the steps to run Codex or Pi. On Windows, use WSL 2.")
+                        Text(url.absoluteString).font(.footnote.monospaced()).textSelection(.enabled)
+                        Button {
+                            UIPasteboard.general.url = url
+                            copied = true
+                        } label: {
+                            Label(copied ? "Link copied" : "Copy setup link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .accessibilityIdentifier("room-runner-copy")
+                        ShareLink(item: url)
+                    } header: {
+                        Label("Linux, Windows & macOS", systemImage: "terminal")
+                    } footer: {
+                        Text("Runner conversations open in Pile In on the web.")
+                    }
+                }
+            }
+            .navigationTitle("Connect a computer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+            }
+        }
+    }
+}

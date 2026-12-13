@@ -28,6 +28,8 @@ final class RoomStore {
     }
     enum ProviderSignInResult: Equatable { case finished, needsEmail, cancelled }
 
+    private(set) var restoreFailed = false
+
     var isRestoringAccount: Bool {
         session == nil && (account != nil || waitingForProtectedActivityData)
     }
@@ -331,6 +333,7 @@ final class RoomStore {
     }
 
     private let http = RoomHTTP()
+    private let initialRead = RoomHTTP(requestTimeout: 5, resourceTimeout: 7)
     private let localHistory = RoomLocalHistory()
     private let syncSignposts = OSSignposter(subsystem: "com.getyak.agentroom.ios", category: "ChatSync")
     @ObservationIgnored private var historyWrites: Task<Void, Never>?
@@ -774,7 +777,8 @@ final class RoomStore {
 
     @discardableResult
     private func refreshFriendsState(_ current: AccountCredentials, retryAfterDecision: Bool = true) async -> FriendState? {
-        let service = FriendsTransport(http: http, origin: current.origin)
+        let firstRead = session == nil && !restoreFailed
+        let service = FriendsTransport(http: firstRead ? initialRead : http, origin: current.origin)
         let priorGroupRevision = groupAccess.revision
         let priorDirectDenials = deniedDirectHistory
         let sessionID = accountSessionID
@@ -797,6 +801,7 @@ final class RoomStore {
                 return nil
             }
             if !didRestoreAccountCaches { restoreAccountSources(current, restoreLegacySharedCards: true) }
+            restoreFailed = false
             session = profile
             discardChangedFriendTimelines(from: contactState, to: state)
             for (id, denial) in priorDirectDenials where deniedDirectHistory[id] == denial && state.directMessageAccess(for: id) != nil {
@@ -876,8 +881,7 @@ final class RoomStore {
             }
             if session == nil {
                 // Keep the verified credential for a later retry, with no cached private data.
-                session = current.profile
-                errorMessage = error.localizedDescription
+                restoreFailed = true
             }
             return nil
         }
@@ -4915,6 +4919,7 @@ final class RoomStore {
         groupPreviews = [:]
         account = nil
         didRestoreAccountCaches = false
+        restoreFailed = false
         session = nil
         signInMethods = .loading
         errorMessage = nil
