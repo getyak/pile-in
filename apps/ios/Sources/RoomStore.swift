@@ -4762,6 +4762,8 @@ final class RoomStore {
 
     func openNotice(_ notice: RoomPushNotice) async {
         guard let current = noticeAccount(notice) else { return }
+        // An explicit notification wins even while its destination is being verified.
+        finishChatReturn()
         let sessionID = accountSessionID
         openingNotice = notice.presentationId
         noticeApprovalAuthority = nil

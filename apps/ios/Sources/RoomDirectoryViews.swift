@@ -263,7 +263,7 @@ struct RoomPinnedStrip<Content: View>: View {
                 .scrollTargetLayout()
                 .padding(.vertical, 5)
         }
-        .contentMargins(.horizontal, 12, for: .scrollContent)
+        .padding(.horizontal, 12)
         .scrollTargetBehavior(.viewAligned)
         .fixedSize(horizontal: false, vertical: true)
         .scrollIndicators(.hidden)
