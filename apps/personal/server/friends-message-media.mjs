@@ -89,17 +89,23 @@ export class FriendMessageMedia {
     `);
   }
 
-  destination(owner, input) {
+  destination(owner, input, current) {
     if (Object.hasOwn(input, 'groupId') === Object.hasOwn(input, 'code')) throw invalid();
     if (input.groupId !== undefined) {
       const group = this.directory.groups.joined(owner, input.groupId);
       return { key: group.id, audience: this.directory.groups.mediaAudience(group.id), group };
     }
+    if (typeof input.code === 'string' && input.code.startsWith('DV-')) {
+      const peer = current && this.directory.devicePeers(owner, current, input.code);
+      if (!peer) throw denied();
+      const sessions = [current, peer].sort();
+      return { key: 'device/' + digest(JSON.stringify(sessions)), audience: current, peer };
+    }
     const { pair, audience } = this.directory.mediaDirectAccess(owner, input.code);
     return { key: pair.join('/'), audience, pair };
   }
 
-  start(owner, input) {
+  start(owner, input, current) {
     const id = checkedId(input.id);
     const { name, bytes, sha256: hash } = input;
     if (typeof name !== 'string' || !name.trim() || name.length > 180 ||
@@ -108,7 +114,7 @@ export class FriendMessageMedia {
         typeof hash !== 'string' || !sha256.test(hash)) throw invalid();
     const mime = mimeTypes.has(input.mime) ? input.mime : 'application/octet-stream';
     return this.directory.transaction(() => {
-      const destination = this.destination(owner, input), now = this.directory.clock();
+      const destination = this.destination(owner, input, current), now = this.directory.clock();
       this.db.prepare('DELETE FROM friend_message_media WHERE message_id IS NULL AND expires<=?').run(now);
       const old = this.db.prepare('SELECT * FROM friend_message_media WHERE id=?').get(id);
       if (old) {
@@ -150,7 +156,7 @@ export class FriendMessageMedia {
     this.db.prepare('INSERT INTO friend_message_parts VALUES (?,?)').run(messageId, JSON.stringify(parts));
   }
 
-  append(owner, { id, offset, base64 }) {
+  append(owner, { id, offset, base64 }, current) {
     checkedId(id);
     if (!Number.isSafeInteger(offset) || offset < 0 || offset % chunkBytes !== 0 ||
         typeof base64 !== 'string' || base64.length > Math.ceil(chunkBytes / 3) * 4) throw invalid();
@@ -158,7 +164,7 @@ export class FriendMessageMedia {
     if (!chunk.length || chunk.toString('base64') !== base64) throw invalid();
     const result = this.directory.transaction(() => {
       const row = this.db.prepare('SELECT * FROM friend_message_media WHERE id=? AND owner=?').get(id, owner);
-      if (!row || !row.message_id && row.expires <= this.directory.clock()) throw denied();
+      if (!row || row.destination.startsWith('device/') && row.audience !== current || !row.message_id && row.expires <= this.directory.clock()) throw denied();
       if (offset < row.received) {
         const previous = this.db.prepare('SELECT data FROM friend_message_media_chunks WHERE media_id=? AND offset=?').get(id, offset);
         if (!previous || !Buffer.from(previous.data).equals(chunk)) throw conflict();
@@ -187,8 +193,8 @@ export class FriendMessageMedia {
     return result;
   }
 
-  abandon(owner, { id }) {
-    this.db.prepare('DELETE FROM friend_message_media WHERE owner=? AND id=? AND message_id IS NULL').run(owner, checkedId(id));
+  abandon(owner, { id }, current) {
+    this.db.prepare('DELETE FROM friend_message_media WHERE owner=? AND id=? AND message_id IS NULL AND (destination NOT LIKE \'device/%\' OR audience=?)').run(owner, checkedId(id), current ?? null);
     return { ok: true };
   }
 
@@ -217,12 +223,15 @@ export class FriendMessageMedia {
     return JSON.stringify(previous) === JSON.stringify(requested);
   }
 
-  read(owner, input) {
+  read(owner, input, current) {
     const id = checkedId(input.id), messageId = checkedId(input.messageId), offset = input.offset ?? 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset % chunkBytes !== 0) throw invalid();
     return this.directory.transaction(() => {
-      const destination = this.destination(owner, input);
-      const permitted = destination.group ? this.directory.groups.visibleMessage(destination.group, messageId)
+      const destination = this.destination(owner, input, current);
+      const permitted = destination.peer ? this.db.prepare(`
+        SELECT 1 FROM device_messages WHERE id=? AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))
+      `).get(messageId, current, destination.peer, destination.peer, current)
+        : destination.group ? this.directory.groups.visibleMessage(destination.group, messageId)
         : this.directory.visibleDirectMessage(destination.pair, messageId);
       if (!permitted) throw denied();
       const row = this.db.prepare('SELECT * FROM friend_message_media WHERE id=? AND message_id=? AND destination=?').get(id, messageId, destination.key);

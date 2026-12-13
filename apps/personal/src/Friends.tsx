@@ -98,6 +98,7 @@ export type FriendsState = {
   messageReplies?: boolean;
   messageReceiptVersion?: number;
   friendMediaVersion?: number;
+  deviceMediaVersion?: number;
   readPositions?: boolean;
   conversationReads?: ConversationRead[];
   conversationReadHeads?: ConversationReadHead[];
@@ -1246,6 +1247,9 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const selectedFriend = selectedDevice ?? imageRelationship?.person ??
     socialContacts.find(item => item.person.code === selected?.code && item.canMessage)?.person;
   useEffect(() => { if (selected && !selectedFriend) setSelected(null); }, [selected, selectedFriend]);
+  const deviceMedia = selectedDevice && state?.deviceMediaVersion === 1;
+  const sameDevice = (snapshot: FriendsState | null) => Boolean(selectedDevice && snapshot?.auth?.signedIn &&
+    accountKey(snapshot) === accountKey(state) && snapshot.devicePeers?.some(peer => peer.code === selectedDevice.code));
   const mayOpenImage = (snapshot: FriendsState | null) => Boolean(imageRelationship && snapshot?.auth?.signedIn &&
     accountKey(snapshot) === accountKey(state) && snapshot.relationships.some(item => item.person.code === imageRelationship.person.code &&
       item.state === "accepted" && item.version === imageRelationship.version));
@@ -1448,7 +1452,11 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         setViewedProfile(selectedFriend);
         setProfileFromChat(true);
       } }}
-      media={state.auth?.signedIn && imageRelationship ? {
+      media={deviceMedia ? {
+        relationshipVersion: 1, canWrite: false,
+        isCurrent: () => sameDevice(getSnapshot().state),
+        verifyAccess: async signal => sameDevice(await api<FriendsState>("/friends", undefined, "GET", signal)),
+      } : state.auth?.signedIn && imageRelationship ? {
         relationshipVersion: imageRelationship.version,
         canWrite: state.directImageWrites === true,
         isCurrent: () => mayOpenImage(getSnapshot().state),

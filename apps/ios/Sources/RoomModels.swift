@@ -1063,6 +1063,7 @@ struct FriendState: Decodable, Sendable {
     let managedMatrix: Bool?
     let messageReplies: Bool?
     let messageReceiptVersion: Int?
+    var deviceMediaVersion: Int? = nil
     let friendMediaVersion: Int?
     let messageReactions: Bool?
     let outgoingMessageReceipts: Bool?

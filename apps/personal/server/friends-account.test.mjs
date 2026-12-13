@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1300,6 +1300,23 @@ test('device chats are directional, receipt-safe and scoped to two active logins
   assert.equal(thread.messages.length, 2);
   assert.equal(thread.messages[0].outgoingClientId, send.clientId);
   assert.equal(thread.messages[1].replyTo, first.message.id);
+  const data = Buffer.from('文件内容'.repeat(5200)), id = randomUUID();
+  const sha256 = createHash('sha256').update(data).digest('hex');
+  await a.act({ ...fields, action: 'media-start', id, name: '样例.txt', mime: 'text/plain', bytes: data.length, sha256 });
+  for (let offset = 0; offset < data.length; offset += 49152) {
+    const append = { actorCode: profile.code, action: 'media-append', id, offset, base64: data.subarray(offset, offset + 49152).toString('base64') };
+    await assert.rejects(c.act(append));
+    await a.act(append);
+  }
+  const upload = { ...send, clientId: randomUUID(), content: { version: 1, parts: [{ type: 'media', id }] } };
+  await assert.rejects(a.act({ ...upload, code: devicePeers[0].code }));
+  const sent = await a.act(upload);
+  assert.deepEqual(await a.act(upload), sent);
+  assert.equal(sent.message.content.parts[0].sha256, sha256);
+  const read = { action: 'media-read', actorCode: profile.code, messageId: sent.message.id, id, code: peer.code };
+  for (const item of (await c.state()).devicePeers) await assert.rejects(c.act({ ...read, code: item.code }));
+  const pieces = await Promise.all([0, 49152].map(offset => b.act({ ...read, offset })));
+  assert.deepEqual(Buffer.concat(pieces.map(item => Buffer.from(item.base64, 'base64'))), data);
   await assert.rejects(a.act({ ...send, clientId: randomUUID(), code: devicePeers[0].code, replyTo: first.message.id }));
   await b.act({ action: 'auth-logout' });
   await assert.rejects(a.act(send));

@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 struct RoomChatDictationButton: View {
+    var inputPress: RoomDictationPressGesture.Event? = nil
     let isEnabled: Bool
     @Binding var isDictating: Bool
     let onTranscript: @MainActor (String) -> Void
@@ -22,6 +23,9 @@ struct RoomChatDictationButton: View {
 
     var body: some View {
         control
+        .onChange(of: inputPress) { _, event in
+            if let event { handlePress(event) }
+        }
         .onChange(of: dictation.phase) { _, phase in
             isDictating = phase != .idle
             if phase == .idle { press = nil }
@@ -58,7 +62,7 @@ struct RoomChatDictationButton: View {
             Group {
                 switch dictation.phase {
                 case .idle:
-                    Image(systemName: "mic.fill")
+                    Image(systemName: "mic")
                 case .authorizing, .finishing:
                     ProgressView().tint(RoomTheme.accent)
                 case .recording:
@@ -66,12 +70,12 @@ struct RoomChatDictationButton: View {
                 }
             }
             .contentTransition(.symbolEffect(.replace))
-            .font(.body.weight(.semibold))
+            .font(.system(size: 21, weight: .medium))
             .frame(width: 44, height: 44)
-            .foregroundStyle(isCancelling ? Color.white : dictation.phase == .recording ? RoomTheme.onAccent : RoomTheme.accent)
+            .foregroundStyle(isCancelling ? Color.white : dictation.phase == .recording ? RoomTheme.onAccent : Color.primary)
             .background {
                 Circle().fill(dictation.phase == .recording
-                    ? (isCancelling ? Color.red : RoomTheme.actionFill) : RoomTheme.secondarySurface)
+                    ? (isCancelling ? Color.red : RoomTheme.actionFill) : Color.clear)
                     .padding(dictation.phase == .recording ? 0 : 4)
             }
             .contentShape(.rect)
@@ -86,10 +90,10 @@ struct RoomChatDictationButton: View {
         .accessibilityIdentifier("room-chat-dictation")
         .accessibilityAction(named: Text("Dictate in English")) { start(locale: Locale(identifier: "en-US")) }
         .accessibilityAction(named: Text("Dictate in Mandarin")) { start(locale: Locale(identifier: "zh-CN")) }
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .bottomTrailing) {
             if dictation.phase != .idle || dictation.needsLanguageChoice {
                 status
-                    .alignmentGuide(.top) { $0[.bottom] + 10 }
+                    .offset(y: -54)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 6)))
             }
         }
@@ -213,8 +217,8 @@ struct RoomChatDictationButton: View {
     }
 }
 
-private struct RoomDictationPressGesture: UIGestureRecognizerRepresentable {
-    enum Event {
+struct RoomDictationPressGesture: UIGestureRecognizerRepresentable {
+    enum Event: Equatable {
         case began(Double), changed(Double), ended(Double), cancelled
     }
 
