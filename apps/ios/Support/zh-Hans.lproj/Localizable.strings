@@ -881,3 +881,6 @@
 "Copy setup link" = "复制设置链接";
 "Runner conversations open in Pile In on the web." = "通过 Runner 发起的对话在 Pile In 网页版中打开。";
 "Ask a friend to tap Share Agent in Pile In and send you the link." = "请朋友在 Pile In 里点「分享 Agent」，把链接发给你。";
+"Start with an Agent" = "和 Agent 开始对话";
+"Choose an Agent" = "选择 Agent";
+"See your available Agents" = "查看可用的 Agent";

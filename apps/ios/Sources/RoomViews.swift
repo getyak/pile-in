@@ -133,7 +133,8 @@ struct RoomRootView: View {
     }
 
     private var welcome: RoomAgentWelcome {
-        RoomAgentWelcome(connect: { sheet = .computer }, shared: { sheet = .sharedCard(nil) },
+        RoomAgentWelcome(browse: store.agents.isEmpty ? nil : { tab = .agents },
+                         connect: { sheet = .computer }, shared: { sheet = .sharedCard(nil) },
                          friend: { sheet = .addFriend })
     }
 
@@ -145,7 +146,7 @@ struct RoomRootView: View {
                 NavigationStack(path: $chatPath) {
                     VStack(spacing: 0) {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
-                                     compose: { sheet = .compose }, welcome: welcome,
+                                     welcome: welcome,
                                      openDevice: { chatPath.append(.chat(.init($0, store: store))) },
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
@@ -621,7 +622,6 @@ private struct RoomChatList: View {
     let store: RoomStore
     let matrix: RoomMatrixTransport
     let isActive: Bool
-    let compose: () -> Void
     let welcome: RoomAgentWelcome
     let openDevice: (RoomChat) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
@@ -892,16 +892,8 @@ private struct RoomChatList: View {
             ContentUnavailableView("No unread chats", systemImage: "envelope.open")
         } else if filter != .all {
             RoomEmptyView(title: "No matching chats", symbol: "bubble.left", detail: "Try a different search or filter.")
-        } else if store.chats.isEmpty && store.agents.isEmpty {
-            welcome
         } else if store.chats.isEmpty {
-            RoomEmptyView(
-                title: "Start a conversation",
-                symbol: "bubble.left.and.bubble.right",
-                detail: "Send a message to a friend or an Agent.",
-                actionTitle: "New chat",
-                action: compose
-            )
+            welcome
         } else {
             RoomEmptyView(title: "No chats here", symbol: "bubble.left", detail: "New conversations will appear here.")
         }
