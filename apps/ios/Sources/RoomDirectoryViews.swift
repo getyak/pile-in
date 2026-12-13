@@ -414,24 +414,210 @@ struct RoomIdentitySurface: ViewModifier {
     }
 }
 
-struct RoomRestoringView: View {
+/// The three dots on the app icon, projected onto a shallow tilted orbit.
+struct RoomAgentMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
+    @State private var start = Date.now
+    @State private var settled = false
+    var connecting = false
+
+    private struct Orb: Identifiable {
+        let id: Int
+        let x, y, z, radius: Double
+    }
+
     var body: some View {
-        VStack(spacing: 17) {
-            Image("PileInMark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 76, height: 76)
-                .accessibilityHidden(true)
-            ProgressView("Restoring your session…")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .tint(RoomTheme.accent)
+        let still = reduceMotion || phase != .active || (settled && !connecting)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { tick in
+            let t = still ? 0 : max(0, tick.date.timeIntervalSince(start))
+            let arrival = still ? 0 : pow(max(0, 1 - t / 0.85), 3)
+            let turn = connecting ? sin(t * 2.2) : 0
+            let orbs = positions(t, arrival, turn)
+            ZStack {
+                Ellipse()
+                    .fill(RadialGradient(colors: [RoomTheme.accent.opacity(0.22), .clear],
+                                         center: .center, startRadius: 0, endRadius: 114))
+                    .frame(width: 240, height: 116)
+                ForEach(orbs) { orb in
+                    Ellipse()
+                        .fill(Color.indigo.opacity(0.22))
+                        .frame(width: orb.radius * 1.5, height: 9)
+                        .blur(radius: 6)
+                        .offset(x: orb.x, y: 57 + orb.z * 5)
+                    sphere(orb, gaze: turn, blink: connecting && t.truncatingRemainder(dividingBy: 3.1) > 2.97)
+                        .offset(x: orb.x, y: orb.y)
+                        .zIndex(2 + orb.z)
+                }
+                ForEach(0..<3) { i in
+                    Image(systemName: "sparkle")
+                        .font(.system(size: [17, 10, 12][i], weight: .medium))
+                        .foregroundStyle(RoomTheme.accent.opacity(i == 0 ? 0.85 : 0.44))
+                        .scaleEffect(0.9 + 0.18 * cos(3 * t + Double(i)))
+                        .offset(x: [-84, -98, 86][i], y: [-28, -9, -40][i])
+                }
+            }
+            .frame(width: 248, height: 154)
         }
-        .multilineTextAlignment(.center)
-        .modifier(RoomIdentitySurface())
-        .frame(maxWidth: 270)
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoomTheme.page.ignoresSafeArea())
+        .task {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            settled = true
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func positions(_ t: Double, _ arrival: Double, _ turn: Double) -> [Orb] {
+        (0..<3).map { i in
+            let angle = Double(i) * 2 * .pi / 3 + 0.42 * turn - arrival * 0.8
+            let depth = -cos(angle)
+            let x = sin(angle) * (55 + 30 * arrival)
+            let float = connecting ? 5 * sin(t * 3 + Double(i) * 2) : 0
+            let y = depth * 34 + float - 7 - arrival * 16
+            let size = [41.0, 31, 35][i] * (1 + depth * 0.09)
+            return Orb(id: i, x: x, y: y, z: depth, radius: size)
+        }
+    }
+
+    private func sphere(_ orb: Orb, gaze: Double, blink: Bool) -> some View {
+        let colors: [[Color]] = [
+            [Color.white, Color(red: 0.95, green: 0.95, blue: 1), Color(red: 0.66, green: 0.65, blue: 0.94)],
+            [Color(red: 1, green: 1, blue: 0.86), Color(red: 0.88, green: 0.98, blue: 0.39), Color(red: 0.55, green: 0.72, blue: 0.09)],
+            [Color(red: 0.77, green: 0.76, blue: 1), Color(red: 0.4, green: 0.37, blue: 1), Color(red: 0.17, green: 0.13, blue: 0.67)]
+        ]
+        let r = orb.radius
+        let ink = orb.id == 2 ? Color.white : Color(red: 0.14, green: 0.11, blue: 0.38)
+        return Circle()
+            .fill(RadialGradient(colors: colors[orb.id], center: UnitPoint(x: 0.31, y: 0.21),
+                                 startRadius: 0, endRadius: r * 1.55))
+            .overlay {
+                Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1)
+                Capsule().fill(.white.opacity(0.65)).frame(width: r * 0.42, height: r * 0.14)
+                    .rotationEffect(.degrees(-37)).offset(x: -r * 0.5, y: -r * 0.62)
+                HStack(spacing: r * 0.31) {
+                    ForEach(0..<2) { _ in
+                        Capsule().fill(ink).frame(width: r * 0.16, height: r * (blink ? 0.06 : 0.34))
+                    }
+                }
+                .rotationEffect(.degrees(orb.x * 0.17))
+                .offset(x: -orb.x * 0.15 + gaze * 3, y: orb.id == 0 ? 2 : -3)
+            }
+            .frame(width: r * 2, height: r * 2)
+            .shadow(color: .indigo.opacity(scheme == .dark ? 0.32 : 0.19), radius: 6, y: 5)
+    }
+}
+
+struct RoomRestoringView: View {
+    let store: RoomStore
+    @State private var slow = false
+    @State private var retrying = false
+    @State private var confirmLogout = false
+
+    var body: some View {
+        let failed = store.restoreFailed && !retrying
+        NavigationStack {
+            List {
+                RoomDirectoryHeading(title: "Chats").roomDirectoryHeadingRow()
+                VStack(spacing: 16) {
+                    RoomAgentMark(connecting: !failed)
+                    if failed {
+                        Text("Can’t connect to Pile In").font(.title3.bold())
+                        Text("Check your connection. We’ll keep trying.").foregroundStyle(.secondary)
+                        RoomPrimaryButton(title: "Try again") {
+                            retrying = true
+                            Task {
+                                await store.refreshFriendDirectory()
+                                retrying = false
+                            }
+                        }
+                        .accessibilityIdentifier("room-restore-retry")
+                        Button("Sign out", role: .destructive) { confirmLogout = true }
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                            .confirmationDialog("Sign out?", isPresented: $confirmLogout) {
+                                Button("Sign out", role: .destructive) { Task { await store.signOut() } }
+                            }
+                    } else if slow || retrying {
+                        Text("Connecting…").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            .roomList()
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarVisibility(.visible, for: .navigationBar)
+        }
+        .task {
+            do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+            slow = true
+        }
+    }
+}
+
+struct RoomAgentWelcome: View {
+    let browse: (() -> Void)?
+    let connect: () -> Void
+    let shared: () -> Void
+    let friend: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            RoomAgentMark()
+            Text(browse == nil ? "Add your first Agent" : "Start with an Agent")
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+                .padding(.top, 14)
+            Text("Start a task here and get the reply on your phone.")
+                .font(.subheadline)
+                .foregroundStyle(RoomTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
+                .padding(.top, 7)
+            VStack(spacing: 0) {
+                if let browse {
+                    option("Choose an Agent", "See your available Agents", "sparkles", "agents", browse)
+                    Divider().padding(.leading, 68)
+                }
+                option("Connect a computer", "macOS, Linux or Windows", "laptopcomputer", "computer", connect)
+                Divider().padding(.leading, 68)
+                option("Use a friend’s Agent", "Open a shared Agent link", "link", "shared", shared)
+            }
+            .background(RoomTheme.surface, in: .rect(cornerRadius: 23))
+            .padding(.vertical, 24)
+            Button(action: friend) { Label("Add a friend", systemImage: "person.badge.plus").frame(minHeight: 44) }
+                .font(.body.weight(.medium))
+                .foregroundStyle(RoomTheme.accent)
+                .accessibilityIdentifier("room-welcome-friend")
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 500)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func option(_ title: LocalizedStringKey, _ detail: LocalizedStringKey, _ icon: String,
+                        _ id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title3.weight(.medium))
+                    .foregroundStyle(RoomTheme.accent)
+                    .frame(width: 42, height: 42)
+                    .background(RoomTheme.avatarSurface, in: .circle)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("room-welcome-" + id)
     }
 }

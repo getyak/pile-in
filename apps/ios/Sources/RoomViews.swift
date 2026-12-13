@@ -19,7 +19,7 @@ struct RoomRootView: View {
     var body: some View {
         Group {
             if store.isRestoringAccount {
-                RoomRestoringView()
+                RoomRestoringView(store: store)
             } else if store.session == nil {
                 RoomLoginView(store: store)
                     .id(store.serviceAddress)
@@ -32,7 +32,8 @@ struct RoomRootView: View {
         .tint(RoomTheme.accent)
         .task(id: store.session?.code) {
             guard store.session != nil else { return }
-            await store.refresh()
+            // watchFriends already loaded the account. Start source discovery without a second state read.
+            await store.refreshCompanions()
         }
         .task(id: store.matrixOwner) {
             await matrix.restore(owner: store.matrixOwner)
@@ -131,6 +132,12 @@ struct RoomRootView: View {
         return [now] + Set(pendingExpiry).sorted()
     }
 
+    private var welcome: RoomAgentWelcome {
+        RoomAgentWelcome(browse: store.agents.isEmpty ? nil : { tab = .agents },
+                         connect: { sheet = .computer }, shared: { sheet = .sharedCard(nil) },
+                         friend: { sheet = .addFriend })
+    }
+
     private func workspace(at now: Date) -> some View {
         let pendingRequests = store.approvals.filter(\.isRoomPending)
         let invitationCount = store.pendingReceivedAgentCount(at: now)
@@ -139,7 +146,7 @@ struct RoomRootView: View {
                 NavigationStack(path: $chatPath) {
                     VStack(spacing: 0) {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
-                                     compose: { sheet = .compose },
+                                     welcome: welcome,
                                      openDevice: { chatPath.append(.chat(.init($0, store: store))) },
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
@@ -153,7 +160,7 @@ struct RoomRootView: View {
             }
             Tab("Agents", systemImage: "sparkles", value: RoomTab.agents) {
                 NavigationStack {
-                    RoomAgentList(store: store, openChat: showChat, addSource: { sheet = .source })
+                    RoomAgentList(store: store, openChat: showChat, welcome: welcome)
                     .toolbar {
                         RoomHeaderActions(openAgentLink: { sheet = .sharedCard(nil) }, account: { sheet = .account })
                     }
@@ -188,7 +195,7 @@ struct RoomRootView: View {
             Tab("Friends", systemImage: "person.2", value: RoomTab.friends) {
                 NavigationStack(path: $friendPath) {
                     VStack(spacing: 0) {
-                        RoomFriendsList(store: store, matrix: matrix, openChat: showChat,
+                        RoomFriendsList(store: store, matrix: matrix, openChat: showChat, addFriend: { sheet = .addFriend },
                                         openContact: { friendPath.append(.contact($0)) })
                     }
                     .toolbar {
@@ -242,6 +249,11 @@ struct RoomRootView: View {
                 }
             case .incomingInvite(let invite):
                 RoomIncomingInviteView(store: store, invite: invite)
+            case .computer:
+                RoomComputerSetup(store: store, openChat: showChat) {
+                    sheet = nil
+                    tab = .agents
+                }
             case .source:
                 RoomSourceView(store: store, openChat: showChat)
             case .sharedCard(let preview):
@@ -529,6 +541,7 @@ private enum RoomSheet: Identifiable {
     case incomingInvite(RoomInvitePreview)
     case sharedCard(RoomSharedPreview?)
     case source
+    case computer
 
     var id: String {
         switch self {
@@ -542,6 +555,7 @@ private enum RoomSheet: Identifiable {
         case .friendCode: "friendCode"
         case .introduction(let card): card.url.absoluteString
         case .incomingInvite(let invite): "invite-\(invite.code)"
+        case .computer: "computer"
         case .source: "source"
         case .sharedCard: "sharedCard"
         }
@@ -608,7 +622,7 @@ private struct RoomChatList: View {
     let store: RoomStore
     let matrix: RoomMatrixTransport
     let isActive: Bool
-    let compose: () -> Void
+    let welcome: RoomAgentWelcome
     let openDevice: (RoomChat) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
@@ -879,13 +893,7 @@ private struct RoomChatList: View {
         } else if filter != .all {
             RoomEmptyView(title: "No matching chats", symbol: "bubble.left", detail: "Try a different search or filter.")
         } else if store.chats.isEmpty {
-            RoomEmptyView(
-                title: "Start a conversation",
-                symbol: "bubble.left.and.bubble.right",
-                detail: "Send a message to a friend or an Agent.",
-                actionTitle: "New chat",
-                action: compose
-            )
+            welcome
         } else {
             RoomEmptyView(title: "No chats here", symbol: "bubble.left", detail: "New conversations will appear here.")
         }
@@ -974,7 +982,7 @@ private struct RoomChatRow: View {
 private struct RoomAgentList: View {
     let store: RoomStore
     let openChat: (RoomChat) -> Void
-    let addSource: () -> Void
+    let welcome: RoomAgentWelcome
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var search = ""
@@ -1046,16 +1054,15 @@ private struct RoomAgentList: View {
                     } else if !query.isEmpty {
                         ContentUnavailableView.search(text: query)
                             .listRowBackground(Color.clear)
+                    } else if store.agents.isEmpty {
+                        welcome
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     } else {
-                        RoomEmptyView(
-                            title: "Your Agents",
-                            symbol: "sparkles",
-                            detail: store.sources.isEmpty ? "Sign in to Pile In on your Mac with the same account to see your Agents here." : "Agents available to this device will appear here.",
-                            actionTitle: store.sources.isEmpty ? "Pair a workspace" : nil,
-                            action: addSource
-                        )
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                        RoomEmptyView(title: "No matching Agents", symbol: "sparkles",
+                                      detail: "Try a different search or filter.")
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                 } else {
                     if !mine.isEmpty {
@@ -1715,6 +1722,7 @@ private struct RoomFriendsList: View {
     let store: RoomStore
     let matrix: RoomMatrixTransport
     let openChat: (RoomChat) -> Void
+    let addFriend: () -> Void
     let openContact: (RoomContactRoute) -> Void
 
     @State private var search = ""
@@ -1884,7 +1892,7 @@ private struct RoomFriendsList: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     } else {
-                        RoomEmptyView(title: "Find your people", symbol: "person.2", detail: "Add friends with a code or invite link.")
+                        RoomEmptyView(title: "Find your people", symbol: "person.2", detail: "Add friends with a code or invite link.", actionTitle: "Add a friend", action: addFriend)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }

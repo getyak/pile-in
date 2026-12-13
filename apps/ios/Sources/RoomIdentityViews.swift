@@ -48,10 +48,9 @@ struct RoomLoginView: View {
                 }
                 .padding(24)
                 .frame(maxWidth: 430)
-                .background(RoomTheme.surface, in: .rect(cornerRadius: 24))
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.top, 48)
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
                 .padding(.bottom, 28)
             }
             .background(RoomTheme.page.ignoresSafeArea())
@@ -83,16 +82,18 @@ struct RoomLoginView: View {
         .accessibilityIdentifier("room-login")
     }
 
+    private var loadingMethods: Bool {
+        if case .loading = store.signInMethods { return true }
+        return false
+    }
+
     private var signInHeader: some View {
         let title: LocalizedStringKey = challenge != nil ? "Enter your code"
             : providerNeedsEmail ? "Verify your email" : showEmail ? "Sign in with email" : "Sign in to Pile In"
         return VStack(spacing: 10) {
-            Image("PileInMark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 58, height: 58)
-                .clipShape(.rect(cornerRadius: 14))
-                .accessibilityHidden(true)
+            if challenge == nil && !showEmail && !providerNeedsEmail {
+                RoomAgentMark(connecting: loadingMethods)
+            }
             Text(title)
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
@@ -133,7 +134,7 @@ struct RoomLoginView: View {
         } else {
             switch store.signInMethods {
             case .loading:
-                ProgressView("Loading sign-in options…").frame(maxWidth: .infinity)
+                Text("Loading sign-in options…").font(.subheadline).foregroundStyle(.secondary)
             case .failed:
                 Text("Couldn’t load sign-in options.").foregroundStyle(.secondary)
                 retryButton
@@ -1650,5 +1651,100 @@ private extension View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .background(RoomTheme.secondarySurface, in: .rect(cornerRadius: 12))
+    }
+}
+
+struct RoomComputerSetup: View {
+    let store: RoomStore
+    let openChat: (RoomChat) -> Void
+    let showAgents: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    @State private var refreshing = false
+    @State private var checked = false
+
+    private var setupURL: URL? {
+        RoomHTTP.origin(store.serviceAddress)?.appending(path: "app").appending(queryItems: [
+            URLQueryItem(name: "view", value: "agents"), URLQueryItem(name: "setup", value: "runner")
+        ])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Open Pile In on your Mac and sign in with the same account. Your Agents will appear on this iPhone.")
+                    ForEach(store.sources) { source in
+                        if source.paired {
+                            NavigationLink(source.name) {
+                                RoomPairedWorkspaceView(store: store, workspace: source, openChat: openChat)
+                            }
+                        } else if let origin = source.pairingOrigin {
+                            NavigationLink(source.name) {
+                                RoomSourceView(store: store, openChat: openChat, embedded: true,
+                                               pairingOrigin: origin, sourceId: source.id)
+                            }
+                        }
+                    }
+                    Button {
+                        refreshing = true
+                        let sessionID = store.accountSessionID
+                        Task {
+                            await store.refreshCompanions()
+                            guard store.accountSessionID == sessionID else { return }
+                            checked = true
+                            refreshing = false
+                        }
+                    } label: {
+                        if refreshing { ProgressView("Looking for Agents…") }
+                        else { Label("Find my Agents", systemImage: "arrow.clockwise") }
+                    }
+                    .disabled(refreshing)
+                    .accessibilityIdentifier("room-welcome-refresh")
+                    if checked && !refreshing && !store.agents.contains(where: { !$0.isShared }) {
+                        Text("No Agents found yet. Check that your Mac is online and has an Agent set up.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    NavigationLink {
+                        RoomSourceView(store: store, openChat: openChat, embedded: true)
+                    } label: {
+                        Label("Pair with an address and code", systemImage: "number")
+                    }
+                    .accessibilityIdentifier("room-welcome-manual")
+                } header: {
+                    Label("Mac", systemImage: "laptopcomputer")
+                }
+                if let url = setupURL {
+                    Section {
+                        Text("Open this link on your computer. Sign in with the same account and follow the steps to run Codex or Pi. On Windows, use WSL 2.")
+                        if let host = url.host() {
+                            Label(host, systemImage: "globe")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button {
+                            UIPasteboard.general.url = url
+                            copied = true
+                        } label: {
+                            Label(copied ? "Link copied" : "Copy setup link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .accessibilityIdentifier("room-runner-copy")
+                        ShareLink(item: url)
+                    } header: {
+                        Label("Linux, Windows & macOS", systemImage: "terminal")
+                    } footer: {
+                        Text("Runner conversations open in Pile In on the web.")
+                    }
+                }
+            }
+            .onChange(of: checked && store.agents.contains(where: { !$0.isShared })) { _, found in
+                if found { showAgents() }
+            }
+            .navigationTitle("Connect a computer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+            }
+        }
     }
 }

@@ -28,6 +28,8 @@ final class RoomStore {
     }
     enum ProviderSignInResult: Equatable { case finished, needsEmail, cancelled }
 
+    private(set) var restoreFailed = false
+
     var isRestoringAccount: Bool {
         session == nil && (account != nil || waitingForProtectedActivityData)
     }
@@ -331,6 +333,9 @@ final class RoomStore {
     }
 
     private let http = RoomHTTP()
+    private static let launchBudget = 7
+    private let initialRead = RoomHTTP(requestTimeout: 5, resourceTimeout: TimeInterval(RoomStore.launchBudget))
+    @ObservationIgnored private var launchRead: (session: UUID, started: ContinuousClock.Instant, task: Task<FriendState, Error>)?
     private let localHistory = RoomLocalHistory()
     private let syncSignposts = OSSignposter(subsystem: "com.getyak.agentroom.ios", category: "ChatSync")
     @ObservationIgnored private var historyWrites: Task<Void, Never>?
@@ -445,7 +450,11 @@ final class RoomStore {
         if let saved = RoomKeychain.data(AccountCredentials.self, key: "account"),
            RoomHTTP.origin(serviceAddress) == saved.origin {
             account = saved
-            // Read back the account before showing account-bound data.
+            // Only the verified refresh below may publish account data.
+            if UIApplication.shared.applicationState != .background && UIApplication.shared.isProtectedDataAvailable {
+                let service = FriendsTransport(http: initialRead, origin: saved.origin)
+                launchRead = (accountSessionID, .now, service.beginRestore(saved.token))
+            }
         }
     }
 
@@ -774,14 +783,23 @@ final class RoomStore {
 
     @discardableResult
     private func refreshFriendsState(_ current: AccountCredentials, retryAfterDecision: Bool = true) async -> FriendState? {
-        let service = FriendsTransport(http: http, origin: current.origin)
+        let firstRead = session == nil && !restoreFailed
+        let service = FriendsTransport(http: firstRead ? initialRead : http, origin: current.origin)
         let priorGroupRevision = groupAccess.revision
         let priorDirectDenials = deniedDirectHistory
         let sessionID = accountSessionID
         let observedDenials = sharedCardDenialGeneration
         let decisionRevision = friendDecisionRevision
         do {
-            let state = try await service.state(current.token)
+            let pending = launchRead
+            launchRead = nil
+            let state: FriendState
+            if let pending, firstRead, pending.session == sessionID, pending.started.duration(to: .now) < .seconds(Self.launchBudget) {
+                state = try await pending.task.value
+            } else {
+                pending?.task.cancel()
+                state = try await service.state(current.token)
+            }
             guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token else { return nil }
             // Retry a read that overlaps a decision so other callers still get fresh authority.
             if decisionRevision != friendDecisionRevision {
@@ -797,6 +815,8 @@ final class RoomStore {
                 return nil
             }
             if !didRestoreAccountCaches { restoreAccountSources(current, restoreLegacySharedCards: true) }
+            let restoredLink = session == nil ? deferredInviteURL : nil
+            restoreFailed = false
             session = profile
             discardChangedFriendTimelines(from: contactState, to: state)
             for (id, denial) in priorDirectDenials where deniedDirectHistory[id] == denial && state.directMessageAccess(for: id) != nil {
@@ -865,6 +885,12 @@ final class RoomStore {
                 restoredLocalDirectory = true
                 Task { await restoreLocalPresentation(current, sessionID: sessionID) }
             }
+            if let restoredLink {
+                Task {
+                    guard accountSessionID == sessionID, deferredInviteURL == restoredLink else { return }
+                    await handleIncomingURL(restoredLink)
+                }
+            }
             return state
         } catch {
             guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token,
@@ -876,8 +902,7 @@ final class RoomStore {
             }
             if session == nil {
                 // Keep the verified credential for a later retry, with no cached private data.
-                session = current.profile
-                errorMessage = error.localizedDescription
+                restoreFailed = true
             }
             return nil
         }
@@ -4892,6 +4917,8 @@ final class RoomStore {
     }
 
     private func clearAccount() {
+        launchRead?.task.cancel()
+        launchRead = nil
         for load in portraitLoads.values { load.cancel() }
         portraitLoads.removeAll()
         portraitCache.removeAll()
@@ -4915,6 +4942,7 @@ final class RoomStore {
         groupPreviews = [:]
         account = nil
         didRestoreAccountCaches = false
+        restoreFailed = false
         session = nil
         signInMethods = .loading
         errorMessage = nil

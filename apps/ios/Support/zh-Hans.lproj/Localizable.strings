@@ -861,3 +861,26 @@
 "Couldn’t confirm the upload. Retry to resume." = "未确认发送结果，点重试继续上传。";
 "Touch and hold to dictate into the draft." = "长按说话，松开后转成文字草稿。";
 "Remove attachment" = "移除附件";
+
+"Can’t connect to Pile In" = "暂时连不上 Pile In";
+"Check your connection. We’ll keep trying." = "请检查网络，Pile In 会自动重试。";
+"Sign out?" = "退出登录？";
+"Add your first Agent" = "添加第一个 Agent";
+"Start a task here and get the reply on your phone." = "用手机交代任务，随时查看回复。";
+"Connect a computer" = "连接自己的电脑";
+"macOS, Linux or Windows" = "macOS、Linux 或 Windows";
+"Use a friend’s Agent" = "使用朋友的 Agent";
+"Open a shared Agent link" = "打开朋友分享的 Agent 链接";
+"Open Pile In on your Mac and sign in with the same account. Your Agents will appear on this iPhone." = "在 Mac 上打开 Pile In，登录同一个账号，就能在这台 iPhone 上看到你的 Agent。";
+"Looking for Agents…" = "正在查找 Agent…";
+"Find my Agents" = "查找我的 Agent";
+"No Agents found yet. Check that your Mac is online and has an Agent set up." = "暂时没找到 Agent。请确认 Mac 已联网，并已添加 Agent。";
+"Pair with an address and code" = "使用地址和配对码连接";
+"Linux, Windows & macOS" = "Linux、Windows 和 macOS";
+"Open this link on your computer. Sign in with the same account and follow the steps to run Codex or Pi. On Windows, use WSL 2." = "在电脑上打开下方链接，用同一账号登录，按提示运行 Codex 或 Pi。Windows 需使用 WSL 2。";
+"Copy setup link" = "复制设置链接";
+"Runner conversations open in Pile In on the web." = "通过 Runner 发起的对话在 Pile In 网页版中打开。";
+"Ask a friend to tap Share Agent in Pile In and send you the link." = "请朋友在 Pile In 里点「分享 Agent」，把链接发给你。";
+"Start with an Agent" = "和 Agent 开始对话";
+"Choose an Agent" = "选择 Agent";
+"See your available Agents" = "查看可用的 Agent";

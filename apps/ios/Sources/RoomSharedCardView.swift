@@ -919,6 +919,7 @@ struct RoomSharedCardView: View {
     @State private var preview: RoomSharedPreview?
     @State private var loading = false
     @State private var showWebsite = false
+    @State private var previewError: String?
 
     var body: some View {
         NavigationStack {
@@ -955,20 +956,35 @@ struct RoomSharedCardView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } else {
+                        Text("Ask a friend to tap Share Agent in Pile In and send you the link.")
+                            .foregroundStyle(.secondary)
                         TextField("Agent link", text: $address)
+                            .accessibilityIdentifier("room-welcome-link")
+                            .onChange(of: address) { previewError = nil }
+                            .disabled(loading)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                             .padding(15)
                             .background(RoomTheme.surface, in: .rect(cornerRadius: 15))
-                        RoomPrimaryButton(title: "Preview", systemImage: "link") {
-                            Task {
-                                loading = true
-                                preview = await store.previewSharedCard(address)
-                                loading = false
+                        if let previewError { Text(previewError).foregroundStyle(.red) }
+                        HStack {
+                            PasteButton(payloadType: String.self) { values in
+                                if let link = values.first { address = link }
                             }
+                            .disabled(loading)
+                            Spacer()
+                            RoomPrimaryButton(title: "Preview", systemImage: "link") {
+                                Task {
+                                    loading = true
+                                    previewError = nil
+                                    preview = await store.previewSharedCard(address) { previewError = $0 }
+                                    loading = false
+                                }
+                            }
+                            .disabled(loading || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("room-welcome-preview")
                         }
-                        .disabled(loading || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
                 .padding(24)
