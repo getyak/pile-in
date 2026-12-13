@@ -1692,6 +1692,8 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
         let readSequence: Int?
         let readBaseline: Int?
 
+        var appearance: RoomAgentAppearance? = nil
+
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }
 

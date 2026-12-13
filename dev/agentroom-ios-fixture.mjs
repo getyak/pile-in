@@ -492,6 +492,11 @@ control = createServer(async (request, response) => {
     if (command === 'prepare-directories') {
       const auth = { bearer: phone.sessionToken };
       const names = ['Avery Chen', 'Jordan Lee', 'Morgan Park', 'Remy Kim', 'Sam Rivera', 'Taylor Zhao'];
+      const wrapPins = url.searchParams.get('wrapPins') === '1';
+      if (wrapPins) {
+        names[2] = 'Zoe Park';
+        names.push('Chris Lin');
+      }
       const contacts = [];
       for (const [index, name] of names.entries()) {
         const contact = await enroll(`directory-${index}@example.test`, name);
@@ -500,7 +505,7 @@ control = createServer(async (request, response) => {
         const result = await friend({ action: 'respond', code: phone.profile.code, version: relationship.version,
           decision: 'accept' }, { bearer: contact.sessionToken });
         if (result.relationship?.state !== 'accepted') throw new Error('Could not seed directory contact');
-        const favorite = index === 0 || index === 1;
+        const favorite = index === 0 || index === 1 || (wrapPins && index >= 3);
         const hidden = index === 1;
         if (favorite) {
           await friend({ action: 'contact-preferences-set', actorCode: phone.profile.code, code, version: 0, labels: ['Design team'],
@@ -665,7 +670,7 @@ control = createServer(async (request, response) => {
     }
     if (['hold-im', 'release-im'].includes(command)) {
       const action = url.searchParams.get('action');
-      if (!['send', 'messages', 'mobile-inbox'].includes(action)) return responseJSON(response, {}, 400);
+      if (!['send', 'messages', 'mobile-inbox', 'mobile-source-list'].includes(action)) return responseJSON(response, {}, 400);
       if (command === 'hold-im' && !imGates.has(action)) {
         imGates.set(action, { arrived: false, afterCommit: url.searchParams.get('phase') === 'response',
           release: Promise.withResolvers(), timer: setTimeout(() => releaseIM(action), 30_000) });
