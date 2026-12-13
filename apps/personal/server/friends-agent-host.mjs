@@ -8,11 +8,12 @@ import { nativeContactPhoto } from './native-agent-card-portrait.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { agentCardAvatar } from './agent-card-profile.mjs';
 import { nativeSource } from './native-services.mjs';
+import { t } from './i18n.mjs';
 
 const bindings = 'friend_group_binding';
 const sourceWork = 'friend_source_work';
-const invalid = () => new APIError(400, 'invalid_group_agent', '请选择来源设备已添加的 Agent');
-const revoked = () => new APIError(403, 'group_agent_revoked', '此群的 Agent 共享授权已撤销');
+const invalid = () => new APIError(400, 'invalid_group_agent', t('serverfriends.agenthost.invalidAgent'));
+const revoked = () => new APIError(403, 'group_agent_revoked', t('serverfriends.agenthost.revoked'));
 const outputText = result => typeof result?.markdown === 'string' ? result.markdown.trim().slice(0, 12000) : '';
 function safeReply(store, answer) {
   const sanitized = store.vault.redact(answer);
@@ -93,7 +94,7 @@ export class FriendsAgentHost {
       local.discovered && local.added === false) throw invalid();
     const resolved = this.messenger.publicContact(local);
     if (resolved.availability !== 'ready' || resolved.execution?.provider !== 'openai' || resolved.profile?.guestCompatible === false) {
-      throw new APIError(409, 'group_codex_unavailable', '此群需要当前 Mac 可执行的隔离 Codex，未切换账号');
+      throw new APIError(409, 'group_codex_unavailable', t('serverfriends.agenthost.codexUnavailable'));
     }
     return resolved;
   }
@@ -104,10 +105,10 @@ export class FriendsAgentHost {
     if (binding?.type === 'connection') {
       const connection = this.store.get('connection', binding.connectionId);
       if (!connection || connection.node || !(connection.type === 'a2a' || (connection.type === 'mcp' && contact.chatBackend))) throw invalid();
-      if (nativeSource(this.store, connection)) throw new APIError(409, 'group_agent_session_unavailable', '此服务目前共用已有账户会话，尚不能单独共享 Agent');
+      if (nativeSource(this.store, connection)) throw new APIError(409, 'group_agent_session_unavailable', t('serverfriends.agenthost.sessionUnavailable'));
     } else if (binding?.type !== 'local') throw invalid();
     const resolved = this.messenger.publicContact(contact);
-    if (requireReady && resolved.availability !== 'ready') throw new APIError(409, 'group_agent_unavailable', '请先让来源设备上的 Agent 可以正常回复');
+    if (requireReady && resolved.availability !== 'ready') throw new APIError(409, 'group_agent_unavailable', t('serverfriends.agenthost.agentNotReady'));
     return resolved;
   }
 
@@ -249,7 +250,7 @@ export class FriendsAgentHost {
       Object.keys(input).some(key => key !== 'action' && !flags[input.action].includes(key))) throw invalid();
     const { groupId } = input;
     const sessionRef = this.friends.session?.credentialRef;
-    if (!this.friends.origin) throw new APIError(503, 'friends_not_configured', '此工作区尚未配置好友服务');
+    if (!this.friends.origin) throw new APIError(503, 'friends_not_configured', t('serverfriends.service.notConfigured'));
     if (input.action === 'list') return { bindings: this.rows(groupId).filter(binding => binding.active || binding.pendingRemove)
       .map(({ id, contactId, pendingRemove, access }) => ({ agentId: id, contactId, pendingRemove: Boolean(pendingRemove), ...(access === 'source' ? { access } : {}) })) };
 
@@ -271,13 +272,13 @@ export class FriendsAgentHost {
       contact.discovered && contact.added === false) throw invalid();
     const local = this.messenger.publicContact(contact);
     if (local.availability !== 'ready' || local.execution?.provider !== 'openai' || local.profile?.guestCompatible === false) {
-      throw new APIError(409, 'group_codex_unavailable', '请先配置本机默认 OpenAI Codex 与文件认证');
+      throw new APIError(409, 'group_codex_unavailable', t('serverfriends.agenthost.localCodexRequired'));
     }
     try { await codexAuthSource(this.deps); }
-    catch { throw new APIError(409, 'group_codex_unavailable', '无法建立本机 Codex 的隔离认证'); }
+    catch { throw new APIError(409, 'group_codex_unavailable', t('serverfriends.agenthost.localCodexAuthFailed')); }
     if (this.friends.session?.credentialRef !== sessionRef) throw revoked();
     let binding = this.rows(groupId).find(item => item.contactId === contact.id && !item.access);
-    if (binding?.pendingRemove) throw new APIError(409, 'group_codex_removing', '此群的共享撤销仍在同步');
+    if (binding?.pendingRemove) throw new APIError(409, 'group_codex_removing', t('serverfriends.agenthost.removing'));
     if (!binding) {
       binding = { id: randomUUID(), groupId, contactId: contact.id, name: local.name.slice(0, 64), origin: this.friends.origin, accountCode: this.friends.session?.profileCode, active: false };
       this.store.put(bindings, binding);
@@ -317,7 +318,7 @@ export class FriendsAgentHost {
     if (siblings.some(item => item.active && (item.shareOrder ?? 0) > order)) {
       this.disable(binding);
       this.kick();
-      throw new APIError(409, 'group_state_changed', '已有更新的群授权，请重新确认');
+      throw new APIError(409, 'group_state_changed', t('serverfriends.agenthost.newerGrant'));
     }
     const superseded = [
       ...siblings.filter(item => (item.shareOrder ?? 0) <= order),
@@ -380,7 +381,7 @@ export class FriendsAgentHost {
       if (this.friends.session?.credentialRef !== session.credentialRef) throw revoked();
       const detail = await this.friends.actForProfile({ action: 'group-view', groupId }, session.profileCode);
       if (detail.shareAudience !== audienceVersion || !Array.isArray(detail.shareRecipients)) {
-        throw new APIError(409, 'group_state_changed', '群成员已变化，请重新确认');
+        throw new APIError(409, 'group_state_changed', t('serverfriends.agenthost.membersChanged'));
       }
       const mobileSource = await revalidate();
       if (!mobileSource || this.friends.session?.credentialRef !== session.credentialRef) throw revoked();
@@ -416,7 +417,7 @@ export class FriendsAgentHost {
       : this.rows(groupId).find(item => !item.pendingRemove && !item.mobileRevoked && matches(item));
     if (mobile && binding && (!matches(binding) || binding.mobileRevoked || binding.pendingRemove ||
         binding.audienceVersion !== mobile.audienceVersion)) {
-      throw new APIError(409, 'group_state_changed', '群授权已变化，请重新确认');
+      throw new APIError(409, 'group_state_changed', t('serverfriends.agenthost.grantChanged'));
     }
     if (!binding) {
       const shareOrder = Math.max(0, ...this.rows(groupId).filter(item => item.contactId === contact.id).map(item => item.shareOrder ?? 0)) + 1;
@@ -623,7 +624,7 @@ export class FriendsAgentHost {
           const wantsReceipt = finishPayload?.receiptVersion === 1;
           if (wantsReceipt && (result?.state !== 'finished' || !result.replyId || result.receipt?.version !== 1 ||
               result.receipt.state !== 'committed' || result.receipt.clientId !== job.id || result.receipt.messageId !== result.replyId)) {
-            throw new APIError(502, 'group_reply_unconfirmed', '群聊服务尚未确认 Agent 回复');
+            throw new APIError(502, 'group_reply_unconfirmed', t('serverfriends.agenthost.replyUnconfirmed'));
           }
           if (scoped) this.store.delete(sourceWork, job.id);
           break;

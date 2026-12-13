@@ -1,12 +1,13 @@
 import { isManagedMatrixUserId, readManagedMatrixOrigin, readManagedMatrixResponse, revokeManagedMatrixDevice } from './friends-managed-matrix.mjs';
 import { APIError } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
+import { t } from './i18n.mjs';
 
 export const welcomeSessionPath = '/api/friends/matrix-web/welcome-session';
 export const welcomeAttemptPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const maxWelcomeLease = 120_000;
 const loginType = 'm.login.application_service';
-const unavailable = () => new APIError(502, 'welcome_matrix_unavailable', '官方群暂时无法连接，请重试。');
+const unavailable = () => new APIError(502, 'welcome_matrix_unavailable', t('serverfriends.matrix.welcomeUnavailable'));
 
 export function welcomeMatrixFromEnv(env) {
   const { AGENTROOM_WELCOME_MATRIX_URL: homeserver, AGENTROOM_WELCOME_MATRIX_SERVER_NAME: serverName,

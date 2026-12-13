@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 export const liveActivityPath = '/api/friends/live-activity';
 const bindLifetime = 60_000;
@@ -25,10 +26,10 @@ const fields = {
   withdraw: ['actorCode', 'sourceId', 'registrationId'],
 };
 
-const invalid = () => new APIError(400, 'live_activity_invalid', '运行活动参数无效');
-const missing = () => new APIError(404, 'live_activity_unavailable', '找不到这条运行活动');
-const conflict = () => new APIError(409, 'live_activity_changed', '运行活动状态已变化');
-const actorChanged = () => new APIError(409, 'friend_login_changed', '登录状态已改变，请刷新后重试');
+const invalid = () => new APIError(400, 'live_activity_invalid', t('serverfriends.liveactivity.invalid'));
+const missing = () => new APIError(404, 'live_activity_unavailable', t('serverfriends.liveactivity.unavailable'));
+const conflict = () => new APIError(409, 'live_activity_changed', t('serverfriends.liveactivity.changed'));
+const actorChanged = () => new APIError(409, 'friend_login_changed', t('contactprefs.prefs.loginChanged'));
 const safe = (value, pattern) => typeof value === 'string' && pattern.test(value);
 const version = value => Number.isSafeInteger(value) && value > 0;
 
@@ -128,7 +129,7 @@ export class FriendsLiveActivities {
     this.db.prepare("DELETE FROM friend_live_activities WHERE phone_session=? AND state IN ('reserved','ended')").run(phoneSession);
     if (this.db.prepare('SELECT 1 FROM friend_live_activities WHERE phone_session=?').get(phoneSession)) throw conflict();
     const count = this.db.prepare('SELECT count(*) AS count FROM friend_live_activities WHERE owner=?').get(owner).count;
-    if (count >= 8) throw new APIError(429, 'live_activity_limit', '已达到运行活动数量上限');
+    if (count >= 8) throw new APIError(429, 'live_activity_limit', t('serverfriends.liveactivity.limit'));
     const registrationId = randomUUID();
     const bindSecret = randomBytes(32).toString('base64url');
     const expires = Math.min(now + bindLifetime, handset.expires_at);
