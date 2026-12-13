@@ -144,7 +144,7 @@ struct RoomDirectoryHeading: View {
 
 enum RoomDirectoryMetrics {
     static let portraitSize: CGFloat = 43
-    static let pinnedPortraitSize: CGFloat = 48
+    static let pinnedPortraitSize: CGFloat = 56
     static let rowHeight: CGFloat = 60
 }
 
@@ -259,7 +259,7 @@ struct RoomDirectoryActionLabel: View {
 }
 
 // List promotes contextMenu to the entire row. Keep the interaction on each
-// portrait so a long press never targets the first neighbor in the strip.
+// portrait so a long press never targets the first neighbor in the grid.
 private struct RoomPinnedMenu: ViewModifier {
     let title: String
     let actions: [RoomRowAction]
@@ -280,19 +280,17 @@ private struct RoomPinnedMenu: ViewModifier {
     }
 }
 
-struct RoomPinnedStrip<Content: View>: View {
+struct RoomPinnedGrid<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 4) { content }
-                .scrollTargetLayout()
-                .padding(.vertical, 5)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 12) {
+            content
         }
+        .navigationLinkIndicatorVisibility(.hidden)
         .padding(.horizontal, 12)
-        .scrollTargetBehavior(.viewAligned)
-        .fixedSize(horizontal: false, vertical: true)
-        .scrollIndicators(.hidden)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -303,48 +301,23 @@ struct RoomPinnedIdentity<Avatar: View>: View {
     var presence: RoomDirectoryPresence? = nil
     @ViewBuilder let avatar: Avatar
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     var body: some View {
-        VStack(spacing: 7) {
-            avatar
-                .roomDirectoryPresence(presence)
-                .overlay(alignment: .topLeading) {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(32))
-                        .foregroundStyle(RoomTheme.onAccent)
-                        .frame(width: 17, height: 17)
-                        .background(RoomTheme.accent, in: Circle())
-                        .overlay(Circle().stroke(RoomTheme.page, lineWidth: 2))
-                        .offset(x: -2, y: -1)
+        avatar
+            .roomDirectoryPresence(presence)
+            .overlay(alignment: .topTrailing) {
+                if unread != nil {
+                    RoomChatUnreadIndicator(count: unreadCount)
+                        .padding(2)
+                        .background(RoomTheme.page, in: Capsule())
+                        .accessibilityHidden(true)
                 }
-                .overlay(alignment: .topTrailing) {
-                    if unread != nil {
-                        RoomChatUnreadIndicator(count: unreadCount)
-                            .padding(2)
-                            .background(RoomTheme.page, in: Capsule())
-                            .accessibilityHidden(true)
-                    }
-                }
-            Text(name)
-                .font(.footnote.weight(.medium))
-                .multilineTextAlignment(.center)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                .minimumScaleFactor(0.87)
-                .truncationMode(.tail)
-        }
-        .containerRelativeFrame(.horizontal) { available, _ in
-            let columns = dynamicTypeSize.isAccessibilitySize ? 2 : max(3, floor(available / 87))
-            return (available + 4) / CGFloat(columns) - 4
-        }
-        .padding(.vertical, 3)
-        .foregroundStyle(.primary)
-        .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityValue([String(localized: "Pinned"), unread, presence?.label]
-            .compactMap { $0 }.formatted(.list(type: .and)))
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(.rect)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(name)
+            .accessibilityValue([String(localized: "Pinned"), unread, presence?.label]
+                .compactMap { $0 }.formatted(.list(type: .and)))
     }
 }
 
@@ -369,7 +342,6 @@ struct RoomDirectoryRow<Avatar: View>: View {
     let name: String
     var detail = ""
     var status = ""
-    var pinned = false
     var presence: RoomDirectoryPresence? = nil
     @ViewBuilder let avatar: Avatar
 
@@ -381,18 +353,10 @@ struct RoomDirectoryRow<Avatar: View>: View {
             avatar
         } details: {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    if pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Pinned")
-                    }
-                }
+                Text(name)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.subheadline)
@@ -537,6 +501,24 @@ struct RoomAgentMark: View {
     }
 }
 
+struct RoomDirectoryPlaceholder: View {
+    var body: some View {
+        VStack(spacing: 18) {
+            ForEach(0..<4) { row in
+                HStack(spacing: 12) {
+                    Circle().frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Capsule().frame(width: row.isMultiple(of: 2) ? 106 : 82, height: 11)
+                        Capsule().frame(height: 9).padding(.trailing, row.isMultiple(of: 2) ? 38 : 72)
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Color.secondary.opacity(0.12))
+        .accessibilityHidden(true)
+    }
+}
+
 struct RoomRestoringView: View {
     let store: RoomStore
     @State private var slow = false
@@ -549,7 +531,7 @@ struct RoomRestoringView: View {
             List {
                 RoomDirectoryHeading(title: "Chats").roomDirectoryHeadingRow()
                 VStack(spacing: 16) {
-                    RoomAgentMark(connecting: !failed)
+                    if !failed { RoomDirectoryPlaceholder() }
                     if failed {
                         Text("Can’t connect to Pile In").font(.title3.bold())
                         Text("Check your connection. We’ll keep trying.").foregroundStyle(.secondary)

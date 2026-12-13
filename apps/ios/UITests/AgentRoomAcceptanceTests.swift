@@ -1464,10 +1464,25 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         defer { app.terminate() }
         try await signIn(fixture, at: endpoint, in: app)
 
-        // The conversation already created on the Mac is visible before any pairing.
-        wait(prefix("room-chat-workspace/", ending: "/" + fixture.agentThreadID, in: app))
+        // A verified account already supplies the first page. A slow source-list
+        // refresh must not hide the conversation or replay first-run onboarding.
+        let chat = prefix("room-chat-workspace/", ending: "/" + fixture.agentThreadID, in: app)
+        let agent = prefix("room-agent-", ending: "/" + (fixture.inference?.agentId ?? "agent_pi"), in: app)
+        wait(chat)
         tap(tab("Agents", in: app))
-        tap(prefix("room-agent-", ending: "/" + (fixture.inference?.agentId ?? "agent_pi"), in: app))
+        wait(agent)
+        app.terminate()
+        let fields = [URLQueryItem(name: "action", value: "mobile-source-list")]
+        let held: Status = try await read("hold-im", at: endpoint, queryItems: fields)
+        XCTAssertTrue(held.ok)
+        app.launch()
+        wait(chat, timeout: 12)
+        XCTAssertFalse(identified("room-welcome-computer", in: app).exists)
+        tap(tab("Agents", in: app))
+        wait(agent, timeout: 6)
+        let released: Status = try await read("release-im", at: endpoint, queryItems: fields)
+        XCTAssertTrue(released.ok)
+        tap(agent)
         XCTAssertFalse(identified("room-agent-pair-workspace", in: app).exists)
         tap(app.buttons["room-open-agent-chat"])
         wait(identified("room-chat-detail", in: app))

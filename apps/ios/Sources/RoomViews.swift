@@ -738,7 +738,7 @@ private struct RoomChatList: View {
                 .listRowSeparator(.hidden)
             }
             if !pinned.isEmpty {
-                RoomPinnedStrip {
+                RoomPinnedGrid {
                     ForEach(pinned) { chat in
                         NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
                             RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
@@ -845,7 +845,7 @@ private struct RoomChatList: View {
         let preference = store.organization(of: chat)
         let previewRequest = isActive ? store.chatPreviewRequest(for: chat) : nil
         return NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
-            RoomChatRow(chat: chat, store: store, pinned: preference?.pinned == true, muted: preference?.muted == true)
+            RoomChatRow(chat: chat, store: store, muted: preference?.muted == true)
         }
         .roomDirectoryGroupedRow()
         .accessibilityValue([chat.readAccessibilityValue, chat.directoryPresence?.label].compactMap { $0 }.formatted(.list(type: .and)))
@@ -910,8 +910,8 @@ private struct RoomChatList: View {
             ContentUnavailableView.search(text: query)
         } else if showsArchived && filter == .all {
             RoomEmptyView(title: "No archived chats", symbol: "archivebox", detail: "Archived conversations will appear here.")
-        } else if store.busy && store.chats.isEmpty {
-            RoomLoadingView(title: "Loading chats")
+        } else if (store.busy || store.checkingInitialDirectory) && store.chats.isEmpty {
+            RoomDirectoryPlaceholder()
         } else if filter == .unread {
             ContentUnavailableView("No unread chats", systemImage: "envelope.open")
         } else if filter != .all {
@@ -927,7 +927,6 @@ private struct RoomChatList: View {
 private struct RoomChatRow: View {
     let chat: RoomChat
     let store: RoomStore
-    var pinned = false
     var muted = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -954,7 +953,7 @@ private struct RoomChatRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if chat.time != nil || pinned || muted || chat.isUnread {
+                if chat.time != nil || muted || chat.isUnread {
                     metadata
                         .fixedSize(horizontal: !accessibilitySize, vertical: false)
                 }
@@ -979,14 +978,8 @@ private struct RoomChatRow: View {
                     .foregroundStyle(chat.isUnread ? RoomTheme.accent : RoomTheme.secondaryText)
                     .accessibilityLabel(time.formatted(date: .long, time: .shortened))
             }
-            if chat.isUnread || pinned || muted {
+            if chat.isUnread || muted {
                 HStack(spacing: 6) {
-                    if pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Pinned")
-                    }
                     if muted {
                         Image(systemName: "bell.slash.fill")
                             .font(.caption2)
@@ -1047,7 +1040,7 @@ private struct RoomAgentList: View {
             }
             .roomDirectoryHeadingRow()
             if !pinned.isEmpty {
-                RoomPinnedStrip {
+                RoomPinnedGrid {
                     ForEach(pinned) { agent in
                         NavigationLink {
                             RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
@@ -1066,8 +1059,8 @@ private struct RoomAgentList: View {
             }
             Group {
                 if results.isEmpty {
-                    if store.busy && store.agents.isEmpty {
-                        RoomLoadingView(title: "Loading Agents")
+                    if (store.busy || store.checkingInitialDirectory) && store.agents.isEmpty {
+                        RoomDirectoryPlaceholder()
                             .listRowBackground(Color.clear)
                     } else if filter != RoomAgentDirectoryFilter() {
                         RoomEmptyView(title: "No matching Agents", symbol: "sparkles",
@@ -1193,18 +1186,10 @@ private struct RoomAgentList: View {
                     avatar(agent, size: RoomDirectoryMetrics.portraitSize)
                 } details: {
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(store.nickname(for: agent.id) ?? agent.name)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                            if organization(agent).pinned {
-                                Image(systemName: "pin.fill")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityLabel("Pinned")
-                            }
-                        }
+                        Text(store.nickname(for: agent.id) ?? agent.name)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         RoomDirectorySubtitle(source: agent.source, detail: agent.summary)
                         if presence == nil, !agent.status.isEmpty {
                             Text(RoomAgent.directoryStatusTitle(agent.status))
@@ -1867,7 +1852,7 @@ private struct RoomFriendsList: View {
             }
             .roomDirectoryHeadingRow()
             if !pins.isEmpty || !encryptedPins.isEmpty {
-                RoomPinnedStrip {
+                RoomPinnedGrid {
                     ForEach(pins) { contact in
                         let route = route(for: contact)
                         Button { open(contact, route: route) } label: {
@@ -1932,8 +1917,7 @@ private struct RoomFriendsList: View {
                                 matrixContactLink(contact.room, owner: owner) {
                                     RoomDirectoryRow(name: contact.displayName,
                                                      detail: contact.preference.directoryLabel(matching: query, selected: filter.label),
-                                                     status: contact.preference.hidden ? String(localized: "Archived contact") : "",
-                                                     pinned: contact.preference.favorite) {
+                                                     status: contact.preference.hidden ? String(localized: "Archived contact") : "") {
                                         RoomMatrixAvatarView(matrix: matrix, owner: owner, room: contact.room, size: RoomDirectoryMetrics.portraitSize)
                                     }
                                 }
@@ -2096,7 +2080,7 @@ private struct RoomFriendsList: View {
             Button { open(contact, route: route) } label: {
                 RoomDirectoryRow(name: contact.displayName,
                                  detail: contact.preference?.directoryLabel(matching: query, selected: filter.label) ?? "",
-                                 status: status, pinned: contact.preference?.favorite == true) {
+                                 status: status) {
                     RoomAvatar(name: contact.displayName, kind: .person, size: RoomDirectoryMetrics.portraitSize,
                                content: .init(personID: contact.id))
                 }

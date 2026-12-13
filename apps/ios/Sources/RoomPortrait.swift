@@ -95,7 +95,8 @@ struct RoomAvatar: View {
             case .agent:
                 if let profile = content.profile {
                     RoomAgentPortrait(profile: profile, size: size,
-                                      image: loaded.flatMap { $0.request == content.request ? $0.image : nil },
+                                      image: loaded.flatMap { $0.request == content.request ? $0.image : nil }
+                                          ?? content.request.flatMap { store?.cachedPortrait($0) },
                                       isProfile: isProfile)
                 } else {
                     symbol("sparkle")

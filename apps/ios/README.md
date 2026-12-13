@@ -14,7 +14,7 @@ A quick switch to another app keeps the current chat and its polling schedule. C
 
 ## Contact and Agent actions
 
-Chats, Agents, and Friends put pinned items in a horizontal strip above the first conversation or contact. Each pinned portrait carries a small pin. Long-press a portrait to open its own named action sheet. The strip fits whole items across the available width, snaps to portraits and scrolls vertically with the list. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Searching and filtering shows matching rows, including pinned items. A full swipe right pins an eligible row. A short swipe right reveals Pin and available read controls. Swipe left to reveal archive and other available actions, then tap the desired action. Long-press opens the complete menu. Archived items can be restored from the filters.
+Chats, Agents, and Friends show pinned portraits in a grid above the list. Extra portraits wrap to the next row. Names remain available to VoiceOver and in the long-press menu. Unread badges and presence dots stay visible. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Searching and filtering shows matching rows, including pinned items. A full swipe right pins an eligible row. A short swipe right reveals Pin and available read controls. Swipe left to reveal archive and other available actions, then tap the desired action. Long-press opens the complete menu. Archived items can be restored from the filters.
 
 When forwarding, groups with identical names show distinct searchable suffixes from their identifiers. The suffix stays visible as the search narrows.
 
@@ -57,7 +57,7 @@ Targeted Agent invitations also appear in the signed-in inbox and under the veri
 
 On iPhone, Apple and Google open the system authentication session. Using the same verified email on Mac or iPhone opens the same Friends profile and relationships. Email codes remain available on servers that send them. See the [Friends OAuth setup](../../docs/personal/friends.md#启用-apple-和-google-登录).
 
-iPhone saves the Friends session in Keychain and checks it on cold launch. A valid session opens Chats. If the service is temporarily unreachable, the app keeps the session, opens Chats without restored private data, and retries. An expired or revoked session returns to sign-in. The signed-out screen loads the configured service's sign-in options before showing provider buttons or an email form.
+iPhone saves the Friends session in Keychain and checks it on cold launch. A valid session opens Chats. Local directory reads run alongside verification. The verified first page of owned threads can appear before source discovery completes. Only live source checks establish messaging routes. Up to eight small workspace portraits are kept in protected storage and matched by login, Agent and avatar version. If the service is temporarily unreachable, the app keeps the session, shows a neutral placeholder without restored private data, and retries. An expired or revoked session returns to sign-in. The signed-out screen loads the configured service's sign-in options before showing provider buttons or an email form.
 
 ### Avatars
 
