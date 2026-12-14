@@ -28,7 +28,7 @@ const recoveryStatusIds: Record<RecoveryRecord["status"], MessageId> = {
 const errorText = (error: unknown) => error instanceof Error ? error.message : t("integrations.nango.error.connect");
 const formatTimestamp = (value: string | Date) => dateTimeFormat(activeLocale(), { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).format(typeof value === "string" ? new Date(value) : value);
 
-export function NangoConnect({ onConnected, refreshToken }: { onConnected: () => Promise<void>; refreshToken?: unknown }) {
+export function NangoConnect({ onConnected, refreshToken, showAdd = true }: { showAdd?: boolean; onConnected: () => Promise<void>; refreshToken?: unknown }) {
   useI18n();
   const [open, setOpen] = useState(false);
   const [baseUrl, setBaseUrl] = useState("https://api.nango.dev");
@@ -108,8 +108,8 @@ export function NangoConnect({ onConnected, refreshToken }: { onConnected: () =>
       {recoveryNotice && <p role="status" data-testid="personal-nango-recovery-notice">{recoveryNotice}</p>}
       {recoveryCleanupPending && <p role="status" data-testid="personal-nango-recovery-cleanup-pending">{t("integrations.nango.recovery.cleanupPending")}</p>}
     </div>}
-    <button type="button" className="text-button integration-own-toggle" data-testid="personal-nango-toggle" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open); setError(""); }}><Plus size={15} aria-hidden="true" />{t("integrations.nango.action.toggle")}</button>
-    {open && <form className="integration-url-form nango-form" data-testid="personal-nango-form" onSubmit={event => { event.preventDefault(); void connect(); }}>
+    {showAdd && <button type="button" className="text-button integration-own-toggle" data-testid="personal-nango-toggle" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open); setError(""); }}><Plus size={15} aria-hidden="true" />{t("integrations.nango.action.toggle")}</button>}
+    {showAdd && open && <form className="integration-url-form nango-form" data-testid="personal-nango-form" onSubmit={event => { event.preventDefault(); void connect(); }}>
       <p className="field-help">{t("integrations.nango.help.singleConnection")}</p>
       <label>{t("integrations.nango.field.baseUrl")}
         <input type="url" autoFocus required maxLength={2000} data-testid="personal-nango-base-url" disabled={busy} value={baseUrl} onChange={event => setBaseUrl(event.target.value)} />
