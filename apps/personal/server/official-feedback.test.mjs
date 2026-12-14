@@ -12,7 +12,7 @@ const draft = { title: 'Search stays open', body: 'Open search and tap Cancel. E
 async function fixture(t, origin = official) {
   const dataDir = await mkdtemp(join(tmpdir(), 'feedback-'));
   let otp, requests = 0, login = 'kubbot', lost = false;
-  const posts = [];
+  const posts = [], pushes = [];
   const config = { key: 'fixture', getToken: async () => 'fixture', async request(url, options) {
     if (url === 'https://api.openai.com/v1/responses') {
       requests++;
@@ -28,7 +28,8 @@ async function fixture(t, origin = official) {
     if (lost) throw new Error('Interrupted after POST');
     return Response.json({ number: 123, user: { login } }, { status: 201 });
   } };
-  const service = await openFriendsService({ dataDir, origin, feedbackOptions: config, sendCode: async (_, code) => { otp = code; } });
+  const service = await openFriendsService({ dataDir, origin, feedbackOptions: config,
+    sendPush: async (_token, payload) => { pushes.push(payload); return 200; }, sendCode: async (_, code) => { otp = code; } });
   t.after(async () => { await service.close(); await rm(dataDir, { recursive: true, force: true }); });
   async function register(name) {
     let token = randomBytes(32).toString('base64url');
@@ -45,9 +46,9 @@ async function fixture(t, origin = official) {
     const state = await call('auth-verify', { name, challengeId, code: otp });
     token = state.sessionToken;
     const actorCode = state.profile.code;
-    return { state, actorCode, call: (action, fields, expected) => call(action, { actorCode, ...fields }, expected) };
+    return { state, actorCode, call: (action, fields, expected) => call(action, action === 'mobile-push-register' ? fields : { actorCode, ...fields }, expected) };
   }
-  return { register, config, posts, requests: () => requests, wrong: () => { login = 'other'; },
+  return { register, config, posts, pushes, requests: () => requests, wrong: () => { login = 'other'; },
     lose: () => { lost = true; } };
 }
 
@@ -55,9 +56,11 @@ test('only official verified accounts have Pip; only the configured administrato
   const f = await fixture(t);
   const owner = await f.register('owner');
   f.config.admin = owner.actorCode;
+  await owner.call('mobile-push-register', { token: 'ab'.repeat(32) });
   const a = await f.register('alpha');
   const b = await f.register('beta');
   assert.equal(a.state.officialFeedback, true);
+  assert.deepEqual(f.pushes.map(item => [item.kind, item.recipientCode]), [['registration', owner.actorCode], ['registration', owner.actorCode]]);
   assert.deepEqual((await owner.call('feedback-view')).items.map(i => i.text), ['2 · other', '3 · other']);
   assert.deepEqual((await a.call('feedback-view')).items, []);
   const payload = { clientId: randomUUID(), text: 'Search freezes on cancel' };
@@ -67,7 +70,9 @@ test('only official verified accounts have Pip; only the configured administrato
   const card = (await a.call('feedback-view')).items[0];
   assert.equal(card.state, 'draft');
   assert.equal(card.body, draft.body);
-  const confirm = { id: card.id, decision: 'confirm' };
+  const confirm = { id: card.id, decision: 'confirm', reviewedTitle: card.title, reviewedBody: card.body };
+  await a.call('feedback-decide', { ...confirm, reviewedBody: '[REDACTED]' }, 409);
+  await a.call('feedback-decide', { id: card.id, decision: 'confirm' }, 409);
   await b.call('feedback-decide', confirm, 409);
   await b.call('feedback-decide', { ...confirm, actorCode: a.actorCode }, 409);
   await a.call('feedback-decide', { ...confirm, body: 'substitute' }, 400);

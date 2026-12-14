@@ -96,6 +96,8 @@ try {
   await page.screenshot({ path: join(evidence, 'joins.png') });
   await id('feedback-contact').click();
   await expect(id('registration-notice')).toHaveCount(2);
+  await user('Nova');
+  await expect(id('registration-notice')).toHaveCount(3, { timeout: 18000 });
   const send = async () => {
     await id('feedback-input').fill('Pile In iPhone 版群聊页点搜索，再点取消后搜索框仍占满屏幕且无法返回聊天。每次都能复现，预期回到群聊。请整理一个中文 bug issue。');
     await id('feedback-send').click();
@@ -118,7 +120,7 @@ try {
   assert.equal(posts.length, 1);
   assert.equal((await b.act('feedback-view', { actorCode: b.code })).items.length, 0);
   assert.deepEqual(errors, []);
-  console.log('PASS: three verified accounts, two joins, two admin notices, cancel, reload, isolated confirmation, mock GitHub. Live Sol:', live);
+  console.log('PASS: four verified accounts, two joins, three admin notices including one while idle, cancel, reload, isolated confirmation, mock GitHub. Live Sol:', live);
 } finally {
   await browser.close();
   await service.close();

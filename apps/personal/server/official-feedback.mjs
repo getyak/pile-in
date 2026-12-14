@@ -7,7 +7,7 @@ import { APIError } from './store.mjs';
 export const feedbackActions = {
   'feedback-view': ['actorCode'],
   'feedback-send': ['actorCode', 'clientId', 'text'],
-  'feedback-decide': ['actorCode', 'id', 'decision'],
+  'feedback-decide': ['actorCode', 'id', 'decision', 'reviewedTitle', 'reviewedBody'],
 };
 const model = 'gpt-6.2-sol';
 const repo = 'getyak/pile-in';
@@ -144,7 +144,8 @@ export class Feedback {
         throw conflict();
       }
       const publish = decision === 'confirm';
-      if (publish && !this.config.getToken) throw conflict();
+      // Clients may redact sensitive strings. Never publish bytes that differed from the card.
+      if (publish && (!this.config.getToken || input.reviewedTitle !== item.title || input.reviewedBody !== item.body)) throw conflict();
       if (!this.db.prepare("UPDATE pile_feedback SET state=? WHERE owner=? AND id=? AND state='draft'")
         .run(publish ? 'publishing' : 'cancelled', owner, id).changes) throw conflict();
       if (publish) this.start(owner, id, () => this.publish(item), 'uncertain');

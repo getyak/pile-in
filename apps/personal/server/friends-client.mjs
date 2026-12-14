@@ -183,6 +183,9 @@ export class FriendsClient {
     const assertSameSession = () => {
       if (this.session?.credentialRef !== sessionRef) throw loginChanged();
     };
+    if (input?.action === 'feedback-send' && typeof input.text === 'string') {
+      input = { ...input, text: this.store.vault.redactString(input.text) };
+    }
     const headers = this.credential(input?.action);
     const reportsDevice = process.platform === 'darwin' && (signInCompletions.has(input?.action) || (!input && sessionRef));
     const device = reportsDevice ? await (macDevice ??= readMacLoginDevice()) : undefined;

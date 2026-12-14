@@ -2710,6 +2710,7 @@ private struct FeedbackConversation: View {
                         .accessibilityIdentifier("room-feedback-send")
                     }.padding()
                 }.task { await refresh() }
+                .onChange(of: store.friendsTimelineGeneration) { Task { await refresh() } }
             }
         }
         .navigationTitle("Pip · Feedback")
@@ -2757,7 +2758,12 @@ private struct FeedbackConversation: View {
     }
 
     private func decide(_ item: FeedbackHistory.Item, _ decision: String) {
-        Task { await refresh("feedback-decide", ["id": item.id, "decision": decision]) }
+        var fields = ["id": item.id, "decision": decision]
+        if decision == "confirm" {
+            fields["reviewedTitle"] = item.title
+            fields["reviewedBody"] = item.body
+        }
+        Task { await refresh("feedback-decide", fields) }
     }
 
     private func refresh(_ action: String = "feedback-view", _ fields: [String: String] = [:]) async {

@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUp, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useFriendsAccount } from "./FriendsAccount";
 import { friendAction } from "./friend-api";
 import { useI18n } from "./use-i18n";
 import "./feedback.css";
@@ -39,6 +40,10 @@ export function FeedbackRow({ open, active }: { open: () => void; active?: boole
 
 export function FeedbackChat({ actorCode, close }: { actorCode: string; close: () => void }) {
   const l = useCopy();
+  const { state } = useFriendsAccount();
+  const revision = state?.profile?.code === actorCode ? state.revision : undefined;
+  const observed = useRef(revision);
+  const follow = useRef(true);
   const [history, setHistory] = useState<History>();
   const [input, setInput] = useState("");
   const [error, setError] = useState(false);
@@ -48,19 +53,25 @@ export function FeedbackChat({ actorCode, close }: { actorCode: string; close: (
   const timeline = useRef<HTMLDivElement>(null);
   const last = history?.items.findLast(item => item.state !== "registration") ?? history?.items.at(-1);
   const waiting = last?.state === "thinking" || last?.state === "publishing";
-  async function update(action = "feedback-view", fields = {}) {
+  async function update(action = "feedback-view", fields = {}, quiet = false) {
+    if (action !== "feedback-view") follow.current = true;
     const turn = ++epoch.current;
-    setBusy(true);
+    if (!quiet) setBusy(true);
     try {
       const result = await friendAction<History>(action, { actorCode, ...fields });
       if (turn !== epoch.current) return;
       setHistory(result);
       setError(false);
       if (action === "feedback-send") { setInput(""); pending.current = null; }
-    } catch { if (turn === epoch.current) setError(true); }
+    } catch { if (!quiet && turn === epoch.current) setError(true); }
     finally { if (turn === epoch.current) setBusy(false); }
   }
   useEffect(() => { void update(); return () => { epoch.current++; }; }, [actorCode]);
+  useEffect(() => {
+    if (busy || waiting || observed.current === revision) return;
+    observed.current = revision;
+    void update("feedback-view", {}, true);
+  }, [revision, busy, waiting]);
   useEffect(() => {
     if (waiting && !busy && !error) {
       const timer = setTimeout(() => void update(), 1200);
@@ -69,12 +80,12 @@ export function FeedbackChat({ actorCode, close }: { actorCode: string; close: (
   }, [waiting, busy, error]);
   useEffect(() => {
     const node = timeline.current;
-    if (!node) return;
+    if (!node || !follow.current) return;
     node.scrollTop = node.scrollHeight;
     const resize = () => { node.scrollTop = node.scrollHeight; };
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, [last?.id, last?.state]);
+  }, [last?.id, last?.state, history?.items.at(-1)?.id]);
   const send = () => {
     const text = input.trim();
     if (busy || waiting || !text) return;
@@ -92,7 +103,10 @@ export function FeedbackChat({ actorCode, close }: { actorCode: string; close: (
   return <section className="pip-chat" data-testid="feedback-chat">
     <header><button type="button" aria-label={l("Back", "返回", "返回", "戻る")} onClick={close} data-testid="feedback-back"><ArrowLeft size={18}/></button>
       <Pip/><div><strong>Pip</strong><small>Pile In · OpenAI GPT-6.2 Sol</small></div></header>
-    <div className="pip-history" ref={timeline} role="log">
+    <div className="pip-history" ref={timeline} role="log" onScroll={event => {
+      const node = event.currentTarget;
+      follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 60;
+    }}>
       <p>{l("What happened in Pile In? I can draft a GitHub issue. Only publish after reviewing it. Keep private data out of this chat.",
         "遇到什么问题了？告诉我你点了哪里、看到了什么。我可以帮你整理成 GitHub Issue，等你确认再公开。请别发送隐私信息。",
         "遇到什麼問題了？我可以整理成 GitHub Issue，等你確認再公開。請勿傳送個人資料。",
@@ -108,7 +122,7 @@ export function FeedbackChat({ actorCode, close }: { actorCode: string; close: (
           {item.state === "draft" && <>
             <small>{l("Check for private details. Send edits here to replace this draft.", "请检查有无隐私内容。继续发送修改意见可替换草稿。", "請確認無個人資料，或傳送修改意見。", "個人情報を確認し、修正はチャットで送ってください。")}</small>
             <footer><button disabled={busy} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
-              <button className="pip-primary" disabled={busy || !history.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm" })}>
+              <button className="pip-primary" disabled={busy || !history.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
                 {history.canPublish ? l("Publish issue", "确认公开提交", "確認公開提交", "公開する") : l("Unavailable", "暂不可提交", "暫不可提交", "利用不可")}</button></footer></>}
           {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+$/.test(item.url) &&
             <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">GitHub #{item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
