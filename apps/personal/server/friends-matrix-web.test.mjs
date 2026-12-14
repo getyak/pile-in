@@ -493,3 +493,32 @@ test('official Web enrollment binds a bounded Matrix lease to the exact signed-i
   assert.notEqual(other.deviceId, granted.deviceId);
   assert.equal(calls.filter(path => path.endsWith('/register')).length, 1);
 });
+
+test('native devices respect forgotten rooms and check membership again before joining', async () => {
+  const { FriendsWelcomeMatrix } = await import('./friends-welcome-matrix.mjs');
+  const roomId = '!room:matrix.agentroom.test';
+  for (const scenario of ['forgotten', 'leftDuringJoin', 'first']) {
+    let marked = scenario === 'forgotten', reads = 0, joins = 0;
+    const service = Object.create(FriendsWelcomeMatrix.prototype);
+    service.config = { roomId, homeserver: managedConfig.homeserver, via: [managedConfig.serverName] };
+    service.request = async (url, options) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/sync')) {
+        const left = ++reads === 2 && scenario === 'leftDuringJoin';
+        return Response.json({ next_batch: 'next', rooms: left ? { leave: { [roomId]: {} } } : {} });
+      }
+      if (path.includes('/account_data/')) {
+        assert(path.endsWith(encodeURIComponent('com.agentstudio.welcome.attempt.v1.' + roomId)));
+        if (options.method === 'PUT') marked = true;
+        return marked ? Response.json({ version: 1 }) : Response.json({ errcode: 'M_NOT_FOUND' }, { status: 404 });
+      }
+      assert(path.includes('/join/'));
+      assert(marked);
+      joins++;
+      return Response.json({ room_id: roomId });
+    };
+    await service.joinOnFirstUse({ accessToken: 'mock', userId: '@fixture:matrix.agentroom.test' }, new AbortController().signal);
+    assert.equal(joins, Number(scenario === 'first'));
+    assert.equal(reads, scenario === 'forgotten' ? 1 : 2);
+  }
+});

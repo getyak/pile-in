@@ -473,7 +473,7 @@ final class RoomStore {
         return rows
     }
 
-    private var officialAccount: Bool {
+    var officialAccount: Bool {
         guard let owner = matrixOwner else { return false }
         return owner.origin.scheme == "https" && (owner.origin.port == nil || owner.origin.port == 443)
             && ["app.pilein.im", "agentroom-friends.roamorrow.com"].contains(owner.origin.host ?? "")

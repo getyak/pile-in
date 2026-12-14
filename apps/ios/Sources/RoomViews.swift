@@ -48,7 +48,8 @@ struct RoomRootView: View {
         .task(id: DeviceOwner(owner: store.matrixOwner, communityUserID: store.communityUserID)) {
             let owner = store.matrixOwner
             await matrix.restore(owner: owner)
-            if let owner, store.matrixOwner == owner, store.communityUserID != nil,
+            if let owner, store.matrixOwner == owner, store.officialAccount, store.communityUserID != nil,
+               !matrix.autoConnectPaused(owner: owner),
                store.communityRoomID != nil, store.canConnectManagedMatrix,
                matrix.account == nil, !matrix.hasSavedAccount, !Task.isCancelled {
                 await store.connectManagedMatrix(matrix, owner: owner)
@@ -309,11 +310,12 @@ struct RoomRootView: View {
         switch destination {
         case .encryptedRoom(let roomID, let sessionID):
             if sessionID == store.accountSessionID, let owner = store.matrixOwner, matrix.owner == owner {
-                if let room = matrix.rooms.first(where: { $0.id == roomID && $0.kind == .standard }),
-                   store.communityRoomID != roomID || store.communityUserID == nil || matrix.account?.userId == store.communityUserID {
+                if store.officialAccount, store.communityRoomID == roomID,
+                   let userID = store.communityUserID, matrix.account?.userId == userID,
+                   matrix.hasSynced, let room = matrix.rooms.first(where: { $0.id == roomID && $0.kind == .standard }) {
                     RoomMatrixChatView(matrix: matrix, owner: owner, room: room, store: store)
                         .id(roomID)
-                } else if matrix.isBusy || (matrix.account != nil && !matrix.hasSynced && matrix.errorMessage == nil) {
+                } else if matrix.isBusy || (matrix.account != nil && !matrix.hasSynced && !matrix.initialSyncFailed && matrix.errorMessage == nil) {
                     ProgressView().accessibilityIdentifier("room-group-connecting")
                 } else {
                     ContentUnavailableView {
@@ -322,7 +324,9 @@ struct RoomRootView: View {
                         Button("Retry") {
                             Task {
                                 guard sessionID == store.accountSessionID, store.matrixOwner == owner else { return }
-                                if matrix.hasSavedAccount || matrix.account != nil {
+                                if matrix.account != nil && (matrix.account?.userId != store.communityUserID || matrix.initialSyncFailed) {
+                                    sheet = .account
+                                } else if matrix.hasSavedAccount || matrix.account != nil {
                                     await matrix.refreshContacts(owner: owner)
                                 } else {
                                     await store.connectManagedMatrix(matrix, owner: owner)

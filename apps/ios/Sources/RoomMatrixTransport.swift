@@ -224,6 +224,7 @@ final class RoomMatrixTransport {
     private var composers: [String: RoomMatrixComposerState] = [:]
     private(set) var isBusy = false
     private(set) var hasSynced = false
+    private(set) var initialSyncFailed = false
     private(set) var hasSavedAccount = false
     private(set) var isLoadingEarlier = false
     private(set) var historyStartReached = false
@@ -446,6 +447,7 @@ final class RoomMatrixTransport {
             let saved = MatrixSavedSession(owner: owner, account: .init(homeserver: home, userId: grant.userId, deviceId: device.localDeviceId),
                                            device: device, accessToken: token, refreshToken: nil)
             try await install(saved, epoch: currentEpoch, isCurrent: isCurrent, authorize: verifyAuthority)
+            UserDefaults.standard.removeObject(forKey: pauseKey(owner))
             return true
         } catch {
             if isCurrent() { report("Couldn’t connect Pile In Matrix. Refresh your Friends account and try again.", epoch: currentEpoch) }
@@ -1252,6 +1254,14 @@ final class RoomMatrixTransport {
         }
     }
 
+    private func pauseKey(_ owner: RoomMatrixOwner) -> String {
+        "matrix.paused." + owner.origin.absoluteString + "/" + owner.code
+    }
+
+    func autoConnectPaused(owner: RoomMatrixOwner) -> Bool {
+        UserDefaults.standard.bool(forKey: pauseKey(owner))
+    }
+
     func signOut(owner: RoomMatrixOwner) async {
         guard self.owner == owner, !isBusy else { return }
         let matrix = client
@@ -1261,6 +1271,7 @@ final class RoomMatrixTransport {
             guard session != nil || hasSavedAccount || MatrixSavedSession.exists(owner: owner) else { return }
             let candidate = session ?? (try? MatrixSavedSession.read(owner: owner))
             try MatrixSavedSession.delete(owner: owner)
+            UserDefaults.standard.set(true, forKey: pauseKey(owner))
             detach(owner: owner)
             guard let saved = candidate, Self.isValid(saved, for: owner) else {
                 errorMessage = "Removed the local Matrix sign-in data."
@@ -1323,6 +1334,7 @@ final class RoomMatrixTransport {
         errorMessage = nil
         isBusy = false
         hasSynced = false
+        initialSyncFailed = false
         hasSavedAccount = false
         sharesPresence = false
     }
@@ -1367,11 +1379,13 @@ final class RoomMatrixTransport {
                     if initialSync {
                         await self?.roomRefresh?.value
                         guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
+                        self?.initialSyncFailed = false
                         self?.hasSynced = true
                     }
                     try await Task.sleep(for: .milliseconds(250))
                 } catch {
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
+                    if fullState { self?.initialSyncFailed = true }
                     self?.invalidateContactInspection()
                     self?.closeTextFilePreview()
                     self?.closePinnedContext()

@@ -164,7 +164,7 @@ function Messenger() {
   const [chosenMatrixRoom, setMatrixRoomId] = useState<string | null>(null);
   const [chosenMatrixAgent, setMatrixAgent] = useState<MatrixAgentTarget>();
   const openingGroup = Boolean(communityOwner && matrixViewOwner === communityOwner && chosenMatrixRoom === communityId);
-  const matrixViewIsCurrent = openingGroup || (matrixAccount && matrixViewOwner === matrixAccount.mxid);
+  const matrixViewIsCurrent = openingGroup || (matrixAccount && matrixViewOwner === matrixAccount.mxid && chosenMatrixRoom !== communityId);
   const matrixRoomId = matrixViewIsCurrent ? chosenMatrixRoom : null;
   const matrixAgent = matrixViewIsCurrent ? chosenMatrixAgent : undefined;
   const matrixComposer = useRef<HTMLTextAreaElement>(null);
@@ -1468,7 +1468,7 @@ function Messenger() {
       open={showGroupedResults || items.some(contact => contact.id === contactId)}>
       {items.map(contactRow)}
     </AgentDirectoryDisclosure>;
-  const matchesCommunityAccount = !friendsState?.communityUserId || matrixAccount?.mxid === friendsState.communityUserId;
+  const matchesCommunityAccount = Boolean(friendsState?.communityUserId && matrixAccount?.mxid === friendsState.communityUserId);
   const allMatrixRooms = (matrix.snapshot?.rooms ?? []).filter(room => room.id !== communityId || matchesCommunityAccount);
   const matrixSearch = (room: MatrixRoomSummary) => `${room.title} ${room.peerMxid || ""}`;
   const matrixConversations: ConversationEntry[] = matrixAccount && screen === "chats" ? [

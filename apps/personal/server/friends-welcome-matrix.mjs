@@ -74,15 +74,30 @@ export class FriendsWelcomeMatrix {
       rooms: [roomId], include_leave: true, timeline: { types: ['m.room.member'], limit: 1 },
       state: { types: ['m.room.member'], lazy_load_members: true }, account_data: empty, ephemeral: empty,
     } };
-    // Initial /sync is cached by raw filter. Don't reuse a pre-leave result.
-    const padding = crypto.randomUUID().replaceAll('-', '').replace(/./g, hex => ' '.repeat(parseInt(hex, 16)) + '\t');
-    const query = new URLSearchParams({ filter: '{' + padding + JSON.stringify(filter).slice(1), full_state: 'true', timeout: '0', set_presence: 'offline' });
-    const response = await this.request(homeserver + '/_matrix/client/v3/sync?' + query,
-      { headers, redirect: 'error', signal });
-    if (!response.ok) { await response.body?.cancel(); throw unavailable(); }
-    const { rooms = {}, next_batch } = await readManagedMatrixResponse(response);
-    if (!next_batch || !rooms || typeof rooms !== 'object') throw unavailable();
-    if (rooms.leave?.[roomId] || rooms.join?.[roomId]) return;
+    const readMembership = async () => {
+      // Initial /sync is cached by raw filter. Don't reuse a pre-leave result.
+      const padding = crypto.randomUUID().replaceAll('-', '').replace(/./g, hex => ' '.repeat(parseInt(hex, 16)) + '\t');
+      const query = new URLSearchParams({ filter: '{' + padding + JSON.stringify(filter).slice(1), full_state: 'true', timeout: '0', set_presence: 'offline' });
+      const response = await this.request(homeserver + '/_matrix/client/v3/sync?' + query,
+        { headers, redirect: 'error', signal });
+      if (!response.ok) { await response.body?.cancel(); throw unavailable(); }
+      const { rooms = {}, next_batch } = await readManagedMatrixResponse(response);
+      if (!next_batch || !rooms || typeof rooms !== 'object') throw unavailable();
+      if (rooms.leave?.[roomId]) return 'left';
+      return rooms.join?.[roomId] ? 'joined' : 'absent';
+    };
+    // Same durable attempt marker as the Web and desktop SDKs. A forgotten room
+    // disappears from /sync, but that is not permission to join on another device.
+    const marker = homeserver + '/_matrix/client/v3/user/' + encodeURIComponent(credentials.userId) +
+      '/account_data/' + encodeURIComponent('com.agentstudio.welcome.attempt.v1.' + roomId);
+    const membership = await readMembership();
+    const prior = await this.request(marker, { headers, redirect: 'error', signal });
+    if (prior.ok) { await prior.body?.cancel(); return; }
+    if (prior.status !== 404 || (await readManagedMatrixResponse(prior)).errcode !== 'M_NOT_FOUND') throw unavailable();
+    const saved = await this.request(marker, { method: 'PUT', headers, redirect: 'error', signal, body: '{"version":1}' });
+    await saved.body?.cancel();
+    if (!saved.ok) throw unavailable();
+    if (membership !== 'absent' || await readMembership() !== 'absent') return;
     const servers = new URLSearchParams(via.flatMap(server => [['via', server], ['server_name', server]]));
     const joined = await this.request(homeserver + '/_matrix/client/v3/join/' + encodeURIComponent(roomId) + '?' + servers,
       { method: 'POST', headers, redirect: 'error', signal, body: JSON.stringify({ reason: '刚到「来都来了」，来打个招呼 👋' }) });
