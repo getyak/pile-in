@@ -147,7 +147,8 @@ try {
   expect(await noticesFor(second.id)).toEqual([]);
   await page.getByTestId('im-filter-toggle').click();
   await page.getByTestId('im-filter-attention').click();
-  await expect(page.getByTestId(`im-chat-${second.id}`)).toContainText('等待你审批');
+  // Hidden windows can pick up the new thread on the desktop's ten-second refresh.
+  await expect(page.getByTestId(`im-chat-${second.id}`)).toContainText('等待你审批', { timeout: 20_000 });
   check('disabling notifications preserves pending conversations and the Dock count');
   await page.getByTestId(`im-chat-${second.id}`).click({ button: 'right' });
   await page.getByTestId('im-notify-mute').click();
