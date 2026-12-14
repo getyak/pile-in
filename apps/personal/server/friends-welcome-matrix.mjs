@@ -13,8 +13,9 @@ export function welcomeMatrixFromEnv(env) {
   const { AGENTROOM_WELCOME_MATRIX_URL: homeserver, AGENTROOM_WELCOME_MATRIX_SERVER_NAME: serverName,
     AGENTROOM_WELCOME_MATRIX_AS_TOKEN: appserviceToken, AGENTROOM_WELCOME_ROOM_ID: roomId,
     AGENTROOM_WELCOME_ROOM_VIA: servers } = env;
-  return homeserver || serverName || appserviceToken
-    ? { homeserver, serverName, appserviceToken, roomId, via: servers?.split(',') } : undefined;
+  const loopbackPort = env.AGENTROOM_WELCOME_MATRIX_LOOPBACK_PORT;
+  return homeserver || serverName || appserviceToken || loopbackPort
+    ? { homeserver, serverName, appserviceToken, roomId, via: servers?.split(','), loopbackPort } : undefined;
 }
 
 export function readWelcomeMatrixConfig(value) {
@@ -27,7 +28,10 @@ export function readWelcomeMatrixConfig(value) {
     if (!home.startsWith('https:') || !validServer(serverName) || !validateBearerToken(appserviceToken) ||
         typeof roomId !== 'string' || roomId.length > 255 || !/^![A-Za-z0-9._~-]+(?::[A-Za-z0-9.-]+(?::[0-9]+)?)?$/.test(roomId) ||
         !via.length || via.length > 3 || via.some(server => !validServer(server))) throw new Error();
-    return { homeserver: home, serverName, appserviceToken, roomId, via };
+    if (value.loopbackPort !== undefined && (typeof value.loopbackPort !== 'string' ||
+        !/^[1-9][0-9]{0,4}$/.test(value.loopbackPort) || Number(value.loopbackPort) > 65535)) throw new Error();
+    return { homeserver: home, serverName, appserviceToken, roomId, via,
+      ...(value.loopbackPort && { upstream: 'http://127.0.0.1:' + value.loopbackPort }) };
   } catch { throw new Error('Invalid official welcome Matrix configuration'); }
 }
 
@@ -35,7 +39,13 @@ export class FriendsWelcomeMatrix {
   constructor(accounts, config, request = fetch) {
     this.accounts = accounts;
     this.config = config;
-    this.request = request;
+    // Only the operator can select the co-located Synapse listener. Public
+    // credentials and signed client URLs always retain their HTTPS origin.
+    this.request = config.upstream ? (url, init) => {
+      const target = new URL(url);
+      if (target.origin !== config.homeserver || !target.pathname.startsWith('/_matrix/client/')) throw unavailable();
+      return request(config.upstream + target.pathname + target.search, { ...init, redirect: 'error' });
+    } : request;
     this.pending = new Map();
     const { db } = accounts;
     db.exec(`CREATE TABLE IF NOT EXISTS friend_welcome_matrix_accounts (
@@ -52,6 +62,10 @@ export class FriendsWelcomeMatrix {
     const ticket = this.issue(session, deviceId, signal).finally(() => this.pending.delete(deviceId));
     this.pending.set(deviceId, ticket);
     return ticket;
+  }
+
+  revoke(credentials) {
+    return revokeManagedMatrixDevice({ ...credentials, homeserver: this.config.upstream ?? this.config.homeserver });
   }
 
   userId(code) {
@@ -157,7 +171,7 @@ export class FriendsWelcomeMatrix {
       }
       return { ...credentials, roomId, via, expiresAt };
     } catch {
-      if (credentials) void revokeManagedMatrixDevice(credentials);
+      if (credentials) void this.revoke(credentials);
       throw unavailable();
     }
   }

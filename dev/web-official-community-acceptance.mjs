@@ -115,9 +115,8 @@ try {
     origin: friendsOrigin, matrixWebOrigin: frameOrigin, dataDir: join(output, 'friends'),
     staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
     sendCode: async (email, code) => { codes.set(email, code); },
-    welcomeMatrix: { ...room, homeserver: matrixOrigin }, welcomeNativeDevices: true,
-    // The browser's TLS proxy only has a fixture trust pin. Server-to-server requests use the same isolated upstream.
-    welcomeMatrixFetch: (url, init) => fetch(new URL(new URL(url).pathname + new URL(url).search, room.homeserver), init),
+    welcomeMatrix: { ...room, homeserver: matrixOrigin, loopbackPort: new URL(room.homeserver).port },
+    welcomeNativeDevices: true,
     webAgents: [{ id: 'built-in-example', name: '内置验收 Agent', url: 'http://127.0.0.1:1', audience: 'registered' }],
   });
   addCloser(() => friends.close());

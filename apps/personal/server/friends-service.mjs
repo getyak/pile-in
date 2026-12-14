@@ -1865,7 +1865,7 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
           checkRate(buckets, `matrix-welcome:${initial.code}`, 12);
           const { expiresAt, ...grant } = await welcome.lease(initial, sessionBinding, body.attemptId, shutdown.signal);
           if (!stillCurrent()) {
-            void revokeManagedMatrixDevice(grant);
+            void welcome.revoke(grant);
             if (response.destroyed) return;
             throw mustLogin();
           }
@@ -2006,18 +2006,19 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
           const credentials = nativeWelcome
             ? await nativeWelcome.nativeSession(current, body.deviceId, signal)
             : await matrix.login(current.code, body.deviceId, signal);
+          const revoke = () => nativeWelcome ? nativeWelcome.revoke(credentials) : revokeManagedMatrixDevice(credentials);
           const stillOwnsSession = () => {
             const verified = accounts.session(identity);
             return verified?.code === current.code && verified.device === current.device;
           };
           if (response.destroyed || !stillOwnsSession()) {
-            void revokeManagedMatrixDevice(credentials);
+            void revoke();
             if (response.destroyed) return;
             throw mustLogin();
           }
           await matrix?.initializeProfile(current.code, current.name, credentials);
           if (response.destroyed || !stillOwnsSession()) {
-            void revokeManagedMatrixDevice(credentials);
+            void revoke();
             if (response.destroyed) return;
             throw mustLogin();
           }
