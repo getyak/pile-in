@@ -225,7 +225,14 @@ try {
   await expect(pinnedRows(readerPage)).toHaveCount(2);
   await readerPage.getByTestId('web-conversation-search').hover();
   await readerPage.screenshot({ path: join(evidence, 'pinned-grid.png') });
-  await pinnedRows(readerPage).first().click({ button: 'right' });
+  // A long press exposes the same actions as a secondary click. Releasing
+  // the finger must not navigate into the conversation or mark it read.
+  const press = { pointerType: 'touch', isPrimary: true, bubbles: true };
+  await group(readerPage).dispatchEvent('pointerdown', press);
+  await expect(readerPage.getByTestId('web-pin-later')).toBeVisible();
+  await group(readerPage).dispatchEvent('pointerup', press);
+  await group(readerPage).dispatchEvent('click', { detail: 1, bubbles: true, cancelable: true });
+  await assertBareInbox(readerPage);
   await readerPage.getByTestId('web-pin-later').click();
   await expect(pinnedRows(readerPage).first().filter({ has: direct(readerPage) })).toBeVisible();
   await focus(page);

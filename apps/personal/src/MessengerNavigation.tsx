@@ -3,6 +3,8 @@ import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import "./pinned-conversations.css";
+import { useInboxMenu, usePinPress } from "./inbox-menu";
+import { contactPresenceBadge } from "./contact-presence";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
@@ -104,6 +106,7 @@ export function ListToolbar({ screen, archived, onArchive, work, search, filter,
 }) {
   const { t } = useI18n();
   const disclosure = useRef<HTMLDetailsElement>(null);
+  const toggleOptions = useInboxMenu();
   const options: ReadonlyArray<readonly [string, string]> = screen === "chats"
     ? [["all", t("chatlist.filter.all")], ["unread", t("chatlist.filter.unread")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")], ["group", t("chatlist.filter.group")], ["pinned", t("chatlist.filter.pinned")], ["attention", attention ? t("chatlist.filter.attentionCount", { count: attention }) : t("chatlist.filter.attention")]]
     : screen === "contacts" ? [["all", t("chatlist.filter.contactsAll")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")]] : approvalCategories();
@@ -121,7 +124,7 @@ export function ListToolbar({ screen, archived, onArchive, work, search, filter,
   return <div className="im-list-toolbar" data-testid="im-list-toolbar">
     <div className="im-search-group" data-testid="im-search-group">
       <label className="im-search"><Search size={16} aria-hidden="true" /><input type="search" ref={inputRef} value={search} onChange={e => onSearch(e.target.value)} placeholder={placeholder} aria-label={screen === "library" ? t("chatlist.search.libraryLabel") : placeholder} aria-keyshortcuts="Meta+k Control+k" data-testid="im-search" /></label>
-      {canFilter && <details className="im-filter" ref={disclosure} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }} onKeyDown={navigateFilters}>
+      {canFilter && <details className="im-filter" ref={disclosure} onToggle={toggleOptions} onKeyDown={navigateFilters}>
         <summary aria-label={t("chatlist.filterToggle", { label: activeLabel })} title={t("chatlist.filterToggle", { label: activeLabel })} data-testid="im-filter-toggle">
           {screen === "chats" ? <Ellipsis size={19} /> : <SlidersHorizontal size={16} />}
         </summary>
@@ -180,8 +183,8 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-export function ConversationList({ showArchive, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
-  showArchive: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
+export function ConversationList({ showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
+  showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   search: string; filter: string; selected: string | null; loading: boolean;
   onOpen: (id: string) => Promise<boolean> | void; onNew: () => void; notifications?: ConversationNotifications;
   organization?: ConversationOrganization;
@@ -372,8 +375,12 @@ export function ConversationList({ showArchive, threads, contacts, otherConversa
     setMenu({ id, trigger, anchor, x: Math.max(8, Math.min(x, innerWidth - 196)),
       y: Math.max(8, Math.min(y, innerHeight - (notifications && local.some(chat => chat.id === id) ? 264 : 182))) });
   };
+  const pinPress = usePinPress();
   const renderRow = (chat: ConversationEntry, pinnedRow: boolean) => {
     const compact = grid && pinnedRow;
+    const presence = chat.online === undefined ? contactPresenceBadge(chat.contact?.presence?.state)?.label
+      : t(chat.online ? "contacts.presence.online" : "contacts.presence.offline");
+    const label = compact && presence ? [chat.title, presence].join(t("common.separator")) : chat.title;
     const attention = attentionLabel(chat);
     const muted = preference(chat)?.muted === true;
     const date = new Date(chat.updatedAt);
@@ -384,8 +391,12 @@ export function ConversationList({ showArchive, threads, contacts, otherConversa
       if (row) showMenu(chat.id, row, e.clientX, e.clientY);
     }}>
       <button type="button" ref={node => { if (node) rows.current.set(chat.id, node); else rows.current.delete(chat.id); }}
-        className={`im-chat-row ${chat.selected ? "selected" : ""}`} data-testid={chat.testId} title={compact ? chat.title : undefined}
-        aria-label={[chat.title, chat.encrypted && t("chatlist.row.encrypted"),
+        className={`im-chat-row ${chat.selected ? "selected" : ""}`} data-testid={chat.testId} title={compact ? label : undefined}
+        {...(compact && pinPress(button => {
+          const rect = button.getBoundingClientRect();
+          showMenu(chat.id, button, rect.left, rect.bottom, rect);
+        }))}
+        aria-label={[label, chat.encrypted && t("chatlist.row.encrypted"),
           chat.unreadCount ? t("nav.unread", { count: chat.unreadCount }) : chat.unread ? t("chatlist.row.unread") : "",
           chat.manualUnread && t("chatlist.row.markedUnread"), muted && t("chatlist.row.muted"), attention].filter(Boolean).join(t("common.separator"))}
         aria-current={chat.selected || undefined} onClick={() => {

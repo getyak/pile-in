@@ -32,9 +32,13 @@
   background: transparent;
   box-shadow: none;
   outline-offset: 2px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .pin-grid .im-chat-portrait, .web-inbox-items .pin-grid .web-identity {
   display: grid;
+  pointer-events: none;
   position: relative;
   width: var(--pin-size);
   height: var(--pin-size);

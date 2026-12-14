@@ -1,4 +1,5 @@
 import "./pinned-conversations.css";
+import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
@@ -445,6 +446,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   }, [welcomeOrigin]);
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
+  const toggleMore = useInboxMenu();
+  const pinPress = usePinPress();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const organization = useConversationPreferences(profile.code);
   const reading = useConversationReading(profile.code);
@@ -681,6 +684,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     // what arrived, so a draft adds its own line under the preview instead of replacing it.
     const second = row.preview ? previewLabel(row.preview) : row.description;
     const label = inboxTitle(row);
+    const name = compact && row.online !== undefined
+      ? [label, t(row.online ? "contacts.presence.online" : "contacts.presence.offline")].join(t("common.separator")) : label;
     const timeLabel = row.lastAt !== undefined ? inboxTimeLabel(row.lastAt) : "";
     const stateId = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const stateLabel = stateId ? t(stateId) : undefined;
@@ -699,8 +704,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       }}><a href={next ? routeHref(next) : row.href} data-testid={official ? "web-pile-in-ai-conversation" : `web-${kind === "person" ? "friend" : kind}-conversation`}
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
-      data-thread-id={kind === "workspace" ? row.id : undefined} title={compact ? label : undefined}
-      aria-label={compact || row.unread || row.unreadCount || marked || preference?.muted ? `${label}${second ? `${separator}${second}` : ""}${timeLabel ? `${separator}${timeLabel}` : ""}${stateLabel ? `${separator}${stateLabel}` : ""}${row.unreadCount ? `${separator}${t("nav.unread", { count: row.unreadCount })}` : row.unread ? `${separator}${t("chatlist.row.unread")}` : ""}${marked ? `${separator}${t("chatlist.row.markedUnread")}` : ""}${preference?.muted ? `${separator}${t("chatlist.row.muted")}` : ""}${row.draft ? `${separator}${t("webworkspace.row.draft", { draft: row.draft })}` : ""}` : undefined}
+      data-thread-id={kind === "workspace" ? row.id : undefined} title={compact ? name : undefined}
+      {...(compact && pinPress(anchor => { if (anchor.parentElement) openOptions(anchor.parentElement); }))}
+      aria-label={compact || row.unread || row.unreadCount || marked || preference?.muted ? `${name}${second ? `${separator}${second}` : ""}${timeLabel ? `${separator}${timeLabel}` : ""}${stateLabel ? `${separator}${stateLabel}` : ""}${row.unreadCount ? `${separator}${t("nav.unread", { count: row.unreadCount })}` : row.unread ? `${separator}${t("chatlist.row.unread")}` : ""}${marked ? `${separator}${t("chatlist.row.markedUnread")}` : ""}${preference?.muted ? `${separator}${t("chatlist.row.muted")}` : ""}${row.draft ? `${separator}${t("webworkspace.row.draft", { draft: row.draft })}` : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
@@ -773,13 +779,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
           </label>
           <button className="web-inbox-tool" type="button" aria-label={t("webworkspace.inbox.unread")} title={t("webworkspace.inbox.unread")} data-testid="web-chat-filter-unread"
             aria-pressed={unreadOnly} onClick={() => setUnreadOnly(current => !current)}><Mail size={17} aria-hidden="true" /></button>
-          <details className="web-inbox-more" onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-          }} onKeyDown={event => {
-            if (event.key !== "Escape") return;
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }}>
+          <details className="web-inbox-more" onToggle={toggleMore}>
             <summary className="web-inbox-tool" data-testid="web-chat-more" aria-label={t("chatlist.filterOptions")}>
               <Ellipsis size={19} aria-hidden="true" />
             </summary>
