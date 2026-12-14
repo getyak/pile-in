@@ -843,6 +843,45 @@ final class RoomStore {
         if let link = deferredInviteURL { await handleIncomingURL(link) }
     }
 
+    struct BlockedPerson: Decodable, Sendable {
+        let code: String
+        let name: String
+    }
+
+    private struct BlockedList: Decodable { let people: [BlockedPerson] }
+    private struct SafetyTicket: Decodable { let id: String }
+
+    private func safetyRequest<T: Decodable & Sendable>(_ type: T.Type, _ action: String,
+        sessionID: UUID, fields: [String: String] = [:]) async throws -> T {
+        guard sessionID == accountSessionID, let current = account else { throw CancellationError() }
+        var body = fields
+        body["actorCode"] = current.profile.code
+        let service = FriendsTransport(http: http, origin: current.origin)
+        let result = try await service.action(type, action, token: current.token, fields: body)
+        guard sessionID == accountSessionID else { throw CancellationError() }
+        return result
+    }
+
+    func requestAccountDeletion(sessionID: UUID) async throws -> String {
+        try await safetyRequest(SafetyTicket.self, "account-delete-request", sessionID: sessionID,
+                                fields: ["confirmation": "delete"]).id
+    }
+
+    func blockedPeople(sessionID: UUID) async throws -> [BlockedPerson] {
+        try await safetyRequest(BlockedList.self, "safety-list", sessionID: sessionID).people
+    }
+
+    func setBlocked(_ blocked: Bool, code: String, sessionID: UUID) async throws {
+        _ = try await safetyRequest(Success.self, blocked ? "safety-block" : "safety-unblock",
+                                    sessionID: sessionID, fields: ["code": code])
+        if let current = account { _ = await refreshFriendsState(current) }
+    }
+
+    func reportMessage(_ message: RoomMessage, in chat: RoomChat, sessionID: UUID) async throws {
+        _ = try await safetyRequest(SafetyTicket.self, "safety-report", sessionID: sessionID,
+            fields: ["messageId": message.id, chat.kind == .group ? "groupId" : "code": chat.id])
+    }
+
     func signOut() async {
         guard let current = account else { clearAccount(); return }
         clearAccount()

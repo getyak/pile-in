@@ -487,6 +487,7 @@ struct RoomMatrixChatView: View {
     @State private var pendingQuoteFocus: RoomMatrixReplyJump?
     @State private var quoteHistoryRequest: QuoteHistoryRequest?
     @State private var messagePinRequest: MessagePinRequest?
+    @State private var safetyAction: RoomSafetyAction?
     @State private var pinnedMessageJump: PinnedMessageJump?
 
     private struct QuoteHistoryRequest: Equatable {
@@ -554,6 +555,7 @@ struct RoomMatrixChatView: View {
             guard let request = quoteHistoryRequest else { return }
             await loadQuoteHistory(request)
         }
+        .modifier(RoomSafetyDialog(action: $safetyAction))
         .task(id: messagePinRequest) {
             guard let request = messagePinRequest, pinTimelineID == request.target.timelineID else { return }
             defer { if messagePinRequest == request { messagePinRequest = nil } }
@@ -923,6 +925,13 @@ struct RoomMatrixChatView: View {
         if canReply {
             Button("Reply", systemImage: "arrowshape.turn.up.left") { selectReply(message) }
                 .accessibilityIdentifier("room-matrix-message-reply")
+        }
+        if !message.isMine, let timelineID, RoomMatrixMessagePins.isEventID(message.id) {
+            RoomSafetyOptions(canBlock: true) { block in
+                safetyAction = RoomSafetyAction(block: block, encrypted: true) {
+                    try await matrix.moderate(message, block: block, roomID: room.id, owner: owner, timelineID: timelineID)
+                }
+            }.buttons
         }
         if let menu = reactionMenu(message, timelineID: timelineID) {
             Menu("React", systemImage: "face.smiling") { menu.actions }.disabled(menu.isDisabled)

@@ -596,6 +596,17 @@ final class RoomMatrixTransport {
         } catch let error as RoomServerError where error.status == 404 { return [] }
     }
 
+    func moderate(_ message: RoomMatrixMessage, block: Bool, roomID: String, owner: RoomMatrixOwner,
+                  timelineID: UUID) async throws {
+        guard let client, let room = selectedTimeline?.room, !message.isMine,
+              RoomMatrixMessagePins.isEventID(message.id),
+              openTimelineID(roomID: roomID, owner: owner) == timelineID,
+              messages[roomID]?.contains(where: { $0.id == message.id && $0.sender == message.sender }) == true
+        else { throw CancellationError() }
+        if block { try await client.ignoreUser(userId: message.sender) }
+        else { try await room.reportContent(eventId: message.id, reason: "Abuse") }
+    }
+
     func setMessagePin(_ eventID: String, pinned: Bool, roomID: String, owner: RoomMatrixOwner,
                        timelineID: UUID) async throws {
         guard messagePinWrite == nil, canManageMessagePins, messagePinIDs != nil,

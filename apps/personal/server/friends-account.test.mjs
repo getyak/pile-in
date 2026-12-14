@@ -1374,3 +1374,45 @@ test('device names sync in both directions, survive metadata refresh and cannot 
   await rename(phone, currentDevice.code, '');
   assert.equal((await mac.state()).devicePeers[0].name, 'iPhone');
 });
+
+test('Safety requests are scoped, durable and idempotent. Blocking stops new contact and hides group history.', async t => {
+  const f = await fixture(t);
+  const loginBrowser = async name => {
+    const email = name + '@example.test';
+    const start = await f.raw('auth-start', { email });
+    const signed = await f.raw('auth-verify', { challengeId: start.body.challengeId, code: f.outbox.get(email), name });
+    const actorCode = signed.body.profile.code;
+    const auth = { Cookie: signed.cookie.split(';')[0] };
+    return { code: actorCode, call: (action, fields = {}) => f.raw(action, { ...(!['group-create', 'group-view'].includes(action) && { actorCode }), ...fields }, auth) };
+  };
+  const a = await loginBrowser('alpha'), b = await loginBrowser('bravo'), c = await loginBrowser('charlie');
+  const { body: { relationship } } = await a.call('request', { code: b.code, version: 0 });
+  await b.call('respond', { code: a.code, version: relationship.version, decision: 'accept' });
+  const dm = await b.call('send', { code: a.code, text: 'sample', clientId: randomUUID() });
+  const report = { code: b.code, messageId: dm.body.message.id };
+  assert.equal((await c.call('safety-report', report)).status, 403);
+  assert.equal((await a.call('safety-report', { ...report, actorCode: c.code })).status, 409);
+  const ticket = await a.call('safety-report', report);
+  assert.ok(ticket.body.id);
+  assert.equal((await a.call('safety-report', report)).body.id, ticket.body.id);
+  const groupId = (await a.call('group-create', { title: 'Safety', people: [b.code], clientId: randomUUID() })).body.room.id;
+  await b.call('group-answer', { groupId, decision: 'join' });
+  const groupPost = await b.call('group-send', { groupId, text: 'sample', clientId: randomUUID() });
+  assert.ok((await a.call('safety-report', { groupId, messageId: groupPost.body.message.id })).body.id);
+  assert.equal((await a.call('safety-block', { code: b.code })).status, 200);
+  assert.equal((await b.call('send', { code: a.code, text: 'sample', clientId: randomUUID() })).status, 403);
+  assert.equal((await b.call('request', { code: a.code, version: 3 })).status, 403);
+  assert.equal((await b.call('follow', { code: a.code, following: true })).status, 403);
+  assert.equal((await a.call('group-view', { groupId })).body.messages.length, 0);
+  assert.equal((await b.call('group-view', { groupId })).body.messages.length, 1);
+  await f.restart(true);
+  assert.equal((await a.call('safety-list')).body.people[0].code, b.code);
+  assert.equal((await a.call('safety-unblock', { code: b.code })).status, 200);
+  assert.equal((await a.call('safety-list')).body.people.length, 0);
+  assert.equal((await f.raw('account-delete-request')).status, 401);
+  assert.equal((await a.call('account-delete-request')).status, 400);
+  const request = { confirmation: 'delete' };
+  const result = await a.call('account-delete-request', request);
+  assert.ok(result.body.id);
+  assert.equal((await a.call('account-delete-request', request)).body.id, result.body.id);
+});

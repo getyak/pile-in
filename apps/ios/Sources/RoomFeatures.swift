@@ -14,6 +14,7 @@ struct RoomChatView: View {
     let openProfile: (String, Bool) -> Void
     @State private var timestampReveal: CGFloat = 0
     @State private var selectedMember: RoomMessage?
+    @State private var safetyAction: RoomSafetyAction?
     let openDeviceAgent: (RoomAgent, String) -> Void
     let stageForward: (RoomChat, String) -> Bool
     let excerpt: RoomAgentExcerptRoute?
@@ -674,6 +675,7 @@ struct RoomChatView: View {
         }
         .onChange(of: store.friendMediaScope(in: chat)) { _, _ in clearMediaPreview() }
         .onChange(of: store.accountSessionID) { _, _ in clearMediaPreview() }
+        .modifier(RoomSafetyDialog(action: $safetyAction))
         .alert("Couldn’t open attachment", isPresented: showingMediaError) { Button("OK", role: .cancel) { mediaPreviewError = nil } }
         message: { Text(mediaPreviewError ?? "") }
         .onChange(of: photoScope) { _, _ in clearPhotoAccess() }
@@ -1403,7 +1405,7 @@ struct RoomChatView: View {
                     }
                 } : nil, reactions: reactions, onOpenPhoto: message.friendImage != nil && photoScope != nil ? {
                     photoViewer = RoomChatPhotoViewer(scope: photoScope, messageID: message.id)
-                } : nil, direct: chat.kind == .friend, photoScope: photoScope, photoLoader: { scope in
+                } : nil, safety: safetyOptions(message), direct: chat.kind == .friend, photoScope: photoScope, photoLoader: { scope in
                     try await store.readInlinePhoto(message, chat: chat, scope: scope)
                 }, onOpenMedia: store.friendMediaScope(in: chat) != nil ? { file in
                     openMedia(file, for: message)
@@ -1483,6 +1485,19 @@ struct RoomChatView: View {
         guard isActiveChat, !sending, directFile?.caption == nil, photoSend.request == nil, store.sharedReadOnlyNotice(chat) == nil else { return false }
         if chat.kind != .agent { return store.supportsFriendReplies }
         return excerpt == nil && textAttachmentDraft.pending == nil && !message.text.isEmpty
+    }
+
+    private func safetyOptions(_ message: RoomMessage) -> RoomSafetyOptions? {
+        guard !message.isMine, let sender = message.senderId,
+              (chat.kind == .friend && chat.id == sender && sender.hasPrefix("AR-"))
+                || (chat.kind == .group && chat.id.hasPrefix("fg_")) else { return nil }
+        let sessionID = store.accountSessionID
+        return RoomSafetyOptions(canBlock: !message.isAgent) { block in
+            safetyAction = RoomSafetyAction(block: block, encrypted: false) {
+                if block { try await store.setBlocked(true, code: sender, sessionID: sessionID) }
+                else { try await store.reportMessage(message, in: chat, sessionID: sessionID) }
+            }
+        }
     }
 
     private var composer: some View {
@@ -2390,6 +2405,7 @@ private struct RoomMessageBubble: View {
     let onShare: (() -> Void)?
     let reactions: RoomReactionMenu?
     let onOpenPhoto: (() -> Void)?
+    var safety: RoomSafetyOptions? = nil
     var direct = false
     var photoScope: RoomFriendImageScope? = nil
     var photoLoader: ((RoomFriendImageScope) async throws -> RoomFriendPhoto)? = nil
@@ -2537,6 +2553,7 @@ private struct RoomMessageBubble: View {
                             Button("Send excerpt to Agent", systemImage: "text.quote", action: onExcerpt)
                                 .accessibilityIdentifier("room-agent-excerpt-open-\(message.id)")
                         }
+                        if let safety { safety.buttons }
                         if let pinAction {
                             Button(pinAction.pinned ? "Unpin message" : "Pin message",
                                    systemImage: pinAction.pinned ? "pin.slash" : "pin", action: pinAction.update)
@@ -4463,5 +4480,58 @@ struct RoomInfoRow: View {
             Text(label)
         }
         .padding(14)
+    }
+}
+
+@MainActor struct RoomSafetyOptions {
+    let canBlock: Bool
+    let perform: (Bool) -> Void
+
+    @ViewBuilder var buttons: some View {
+        Button("Report message", systemImage: "flag") { perform(false) }
+            .accessibilityIdentifier("room-message-report")
+        if canBlock {
+            Button("Block sender", systemImage: "hand.raised", role: .destructive) { perform(true) }
+                .accessibilityIdentifier("room-message-block")
+        }
+    }
+}
+
+struct RoomSafetyAction: Identifiable {
+    let id = UUID()
+    let block: Bool
+    let encrypted: Bool
+    let perform: @MainActor () async throws -> Void
+}
+
+struct RoomSafetyDialog: ViewModifier {
+    @Binding var action: RoomSafetyAction?
+    @State private var result: LocalizedStringKey?
+
+    func body(content: Content) -> some View {
+        content.alert(action?.block == true ? "Block sender?" : "Report message?", isPresented: Binding(
+            get: { action != nil }, set: { if !$0 { action = nil } }), presenting: action) { request in
+            Button(request.block ? "Block" : "Report", role: .destructive) {
+                Task {
+                    do {
+                        try await request.perform()
+                        result = request.block ? "Sender blocked" : "Report submitted"
+                    } catch is CancellationError {} catch { result = "Couldn’t complete the request. Try again." }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            if request.encrypted {
+                if request.block { Text("Hide this sender’s messages on your Matrix account.") }
+                else { Text("Send the event ID to your Matrix server for review. Decrypted text stays on your device.") }
+            } else if request.block {
+                Text("Remove this contact, stop new requests and hide their group messages.")
+            } else {
+                Text("Pile In will review this message within 24 hours. Reports are private.")
+            }
+        }
+        .alert(Text(result ?? ""), isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
     }
 }
