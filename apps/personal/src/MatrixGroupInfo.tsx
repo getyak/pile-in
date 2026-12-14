@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { Modal } from "./ConversationPanels";
@@ -17,14 +17,22 @@ export function MatrixGroupInfo({ room, roster, friends, invite, leave, agents, 
   const { t } = useI18n();
   const [tab, setTab] = useState<"joined" | "invite" | "requests">("joined");
   const [pending, setPending] = useState(false);
-  const [sent, setSent] = useState<string[]>([]);
+  const [sent, setSent] = useState<{ mxid: string; requestId?: string }[]>([]);
+  useEffect(() => {
+    if (!roster) return;
+    const synced = new Set([...roster.joined, ...roster.invited, ...roster.requests].map(person => person.mxid));
+    const pendingRequests = new Set(roster.requests.map(person => person.requestId));
+    setSent(previous => previous.filter(person => person.requestId
+      ? pendingRequests.has(person.requestId) : !synced.has(person.mxid)));
+  }, [roster]);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
-  const invited = new Set([...(roster?.invited ?? []).map(person => person.mxid), ...sent]);
+  const invited = new Set([...(roster?.invited ?? []), ...sent.filter(person => !person.requestId)].map(person => person.mxid));
+  const approved = new Set(sent.map(person => person.requestId));
   const unavailable = new Set([...(roster?.joined ?? []), ...(roster?.requests ?? [])].map(person => person.mxid));
   const candidates = [...new Map([...(roster?.invited ?? []), ...friends].map(person => [person.mxid, person])).values()]
     .filter(person => !unavailable.has(person.mxid));
-  const requests = roster?.requests.filter(person => !invited.has(person.mxid)) ?? [];
+  const requests = roster?.requests.filter(person => !approved.has(person.requestId)) ?? [];
   const section = roster?.canInvite ? tab : "joined";
   const people = section === "joined" ? roster?.joined : section === "requests" ? requests : candidates;
   async function perform(person?: MatrixGroupMember & { requestId?: string }) {
@@ -33,7 +41,7 @@ export function MatrixGroupInfo({ room, roster, friends, invite, leave, agents, 
     try {
       if (person) {
         await invite(person.mxid, person.requestId);
-        setSent(previous => [...previous, person.mxid]);
+        setSent(previous => [...previous, { mxid: person.mxid, requestId: person.requestId }]);
       } else await leave();
     } catch (problem) {
       setError(person ? t("timeline.search.inviteFailed") : problem instanceof Error ? problem.message : t("common.retry"));
@@ -60,7 +68,7 @@ export function MatrixGroupInfo({ room, roster, friends, invite, leave, agents, 
         row: <div className="group-person">
           <Avatar contact={friendPersonPortrait(person.mxid, person.name)} size="small" />
           <span><strong dir="auto">{person.name}</strong><small dir="ltr">{person.mxid}</small></span>
-          {section !== "joined" && (invited.has(person.mxid) ? <small>{t("timeline.search.invited")}</small> :
+          {section !== "joined" && (section === "invite" && invited.has(person.mxid) ? <small>{t("timeline.search.invited")}</small> :
             <button type="button" className="im-text-button" disabled={pending} data-testid="matrix-group-send-invite"
               onClick={() => void perform(person)}>{t(section === "requests" ? "timeline.search.approve" : "groupchat.tab.invite")}</button>)}
         </div>,

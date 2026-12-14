@@ -1178,7 +1178,7 @@ function snapshot(roomId?: string, messages = false, expanded = false): MatrixSn
     cardSent: Boolean(ownJoin && officialWelcomeCard(ownJoin, officialWelcomeRoom.roomId) ||
       joined && entrance?.getLiveTimeline().getEvents().some(event => event.getSender() === account?.mxid &&
         officialWelcomeCard(event, officialWelcomeRoom!.roomId))),
-    ...(welcomeRoomLeft && { left: true as const }),
+    ...(!joined && (welcomeRoomLeft || entrance && myMembership(entrance) === KnownMembership.Leave) && { left: true as const }),
   };
   const room = roomId && messages ? client?.getRoom(roomId) : undefined;
   const mentionableMxids = room && myMembership(room) === KnownMembership.Join
@@ -1998,6 +1998,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       localStorage.removeItem(acceptanceKey(command.roomId));
       localStorage.removeItem(shareDraftKey(command.roomId));
       await active.leave(command.roomId);
+      if (active === client && officialWelcomeRoom?.roomId === command.roomId) welcomeRoomLeft = true;
       // Incremental sync can still recalculate from the superseded invite.
       // Keep the acknowledgement scoped to the original membership event.
       if (membership && client === active && active.getRoom(room.roomId) === room &&

@@ -896,8 +896,8 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     try {
       const result = await act({ action: "pin-set", roomId, eventId, active, expectedAccount: mxid, expectedDeviceId: deviceId });
       if (pinRequest.current === request) {
-        timelineRequest.current++;
-        setChatTimeline(current => ({ ...current, messages: result.messages ?? current.messages, pins: result.pins }));
+        // Pin responses carry only the latest page. Keep any expanded history.
+        setChatTimeline(current => ({ ...current, pins: result.pins }));
       }
     } catch (error) {
       if (pinRequest.current === request) setCopyStatus(error instanceof Error ? error.message : t("matrixconversations.error.pinUpdateFailed"));
@@ -1048,8 +1048,10 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
         {messages.map((message, index) => {
           const previous = messages[index - 1];
           const day = new Date(message.sentAt);
-          const startsDay = startsPeerMessageDay(day, new Date(previous?.welcomeContact ? NaN : previous?.sentAt ?? NaN));
-          if (message.welcomeContact) return <GroupJoin key={message.id} name={message.senderName ?? message.sender} time={message.sentAt} />;
+          const startsDay = startsPeerMessageDay(day, new Date(previous?.sentAt ?? NaN));
+          const dateLabel = startsDay && <div className="im-date im-peer-message-date" data-testid="matrix-chat-date"><span>{peerMessageDay.format(day)}</span></div>;
+          if (message.welcomeContact) return <Fragment key={message.id}>{dateLabel}
+            <GroupJoin name={message.senderName ?? message.sender} time={message.sentAt} /></Fragment>;
           const canReact = canSend && mxid && message.text !== null && message.id.startsWith("$");
           const agentCard = message.agentCard;
           const replyPublication = message.sender === peer ? message.agent?.publicationId : undefined;
@@ -1067,7 +1069,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
             { label: existing ? t("approvals.decision.openChat") : t("matrixconversations.action.viewFriendRequest"), run: () => (existing ? onOpenRoom : onOpenContactRequest)(relationship.id) } : card?.friendCode ? friendsCardAction?.(card.friendCode) : undefined;
           const contactStatus = contactMxid && contactMxid === mxid ? t("matrixconversations.contact.yourCard") : relationship && isMatrixOutgoingRequest(relationship) ? t("matrixagentcard.status.requestSent") : undefined;
           return <Fragment key={message.id}>
-            {startsDay && <div className="im-date im-peer-message-date" data-testid="matrix-chat-date"><span>{peerMessageDay.format(day)}</span></div>}
+            {dateLabel}
             <MatrixChatMessage message={message} room={room} mxid={mxid} ownName={ownName} mediaScope={mediaScope} act={act} continued={continuesMatrixMessage(message, previous, startsDay)}
               agentCardActions={agentCard && {
                 readAccess: canCheckAgent ? readSharedAgentAccess : undefined,

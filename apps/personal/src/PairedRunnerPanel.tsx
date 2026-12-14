@@ -23,6 +23,8 @@ type Turn = TurnReactions & {
   outgoingClientId?: string;
   text: string;
   reply: string | null;
+  createdAt: string;
+  finishedAt: string | null;
   status: "queued" | "running" | "cancelling" | "completed" | "failed" | "cancelled";
   reason: string | null;
 };
@@ -469,8 +471,10 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
           </span>
           <ChatHistory key={chat.runner.id} title={chat.runner.name} timeline={messages}
             paging={{ hasMore: Boolean(chat.nextBefore), loading: busy, older: loadOlder }}
-            rows={() => turnRows(chat.turns).filter(row => row.text).map(row => ({ id: row.id, text: row.text ?? "",
-              name: row.id.endsWith("/question") ? t("timeline.sender.you") : chat.runner.name }))} />
+            rows={() => chat.turns.flatMap(turn => [
+              { id: turn.id + "/question", text: turn.text, name: t("timeline.sender.you"), at: turn.createdAt },
+              { id: turn.id + "/reply", text: turn.reply ?? "", name: chat.runner.name, at: turn.finishedAt ?? turn.createdAt },
+            ].filter(row => row.text))} />
           {!chat.runner.revoked && !confirm && <button type="button" className="friends-text" disabled={busy} data-testid="runner-ask-revoke" onClick={() => setConfirm(true)}>{t("runner.revoke")}</button>}
           {confirm && <div className="friends-actions">
             <button type="button" className="friends-button" disabled={busy} data-testid="runner-revoke"

@@ -168,7 +168,10 @@ function Messenger() {
   const [matrixViewOwner, setMatrixViewOwner] = useState<string>();
   const [chosenMatrixRoom, setMatrixRoomId] = useState<string | null>(null);
   const [chosenMatrixAgent, setMatrixAgent] = useState<MatrixAgentTarget>();
-  const openingGroup = Boolean(communityOwner && matrixViewOwner === communityOwner && chosenMatrixRoom === communityId);
+  const matchesCommunityAccount = Boolean(friendsState?.communityUserId && matrixAccount?.mxid === friendsState.communityUserId);
+  const welcomeRoom = matrix.snapshot?.officialWelcomeRoom;
+  const leftCommunity = matchesCommunityAccount && welcomeRoom?.left && !welcomeRoom.joined && welcomeRoom.roomId === communityId;
+  const openingGroup = Boolean(!leftCommunity && communityOwner && matrixViewOwner === communityOwner && chosenMatrixRoom === communityId);
   const matrixViewIsCurrent = openingGroup || (matrixAccount && matrixViewOwner === matrixAccount.mxid && chosenMatrixRoom !== communityId);
   const matrixRoomId = matrixViewIsCurrent ? chosenMatrixRoom : null;
   const matrixAgent = matrixViewIsCurrent ? chosenMatrixAgent : undefined;
@@ -1483,7 +1486,6 @@ function Messenger() {
       open={showGroupedResults || items.some(contact => contact.id === contactId)}>
       {items.map(contactRow)}
     </AgentDirectoryDisclosure>;
-  const matchesCommunityAccount = Boolean(friendsState?.communityUserId && matrixAccount?.mxid === friendsState.communityUserId);
   const allMatrixRooms = (matrix.snapshot?.rooms ?? []).filter(room => room.id !== communityId || matchesCommunityAccount);
   const matrixSearch = (room: MatrixRoomSummary) => `${room.title} ${room.peerMxid || ""}`;
   const matrixConversations: ConversationEntry[] = matrixAccount && screen === "chats" ? [
@@ -1621,7 +1623,7 @@ function Messenger() {
     preferenceKey: "service/pip", portrait: <FeedbackPortrait />, selected: activeFriend?.code === feedbackContact.code,
     onOpen: () => openFriendChat(feedbackContact),
   });
-  if (communityId && friendsActorCode && desktop &&
+  if (communityId && friendsActorCode && desktop && !leftCommunity &&
       !allMatrixRooms.some(room => room.id === communityId && room.membership === "join" && room.encrypted)) {
     serviceChats.push({
       id: JSON.stringify(["community", friendsActorCode]), testId: "im-community", title: "来都来了", kind: "group",
