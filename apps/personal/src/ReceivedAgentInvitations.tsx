@@ -276,6 +276,16 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
           {expiresAt !== undefined && <small>{t("requests.invitation.chatUntil")} <time dateTime={new Date(expiresAt).toISOString()}
             data-testid="received-agent-access-expiry">{expiryFormat().format(expiresAt)}</time></small>}</span>
       </div>
+      {shareExpired && invitation.cloudRenewal && <button type="button" className="friends-button" data-testid="cloud-request-renewal"
+        disabled={Boolean(busy) || invitation.cloudRenewal === "requested"}
+        onClick={() => void run(id, async () => {
+          await api("/friends", { action: "cloud-request-renewal", actorCode, cardId: id });
+          refresh();
+        })}>
+        {invitation.cloudRenewal === "requested"
+          ? { en: "Requested", "zh-Hans": "已申请", "zh-Hant": "已申請", ja: "申請済み" }[activeLocale()]
+          : { en: "Request renewal", "zh-Hans": "申请续期", "zh-Hant": "申請續期", ja: "延長を申請" }[activeLocale()]}
+      </button>}
       {status === "pending" && !shareExpired && <AgentShareGuideContent guide={agent.onboarding} />}
       {status === "pending" ? <div className="friends-actions">
         <button type="button" className="friends-button primary" disabled={Boolean(busy)} data-testid="received-agent-accept" aria-label={actionName(t("requests.invitation.accept", { name: agent.name }))} aria-describedby={describedBy}

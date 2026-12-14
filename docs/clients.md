@@ -984,3 +984,5 @@ Device attachments use friends-media-input and friends-media-open on desktop and
 ### Cloud Agents
 
 Web and desktop Friends use cloud-directory, cloud-new, cloud-connection, cloud-endpoint, cloud-key, cloud-load, cloud-model, cloud-name, cloud-role, cloud-create, cloud-contact, cloud-message, cloud-send, cloud-history, cloud-back, cloud-share, cloud-friend, cloud-duration-{1d,7d,30d,always}, cloud-invite, cloud-grant, cloud-renew, cloud-revoke and cloud-delete. iOS uses room-cloud-agents and cloud-create. After building personal, run AGENTROOM_EVIDENCE_DIR=/tmp/cloud-proof node dev/cloud-agents-acceptance.mjs for the isolated mobile and desktop Chromium flow with test provider responses.
+
+Expired cloud invitations in Contacts expose cloud-request-renewal. The owner can extend the same conversation in the sharing panel.

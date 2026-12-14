@@ -983,3 +983,5 @@ Use that code with `messages`, `message-history`, `read-position` and text `send
 ### Cloud Agent actions
 
 Authenticated POST /api/friends actions require actorCode. cloud-list returns sanitized connections, endpoints, agents and directed shares. cloud-models checks apiKey plus baseUrl or a saved connectionId. cloud-create adds clientId, model, name and optional instructions. cloud-chat reads the last 30 private turns for agentId. cloud-send adds text and clientId. A null answer is pending and an empty answer indicates failure. cloud-share takes agentId, recipient, clientId and optionally shareDuration (1d, 7d or 30d). cloud-renew requires agentId, cardId, expectedExpiresAt, shareDuration and clientId. cloud-revoke takes agentId and cardId. cloud-delete takes agentId. Recipient reads and sends reuse the Agent card API. See [operator notes](personal/friends.md#cloud-agent-contacts).
+
+An expired directed cloud invitation with a conversation accepts cloud-request-renewal with actorCode and cardId. Only the owner may then renew from the current time. Replayed approvals use the original deadline.

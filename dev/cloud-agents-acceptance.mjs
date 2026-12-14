@@ -112,11 +112,21 @@ try {
     data: { action: 'cloud-list', actorCode: viewer.code },
   });
   assert.notEqual(other.status(), 200);
+  clock += 14 * 86400000;
+  await peer.goto(contacts);
+  await guest('cloud-request-renewal').click();
+  await expect(guest('cloud-request-renewal')).toBeDisabled();
+  await expect.poll(async () => (await list()).shares[0].requested).toBe(true);
   const manage = await owner.context.newPage();
   await manage.goto(contacts);
   await manage.getByTestId('cloud-contact').click();
   await expect(manage.getByTestId('cloud-history')).not.toContainText('Plan 2');
   await manage.getByTestId('cloud-share').click();
+  await manage.getByTestId('cloud-renew').click();
+  await expect.poll(async () => (await list()).shares[0].requested).toBe(false);
+  await peer.reload();
+  await guest('received-agent-open').click();
+  await expect(guest('agent-share-timeline')).toContainText('Plan 3');
   await manage.getByTestId('cloud-revoke').click();
   await expect(manage.getByTestId('cloud-grant')).toHaveCount(0);
   await peer.reload();

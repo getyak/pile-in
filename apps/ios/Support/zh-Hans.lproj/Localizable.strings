@@ -904,3 +904,5 @@
 "Extend 7 days" = "续期 7 天";
 "Delete Agent" = "删除 Agent";
 "Delete this Agent, its chat and all shares?" = "删除该 Agent 和对话并收回所有分享？";
+"Renewal requested" = "已申请续期";
+"Request renewal" = "申请续期";

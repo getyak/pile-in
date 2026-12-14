@@ -9,7 +9,7 @@ type Agent = { name: string; id: string; model: string };
 type Directory = {
   agents: Agent[]; created?: string; endpoints: string[];
   connections: { id: string; url: string; hint: string }[];
-  shares: { id: string; agentId: string; recipient: string; expiresAt?: number; renewable?: boolean }[];
+  shares: { id: string; agentId: string; recipient: string; expiresAt?: number; requested?: boolean; renewable?: boolean }[];
 };
 type Turn = { question: string; answer: string | null; client: string };
 const base = "https://api.openai.com/v1";
@@ -34,6 +34,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const header = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const call = <T,>(action: string, fields = {}, signal?: AbortSignal) =>
     api<T>("/friends", { action: "cloud-" + action, actorCode: actor, ...fields }, undefined, signal);
@@ -56,6 +57,8 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
     return () => { clearTimeout(timer); controller.abort(); };
   }, [mode, agent, turns]);
   useEffect(() => {
+    if (mode !== "list" && header.current && header.current.getBoundingClientRect().top < 60)
+      header.current.scrollIntoView({ block: "start" });
     if (end.current) end.current.scrollTop = end.current.scrollHeight;
   }, [turns, mode]);
 
@@ -79,7 +82,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
   const shares = directory?.shares.filter(item => item.agentId === agent?.id) ?? [];
   return <section className="cloud-directory" data-testid="cloud-directory">
     <fieldset disabled={busy}>
-      <div className="cloud-row">
+      <div className="cloud-row" ref={header} style={{ scrollMarginTop: 72 }}>
         {mode === "list" ? <Cloud size={19} /> : <button type="button" className="cloud-icon" data-testid="cloud-back"
           aria-label={label("Back", "返回", "返回", "戻る")} onClick={() => {
             if (mode === "share") { setConfirmDelete(false); setError(""); setMode("chat"); } else reset();
@@ -94,7 +97,8 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
         data-testid="cloud-contact" onClick={() => void run(async () => {
           const data = await call<{ turns: Turn[] }>("chat", { agentId: item.id });
           setAgent(item); setTurns(data.turns); setMode("chat");
-        })}><Bot size={22} /><strong>{item.name}</strong><small>{item.model}</small></button>)}
+        })}><Bot size={22} /><strong>{item.name}</strong><small>{directory.shares.some(s => s.agentId === item.id && s.requested)
+          ? label("Renewal requested", "申请续期", "申請續期", "延長申請") : item.model}</small></button>)}
       {mode === "create" && directory && <>
         <label>{label("Connection", "模型连接", "模型連線", "接続先")}
           <select data-testid="cloud-connection" value={connection} onChange={e => { setConnection(e.target.value); setModels([]); setSecret(""); }}>
@@ -168,6 +172,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
         })}>{label("Send invitation", "发送名片", "傳送名片", "招待する")}</button>
         {shares.map(s => <div className="cloud-row cloud-grant" key={s.id} data-testid="cloud-grant">
           <strong>{friends.find(f => f.code === s.recipient)?.name ?? s.recipient}
+            {s.requested && <small>{label("Renewal requested", "申请续期", "申請續期", "延長申請")}</small>}
             <small>{s.expiresAt ? new Date(s.expiresAt).toLocaleString() : forever}</small></strong>
           {s.renewable && <button type="button" className="friends-button" data-testid="cloud-renew" onClick={() => void run(async () =>
             setDirectory(await call<Directory>("renew", { agentId: agent.id, cardId: s.id, clientId: key(), expectedExpiresAt: s.expiresAt, shareDuration: "7d" }))) }>+7{day}</button>}

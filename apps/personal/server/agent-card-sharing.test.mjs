@@ -1821,7 +1821,15 @@ test('cloud connections stay owner-bound and expiry or revocation blocks deliver
   f.advance(86400001);
   assert.notEqual((await f.raw('card-send', first.fields, first.auth)).status, 200);
   assert.equal(calls, 0);
-  const next = await share();
+  const request = { actorCode: recipient, cardId: first.cardId };
+  await f.ok('cloud-request-renewal', request, friend.auth);
+  const expired = (await own('cloud-list')).shares[0];
+  assert.equal(expired.requested, true);
+  const renewal = { agentId, cardId: first.cardId, expectedExpiresAt: expired.expiresAt, shareDuration: '7d', clientId: randomUUID() };
+  const renewed = await own('cloud-renew', renewal);
+  assert.deepEqual(renewed, await own('cloud-renew', renewal));
+  assert.equal(renewed.shares[0].expiresAt, f.now + 7 * 86400000);
+  const next = first;
   await f.ok('card-send', next.fields, next.auth);
   await started.promise;
   await own('cloud-revoke', { agentId, cardId: next.cardId });

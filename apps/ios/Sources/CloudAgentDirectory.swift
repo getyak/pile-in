@@ -6,7 +6,7 @@ struct CloudReply: Decodable, Sendable {
     struct Grant: Decodable, Sendable, Identifiable {
         let id, agentId, recipient: String
         let expiresAt: Int?
-        let renewable: Bool?
+        let renewable, requested: Bool?
     }
     struct Turn: Decodable, Sendable {
         let client, question: String
@@ -159,6 +159,7 @@ struct CloudAgentDirectory: View {
         ForEach(directory?.shares?.filter { $0.agentId == agent.id } ?? []) { grant in
             Section {
                 Text(store.acceptedFriends.first { $0.id == grant.recipient }?.name ?? grant.recipient)
+                if grant.requested == true { Text("Renewal requested") }
                 if let expiry = grant.expiresAt {
                     Text(Date(timeIntervalSince1970: Double(expiry) / 1000).formatted())
                     if grant.renewable == true {

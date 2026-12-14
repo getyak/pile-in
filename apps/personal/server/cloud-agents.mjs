@@ -6,6 +6,7 @@ import { APIError } from './store.mjs';
 import { t } from './i18n.mjs';
 
 export const cloudActions = {
+  'cloud-request-renewal': ['actorCode', 'cardId'],
   'cloud-list': ['actorCode'],
   'cloud-models': ['actorCode', 'apiKey', 'connectionId', 'baseUrl'],
   'cloud-create': ['actorCode', 'apiKey', 'connectionId', 'baseUrl', 'model', 'name', 'instructions', 'clientId'],
@@ -104,7 +105,8 @@ export class CloudAgents {
     const connections = this.db.prepare('SELECT id,url,hint FROM cloud_connections WHERE owner=?').all(owner);
     const agents = this.db.prepare('SELECT id,name,model,connection FROM cloud_agents WHERE owner=? ORDER BY rowid DESC').all(owner);
     const shares = this.cards.cards({ code: owner, device }, origin, true)
-      .map(({ id, localAgentId, recipient, expiresAt, renewable }) => ({ id, agentId: localAgentId, recipient, expiresAt, renewable }));
+      .map(({ id, localAgentId, recipient, expiresAt, renewable }) => ({ id, agentId: localAgentId, recipient, expiresAt, renewable,
+        requested: this.cards.renewalRequested(id) }));
     return { agents, connections, shares, endpoints: this.urls };
   }
 
@@ -118,6 +120,7 @@ export class CloudAgents {
     const { action, clientId, agentId } = input;
     const owner = session.code;
     const source = { code: owner, device };
+    if (action === 'cloud-request-renewal') return this.cards.requestCloudRenewal(session, input.cardId);
     if (action === 'cloud-list') return this.list(owner, origin);
     if (action === 'cloud-models' || action === 'cloud-create') {
       const connection = this.connection(owner, input);
