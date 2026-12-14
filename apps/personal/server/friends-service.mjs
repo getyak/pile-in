@@ -14,7 +14,7 @@ import { committedReceipt, hasVisibleText, messageContent, messageInput, message
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
-import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
+import { FriendsAccounts, safetyMailFromEnv, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
 import { loginDeviceName, readFriendsLoginDevice } from './friends-login-device.mjs';
 import { FriendsMobileSources } from './friends-mobile-sources.mjs';
 import { OwnedWorkspaceRelay, ownedWorkspaceRelayActions } from './owned-workspace-relay.mjs';
@@ -98,6 +98,9 @@ const preferenceTable = key => key.startsWith('service/') ? 'friend_service_pref
   : /^(device|directory|directory-shared)\//.test(key)
   ? 'friend_list_preferences' : 'friend_conversation_preferences';
 const actionFields = {
+  'safety-report': ['actorCode', 'messageId', 'code', 'groupId'],
+  'safety-block': ['actorCode', 'code'], 'safety-unblock': ['actorCode', 'code'],
+  'safety-list': ['actorCode'], 'account-delete-request': ['actorCode', 'confirmation'],
   register: ['name', 'clientId'], lookup: ['code'], request: ['code', 'version', 'actorCode'],
   respond: ['code', 'version', 'decision', 'actorCode'], invite: ['clientId', 'actorCode'], revoke: ['inviteId'],
   preview: ['token'], join: ['token', 'version', 'actorCode'], messages: ['code', 'actorCode', 'includeOutgoingReceipts'], send: ['code', 'text', 'content', 'clientId', 'actorCode', 'replyTo', 'receiptVersion'],
@@ -284,6 +287,15 @@ class FriendDirectory {
       CREATE TABLE IF NOT EXISTS people (
         code TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE
       );
+      CREATE TABLE IF NOT EXISTS friend_blocks (
+        owner TEXT NOT NULL REFERENCES people(code), peer TEXT NOT NULL REFERENCES people(code),
+        PRIMARY KEY(owner,peer), CHECK(owner<>peer)
+      );
+      CREATE TABLE IF NOT EXISTS friend_safety_requests (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES people(code), kind TEXT NOT NULL,
+        target TEXT NOT NULL, created_at INTEGER NOT NULL, notified_at INTEGER, completed_at INTEGER
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS friend_safety_open ON friend_safety_requests(owner,kind,target) WHERE completed_at IS NULL;
       CREATE TABLE IF NOT EXISTS friend_revisions (
         code TEXT PRIMARY KEY REFERENCES people(code), version INTEGER NOT NULL
       );
@@ -616,10 +628,63 @@ class FriendDirectory {
     });
   }
 
+  blocked(code, peer) {
+    return this.db.prepare('SELECT 1 FROM friend_blocks WHERE (owner=? AND peer=?) OR (owner=? AND peer=?)').get(code, peer, peer, code);
+  }
+
+  safety(owner, input) {
+    const action = input.action;
+    if (action === 'safety-list') {
+      return { people: this.db.prepare(`SELECT p.code,p.name FROM friend_blocks b JOIN people p ON p.code=b.peer
+        WHERE b.owner=? ORDER BY p.name,p.code`).all(owner) };
+    }
+    if (action === 'account-delete-request') {
+      if (input.confirmation !== 'delete') throw invalid();
+      return this.safetyTicket(owner, 'deletion', owner);
+    }
+    if (action === 'safety-report') {
+      const message = validString(input.messageId, 128);
+      const group = input.groupId !== undefined;
+      const conversation = group ? validString(input.groupId, 128) : peerCode(input.code);
+      if (!this.visibleConversationMessages(owner, group ? 'group' : 'direct', conversation)(message)) throw forbidden();
+      const row = this.db.prepare(group ? 'SELECT sender,agent_id FROM friend_group_messages WHERE id=?' :
+        'SELECT sender FROM messages WHERE id=?').get(message);
+      if (!row || (row.sender === owner && !row.agent_id)) throw forbidden();
+      return this.safetyTicket(owner, group ? 'group' : 'direct', message);
+    }
+    const peer = peerCode(input.code);
+    if (peer === owner || !this.person(peer)) throw invalid();
+    if (action === 'safety-unblock') {
+      this.db.prepare('DELETE FROM friend_blocks WHERE owner=? AND peer=?').run(owner, peer);
+    } else {
+      this.db.prepare('INSERT OR IGNORE INTO friend_blocks VALUES (?,?)').run(owner, peer);
+      this.db.prepare('DELETE FROM friend_follows WHERE (follower=? AND followed=?) OR (follower=? AND followed=?)')
+        .run(owner, peer, peer, owner);
+      const result = this.db.prepare(`UPDATE relationships SET state='removed',version=version+1,updated_at=?
+        WHERE low=? AND high=? AND state IN ('accepted','pending')`).run(this.clock(), ...this.pair(owner, peer));
+      if (result.changes) this.agentCards?.friendshipRemoved(owner, peer);
+      this.db.prepare(`UPDATE friend_group_jobs SET state='failed'
+        WHERE state IN ('queued','running') AND
+          ((owner=? AND trigger_id IN (SELECT id FROM friend_group_messages WHERE sender=?))
+          OR (owner=? AND trigger_id IN (SELECT id FROM friend_group_messages WHERE sender=?)))`)
+        .run(owner, peer, peer, owner);
+    }
+    this.bump(owner, peer);
+    return { ok: true };
+  }
+
+  safetyTicket(owner, kind, target) {
+    this.db.prepare('INSERT OR IGNORE INTO friend_safety_requests(id,owner,kind,target,created_at) VALUES (?,?,?,?,?)')
+      .run(randomUUID(), owner, kind, target, this.clock());
+    return this.db.prepare('SELECT id FROM friend_safety_requests WHERE owner=? AND kind=? AND target=? AND completed_at IS NULL')
+      .get(owner, kind, target);
+  }
+
   setFollow(code, peer, following) {
     if (code === peer || typeof following !== 'boolean') throw invalid();
     return this.transaction(() => {
       if (!this.person(peer)) throw missing();
+      if (following && this.blocked(code, peer)) throw forbidden();
       const result = following
         ? this.db.prepare('INSERT OR IGNORE INTO friend_follows VALUES (?,?)').run(code, peer)
         : this.db.prepare('DELETE FROM friend_follows WHERE follower=? AND followed=?').run(code, peer);
@@ -732,6 +797,7 @@ class FriendDirectory {
       const pair = this.pair(code, peer);
       const person = this.person(peer);
       if (!person) throw missing();
+      if (this.blocked(code, peer)) throw forbidden();
       if (invite) this.activeInvite(invite);
       const row = this.row(code, peer);
       if (row && ['accepted', 'pending'].includes(row.state)) return { relationship: this.relationship(row, code, person) };
@@ -1242,6 +1308,7 @@ class FriendDirectory {
       FROM friend_group_members member JOIN friend_group_messages latest ON latest.seq=(
         SELECT max(seq) FROM friend_group_messages WHERE group_id=member.group_id AND seq>member.joined_after
           AND (source_seq IS NULL OR source_seq>member.joined_after)
+          AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=member.code AND peer=friend_group_messages.sender)
       )
       WHERE member.code=? AND member.state='joined'`).all(owner);
     return [...direct, ...groups, ...this.webAgents.conversationReadHeads(owner)];
@@ -1636,7 +1703,7 @@ function staticFile(request, response, directory, pathname, welcomeFrameOrigin) 
   return true;
 }
 
-export async function openFriendsService({ dataDir, feedbackOptions, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch, welcomeNativeDevices = false }) {
+export async function openFriendsService({ dataDir, safetyNotify, feedbackOptions, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch, welcomeNativeDevices = false }) {
   // Desktop uses the request helpers from this module without running the standalone service.
   const { WebAgentService } = await import('./web-agents.mjs');
   const imageCodec = directImageWrites ? await import('./friends-direct-image-codec.mjs') : null;
@@ -2265,6 +2332,14 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
         checkRate(buckets, input.action + ':' + session.code, input.action === 'feedback-view' ? 180 : 20);
         return json(response, 200, feedback.act(session.code, input));
       }
+      if (['safety-report', 'safety-block', 'safety-unblock', 'safety-list', 'account-delete-request'].includes(input.action)) {
+        if (!session) throw mustLogin();
+        if (session.code !== input.actorCode) throw loginChanged();
+        checkRate(buckets, input.action + ':' + session.code, 30);
+        const result = directory.transaction(() => directory.safety(session.code, input));
+        if (result.id) void notifySafety();
+        return json(response, 200, result);
+      }
       const emailDiscoveryAction = input.action === 'lookup-email' || input.action === 'set-email-discovery';
       const sessionAction = input.action === 'auth-sessions' || input.action === 'auth-revoke-session';
       const mediaAction = Object.hasOwn(friendMediaActions, input.action);
@@ -2578,7 +2653,25 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
     });
   } catch (error) { liveActivities.close(); mobilePush.close(); await cloud.close(); await webAgentService.close(); directory.db.close(); throw error; }
   canonicalOrigin ||= `http://127.0.0.1:${server.address().port}`;
+  let notifying = false;
+  async function notifySafety() {
+    if (!safetyNotify || notifying || shutdown.signal.aborted) return;
+    notifying = true;
+    try {
+      const requests = directory.db.prepare(`SELECT id FROM friend_safety_requests WHERE notified_at IS NULL
+        AND completed_at IS NULL ORDER BY created_at LIMIT 20`).all();
+      for (const { id } of requests) {
+        if (shutdown.signal.aborted) return;
+        await safetyNotify(id);
+        if (shutdown.signal.aborted) return;
+        directory.db.prepare('UPDATE friend_safety_requests SET notified_at=? WHERE id=?').run(clock(), id);
+      }
+    } catch { console.error('Safety notification pending. Retrying.'); }
+    finally { notifying = false; }
+  }
+  void notifySafety();
   const privateDataExpiry = setInterval(() => {
+    void notifySafety();
     try { directory.groups.dining.expire(); } catch { /* The expiry is enforced on read and delivery. */ }
     try { ownedWorkspaceRelay.expireSends(); } catch { /* The expiry is enforced on read and delivery. */ }
   }, 60_000);
@@ -2608,6 +2701,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     diningCatalogFile: process.env.AGENTROOM_DINING_CATALOG_FILE,
     port: Number(process.env.AGENTROOM_FRIENDS_PORT || 18753),
     sendCode: friendsMailFromEnv(process.env),
+    safetyNotify: safetyMailFromEnv(process.env),
     sendPush: mobilePushFromEnv(process.env),
     liveActivityPush: liveActivityPushFromEnv(process.env),
     iosAppId: process.env.AGENTROOM_IOS_APP_ID,

@@ -247,3 +247,21 @@ export function friendsMailFromEnv(env) {
     if (!response.ok) throw mailUnavailable();
   };
 }
+
+// Only the opaque reference leaves the service. Content and identity stay in the private database.
+export function safetyMailFromEnv(env) {
+  const to = env.AGENTROOM_FRIENDS_SAFETY_EMAIL;
+  if (!to) return undefined;
+  const key = env.AGENTROOM_FRIENDS_RESEND_API_KEY;
+  const from = env.AGENTROOM_FRIENDS_MAIL_FROM;
+  if (!key || !from) throw mailUnavailable();
+  return async id => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5500),
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': 'safety-' + id },
+      body: JSON.stringify({ from, to: [to], subject: 'Pile In · 待处理', text: '工单编号 ' + id }),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw mailUnavailable();
+  };
+}

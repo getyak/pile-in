@@ -501,6 +501,13 @@ struct RoomAccountView: View {
                     .listRowBackground(RoomTheme.surface)
                 }
                 Section {
+                    if let route = store.accountSessionsRoute {
+                        NavigationLink {
+                            RoomSafetySettings(store: store, sessionID: store.accountSessionID)
+                                .id(route.sessionID)
+                        } label: { Label("Privacy and safety", systemImage: "hand.raised") }
+                        .accessibilityIdentifier("room-safety-settings")
+                    }
                     Button("Sign out", role: .destructive) { confirmSignOut = true }
                         .accessibilityIdentifier("room-sign-out")
                 }
@@ -1896,6 +1903,64 @@ struct RoomComputerSetup: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
             }
+        }
+    }
+}
+
+private struct RoomSafetySettings: View {
+    let store: RoomStore
+    let sessionID: UUID
+    @State private var people: [RoomStore.BlockedPerson] = []
+    @State private var confirming = false
+    @State private var busy = false
+    @State private var receipt: String?
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            Section("Blocked senders") {
+                if people.isEmpty { Text("No blocked senders").foregroundStyle(.secondary) }
+                ForEach(people, id: \.code) { person in
+                    HStack {
+                        Text(verbatim: person.name)
+                        Spacer()
+                        Button("Unblock") {
+                            run {
+                                try await store.setBlocked(false, code: person.code, sessionID: sessionID)
+                                people.removeAll { $0.code == person.code }
+                            }
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Delete account", role: .destructive) { confirming = true }
+                    .accessibilityIdentifier("room-delete-account")
+            } footer: {
+                Text("Pile In will delete your account and associated data within 7 days. This cannot be undone. Copies saved by others or on independent Matrix servers may remain.")
+            }
+        }
+        .disabled(busy)
+        .navigationTitle("Privacy and safety")
+        .task { run { people = try await store.blockedPeople(sessionID: sessionID) } }
+        .alert("Delete account?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Request deletion", role: .destructive) {
+                run { receipt = try await store.requestAccountDeletion(sessionID: sessionID) }
+            }
+        } message: { Text("You will be signed out. This request permanently deletes your account within 7 days.") }
+        .alert("Deletion requested", isPresented: Binding(get: { receipt != nil }, set: { if !$0 { receipt = nil } })) {
+            Button("OK") { if store.accountSessionID == sessionID { Task { await store.signOut() } } }
+        } message: { Text(verbatim: receipt ?? "") }
+        .alert("Couldn’t complete the request. Try again.", isPresented: $failed) { Button("OK", role: .cancel) {} }
+    }
+
+    private func run(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await operation() } catch is CancellationError {} catch { failed = true }
         }
     }
 }

@@ -140,6 +140,7 @@ export class FriendGroups {
       FROM friend_group_members m JOIN friend_groups g ON g.id=m.group_id
       LEFT JOIN friend_group_messages latest ON latest.seq=(
         SELECT max(candidate.seq) FROM friend_group_messages candidate WHERE candidate.group_id=m.group_id
+          AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=m.code AND peer=candidate.sender)
           AND candidate.seq>m.joined_after AND (candidate.source_seq IS NULL OR candidate.source_seq>m.joined_after)
       )
       LEFT JOIN people p ON p.code=latest.sender
@@ -160,7 +161,8 @@ export class FriendGroups {
   summary(group, membership) { return { id: group.id, title: group.title, owner: group.owner, membership }; }
 
   historyScope(group, code) {
-    return digest(JSON.stringify([group.id, code, group.joined_after]));
+    const hidden = this.db.prepare('SELECT peer FROM friend_blocks WHERE owner=? ORDER BY peer').all(code);
+    return digest(JSON.stringify([group.id, code, group.joined_after, ...hidden.map(row => row.peer)]));
   }
 
   avatarSummary(group, membership, code) {
@@ -176,6 +178,7 @@ export class FriendGroups {
       FROM friend_group_members member
       JOIN friend_group_messages message ON message.seq = (
         SELECT max(candidate.seq) FROM friend_group_messages candidate WHERE candidate.group_id=member.group_id
+          AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=member.code AND peer=candidate.sender)
           AND candidate.seq>member.joined_after AND (candidate.source_seq IS NULL OR candidate.source_seq>member.joined_after)
       )
       WHERE member.code=? AND member.state='joined'
@@ -192,6 +195,7 @@ export class FriendGroups {
         AND seen.seq>member.joined_after AND (seen.source_seq IS NULL OR seen.source_seq>member.joined_after)
       WHERE member.code=? AND member.state='joined' AND EXISTS (
         SELECT 1 FROM friend_group_messages incoming WHERE incoming.group_id=member.group_id
+          AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=member.code AND peer=incoming.sender)
           AND incoming.seq>max(member.joined_after,coalesce(seen.seq,0))
           AND (incoming.source_seq IS NULL OR incoming.source_seq>member.joined_after)
           AND (incoming.sender<>member.code OR incoming.agent_id IS NOT NULL)
@@ -202,7 +206,7 @@ export class FriendGroups {
   member(code, groupId) {
     id(groupId, friendGroupID);
     return this.db.prepare(`
-      SELECT g.id,g.title,g.owner,m.state,m.joined_after FROM friend_group_members m JOIN friend_groups g ON g.id=m.group_id
+      SELECT g.id,g.title,g.owner,m.code AS viewer,m.state,m.joined_after FROM friend_group_members m JOIN friend_groups g ON g.id=m.group_id
       WHERE g.id=? AND m.code=?
     `).get(groupId, code);
   }
@@ -250,6 +254,7 @@ export class FriendGroups {
   }
 
   sourceAudience(groupId, owner, recipients, requester) {
+    if (this.directory.blocked(owner, requester)) return null;
     const audience = this.audience(groupId, owner);
     if (requester !== owner && !audience.includes(requester)) return null;
     return audience.every(code => recipients.includes(code)) ? audience : null;
@@ -421,7 +426,7 @@ export class FriendGroups {
       ...(row.job_state && { jobState: expired ? 'failed' : row.job_state }) };
   }
 
-  history(groupId, after, limit, through = Number.MAX_SAFE_INTEGER, outgoingFor, start, mediaEligible = false) {
+  history(groupId, after, limit, through = Number.MAX_SAFE_INTEGER, outgoingFor, start, mediaEligible = false, viewer = outgoingFor) {
     const order = start === undefined ? 'DESC' : 'ASC';
     const rows = this.db.prepare(`
       SELECT m.*,COALESCE(a.name,p.name) AS author_name,j.state AS job_state,j.claimed_at,
@@ -432,14 +437,15 @@ export class FriendGroups {
       LEFT JOIN friend_group_agents target ON target.id=j.agent_id
       LEFT JOIN friend_group_messages parent ON parent.id=m.reply_to AND parent.group_id=m.group_id
         AND parent.seq>? AND (parent.source_seq IS NULL OR parent.source_seq>?)
-      WHERE m.group_id=? AND m.seq>? AND (m.source_seq IS NULL OR m.source_seq>?) AND m.seq<=? AND m.seq>? ORDER BY m.seq ${order} LIMIT ?
-    `).all(after, after, groupId, after, after, through, start ?? after, limit);
+      WHERE m.group_id=? AND m.seq>? AND (m.source_seq IS NULL OR m.source_seq>?) AND m.seq<=? AND m.seq>?
+        AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=? AND peer=m.sender) ORDER BY m.seq ${order} LIMIT ?
+    `).all(after, after, groupId, after, after, through, start ?? after, viewer ?? null, limit);
     if (start === undefined) rows.reverse();
     return rows.map(row => this.rowMessage(row, outgoingFor, mediaEligible));
   }
 
   messagePage(group, verified, through, outgoingFor) {
-    const messages = this.history(group.id, group.joined_after, verified ? 101 : 100, through, outgoingFor, undefined, verified);
+    const messages = this.history(group.id, group.joined_after, verified ? 101 : 100, through, outgoingFor, undefined, verified, group.viewer);
     const hasMore = messages.length > 100;
     if (hasMore) messages.shift();
     if (verified) this.directory.attachReactions('group', messages);
@@ -504,7 +510,8 @@ export class FriendGroups {
     return this.db.prepare(`
       SELECT id,seq,source_seq FROM friend_group_messages
       WHERE id=? AND group_id=? AND seq>? AND (source_seq IS NULL OR source_seq>?)
-    `).get(messageId, group.id, group.joined_after, group.joined_after);
+        AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=? AND peer=friend_group_messages.sender)
+    `).get(messageId, group.id, group.joined_after, group.joined_after, group.viewer ?? null);
   }
 
   messagePins(group) {
@@ -513,8 +520,9 @@ export class FriendGroups {
       FROM friend_group_message_pins pin JOIN friend_group_messages m ON m.id=pin.message_id AND m.group_id=pin.group_id
       JOIN people p ON p.code=m.sender LEFT JOIN friend_group_agents a ON a.id=m.agent_id
       WHERE pin.group_id=? AND m.seq>? AND (m.source_seq IS NULL OR m.source_seq>?)
+        AND NOT EXISTS (SELECT 1 FROM friend_blocks WHERE owner=? AND peer=m.sender)
       ORDER BY pin.pinned_at DESC, pin.rowid DESC
-    `).all(group.id, group.joined_after, group.joined_after);
+    `).all(group.id, group.joined_after, group.joined_after, group.viewer ?? null);
     return rows.map(row => ({ id: row.id, name: row.name, text: row.text, createdAt: format(row.created_at) }));
   }
 
@@ -547,8 +555,8 @@ export class FriendGroups {
       const pin = this.db.prepare('SELECT 1 FROM friend_group_message_pins WHERE group_id=? AND message_id=?').get(group.id, messageId);
       if (!message || !pin) throw forbidden();
       const outgoingFor = verified ? code : undefined;
-      const earlier = this.history(group.id, group.joined_after, 11, message.seq, outgoingFor, undefined, verified);
-      const later = this.history(group.id, group.joined_after, 10, undefined, outgoingFor, message.seq, verified);
+      const earlier = this.history(group.id, group.joined_after, 11, message.seq, outgoingFor, undefined, verified, group.viewer);
+      const later = this.history(group.id, group.joined_after, 10, undefined, outgoingFor, message.seq, verified, group.viewer);
       const messages = [...earlier, ...later];
       if (verified) this.directory.attachReactions('group', messages);
       return { messages };
@@ -605,6 +613,7 @@ export class FriendGroups {
       }
       const agent = target && this.db.prepare('SELECT * FROM friend_group_agents WHERE id=? AND group_id=? AND removed=0').get(target, group.id);
       if (target && !agent) throw conflict();
+      if (agent && this.directory.blocked(agent.owner, code)) throw forbidden();
       if (agent?.recipients && !this.sourceAudience(group.id, agent.owner, JSON.parse(agent.recipients), code)) throw forbidden();
       const stamp = this.directory.clock(), messageId = randomUUID();
       if (agent && this.db.prepare(`
@@ -647,10 +656,11 @@ export class FriendGroups {
     id(input.jobId);
     id(input.claim, claimKey);
     const job = this.db.prepare(`
-      SELECT j.*,a.recipients FROM friend_group_jobs j JOIN friend_group_agents a ON a.id=j.agent_id
+      SELECT j.*,a.recipients,m.sender AS requester FROM friend_group_jobs j JOIN friend_group_agents a ON a.id=j.agent_id
+      JOIN friend_group_messages m ON m.id=j.trigger_id
       WHERE j.id=? AND j.owner=? AND (a.device_key IS NULL OR a.device_key=?)
     `).get(input.jobId, code, device);
-    if (!job) throw forbidden();
+    if (!job || this.directory.blocked(code, job.requester)) throw forbidden();
     return job;
   }
 
@@ -694,7 +704,7 @@ export class FriendGroups {
       const context = { roomTitle: dining ? '聚餐地点' : group.title, agentName: agent.name,
         request: trigger.text, ...(dining && { dining: this.dining.request(dining) }),
         ...(recipients && { access: 'source', requester: trigger.sender, recipients, audience }),
-        messages: dining ? [] : this.history(group.id, after, 12, trigger.seq)
+        messages: dining ? [] : this.history(group.id, after, 12, trigger.seq, undefined, undefined, false, code)
           .map(({ name, text }) => ({ name, text: text.slice(0, 600) })) };
       return { context };
     });

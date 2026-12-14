@@ -596,6 +596,34 @@ final class RoomMatrixTransport {
         } catch let error as RoomServerError where error.status == 404 { return [] }
     }
 
+    func contactSafetyTimeline(_ roomID: String, owner: RoomMatrixOwner, generation: [String]) -> UUID? {
+        guard self.owner == owner, session?.owner == owner, !generation.isEmpty,
+              let selection = selectedTimeline, selection.roomId == roomID, selection.timeline != nil,
+              let scope = selection.contactScope, let room = selection.room, room.membership() == .joined,
+              room.encryptionState() == .encrypted,
+              [scope.initiatorState.id, scope.recipientState.id] + scope.policyEventIds == generation,
+              rooms.contains(where: { $0.id == roomID && $0.kind == .contact && $0.contactGeneration == generation })
+        else { return nil }
+        return selection.id
+    }
+
+    func moderate(_ message: RoomMatrixMessage, block: Bool, roomID: String, owner: RoomMatrixOwner,
+                  timelineID: UUID, generation: [String]? = nil) async throws {
+        guard let client, let room = selectedTimeline?.room, !message.isMine,
+              RoomMatrixMessagePins.isEventID(message.id) else { throw CancellationError() }
+        if let generation {
+            guard let scope = selectedTimeline?.contactScope,
+                  contactSafetyTimeline(roomID, owner: owner, generation: generation) == timelineID,
+                  try await RoomMatrixContactVerifier.localScope(room, matches: scope),
+                  contactSafetyTimeline(roomID, owner: owner, generation: generation) == timelineID
+            else { throw CancellationError() }
+        } else if openTimelineID(roomID: roomID, owner: owner) != timelineID { throw CancellationError() }
+        guard messages[roomID]?.contains(where: { $0.id == message.id && $0.sender == message.sender }) == true
+        else { throw CancellationError() }
+        if block { try await client.ignoreUser(userId: message.sender) }
+        else { try await room.reportContent(eventId: message.id, reason: "Abuse") }
+    }
+
     func setMessagePin(_ eventID: String, pinned: Bool, roomID: String, owner: RoomMatrixOwner,
                        timelineID: UUID) async throws {
         guard messagePinWrite == nil, canManageMessagePins, messagePinIDs != nil,

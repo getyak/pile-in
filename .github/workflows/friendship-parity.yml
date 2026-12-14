@@ -26,7 +26,8 @@ concurrency:
 jobs:
   friendship:
     name: Friendship (${{ matrix.topology }})
-    runs-on: macos-15
+    # Retry on the other standard macOS image if the first pool is full.
+    runs-on: ${{ github.run_attempt == 1 && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false

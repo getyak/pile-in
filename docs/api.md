@@ -1022,3 +1022,9 @@ The official release uses PILE_IN_FEEDBACK=1 and PILE_IN_FEEDBACK_OPENAI_KEY on 
 Feedback text and drafts are stored per account in Friends. Only feedback history goes to OpenAI Responses (gpt-6.2-sol, store=false). The model can call draft_issue. Only a separate authenticated confirmation can send the exact title and body to public GitHub. Never send credentials, security reports or personal data.
 
 Group view may include joins alongside messages. Each entry has an id, member name, createdAt in epoch milliseconds and afterId referencing a visible message or null. New join events have their own visibility floor. They do not generate messages, unread counts, receipts, Agent turns or push notifications.
+
+### Private Friends safety requests
+
+All five actions on `POST /api/friends` require a signed-in session and matching `actorCode`. `safety-report` takes a visible incoming `messageId` and either `code` or `groupId`. `safety-block` and `safety-unblock` take a peer `code`. `safety-list` returns `people`. `account-delete-request` requires `confirmation` equal to `delete`. The report and deletion responses include an opaque `id`. Retries reuse the open request.
+
+Set `AGENTROOM_FRIENDS_SAFETY_EMAIL` alongside the existing verified Resend sender. The service sends only a ticket ID, retries failed delivery and keeps the queue in `friend_safety_requests`. Operators must check uncompleted requests even when email delivery is unavailable. Resolve the ID privately against the owner and target. Review reports within 24 hours. For deletion, revoke sessions and linked identities, remove the account and associated personal data including hosted messages and media, and check managed services within seven days. Mark completion only after verification. Do not export message bodies, email addresses or credentials to the notification service or a public issue.
