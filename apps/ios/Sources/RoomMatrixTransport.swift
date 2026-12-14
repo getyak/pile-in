@@ -223,6 +223,7 @@ final class RoomMatrixTransport {
     private(set) var messages: [String: [RoomMatrixMessage]] = [:]
     private var composers: [String: RoomMatrixComposerState] = [:]
     private(set) var isBusy = false
+    private(set) var hasSynced = false
     private(set) var hasSavedAccount = false
     private(set) var isLoadingEarlier = false
     private(set) var historyStartReached = false
@@ -1321,6 +1322,7 @@ final class RoomMatrixTransport {
         rooms = []
         errorMessage = nil
         isBusy = false
+        hasSynced = false
         hasSavedAccount = false
         sharesPresence = false
     }
@@ -1358,9 +1360,15 @@ final class RoomMatrixTransport {
                     // The FFI continuous loop ends on an error, so retry one-shot long polls here.
                     _ = try await client.syncOnceV2(settings: .init(timeoutMs: 30_000, fullState: fullState))
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
+                    let initialSync = fullState
                     fullState = false
                     backoffSeconds = 1
                     self?.scheduleRoomRefresh(epoch: currentEpoch)
+                    if initialSync {
+                        await self?.roomRefresh?.value
+                        guard !Task.isCancelled, self?.epoch == currentEpoch else { return }
+                        self?.hasSynced = true
+                    }
                     try await Task.sleep(for: .milliseconds(250))
                 } catch {
                     guard !Task.isCancelled, self?.epoch == currentEpoch else { return }

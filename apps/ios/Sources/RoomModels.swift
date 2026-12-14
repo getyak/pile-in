@@ -1155,6 +1155,7 @@ struct FriendState: Decodable, Sendable {
     let officialFeedback: Bool?
     let feedbackAt: Double?
     let communityRoomId: String?
+    let communityUserId: String?
     let managedMatrix: Bool?
     let messageReplies: Bool?
     let messageReceiptVersion: Int?
