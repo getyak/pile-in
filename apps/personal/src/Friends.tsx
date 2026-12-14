@@ -101,6 +101,7 @@ export type FriendsState = {
   officialFeedback?: true;
   feedbackAt?: number;
   communityRoomId?: string;
+  communityUserId?: string;
   sessionExpired?: boolean;
   profileNameEditing?: boolean;
   messageReactions?: boolean;

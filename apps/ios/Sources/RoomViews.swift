@@ -16,6 +16,11 @@ struct RoomRootView: View {
     @State private var agentExcerptDraft: RoomAgentExcerptDraft?
     @State private var matrix = RoomMatrixTransport()
 
+    private struct DeviceOwner: Hashable {
+        let owner: RoomMatrixOwner?
+        let communityUserID: String?
+    }
+
     var body: some View {
         Group {
             if store.isRestoringAccount {
@@ -40,8 +45,15 @@ struct RoomRootView: View {
             store.finishChatReturn()
         }
         .task(id: store.session?.code) { await store.boundInitialPlaceholder() }
-        .task(id: store.matrixOwner) {
-            await matrix.restore(owner: store.matrixOwner)
+        .task(id: DeviceOwner(owner: store.matrixOwner, communityUserID: store.communityUserID)) {
+            let owner = store.matrixOwner
+            await matrix.restore(owner: owner)
+            if let owner, store.matrixOwner == owner, store.officialAccount, store.communityUserID != nil,
+               !matrix.autoConnectPaused(owner: owner),
+               store.communityRoomID != nil, store.canConnectManagedMatrix,
+               matrix.account == nil, !matrix.hasSavedAccount, !Task.isCancelled {
+                await store.connectManagedMatrix(matrix, owner: owner)
+            }
         }
         .onChange(of: store.accountSessionID) { _, _ in
             matrix.closeTextFilePreview()
@@ -167,7 +179,7 @@ struct RoomRootView: View {
                                      welcome: welcome,
                                      openChat: showChat,
                                      openFeedback: { chatPath.append(.feedback(store.accountSessionID)) },
-                                     openRoom: { chatPath.append(.community(store.accountSessionID)) },
+                                     openRoom: { chatPath.append(.encryptedRoom($0, store.accountSessionID)) },
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
                     .toolbar {
@@ -296,10 +308,33 @@ struct RoomRootView: View {
                                       path: Binding<[RoomWorkspaceDestination]>) -> some View {
         let isActive = tab == owner && path.wrappedValue.last == destination
         switch destination {
-        case .community(let sessionID):
-            if sessionID == store.accountSessionID, let owner = store.matrixOwner, matrix.owner == owner,
-               let room = matrix.rooms.first(where: { $0.id == store.communityRoomID && $0.kind == .standard }) {
-                RoomMatrixChatView(matrix: matrix, owner: owner, room: room, store: store)
+        case .encryptedRoom(let roomID, let sessionID):
+            if sessionID == store.accountSessionID, let owner = store.matrixOwner, matrix.owner == owner {
+                if store.officialAccount, store.communityRoomID == roomID,
+                   let userID = store.communityUserID, matrix.account?.userId == userID,
+                   matrix.hasSynced, let room = matrix.rooms.first(where: { $0.id == roomID && $0.kind == .standard }) {
+                    RoomMatrixChatView(matrix: matrix, owner: owner, room: room, store: store)
+                        .id(roomID)
+                } else if matrix.isBusy || (matrix.account != nil && !matrix.hasSynced && !matrix.initialSyncFailed && matrix.errorMessage == nil) {
+                    ProgressView().accessibilityIdentifier("room-group-connecting")
+                } else {
+                    ContentUnavailableView {
+                        Label("Encrypted chats unavailable", systemImage: "lock")
+                    } actions: {
+                        Button("Retry") {
+                            Task {
+                                guard sessionID == store.accountSessionID, store.matrixOwner == owner else { return }
+                                if matrix.account != nil && (matrix.account?.userId != store.communityUserID || matrix.initialSyncFailed) {
+                                    sheet = .account
+                                } else if matrix.hasSavedAccount || matrix.account != nil {
+                                    await matrix.refreshContacts(owner: owner)
+                                } else {
+                                    await store.connectManagedMatrix(matrix, owner: owner)
+                                }
+                            }
+                        }.accessibilityIdentifier("room-group-retry")
+                    }
+                }
             } else {
                 ContentUnavailableView("Encrypted chats unavailable", systemImage: "lock")
             }
@@ -561,7 +596,7 @@ private struct RoomChatVisit: Hashable {
 
 private enum RoomWorkspaceDestination: Hashable {
     case feedback(UUID)
-    case community(UUID)
+    case encryptedRoom(String, UUID)
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
     case agent(String, UUID)
@@ -691,7 +726,7 @@ private struct RoomChatList: View {
     let welcome: RoomAgentWelcome
     let openChat: (RoomChat) -> Void
     let openFeedback: () -> Void
-    let openRoom: () -> Void
+    let openRoom: (String) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
     @State private var search = ""
@@ -852,24 +887,13 @@ private struct RoomChatList: View {
         .accessibilityIdentifier("room-chat-filter")
     }
 
-    @Environment(\.openURL) private var openURL
-
     private func openServiceOrChat(_ chat: RoomChat) {
         if chat.id == RoomChat.feedbackID {
             openFeedback()
         } else if chat.id == RoomChat.communityID {
-            openCommunity()
+            if let roomID = store.communityRoomID { openRoom(roomID) }
         } else {
             openChat(chat)
-        }
-    }
-
-    private func openCommunity() {
-        if let owner = store.matrixOwner, matrix.owner == owner,
-           matrix.rooms.contains(where: { $0.id == store.communityRoomID && $0.kind == .standard }) {
-            openRoom()
-        } else if let url = URL(string: "https://app.pilein.im/app?community=official") {
-            openURL(url)
         }
     }
 

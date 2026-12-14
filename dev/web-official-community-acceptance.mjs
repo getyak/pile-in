@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer as createHttpsServer } from 'node:https';
@@ -109,16 +109,50 @@ try {
   assert.equal(outside.status, 403);
   await outside.body?.cancel();
   const codes = new Map();
+  let clockOffset = 0;
   friends = await openFriendsService({
+    clock: () => Date.now() + clockOffset,
     origin: friendsOrigin, matrixWebOrigin: frameOrigin, dataDir: join(output, 'friends'),
     staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || 'apps/personal/dist'),
     sendCode: async (email, code) => { codes.set(email, code); },
-    welcomeMatrix: { ...room, homeserver: matrixOrigin },
-    // The browser's TLS proxy only has a fixture trust pin. Server-to-server requests use the same isolated upstream.
-    welcomeMatrixFetch: (url, init) => fetch(new URL(new URL(url).pathname, room.homeserver), init),
+    welcomeMatrix: { ...room, homeserver: matrixOrigin, loopbackPort: new URL(room.homeserver).port },
+    welcomeNativeDevices: true,
     webAgents: [{ id: 'built-in-example', name: '内置验收 Agent', url: 'http://127.0.0.1:1', audience: 'registered' }],
   });
   addCloser(() => friends.close());
+  async function deviceSession(address) {
+    const auth = 'Bearer ' + randomBytes(32).toString('base64url');
+    const post = async (path, bearer, body) => {
+      const reply = await fetch('http://127.0.0.1:' + friends.port + '/api/friends' + path, {
+        method: 'POST', headers: { Authorization: bearer, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      assert.equal(reply.status, 200, path || body.action);
+      return reply.json();
+    };
+    const { challengeId } = await post('', auth, { action: 'auth-start', email: address });
+    const login = await post('', auth, { action: 'auth-verify', challengeId, code: codes.get(address), name: 'Native' });
+    assert.equal(login.managedMatrix, true);
+    assert.equal(login.communityRoomId, room.roomId);
+    return async prefix => {
+      const deviceId = prefix + crypto.randomUUID().replaceAll('-', '').toUpperCase();
+      const grant = await post('/matrix-session', 'Bearer ' + login.sessionToken, { deviceId });
+      assert.equal(grant.deviceId, deviceId);
+      assert.equal(grant.homeserver, matrixOrigin);
+      assert(!Object.hasOwn(grant, 'refreshToken'));
+      const headers = { Authorization: 'Bearer ' + grant.accessToken };
+      const who = await (await fetch(room.homeserver + '/_matrix/client/v3/account/whoami', { headers })).json();
+      assert.equal(who.user_id, grant.userId);
+      assert.equal(who.device_id, deviceId);
+      const rooms = await (await fetch(room.homeserver + '/_matrix/client/v3/joined_rooms', { headers })).json();
+      return { userId: who.user_id, joined: rooms.joined_rooms.includes(room.roomId) };
+    };
+  }
+  const native = await deviceSession('native-first@example.test');
+  const mac = await native('');
+  assert(mac.joined);
+  await room.joined(mac.userId, welcomeContactCaption);
+  assert.deepEqual(await native('AGENTROOMIOS'), mac);
+  console.log('PASS native-first registration, two devices, same room and account.');
   const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' && !process.env.CI ? { channel: 'chrome' } : {}),
     args: ['--no-proxy-server', '--host-resolver-rules=MAP *.pile.test 127.0.0.1', '--ignore-certificate-errors-spki-list=' + pin] });
   addCloser(() => browser.close());
@@ -195,6 +229,9 @@ try {
   await page.reload();
   await expect(page.frameLocator('[data-testid=web-community-frame]').getByTestId('matrix-web-access-status'))
     .toHaveText('你已退出官方群。', { timeout: 25_000 });
+  clockOffset += 61_000; // Separate the second email login from the browser signup.
+  const returning = await deviceSession(email);
+  assert.deepEqual(await returning('AGENTROOMIOS'), { userId: localId, joined: false });
   assert.deepEqual(browserErrors, [], 'No uncaught browser errors.');
   console.log('PASS signup and automatic welcome join in Pile In, same room with a distinct homeserver, Megolm both ways, Agent entries, reload and leave.');
   console.log('Screenshot: ' + join(output, 'community-joined.png'));

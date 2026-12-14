@@ -1636,7 +1636,7 @@ function staticFile(request, response, directory, pathname, welcomeFrameOrigin) 
   return true;
 }
 
-export async function openFriendsService({ dataDir, feedbackOptions, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
+export async function openFriendsService({ dataDir, feedbackOptions, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch, welcomeNativeDevices = false }) {
   // Desktop uses the request helpers from this module without running the standalone service.
   const { WebAgentService } = await import('./web-agents.mjs');
   const imageCodec = directImageWrites ? await import('./friends-direct-image-codec.mjs') : null;
@@ -1651,6 +1651,8 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
   const matrixConfig = readManagedMatrixConfig(managedMatrix);
   const welcomeConfig = readWelcomeMatrixConfig(welcomeMatrix);
   let canonicalOrigin = publicOrigin && friendsOrigin(publicOrigin);
+  if (welcomeNativeDevices && (!welcomeConfig || !matrixWebOrigin || matrixConfig))
+    throw new Error('Native welcome devices require the Web welcome service as the sole managed identity');
   const canonicalMatrixWeb = matrixWebOrigin && friendsOrigin(matrixWebOrigin);
   const legacy = legacyOrigin && friendsOrigin(legacyOrigin);
   const legacyMatrixWeb = legacyMatrixWebOrigin && friendsOrigin(legacyMatrixWebOrigin);
@@ -1704,6 +1706,7 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
   const matrix = matrixConfig && accounts.required ? new FriendsManagedMatrix(accounts, matrixConfig) : null;
   const welcome = welcomeConfig && canonicalMatrixWeb && accounts.required
     ? new FriendsWelcomeMatrix(accounts, welcomeConfig, welcomeMatrixFetch) : null;
+  const nativeWelcome = welcomeNativeDevices && welcome;
   directory.serviceDialogs = new Set([
     ...(feedback ? ['service/pip'] : []), ...(welcome ? ['service/community'] : []),
   ]);
@@ -1862,7 +1865,7 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
           checkRate(buckets, `matrix-welcome:${initial.code}`, 12);
           const { expiresAt, ...grant } = await welcome.lease(initial, sessionBinding, body.attemptId, shutdown.signal);
           if (!stillCurrent()) {
-            void revokeManagedMatrixDevice(grant);
+            void welcome.revoke(grant);
             if (response.destroyed) return;
             throw mustLogin();
           }
@@ -1989,7 +1992,7 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
           const identity = readAccountToken(request, cookieKey(accountCookieName));
           const current = accounts.session(identity);
           if (!current) throw mustLogin();
-          if (!matrix) throw failure(503, 'managed_matrix_not_configured', t('serverfriends.service.matrixNotConfigured'));
+          if (!matrix && !nativeWelcome) throw failure(503, 'managed_matrix_not_configured', t('serverfriends.service.matrixNotConfigured'));
           checkRate(buckets, `matrix-ip:${ip}`, 60);
           const body = await readJSON(request, 512);
           if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 ||
@@ -1999,23 +2002,27 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
           const closed = new AbortController();
           response.once('close', () => closed.abort());
           if (response.destroyed) return;
-          const credentials = await matrix.login(current.code, body.deviceId, AbortSignal.any([closed.signal, shutdown.signal]));
+          const signal = AbortSignal.any([closed.signal, shutdown.signal]);
+          const credentials = nativeWelcome
+            ? await nativeWelcome.nativeSession(current, body.deviceId, signal)
+            : await matrix.login(current.code, body.deviceId, signal);
+          const revoke = () => nativeWelcome ? nativeWelcome.revoke(credentials) : revokeManagedMatrixDevice(credentials);
           const stillOwnsSession = () => {
             const verified = accounts.session(identity);
             return verified?.code === current.code && verified.device === current.device;
           };
           if (response.destroyed || !stillOwnsSession()) {
-            void revokeManagedMatrixDevice(credentials);
+            void revoke();
             if (response.destroyed) return;
             throw mustLogin();
           }
-          await matrix.initializeProfile(current.code, current.name, credentials);
+          await matrix?.initializeProfile(current.code, current.name, credentials);
           if (response.destroyed || !stillOwnsSession()) {
-            void revokeManagedMatrixDevice(credentials);
+            void revoke();
             if (response.destroyed) return;
             throw mustLogin();
           }
-          matrix.enroll(current.code);
+          matrix?.enroll(current.code);
           return json(response, 200, credentials);
         }
         if (webAgent) {
@@ -2188,11 +2195,12 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
         cardShareRenewal: true,
         messageReplies: true,
         messageReceiptVersion: 1,
-        ...(matrix && { managedMatrix: true }),
+        ...((matrix || (nativeWelcome && currentSession && !accountIdentity.browser)) && { managedMatrix: true }),
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
           ...(feedback && { officialFeedback: true, feedbackAt: feedback.activity(person.code) }),
           ...(welcome && { communityRoomId: welcome.config.roomId }),
+          ...(nativeWelcome && !accountIdentity.browser && { communityUserId: welcome.userId(person.code) }),
           profileAgents: directory.profileAgents(person.code),
           messageReactions: true,
           ...(!accountIdentity.browser && { agentExcerptDrafts: true, outgoingMessageReceipts: true }),
@@ -2610,6 +2618,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     matrixWebOrigin: process.env.AGENTROOM_WEB_MATRIX_ORIGIN,
     legacyMatrixWebOrigin: process.env.AGENTROOM_WEB_LEGACY_MATRIX_ORIGIN,
     welcomeMatrix: welcomeMatrixFromEnv(process.env),
+    welcomeNativeDevices: process.env.AGENTROOM_WELCOME_NATIVE_DEVICES === '1',
     matrixWebManagedEligibility: process.env.AGENTROOM_WEB_MATRIX_MANAGED_ELIGIBILITY === '1',
     origin: process.env.AGENTROOM_FRIENDS_URL,
     legacyOrigin: process.env.AGENTROOM_FRIENDS_LEGACY_URL,

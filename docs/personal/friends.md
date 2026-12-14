@@ -86,6 +86,9 @@ Apple 使用与启用 Sign in with Apple 的主 App ID 关联的 Services ID，�
 
 ### 启用默认托管 Matrix
 
+已有加密欢迎群和 Web 应用服务的官方部署可单独启用 `AGENTROOM_WELCOME_NATIVE_DEVICES=1`，与下述 JWT 模式互斥。应用服务只允许本实例的托管用户命名空间。Mac 和 iPhone 通过已验证的原生 Friends 会话申请独立设备，由服务端根据账号计算与 Web 一致的 Matrix 用户 ID。客户端不能指定身份、群或服务器。原生设备使用独立的持久令牌和本机密钥，浏览器仍使用短期租约。首次建立设备时只同步目标群的成员状态，无退群或封禁记录才自动加入。已有自建 Matrix 登录不会被覆盖。新设备能否解密旧消息取决于密钥可用性。停用开关会停止新设备签发，不撤销已签发的设备。Synapse 和 Friends 在同一台机器时可配置 AGENTROOM_WELCOME_MATRIX_LOOPBACK_PORT 指向仅监听 127.0.0.1 的 Synapse 客户端端口。服务端签发和撤销在本机完成，三端 SDK 仍使用公开的 HTTPS 地址。
+
+
 在 Friends 服务端配置以下三项，并启用账号登录。使用为 Pile In 配置的 Synapse homeserver。桌面通过自己的 Friends 会话取得普通 Matrix 设备凭据。
 
 | Friends 服务配置 | 值 |

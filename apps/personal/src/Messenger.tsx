@@ -152,13 +152,19 @@ function Messenger() {
   const { locale, t: translate } = useI18n();
   const labels = useContactLabels();
   const hasLabelFilter = Boolean(labels?.active.length);
+  const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot } = useFriendsAccount();
+  const friendsState = accountState ?? undefined;
+  const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
+  const communityOwner = communityId && friendsState?.profile?.code
+    ? JSON.stringify([friendsState.origin, friendsState.profile.code, communityId]) : undefined;
   const matrix = useMatrix(desktop);
   const matrixAccount = matrix.snapshot?.account;
   const matrixMediaDrafts = useMemo(createMatrixMediaDrafts, [matrixAccount?.mxid, matrixAccount?.deviceId]);
   const [matrixViewOwner, setMatrixViewOwner] = useState<string>();
   const [chosenMatrixRoom, setMatrixRoomId] = useState<string | null>(null);
   const [chosenMatrixAgent, setMatrixAgent] = useState<MatrixAgentTarget>();
-  const matrixViewIsCurrent = matrixAccount && matrixViewOwner === matrixAccount.mxid;
+  const openingGroup = Boolean(communityOwner && matrixViewOwner === communityOwner && chosenMatrixRoom === communityId);
+  const matrixViewIsCurrent = openingGroup || (matrixAccount && matrixViewOwner === matrixAccount.mxid && chosenMatrixRoom !== communityId);
   const matrixRoomId = matrixViewIsCurrent ? chosenMatrixRoom : null;
   const matrixAgent = matrixViewIsCurrent ? chosenMatrixAgent : undefined;
   const matrixComposer = useRef<HTMLTextAreaElement>(null);
@@ -215,8 +221,6 @@ function Messenger() {
   const [artifactId, setArtifactId] = useState<string | null>(() => new URL(location.href).searchParams.get("artifact"));
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [collaborationApprovals, setCollaborationApprovals] = useState<CollaborationApprovals[]>([]);
-  const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot } = useFriendsAccount();
-  const friendsState = accountState ?? undefined;
   const ownedWorkspaceActor = desktop && friendsState?.auth?.signedIn ? friendsState.profile?.code : undefined;
   useOwnedWorkspaceSendWorker(ownedWorkspaceActor, friendsState?.origin);
   const ownedWorkspaceAccount = ownedWorkspaceActor ? JSON.stringify([friendsState?.origin, ownedWorkspaceActor]) : undefined;
@@ -684,10 +688,11 @@ function Messenger() {
 
   const openMatrixRoom = (id: string, details: "agents" | null = null) => {
     setAgentActivity(undefined);
-    if (!matrixAccount) return;
+    const owner = id === communityId && communityOwner ? communityOwner : matrixAccount?.mxid;
+    if (!owner) return;
     cancelNotificationRouting();
     setOwnedWorkspace(undefined);
-    setMatrixViewOwner(matrixAccount.mxid);
+    setMatrixViewOwner(owner);
     setMatrixAgent(undefined);
     setMatrixProfileTrigger(null);
     setMatrixContactDetails(details);
@@ -1464,9 +1469,9 @@ function Messenger() {
       open={showGroupedResults || items.some(contact => contact.id === contactId)}>
       {items.map(contactRow)}
     </AgentDirectoryDisclosure>;
-  const allMatrixRooms = matrix.snapshot?.rooms ?? [];
+  const matchesCommunityAccount = Boolean(friendsState?.communityUserId && matrixAccount?.mxid === friendsState.communityUserId);
+  const allMatrixRooms = (matrix.snapshot?.rooms ?? []).filter(room => room.id !== communityId || matchesCommunityAccount);
   const matrixSearch = (room: MatrixRoomSummary) => `${room.title} ${room.peerMxid || ""}`;
-  const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
   const matrixConversations: ConversationEntry[] = matrixAccount && screen === "chats" ? [
     ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" &&
       (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId))).map((room): ConversationEntry => ({
@@ -1600,12 +1605,15 @@ function Messenger() {
     preferenceKey: "service/pip", portrait: <Pip />, selected: activeFriend?.code === feedbackContact.code,
     onOpen: () => openFriendChat(feedbackContact),
   });
-  if (communityId && friendsActorCode && desktop?.openExternal &&
+  if (communityId && friendsActorCode && desktop &&
       !allMatrixRooms.some(room => room.id === communityId && room.membership === "join" && room.encrypted)) {
     serviceChats.push({
       id: JSON.stringify(["community", friendsActorCode]), testId: "im-community", title: "来都来了", kind: "group",
-      preferenceKey: "service/community", updatedAt: 0, selected: false,
-      onOpen: () => { void desktop.openExternal?.("https://app.pilein.im/app?community=official"); },
+      preferenceKey: "service/community", updatedAt: 0, selected: openingGroup,
+      onOpen: () => {
+        openMatrixRoom(communityId);
+        if (managedMatrixProfile && matrix.snapshot?.state === "signed-out") void managedMatrix.connect().catch(() => {});
+      },
     });
   }
   const receivedConversations: ConversationEntry[] = desktop && friendsActorCode && screen === "chats" ? receivedIndex.chats.map(item => ({
@@ -2073,7 +2081,24 @@ function Messenger() {
         groupTitle={matrix.snapshot?.rooms.find(room => room.id === matrixAgent.groupRoomId)?.title}
         owner={matrixAgentOwner} callerAccount={matrixAccount?.mxid} callerDeviceId={matrixAccount?.deviceId}
         act={matrix.act} bridge={desktop} onImported={openImportedAgent} onBack={() => openMatrixRoom(matrixAgent.groupRoomId ?? matrixAgent.roomId)} />
-      : screen === "chats" && matrixRoomId ? <MatrixChat key={JSON.stringify([matrix.snapshot?.account?.mxid, matrixRoomId])} roomId={matrixRoomId}
+      : screen === "chats" && openingGroup && !(activeMatrixRoom?.encrypted && activeMatrixRoom.membership === "join" && activeMatrixRoom.kind === "group") ? <>
+        <header className="im-header">
+          <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={() => { setMatrixRoomId(null); setMobileDetail(false); }}><ArrowLeft size={21} /></IconButton>
+          {focusControl}<div className="im-header-copy"><strong>来都来了</strong></div>
+        </header>
+        <div className="friends-row" role="status" data-testid="im-group-connection">
+          {managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"
+            ? translate("messenger.modal.matrixConnecting")
+            : <>
+              {translate("messenger.modal.matrixNotConnected")}
+              <button type="button" className="friends-button" data-testid="im-group-retry" onClick={() => {
+                if (matrixAccount && !matchesCommunityAccount) { setPreferences("account"); return; }
+                if (!matrixAccount && managedMatrixProfile) void managedMatrix.connect().catch(() => {});
+                else { void refreshFriends(); void matrix.act({ action: "status" }).catch(() => {}); }
+              }}>{translate("common.retry")}</button>
+            </>}
+        </div>
+      </> : screen === "chats" && matrixRoomId ? <MatrixChat key={JSON.stringify([matrix.snapshot?.account?.mxid, matrixRoomId])} roomId={matrixRoomId}
         room={activeMatrixRoom} mxid={matrix.snapshot?.account?.mxid} deviceId={matrix.snapshot?.account?.deviceId} identityReady={matrix.snapshot?.account?.identityReady}
         contactDetailsOpen={matrixContactDetails} setContactDetailsOpen={setMatrixContactDetails} composerRef={matrixComposer} mediaDrafts={matrixMediaDrafts} toolbar={focusControl}
         ownName={ownerContact?.name} ownAgents={ownMatrixAgents} shareAgents={matrixCardAgents} shareContacts={matrixCardContacts} contactRooms={allMatrixRooms}

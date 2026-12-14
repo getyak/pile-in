@@ -449,6 +449,7 @@ final class RoomStore {
         didSet {
             offersFeedback = contactState?.officialFeedback == true
             communityRoomID = contactState?.communityRoomId
+            communityUserID = contactState?.communityUserId
             let at = contactState?.feedbackAt ?? 0
             feedbackTime = at > 0 ? Date(timeIntervalSince1970: at / 1000) : nil
         }
@@ -456,6 +457,7 @@ final class RoomStore {
     private(set) var offersFeedback = false
 
     private(set) var communityRoomID: String?
+    private(set) var communityUserID: String?
     private var feedbackTime: Date?
     var canReportFeedback: Bool { offersFeedback && officialAccount }
 
@@ -471,7 +473,7 @@ final class RoomStore {
         return rows
     }
 
-    private var officialAccount: Bool {
+    var officialAccount: Bool {
         guard let owner = matrixOwner else { return false }
         return owner.origin.scheme == "https" && (owner.origin.port == nil || owner.origin.port == 443)
             && ["app.pilein.im", "agentroom-friends.roamorrow.com"].contains(owner.origin.host ?? "")

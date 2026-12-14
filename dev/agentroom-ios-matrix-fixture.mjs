@@ -84,6 +84,8 @@ async function startHomeserver(plan, peer, python, processes, ipBlocklist, { his
     media_store_path: join(root, 'media'), suppress_key_server_warning: true, trusted_key_servers: [],
     enable_registration: true, enable_registration_without_verification: true,
     ...(welcomeAppservice && {
+      // One loopback origin signs in the two clients, Web reloads and a post-leave device.
+      rc_login: { address: { per_second: 1, burst_count: 16 }, account: { per_second: 1, burst_count: 12 } },
       app_service_config_files: [appserviceFile], refreshable_access_token_lifetime: '90s', refresh_token_lifetime: '2m',
     }),
     ...(existingDeviceLogin && { login_via_existing_session: {
