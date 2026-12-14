@@ -252,6 +252,8 @@ function Messenger() {
   const [draft, setDraftState] = useState<Draft>(() => selected ? savedDraft(selected) : emptyDraft());
   const draftRef = useRef(draft); draftRef.current = draft;
   const [error, setError] = useState(""), [draftWarning, setDraftWarning] = useState(false);
+  const [showArchive, setShowArchive] = useState(false);
+  useEffect(() => { setShowArchive(false); }, [screen, conversationOrganization.actorCode]);
   const [search, setSearch] = useState(""), [filter, setFilter] = useState("all");
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const discoveryInput = useRef<HTMLInputElement>(null);
@@ -1579,7 +1581,7 @@ function Messenger() {
       preview?.kind === "file" ? translate("webworkspace.preview.attachment") : translate("devices.chats.title");
     return [{ id: peer.code, testId: "device-chat-" + peer.code, preferenceKey: peer.preferenceKey, title: peer.name, kind: "human",
       updatedAt: peer.lastMessageAt ?? 0, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
-      portrait: <DeviceIcon kind={peer.kind} />, preview: preview?.text, fallback: label,
+      online: peer.online, portrait: <DeviceIcon kind={peer.kind} />, preview: preview?.text, fallback: label,
       selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
   });
   const receivedConversations: ConversationEntry[] = desktop && friendsActorCode && screen === "chats" ? receivedIndex.chats.map(item => ({
@@ -1616,7 +1618,7 @@ function Messenger() {
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
       title: item.title, searchTerms: item.sourceName, kind: "agent", updatedAt: item.updatedAt,
-      portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
+      online: item.online, portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} />,
       fallback: item.online ? item.sourceName : translate("messenger.fallback.offline", { name: item.sourceName }),
       readSequence: item.readSequence, unreadCount: conversationReading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
@@ -1868,7 +1870,9 @@ function Messenger() {
       aria-label={screen === "chats" ? translate("card.inbox.label") : screen === "contacts" ? translate("messenger.list.contacts") : screen === "library" ? translate("messenger.list.library") : approvalMode === "work" ? translate("messenger.list.agentWork") : translate("messenger.list.approvals")}>
       <PanelBoundary testId="im-list-error" resetKey={screen}>{() => <>
       {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} work={agentWorkNeedsYou} onChange={changeApprovalMode} />}
-      <ListToolbar screen={screen} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
+      <ListToolbar screen={screen} archived={showArchive} onArchive={value => {
+          setShowArchive(value); setFilter("all"); setSearch("");
+        }} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
         onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
         onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={() => screen === "contacts" ? setLocalPicker("local") : setNewChat(true)} />
       {screen === "contacts" && <ContactLabelFilters />}
@@ -1879,8 +1883,8 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
-        {screen === "chats" && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
-        {screen === "chats" && <ConversationList threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
+        {screen === "chats" && !showArchive && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
+        {screen === "chats" && <ConversationList showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
           onOpen={async id => {
             pendingReadOpen.current = undefined;

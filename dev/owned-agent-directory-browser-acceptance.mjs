@@ -416,6 +416,7 @@ try {
   const rowFor = tab => tab.getByTestId('web-conversation-row').filter({ has: threadLink(tab) });
   async function organize(tab, field) {
     const row = rowFor(tab);
+    await row.hover();
     await row.getByTestId('web-chat-organization-menu').click();
     await row.getByTestId(`web-chat-organization-${field}`).click();
   }
@@ -463,6 +464,8 @@ try {
   await signIn(ownerEmail, independent);
   await independent.getByTestId('web-nav-chats').click();
   await expect(threadLink(independent)).toHaveCount(0);
+  await expect(independent.getByTestId('web-chat-archive')).toBeHidden();
+  await independent.getByTestId('web-chat-more').click();
   await independent.getByTestId('web-chat-archive').click();
   await expect(threadLink(independent)).toBeVisible();
   await independent.screenshot({ path: join(AGENTROOM_EVIDENCE_DIR, 'owned-workspace-archive-390.png') });
@@ -479,6 +482,8 @@ try {
   await expect(threadLink(independent)).toBeVisible();
   await organize(independent, 'archived');
   await expect(threadLink(independent)).toHaveCount(0);
+  await expect(independent.getByTestId('web-chat-archive')).toBeHidden();
+  await independent.getByTestId('web-chat-more').click();
   await independent.getByTestId('web-chat-archive').click();
   await expect(independent.getByTestId('web-chat-pinned-section').getByTestId('web-workspace-conversation')).toHaveCount(1);
 

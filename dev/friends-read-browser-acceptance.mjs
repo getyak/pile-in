@@ -179,6 +179,7 @@ try {
   const rowOptions = (target, anchor) => target.getByTestId('web-conversation-row').filter({ has: anchor });
   const organize = async (target, anchor, field) => {
     const row = rowOptions(target, anchor);
+    await row.hover();
     await row.getByTestId('web-chat-organization-menu').click();
     await row.getByTestId(`web-chat-organization-${field}`).click();
   };
@@ -207,7 +208,9 @@ try {
   await focus(page);
   await organize(page, direct(page), 'pinned');
   await expect(page.getByTestId('web-chat-pinned-section').getByTestId('web-friend-conversation')).toBeVisible();
-  await expect(rowOptions(page, direct(page)).getByTestId('web-chat-pinned')).toBeVisible();
+  await expect(direct(page)).toHaveAccessibleName(/Read Peer.*未读消息/);
+  await expect(direct(page).getByTestId('web-conversation-preview')).toBeHidden();
+  assert.equal((await direct(page).innerText()).trim(), '');
   await organize(page, group(page), 'pinned');
   const pinnedRows = target => target.getByTestId('web-chat-pinned-section').getByTestId('web-conversation-row');
   await expect(pinnedRows(page).first().filter({ has: group(page) })).toBeVisible();
@@ -217,9 +220,12 @@ try {
   await searchPins.fill('Read position group');
   await expect(pinnedRows(readerPage)).toHaveCount(1);
   await expect(readerPage.getByTestId('web-pin-later')).toHaveCount(0);
+  await expect(group(readerPage).getByTestId('web-conversation-preview')).toBeVisible();
   await searchPins.clear();
   await expect(pinnedRows(readerPage)).toHaveCount(2);
-  await pinnedRows(readerPage).first().getByTestId('web-chat-organization-menu').click();
+  await readerPage.getByTestId('web-conversation-search').hover();
+  await readerPage.screenshot({ path: join(evidence, 'pinned-grid.png') });
+  await pinnedRows(readerPage).first().click({ button: 'right' });
   await readerPage.getByTestId('web-pin-later').click();
   await expect(pinnedRows(readerPage).first().filter({ has: direct(readerPage) })).toBeVisible();
   await focus(page);
@@ -230,8 +236,11 @@ try {
   await organize(page, group(page), 'archived');
   await expect(group(page)).toHaveCount(0);
   await focus(readerPage);
-  await expect(rowOptions(readerPage, direct(readerPage)).getByTestId('web-chat-pinned')).toBeVisible();
+  await expect(pinnedRows(readerPage).filter({ has: direct(readerPage) })).toBeVisible();
   await expect(group(readerPage)).toHaveCount(0);
+  await expect(readerPage.getByTestId('web-chat-archive')).toBeHidden();
+  await readerPage.getByTestId('web-chat-more').click();
+  await readerPage.screenshot({ path: join(evidence, 'archive-menu.png') });
   await readerPage.getByTestId('web-chat-archive').click();
   await groupUnread(readerPage, true);
   await readerPage.setViewportSize({ width: 390, height: 844 });
@@ -239,6 +248,8 @@ try {
   await readerPage.setViewportSize({ width: 1180, height: 680 });
   await organize(readerPage, group(readerPage), 'archived');
   await expect(group(readerPage)).toHaveCount(0);
+  await expect(readerPage.getByTestId('web-chat-archive')).toBeHidden();
+  await readerPage.getByTestId('web-chat-more').click();
   await readerPage.getByTestId('web-chat-archive').click();
   await groupUnread(readerPage, true);
   await focus(page);
@@ -280,6 +291,8 @@ try {
   const archivedTab = await inboxPage(reader);
   await archivedTab.goto(service.origin + '/app');
   await focus(archivedTab);
+  await expect(archivedTab.getByTestId('web-chat-archive')).toBeHidden();
+  await archivedTab.getByTestId('web-chat-more').click();
   await archivedTab.getByTestId('web-chat-archive').click();
   await expect(shared(archivedTab)).toHaveAttribute('href', invitation.url);
   const reopening = archivedTab.waitForResponse(response => response.ok() && actionBody(response.request())?.action === 'card-open');
@@ -292,6 +305,8 @@ try {
   console.log('PASS an archived received Agent reopens the original authorized conversation in a second browser session');
 
   await focus(page);
+  await organize(page, direct(page), 'pinned');
+  await expect(direct(page).getByTestId('web-conversation-preview')).toBeVisible();
   await direct(page).click();
   await expect(page.getByTestId('friends-chat')).toBeVisible();
   await dmRow(initial.id).scrollIntoViewIfNeeded();

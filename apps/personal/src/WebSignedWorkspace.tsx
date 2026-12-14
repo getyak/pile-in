@@ -1,3 +1,4 @@
+import "./pinned-conversations.css";
 import { ForwardProvider } from "./MessageActions";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
@@ -6,7 +7,7 @@ import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, BellOff, Bot, ChevronRight, Ellipsis, Inbox, Laptop, Mail, MessageCircle, Pin, Search, Settings2, Users, X } from "lucide-react";
 import type { FriendsState } from "./Friends";
 import { groupHints } from "./group-hints";
 import type { FriendRoomSummary } from "./FriendsGroups";
@@ -346,7 +347,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 
 type InboxPreview = { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string };
 type InboxRow = { id: string; name: string; groupHint?: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
-  readSequence?: number; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
+  readSequence?: number; online?: boolean; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
   lastAt?: number; preview?: InboxPreview; turnStatus?: string; draft?: string };
 // A turn that has not finished says so in its row, the way a Telegram bot row shows that it is still typing.
 const turnStateLabel: Record<string, MessageId> = { queued: "webworkspace.turn.queued", running: "webworkspace.turn.running", failed: "connections.run.failed", cancelled: "task.proposal.cancelled", unknown: "approvals.receipt.unknown" };
@@ -569,7 +570,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
       id: item.id, name: item.title, lastAt: item.updatedAt, description: item.online ? item.sourceName : `${item.sourceName} · ${t("contacts.presence.offline")}`,
-      preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline",
+      preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline", online: item.online,
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
       route: { view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true },
@@ -583,7 +584,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
     { kind: "person", title: "nav.contacts", rows: [
       ...(devicePeers ?? []).filter(peer => peer.lastMessageAt !== undefined || peer.unread).map(peer => ({
-        id: peer.code, preferenceKey: peer.preferenceKey, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
+        id: peer.code, online: peer.online, preferenceKey: peer.preferenceKey, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
         symbol: <DeviceIcon kind={peer.kind} />,
       })),
       ...people.map(person => ({ id: person.code, name: person.name,
@@ -649,9 +650,6 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     initialWelcome.current = true;
     if (!officialAgent && !hasSelection && showGuideByDefault && canOpenWelcome() && !inboxRef.current?.contains(document.activeElement)) go(welcomeRoute);
   }, [visible, welcomeOrigin, welcomeStatus, loadingAgents, loadingRunners, officialAgent, hasSelection, showGuideByDefault, canOpenWelcome, go]);
-  const hasArchive = sections.some(section => section.rows.some(row => preferenceFor(row)?.archived)) ||
-    [...organization.preferences?.values() ?? []].some(preference => preference.archived &&
-      (preference.key.startsWith("shared/") || owned.hasMore && preference.key.startsWith("workspace/")));
   const matches = sections.map(section => ({ ...section, rows: section.rows.filter(row =>
     archived === Boolean(preferenceFor(row)?.archived) && (!unreadOnly || hasUnread(section.kind, row)) &&
     `${inboxTitle(row)} ${row.description ?? ""}`.toLocaleLowerCase().includes(term)),
@@ -670,6 +668,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
   const filterActive = Boolean(term || unreadOnly || archived);
   const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
+    const compact = pinIndex !== undefined && !filterActive;
     const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
     const active = official ? officialSelection
@@ -700,8 +699,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       }}><a href={next ? routeHref(next) : row.href} data-testid={official ? "web-pile-in-ai-conversation" : `web-${kind === "person" ? "friend" : kind}-conversation`}
       data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
-      data-thread-id={kind === "workspace" ? row.id : undefined}
-      aria-label={row.unread || row.unreadCount || marked || preference?.muted ? `${label}${second ? `${separator}${second}` : ""}${timeLabel ? `${separator}${timeLabel}` : ""}${stateLabel ? `${separator}${stateLabel}` : ""}${row.unreadCount ? `${separator}${t("nav.unread", { count: row.unreadCount })}` : row.unread ? `${separator}${t("chatlist.row.unread")}` : ""}${marked ? `${separator}${t("chatlist.row.markedUnread")}` : ""}${preference?.muted ? `${separator}${t("chatlist.row.muted")}` : ""}${row.draft ? `${separator}${t("webworkspace.row.draft", { draft: row.draft })}` : ""}` : undefined}
+      data-thread-id={kind === "workspace" ? row.id : undefined} title={compact ? label : undefined}
+      aria-label={compact || row.unread || row.unreadCount || marked || preference?.muted ? `${label}${second ? `${separator}${second}` : ""}${timeLabel ? `${separator}${timeLabel}` : ""}${stateLabel ? `${separator}${stateLabel}` : ""}${row.unreadCount ? `${separator}${t("nav.unread", { count: row.unreadCount })}` : row.unread ? `${separator}${t("chatlist.row.unread")}` : ""}${marked ? `${separator}${t("chatlist.row.markedUnread")}` : ""}${preference?.muted ? `${separator}${t("chatlist.row.muted")}` : ""}${row.draft ? `${separator}${t("webworkspace.row.draft", { draft: row.draft })}` : ""}` : undefined}
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
@@ -719,7 +718,9 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
           if (version) rememberSharedConversationOpen(row.id, version);
         }
       }}>
-      <span className={`web-identity${kind === "person" ? " web-person-mark" : ""}`} aria-hidden="true">{row.symbol}</span>
+      <span className={`web-identity${kind === "person" ? " web-person-mark" : ""}`} aria-hidden="true">{row.symbol}
+        {compact && row.online !== undefined && <span className="pin-presence" data-online={row.online} />}
+      </span>
       <span className="web-inbox-body"><span className="web-inbox-title"><strong>{row.name}</strong>
         {row.groupHint && <span className="web-group-hint" data-testid="web-group-hint">#{row.groupHint}</span>}
         {preference?.pinned && <Pin size={13} aria-label={t("chatlist.filter.pinned")} data-testid="web-chat-pinned" />}
@@ -731,7 +732,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
         {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}
         {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">{t("webworkspace.row.draft", { draft: row.draft })}</small>}</span>
-      {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
+      {!compact && row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
         dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={label}
       earlier={organization.ordered && pinIndex !== undefined ? pinned[pinIndex - 1]?.row.preferenceKey : undefined}
@@ -772,11 +773,24 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
           </label>
           <button className="web-inbox-tool" type="button" aria-label={t("webworkspace.inbox.unread")} title={t("webworkspace.inbox.unread")} data-testid="web-chat-filter-unread"
             aria-pressed={unreadOnly} onClick={() => setUnreadOnly(current => !current)}><Mail size={17} aria-hidden="true" /></button>
-          {(hasArchive || archived) && <button className="web-inbox-tool" type="button"
-            data-testid="web-chat-archive" aria-pressed={archived} aria-label={archived ? t("chatlist.archive.showAll") : t("chatlist.archive.showArchived")}
-            title={archived ? t("chatlist.archive.showAll") : t("chatlist.archive.showArchived")} onClick={() => setArchived(current => !current)}>
-            <Archive size={17} aria-hidden="true" />
-          </button>}
+          <details className="web-inbox-more" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }} onKeyDown={event => {
+            if (event.key !== "Escape") return;
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary className="web-inbox-tool" data-testid="web-chat-more" aria-label={t("chatlist.filterOptions")}>
+              <Ellipsis size={19} aria-hidden="true" />
+            </summary>
+            <button type="button" className="web-button" data-testid="web-chat-archive" onClick={event => {
+              const menu = event.currentTarget.closest("details");
+              if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+              setArchived(!archived); setQuery(""); setUnreadOnly(false);
+            }}><Archive size={16} aria-hidden="true" />
+              {archived ? t("chatlist.archive.showAll") : t("chatlist.archive.showArchived")}
+            </button>
+          </details>
         </div>
       </header>
       <div className="web-inbox-items">
@@ -788,6 +802,10 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         {reading.error && <p role="alert">{reading.error}</p>}
         {shared.error && <p role="alert" data-testid="web-shared-conversations-error">{shared.error}</p>}
         {owned.error && <p role="alert">{owned.error}</p>}
+        {pinned.length > 0 && <section aria-label={t("chatlist.pinned.group")} data-testid="web-chat-pinned-section">
+          {filterActive && <h2>{t("webworkspace.section.pinned")}</h2>}
+          <ul className={filterActive ? undefined : "pin-grid"}>{pinned.map(({ kind, row }, index) => renderRow(kind, row, index))}</ul>
+        </section>}
         {showOfficialAgent && officialRow && <section aria-label={t("webworkspace.agents.builtin")}><h2>{t("webworkspace.agents.builtin")}</h2>
           <ul>{renderRow("agent", officialRow)}</ul>
         </section>}
@@ -814,9 +832,6 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
           {filterActive && <button type="button" className="web-button" data-testid="web-chat-reset-filters"
             onClick={clearFilters}>{t("webworkspace.empty.showAll")}</button>}
         </div>}
-        {pinned.length > 0 && <section aria-label={t("chatlist.pinned.group")} data-testid="web-chat-pinned-section"><h2>{t("webworkspace.section.pinned")}</h2>
-          <ul>{pinned.map(({ kind, row }, index) => renderRow(kind, row, index))}</ul>
-        </section>}
         {dialogs.length > 0 && <section data-testid="web-chat-dialogs"><h2>{t("chatlist.section.recent")}</h2>
           <ul>{dialogs.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
