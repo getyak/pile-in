@@ -1005,3 +1005,7 @@ The receiving composer checks the combined draft length, including the paragraph
 ### Owned Agent chat history
 
 On the publishing Mac, open My Workspaces and use `im-history-sync` to control [owned chat history sync](personal/owned-history.md) for that account. In a synchronized remote conversation, `web-owned-history-older` loads the page before the oldest visible message. The iPhone opens Agent chats at the newest row and relinquishes automatic positioning on user scroll. The reminder action stays independent of the automatic read cursor.
+
+## Group notices and Pip
+
+The official service offers Pip at the front of chats. On Web, /app?feedback=pip opens it directly. Use feedback-contact, feedback-chat, feedback-back, feedback-input, feedback-send, feedback-card, feedback-cancel, feedback-confirm, feedback-refresh, feedback-issue and registration-notice. iOS uses room-feedback-contact, room-feedback-input, room-feedback-send, room-feedback-card, room-feedback-confirm, room-feedback-cancel and room-feedback-refresh. Group join rows use group-join on desktop/Web, room-group-join or room-matrix-join on iPhone. See [feedback API](api.md#official-feedback-and-group-membership) and dev/feedback-browser-acceptance.mjs for three disposable verified accounts with no real GitHub write.

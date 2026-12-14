@@ -1706,6 +1706,14 @@ private final class MatrixTimelineListener: TimelineListener {
     }
 
     static func message(_ event: EventTimelineItem) -> RoomMatrixMessage? {
+        if case let .roomMembership(user, name, change, _) = event.content,
+           change == .joined || change == .invitationAccepted, event.isRemote, user == event.sender,
+           case .eventId(let id) = event.eventOrTransactionId {
+            return RoomMatrixMessage(id: id, body: nil, sender: user, isMine: event.isOwn,
+                                     time: Date(timeIntervalSince1970: Double(event.timestamp) / 1_000), state: .sent,
+                                     imageRevision: nil, replyTo: nil, isRemoteOriginal: false,
+                                     joinedMember: name?.isEmpty == false ? name : user)
+        }
         guard case .msgLike(let content) = event.content else { return nil }
         let id: String
         switch event.eventOrTransactionId {

@@ -3,12 +3,12 @@ import { EventType, type MatrixEvent } from "matrix-js-sdk";
 import { matrixContactCardBody, readMatrixContactCard, type MatrixMessage } from "../../../../personal/src/matrix-contract";
 import { welcomeContactCaption } from "../../shared/official-welcome";
 
-export function officialWelcomeCard(event: MatrixEvent, roomId: string): MatrixMessage | undefined {
+export function officialWelcomeCard(event: MatrixEvent, roomId: string, includeOtherJoins = false): MatrixMessage | undefined {
   const id = event.getId(), sender = event.getSender();
   if (!id?.startsWith("$") || !sender || event.getRoomId() !== roomId || event.getType() !== EventType.RoomMember ||
       sender !== event.getStateKey() || event.isRedacted()) return;
   const { membership, reason, displayname } = event.getOriginalContent();
-  if (membership !== "join" || reason !== welcomeContactCaption || event.getPrevContent().membership === "join") return;
+  if (membership !== "join" || (!includeOtherJoins && reason !== welcomeContactCaption) || event.getPrevContent().membership === "join") return;
   const defaultName = [...sender.split(":")[0]!.slice(1)].slice(0, 80).join("");
   const card = readMatrixContactCard({ mxid: sender, name: displayname }) ?? readMatrixContactCard({ mxid: sender, name: defaultName });
   if (!card) return;
@@ -16,7 +16,7 @@ export function officialWelcomeCard(event: MatrixEvent, roomId: string): MatrixM
     text: matrixContactCardBody(card, t("matrixclient.welcome.caption")), contactCard: card, welcomeContact: true };
 }
 
-export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: MatrixMessage[], roomId: string, ownMembership?: MatrixEvent) {
+export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: MatrixMessage[], roomId: string, ownMembership?: MatrixEvent, includeOtherJoins = false) {
   const byId = new Map(messages.map(message => [message.id, message]));
   const introduced = new Set<string>();
   const timeline: MatrixMessage[] = [];
@@ -29,8 +29,8 @@ export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: M
       byId.delete(id);
       continue;
     }
-    const card = officialWelcomeCard(event, roomId);
-    if (card && !introduced.has(card.sender)) {
+    const card = officialWelcomeCard(event, roomId, includeOtherJoins);
+    if (card && (includeOtherJoins || !introduced.has(card.sender))) {
       introduced.add(card.sender);
       timeline.push(card);
     }

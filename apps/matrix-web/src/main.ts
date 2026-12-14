@@ -289,11 +289,11 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     item.author.title = row.from;
     item.contact.hidden = !row.welcomeContact;
     if (row.welcomeContact) setText(item.contactAddress, row.from);
-    item.replyText = replyExcerpt(row);
+    item.replyText = row.welcomeContact ? undefined : replyExcerpt(row);
     item.reply.hidden = !item.replyText;
     item.reply.setAttribute('aria-label', '回复 ' + authorLabel + ' 的消息');
     const pinned = pinnedIds.has(row.id);
-    item.pin.hidden = !pins?.canEdit || !pinMessageLabel(row);
+    item.pin.hidden = Boolean(row.welcomeContact) || !pins?.canEdit || !pinMessageLabel(row);
     item.pin.disabled = pins?.busy === true;
     item.pin.setAttribute('aria-pressed', String(pinned));
     setText(item.pin, pinned ? '取消置顶' : '置顶');
@@ -313,7 +313,7 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     setText(item.file, row.fileName ?? '');
     if (row.fileName) item.file.setAttribute('aria-label', '查看加密文本文件 ' + row.fileName);
     else item.file.removeAttribute('aria-label');
-    setText(item.body, item.body.hidden ? '' : unsupported ? '加密附件 · 无法预览' : row.welcomeContact ? '加入了官方群' : row.text ?? '等待解密');
+    setText(item.body, item.body.hidden ? '' : unsupported ? '加密附件 · 无法预览' : row.welcomeContact ? '加入了群聊' : row.text ?? '等待解密');
     item.body.dataset.testid = unsupported ? 'matrix-web-unsupported-attachment' : 'matrix-web-message-body';
     item.body.classList.toggle('muted', row.text === undefined);
     item.time.hidden = row.time === undefined;

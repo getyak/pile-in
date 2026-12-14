@@ -294,6 +294,8 @@ struct RoomRootView: View {
                                       path: Binding<[RoomWorkspaceDestination]>) -> some View {
         let isActive = tab == owner && path.wrappedValue.last == destination
         switch destination {
+        case .feedback(let sessionID):
+            FeedbackConversation(store: store, sessionID: sessionID).id(sessionID)
         case .chat(let visit):
             let id = visit.chatID
             if let chat = chatForDestination(id) {
@@ -477,6 +479,10 @@ struct RoomRootView: View {
         pendingSentSession = nil
         guard store.session != nil else { return }
         switch notice.kind {
+        case "registration":
+            sheet = nil
+            tab = .chats
+            chatPath = [.feedback(store.accountSessionID)]
         case "request-result":
             openSentRequests()
         case "approval":
@@ -545,6 +551,7 @@ private struct RoomChatVisit: Hashable {
 }
 
 private enum RoomWorkspaceDestination: Hashable {
+    case feedback(UUID)
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
     case agent(String, UUID)
@@ -724,6 +731,20 @@ private struct RoomChatList: View {
                     .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 8, trailing: 14))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+            }
+            if store.canReportFeedback, !showsArchived, filter == .all,
+               query.isEmpty || "Pip Feedback 产品反馈".localizedStandardContains(query) {
+                NavigationLink(value: RoomWorkspaceDestination.feedback(store.accountSessionID)) {
+                    HStack(spacing: 12) {
+                        FeedbackPortrait()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Pip · Feedback").font(.headline)
+                            Text("Report a bug to Pile In").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .roomDirectoryListRow()
+                .accessibilityIdentifier("room-feedback-contact")
             }
             if !pinned.isEmpty {
                 RoomPinnedGrid {
@@ -2614,5 +2635,146 @@ extension RoomAgent {
         case "expired": String(localized: "Access expired")
         default: status
         }
+    }
+}
+
+struct FeedbackHistory: Decodable, Sendable {
+    struct Item: Decodable, Identifiable, Sendable {
+        let id: String
+        let text: String
+        let state: String
+        let title: String?
+        let body: String?
+        let reply: String?
+        let url: String?
+        let createdAt: Double
+    }
+    let items: [Item]
+    let canPublish: Bool
+}
+
+private struct FeedbackPortrait: View {
+    var body: some View {
+        Text("🦊").font(.system(size: 30)).frame(width: 46, height: 46)
+            .background(.orange.opacity(0.18), in: Circle()).accessibilityHidden(true)
+    }
+}
+
+private struct FeedbackConversation: View {
+    let store: RoomStore
+    let sessionID: UUID
+    @State private var history: FeedbackHistory?
+    @State private var draft = ""
+    @State private var retry: (String, String)?
+    @State private var busy = false
+    @State private var failed = false
+
+    private var waiting: Bool {
+        history?.items.contains { $0.state == "thinking" || $0.state == "publishing" } == true
+    }
+
+    var body: some View {
+        Group {
+            if store.canReportFeedback && sessionID == store.accountSessionID {
+                VStack(spacing: 0) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                FeedbackPortrait()
+                                Text("Tell me what happened in Pile In. I use OpenAI GPT-6.2 Sol and will ask before posting to GitHub. Leave out personal details.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                                ForEach(history?.items ?? []) { item in turn(item) }
+                                Color.clear.frame(height: 1).id("bottom")
+                            }.padding()
+                        }
+                        .onChange(of: history?.items.last?.id) { proxy.scrollTo("bottom") }
+                        .onChange(of: history?.items.last?.state) { proxy.scrollTo("bottom") }
+                    }
+                    if failed {
+                        Button("Refresh conversation") { Task { await refresh() } }
+                            .accessibilityIdentifier("room-feedback-refresh")
+                    }
+                    HStack(alignment: .bottom) {
+                        TextField("Describe the problem", text: $draft, axis: .vertical)
+                            .lineLimit(1...6).textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("room-feedback-input")
+                        Button("Send", systemImage: "arrow.up.circle.fill") {
+                            let text = draft
+                            let key = retry?.0 == text ? retry?.1 ?? UUID().uuidString : UUID().uuidString
+                            retry = (text, key)
+                            Task { await refresh("feedback-send", ["text": text, "clientId": key]) }
+                        }
+                        .labelStyle(.iconOnly).font(.title)
+                        .disabled(busy || failed || history == nil || waiting || draft.utf16.count > 4000 ||
+                                  draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("room-feedback-send")
+                    }.padding()
+                }.task { await refresh() }
+            }
+        }
+        .navigationTitle("Pip · Feedback")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func turn(_ item: FeedbackHistory.Item) -> some View {
+        if item.state == "registration" {
+            Text("New registration · \(item.text) · \(Date(timeIntervalSince1970: item.createdAt / 1000).formatted())")
+                .font(.footnote).foregroundStyle(.secondary)
+        } else {
+            Text(verbatim: item.text).padding(12).background(.tint.opacity(0.12), in: .rect(cornerRadius: 16))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            if let reply = item.reply { Text(verbatim: reply) }
+            if let title = item.title, let body = item.body {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Public · Kubbot → getyak/pile-in").font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: title).font(.headline)
+                    Text(verbatim: body).font(.callout).textSelection(.enabled)
+                    if item.state == "draft" {
+                        Text("Check for private details. Send edits to replace this draft.").font(.footnote)
+                        HStack {
+                            Button("Cancel") { decide(item, "cancel") }.accessibilityIdentifier("room-feedback-cancel")
+                            Spacer()
+                            Button("Publish issue") { decide(item, "confirm") }
+                                .buttonStyle(.borderedProminent).disabled(history?.canPublish != true)
+                                .accessibilityIdentifier("room-feedback-confirm")
+                        }.disabled(busy)
+                    }
+                    if let url = item.url, url.wholeMatch(of: /https:\/\/github\.com\/getyak\/pile-in\/issues\/[0-9]+/) != nil,
+                       let link = URL(string: url) { Link("View issue on GitHub", destination: link) }
+                }
+                .padding().background(.quaternary, in: .rect(cornerRadius: 18))
+                .accessibilityElement(children: .contain).accessibilityIdentifier("room-feedback-card")
+            }
+            switch item.state {
+            case "thinking", "publishing": ProgressView()
+            case "cancelled": Text("Cancelled").foregroundStyle(.secondary)
+            case "superseded": Text("Replaced draft").foregroundStyle(.secondary)
+            case "failed": Text("Could not prepare a reply. Try again without personal data.")
+            case "uncertain": Text("Submission unconfirmed. Check GitHub before resending.")
+            default: EmptyView()
+            }
+        }
+    }
+
+    private func decide(_ item: FeedbackHistory.Item, _ decision: String) {
+        Task { await refresh("feedback-decide", ["id": item.id, "decision": decision]) }
+    }
+
+    private func refresh(_ action: String = "feedback-view", _ fields: [String: String] = [:]) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            history = try await store.feedback(action, fields: fields, sessionID: sessionID)
+            if action == "feedback-send" {
+                if draft == fields["text"] { draft = "" }
+                retry = nil
+            }
+            failed = false
+            while waiting {
+                try await Task.sleep(for: .seconds(1.2))
+                history = try await store.feedback("feedback-view", fields: [:], sessionID: sessionID)
+            }
+        } catch { failed = true }
     }
 }

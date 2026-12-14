@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
+import { officialFeedbackFromEnv } from '../apps/personal/server/official-feedback.mjs';
+
+const { chromium, expect } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@playwright/test');
+const evidence = process.env.AGENTROOM_EVIDENCE_DIR;
+assert.ok(evidence);
+await mkdir(evidence, { recursive: true, mode: 0o700 });
+const dataDir = await mkdtemp(join(tmpdir(), 'feedback-qa-'));
+const origin = 'https://app.pilein.im';
+const otp = new Map(), posts = [], errors = [];
+const live = process.env.PILE_IN_SOL_QA === '1';
+const model = live ? officialFeedbackFromEnv({ ...process.env, PILE_IN_FEEDBACK: '1' }) : undefined;
+const config = {
+  key: model?.key || 'qa', getToken: async () => 'qa',
+  async request(url, init) {
+    if (url === 'https://api.openai.com/v1/responses') {
+      if (live) return model.request(url, init);
+      return Response.json({ status: 'completed', output: [{ type: 'function_call', name: 'draft_issue',
+        arguments: JSON.stringify({ title: '取消搜索后无法返回群聊', body: '打开群聊，搜索后点击取消。预期返回聊天，实际搜索框仍在。' }) }] });
+    }
+    if (url === 'https://api.github.com/user') return Response.json({ login: 'kubbot' });
+    assert.equal(url, 'https://api.github.com/repos/getyak/pile-in/issues');
+    posts.push(JSON.parse(init.body));
+    return Response.json({ number: 123, user: { login: 'kubbot' } }, { status: 201 });
+  },
+};
+const service = await openFriendsService({ dataDir, origin, feedbackOptions: config,
+  staticDir: resolve('apps/personal/dist'), sendCode: async (email, code) => otp.set(email, code) });
+const local = 'http://127.0.0.1:' + service.port;
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  async function user(name) {
+    const email = name + '@example.test';
+    let cookie;
+    async function act(action, fields = {}) {
+      const response = await fetch(local + '/api/friends', { method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
+        body: JSON.stringify({ action, ...fields }) });
+      assert.equal(response.status, 200, action);
+      const next = response.headers.get('set-cookie');
+      if (next) cookie = next.split(';')[0];
+      return response.json();
+    }
+    const { challengeId } = await act('auth-start', { email });
+    const { profile, officialFeedback } = await act('auth-verify', { name, challengeId, code: otp.get(email.toLowerCase()) });
+    assert.ok(officialFeedback && cookie);
+    return { act, code: profile.code, cookie };
+  }
+  const host = await user('Willow');
+  config.admin = host.code;
+  const a = await user('Robin'), b = await user('Momo');
+  for (const account of [a, b]) {
+    const { relationship } = await account.act('request', { code: host.code, version: 0 });
+    await host.act('respond', { code: account.code, version: relationship.version, decision: 'accept' });
+  }
+  const { room } = await host.act('group-create', { people: [a.code,b.code], title: '周末散步', clientId: randomUUID() });
+  const groupId = room.id;
+  await a.act('group-answer', { groupId, decision: 'join' });
+  await host.act('group-send', { groupId, text: '周末一起去公园吗？', clientId: randomUUID() });
+  await b.act('group-answer', { groupId, decision: 'join' });
+  const inbox = await (await fetch(local + '/api/friends', { headers: { Cookie: host.cookie } })).json();
+  assert.deepEqual(inbox.friendInbox.groupUnread, []);
+  const unread = await host.act('read-position', { groupId, actorCode: host.code });
+  assert.equal(unread.messageId, null);
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1120, height: 780 }, serviceWorkers: 'block' });
+  // All traffic, including login cookies, stays on the disposable loopback listener.
+  await context.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    try {
+      const headers = { Origin: origin, Cookie: host.cookie, 'Accept-Language': 'zh-CN' };
+      if (req.method() === 'POST') headers['Content-Type'] = 'application/json';
+      const result = await fetch(local + url.pathname + url.search, { method: req.method(), headers,
+        body: req.postDataBuffer() ?? undefined, redirect: 'manual' });
+      const reply = Object.fromEntries(result.headers);
+      delete reply['content-encoding'];
+      delete reply['content-length'];
+      await route.fulfill({ status: result.status, headers: reply, body: Buffer.from(await result.arrayBuffer()) });
+    } catch { await route.abort().catch(() => {}); }
+  });
+  const page = await context.newPage();
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('console', msg => { if (['error','warning'].includes(msg.type())) errors.push(msg.text().slice(0, 120)); });
+  const id = value => page.getByTestId(value);
+  await page.goto(origin + '/app?group=' + groupId);
+  assert.ok(await page.title());
+  await expect(id('group-join')).toHaveCount(2);
+  await expect(id('group-join').last()).toContainText('Momo');
+  await expect(id('friends-group-message')).toHaveCount(1);
+  await page.screenshot({ path: join(evidence, 'joins.png') });
+  await id('feedback-contact').click();
+  await expect(id('registration-notice')).toHaveCount(2);
+  const send = async () => {
+    await id('feedback-input').fill('Pile In iPhone 版群聊页点搜索，再点取消后搜索框仍占满屏幕且无法返回聊天。每次都能复现，预期回到群聊。请整理一个中文 bug issue。');
+    await id('feedback-send').click();
+    await id('feedback-confirm').waitFor({ timeout: 100000 });
+    assert.equal(posts.length, 0);
+  };
+  await send();
+  await page.screenshot({ path: join(evidence, 'draft.png') });
+  await id('feedback-cancel').click();
+  await expect(id('feedback-confirm')).toHaveCount(0);
+  await page.reload();
+  await expect(id('feedback-chat')).toBeVisible();
+  await send();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: join(evidence, 'mobile.png') });
+  await expect(id('feedback-confirm')).toBeInViewport();
+  await page.screenshot({ path: join(evidence, 'mobile.png') });
+  await id('feedback-confirm').click();
+  await expect(id('feedback-issue')).toBeVisible();
+  assert.equal(posts.length, 1);
+  assert.equal((await b.act('feedback-view', { actorCode: b.code })).items.length, 0);
+  assert.deepEqual(errors, []);
+  console.log('PASS: three verified accounts, two joins, two admin notices, cancel, reload, isolated confirmation, mock GitHub. Live Sol:', live);
+} finally {
+  await browser.close();
+  await service.close();
+  await rm(dataDir, { recursive: true, force: true });
+}
