@@ -1077,8 +1077,8 @@ export class AgentCardSharing {
     const rows = this.db.prepare(`SELECT m.id, m.role, m.text, m.created_at AS createdAt, m.seq,
       CASE WHEN m.id=? OR j.status IN ('queued','running') AND j.deadline<=? THEN 'failed' ELSE m.status END AS status
       FROM agent_card_messages m LEFT JOIN agent_card_jobs j ON j.id=m.id
-      WHERE m.conversation_id=? ORDER BY m.seq`)
-      .all(expiredRequest, now, conversation.id);
+      WHERE m.conversation_id=? ORDER BY m.seq DESC LIMIT 200`)
+      .all(expiredRequest, now, conversation.id).reverse();
     const messages = rows.map(({ seq, ...message }) => conversation.account && message.role === 'agent'
       ? { ...message, readSequence: seq } : message);
     return { conversation: { id: conversation.id, nickname: conversation.nickname },
@@ -1141,11 +1141,11 @@ export class AgentCardSharing {
       const access = this.access(current, now);
       if (access === 'denied' || requireAllowed && access !== 'allowed') throw denied();
       if (access === 'pending' || this.busy(conversation.id)) throw error(409, 'card_busy', t('serverconnect.card.busy'));
-      const conversationUsage = this.db.prepare("SELECT count(*) AS n FROM agent_card_messages WHERE conversation_id=? AND role='visitor'")
+      const conversationUsage = card.device === cloudCardDevice ? null : this.db.prepare("SELECT count(*) AS n FROM agent_card_messages WHERE conversation_id=? AND role='visitor'")
         .get(conversation.id);
       const cardUsage = this.db.prepare(`SELECT count(*) AS n FROM agent_card_messages m JOIN agent_card_conversations c ON c.id=m.conversation_id
         WHERE c.card_id=? AND m.role='visitor' AND m.created_at>?`).get(card.id, now - day);
-      if (conversationUsage.n >= 100 || cardUsage.n >= 80) throw limited();
+      if ((conversationUsage && conversationUsage.n >= 100) || cardUsage.n >= 80) throw limited();
       if (access === 'unrequested') {
         const pending = this.db.prepare("SELECT count(*) AS n FROM agent_card_conversations WHERE card_id=? AND access='pending'").get(card.id);
         if (pending.n >= pendingPerCard) throw limited();

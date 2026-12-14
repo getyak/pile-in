@@ -51,7 +51,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void call<{ turns: Turn[] }>("chat", { agentId: agent.id }, controller.signal)
-        .then(data => setTurns(data.turns)).catch(() => { if (!controller.signal.aborted) setError(failure); });
+        .then(data => { if (!controller.signal.aborted) setTurns(data.turns); }).catch(() => { if (!controller.signal.aborted) setError(failure); });
     }, 1500);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [mode, agent, turns]);
@@ -88,7 +88,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
         {mode === "list" && <button type="button" className="friends-button" disabled={!directory} data-testid="cloud-new"
           onClick={() => { setConnection(directory?.connections[0]?.id ?? ""); setMode("create"); }}><Plus size={16} />{create}</button>}
         {mode === "chat" && <button type="button" className="friends-button" data-testid="cloud-share"
-          onClick={() => void run(async () => { setDirectory(await call<Directory>("list")); setMode("share"); })}><Share2 size={16} />{share}</button>}
+          onClick={() => void run(async () => { setDirectory(await call<Directory>("list")); setRecipient(""); setDuration("7d"); setMode("share"); })}><Share2 size={16} />{share}</button>}
       </div>
       {mode === "list" && directory?.agents.map(item => <button key={item.id} type="button" className="cloud-row cloud-item"
         data-testid="cloud-contact" onClick={() => void run(async () => {
@@ -146,11 +146,17 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
           <button className="friends-button primary" data-testid="cloud-send" disabled={pending || !text.trim()}
             aria-label={label("Send", "发送", "傳送", "送信")}><Send size={16} /></button>
         </form>
+        <details><summary>{label("Manage Agent", "管理联系人", "管理聯絡人", "Agent の管理")}</summary>
+        <button type="button" className="friends-text cloud-delete" data-testid="cloud-delete" onClick={() => {
+          if (!confirmDelete) { setConfirmDelete(true); return; }
+          void run(async () => { setDirectory(await call<Directory>("delete", { agentId: agent.id })); reset(); });
+        }}>{confirmDelete ? label("Delete chat and all shares?", "确认删除对话并收回所有分享？", "確認刪除對話並收回所有分享？", "会話と共有も削除しますか？") : remove}</button>
+        </details>
       </>}
       {mode === "share" && agent && <>
         <select value={recipient} data-testid="cloud-friend" onChange={e => setRecipient(e.target.value)}>
           <option value="">{label("Choose a friend", "选择好友", "選擇好友", "友達を選択")}</option>
-          {friends.map(f => <option key={f.code} value={f.code}>{f.name} · {f.code}</option>)}
+          {friends.map(f => <option key={f.code} value={f.code} disabled={shares.some(s => s.recipient === f.code && (!s.expiresAt || s.expiresAt > Date.now()) && s.renewable !== false)}>{f.name} · {f.code}</option>)}
         </select>
         <div className="cloud-row cloud-durations">{["1d", "7d", "30d", ""].map(value =>
           <button type="button" key={value} className="friends-button" data-testid={"cloud-duration-" + (value || "always")}
@@ -168,10 +174,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
           <button type="button" className="friends-button" data-testid="cloud-revoke" onClick={() => void run(async () =>
             setDirectory(await call<Directory>("revoke", { agentId: agent.id, cardId: s.id }))) }>{label("Revoke", "收回", "收回", "取り消す")}</button>
         </div>)}
-        <button type="button" className="friends-text cloud-delete" data-testid="cloud-delete" onClick={() => {
-          if (!confirmDelete) { setConfirmDelete(true); return; }
-          void run(async () => { setDirectory(await call<Directory>("delete", { agentId: agent.id })); reset(); });
-        }}>{confirmDelete ? label("Delete chat and all shares?", "确认删除对话并收回所有分享？", "確認刪除對話並收回所有分享？", "会話と共有も削除しますか？") : remove}</button>
+
       </>}
       {busy && <progress />}
       {error && <p role="alert" className="friends-error">{error}</p>}

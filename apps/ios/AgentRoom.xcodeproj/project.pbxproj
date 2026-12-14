@@ -19,6 +19,7 @@
 		2F9264E969175123710F63A5 /* RoomMatrixReplies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6811BB92278AA0CF44761566 /* RoomMatrixReplies.swift */; };
 		3208D70CFEA3933439E1E8DA /* AgentRoomLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5F5D11984282816E66839397 /* AgentRoomLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3278A60E0CD359740D0CB98E /* RoomDraftEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC06C43111D9E3D7D2E15C28 /* RoomDraftEditor.swift */; };
+		34B0C083FD80980C0DB47AC5 /* CloudAgentDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24ADD6EC9AC2E17953E5F90 /* CloudAgentDirectory.swift */; };
 		3807A5EFCA1576B508060B84 /* RoomFriendImages.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C7463F3517D22F3A006C8D /* RoomFriendImages.swift */; };
 		3B033E60BA9B92F6F23D07CD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9BD3B69E79E23BBA51350FC1 /* Assets.xcassets */; };
 		3F551012E3B8CBA06A4B24D9 /* AgentRoomAcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E73A098BCF1550CBDE672523 /* AgentRoomAcceptanceTests.swift */; };
@@ -129,6 +130,7 @@
 		CA1D8E12CD025984307C59A5 /* RoomAccountDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomAccountDraft.swift; sourceTree = "<group>"; };
 		D9796B450085E04BC38CE22E /* RoomIdentityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomIdentityViews.swift; sourceTree = "<group>"; };
 		DA32E97B8FA8F2D745906684 /* AgentRunLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRunLiveActivity.swift; sourceTree = "<group>"; };
+		E24ADD6EC9AC2E17953E5F90 /* CloudAgentDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudAgentDirectory.swift; sourceTree = "<group>"; };
 		E73A098BCF1550CBDE672523 /* AgentRoomAcceptanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRoomAcceptanceTests.swift; sourceTree = "<group>"; };
 		F96E8F585588AF686B36AFFD /* RoomAccountSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomAccountSessions.swift; sourceTree = "<group>"; };
 		FC06C43111D9E3D7D2E15C28 /* RoomDraftEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomDraftEditor.swift; sourceTree = "<group>"; };
@@ -188,6 +190,7 @@
 			isa = PBXGroup;
 			children = (
 				789E068996A5D0E4DA79DAD9 /* AgentRoomApp.swift */,
+				E24ADD6EC9AC2E17953E5F90 /* CloudAgentDirectory.swift */,
 				CA1D8E12CD025984307C59A5 /* RoomAccountDraft.swift */,
 				F96E8F585588AF686B36AFFD /* RoomAccountSessions.swift */,
 				63E46942E4EAFB201FAEECEA /* RoomAgentExcerptDraft.swift */,
@@ -390,6 +393,7 @@
 			files = (
 				A0D17D81D901C6B2614D1E4D /* AgentRoomApp.swift in Sources */,
 				E9628BA2BEEC8CD15ABCD792 /* AgentRunActivityAttributes.swift in Sources */,
+				34B0C083FD80980C0DB47AC5 /* CloudAgentDirectory.swift in Sources */,
 				118AFE620B7EA549FA2992CF /* RoomAccountDraft.swift in Sources */,
 				17BA0FCA517B6ECF1348878A /* RoomAccountSessions.swift in Sources */,
 				1F71C649D64A2E87735E9871 /* RoomAgentExcerptDraft.swift in Sources */,
