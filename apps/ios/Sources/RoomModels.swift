@@ -51,6 +51,7 @@ struct RoomChat: Identifiable, Hashable, Sendable {
     var workspaceOnline: Bool? = nil
     var readSequence: Int? = nil
     var manualUnread = false
+    var devicePreferenceKey: String? = nil
 
     var isUnread: Bool { unreadCount > 0 || manualUnread }
 
@@ -91,10 +92,37 @@ struct RoomChat: Identifiable, Hashable, Sendable {
 
     var preferenceKey: String {
         switch kind {
-        case .friend: "direct/" + id
+        case .friend: devicePreferenceKey ?? ("direct/" + id)
         case .group: "group/" + id
         case .agent: id
         }
+    }
+}
+
+struct RoomAgentPin: Decodable, Sendable {
+    let key: String
+    let version: Int
+    let pinned: Bool
+
+    static func key(for id: String) -> String {
+        id.hasPrefix("shared/") ? "directory-" + id : "directory/" + id
+    }
+}
+
+struct RoomDialogPosition: Decodable, Sendable {
+    let key: String
+    let activityAt: Date
+    let pinOrder: Int?
+    let hasDraft: Bool?
+
+    static func precedes(_ a: RoomChat, _ b: RoomChat, in positions: [String: Self]) -> Bool {
+        let left = positions[a.preferenceKey], right = positions[b.preferenceKey]
+        let x = left?.pinOrder ?? 0, y = right?.pinOrder ?? 0
+        if x != y { return x > y }
+        if (left?.hasDraft == true) != (right?.hasDraft == true) { return left?.hasDraft == true }
+        let first = left?.activityAt ?? a.time ?? .distantPast
+        let second = right?.activityAt ?? b.time ?? .distantPast
+        return first == second ? a.preferenceKey < b.preferenceKey : first > second
     }
 }
 
@@ -1161,6 +1189,7 @@ struct FriendState: Decodable, Sendable {
         let alias: String?
         let baseName: String?
         let signedInAt: Date?
+        var preferenceKey: String? = nil
         let lastMessageAt: Date?
         let preview: Preview?
         let unreadCount: Int?
@@ -1174,6 +1203,8 @@ struct FriendState: Decodable, Sendable {
     var devicePeers: [DevicePeer]? = nil
     let friendInbox: FriendUnreadInbox?
     let conversationPreferences: [RoomConversationPreference]?
+    var dialogList: [RoomDialogPosition]? = nil
+    var agentDirectoryPins: [RoomAgentPin]? = nil
     let conversationReads: [RoomConversationRead]?
     let conversationReadHeads: [RoomConversationReadHead]?
     let conversationMute: Bool?

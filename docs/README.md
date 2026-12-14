@@ -23,6 +23,7 @@
 
 | 问题 | 文档 |
 | --- | --- |
+| 为什么两端会话或置顶不同？ | [同一账号的会话列表、架构问题与迁移顺序](personal/dialog-sync.md) |
 | 进程、模块和资料怎样组织？ | [架构](architecture.md) |
 | 发送、决定、恢复和作品版本怎样工作？ | [详细设计](detailed-design.md) |
 | 审批如何显示、处理和保留？ | [审批中心](personal/approval-center.md) · [审批领域架构提案](superpowers/specs/2026-11-13-approval-architecture-design.md) |

@@ -1438,12 +1438,17 @@ function Messenger() {
     if (c.kind === "agent") agentNameCounts.set(c.name, (agentNameCounts.get(c.name) || 0) + 1);
   }
   const pinnedGuide = people.find(c => c.id === guideContactId);
-  const directoryAgents = people.filter(c => c.kind === "agent" && c.id !== pinnedGuide?.id);
+  const directoryPin = (c: Contact) => c.kind === "agent" && friendsState?.localOwnedWorkspaceId
+    ? conversationOrganization.directory.get(`directory/${friendsState.localOwnedWorkspaceId}/${c.id}`) : undefined;
+  const myAgents = people.filter(c => c.kind === "agent" && c.id !== pinnedGuide?.id);
+  const pinnedAgents = myAgents.filter(c => directoryPin(c)?.pinned).sort((a, b) => directoryPin(a)!.order - directoryPin(b)!.order);
+  const directoryAgents = myAgents.filter(c => !directoryPin(c)?.pinned);
   const available = directoryAgents.filter(c => agentDirectoryGroup(c) === "ready");
   const humanContacts = people.filter(c => c.kind === "human");
   const inactive = directoryAgents.filter(c => agentDirectoryGroup(c) === "offline");
   const setup = directoryAgents.filter(c => agentDirectoryGroup(c) === "setup");
-  const contactRow = (person: Contact) => <ContactDirectoryRow key={person.id} contact={person} distinguish={(agentNameCounts.get(person.name) || 0) > 1}
+  const contactRow = (person: Contact) => <ContactDirectoryRow key={person.id} contact={person}
+    pin={directoryPin(person)} organization={conversationOrganization} distinguish={(agentNameCounts.get(person.name) || 0) > 1}
     selected={contactId === person.id} onOpen={() => { setContactId(person.id); setMobileDetail(true); }} onChat={() => void startChat(person)} />;
   const showGroupedResults = Boolean(search.trim()) || hasLabelFilter || available.length === 0;
   const agentGroup = (id: "offline" | "setup", title: string, items: Contact[]) =>
@@ -1547,7 +1552,7 @@ function Messenger() {
   for (const code of officialFriends.keys()) {
     const preference = conversationOrganization.preferences?.get(`direct/${code}`);
     const acceptedAt = Date.parse(acceptedFriends.get(code)?.updatedAt ?? "");
-    if (!indexedDirect.has(code) && ((Number.isFinite(acceptedAt) && !friendPreferences.get(code)?.hidden) ||
+    if (!indexedDirect.has(code) && (conversationOrganization.positions.has(`direct/${code}`) || (Number.isFinite(acceptedAt) && !friendPreferences.get(code)?.hidden) ||
         preference?.pinned || preference?.archived || preference?.muted || conversationReading.read(`direct/${code}`)?.manualUnread)) {
       indexedDirect.set(code, { code, lastMessageAt: 0, unread: false });
     }
@@ -1572,7 +1577,7 @@ function Messenger() {
     const preview = peer.preview;
     const label = preview?.kind === "image" ? translate("webworkspace.preview.image") :
       preview?.kind === "file" ? translate("webworkspace.preview.attachment") : translate("devices.chats.title");
-    return [{ id: peer.code, testId: "device-chat-" + peer.code, title: peer.name, kind: "human",
+    return [{ id: peer.code, testId: "device-chat-" + peer.code, preferenceKey: peer.preferenceKey, title: peer.name, kind: "human",
       updatedAt: peer.lastMessageAt ?? 0, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
       portrait: <DeviceIcon kind={peer.kind} />, preview: preview?.text, fallback: label,
       selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
@@ -1624,7 +1629,7 @@ function Messenger() {
   const friendsGroups: ConversationEntry[] = friendsActorCode && screen === "chats" ? (friendsState?.rooms ?? []).flatMap(room => {
     if (room.membership !== "joined") return [];
     return [{ id: JSON.stringify(["friends-group", friendsActorCode, room.id]), testId: `im-friends-group-${room.id}`,
-      preferenceKey: `group/${room.id}`, title: room.title, kind: "group", updatedAt: 0, fallback: translate("friends.groups.title"),
+      preferenceKey: `group/${room.id}`, title: room.title, kind: "group", updatedAt: room.lastMessageAt ?? 0, fallback: translate("friends.groups.title"),
       unread: friendsState?.friendInbox?.groupUnread.includes(room.id),
       members: room.avatarMembers?.map(code => friendPersonPortrait(code)),
       selected: Boolean(friendsOpen && friendsGroup?.actorCode === friendsActorCode && friendsGroup.id === room.id),
@@ -1893,6 +1898,8 @@ function Messenger() {
         {screen === "chats" && ownedThreadIndex.hasMore && <button type="button" className="im-secondary im-chat-archive-toggle"
           data-testid="im-owned-conversations-more" onClick={ownedThreadIndex.loadMore}>{translate("webworkspace.more.workspace")}</button>}
         {screen === "contacts" && pinnedGuide && contactRow(pinnedGuide)}
+        {screen === "contacts" && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
+        {screen === "contacts" && pinnedAgents.map(contactRow)}
         {screen === "contacts" && available.map(contactRow)}
         {screen === "contacts" && !search && !hasLabelFilter && filter !== "agent" && <button className="im-chat-row" data-testid="im-friends-open" onClick={() => { cancelNotificationRouting(); setFriendsContact(undefined); setFriendsOpen(true); }}>
           <span className="im-avatar im-avatar-group" aria-hidden="true"><UserPlus size={21} /></span>

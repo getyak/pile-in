@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Mail, MailOpen, Pin, PinOff } from "lucide-react";
+import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Mail, MailOpen, Pin, PinOff } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -37,6 +37,18 @@ export function WebConversationOptions({ organization, conversation, title, inHe
           if (details) { details.open = false; details.querySelector("summary")?.focus(); }
           reading.toggle();
         }}>{reading.unread ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
+      {key && preference?.pinned && ([-1, 1] as const).map(direction => {
+        const other = organization.neighbor(key, direction);
+        if (!other) return null;
+        return <button type="button" className="web-button" key={direction} disabled={pending || organization.pending.has(other)}
+          data-testid={direction === -1 ? "web-pin-earlier" : "web-pin-later"}
+          onClick={event => {
+            const details = event.currentTarget.closest("details");
+            if (details) { details.open = false; details.querySelector("summary")?.focus(); }
+            void organization.swap(key, other);
+          }}>{direction === -1 ? <><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</> :
+            <><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</>}</button>;
+      })}
       {key && actions.map(([field, label, Icon]) =>
         <button type="button" className="web-button" key={field} disabled={pending}
           data-testid={`web-chat-organization-${field}`}

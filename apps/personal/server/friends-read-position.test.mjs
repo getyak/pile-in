@@ -470,6 +470,16 @@ test('an archived received conversation remains reachable beyond the first accou
     actorCode: newDevice.code, scope: 'conversations', before: snapshot.receivedConversations.nextCursor,
   });
   assert.equal(resumed.invitations[0].conversationId, old.conversationId);
+  await recipient.act('conversation-preferences-set', {
+    actorCode: recipient.code, key, version: 1, field: 'pinned', value: true,
+  });
+  const pinned = (await newDevice.act()).receivedConversations;
+  assert.equal(pinned.invitations[0].conversationId, old.conversationId);
+  const tail = await newDevice.act('card-received', {
+    actorCode: newDevice.code, scope: 'conversations', before: pinned.nextCursor,
+  });
+  assert.equal(tail.invitations.length, 1);
+  assert.notEqual(tail.invitations[0].conversationId, old.conversationId);
 });
 
 test('read positions require verified sessions and an exact request scope', async t => {
@@ -828,4 +838,55 @@ test('a revoked source task cannot persist generated attachment bytes', async t 
   assert.equal(rejected.status, 409);
   assert.equal(owner.mediaCount(), 0);
   assert.equal((await peer.act('group-view', { groupId })).messages.filter(message => message.agentId).length, 0);
+});
+
+test('one ordered inbox across native and browser sessions, including atomic moves and private device pairs', async t => {
+  const login = await fixture(t);
+  const mac = await login('inbox'), phone = await login('inbox'), web = await login('inbox', true);
+  const alice = await login('alice'), bob = await login('bob');
+  await befriend(mac, alice);
+  await befriend(mac, bob);
+  const a = 'direct/' + alice.code, b = 'direct/' + bob.code;
+  const state = session => session.act();
+  const list = async session => (await state(session)).dialogList.map(row => row.key);
+  const set = (session, key, version, value, field = 'pinned') => session.act('conversation-preferences-set',
+    { actorCode: mac.code, key, version, field, value });
+  const move = session => session.call('conversation-pins-swap', {
+    actorCode: mac.code, key: a, version: 1, other: b, otherVersion: 1,
+  });
+  // Both friendships were created at the same instant.
+  assert.deepEqual(await list(mac), [a, b].sort());
+  await set(phone, b, 0, true);
+  await set(web, a, 0, true);
+  assert.deepEqual(await list(mac), [a, b]);
+  await bob.act('send', { code: mac.code, text: 'recent', clientId: randomUUID() });
+  assert.deepEqual(await list(phone), [a, b]);
+  const revision = await mac.revision();
+  assert.equal((await move(mac)).status, 200);
+  assert.equal(await phone.revision(), revision + 1);
+  assert.equal((await move(web)).status, 409);
+  assert.deepEqual(await list(web), [b, a]);
+  assert.deepEqual(await list(phone), [b, a]);
+  await set(phone, b, 2, true, 'archived');
+  await set(web, b, 3, false, 'archived');
+  assert.deepEqual(await list(mac), [b, a]);
+  await set(web, b, 4, false);
+  assert.deepEqual(await list(phone), [a, b]);
+  const peer = (await state(mac)).devicePeers.find(p => p.kind !== 'browser');
+  await mac.act('send', { code: peer.code, actorCode: mac.code, text: 'pair', clientId: randomUUID() });
+  const key = (await state(mac)).devicePeers.find(p => p.code === peer.code).preferenceKey;
+  assert.match(key, /^device\//);
+  assert.equal((await state(phone)).devicePeers.find(p => p.unread).preferenceKey, key);
+  await set(mac, key, 0, true);
+  assert.deepEqual(await list(phone), [key, a, b]);
+  assert.deepEqual(await list(web), [a, b]);
+  assert.ok(!(await state(web)).conversationPreferences.some(p => p.key === key));
+  assert.equal((await web.call('conversation-preferences-set', { actorCode: mac.code, key, version: 1, field: 'pinned', value: false })).status, 403);
+  const swap = { actorCode: mac.code, key, version: 1, other: a, otherVersion: 2 };
+  assert.equal((await web.call('conversation-pins-swap', swap)).status, 403);
+  await phone.act('conversation-pins-swap', swap);
+  assert.deepEqual(await list(mac), [a, key, b]);
+  await set(phone, key, 2, false);
+  assert.deepEqual(await list(mac), [a, key, b]);
+  assert.deepEqual(await list(alice), ['direct/' + mac.code]);
 });

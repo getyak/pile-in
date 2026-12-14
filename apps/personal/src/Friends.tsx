@@ -112,6 +112,8 @@ export type FriendsState = {
   friendInbox?: { direct: { code: string; lastMessageAt: number; unread: boolean;
     preview?: { kind: "text" | "image" | "file"; text: string; mine: boolean } }[]; groupUnread: string[] };
   conversationPreferences?: ConversationPreference[];
+  agentDirectoryPins?: Pick<ConversationPreference, "key" | "pinned" | "version">[];
+  dialogList?: { key: string; activityAt: number; pinOrder?: number; hasDraft?: boolean }[];
   conversationMute?: boolean;
   conversationDrafts?: boolean;
   conversationDraftPreviews?: Record<string, string>;

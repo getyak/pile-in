@@ -14,6 +14,12 @@ struct RoomDirectoryFiltersTest {
             RoomChat(id: "fg_12000000", title: "trip", summary: "", kind: .group, time: nil, unreadCount: 0),
             RoomChat(id: "fg_13000000", title: "Work", summary: "", kind: .group, time: nil, unreadCount: 0),
         ]
+        let positions = [
+            groups[1].preferenceKey: RoomDialogPosition(key: groups[1].preferenceKey, activityAt: .distantPast, pinOrder: 5, hasDraft: nil),
+            groups[0].preferenceKey: RoomDialogPosition(key: groups[0].preferenceKey, activityAt: .now, pinOrder: 1, hasDraft: nil),
+            groups[2].preferenceKey: RoomDialogPosition(key: groups[2].preferenceKey, activityAt: .now, pinOrder: nil, hasDraft: true)
+        ]
+        precondition(groups.sorted { RoomDialogPosition.precedes($0, $1, in: positions) } == [groups[1], groups[0], groups[2]])
         let hints = RoomChat.forwardGroupHints(groups)
         precondition(hints == ["fg_11000000": "1000000", "fg_12000000": "2000000"])
         precondition(RoomChat.forwardGroupHints(groups.reversed()) == hints)

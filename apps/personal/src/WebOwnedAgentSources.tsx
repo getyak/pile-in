@@ -1,3 +1,5 @@
+import { Pin, PinOff } from "lucide-react";
+import { useConversationPreferences } from "./conversation-preferences";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { useEffect, useRef, useState } from "react";
 import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
@@ -26,6 +28,11 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
 }) {
   useI18n();
   const { state, getSnapshot, ownedWorkspaceHistory } = useFriendsAccount();
+  const organization = useConversationPreferences(actorCode);
+  const slot = (key: string) => {
+    const pin = organization.directory.get(key);
+    return pin?.pinned ? pin.order : Number.MAX_SAFE_INTEGER;
+  };
   const [sources, setSources] = useState<OwnedAgentSource[]>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -120,6 +127,7 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
   return <section className="web-agent-catalog" aria-label={t("profile.home.workspaceName")} data-testid="web-owned-agent-sources">
     <header><h2>{t("profile.home.workspaceName")}</h2><button type="button" className="web-button" disabled={loading}
       data-testid="web-owned-agent-sources-refresh" onClick={refresh}>{t("quicktools.action.refresh")}</button></header>
+    {organization.error && <p role="alert">{organization.error}</p>}
     {loading && <p role="status">{t("webworkspace.source.loading")}</p>}
     {failed && <p className="web-action-error" role="alert">{t("webworkspace.source.error.read")}</p>}
     {visible?.length === 0 && <p>{desktop ? t("webworkspace.source.empty.none") : t("webworkspace.source.empty.unavailable")}</p>}
@@ -141,15 +149,23 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
           onClick={() => void retire(source.id)}>{removing ? t("webworkspace.source.revoke.pending") : t("webworkspace.source.revoke.confirm")}</button>
       </div>}
       {source.agents.length === 0 ? <p>{t("webworkspace.source.empty.agents")}</p> : <ul className="web-owned-agent-list">
-        {source.agents.map(agent => <li key={agent.id} data-testid="web-owned-agent" data-agent-id={agent.id} data-status={agent.status}>
+        {[...source.agents].sort((a, b) => slot(`directory/${source.id}/${a.id}`) - slot(`directory/${source.id}/${b.id}`)).map(agent => {
+          const pin = organization.directory.get(`directory/${source.id}/${agent.id}`);
+          return <li key={agent.id} data-testid="web-owned-agent" data-agent-id={agent.id} data-status={agent.status}>
           <span className="friends-portrait-label">
             <SyncedAgentAvatar name={agent.name} appearance={agent.appearance} actorCode={actorCode} sourceId={source.id} agentId={agent.id} size="small" />
             <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span>
           </span>
+          {pin && <button type="button" className="web-icon-button" data-testid="web-owned-agent-pin"
+            aria-label={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: agent.name })}
+            aria-pressed={pin.pinned} disabled={organization.pending.has(pin.key)}
+            onClick={() => void organization.update(pin.key, "pinned", !pin.pinned)}>
+            {pin.pinned ? <PinOff size={16} /> : <Pin size={16} />}</button>}
           {source.webChat ? <button type="button" className="web-button" data-testid="web-owned-agent-open"
             onClick={() => onOpenChat(source.id, agent.id, source.name)}>{source.webChat.online ? t("webworkspace.source.action.openChat") : t("webworkspace.source.action.offline")}</button>
             : <small>{t(statusIds[agent.status] ?? "webworkspace.source.status.unknown")}</small>}
-        </li>)}
+        </li>;
+        })}
       </ul>}
     </li>)}</ul>}
   </section>;

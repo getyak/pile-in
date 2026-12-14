@@ -1,4 +1,6 @@
 "Chats" = "聊天";
+"Move earlier" = "前移";
+"Move later" = "后移";
 "No messages here yet. Start the conversation." = "这里还没有消息，开始聊吧。";
 "No messages here yet. Say hello." = "这里还没有消息，打个招呼吧。";
 "Touch and hold to speak, or activate to start and stop." = "按住说话，也可轻点开始或停止听写。";
