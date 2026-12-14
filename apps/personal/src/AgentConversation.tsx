@@ -1,3 +1,4 @@
+import { jumpToQuote, ReplyAction, ReplyQuote, type ReplyTarget } from "./MessageReply";
 import { ArrowLeft, Search } from "lucide-react";
 import type { ClipboardEventHandler, ReactNode, Ref, RefObject, UIEventHandler } from "react";
 import { ChatBubble } from "./ChatMessage";
@@ -64,23 +65,30 @@ export function AgentMessageList({ desktop, list, content, hidden, onScroll, chi
   </div>;
 }
 
-export function AgentTurn({ turn, name, desktop, interactive, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks }: {
-  turn: { text: string; reply?: string | null; partial?: string | null }; name: string; desktop?: boolean; interactive: boolean;
+export function AgentTurn({ turn, name, desktop, interactive, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks, onReply, quote }: {
+  turn: { id: string; text: string; reply?: string | null; partial?: string | null }; name: string; desktop?: boolean; interactive: boolean;
   questionActions?: ReactNode; attachments?: ReactNode; time?: ReactNode; replyActions?: ReactNode; note?: ReactNode;
-  readId?: string; readVersion?: number; disableLinks?: boolean;
+  readId?: string; readVersion?: number; disableLinks?: boolean; onReply?(target: ReplyTarget): void;
+  quote?: { id: string; text: string; body: string };
 }) {
   const { t } = useI18n();
   const testId = interactive ? desktop ? "im-message" : "web-agent-message" : undefined;
+  const you = t("timeline.sender.you");
+  function actions(target: ReplyTarget, extra: ReactNode) {
+    return interactive && <div className="im-message-actions" data-testid="im-message-actions">
+      {onReply && target.text && <ReplyAction onReply={() => onReply(target)} />}{extra}
+    </div>;
+  }
+  const question = { id: turn.id + "/question", name: you, text: quote?.body ?? turn.text };
+  const answer = { id: turn.id + "/reply", name, text: turn.reply ?? "" };
   return <>
-    <ChatBubble incoming={false} label={t("timeline.sender.you")} testId={testId} author="user"
-      className={desktop ? "" : "web-message web-user-message"}>
-      {questionActions}<p dir="auto" className="agent-question">{turn.text}{time}</p>{attachments}
+    <ChatBubble incoming={false} label={you} testId={testId} author="user" messageId={question.id}
+      actions={actions(question, questionActions)} className={desktop ? "" : "web-message web-user-message"}>
+      {quote && <ReplyQuote target={{ ...quote, name: quote.id.endsWith("/reply") ? name : you }} jump={jumpToQuote} />}
+      <p dir="auto" className="agent-question">{question.text}{time}</p>{attachments}
     </ChatBubble>
-    {(turn.reply || turn.partial) && <ChatBubble incoming label={name} testId={testId} author="agent"
-      className={desktop ? "" : "web-message web-agent-reply"}>
-      <div className={desktop ? "agent-turn-actions" : "web-reply-meta"}>
-        {!desktop && <span className="web-reply-name">{name}</span>}{replyActions}
-      </div>
+    {(turn.reply || turn.partial) && <ChatBubble incoming label={name} testId={testId} author="agent" messageId={answer.id}
+      actions={actions(answer, replyActions)} className={desktop ? "" : "web-message web-agent-reply"}>
       <div data-read-id={readId} data-read-version={readVersion}>
         <RichText text={turn.reply || turn.partial || ""} disableLinks={disableLinks} />{note}
       </div>

@@ -1,4 +1,5 @@
-import { FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
+import { useConversationPages, useWarmInbox } from "./FriendsAccount";
+import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
@@ -516,6 +517,29 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
   const term = query.trim().toLocaleLowerCase();
   const listedAgent = agents.find(agent => agent.id === route.agent);
   const officialSelection = route.guide === "scout" || route.agent === PILE_IN_AI_ID && (!listedAgent || Boolean(listedAgent.hosted));
+  const pages = useConversationPages(profile.code);
+  const recentAgents = JSON.stringify(agents.filter(row => row.lastTurn)
+    .sort((a, b) => b.lastTurn!.at - a.lastTurn!.at).slice(0, 3).map(row => [row.id, row.hosted?.version]));
+  useEffect(() => {
+    if (!visible || !pages || document.hidden) return;
+    let stopped = false;
+    void (async () => {
+      for (const entry of JSON.parse(recentAgents) as [string, string | null][]) {
+        if (stopped || document.hidden) return;
+        const key = "agent/" + JSON.stringify(entry);
+        if (!pages.peek(key)) await pages.read(key, () => webAgentAction(profile.code, "chat", { agentId: entry[0] })).catch(() => {});
+      }
+    })();
+    return () => { stopped = true; };
+  }, [visible, profile.code, pages, recentAgents]);
+  useWarmInbox();
+  useWarmFeedback(feedback ? profile.code : undefined);
+  useEffect(() => {
+    if (!visible) return;
+    if (people.length || rooms.length) void import("./Friends").catch(() => {});
+    if (agents.length || officialAgent) void import("./WebAgentChat").catch(() => {});
+    if (runners.length) void import("./PairedRunnerPanel").catch(() => {});
+  }, [visible, people.length, rooms.length, agents.length, officialAgent, runners.length]);
   const agent = route.guide === "scout" ? officialAgent : listedAgent;
   const person = people.find(person => person.code === route.person) ?? devicePeers?.find(peer => peer.code === route.person);
   const [, workspaceSource, workspaceAgent] = route.workspace?.match(/^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{1,128})$/) ?? [];
@@ -863,7 +887,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
       </section>}
       {!route.community &&
       <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
-        message={t("webworkspace.error.conversation")}><Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.conversation")}</p>}>
+        message={t("webworkspace.error.conversation")}><Suspense fallback={null}>
       {feedback && route.feedback === "pip" ? <FeedbackAgent key={profile.code} actorCode={profile.code} close={back} /> :
         agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
         onOpenGuide={() => go(guideRoute)}
@@ -885,13 +909,13 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
           <div className="friends-panel"><PairedRunnerPanel key={route.runner} accountScope={profile.code} conversationId={route.runner} onSessionChanged={onSessionChanged} /></div>
         </section> :
         officialSelection && (loadingAgents || Boolean(error)) ? <div className="web-empty" data-testid="web-conversation-unavailable">
-          <p role="status">{loadingAgents ? t("webworkspace.loading.pileInAi") : error}</p>
+          {!loadingAgents && <p role="alert">{error}</p>}
           {error && <button type="button" className="web-button" onClick={onReload}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
         </div> :
         route.guide || officialSelection ? <WebWelcome owner={profile.name} go={go} onClose={back} /> :
         hasSelection ? <div className="web-empty" data-testid="web-conversation-unavailable">
-          <p role="status">{route.agent && loadingAgents ? t("webworkspace.loading.agents") : route.agent && error ? error : t("webworkspace.detail.unavailable")}</p>
+          {!(route.agent && loadingAgents) && <p role="status">{route.agent && error ? error : t("webworkspace.detail.unavailable")}</p>}
           {route.agent && error && <button type="button" className="web-button" onClick={onReload}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
         </div> : emptyInbox ? <WebWelcome owner={profile.name} go={go} /> : <div className="web-empty">

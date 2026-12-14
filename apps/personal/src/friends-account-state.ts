@@ -34,6 +34,52 @@ export function applyFriendDecision(state: FriendsState | null, actorCode: strin
   return { ...state, relationships: state.relationships.map(item => item === previous ? receipt : item) };
 }
 
+// Only the newest page lives here. This object belongs to one signed-in
+// Friends account and is discarded, including pending reads, at sign-out.
+export class ConversationPages {
+  private pages = new Map<string, unknown>();
+  private reads = new Map<string, Promise<unknown>>();
+
+  peek<T>(key: string) { return this.pages.get(key) as T | undefined; }
+
+  supersede(key: string) { this.reads.delete(key); }
+
+  forget(key: string) {
+    this.pages.delete(key);
+    this.supersede(key);
+  }
+
+  clear() {
+    this.pages.clear();
+    this.reads.clear();
+  }
+
+  put<T>(key: string, value: T) {
+    this.forget(key);
+    this.pages.set(key, value);
+    if (this.pages.size > 32) this.pages.delete(this.pages.keys().next().value!);
+  }
+
+  // A click can join the read started by the inbox. A later write or
+  // invalidation supersedes it, even when the response arrives out of order.
+  read<T>(key: string, fetch: () => Promise<T>): Promise<T> {
+    const current = this.reads.get(key);
+    if (current) return current as Promise<T>;
+    const request = fetch().then(value => {
+      if (this.reads.get(key) !== request) throw new DOMException("Superseded", "AbortError");
+      this.put(key, value);
+      return value;
+    }, error => {
+      if (this.reads.get(key) !== request) throw new DOMException("Superseded", "AbortError");
+      throw error;
+    }).finally(() => {
+      if (this.reads.get(key) === request) this.reads.delete(key);
+    });
+    this.reads.set(key, request);
+    return request;
+  }
+}
+
 type Snapshot = {
   state: FriendsState | null;
   error: string;
@@ -41,13 +87,14 @@ type Snapshot = {
   refreshCount: number;
   browserAuthEpoch: number;
   browserAuthPending: boolean;
+  pages: ConversationPages;
   ownedWorkspaceHistory: Map<string, Pick<OwnedWorkspaceThread, "id" | "title" | "messages" | "truncated"> & { sourceId: string }>;
 };
 type StateUpdate = FriendsState | null | ((state: FriendsState | null) => FriendsState | null);
 
 export function createFriendsAccountState(load: (active: () => boolean) => Promise<FriendsState>) {
   let snapshot: Snapshot = { state: null, error: "", refreshCount: 0, browserAuthEpoch: 0, browserAuthPending: false,
-    ownedWorkspaceHistory: new Map() };
+    pages: new ConversationPages(), ownedWorkspaceHistory: new Map() };
   let version = 0;
   let pending: Promise<FriendsState | null> | undefined;
   let browserAuthPending = false;
@@ -68,12 +115,31 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
     const next = withSession(state);
     const accountChanged = next?.profile?.code !== snapshot.state?.profile?.code || next?.origin !== snapshot.state?.origin;
     if (accountChanged) unconfirmedRequests.clear();
-    let { ownedWorkspaceHistory } = snapshot;
+    let { ownedWorkspaceHistory, pages } = snapshot;
     if (accountChanged || next?.auth?.signedIn !== true) {
+      pages.clear();
+      pages = new ConversationPages();
       ownedWorkspaceHistory.clear();
       ownedWorkspaceHistory = new Map();
     }
-    snapshot = { state: next, error, failure, refreshCount, browserAuthEpoch, browserAuthPending, ownedWorkspaceHistory };
+    if (next && !accountChanged) {
+      const accepted = new Map(next.relationships.filter(row => row.state === "accepted").map(row => [row.person.code, row.version]));
+      const joined = new Set(next.rooms?.filter(room => room.membership === "joined").map(room => room.id));
+      const devices = new Set(next.devicePeers?.map(peer => peer.code));
+      for (const peer of snapshot.state?.devicePeers ?? []) {
+        if (!devices.has(peer.code)) pages.forget("direct/" + peer.code);
+      }
+      for (const old of snapshot.state?.relationships ?? []) {
+        if (accepted.get(old.person.code) !== old.version) {
+          pages.forget("direct/" + old.person.code);
+        }
+      }
+      for (const old of snapshot.state?.rooms ?? []) {
+        if (!joined.has(old.id)) pages.forget("group/" + old.id);
+      }
+      if (!next.officialFeedback) pages.forget("feedback");
+    }
+    snapshot = { state: next, pages, error, failure, refreshCount, browserAuthEpoch, browserAuthPending, ownedWorkspaceHistory };
     for (const listener of listeners) listener();
     return next;
   };

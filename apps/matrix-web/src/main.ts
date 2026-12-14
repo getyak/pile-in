@@ -52,8 +52,8 @@ const messageItems = new Map<string, { node: HTMLElement; author: HTMLElement; b
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
 const shortTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const accessText: Record<WorkspaceView['state'], string> = {
-  checking: '正在核对会话…', login: '用 Matrix 账号登录。这个浏览器会登记为单独的设备。',
-  connecting: '正在连接并同步加密设备…', live: '', paused: '正在等待重新连接。', locked: '', ended: '',
+  checking: '', login: '用 Matrix 账号登录。这个浏览器会登记为单独的设备。',
+  connecting: '', live: '', paused: '正在等待重新连接。', locked: '', ended: '',
 };
 const trustText = { unknown: '尚未核对', unverified: '设备未核验', verified: '设备已交叉签名核验' };
 let controller: MatrixWorkspace | undefined;
@@ -409,7 +409,7 @@ function showHistory(view: WorkspaceView['history']) {
   button.setAttribute('aria-disabled', String(state === 'loading'));
   setText(button, state === 'retry' ? '重试加载更早消息' : '加载更早消息');
   const status = element('history-status');
-  setText(status, state === 'loading' ? '正在加载加密历史…' : state === 'start' && view?.revision ? '已到会话开头'
+  setText(status, state === 'loading' ? '' : state === 'start' && view?.revision ? '已到会话开头'
     : state === 'limit' ? '已达到此页面的历史显示上限' : state === 'retry' ? '暂时无法加载更早消息。' : '');
   status.hidden = !status.textContent;
   if (hadFocus && button.hidden && !status.hidden) status.focus({ preventScroll: true });
@@ -535,7 +535,7 @@ function render(view: WorkspaceView) {
   retry.hidden = welcomeEmbed ? welcomeStatus !== 'retry' : !(['paused', 'ended', 'locked'] as const).some(state => state === view.state);
   setText(accessStatus, welcomeEmbed && welcomeStatus === 'left' ? '你已退出官方群。'
     : welcomeEmbed && welcomeStatus === 'retry' ? '暂时无法加入官方群，请重试。'
-    : welcomeEmbed && !live ? '正在加入「来都来了」…' : view.note ?? accessText[view.state]);
+    : welcomeEmbed && !live ? '' : view.note ?? accessText[view.state]);
   if (!live) {
     if (view.state === 'ended' || view.state === 'locked' || view.state === 'login') {
       if (view.state !== 'login') { mxid.value = ''; password.value = ''; }

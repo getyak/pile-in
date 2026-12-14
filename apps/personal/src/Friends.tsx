@@ -314,22 +314,22 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     clearAccess();
     setError(errorText(problem));
   }, messageReceiptVersion === 1);
-  const { messages, latest, clear } = history;
+  const { messages, latest, clear, readPage } = history;
   const byMessageId = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
   const last = messages.at(-1);
   const head = queued[0];
   const requiresReceipt = messageReceiptVersion === 1;
   const outgoing = queued.filter(send => pendingChatRow(messages, send, profile.code, requiresReceipt));
   useEffect(() => {
-    if (busy || !head || pendingChatRow(messages, head, profile.code, requiresReceipt) || (handoff && !handoff.canSend())) return;
+    if (!accessVerified || busy || !head || pendingChatRow(messages, head, profile.code, requiresReceipt) || (handoff && !handoff.canSend())) return;
     if (removePending(head.clientId) && handoff && head.clientId === handoff.clientId && !handoffDelivered.current) {
       setDraft("");
       handoffDelivered.current = true;
       handoff.onDelivered?.();
     }
-  }, [busy, handoff, head, messages, profile.code, removePending, requiresReceipt, setDraft]);
+  }, [accessVerified, busy, handoff, head, messages, profile.code, removePending, requiresReceipt, setDraft]);
   const visibleForReading = !contact?.hidden && !workspace?.covered;
-  useFriendReadPosition(readPositions && visibleForReading ? profile.code : undefined, { code: friend.code }, last?.id, list, refreshCount);
+  useFriendReadPosition(accessVerified && readPositions && visibleForReading ? profile.code : undefined, { code: friend.code }, last?.id, list, refreshCount);
 
   useEffect(() => {
     active.current = true;
@@ -346,13 +346,14 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const refresh = useCallback(async () => {
     const version = ++generation.current;
     try {
-      const result = await act<FriendHistoryPage<FriendMessage> & { directImageEligible?: boolean }>("messages", { code: friend.code, ...(actorCode && { actorCode }), ...(readPositions && { includeOutgoingReceipts: true }) });
+      const result = await readPage(() => act<FriendHistoryPage<FriendMessage> & { directImageEligible?: boolean }>("messages", { code: friend.code, ...(actorCode && { actorCode }), ...(readPositions && { includeOutgoingReceipts: true }) }));
       if (version === generation.current) {
         setAccessVerified(true);
         latest(result); setImageEligible(result.directImageEligible === true); setError("");
         if (visibleForReading) onConversationReady?.(`direct/${friend.code}`);
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (version === generation.current) {
         if (error instanceof RequestError && [401, 403, 409].includes(error.status)) {
           clear();
@@ -361,7 +362,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         setError(errorText(error));
       }
     }
-  }, [actorCode, clear, clearAccess, friend.code, latest, onConversationReady, readPositions, visibleForReading]);
+  }, [actorCode, clear, clearAccess, readPage, friend.code, latest, onConversationReady, readPositions, visibleForReading]);
 
   useEffect(() => {
     void refresh();

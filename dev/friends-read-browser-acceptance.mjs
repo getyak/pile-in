@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
 
@@ -265,10 +266,19 @@ try {
 
   const peerEmail = 'friends-read-peer@example.test';
   let nativePeerToken = randomBytes(32).toString('base64url');
-  const native = async (token, action, fields) => {
+  const native = async (token, action, fields, seeding = false) => {
     const response = await fetch(service.origin + '/api/friends', { method: 'POST', headers: {
       Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Origin: service.origin,
     }, body: JSON.stringify({ action, ...fields }) });
+    // The preceding browser journeys share the real account budget with this
+    // 105-message fixture. Honor its reset once, keeping the same client ID.
+    if (seeding && response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After'));
+      assert.ok(Number.isFinite(seconds) && seconds > 0);
+      await response.arrayBuffer();
+      await delay(seconds * 1000);
+      return native(token, action, fields);
+    }
     assert.equal(response.status, 200, action);
     return response.json();
   };
@@ -480,9 +490,8 @@ try {
   for (let index = 0; index < 105; index++) {
     const text = `Durable history ${index + 1}\nA second line for viewport anchoring`;
     const input = { clientId: randomUUID(), text };
-    // Seed through both verified native sessions so browser traffic stays independent.
-    const sent = index % 2 ? await nativeOwner('send', { ...input, code: peer.code })
-      : await nativePeer('send', { ...input, code: owner.code });
+    const sent = await native(index % 2 ? nativeOwnerToken : nativePeerToken, 'send',
+      { ...input, code: index % 2 ? peer.code : owner.code }, true);
     currentWindow.push(sent.message);
   }
   await page.goto(service.origin + '/app');

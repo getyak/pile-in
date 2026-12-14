@@ -1,10 +1,12 @@
+import { ReplyPreview, type ReplyTarget } from "./MessageReply";
+import { quotedText, resolveQuotes } from "./agent-quote";
 import { ExternalLink } from "lucide-react";
 import { AgentConversation, AgentComposer, AgentTurn, AgentMessageList } from "./AgentConversation";
 import { ChatSendButton, CopyMessageButton } from "./ChatMessage";
 import { MessageActions, turnRows } from "./MessageActions";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
-import { useFriendsAccount } from "./FriendsAccount";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useConversationPages, useFriendsAccount } from "./FriendsAccount";
 import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { useI18n } from "./use-i18n";
@@ -29,6 +31,14 @@ export function FeedbackPortrait() {
   </svg>;
 }
 
+export function useWarmFeedback(actorCode?: string) {
+  const pages = useConversationPages(actorCode);
+  useEffect(() => {
+    if (!actorCode || !pages || pages.peek("feedback")) return;
+    void pages.read("feedback", () => friendAction<History>("feedback-view", { actorCode })).catch(() => {});
+  }, [actorCode, pages]);
+}
+
 function useCopy() {
   const { locale } = useI18n();
   return (en: string, zh: string, tw: string, ja: string) => ({ en, "zh-Hans": zh, "zh-Hant": tw, ja })[locale];
@@ -47,7 +57,11 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const revision = state?.profile?.code === actorCode ? state.revision : undefined;
   const observed = useRef(revision);
   const follow = useRef(true);
-  const [history, setHistory] = useState<History>();
+  const pages = useConversationPages(actorCode);
+  const [history, setHistory] = useState<History | undefined>(() => pages?.peek("feedback"));
+  const [verified, setVerified] = useState(false);
+  const [reply, setReply] = useState<ReplyTarget>();
+  const [submitting, setSubmitting] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,16 +76,30 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     if (writing.current) return;
     if (action !== "feedback-view") { writing.current = true; follow.current = true; }
     const turn = ++epoch.current;
+    if (action === "feedback-send") setSubmitting(true);
     if (!quiet) setBusy(true);
     try {
-      const result = await friendAction<History>(action, { actorCode, ...fields });
+      const request = () => friendAction<History>(action, { actorCode, ...fields });
+      const result = await (pages && action === "feedback-view" ? pages.read("feedback", request) : request());
+      if (action !== "feedback-view") pages?.put("feedback", result);
       if (turn !== epoch.current) return;
       setReadRetry(0);
+      setVerified(true);
       setHistory(result);
       setError(false);
-      if (action === "feedback-send") { follow.current = true; setInput(""); pending.current = null; }
+      if (action === "feedback-send") { follow.current = true; setInput(""); setReply(undefined); pending.current = null; }
     } catch (cause) {
       if (turn !== epoch.current) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") {
+        setReadRetry(1);
+        return;
+      }
+      if (cause instanceof RequestError && [401, 403, 404, 409].includes(cause.status)) {
+        pages?.forget("feedback");
+        setVerified(false);
+        setHistory(undefined);
+        setReply(undefined);
+      }
       // The server may already have finished the tool. Recover with a read,
       // never by replaying a publication or a message.
       const transient = cause instanceof RequestError && (cause.status === 0 || cause.status >= 500);
@@ -80,10 +108,10 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
       if (!quiet) setError(true);
     } finally {
       if (action !== "feedback-view") writing.current = false;
-      if (turn === epoch.current) setBusy(false);
+      if (turn === epoch.current) { setBusy(false); setSubmitting(false); }
     }
   }
-  useEffect(() => { void update(); return () => { epoch.current++; }; }, [actorCode]);
+  useEffect(() => { void update(); return () => { epoch.current++; }; }, [actorCode, pages]);
   useEffect(() => {
     if (busy || waiting || observed.current === revision) return;
     observed.current = revision;
@@ -95,7 +123,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
       return () => clearTimeout(timer);
     }
   }, [waiting, busy, error, readRetry]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = timeline.current;
     if (!node || !follow.current) return;
     node.scrollTop = node.scrollHeight;
@@ -104,8 +132,10 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     return () => window.removeEventListener("resize", resize);
   }, [last?.id, last?.state, history?.items.at(-1)?.id]);
   const send = () => {
-    const text = input.trim();
-    if (busy || waiting || !text || !history || error) return;
+    const text = quotedText(input, reply);
+    if (text.length > 4000) { setCopyError(t("message.selection.tooLong")); return; }
+    setCopyError("");
+    if (!verified || busy || waiting || !text || !history || error) return;
     if (pending.current?.text !== text) pending.current = { text, clientId: crypto.randomUUID() };
     setQuery("");
     setSearch(false);
@@ -122,6 +152,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const term = query.trim().toLocaleLowerCase();
   const turns = (history?.items ?? []).filter(item => !term ||
     [item.text, item.reply, item.title, item.body].join(" ").toLocaleLowerCase().includes(term));
+  const quotes = resolveQuotes((history?.items ?? []).filter(item => item.state !== "registration"));
   const name = feedbackContact.name;
   return <MessageActions scope={JSON.stringify([feedbackContact.code, actorCode])}
     rows={turnRows(turns.filter(item => item.state !== "registration"))}>
@@ -131,22 +162,22 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
           const node = event.currentTarget;
           follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 72;
         }}>
-          {!history && !error && <p role="status">{t("webchat.history.loading")}</p>}
-          {history && !turns.length && <p className="web-empty-line">{term ? t("webchat.search.empty") : t("webchat.empty.start")}</p>}
+          {history && !turns.length && term && <p className="web-empty-line">{t("webchat.search.empty")}</p>}
           {turns.map(item => item.state === "registration" ? <small className="agent-notice" key={item.id} data-testid="registration-notice">
             {l("New registration", "新增注册，累计账号数", "新增註冊，累計帳號數", "新規登録・総数")} · {item.text} · {new Date(item.createdAt).toLocaleString()}
           </small> : <div key={item.id} className={desktop ? undefined : "web-turn"} data-testid={desktop ? undefined : "web-agent-turn"}>
-            <AgentTurn turn={item} name={name} desktop={desktop} interactive disableLinks
+            <AgentTurn turn={item} name={name} desktop={desktop} interactive disableLinks quote={term ? undefined : quotes.get(item.id + "/question")}
+              onReply={target => { setReply(target); setQuery(""); setSearch(false); editor.current?.focus(); }}
               questionActions={<CopyMessageButton messageId={item.id + "/question"} text={item.text} onError={setCopyError} />}
               replyActions={item.reply && <CopyMessageButton messageId={item.id + "/reply"} text={item.reply} onError={setCopyError} />}
-              time={<time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>} />
+              time={!desktop && <time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>} />
             {item.title && <article className="agent-tool-card" data-testid="feedback-card">
               <small>Kubbot → getyak/pile-in · {l("Public", "公开", "公開", "公開")}</small>
               <strong dir="auto">{item.title}</strong><div dir="auto">{item.body}</div>
               {item.state === "draft" && <>
                 <small>{l("Check for private details. Send edits here to replace this draft.", "请检查有无隐私内容。继续发送修改意见可替换草稿。", "請確認無個人資料，或傳送修改意見。", "個人情報を確認し、修正はチャットで送ってください。")}</small>
-                <footer><button disabled={busy || error || waiting} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
-                  <button className="agent-tool-confirm" disabled={busy || waiting || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
+                <footer><button disabled={!verified || busy || error || waiting} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
+                  <button className="agent-tool-confirm" disabled={!verified || busy || waiting || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
                     {history?.canPublish ? l("Publish issue", "确认公开提交", "確認公開提交", "公開する") : l("Unavailable", "暂不可提交", "暫不可提交", "利用不可")}</button></footer></>}
               {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+$/.test(item.url) &&
                 <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">GitHub #{item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
@@ -158,9 +189,10 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
       </AgentMessageList>
       <form className={desktop ? "im-composer-area" : "web-composer"} data-testid={desktop ? "im-composer" : undefined}
         onSubmit={event => { event.preventDefault(); send(); }}>
-        <AgentComposer desktop={desktop} input={editor} name={name} draft={input} change={setInput} routing={busy && !waiting}
-          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!input.trim() || waiting || busy || !history || error}
-            sending={!error && (busy || waiting)} />} />
+        {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
+        <AgentComposer desktop={desktop} input={editor} name={name} draft={input} change={setInput} routing={submitting}
+          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!verified || !input.trim() || waiting || busy || !history || error}
+            sending={!error && (submitting || waiting)} />} />
       </form>
     </AgentConversation>
   </MessageActions>;

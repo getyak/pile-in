@@ -154,13 +154,66 @@ try {
   await id('web-agent-search-toggle').click();
   await id('feedback-cancel').click();
   await expect(id('feedback-confirm')).toHaveCount(0);
+  // Keep both histories off the network. Assert actual content and input
+  // readiness, including the final painted frame, not just route selection.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const stall = async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && ['feedback-view', 'group-view'].includes(request.postDataJSON().action)) await held;
+    await route.fallback();
+  };
+  await page.route('**/api/friends', stall);
+  const times = [];
+  try {
+    for (let i = 0; i < 10; i++) {
+      for (const [row, content, editor] of [
+        ['web-group-conversation', 'friends-group-message', 'friends-group-input'],
+        ['feedback-contact', 'feedback-card', 'web-agent-input'],
+      ]) {
+        const elapsed = await page.evaluate(async ({ row, content, editor }) => {
+          const find = id => document.querySelector('[data-testid="' + id + '"]');
+          const started = performance.now();
+          find(row).click();
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+          do {
+            await frame();
+            if (/正在读取会话|正在打开会话|正在同步会话/.test(document.body.innerText)) throw Error('Loading text flashed');
+            const field = find(editor);
+            if (field?.checkVisibility() && !field.readOnly && !field.disabled && find(content)?.checkVisibility()) {
+              await frame();
+              return Math.round(performance.now() - started);
+            }
+          } while (performance.now() - started < 1000);
+          throw Error('Conversation not ready: ' + row + ' ' + !!find(content) + ' ' + !!find(editor));
+        }, { row, content, editor });
+        times.push(elapsed);
+        assert.ok(elapsed < 1000);
+      }
+    }
+  } finally {
+    release();
+    await page.unroute('**/api/friends', stall);
+  }
+  console.log('PASS cached group and agent, blocked network, click-to-paint ms', JSON.stringify(times));
+  await id('web-agent-message').first().hover();
+  await id('im-reply-message').first().click();
+  await expect(id('im-reply-preview')).toContainText('取消');
+  await expect(id('web-agent-input')).toBeFocused();
+  await id('im-cancel-reply').click();
+  await expect(id('im-reply-preview')).toHaveCount(0);
   await page.reload();
   await expect(id('web-agent-chat')).toBeVisible();
+  await id('web-agent-message').first().hover();
+  await id('im-reply-message').first().click();
   await id('web-agent-search-toggle').click();
   await id('web-agent-search').fill('不应命中此测试词');
   await send();
   await expect(id('web-agent-search')).toHaveCount(0);
   await expect(id('feedback-confirm')).toBeVisible();
+  await expect(id('im-reply-quote')).toHaveCount(1);
+  await id('im-reply-quote').click();
+  await expect(id('web-agent-message').first()).toBeFocused();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(evidence, 'mobile.png') });
   await expect(id('feedback-confirm')).toBeInViewport();

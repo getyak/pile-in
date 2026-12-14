@@ -1,3 +1,6 @@
+import { quotedText, resolveQuotes } from "./agent-quote";
+import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
+import { useConversationPages } from "./FriendsAccount";
 import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
@@ -102,13 +105,34 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   const [runners, setRunners] = useState<PairedRunner[]>([]);
   const [catalogRead, setCatalogRead] = useState(false);
   const [selected, setSelected] = useState(conversationId || "");
-  const [chat, setChat] = useState<Chat>();
+  const pages = useConversationPages(accountScope);
+  const [chat, setChat] = useState<Chat | undefined>(() => conversationId ? pages?.peek<Chat>("runner/" + conversationId) : undefined);
+  const [verified, setVerified] = useState(false);
   const [setupOpen, setSetupOpen] = useState(initiallySetupOpen);
   const setupId = useId();
   const [platform, setPlatform] = useState<PairedRunner["platform"] | "">("");
   const [pair, setPair] = useState<Pair>();
   const [harness, setHarness] = useState<PairedRunner["harness"]>("codex");
   const [initialDraft] = useState(() => conversationId ? storedDraft(accountScope, conversationId) : defaultDraft);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const [reply, setReply] = useState<ReplyTarget>();
+  const quotes = resolveQuotes(chat?.turns ?? []);
+  function target(id: string, text: string) {
+    return { id, text, name: id.endsWith("/reply") ? chat?.runner.name ?? "" : t("timeline.sender.you") };
+  }
+  function replyAction(id: string, text: string) {
+    return !chat?.runner.revoked && !awaiting.current && <ReplyAction onReply={() => {
+      setReply(target(id, text));
+      composer.current?.focus();
+    }} />;
+  }
+  function question(turn: Turn) {
+    const quote = quotes.get(turn.id + "/question");
+    return <>
+      {quote && <ReplyQuote target={target(quote.id, quote.text)} jump={jumpToQuote} />}
+      <span>{quote?.body ?? turn.text}</span>{replyAction(turn.id + "/question", quote?.body ?? turn.text)}
+    </>;
+  }
   const [draft, setDraft] = useState(initialDraft.text);
   const [pendingSend, setPendingSend] = useState(initialDraft.pending);
   const [sessionInvalid, setSessionInvalid] = useState(false);
@@ -170,10 +194,15 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         ]);
         if (controller.signal.aborted || request !== latest.current) return;
         if (state) { setRunners(state); setCatalogRead(true); }
+        setVerified(!!current);
+        if (current) pages?.put("runner/" + current.runner.id, current);
         setChat(previous => latestChat(previous, current));
         setConnectionError("");
       } catch (error) {
         if (!controller.signal.aborted && request === latest.current) {
+          setVerified(false);
+          setChat(undefined);
+          if (selected) pages?.forget("runner/" + selected);
           setConnectionError(message(error));
           sessionFailed(error);
         }
@@ -238,6 +267,8 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     const saved = drafts.current.get(runnerId) || storedDraft(accountScope, runnerId);
     selectPending(saved.pending);
     loadingScroll.current = null;
+    setReply(undefined);
+    setVerified(false);
     setSelected(runnerId);
     setChat(undefined);
     setDraft(saved.text);
@@ -250,6 +281,8 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     const next = await readChat(accountScope, runnerId);
     if (request !== latest.current) return;
     setRunners(previous => previous.map(runner => runner.id === next.runner.id ? next.runner : runner));
+    setVerified(true);
+    pages?.put("runner/" + runnerId, next);
     setChat(previous => latestChat(previous, next));
   }
 
@@ -268,10 +301,11 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   }
 
   function send() {
-    if (!chat || applying.current || sessionInvalid || committed || awaiting.current?.jobId) return;
+    if (!verified || !chat || applying.current || sessionInvalid || committed || awaiting.current?.jobId) return;
     const runnerId = chat.runner.id;
     const retry = awaiting.current && !awaiting.current.abandoned ? awaiting.current : null;
-    const text = draft.trim();
+    const text = quotedText(draft, reply);
+    if (text.length > 4000) { setError(t("message.selection.tooLong")); return; }
     // An abandoned send keeps its client id, so retyping the same text cannot run the request twice.
     const reused = pendingSend?.abandoned && pendingSend.text === text
       ? { clientId: pendingSend.clientId, text, detached: true as const } : null;
@@ -284,6 +318,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         setError(t("friends.group.draftSaveFailed"));
         return;
       }
+      setReply(undefined);
       selectPending(input);
       setDraft("");
     }
@@ -426,7 +461,6 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     {(error || connectionError) && <div className="friends-error" role="alert" data-testid="runner-error">{error || connectionError}</div>}
     {management}
     {!sessionInvalid && <>
-      {selected && !chat && !connectionError && <small role="status">{t("runner.loading")}</small>}
       {chat && <MessageActions scope={JSON.stringify([accountScope, chat.runner.id])} rows={turnRows(chat.turns)}><section className="friends-chat runner-conversation" data-testid="runner-chat">
         <div className="friends-row">
           <span><strong>{chat.runner.name}</strong><small>{pairedRunnerSummary(chat.runner)}</small>
@@ -450,8 +484,8 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>{t("runner.loadOlder")}</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
-            <div className="friends-message mine"><span>{turn.text}</span>{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="question" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setError} /></div>
-            {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} />{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="reply" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply} onError={setError} /></div>}
+            <div className="friends-message mine" data-message-id={turn.id + "/question"} tabIndex={-1}>{question(turn)}{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="question" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setError} /></div>
+            {turn.reply && <div className="friends-message" data-message-id={turn.id + "/reply"} tabIndex={-1} data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} />{replyAction(turn.id + "/reply", turn.reply)}{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="reply" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply} onError={setError} /></div>}
             {turn.status === "failed" && <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>}
             {turn.status !== "failed" && turn.status !== "completed" && <small>{t(turnStatusIds[turn.status])}</small>}
           </div>)}
@@ -471,16 +505,17 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         </div>
         {pendingSend?.abandoned && <p className="runner-status-note" role="status" data-testid="runner-abandoned-note">
           {t("card.pending.abandonedNote")}</p>}
-        {pendingSend?.abandoned && !committed && draft.trim() && draft.trim() !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
+        {pendingSend?.abandoned && !committed && draft.trim() && quotedText(draft, reply) !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
           {t("card.pending.abandonedChanged")}</p>}
         {!chat.runner.revoked && <form onSubmit={event => { event.preventDefault(); send(); }}>
           <ForwardDraft destination={"runner/" + chat.runner.id} draft={draft} limit={4000} locked={busy || !!pendingRetry || !!committed}
             change={value => { setDraft(value); saveDraft(chat.runner.id, value, awaiting.current); }} />
+          {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
             ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
             : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}
-              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!waiting && !chat.runner.ready) || !draft.trim()} />}>
-            <textarea rows={1} maxLength={4000} data-testid="runner-message" value={draft}
+              disabled={!verified || busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!waiting && !chat.runner.ready) || !draft.trim()} />}>
+            <textarea ref={composer} rows={1} maxLength={4000} data-testid="runner-message" value={draft}
               aria-label={t("runner.composerTarget", { name: chat.runner.name })} placeholder={t("runner.composerTarget", { name: chat.runner.name })}
               onKeyDown={submitComposerOnEnter}
               onChange={event => { setDraft(event.target.value); saveDraft(chat.runner.id, event.target.value, awaiting.current); }} />

@@ -24,7 +24,7 @@ const fields = {
   cancel: ['agentId', 'jobId'],
   acknowledge: ['agentId', 'jobId'],
   recheck: ['agentId', 'jobId'],
-  retry: ['agentId', 'jobId'],
+  retry: ['agentId', 'jobId', 'processorVersion'],
 };
 const invalid = () => new APIError(400, 'web_agent_input', t('servererrors.webAgentInput'));
 // A refused search names the search term, so a reader does not go looking for a problem in their message.
@@ -505,7 +505,8 @@ export class WebAgentService {
 
   // Only a turn the remote already failed or refused may run again, and it runs as a new turn with the same
   // question and attachments. An unknown result still needs its review, so it cannot be retried from here.
-  retry(owner, { agentId: agent, jobId: id }, binding, hosted) {
+  retry(owner, { agentId: agent, jobId: id, processorVersion }, binding, hosted) {
+    if (!hosted && processorVersion !== undefined) throw invalid();
     if (typeof id !== 'string' || !jobId.test(id)) throw invalid();
     const row = this.db.prepare('SELECT question, files_json, status FROM web_agent_turns WHERE owner=? AND agent=? AND id=? AND cleared_at IS NULL')
       .get(owner, agent, id);
@@ -514,7 +515,7 @@ export class WebAgentService {
     const clientId = retryClientId(owner, agent, id);
     const input = { agentId: agent, clientId, text: row.question,
       ...(row.files_json && { files: JSON.parse(row.files_json) }),
-      ...(hosted && { processorVersion: hosted.version }) };
+      ...(hosted && { processorVersion }) };
     // A repeated retry finds the turn the first one already created, so it says so instead of looking like a
     // fresh dispatch that changed nothing on screen.
     const existing = this.db.prepare('SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND client_id=? AND cleared_at IS NULL')

@@ -7,9 +7,9 @@ const signedOut = { enabled: true, profile: null, relationships: [], invitation:
 const signedIn = code => ({ ...signedOut, origin, profile: { code, name: code }, auth: { ...signedOut.auth, signedIn: true } });
 const clearedContact = { code: 'Bob', version: 2, alias: '', note: '', labels: [], labelsSet: true, favorite: false, hidden: false };
 function deferred() {
-  let resolve;
-  const promise = new Promise(accept => { resolve = accept; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 test('explicitly cleared contact labels survive both account response shapes', () => {
@@ -167,4 +167,54 @@ test('successful account reads refresh the open conversation even when its revis
   await account.refresh({ fresh: true });
   assert.equal(account.getSnapshot().refreshCount, 2);
   assert.equal(account.getSnapshot().state, state);
+});
+
+test('conversation pages share pending reads and never restore a stale approval or another login', async () => {
+  const account = createFriendsAccountState(async () => signedIn('Alice'));
+  await account.refresh();
+  const { pages } = account.getSnapshot();
+  const request = deferred();
+  const first = pages.read('feedback', () => request.promise);
+  assert.equal(first, pages.read('feedback', () => assert.fail('duplicate fetch')));
+  pages.put('feedback', { state: 'cancelled' });
+  request.resolve({ state: 'draft' });
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.equal(pages.peek('feedback').state, 'cancelled');
+  const delayed = deferred();
+  const previous = pages.read('direct/Bob', () => delayed.promise);
+  account.setBrowserAuthPending(true);
+  assert.equal(pages.peek('feedback'), undefined);
+  delayed.resolve({ messages: [] });
+  await assert.rejects(previous, { name: 'AbortError' });
+  assert.notEqual(account.getSnapshot().pages, pages);
+  assert.equal(account.getSnapshot().pages.peek('direct/Bob'), undefined);
+});
+
+test('a post-send refresh never joins a pre-send poll or surfaces its late error', async () => {
+  const account = createFriendsAccountState(async () => signedIn('Alice'));
+  await account.refresh();
+  const { pages } = account.getSnapshot();
+  const key = 'group/team';
+  pages.put(key, { messages: [1] });
+  const stale = deferred();
+  const pending = pages.read(key, () => stale.promise);
+  pages.supersede(key);
+  assert.deepEqual(pages.peek(key).messages, [1]);
+  await pages.read(key, async () => ({ messages: [1, 2] }));
+  stale.reject(new Error('stale'));
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(pages.peek(key).messages, [1, 2]);
+});
+
+test('revoked groups and changed relationship versions evict their last page', () => {
+  const account = createFriendsAccountState(async () => signedOut);
+  const alice = { ...signedIn('Alice'), rooms: [{ id: 'weekend', membership: 'joined' }],
+    relationships: [{ person: { code: 'Bob' }, state: 'accepted', version: 2 }] };
+  account.setState(alice);
+  const { pages } = account.getSnapshot();
+  pages.put('group/weekend', {});
+  pages.put('direct/Bob', {});
+  account.setState({ ...alice, rooms: [], relationships: [{ ...alice.relationships[0], version: 3 }] });
+  assert.equal(pages.peek('group/weekend'), undefined);
+  assert.equal(pages.peek('direct/Bob'), undefined);
 });

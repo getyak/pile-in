@@ -173,7 +173,10 @@ struct RoomRootView: View {
         let invitationCount = store.pendingReceivedAgentCount(at: now)
         return TabView(selection: $tab) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: RoomTab.chats) {
-                NavigationStack(path: $chatPath) {
+                NavigationStack(path: Binding(get: { chatPath }, set: { path in
+                    if path.count > chatPath.count, case .chat(let visit) = path.last { store.beganOpening(visit.chatID) }
+                    chatPath = path
+                })) {
                     VStack(spacing: 0) {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
                                      welcome: welcome,
@@ -482,6 +485,7 @@ struct RoomRootView: View {
     }
 
     private func showChat(_ chat: RoomChat) {
+        store.beganOpening(chat.id)
         openedChats[chat.id] = chat
         chatPath = [.chat(.init(chat, store: store))]
         sheet = nil
@@ -790,6 +794,9 @@ private struct RoomChatList: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .task(id: isActive) {
+                            if isActive { await store.prepareChat(chat) }
+                        }
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
                         .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned))
                     }
@@ -885,7 +892,7 @@ private struct RoomChatList: View {
 
     private func openServiceOrChat(_ chat: RoomChat) {
         if chat.id == RoomChat.communityID {
-            if let roomID = store.communityRoomID { openRoom(roomID) }
+            if let roomID = store.communityRoomID { store.beganOpening(roomID); openRoom(roomID) }
         } else {
             openChat(chat)
         }
@@ -909,6 +916,9 @@ private struct RoomChatList: View {
         .accessibilityValue([chat.readAccessibilityValue, chat.directoryPresence?.label].compactMap { $0 }.formatted(.list(type: .and)))
         .accessibilityIdentifier(chat.id == RoomChat.feedbackID ? "room-feedback-contact" : "room-chat-\(chat.id)")
         .roomRowActions(chatActions(chat))
+        .task(id: isActive) {
+            if isActive { await store.prepareChat(chat) }
+        }
         .task(id: previewRequest) {
             if let previewRequest { await store.loadChatPreview(previewRequest) }
         }
@@ -2723,15 +2733,33 @@ struct FeedbackHistory: Decodable, Equatable, Sendable {
     var processing: Bool { items.contains { $0.state == "thinking" || $0.state == "publishing" } }
 
     func timeline(owner: String, agent: String) -> [RoomMessage] {
-        items.flatMap { item -> [RoomMessage] in
+        var originals: [String: String] = [:]
+        func remember(_ text: String, id: String) {
+            originals[text] = originals[text] == nil ? id : ""
+        }
+        return items.flatMap { item -> [RoomMessage] in
             let time = Date(timeIntervalSince1970: item.createdAt / 1000)
             if item.state == "registration" {
                 // Notices and tool results render from the original item. They must
                 // never enter the text selection or forwarding payload.
                 return [RoomMessage(id: item.id, text: "", sender: "", isMine: false, time: time)]
             }
-            var rows = [RoomMessage(id: item.id + "/input", text: item.text, sender: owner, isMine: true, time: time)]
+            // Agent clients send a Markdown quotation. Jump only when there is
+            // a unique earlier original, otherwise keep the full quoted text.
+            var text = item.text
+            var replyTo: String?
+            if text.hasPrefix("> "), let split = text.range(of: "\n\n"), split.upperBound < text.endIndex {
+                let lines = text[..<split.lowerBound].split(separator: "\n", omittingEmptySubsequences: false)
+                let quoted = lines.map { $0.dropFirst(2) }.joined(separator: "\n")
+                if lines.allSatisfy({ $0.hasPrefix("> ") }), let id = originals[quoted], !id.isEmpty {
+                    text = String(text[split.upperBound...])
+                    replyTo = id
+                }
+            }
+            remember(text, id: item.id + "/input")
+            var rows = [RoomMessage(id: item.id + "/input", text: text, sender: owner, isMine: true, time: time, replyTo: replyTo)]
             if let reply = item.reply, !reply.isEmpty {
+                remember(reply, id: item.id + "/reply")
                 rows.append(RoomMessage(id: item.id + "/reply", text: reply, sender: agent, isMine: false, time: time, isAgent: true))
             }
             if item.title != nil || ["thinking", "failed", "uncertain", "publishing"].contains(item.state) {

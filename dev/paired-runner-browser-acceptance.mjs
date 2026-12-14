@@ -355,10 +355,12 @@ try {
     executions, turns: committed,
   }, null, 2));
 
-  // Each text message has a keyboard-accessible Copy action between revoke and the composer.
+  // Each text message exposes Reply, reactions, selection and Copy between revoke and the composer.
   await chat.getByTestId('runner-message').focus();
   const copies = chat.getByTestId('im-message-copy');
+  const replies = chat.getByTestId("im-reply-message");
   const count = await copies.count();
+  await expect(replies).toHaveCount(count);
   assert.ok(count > 0);
   for (let index = count - 1; index >= 0; index--) {
     await page.keyboard.press('Shift+Tab');
@@ -367,6 +369,8 @@ try {
     await expect(chat.getByTestId("message-select").nth(index)).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(chat.getByTestId(/^im-react-/).nth(index)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(replies.nth(index)).toBeFocused();
   }
   await page.keyboard.press('Shift+Tab');
   if (await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'runner-messages') {

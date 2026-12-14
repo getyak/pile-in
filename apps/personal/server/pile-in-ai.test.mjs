@@ -92,9 +92,18 @@ test('official AI is scoped, answers two turns, reserves budget, and retains his
   assert.equal(updated.remaining, 2);
   assert.equal(act('owner', 'chat').turns.length, 2);
   assert.deepEqual(send('owner', 'Remember blue-forest-927', first), firstReceipt);
+  db.prepare("UPDATE web_agent_turns SET status='failed' WHERE id=?").run(other.jobId);
+  for (const processorVersion of [undefined, version]) {
+    assert.throws(() => act('other', 'retry', { jobId: other.jobId, processorVersion }), { code: 'pile_in_ai_processor_changed' });
+  }
+  assert.equal(act('other', 'chat').turns.length, 1);
   const afterChange = send('owner', 'Try the new processor', randomUUID(), updated.version);
   await completed('owner', afterChange.jobId);
   assert.equal(requests[3].payload.messages.length, 2);
+  const retry = { jobId: other.jobId, processorVersion: updated.version };
+  const receipt = act('other', 'retry', retry);
+  assert.deepEqual(act('other', 'retry', retry), { ...receipt, reused: true });
+  await completed('other', receipt.jobId);
 
   await service.close();
   service = new WebAgentService({ db }, accounts, [{ ...changed, deepseek: { ...changed.deepseek, paused: true } }], Date.now);

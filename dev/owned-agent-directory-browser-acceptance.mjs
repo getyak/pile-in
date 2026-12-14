@@ -555,7 +555,8 @@ try {
   await page.route(endpoint, holdRetiredRead);
   try {
     await page.goBack();
-    await expect(chat.getByRole('status')).toHaveText('正在连接来源 Mac…');
+    await expect(chat.getByTestId('web-owned-chat-input')).toBeVisible();
+    await expect(chat).not.toContainText('正在连接来源 Mac…');
     await expect(chat.getByTestId('web-owned-chat-message')).toHaveCount(0);
   } finally {
     releaseRetiredRead.resolve();

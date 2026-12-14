@@ -1,3 +1,6 @@
+import { ReplyPreview, type ReplyTarget } from "./MessageReply";
+import { quotedText, resolveQuotes } from "./agent-quote";
+import { useConversationPages } from "./FriendsAccount";
 import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
@@ -185,7 +188,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const [readingFiles, setReadingFiles] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [historyAction, setHistoryAction] = useState<"export" | "clear">();
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const chatPages = useConversationPages(actorCode);
+  const pageKey = "agent/" + JSON.stringify([agent.id, agent.hosted?.version]);
+  const [cached] = useState(() => chatPages?.peek<History>(pageKey));
+  const [reply, setReply] = useState<ReplyTarget>();
+  const [turns, setTurns] = useState<Turn[]>(() => cached?.turns ?? []);
+  const quotes = resolveQuotes(turns);
   const [hasMore, setHasMore] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [readingOlder, setReadingOlder] = useState(false);
@@ -209,7 +217,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const content = useRef<HTMLDivElement>(null);
   const attach = useRef(true);
   const firstPage = useRef(true);
-  const historyEpoch = useRef(0);
+  const historyEpoch = useRef(cached?.epoch ?? 0);
   const historyActionInFlight = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -232,7 +240,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const preview = matched || attempt?.abandoned ? null : attempt;
   // Only an identical text and attachment set can reuse the stored client id, so anything else becomes a new message.
   const diverged = Boolean(attempt?.abandoned && !matched && (draft.trim() || files.length) &&
-    (attempt.text !== draft.trim() || !sameAttachments(attempt.files, files)));
+    (attempt.text !== quotedText(draft, reply) || !sameAttachments(attempt.files, files)));
 
   // A receipt can arrive after this conversation was left, so a write keeps the one the stored attempt already
   // carries instead of replacing it with this copy's older snapshot. Callers that drop a receipt on purpose pass false.
@@ -348,7 +356,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       window.clearTimeout(timer);
       inFlight = true;
       try {
-        const page = await webAgentAction<History>(actorCode, "chat", { agentId: agent.id }, controller.signal);
+        const fetchPage = () => webAgentAction<History>(actorCode, "chat", { agentId: agent.id });
+        const page = chatPages ? await chatPages.read(pageKey, fetchPage)
+          : await webAgentAction<History>(actorCode, "chat", { agentId: agent.id }, controller.signal);
         if (controller.signal.aborted) return;
         const epoch = page.epoch ?? 0;
         if (epoch < historyEpoch.current) return;
@@ -357,21 +367,25 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         setHistoryHosted(page.hosted);
         setCheckingHosted(false);
         if (cleared) {
+          setReply(undefined);
           olderRequest.current?.abort();
           setReadingOlder(false);
           readReceipts.current.clear();
           resetSearch();
         }
-        setTurns(current => cleared ? page.turns : mergeTurns(current, page.turns));
+        const replacePage = cleared || firstPage.current;
+        setTurns(current => replacePage ? page.turns : mergeTurns(current, page.turns));
         if (firstPage.current || cleared) { setHasMore(page.hasMore); firstPage.current = false; }
         setLoaded(true);
         onConversationReady?.(`agent/${agent.id}`);
         setHistoryError("");
         interval = page.turns.some(active) ? 1800 : 12000;
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") return;
         setCheckingHosted(true);
         if (webSessionChanged(error) || error instanceof RequestError && [403, 404].includes(error.status)) {
+          chatPages?.forget(pageKey);
+          setReply(undefined);
           setTurns([]);
           setSearchPage(undefined);
           searchOlder.current?.abort();
@@ -397,7 +411,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [actorCode, agent.id, onConversationReady, onSessionChanged, refresh]);
+  }, [actorCode, agent.id, chatPages, pageKey, onConversationReady, onSessionChanged, refresh]);
 
   useEffect(() => () => olderRequest.current?.abort(), []);
 
@@ -425,7 +439,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
 
   useEffect(() => {
     const node = list.current;
-    if (searchActive || clearConfirm || !node || !turns.some(turn => turn.readVersion !== undefined)) return;
+    if (!loaded || searchActive || clearConfirm || !node || !turns.some(turn => turn.readVersion !== undefined)) return;
     let frame = 0;
     let disposed = false;
     const check = () => {
@@ -473,7 +487,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       window.removeEventListener("resize", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [actorCode, agent.id, clearConfirm, onRead, onSessionChanged, searchActive, turns]);
+  }, [actorCode, agent.id, clearConfirm, loaded, onRead, onSessionChanged, searchActive, turns]);
 
   useLayoutEffect(() => {
     if (!list.current || searchActive) return;
@@ -534,7 +548,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   async function send(event: FormEvent) {
     event.preventDefault();
     if (readingFiles || historyActionInFlight.current || clearConfirm) return;
-    const text = liveDraft.current.trim();
+    const text = quotedText(liveDraft.current, reply);
     if (text.length > 4000) { setActionError(t("message.selection.tooLong")); return; }
     const current = liveOutbox.current;
     const pending = current.attempt && !current.attempt.abandoned ? current.attempt : null;
@@ -560,6 +574,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           { agentId: agent.id, jobId: currentJob, ...sendPayload(input) });
         if (!mounted.current) return;
         if (result.accepted) {
+          chatPages?.supersede(pageKey);
           if (liveDraft.current.trim() === text) updateDraft("");
           setActionError("");
           setRefresh(value => value + 1);
@@ -588,6 +603,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       setActionError(t("friends.group.draftSaveFailed"));
       return;
     }
+    setReply(undefined);
+    resetSearch();
     updateDraft("");
     setFiles([]);
     setActionError("");
@@ -602,6 +619,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     attach.current = true;
     try {
       const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
+      chatPages?.supersede(pageKey);
       // A reopened conversation owns a new copy of the outbox, so an unmounted send merges its receipt by client id.
       // Nothing is mounted to report a failed write, so the next copy that opens has to read the receipt itself.
       if (!mounted.current) { mergeStoredReceipt(draftKey, input.clientId, result); return; }
@@ -667,6 +685,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         readReceipts.current.clear();
         resetSearch();
         onRead();
+        chatPages?.forget(pageKey);
+        setReply(undefined);
         setTurns([]);
         setHasMore(false);
         setReadingOlder(false);
@@ -697,14 +717,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   }
 
   const [retryReused, setRetryReused] = useState(false);
+  const jobReady = loaded && !historyError && !checkingHosted && (!agent.hosted || !!historyHosted);
   async function updateJob(action: JobAction, id: string) {
-    if (jobActionInFlight.current) return;
+    if (jobActionInFlight.current || !jobReady || (action === "retry" && hostedUnavailable)) return;
     jobActionInFlight.current = true;
     setJobAction({ id, action });
     setActionError("");
     setRetryReused(false);
     try {
-      const result = await webAgentAction<{ jobId?: string; reused?: boolean }>(actorCode, action, { agentId: agent.id, jobId: id });
+      const result = await webAgentAction<{ jobId?: string; reused?: boolean }>(actorCode, action, {
+        agentId: agent.id, jobId: id, ...(action === "retry" && historyHosted && { processorVersion: historyHosted.version }),
+      });
+      chatPages?.supersede(pageKey);
       setRetryReused(action === "retry" && result?.reused === true);
       setRefresh(current => current + 1);
     } catch (error) {
@@ -762,6 +786,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       ? { ...turn, [command.part + "Reaction"]: command.emoji ?? undefined } : turn;
     try {
       await webAgentAction(actorCode, "react", { agentId: agent.id, ...command });
+      const cached = chatPages?.peek<History>(pageKey);
+      if (cached) chatPages?.put(pageKey, { ...cached, turns: cached.turns.map(update) });
+      else chatPages?.supersede(pageKey);
       setTurns(previous => previous.map(update));
       return true;
     } catch (error) {
@@ -772,7 +799,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   };
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
-    <AgentTurn turn={turn} name={agent.name} interactive={interactive} disableLinks={Boolean(hosted)}
+    <AgentTurn turn={turn} name={agent.name} quote={interactive ? quotes.get(turn.id + "/question") : undefined}
+      onReply={target => { setReply(target); composerInput.current?.focus(); }} interactive={interactive} disableLinks={Boolean(hosted)}
       questionActions={<>{interactive && <TurnReaction turn={turn} part="question" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}</>} attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}
       time={<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time>}
       replyActions={<>{interactive && turn.reply && <TurnReaction turn={turn} part="reply" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />}
@@ -786,14 +814,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
       <span>{turn.error ? (turn.status === "failed" || turn.status === "running" ? t("webchat.status.withError", { status: statusLabel(turn.status), error: turn.error }) : turn.error) : statusLabel(turn.status)}</span>
-      {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
+      {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={!jobReady || hostedUnavailable || Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
         {jobAction?.id === turn.id && jobAction.action === "retry" ? t("webchat.turn.retrying") : t("common.retry")}
       </button>}
       {interactive && turn.needsReview && <>
-        {turn.canRecheck && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-recheck" onClick={() => void updateJob("recheck", turn.id)}>
+        {turn.canRecheck && <button type="button" className="web-button" disabled={!jobReady || Boolean(jobAction)} data-testid="web-agent-recheck" onClick={() => void updateJob("recheck", turn.id)}>
           {jobAction?.id === turn.id && jobAction.action === "recheck" ? t("webchat.turn.rechecking") : t("webchat.turn.recheck")}
         </button>}
-        <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-acknowledge" onClick={() => void updateJob("acknowledge", turn.id)}>
+        <button type="button" className="web-button" disabled={!jobReady || Boolean(jobAction)} data-testid="web-agent-acknowledge" onClick={() => void updateJob("acknowledge", turn.id)}>
           {hosted ? t("webchat.turn.acknowledgeHosted") : t("webchat.turn.acknowledge")}
         </button>
       </>}
@@ -831,7 +859,6 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     }}>
         {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? t("webchat.search.loadingOlder") : t("runner.loadOlder")}</button>}
         {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>{t("common.retry")}</button></div>}
-        {!loaded && !historyError && <p className="web-empty-line" role="status">{t("webchat.history.loading")}</p>}
         {loaded && turns.length === 0 && !preview && !queued.length && (hosted ? <div className="web-hosted-intro">
           <p>{t("webchat.empty.intro", { name: agent.name })}</p>
           {hosted.state === "ready" && <div className="web-hosted-suggestions">
@@ -892,7 +919,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           <a href="/privacy#pile-in-ai" target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">{t("webchat.hosted.privacy")}</a>
         </p>
         <p data-testid="web-pile-in-ai-status" role="status">
-          {checkingHosted || !historyHosted ? t("webchat.hosted.checking") : hostedStatus(hosted)}
+          {checkingHosted || !historyHosted ? null : hostedStatus(hosted)}
         </p>
         {onOpenGuide && <button type="button" className="web-button" onClick={onOpenGuide} data-testid="web-pile-in-ai-guide">{t("webchat.hosted.guide")}</button>}
       </div>}
@@ -917,6 +944,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         </li>)}
       </ul>}
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
+      {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
       <AgentComposer name={agent.name} input={composerInput} draft={draft} change={updateDraft} routing={routing}
         onPaste={routing ? undefined : paste.onPaste} tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
