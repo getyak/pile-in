@@ -884,7 +884,7 @@ test('a new Friends group message notifies each joined recipient device once wit
   assert.notEqual(notices[0].collapseId, notices[1].collapseId);
   for (const { payload } of notices) {
     assert.deepEqual(payload, {
-      aps: { alert: { title: 'Pile In', body: '收到一条好友群消息' }, sound: 'default', 'thread-id': `group-${groupId}` },
+      aps: { alert: { title: 'Pile In', body: '新消息' }, sound: 'default', 'thread-id': `group-${groupId}` },
       kind: 'group', noticeId: groupId, recipientCode: recipient.code, recipientService: digest(origin()),
     });
   }
@@ -1645,6 +1645,52 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.deepEqual((await read()).thread.messages, rows.slice(0, 2));
   assert.equal((await call('owned-workspace-withdraw', mac.token, { ...actor, epoch: 3 })).status, 200);
   assert.equal((await read()).status, 404);
+});
+
+test('iPhone previews bind each unread message and its sender to the receiving login and conversation', async t => {
+  const { call, login, notices, origin, databasePath } = await fixture(t, () => 503);
+  const sender = await login('sender'), recipient = await login('recipient');
+  const groupId = await joinedGroup(call, sender, recipient);
+  const alias = '林同学';
+  assert.equal((await call('contact-preferences-set', recipient.token, {
+    actorCode: recipient.code, version: 0, code: sender.code, alias, note: '', labels: [], favorite: false, hidden: false,
+  })).status, 200);
+  assert.equal((await call('mobile-push-register', recipient.token, { token: 'ab'.repeat(32), deviceMessages: 1,
+    groupMessages: 1, pushEnvironment: 'production' })).status, 200);
+  const direct = '今晚七点见 👋', group = '周四的设计稿';
+  assert.equal((await call('send', sender.token, { code: recipient.code, text: direct, clientId: randomUUID() })).status, 200);
+  assert.equal((await call('group-send', sender.token, { groupId, text: group, clientId: randomUUID() })).status, 200);
+  const { createDecipheriv, createHmac } = await import('node:crypto');
+  function open(payload, token, kind) {
+    const key = createHmac('sha256', digest(token)).update('pile-in/device-preview/v1').digest();
+    const bytes = Buffer.from(payload.preview, 'base64');
+    const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+    decipher.setAAD(Buffer.from([digest(origin()), recipient.code, payload.noticeId, kind].join('\n')));
+    decipher.setAuthTag(bytes.subarray(-16));
+    return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]));
+  }
+  assert.equal(notices.length, 2);
+  for (const { payload } of notices) {
+    assert.equal(payload.aps['mutable-content'], 1);
+    assert.ok(Buffer.byteLength(JSON.stringify(payload)) <= 4096);
+    for (const value of [alias, direct, group, 'Friends group']) assert.ok(!JSON.stringify(payload).includes(value));
+    const preview = open(payload, recipient.token, payload.kind);
+    assert.equal(preview.sender, sender.code);
+    assert.equal(preview.name, alias);
+    assert.equal(preview.text, payload.kind === 'group' ? group : direct);
+    assert.equal(preview.group, payload.kind === 'group' ? 'Friends group' : undefined);
+    assert.throws(() => open(payload, sender.token, payload.kind));
+    assert.throws(() => open(payload, recipient.token, 'device'));
+    assert.throws(() => open({ ...payload, noticeId: 'other' }, recipient.token, payload.kind));
+  }
+  const db = new DatabaseSync(databasePath);
+  try {
+    for (const table of ['mobile_push_delivery', 'mobile_push_group_delivery']) {
+      const { payload } = db.prepare(`SELECT payload FROM ${table}`).get();
+      assert.equal(JSON.parse(payload).preview, undefined);
+      for (const value of [alias, direct, group, 'Friends group']) assert.ok(!payload.includes(value));
+    }
+  } finally { db.close(); }
 });
 
 test('offline device first message creates a private inbox row and one encrypted, directional push', async t => {

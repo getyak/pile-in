@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { app, BrowserWindow, Notification, shell } from "electron";
+import { app, BrowserWindow, nativeImage, Notification, shell } from "electron";
 import type { ConversationNotificationMode, PersonalNotificationPreferences, PersonalNotificationTarget } from "@agentstudio/personal/desktop-contract";
 import type { PersonalResponse } from "../shared/personal-api";
 import { PersonalNotificationPolicy, type NotificationThread, type PersonalNotice } from "./personal-notification-policy";
@@ -22,9 +22,10 @@ function readPreferences(path: string): PersonalNotificationPreferences {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
     const entries = Object.entries(parsed?.modes ?? {}).filter((entry): entry is [string, ConversationNotificationMode] =>
       threadIdPattern.test(entry[0]) && isMode(entry[1]));
-    return { enabled: parsed.enabled === true, showName: parsed.showName === true, modes: Object.fromEntries(entries) };
+    return { enabled: parsed.enabled === true, showName: parsed.showName === true,
+      devicePreview: parsed.devicePreview === true, modes: Object.fromEntries(entries) };
   } catch {
-    return { enabled: false, showName: false, modes: {} };
+    return { enabled: false, showName: false, devicePreview: true, modes: {} };
   }
 }
 
@@ -67,15 +68,29 @@ export class PersonalNotifications {
     const { kind, value, threadId } = input as Record<string, unknown>;
     const keys = Object.keys(input);
     if (kind === "state" && keys.length === 1) return this.prefs;
-    if (kind === "device" && keys.length === 4 && typeof threadId === "string" && /^DV-[a-f0-9]{32}$/.test(threadId)) {
-      const { id, name } = input as Record<string, unknown>;
-      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof name !== "string" || name.length > 128) {
+    if (kind === "clear-device-notices" && keys.length === 1) {
+      this.clearDeviceNotices();
+      return this.prefs;
+    }
+    if (kind === "device" && keys.length === 7 && typeof threadId === "string" && /^DV-[a-f0-9]{32}$/.test(threadId)) {
+      const { id, name, text, media, device } = input as Record<string, unknown>;
+      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof name !== "string" || name.length > 128 ||
+          typeof text !== "string" || text.length > 400 || typeof device !== "string" || device.length > 24 ||
+          (media !== "text" && media !== "image" && media !== "file")) {
         throw new Error(t("desktopstatus.notification.invalidSettings"));
       }
-      if (this.enabled && !focused()) this.present({
-        title: this.prefs.showName && name.trim() || "Pile In", body: t("devices.chats.notice"),
-        silent: false, target: { kind, threadId, id },
-      });
+      if (this.enabled && !focused()) {
+        const preview = this.prefs.devicePreview;
+        const fallback = media === "image" ? t("webworkspace.preview.image") :
+          media === "file" ? t("webworkspace.preview.attachment") : t("devices.chats.notice");
+        const symbol = device === "iphone" ? "iphone" : device === "ipad" ? "ipad" :
+          device === "browser" ? "globe" : "laptopcomputer";
+        this.present({
+          title: (preview || this.prefs.showName) && name.replace(/\s+/g, " ").trim() || "Pile In",
+          body: preview ? text.replace(/\s+/g, " ").trim() || fallback : t("devices.chats.notice"),
+          silent: false, target: { kind, threadId, id },
+        }, preview ? symbol : undefined);
+      }
       return this.prefs;
     }
     if (kind === "test" && keys.length === 1 && this.enabled) {
@@ -88,8 +103,9 @@ export class PersonalNotifications {
     }
     const old = this.prefs;
     let next: PersonalNotificationPreferences;
-    if ((kind === "enabled" || kind === "show-name") && keys.length === 2 && typeof value === "boolean") {
-      next = { ...old, ...(kind === "enabled" ? { enabled: value } : { showName: value }) };
+    if ((kind === "enabled" || kind === "show-name" || kind === "device-preview") && keys.length === 2 && typeof value === "boolean") {
+      const field = kind === "enabled" ? "enabled" : kind === "show-name" ? "showName" : "devicePreview";
+      next = { ...old, [field]: value };
     } else if (kind === "mode" && keys.length === 3 && typeof threadId === "string" && threadIdPattern.test(threadId) &&
         isMode(value)) {
       const nextModes = { ...old.modes };
@@ -105,6 +121,7 @@ export class PersonalNotifications {
       rmSync(tmp, { force: true });
     }
     this.prefs = next;
+    if ((old.enabled && !next.enabled) || (old.devicePreview && !next.devicePreview)) this.clearDeviceNotices();
     if (old.enabled && !next.enabled) this.clearLive();
     if (next.enabled && !old.enabled) this.present({ title: "Pile In", body: t("desktopnotification.enabled.body"), silent: true });
     return next;
@@ -168,7 +185,7 @@ export class PersonalNotifications {
     this.batchTimer.unref();
   }
 
-  private present(notice: PersonalNotice) {
+  private present(notice: PersonalNotice, symbol?: string) {
     if (this.stopped) return;
     if (this.log) {
       this.log.shown.push(notice);
@@ -176,9 +193,10 @@ export class PersonalNotifications {
     }
     if (!enabledByPlatform()) return;
     const { title, body, silent, target } = notice;
-    const notification = new Notification({ title, body, silent, ...(target ? { groupId: target.threadId } : {}) });
+    const icon = symbol ? nativeImage.createFromNamedImage(symbol, { pointSize: 40 }) : undefined;
+    const notification = new Notification({ title, body, silent, icon, ...(target ? { groupId: target.threadId } : {}) });
     const release = () => this.live.delete(notification);
-    notification.on("click", () => { if (target) this.open(target); release(); });
+    notification.on("click", () => { if (target && this.live.has(notification)) this.open(target); release(); });
     notification.on("close", release);
     notification.on("failed", release);
     this.live.add(notification);
@@ -199,6 +217,24 @@ export class PersonalNotifications {
 
   ackClick(token: unknown) {
     if (this.pendingClick?.token === token) this.pendingClick = null;
+  }
+
+  private clearDeviceNotices() {
+    if (this.pendingClick?.target.kind === "device") this.pendingClick = null;
+    if (this.log) {
+      this.log.shown = this.log.shown.filter(notice => notice.target?.kind !== "device");
+      return;
+    }
+    for (const notification of this.live) {
+      if (!notification.groupId?.startsWith("DV-")) continue;
+      this.live.delete(notification);
+      notification.close();
+    }
+    // macOS can retain delivered notifications even after their JS handles have closed.
+    if (enabledByPlatform()) void Notification.getHistory().then(history => {
+      const ids = history.filter(item => item.groupId?.startsWith("DV-")).map(item => item.id);
+      if (ids.length) Notification.remove(ids);
+    }).catch(() => {});
   }
 
   private clearLive() {

@@ -2,10 +2,27 @@ import CryptoKit
 import Foundation
 import Security
 
+// Both the chat list and notification extension resolve the same local assets. No avatar URL or
+// login credential is needed while the phone is locked.
+enum RoomPortraitIdentity {
+    static func person(_ id: String) -> String {
+        let people = ["PersonCoral", "PersonSky", "PersonAmber", "PersonViolet", "PersonSilver"]
+        let hash = id.unicodeScalars.reduce(UInt32(2_166_136_261)) { ($0 ^ $1.value) &* 16_777_619 }
+        return people[Int(hash) % people.count]
+    }
+
+    static func device(_ kind: String) -> String {
+        ["mac": "laptopcomputer", "iphone": "iphone", "ipad": "ipad", "browser": "globe"][kind] ?? "display"
+    }
+}
+
 // The extension's own access group holds a derived preview key only. It cannot read the app's login.
 struct DevicePreview: Decodable {
     let name: String
-    let sentAt: Double
+    let sender: String?
+    let device: String?
+    let group: String?
+    let agent: Bool?
     let kind: String
     let text: String
 
@@ -38,16 +55,22 @@ struct DevicePreview: Decodable {
     }
 
     static func open(_ info: [AnyHashable: Any]) -> DevicePreview? {
-        guard info["kind"] as? String == "device", let peer = info["noticeId"] as? String,
-              let owner = info["recipientCode"] as? String, let service = info["recipientService"] as? String,
-              let encoded = info["preview"] as? String, let bytes = Data(base64Encoded: encoded),
-              let box = try? AES.GCM.SealedBox(combined: bytes) else { return nil }
         var query = item
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let key = result as? Data,
-              key.count == 32, let data = try? AES.GCM.open(box, using: SymmetricKey(data: key),
-                authenticating: Data([service, owner, peer].joined(separator: "\n").utf8)) else { return nil }
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let key = result as? Data else { return nil }
+        return decode(info, key: key)
+    }
+
+    static func decode(_ info: [AnyHashable: Any], key: Data) -> DevicePreview? {
+        guard let kind = info["kind"] as? String, ["device", "friend", "group"].contains(kind),
+              let peer = info["noticeId"] as? String,
+              let owner = info["recipientCode"] as? String, let service = info["recipientService"] as? String,
+              let encoded = info["preview"] as? String, let bytes = Data(base64Encoded: encoded),
+              let box = try? AES.GCM.SealedBox(combined: bytes) else { return nil }
+        let route = [service, owner, peer] + (kind == "device" ? [] : [kind])
+        guard key.count == 32, let data = try? AES.GCM.open(box, using: SymmetricKey(data: key),
+              authenticating: Data(route.joined(separator: "\n").utf8)) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 }

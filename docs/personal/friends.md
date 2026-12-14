@@ -230,7 +230,11 @@ Mac 和独立好友页在打开好友面板时长轮询当前账号的修订号�
 
 若普通提醒的 HTTP/2 流在返回响应头前关闭，服务将当次投递标记为未知，按原队列和原标识安排重试，后续提醒可继续投递。 [Node.js HTTP/2 流关闭](https://nodejs.org/api/http2.html#event-close_1)
 
-已登记发布设备的审批源由该设备上报提醒。普通推送只带通用提示、打开所需标识、接收账号和 Friends 源站摘要。设备私聊另带加密预览，通知扩展在目标设备上解密。云端在同一事务中保存设备消息、更新修订号，并为已登记的目标设备排队推送。目标设备离线也能收取，重新连接后通过会话目录和历史接口同步。升级前已入队的提醒在重试时补全范围。点开后 iPhone 核对已提供的范围，再从权威服务读取原会话或审批。群 Agent 的执行回执仍在群聊内查看。 [跨端 Messenger 设计](cross-platform-messenger-design.md) · [iPhone 推送配置](../../apps/ios/README.md#signed-links-and-push)
+已登记发布设备的审批源由该设备上报提醒。普通推送只带通用提示、打开所需标识、接收账号和 Friends 源站摘要。对已登记预览密钥的 iPhone，好友私信、好友群和设备私聊在每次投递前核对原消息的可见范围和未读状态。服务把发送者、群名和这条消息的预览加密后交给 APNs，队列不保留预览。通知扩展在目标设备上解密，按会话分组，用本机头像或设备图标显示身份。读不到密钥时只显示「新消息」。
+
+这里沿用 [Telegram iOS 的通知扩展](https://github.com/TelegramMessenger/Telegram-iOS/blob/master/Telegram/NotificationService/Sources/NotificationService.swift)在本机解析头像的做法，借助 [Apple 通信通知](https://developer.apple.com/videos/play/wwdc2021/10091/)展示发件人。锁屏内容由系统的显示预览设置控制。扩展无需登录凭据，也无需在通知到达时请求服务器。
+
+云端在同一事务中保存设备消息、更新修订号，并为已登记的目标设备排队推送。目标设备离线也能收取，重新连接后通过会话目录和历史接口同步。升级前已入队的提醒在重试时补全范围。点开后 iPhone 核对已提供的范围，再从权威服务读取原会话或审批。群 Agent 的执行回执仍在群聊内查看。 [跨端 Messenger 设计](cross-platform-messenger-design.md) · [iPhone 推送配置](../../apps/ios/README.md#signed-links-and-push)
 
 ### 自有 Agent 运行活动的后台注册
 

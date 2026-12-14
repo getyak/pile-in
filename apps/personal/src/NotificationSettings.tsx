@@ -37,6 +37,11 @@ export function NotificationSettings({ preferences, change }: {
         onChange={event => void run({ kind: "show-name", value: event.target.checked })} />
       <span>{t("preferences.showName")}</span>
     </label>
+    <label className="im-silence-toggle">
+      <input type="checkbox" data-testid="personal-notification-device-preview" checked={preferences.devicePreview} disabled={!preferences.enabled || busy}
+        onChange={event => void run({ kind: "device-preview", value: event.target.checked })} />
+      <span>{t("preferences.devicePreview")}</span>
+    </label>
     <div className="im-notification-actions">
       <button type="button" className="im-secondary" data-testid="personal-notification-test" disabled={!preferences.enabled || busy}
         onClick={() => void run({ kind: "test" })}>{t("preferences.sendTest")}</button>

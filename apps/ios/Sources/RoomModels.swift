@@ -1180,7 +1180,7 @@ struct FriendState: Decodable, Sendable {
         let baseName: String?
         var id: String { code }
         var icon: String {
-            ["mac": "laptopcomputer", "iphone": "iphone", "ipad": "ipad", "browser": "globe"][kind] ?? "display"
+            RoomPortraitIdentity.device(kind)
         }
     }
     var currentDevice: DeviceIdentity? = nil

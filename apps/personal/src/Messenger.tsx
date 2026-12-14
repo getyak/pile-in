@@ -361,13 +361,17 @@ function Messenger() {
   useEffect(() => {
     const login = friendsState?.currentDevice?.code;
     const previous = deviceHeads.current;
+    if (previous && previous.login !== login) {
+      void desktop?.notifications?.({ kind: "clear-device-notices" }).catch(() => {});
+    }
     if (!login || !desktop?.notifications) { deviceHeads.current = undefined; return; }
     const peers = friendsState.devicePeers ?? [];
     deviceHeads.current = { login, heads: new Map(peers.map(peer => [peer.code, peer.lastMessageId])) };
     if (previous?.login !== login) return;
     for (const peer of peers) {
       if (peer.unread && peer.preview?.mine === false && peer.lastMessageId && previous.heads.get(peer.code) !== peer.lastMessageId) {
-        void desktop.notifications({ kind: "device", threadId: peer.code, id: peer.lastMessageId, name: peer.name }).catch(() => {});
+        void desktop.notifications({ kind: "device", threadId: peer.code, id: peer.lastMessageId,
+          name: peer.name, device: peer.kind, media: peer.preview.kind, text: peer.preview.text }).catch(() => {});
       }
     }
   }, [desktop, friendsState]);

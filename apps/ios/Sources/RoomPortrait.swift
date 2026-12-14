@@ -77,8 +77,6 @@ struct RoomAvatar: View {
         let token: Int
     }
 
-    private static let people = ["PersonCoral", "PersonSky", "PersonAmber", "PersonViolet", "PersonSilver"]
-
     var body: some View {
         ZStack {
             Circle().fill(kind == .inbox ? RoomTheme.secondarySurface : RoomTheme.avatarSurface)
@@ -141,8 +139,7 @@ struct RoomAvatar: View {
     }
 
     private func person(_ id: String) -> some View {
-        let hash = id.unicodeScalars.reduce(UInt32(2_166_136_261)) { ($0 ^ $1.value) &* 16_777_619 }
-        return Image(Self.people[Int(hash) % Self.people.count]).resizable().scaledToFill()
+        Image(RoomPortraitIdentity.person(id)).resizable().scaledToFill()
     }
 
     /// Stable colour pair for a name, so an identity without a portrait still reads as the same person.
