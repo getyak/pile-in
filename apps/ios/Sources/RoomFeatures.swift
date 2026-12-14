@@ -51,8 +51,10 @@ struct RoomChatView: View {
     }
     @State private var visibleTailID: String?
     @State private var visibleAgentReplies: Set<String> = []
+    @State private var entryReminder: RoomConversationOpenRead?
     @State private var timelineReadGeneration = 0
     @State private var topVisibleMessageID: String?
+    @State private var followingInitialTail = false
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
     @State private var attemptedLoad = false
@@ -106,13 +108,15 @@ struct RoomChatView: View {
     private var timelineLoad: TimelineLoad {
         TimelineLoad(phase: isActiveChat ? scenePhase : .inactive,
                      friendsGeneration: chat.kind == .agent ? nil : store.friendsTimelineGeneration,
-                     agentActivity: chat.kind == .agent ? chat.time : nil)
+                     agentActivity: chat.kind == .agent ? chat.time : nil,
+                     historyVersion: store.synchronizedHistoryVersion(chat.id))
     }
 
     private struct TimelineLoad: Equatable {
         let phase: ScenePhase
         let friendsGeneration: Int?
         let agentActivity: Date?
+        let historyVersion: String?
     }
 
     private struct VisibleRead: Equatable {
@@ -231,14 +235,14 @@ struct RoomChatView: View {
     }
 
     private var visibleAgentRead: VisibleAgentRead? {
-        guard canObserveTimeline, timelineReadGeneration > 0, let tail = store.agentReadTail(in: chat),
+        guard canObserveTimeline, let tail = store.agentReadTail(in: chat),
               visibleAgentReplies.contains(tail.messageID) else { return nil }
         return .init(tail: tail, sessionID: store.accountSessionID)
     }
 
     private var openRead: OpenRead? {
-        guard canObserveTimeline, timelineReadGeneration > 0, let ticket = manualUnreadAtOpen,
-              store.hasFreshReadTimeline(in: chat), store.canClearManualUnread(ticket, in: chat) else { return nil }
+        guard canObserveTimeline, let ticket = entryReminder, store.canClearManualUnread(ticket, in: chat),
+              store.hasFreshReadTimeline(in: chat) || (chat.kind == .agent && !messages.isEmpty) else { return nil }
         return .init(ticket: ticket, generation: timelineReadGeneration)
     }
 
@@ -362,6 +366,7 @@ struct RoomChatView: View {
     private struct TimelineViewport: Equatable {
         let height: CGFloat
         let atEnd: Bool
+        let missingBottom: CGFloat
     }
 
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
@@ -374,27 +379,46 @@ struct RoomChatView: View {
                 .frame(maxWidth: .infinity)
         }
         .roomChatTimestampSwipe(reveal: $timestampReveal)
-        .scrollPosition(id: $topVisibleMessageID, anchor: .top)
+        .scrollPosition(id: followingInitialTail ? .constant("timeline-bottom") : $topVisibleMessageID,
+                        anchor: followingInitialTail ? .bottom : .top)
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { followingInitialTail = false }
+        }
+        .onChange(of: isActiveChat, initial: true) { _, active in
+            if active, chat.kind == .agent {
+                followingInitialTail = true
+                topVisibleMessageID = nil
+            } else {
+                followingInitialTail = false
+            }
+        }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
+        .defaultScrollAnchor(followingInitialTail || nearBottom ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .sensoryFeedback(.impact(weight: .light), trigger: incomingFeedback)
         // Use the position before the viewport shrinks. By the time a keyboard animation
         // finishes, the old last row may be well outside the visible region.
         .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
             TimelineViewport(height: geometry.containerSize.height,
-                             atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40)
+                             atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40,
+                             missingBottom: followingInitialTail ? max(0, geometry.contentSize.height - geometry.visibleRect.maxY) : 0)
         } action: { previous, current in
-            if previous.atEnd, current.height < previous.height, !current.atEnd {
+            // Lazy row estimates can change after the navigation transition. Follow the
+            // measured end until the reader takes control, including on a warm re-entry.
+            if followingInitialTail, isActiveChat, current.height > 0, current.missingBottom > 12 {
+                scroll.scrollTo("timeline-bottom", anchor: .bottom)
+            } else if previous.atEnd, current.height < previous.height, !current.atEnd {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
             }
         }
         .onChange(of: sendFeedback) {
             withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
         }
-        .onChange(of: rows.last?.id) { _, latest in
-            if latest != nil, nearBottom {
+        .onChange(of: rows.last?.id, initial: chat.kind == .agent) { _, latest in
+            if latest != nil, followingInitialTail, chat.kind == .agent {
+                scroll.scrollTo("timeline-bottom", anchor: .bottom)
+            } else if latest != nil, nearBottom {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
             }
         }
@@ -414,6 +438,7 @@ struct RoomChatView: View {
         }
         .onChange(of: nearBottom) { _, isNear in
             if isNear { unseenCount = 0 }
+            else if followingInitialTail, isActiveChat { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
         }
         .confirmationDialog("Remove this pending message?", isPresented: Binding(
             get: { uncertainTextRemoval != nil },
@@ -660,6 +685,7 @@ struct RoomChatView: View {
             textAttachmentDraftScope = scope
         }
         .onDisappear {
+            followingInitialTail = false
             clearMediaPreview()
             clearTextAttachmentDraft()
             excerptReview = nil
@@ -781,9 +807,14 @@ struct RoomChatView: View {
             guard let agentRead else { return }
             store.observeAgentRead(chat, tail: agentRead.tail, sessionID: agentRead.sessionID)
         }
-        .task(id: opened) {
+        .onAppear {
+            // NavigationLink can be built before a swipe action sets a reminder.
+            // Freeze the version at entry. A reminder set while reading belongs to a later visit.
+            entryReminder = store.manualUnreadAtOpen(chat) ?? manualUnreadAtOpen
+        }
+        .onChange(of: opened, initial: true) { _, opened in
             guard let opened else { return }
-            await store.clearManualUnread(opened.ticket, in: chat)
+            store.acknowledgeVisit(opened.ticket, in: chat)
         }
         .onChange(of: store.messages[chat.id] == nil) { _, unavailable in
             if unavailable {
@@ -806,7 +837,8 @@ struct RoomChatView: View {
             while !Task.isCancelled {
                 do {
                     // Friends timelines also refresh on a new account revision.
-                    try await Task.sleep(for: .seconds(chat.kind == .agent ? 3 : 20))
+                    let synced = store.synchronizedHistoryVersion(chat.id) != nil && store.hasFreshReadTimeline(in: chat)
+                    try await Task.sleep(for: .seconds(chat.kind == .agent && (!synced || store.agentMessageQueued(in: chat)) ? 3 : 20))
                 } catch {
                     return
                 }
@@ -833,6 +865,7 @@ struct RoomChatView: View {
                               opening: groupPinJump?.messageID, onOpen: { id in
             guard groupPinAccess == access, groupPinJump == nil else { return }
             if let message = messages.first(where: { $0.id == id }) {
+                followingInitialTail = false
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo(message.timelineID, anchor: .center) }
             } else {
                 groupPinJump = GroupPinJump(access: access, messageID: id)
@@ -922,7 +955,10 @@ struct RoomChatView: View {
                                                   usesMarkdownBlocks: false, onJump: {}, onReply: nil,
                                                   onCopy: { UIPasteboard.general.string = entry.message.text },
                                                   onShare: nil, reactions: nil, onOpenPhoto: nil)
-                                if sendingAgentID != entry.message.id {
+                                if store.agentMessageQueued(in: chat) {
+                                    Text("Queued for Mac").font(.footnote).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                } else if sendingAgentID != entry.message.id {
                                     HStack {
                                         Text("Send unconfirmed")
                                         Button("Retry") { transmitAgentMessage(entry.message) }
@@ -1083,7 +1119,7 @@ struct RoomChatView: View {
             RoomMessageBubble(message: row, showsSender: false, quote: quote,
                               avatar: store.avatar(for: row, in: chat), senderKind: .person, store: store,
                               usesMarkdownBlocks: false, onJump: {
-                                  if let quote { scroll.scrollTo(quote.timelineID, anchor: .center) }
+                                  if let quote { followingInitialTail = false; scroll.scrollTo(quote.timelineID, anchor: .center) }
                               }, onReply: nil, onCopy: { UIPasteboard.general.string = row.text },
                               onShare: nil, reactions: nil, onOpenPhoto: nil,
                               direct: chat.kind == .friend, isPendingText: true)
@@ -1312,6 +1348,7 @@ struct RoomChatView: View {
                 usesMarkdownBlocks: message.isAgent || (chat.kind == .agent && !message.isMine),
                 onJump: {
                     if let quote {
+                        followingInitialTail = false
                         withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo(quote.timelineID, anchor: .center) }
                     }
                 }, onReply: canQuote(message) ? {

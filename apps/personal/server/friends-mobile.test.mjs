@@ -1535,3 +1535,60 @@ test('a claimed send remains unknown when access is lost, and a missing queue ke
   assert.deepEqual(await call('owned-workspace-send-status', mac.token, next), { status: 200, state: 'unknown' });
   assert.deepEqual(await call('owned-workspace-send-claim', mac.token, ready), { status: 200, request: null });
 });
+
+test('owned history resumes verified prefixes, survives offline restarts and never crosses accounts or epochs', async t => {
+  const { call, login, addTime, restart } = await fixture(t);
+  const mac = await login('mirror');
+  addTime(61_000);
+  const phone = await login('mirror');
+  const other = await login('other');
+  const actor = { actorCode: mac.code, sourceId };
+  const scope = { ...actor, threadId: 'chat', agentId: 'codex' };
+  const agent = { id: scope.agentId, name: 'Codex', description: '', status: 'ready' };
+  const published = await call('mobile-source-publish', mac.token, { sourceId, sourceName: 'Mac', agents: [agent] });
+  assert.equal(published.historyProtocol, 1);
+  assert.equal((await call('owned-workspace-claim', mac.token, { ...actor, epoch: 1, claim: randomToken() })).status, 200);
+  const rows = ['user', 'assistant', 'user', 'assistant'].map((role, i) =>
+    ({ id: 'm' + i, role, text: 'test ' + i, createdAt: new Date(i).toISOString() }));
+  const hash = n => rows.slice(0, n).reduce((h, m) => digest(h + JSON.stringify(m)), digest(''));
+  const index = (generation, previous, n) => call('mobile-source-thread-index', mac.token, {
+    ...actor, generation, previous, complete: true, batch: 0,
+    threads: [{ id: scope.threadId, agentId: agent.id, title: 'Chat', updatedAt: n,
+      readSequence: n / 2, readBaseline: 0, historyVersion: hash(n) }],
+  });
+  const append = (generation, start, end, complete, token = mac.token) => call('owned-history-append', token,
+    { ...scope, generation, previousHash: hash(start), messages: rows.slice(start, end), complete });
+  const read = (extra = {}, device = phone) => call('owned-history-read', device.token, { ...scope, actorCode: device.code, ...extra });
+  assert.equal((await index('first', null, 2)).status, 200);
+  assert.equal((await append('first', 0, 1, false, phone.token)).status, 404);
+  assert.equal((await append('first', 0, 1, true)).status, 409);
+  assert.equal((await append('first', 0, 1, false)).hash, hash(1));
+  assert.equal((await read()).pending, true);
+  assert.equal((await append('first', 1, 2, true)).hash, hash(2));
+  assert.equal((await append('first', 1, 2, true)).hash, hash(2));
+  assert.deepEqual((await read()).thread.messages, rows.slice(0, 2));
+  assert.equal((await read({}, other)).status, 404);
+  assert.equal((await read({ agentId: 'other' })).status, 404);
+  assert.deepEqual((await index('second', 'first', 4)).checkpoints, [{ id: 'chat', position: 2, hash: hash(2) }]);
+  assert.equal((await append('first', 2, 4, true)).status, 409);
+  assert.equal((await append('second', 2, 4, true)).hash, hash(4));
+  const key = 'workspace/' + sourceId + '/chat';
+  const observe = sequence => call('conversation-read', phone.token, { actorCode: mac.code, key, operation: 'observe', sequence });
+  assert.equal((await observe(3)).status, 409);
+  assert.equal((await observe(2)).read.sequence, 2);
+  assert.equal((await observe(1)).read.sequence, 2);
+  const manual = await call('conversation-read', mac.token, { actorCode: mac.code, key, operation: 'mark-unread', version: 0 });
+  assert.equal(manual.read.manualUnread, true);
+  assert.equal((await observe(2)).read.manualUnread, true);
+  assert.equal((await call('owned-workspace-withdraw', mac.token, { ...actor, epoch: 2, offline: true })).status, 200);
+  await restart();
+  const delta = await read({ afterHash: hash(2) });
+  assert.equal(delta.online, false);
+  assert.deepEqual(delta.thread.messages, rows.slice(2));
+  assert.equal(delta.delta, true);
+  assert.deepEqual((await read({ afterHash: hash(4) })).thread.messages, []);
+  assert.deepEqual((await read({ afterHash: digest('missing') })).thread.messages, rows);
+  assert.deepEqual((await read({ beforeMessageId: 'm2' })).thread.messages, rows.slice(0, 2));
+  assert.equal((await call('owned-workspace-withdraw', mac.token, { ...actor, epoch: 3 })).status, 200);
+  assert.equal((await read()).status, 404);
+});

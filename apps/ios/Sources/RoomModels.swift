@@ -1391,6 +1391,8 @@ struct RoomCachedTimeline: Codable, Equatable, Sendable {
     let scope: String
     let messages: [RoomMessage]
     let olderCursor: String?
+    var historyVersion: String?
+    var replySequence: Int?
 
     init(scope: String, messages: [RoomMessage], olderCursor: String?) {
         self.scope = scope
@@ -1483,7 +1485,8 @@ struct SourceState: Decodable, Sendable {
             let textAttachments: [RoomOwnedTextAttachmentSummary]
 
             let reactions: [RoomFriendReaction]?
-            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments, reactions }
+            let outgoingClientId: String?
+            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments, reactions, outgoingClientId }
 
             init(from decoder: any Decoder) throws {
                 let value = try decoder.container(keyedBy: CodingKeys.self)
@@ -1492,6 +1495,7 @@ struct SourceState: Decodable, Sendable {
                 text = try value.decode(String.self, forKey: .text)
                 createdAt = try value.decodeIfPresent(Date.self, forKey: .createdAt)
                 reactions = try value.decodeIfPresent([RoomFriendReaction].self, forKey: .reactions)
+                outgoingClientId = try value.decodeIfPresent(String.self, forKey: .outgoingClientId)
                 let attachments = try? value.decode([RoomOwnedTextAttachmentSummary].self, forKey: .textAttachments)
                 textAttachments = Array((attachments ?? []).prefix(20).filter(\.isValid))
             }
@@ -1701,6 +1705,8 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
         let readBaseline: Int?
 
         var appearance: RoomAgentAppearance? = nil
+
+        var historyVersion: String? = nil
 
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }

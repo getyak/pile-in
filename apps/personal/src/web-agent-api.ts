@@ -37,6 +37,8 @@ export type OwnedWorkspaceThread = {
   id: string;
   title: string;
   readRequestId?: string;
+  historyVersion?: string;
+  historyCursor?: string;
   directories?: { name: string; key: string; tag: string }[];
   truncated?: boolean;
   readSequence?: number;
@@ -46,6 +48,7 @@ export type OwnedWorkspaceThread = {
 };
 
 export type OwnedThreadIndexEntry = {
+  historyVersion?: string;
   id: string;
   agentId: string;
   sourceId: string;
@@ -111,6 +114,28 @@ export async function readOwnedDirectories(actorCode: string, source: OwnedAgent
 
 export function removeOwnedAgentSource(actorCode: string, sourceId: string, signal: AbortSignal) {
   return api<{ ok: true }>("/friends", { action: "owned-agent-source-remove", actorCode, sourceId }, "POST", signal);
+}
+
+export async function readOwnedHistory(actorCode: string, sourceId: string, agentId: string, threadId: string,
+  signal: AbortSignal, previous?: OwnedWorkspaceThread, beforeMessageId?: string) {
+  const afterHash = previous?.id === threadId ? previous.historyVersion : undefined;
+  const page = await ownedFriendsAction<{ pending?: boolean; version: string; online: boolean; delta?: true;
+    thread: OwnedWorkspaceThread & { agentId: string } }>(actorCode, {
+    action: "owned-history-read", sourceId, agentId, threadId, ...(afterHash && { afterHash }),
+    ...(beforeMessageId && { beforeMessageId }),
+  }, signal);
+  if (page.pending) return undefined;
+  if (!page.version || page.thread?.id !== threadId || page.thread.agentId !== agentId ||
+      (page.delta && !afterHash)) throw ownedWorkspaceRejected();
+  const thread: OwnedWorkspaceThread = { ...page.thread, historyVersion: page.version };
+  if (page.delta && previous) {
+    thread.messages = [...previous.messages, ...thread.messages];
+    thread.historyCursor = previous.historyCursor;
+    thread.truncated = previous.truncated;
+    if (previous.historyVersion === page.version) thread.readRequestId = previous.readRequestId;
+    if (page.online) thread.directories = previous.directories;
+  }
+  return { thread, online: page.online };
 }
 
 export async function openOwnedWorkspaceThread(

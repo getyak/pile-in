@@ -1130,6 +1130,15 @@ test('signed-in iPhone and Web use an unconfigured Mac Agent on its original thr
     reply.body.threads?.some(thread => thread.id === original.id && thread.readSequence === 1));
   assert.equal(updatedIndex.body.threads.find(thread => thread.id === original.id).readBaseline, 0);
 
+  const sync = enabled => desktop('/friends', { action: 'local-history-sync', expectedProfileCode: actorCode,
+    origin: friends.origin, sourceId: source.id, enabled });
+  const history = (device, extra) => action('owned-history-read', { ...scope, agentId, threadId: original.id, ...extra }, device);
+  assert.equal((await history(phone)).status, 404);
+  assert.equal((await ok(sync(true))).enabled, true);
+  const synced = await eventually(() => history(phone), response => response.body.thread?.readSequence === 1);
+  assert.deepEqual(synced.body.thread.messages, webRead.thread.messages);
+  assert.equal((await ok(desktop('/friends'))).localHistorySync, true);
+
   const key = `workspace/${source.id}/${original.id}`;
   const nativeRead = fields => desktop('/friends', { action: 'conversation-read', actorCode, key, ...fields });
   const accountRead = (device, fields) => action('conversation-read', { actorCode, key, ...fields }, device);
@@ -1151,6 +1160,12 @@ test('signed-in iPhone and Web use an unconfigured Mac Agent on its original thr
     reply.body.threads?.some(thread => thread.id === original.id && thread.readSequence === 2));
   const nextWebRead = await run({ operation: 'read', threadId: original.id, clientId: randomUUID() }, web);
   assert.equal(nextWebRead.thread.readSequence, 2);
+  const delta = await eventually(() => history(web, { afterHash: synced.body.version }),
+    response => response.body.thread?.readSequence === 2);
+  assert.equal(delta.body.delta, true);
+  assert.deepEqual(delta.body.thread.messages, nextWebRead.thread.messages.slice(webRead.thread.messages.length));
+  assert.equal((await ok(sync(false))).enabled, false);
+  await eventually(() => history(phone), response => response.status === 404);
   const observed = (await ok(accountRead(web, { operation: 'observe', sequence: nextWebRead.thread.readSequence }))).read;
   assert.deepEqual(observed, { key, version: 2, manualUnread: true, sequence: 2 });
   assert.deepEqual((await ok(accountRead(web, { operation: 'open', version: 1 }))).read, observed);
