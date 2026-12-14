@@ -136,7 +136,7 @@ struct RoomAgentExcerptView: View {
     }
 }
 
-private struct SelectableReply: UIViewRepresentable {
+struct SelectableReply: UIViewRepresentable {
     let text: String
     @Binding var selection: NSRange
 

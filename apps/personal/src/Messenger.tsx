@@ -925,8 +925,7 @@ function Messenger() {
     (thread.kind !== "direct" || directContact) && (!externalConnectionId || externalMedia));
   const attachmentLabel = externalConnectionId ? translate("messenger.composer.attachProject") : mediaEnabled ? translate("messenger.composer.attachMedia") : translate("messenger.composer.attachText");
   const [appendOptions, setAppendOptions] = useState<AppendOptions>();
-  const [appendChoice, setAppendChoice] = useState<"queue" | "stop-redo" | "reply">("queue");
-  const [appendBusy, setAppendBusy] = useState("");
+  const [appendChoice, setAppendChoice] = useState<"queue" | "reply">("queue");
   const [appendInFlight, setAppendInFlight] = useState(false);
   const appendClaim = useRef<AppendClaim | undefined>(undefined);
   // A task that cannot receive a supplement right now falls back to replying in this chat.
@@ -1156,24 +1155,6 @@ function Messenger() {
     sendingRef.current = true; setSendingScope({ threadId: id, clientId: claim.clientId }); setAppendInFlight(true);
     setError("");
     try {
-      if (appendMode === "stop-redo") {
-        // The round to stop is read again, so a stale chip never cancels a run that has already moved on.
-        const fresh = await api<AppendOptions>(`/threads/${target.threadId}/append-options`);
-        setAppendOptions(fresh);
-        if (!fresh.stopRedo.available || !fresh.stopRedo.runId) { setError(translate("messenger.error.append.stopUnavailable")); return; }
-        const runId = fresh.stopRedo.runId;
-        setAppendBusy(translate("messenger.append.stop.requested"));
-        await api(`/threads/${target.threadId}/cancel`, { clientId: key(), runId });
-        let settled = false;
-        for (let attempt = 0; attempt < 30 && !settled; attempt += 1) {
-          const current = await api<Thread>(`/threads/${target.threadId}`);
-          const original = current.runs.find(run => run.id === runId);
-          settled = Boolean(original && original.status === "cancelled" && !original.cancelPending && !original.stopUnconfirmed && !original.requiresReconciliation);
-          if (!settled) await new Promise(resolve => setTimeout(resolve, 1000));
-        }
-        if (!settled) { setAppendBusy(""); setError(translate("messenger.error.append.stopUnconfirmed")); return; }
-      }
-      setAppendBusy("");
       await api<Thread>(`/threads/${target.threadId}/messages`, { clientId: key(), text: appendText(text, target.handler?.handle),
         ...(snapshot.attachments.length ? { attachments: snapshot.attachments.map(attachment => attachment.media ? { mediaId: attachment.media.id } : attachment) } : {}),
         ...(target.threadId === id && snapshot.replyTo ? { replyTo: snapshot.replyTo } : {}) });
@@ -1184,7 +1165,6 @@ function Messenger() {
       const rejected = cause instanceof RequestError && cause.status >= 400 && cause.status < 500;
       setError(rejected ? errorText(cause) : translate("messenger.error.append.keptDraft", { reason: errorText(cause) }));
     } finally {
-      setAppendBusy("");
       appendClaim.current = undefined; setAppendInFlight(false); sendingRef.current = false; setSendingScope(undefined);
     }
   };
@@ -2097,7 +2077,6 @@ function Messenger() {
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
                 onClick={() => void withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
-            {appendBusy && <span role="status" data-testid="im-append-status">{appendBusy}</span>}
           </div>}
           {replyMessage && <div className="im-composer-reply is-quote"><span><strong>{translate("matrixchat.reply.label", { name: replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant") })}</strong><small>{replyMessage.text.slice(0, 90)}</small></span><IconButton label={translate("matrixchat.reply.cancel")} onClick={() => editDraft({ replyTo: undefined })}><X size={16} /></IconButton></div>}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}

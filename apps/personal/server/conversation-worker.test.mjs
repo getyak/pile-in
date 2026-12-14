@@ -139,3 +139,16 @@ test('cancelled dispatched Pi input remains unknown and blocks replay after the 
  assert.equal((await f.api(`/threads/${f.chat.id}/reconcile`,{runId:done.runs[0].id})).status,200);
  await f.wait(f.chat.id,t=>t.runs[0].status==='unknown');assert.equal((await f.calls()).length,1);
 });
+
+test('owner chat interrupts a running Agent without dispatching a second prompt',async t=>{
+ const f=await fixture(t);f.cli.deps.env.SYNTHETIC_HANG='1';
+ const path=`/threads/${f.chat.id}/messages`;
+ await f.api(path,{text:'Start a long answer'});
+ await f.wait(f.chat.id,t=>Boolean(t.runs[0]?.progress));
+ const result=await f.api(path,{text:'请停一下。'});
+ assert.equal(result.status,200);
+ assert.equal(result.body.messages.at(-1).text,'请停一下。');
+ const done=await f.wait(f.chat.id,t=>t.runs[0].status==='unknown' && !t.runs[0].cancelPending);
+ assert.equal(done.runs.length,1);
+ assert.equal((await f.calls()).length,1);
+});

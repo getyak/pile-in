@@ -193,13 +193,13 @@ try {
   await chat.getByTestId('runner-message').fill(third);
   await chat.getByTestId('runner-send').click();
   const { jobId: thirdJobId } = await (await thirdReceipt).json();
-  await expect(chat.getByTestId(`runner-cancel-${thirdJobId}`)).toBeVisible({ timeout: 10_000 });
+  await expect(chat.getByTestId('runner-messages')).toContainText(third, { timeout: 10_000 });
   await expect.poll(() => executions, { timeout: 12_000, message: 'the runner claims the third turn' }).toBe(3);
   await page.reload();
   await expect(panel).toBeVisible();
   await panel.evaluate(details => { details.open = true; });
   await runner.click();
-  await expect(chat.getByTestId(`runner-cancel-${thirdJobId}`)).toBeVisible({ timeout: 10_000 });
+  await expect(chat.getByTestId('runner-messages')).toContainText(third, { timeout: 10_000 });
   assert.equal(executions, 3, 'a refresh must not start a second execution');
   release(); gate = null;
   await expect.poll(() => finishedJobs.has(thirdJobId), { timeout: 12_000, message: 'Runner acknowledges the refreshed job' }).toBe(true);
@@ -277,11 +277,11 @@ try {
   await chat.getByTestId('runner-message').fill(fifth);
   await chat.getByTestId('runner-send').click();
   const { jobId: stopJobId } = await (await stopReceipt).json();
-  const cancel = chat.getByTestId(`runner-cancel-${stopJobId}`);
-  await expect(cancel).toBeVisible({ timeout: 10_000 });
+  await expect(chat.getByTestId(`runner-cancel-${stopJobId}`)).toHaveCount(0);
   await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === fifth).length,
     { timeout: 12_000, message: 'the runner claims the stopped turn' }).toBe(1);
-  await cancel.click();
+  await chat.getByTestId('runner-message').fill('停一下');
+  await chat.getByTestId('runner-send').click();
   await expect(chat.getByTestId('runner-messages')).toContainText('正在等待本机确认停止', { timeout: 10_000 });
   releaseStop(); gate = null;
   await expect(chat.getByTestId('runner-messages')).toContainText('已取消', { timeout: 15_000 });

@@ -518,3 +518,19 @@ test('extracted download discovers the local CLI and pairs, chats, and revokes a
   try { assert.equal(store.get(executionKind, 'current'), null); }
   finally { store.close(); }
 });
+
+test('a paired chat follow-up interrupts only its own turn and is replay safe', t => {
+  const { pair, web, cli } = setup(t);
+  const { runner, token } = pair();
+  cli('poll', {}, token);
+  const runnerId = runner.id;
+  const send = text => ({ runnerId, clientId: clientId(), text });
+  web('send', send('Write a story'));
+  const request = send('停一下');
+  rejected(404, () => web('send', request, other));
+  const receipt = web('send', request);
+  assert.equal(web('chat', { runnerId }).turns[0].status, 'cancelled');
+  web('send', send('Next'));
+  assert.deepEqual(web('send', request), receipt);
+  assert.equal(web('chat', { runnerId }).turns.at(-1).status, 'queued');
+});

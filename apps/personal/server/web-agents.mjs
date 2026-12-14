@@ -1,3 +1,4 @@
+import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
@@ -17,6 +18,7 @@ const fields = {
   send: ['agentId', 'clientId', 'text', 'files', 'processorVersion'],
   'welcome-claim': ['agentId', 'clientId'],
   'welcome-seen': ['agentId', 'clientId'],
+  'follow-up': ['agentId', 'jobId', 'text', 'clientId', 'processorVersion'],
   cancel: ['agentId', 'jobId'],
   acknowledge: ['agentId', 'jobId'],
   recheck: ['agentId', 'jobId'],
@@ -273,6 +275,24 @@ export class WebAgentService {
     }
     if (input.action === 'read') return this.read(owner, input);
     if (input.action === 'clear-history') return this.clear(owner, input.agentId);
+    if (input.action === 'follow-up') {
+      if (typeof input.text !== 'string' || input.text.length > 4000 || invalidControl.test(input.text) ||
+          !jobId.test(input.jobId) || !jobId.test(input.clientId) || input.processorVersion !== entry.hosted?.version) throw invalid();
+      if (!isStopRequest(input.text)) return { accepted: false };
+      return this.transaction(() => {
+        const agent = input.agentId;
+        const row = this.db.prepare(`SELECT id FROM web_agent_turns WHERE owner=? AND agent=? AND binding=?
+          AND id=? AND status IN ('queued','running') AND cleared_at IS NULL`).get(owner, agent, entry.binding, input.jobId);
+        if (!row) throw conflict();
+        const now = this.clock();
+        const inserted = this.db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,status,created,deadline,retry_at,request_hash)
+          VALUES (?,?,?,?,?,?,'completed',?,?,?,?) ON CONFLICT DO NOTHING`).run(randomUUID(), owner, agent, entry.binding,
+            input.clientId, input.text, now, now, now, this.accountMac('web-agent-request', owner, agent, input.text, []));
+        if (!inserted.changes) throw conflict();
+        this.cancel(owner, input);
+        return { accepted: true };
+      }, true);
+    }
     if (input.action === 'cancel') return this.cancel(owner, input);
     if (input.action === 'acknowledge' || input.action === 'recheck') return this.review(owner, input, entry.binding);
     if (input.action === 'retry') return this.retry(owner, input, entry.binding, entry.hosted);
@@ -618,7 +638,7 @@ export class WebAgentService {
 
   history(row) {
     return this.db.prepare(`SELECT question,reply FROM web_agent_turns
-      WHERE owner=? AND agent=? AND binding=? AND status='completed' AND cleared_at IS NULL AND created<=? ORDER BY rowid DESC LIMIT 4`)
+      WHERE owner=? AND agent=? AND binding=? AND status='completed' AND reply IS NOT NULL AND cleared_at IS NULL AND created<=? ORDER BY rowid DESC LIMIT 4`)
       .all(row.owner, row.agent, row.binding, row.created);
   }
 

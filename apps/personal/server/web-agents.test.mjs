@@ -344,3 +344,20 @@ test('a prior turn at or under its limit reaches the Agent whole', async t => {
   assert.equal(short[0].user, '短问题');
   assert.equal(short[0].agent, '短答复');
 });
+
+test('web follow-ups are scoped to the displayed turn and normal text stays queued locally', async t => {
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE people(code TEXT PRIMARY KEY); INSERT INTO people VALUES ('owner');");
+  const service = new WebAgentService({ db }, { mac: () => 'receipt' }, [], Date.now);
+  t.after(async () => { await service.close(); db.close(); });
+  service.agentFor = () => ({ binding: 'binding' });
+  const jobId = randomUUID();
+  db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,status,created,deadline,retry_at)
+    VALUES (?, 'owner','agent','binding',?,'Question','queued',0,0,0)`).run(jobId, randomUUID());
+  const action = { action: 'follow-up', agentId: 'agent', jobId, clientId: randomUUID(), text: '停一下' };
+  assert.throws(() => service.act('other', action));
+  assert.throws(() => service.act('owner', { ...action, jobId: randomUUID() }));
+  assert.equal(service.act('owner', { ...action, text: '继续写' }).accepted, false);
+  assert.equal(service.act('owner', action).accepted, true);
+  assert.equal(db.prepare('SELECT status FROM web_agent_turns WHERE id=?').get(jobId).status, 'cancelled');
+});

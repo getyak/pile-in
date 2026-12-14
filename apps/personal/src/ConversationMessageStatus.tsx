@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleHelp, Clock3, Ellipsis, KeyRound, Square } from "lucide-react";
+import { Check, CircleAlert, CircleHelp, Clock3, Ellipsis, KeyRound } from "lucide-react";
 import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { agentActivityPresentation, deliveryPresentation, type AgentExecutionState, type MessageDeliveryStatus } from "./conversation-status";
 import { useI18n } from "./use-i18n";
@@ -56,8 +56,8 @@ const activityIcon = {
   "waiting-input": CircleHelp,
   running: Ellipsis,
   verifying: Ellipsis,
-  stopping: Clock3,
-  stopped: Square,
+  stopping: null,
+  stopped: null,
   failed: CircleAlert,
   "needs-check": CircleHelp,
 };
@@ -76,7 +76,7 @@ export function AgentActivity({ state, agentName, sourceName, action, feedback, 
   const { label, detail } = agentActivityPresentation(state, agentName, sourceName);
   const Icon = activityIcon[state];
   return <div className="conversation-agent-activity" data-testid={testId} data-status={state} data-side="agent">
-    <span className="conversation-agent-activity-icon"><Icon size={16} aria-hidden="true" /></span>
+    {Icon && <span className="conversation-agent-activity-icon"><Icon size={16} aria-hidden="true" /></span>}
     <div className="conversation-agent-activity-content">
       <span className="conversation-agent-activity-name">{agentName}</span>
       <div role="status">

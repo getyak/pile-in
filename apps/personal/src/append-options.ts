@@ -13,12 +13,11 @@ export type AppendOptions = {
   target: AppendTarget | null;
   queue: { available: boolean; reason?: string };
   amend: { available: boolean; reason?: string };
-  stopRedo: { available: boolean; runId?: string; waiting?: string };
   original: { available: boolean; runId?: string };
   withdraw: { messageId: string; text: string; at: string }[];
 };
 
-export type AppendAction = { kind: "queue" | "stop-redo" | "original" | "reply"; label: string; available: boolean; note?: string };
+export type AppendAction = { kind: "queue" | "original" | "reply"; label: string; available: boolean; note?: string };
 
 // Only what the task's own records allow is offered; amending a running round is never offered on a guess.
 export function appendActions(options: AppendOptions | undefined): AppendAction[] {
@@ -26,8 +25,6 @@ export function appendActions(options: AppendOptions | undefined): AppendAction[
   return [
     { kind: "queue", label: t("append.action.queue.label"), available: options.queue.available,
       note: options.target.handler ? t("append.action.queue.note", { name: options.target.handler.name }) : options.queue.reason },
-    { kind: "stop-redo", label: t("append.action.stopRedo.label"), available: options.stopRedo.available,
-      note: options.stopRedo.waiting === "stop_receipt" ? t("append.action.stopRedo.note") : undefined },
     { kind: "original", label: t("append.action.original.label"), available: options.original.available,
       note: options.original.available ? t("append.action.original.note") : undefined },
     { kind: "reply", label: t("timeline.action.reply"), available: true },
