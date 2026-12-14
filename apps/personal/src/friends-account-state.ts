@@ -124,7 +124,7 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
     }
     if (next && !accountChanged) {
       const accepted = new Map(next.relationships.filter(row => row.state === "accepted").map(row => [row.person.code, row.version]));
-      const joined = new Set(next.rooms?.filter(room => room.membership === "joined").map(room => room.id));
+      const joined = new Map(next.rooms?.filter(room => room.membership === "joined").map(room => [room.id, room.historyScope]));
       const devices = new Set(next.devicePeers?.map(peer => peer.code));
       for (const peer of snapshot.state?.devicePeers ?? []) {
         if (!devices.has(peer.code)) pages.forget("direct/" + peer.code);
@@ -135,7 +135,7 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
         }
       }
       for (const old of snapshot.state?.rooms ?? []) {
-        if (!joined.has(old.id)) pages.forget("group/" + old.id);
+        if (!joined.has(old.id) || joined.get(old.id) !== old.historyScope) pages.forget("group/" + old.id);
       }
       if (!next.officialFeedback) pages.forget("feedback");
     }

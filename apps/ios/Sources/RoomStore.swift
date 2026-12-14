@@ -874,7 +874,16 @@ final class RoomStore {
     func setBlocked(_ blocked: Bool, code: String, sessionID: UUID) async throws {
         _ = try await safetyRequest(Success.self, blocked ? "safety-block" : "safety-unblock",
                                     sessionID: sessionID, fields: ["code": code])
-        if let current = account { _ = await refreshFriendsState(current) }
+        friendDecisionRevision += 1
+        if blocked {
+            denyDirectHistory(code)
+            removeLocalTimeline("direct/" + code)
+        }
+        // A block changes every group history scope, including outstanding reads and cached prefixes.
+        for id in Array(groupSummaries.keys) { discardGroup(id) }
+        if let current = account, await refreshFriendsState(current) == nil, sessionID == accountSessionID {
+            _ = await refreshFriendsState(current)
+        }
     }
 
     func reportMessage(_ message: RoomMessage, in chat: RoomChat, sessionID: UUID) async throws {

@@ -38,7 +38,7 @@ import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 
 export type FriendPerson = { code: string; name: string };
-export type FriendRoomSummary = { id: string; title: string; owner: string; membership: "joined" | "invited"; avatarMembers?: string[];
+export type FriendRoomSummary = { id: string; historyScope?: string; title: string; owner: string; membership: "joined" | "invited"; avatarMembers?: string[];
   lastMessageAt?: number; preview?: { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string } };
 type RoomAgent = { id: string; name: string; owner: string; access?: "source"; canCall?: boolean; appearance?: SyncedAgentAppearance };
 export type FriendReaction = { from: string; emoji: string };

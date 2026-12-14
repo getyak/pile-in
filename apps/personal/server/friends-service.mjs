@@ -663,6 +663,11 @@ class FriendDirectory {
       const result = this.db.prepare(`UPDATE relationships SET state='removed',version=version+1,updated_at=?
         WHERE low=? AND high=? AND state IN ('accepted','pending')`).run(this.clock(), ...this.pair(owner, peer));
       if (result.changes) this.agentCards?.friendshipRemoved(owner, peer);
+      this.db.prepare(`UPDATE friend_group_jobs SET state='failed'
+        WHERE state IN ('queued','running') AND
+          ((owner=? AND trigger_id IN (SELECT id FROM friend_group_messages WHERE sender=?))
+          OR (owner=? AND trigger_id IN (SELECT id FROM friend_group_messages WHERE sender=?)))`)
+        .run(owner, peer, peer, owner);
     }
     this.bump(owner, peer);
     return { ok: true };

@@ -395,6 +395,7 @@ private struct RoomMatrixContactHistoryView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var loaded: Bool?
+    @State private var safetyAction: RoomSafetyAction?
 
     private var generation: [String]? {
         guard matrix.owner == owner, scenePhase == .active, let peer = room.peer else { return nil }
@@ -428,6 +429,17 @@ private struct RoomMatrixContactHistoryView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .contextMenu {
+                        if let generation, !message.isMine, RoomMatrixMessagePins.isEventID(message.id),
+                           let timeline = matrix.contactSafetyTimeline(room.id, owner: owner, generation: generation) {
+                            RoomSafetyOptions(canBlock: true) { block in
+                                safetyAction = RoomSafetyAction(block: block, encrypted: true) {
+                                    try await matrix.moderate(message, block: block, roomID: room.id, owner: owner,
+                                                              timelineID: timeline, generation: generation)
+                                }
+                            }.buttons
+                        }
+                    }
                     .accessibilityIdentifier("room-matrix-contact-message-\(message.id)")
                 }
                 if loaded == nil {
@@ -447,6 +459,7 @@ private struct RoomMatrixContactHistoryView: View {
         .roomList()
         .navigationTitle(room.title)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(RoomSafetyDialog(action: $safetyAction))
         .task(id: generation) {
             guard generation != nil else { return }
             loaded = nil

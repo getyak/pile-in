@@ -1416,3 +1416,29 @@ test('Safety requests are scoped, durable and idempotent. Blocking stops new con
   assert.ok(result.body.id);
   assert.equal((await a.call('account-delete-request', request)).body.id, result.body.id);
 });
+
+test('blocking also invalidates queued and running group Agent requests', async t => {
+  const f = await fixture(t);
+  const a = f.desktop().client(), b = f.desktop().client();
+  const owner = (await login(a, f.outbox, 'owner@example.test')).profile.code;
+  const peer = (await login(b, f.outbox, 'peer@example.test')).profile.code;
+  const pending = await a.act({ action: 'request', code: peer, version: 0 });
+  await b.act({ action: 'respond', code: owner, version: pending.relationship.version, decision: 'accept' });
+  const { room } = await a.act({ action: 'group-create', title: 'Shared', people: [peer], clientId: randomUUID() });
+  const groupId = room.id, agentId = randomUUID(), claim = randomBytes(32).toString('base64url');
+  await b.act({ action: 'group-answer', groupId, decision: 'join' });
+  await a.act({ action: 'group-agent-add', groupId, agentId, name: 'Shared Agent' });
+  const send = client => client.act({ action: 'group-send', groupId, targetAgentId: agentId, text: 'test', clientId: randomUUID() });
+  await send(b);
+  await send(b);
+  const { jobs: [running, queued] } = await a.act({ action: 'group-work' });
+  await a.act({ action: 'group-claim', jobId: running.id, claim });
+  await a.act({ action: 'safety-block', code: peer, actorCode: owner });
+  assert.deepEqual((await a.act({ action: 'group-work' })).jobs, []);
+  await assert.rejects(send(b), { status: 403 });
+  await assert.rejects(a.act({ action: 'group-claim', jobId: queued.id, claim }), { status: 403 });
+  await assert.rejects(a.act({ action: 'group-finish', jobId: running.id, claim, failed: false, text: 'reply' }), { status: 403 });
+  await send(a);
+  const { jobs: [own] } = await a.act({ action: 'group-work' });
+  assert.equal((await a.act({ action: 'group-claim', jobId: own.id, claim })).context.messages.length, 1);
+});

@@ -254,6 +254,7 @@ export class FriendGroups {
   }
 
   sourceAudience(groupId, owner, recipients, requester) {
+    if (this.directory.blocked(owner, requester)) return null;
     const audience = this.audience(groupId, owner);
     if (requester !== owner && !audience.includes(requester)) return null;
     return audience.every(code => recipients.includes(code)) ? audience : null;
@@ -612,6 +613,7 @@ export class FriendGroups {
       }
       const agent = target && this.db.prepare('SELECT * FROM friend_group_agents WHERE id=? AND group_id=? AND removed=0').get(target, group.id);
       if (target && !agent) throw conflict();
+      if (agent && this.directory.blocked(agent.owner, code)) throw forbidden();
       if (agent?.recipients && !this.sourceAudience(group.id, agent.owner, JSON.parse(agent.recipients), code)) throw forbidden();
       const stamp = this.directory.clock(), messageId = randomUUID();
       if (agent && this.db.prepare(`
@@ -654,10 +656,11 @@ export class FriendGroups {
     id(input.jobId);
     id(input.claim, claimKey);
     const job = this.db.prepare(`
-      SELECT j.*,a.recipients FROM friend_group_jobs j JOIN friend_group_agents a ON a.id=j.agent_id
+      SELECT j.*,a.recipients,m.sender AS requester FROM friend_group_jobs j JOIN friend_group_agents a ON a.id=j.agent_id
+      JOIN friend_group_messages m ON m.id=j.trigger_id
       WHERE j.id=? AND j.owner=? AND (a.device_key IS NULL OR a.device_key=?)
     `).get(input.jobId, code, device);
-    if (!job) throw forbidden();
+    if (!job || this.directory.blocked(code, job.requester)) throw forbidden();
     return job;
   }
 
@@ -701,7 +704,7 @@ export class FriendGroups {
       const context = { roomTitle: dining ? '聚餐地点' : group.title, agentName: agent.name,
         request: trigger.text, ...(dining && { dining: this.dining.request(dining) }),
         ...(recipients && { access: 'source', requester: trigger.sender, recipients, audience }),
-        messages: dining ? [] : this.history(group.id, after, 12, trigger.seq)
+        messages: dining ? [] : this.history(group.id, after, 12, trigger.seq, undefined, undefined, false, code)
           .map(({ name, text }) => ({ name, text: text.slice(0, 600) })) };
       return { context };
     });
