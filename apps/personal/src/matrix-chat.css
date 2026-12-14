@@ -9,9 +9,9 @@
   border: 1px solid var(--im-line);
 }
 .matrix-direct-message { position: relative; align-items: flex-start; margin-block-end: 12px; }
-.matrix-direct-message.continued { margin-block-start: -8px; }
+.matrix-direct-message.continued, .matrix-group-message.continued { margin-block-start: -8px; }
 .matrix-avatar-spacer { flex: 0 0 31px; }
-.matrix-chat-sender, .matrix-chat-time { color: var(--im-muted); line-height: 1.35; }
+.matrix-chat-sender { color: var(--im-muted); line-height: 1.35; }
 .matrix-chat-sender { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
 .matrix-group-sender { min-width: 0; }
 .matrix-group-sender > summary {
@@ -28,9 +28,11 @@
 }
 .matrix-group-message.mine .matrix-group-sender > summary { margin-inline-start: auto; }
 
-.matrix-chat-time { font-size: 11px; font-variant-numeric: tabular-nums; }
-.matrix-group-message-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
-.matrix-group-message.mine .matrix-group-message-meta { justify-content: flex-end; }
+@media (hover: none) {
+  .matrix-group-message .im-peer-message-time { display: none; }
+}
+.matrix-group-message .im-peer-message-body { min-width: 0; }
+.matrix-group-message .im-peer-message-line { min-width: 0; }
 .matrix-chat-agent-byline {
   display: flex;
   flex-wrap: wrap;

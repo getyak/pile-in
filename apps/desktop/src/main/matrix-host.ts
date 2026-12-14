@@ -1101,6 +1101,8 @@ export class MatrixHost {
       input = command;
     }
     const command = readMatrixCommand(input);
+    if ((command.action === "group-invite" || command.action === "timeline" && command.history) &&
+        (!expectedAccount || !expectedDeviceId)) throw new Error(t("matrixsetup.error.reopenMatrixChat"));
     if ((command.action === "pin-open" || command.action === "pin-set") && (!expectedAccount || !expectedDeviceId)) {
       throw new Error(t("matrixsetup.error.reopenMatrixChat"));
     }

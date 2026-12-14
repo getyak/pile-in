@@ -39,7 +39,7 @@
 
 在 Mac 上打开「设置 → 连接与偏好 → 连接」。Notion、Linear、GitLab、Sentry 和 Supabase 可以在浏览器里授权，GitHub 使用访问令牌。你也可以选择 DeepWiki 和 Exa。回到支持工具的本机 Agent 对话，打开工具选择器，选好这段对话能用的工具，Agent 每次调用前仍需你确认。
 
-如果 Mac 已启用这项功能，在支持的 iPhone 版本里打开「设置 → 工作区 → 已配对的 Mac → MCP 连接」就能管理服务。凭据和工具权限保留在对应的 Mac 工作区。[Mac 设置](apps/desktop/README.md) · [iPhone 设置](apps/ios/README.md) · [Mac 版本说明](docs/releases/0.2.0-alpha.23.md)
+如果 Mac 已启用这项功能，在支持的 iPhone 版本里打开「设置 → 工作区 → 已配对的 Mac → MCP 连接」就能管理服务。凭据和工具权限保留在对应的 Mac 工作区。[Mac 设置](apps/desktop/README.md) · [iPhone 设置](apps/ios/README.md) · [Mac 版本说明](docs/releases/0.2.0-alpha.24.md)
 
 ## 我们怎么设计它
 

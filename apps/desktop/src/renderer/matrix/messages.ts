@@ -369,7 +369,7 @@ function readAgentCardContent(content: Record<string, unknown>) {
 }
 
 export function readEncryptedMatrixMessages(events: readonly MatrixEvent[], profile?: (sender: string) => string | undefined, ownMxid?: string,
-  replacements?: ReadonlyMap<string, MatrixEvent>, placeholderRoomId?: string): MatrixMessage[] {
+  replacements?: ReadonlyMap<string, MatrixEvent>, placeholderRoomId?: string, limit = 100): MatrixMessage[] {
   const messages = new Map<string, MatrixMessage>();
   const redacted = matrixRedactedIds(events);
   for (const event of events) {
@@ -417,7 +417,7 @@ export function readEncryptedMatrixMessages(events: readonly MatrixEvent[], prof
       messages.set(id, { id, sender, senderName, sentAt: event.getTs(), text, ...(displayMentions?.length ? { displayMentions } : {}), ...(media ? { media } : {}), ...(agent ? { agent } : {}), ...(agentCard ? { agentCard } : {}), ...(contactCard ? { contactCard } : {}), ...(replyTo ? { replyTo } : {}), ...(mentionsMe ? { mentionsMe: true } : {}), ...(typeof transactionId === "string" ? { ownTransactionId: transactionId } : {}) });
     }
   }
-  const visible = [...messages.values()].slice(-100);
+  const visible = [...messages.values()].slice(-limit);
   if (!ownMxid) return visible;
   const targets = new Map(visible.filter(message => message.text !== null).map(message => [message.id, message]));
   const counted = new Set<string>();

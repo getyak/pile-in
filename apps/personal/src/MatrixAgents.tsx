@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { MessageActions, turnRows } from "./MessageActions";
 import type { Contact } from "./types";
 import type { MatrixGroupParticipation } from "./matrix-group-contract";
@@ -543,6 +544,10 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       <ConversationIdentity name={contact.name} portrait={portrait} testId="matrix-agent-profile-open"
         status={groupRoomId ? `${groupTitle ?? t("matrixconversations.agent.groupLabel")}${t("connections.run.separator")}${t("matrixagents.group.privateCall")}` : ownerLabel}
         className="im-chat-contact-trigger" onOpen={setProfileAnchor} />
+      <ChatHistory title={contact.name} timeline={timeline} rows={() => calls.flatMap(call => [
+        { id: call.id, text: call.purpose, name: t("timeline.sender.you"), at: call.createdAt },
+        ...(call.result ? [{ id: call.id + "-reply", text: call.result, name: call.agentName, at: call.createdAt }] : []),
+      ])} />
     </header>
     {profileAnchor && <Modal title={t("matrixagents.chat.agentProfile")} className="im-dialog matrix-contact-popover" anchor={profileAnchor} onClose={() => setProfileAnchor(null)}>
       <article className="matrix-contact-card profile-card-surface" data-testid="matrix-agent-profile">

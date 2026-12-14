@@ -42,7 +42,31 @@
           </details>
         </aside>
         <section class="conversation" aria-labelledby="room-heading">
-          <div class="panel-heading"><button type="button" id="back" data-testid="matrix-web-back">会话列表</button><h2 id="room-heading" tabindex="-1">选择一个会话</h2><span class="welcome-encryption">端到端加密</span><button type="button" id="leave-welcome">退出群聊</button></div>
+          <div class="panel-heading">
+            <button type="button" id="back" data-testid="matrix-web-back">会话列表</button>
+            <h2 id="room-heading" tabindex="-1">选择一个会话</h2>
+            <button type="button" id="room-people" data-testid="matrix-group-info-open" aria-haspopup="dialog" hidden>
+              <span aria-hidden="true"></span><strong></strong>
+            </button>
+            <span class="welcome-encryption">端到端加密</span>
+            <button type="button" id="room-find" data-testid="chat-history-open" aria-haspopup="dialog" hidden>搜索</button>
+          </div>
+          <dialog id="room-info" class="room-dialog" data-testid="matrix-group-info" aria-label="群资料">
+            <header><strong>群成员</strong><button type="button" class="room-close" data-testid="matrix-group-close" aria-label="关闭">×</button></header>
+            <input type="search" aria-label="搜索群成员" placeholder="搜索群成员" autocomplete="off" data-testid="group-member-search">
+            <div class="room-results"></div>
+            <button type="button" id="leave-welcome" data-testid="matrix-group-leave">退出群聊</button>
+          </dialog>
+          <dialog id="room-search" class="room-dialog" data-testid="chat-history" aria-label="聊天记录">
+            <header><strong>聊天记录</strong><button type="button" class="room-close" data-testid="chat-history-close" aria-label="关闭">×</button></header>
+            <input type="search" aria-label="搜索消息" placeholder="搜索已加载的消息" autocomplete="off" data-testid="chat-history-query">
+            <div class="room-filters">
+              <select aria-label="消息类型" data-testid="chat-history-kind"><option value="">全部</option><option value="files">文件</option><option value="media">图片</option><option value="links">链接</option><option value="audio">音频</option></select>
+              <input type="date" aria-label="日期" data-testid="chat-history-date">
+            </div>
+            <div class="room-results"></div>
+            <button type="button" class="room-earlier" data-testid="chat-history-older" hidden>加载更早消息</button>
+          </dialog>
           <div class="history-tools">
             <details id="pins" class="pins" data-testid="matrix-web-pins" hidden>
               <summary id="pins-label" data-testid="matrix-web-pins-toggle">置顶消息</summary>

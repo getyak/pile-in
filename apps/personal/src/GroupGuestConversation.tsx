@@ -1,3 +1,4 @@
+import { ThreadHistory } from "./ChatHistory";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessageCircle, Shapes, Users } from 'lucide-react';
 import { ChatComposer } from './ChatComposer';
@@ -90,7 +91,10 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
       } catch { setError(t('friends.group.outboxFailed')); }
     }}>{t('matrixagents.chat.removePending')}</button>}
   </ChatBubble>;
-  return <section className="im-app group-guest-app" data-testid="group-guest-chat"><header className="im-header"><Avatar group size="small" members={groupAvatarMembers(room.thread.memberIds, room.contacts)} /><div className="im-header-copy"><strong>{room.title}</strong><small>{t('groupchat.guest.memberCounts', { friends: room.roster.filter(p => p.kind === 'human').length, agents: room.roster.filter(p => p.kind === 'agent').length })}</small></div><details className="group-guest-people"><summary data-testid="group-guest-people" aria-label={t('groupchat.guest.peopleLabel')}><Users size={20} /></summary><GroupRoster roster={room.roster} /></details></header>
+  return <section className="im-app group-guest-app" data-testid="group-guest-chat"><header className="im-header"><Avatar group size="small" members={groupAvatarMembers(room.thread.memberIds, room.contacts)} /><div className="im-header-copy"><strong>{room.title}</strong><small>{t('groupchat.guest.memberCounts', { friends: room.roster.filter(p => p.kind === 'human').length, agents: room.roster.filter(p => p.kind === 'agent').length })}</small></div>
+      {tab === 'chat' && <ThreadHistory thread={room.thread} viewer={room.me.id} contacts={room.contacts} timeline={timeline}
+        jump={id => { if (timeline.current) setPinJump({ id, threadId: room.thread.id, timeline: timeline.current }); }} />}
+      <details className="group-guest-people"><summary data-testid="group-guest-people" aria-label={t('groupchat.guest.peopleLabel')}><Users size={20} /></summary><GroupRoster roster={room.roster} /></details></header>
     {tab === 'chat' && <ChatPins scope={storageKey} entries={threadPinEntries(room.thread, room.contacts)}
       onOpen={id => { if (timeline.current) setPinJump({ id, threadId: room.thread.id, timeline: timeline.current }); }} />}
     <nav className="group-tabs"><button data-testid="group-guest-chat-tab" aria-current={tab === 'chat' ? 'page' : undefined} onClick={() => setTab('chat')}><MessageCircle size={16} />{t('groupchat.guest.tabChat')}</button><button data-testid="group-guest-artifacts" aria-current={tab === 'artifacts' ? 'page' : undefined} onClick={() => setTab('artifacts')}><Shapes size={16} />{t('groupchat.guest.tabArtifacts', { count: room.artifacts.length || '' })}</button></nav>

@@ -15,6 +15,16 @@ const bob = "@bob:b.example";
 const carol = "@carol:b.example";
 const roomId = "!contact";
 
+test("Matrix history and group requests validate the history mode and request identity", () => {
+  const invite = { action: "group-invite", roomId, mxid: bob, requestId: "$request" };
+  assert.deepEqual(readMatrixCommand(invite), invite);
+  assert.throws(() => readMatrixCommand({ ...invite, requestId: "bad" }));
+  const page = { action: "timeline", roomId, history: "older" };
+  assert.deepEqual(readMatrixCommand(page), page);
+  assert.throws(() => readMatrixCommand({ ...page, history: "unknown" }));
+  assert.throws(() => readMatrixCommand({ ...page, query: "private" }));
+});
+
 test("Matrix pin IPC accepts only scoped message IDs and an explicit desired state", () => {
   const eventId = "$message";
   assert.deepEqual(readMatrixCommand({ action: "pin-set", roomId, eventId, active: true }),

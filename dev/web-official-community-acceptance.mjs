@@ -193,6 +193,17 @@ try {
   await room.send(localId, '从另一台服务器发来的欢迎');
   await expect(frame.getByTestId('matrix-web-timeline')).toContainText('从另一台服务器发来的欢迎', { timeout: 25_000 });
   await frame.getByTestId('matrix-web-message-input').fill('网页新用户已加入同一个群');
+  await frame.getByTestId('chat-history-open').click();
+  await frame.getByTestId('chat-history-query').fill('另一台服务器');
+  await expect(frame.getByTestId('chat-history-result')).toHaveCount(1);
+  const original = frame.getByTestId('chat-history-result').filter({ hasText: '从另一台服务器发来的欢迎' });
+  await original.focus();
+  await room.send(localId, '另一台服务器的新消息');
+  await expect(frame.getByTestId('chat-history-result')).toHaveCount(2, { timeout: 25_000 });
+  await expect(original).toBeFocused();
+  await original.press('Enter');
+  await expect(frame.getByTestId('matrix-web-message').filter({ hasText: '从另一台服务器发来的欢迎' })).toBeFocused();
+  await expect(frame.getByTestId('matrix-web-message-input')).toHaveValue('网页新用户已加入同一个群');
   await expect(frame.getByTestId('matrix-web-send')).toBeEnabled();
   await frame.getByTestId('matrix-web-send').click();
   try {
@@ -223,7 +234,12 @@ try {
   frame = page.frameLocator('[data-testid=web-community-frame]');
   await expect(frame.getByTestId('matrix-web-message-input')).toBeVisible({ timeout: 25_000 });
   assert(leases.every(lease => lease.userId === localId && lease.deviceId === deviceId), 'Reload restores the same room identity and browser device.');
-  await frame.locator('#leave-welcome').click();
+  await frame.getByTestId('matrix-group-info-open').click();
+  await frame.getByTestId('group-member-search').fill('跨服新朋友');
+  await expect(frame.getByTestId('group-member-row')).toHaveCount(1);
+  await frame.getByTestId('matrix-group-leave').click();
+  await expect(frame.getByTestId('matrix-group-leave')).toHaveText('确认退出群聊');
+  await frame.getByTestId('matrix-group-leave').click();
   await room.left(localId);
   await expect(frame.getByTestId('matrix-web-access-status')).toHaveText('你已退出官方群。');
   await page.reload();

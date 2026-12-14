@@ -218,3 +218,22 @@ test('revoked groups and changed relationship versions evict their last page', (
   assert.equal(pages.peek('group/weekend'), undefined);
   assert.equal(pages.peek('direct/Bob'), undefined);
 });
+
+test('rejoining between refreshes invalidates cached and in-flight group history', async () => {
+  const account = createFriendsAccountState(async () => signedOut);
+  const joined = historyScope => ({ ...signedIn('Alice'), rooms: [{ id: 'weekend', membership: 'joined', historyScope }] });
+  account.setState(joined('first'));
+  const { pages } = account.getSnapshot();
+  const key = 'group/weekend';
+  pages.put(key, { messages: [1] });
+  const stale = deferred();
+  const pending = pages.read(key, () => stale.promise);
+  account.setState(joined('first'));
+  assert.deepEqual(pages.peek(key).messages, [1]);
+  account.setState(joined('second'));
+  assert.equal(pages.peek(key), undefined);
+  await pages.read(key, async () => ({ messages: [2] }));
+  stale.resolve({ messages: [1] });
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(pages.peek(key).messages, [2]);
+});

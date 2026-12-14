@@ -25,6 +25,17 @@ function encryptedEvent(id: string, sender = own, extra: Record<string, unknown>
   return message;
 }
 
+test("the normal timeline keeps 100 rows and an expanded history still excludes redacted messages", () => {
+  const events = Array.from({ length: 105 }, (_, index) => encryptedEvent("$" + index));
+  events.push(new MatrixEvent({ event_id: "$remove", sender: own, room_id: roomId,
+    type: EventType.RoomRedaction, content: { redacts: "$1" } }));
+  assert.equal(readEncryptedMatrixMessages(events).length, 100);
+  const expanded = readEncryptedMatrixMessages(events, undefined, own, undefined, roomId, Infinity);
+  assert.equal(expanded.length, 104);
+  assert.equal(expanded[0]?.id, "$0");
+  assert.equal(expanded.some(row => row.id === "$1"), false);
+});
+
 function fixture() {
   const client = createClient({ baseUrl: "https://alpha.example", userId: own });
   return { client, room: new Room(roomId, client, own) };

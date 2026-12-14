@@ -340,8 +340,13 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
       return { action, title: field(raw.title, "contacts.group.nameLabel", 240), members };
     }
     case "group-invite":
-      checkKeys("roomId", "mxid");
-      return { action, roomId: readRoomId(raw.roomId), mxid: readMxid(raw.mxid) };
+      checkKeys("roomId", "mxid", "requestId");
+      if (raw.requestId !== undefined && !isMatrixMessageId(raw.requestId)) throw new Error(t("matrixsetup.error.invalidInvitationState"));
+      return { action, roomId: readRoomId(raw.roomId), mxid: readMxid(raw.mxid), ...(raw.requestId && { requestId: raw.requestId }) };
+    case "timeline":
+      checkKeys("roomId", "history");
+      if (raw.history !== undefined && raw.history !== "older" && raw.history !== "expanded") throw new Error(t("matrixsetup.error.unknownAction"));
+      return { action, roomId: readRoomId(raw.roomId), ...(raw.history && { history: raw.history }) };
     case "group-agent-view":
       checkKeys("roomId");
       return { action, roomId: readRoomId(raw.roomId) };
@@ -534,7 +539,6 @@ export function readMatrixCommand(value: unknown): MatrixCommand {
     case "verify-start":
     case "verify-setup":
     case "friend-remove":
-    case "timeline":
       checkKeys("roomId");
       return { action, roomId: readRoomId(raw.roomId) };
     default:

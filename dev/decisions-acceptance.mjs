@@ -30,7 +30,8 @@ const action = { toolName: 'write_note', arguments: { text: 'Exact synthetic con
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
 try {
   await new Promise(resolveListen => remote.listen(0, '127.0.0.1', resolveListen));
-  app = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_DECISIONS_WEB_DIR || 'apps/personal/dist'), discoverLocalAgents: async () => ({ agents: [] }), codexCommand: '/missing-synthetic-approvals-cli' });
+  app = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_DECISIONS_WEB_DIR || 'apps/personal/dist'), discoverLocalAgents: async () => ({ agents: [] }), codexCommand: '/missing-synthetic-approvals-cli',
+    executeLocalAgent: async () => ({ markdown: 'Synthetic follow-up received.' }) });
   app.store.put('connection', { id: 'synthetic_tools', type: 'mcp', name: '合成笔记工具', url: `http://127.0.0.1:${remote.address().port}/mcp` });
   await app.listen();
   const base = `http://127.0.0.1:${app.address().port}`;
@@ -123,11 +124,11 @@ try {
   await page.getByTestId('im-continue-with-result').click();
   await expect.poll(async () => (await api(`/threads/${failed.id}`)).messages.some(message => message.role === 'user' && message.text.includes('write_note') && message.text.includes('不要重复同一个调用'))).toBe(true);
   assert.equal(calls.length, 0, 'handing a failure back never calls the tool again');
-  // The saved receipt is readable without opening raw JSON, and the result
-  // message opens the record that holds the complete response.
+  // A saved receipt stays in the run records, outside the message bubble.
   await page.goto(`${base}/?thread=${failed.id}`);
-  await expect(page.getByTestId('im-open-receipt')).toHaveCount(1);
-  await page.getByTestId('im-open-receipt').click();
+  await expect(page.getByTestId('im-results')).toBeVisible();
+  await expect(page.getByTestId('im-open-receipt')).toHaveCount(0);
+  await page.getByTestId('im-results').click();
   await page.getByTestId('im-execution-toggle').first().click();
   await expect(page.getByTestId('im-receipt-summary')).toContainText('write_note');
   await expect(page.getByTestId('im-receipt-summary')).toContainText('服务返回错误');
@@ -135,7 +136,7 @@ try {
   await expect(page.locator('pre', { hasText: 'SYNTHETIC_ERROR' })).toBeVisible();
   await openChat();
   check('a saved failure is handed back with the tool named, without another tool call');
-  check('the execution record reads the saved receipt without raw JSON, and the result message opens it');
+  check('the execution record reads the saved receipt without raw JSON and chat omits the receipt link');
   await page.getByTestId('personal-decision-approve-conversation').locator('..').locator('summary').click();
   await page.getByTestId('personal-decision-approve-conversation').click();
   await expect.poll(async () => (await api(`/threads/${first.id}`)).status).toBe('completed');

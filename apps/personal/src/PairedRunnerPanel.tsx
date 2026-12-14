@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { quotedText, resolveQuotes } from "./agent-quote";
 import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
 import { useConversationPages } from "./FriendsAccount";
@@ -22,6 +23,8 @@ type Turn = TurnReactions & {
   outgoingClientId?: string;
   text: string;
   reply: string | null;
+  createdAt: string;
+  finishedAt: string | null;
   status: "queued" | "running" | "cancelling" | "completed" | "failed" | "cancelled";
   reason: string | null;
 };
@@ -466,6 +469,12 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
           <span><strong>{chat.runner.name}</strong><small>{pairedRunnerSummary(chat.runner)}</small>
             {chat.runner.lastSeenAt && <small>{t("runner.lastSeen")}<time dateTime={chat.runner.lastSeenAt}>{new Date(chat.runner.lastSeenAt).toLocaleString(intlTag(activeLocale()))}</time></small>}
           </span>
+          <ChatHistory key={chat.runner.id} title={chat.runner.name} timeline={messages}
+            paging={{ hasMore: Boolean(chat.nextBefore), loading: busy, older: loadOlder }}
+            rows={() => chat.turns.flatMap(turn => [
+              { id: turn.id + "/question", text: turn.text, name: t("timeline.sender.you"), at: turn.createdAt },
+              { id: turn.id + "/reply", text: turn.reply ?? "", name: chat.runner.name, at: turn.finishedAt ?? turn.createdAt },
+            ].filter(row => row.text))} />
           {!chat.runner.revoked && !confirm && <button type="button" className="friends-text" disabled={busy} data-testid="runner-ask-revoke" onClick={() => setConfirm(true)}>{t("runner.revoke")}</button>}
           {confirm && <div className="friends-actions">
             <button type="button" className="friends-button" disabled={busy} data-testid="runner-revoke"
