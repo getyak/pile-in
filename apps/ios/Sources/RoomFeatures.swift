@@ -333,6 +333,9 @@ struct RoomChatView: View {
                     .id(access)
             }
             timelineScroll(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: loadingOlder)
+                // An empty loading stack has no measured rows. Start the first nonempty
+                // Agent page with a fresh bottom anchor after the placeholder goes away.
+                .id(chat.kind == .agent && rows.isEmpty)
             if let notice = store.sharedReadOnlyNotice(chat) {
                 sharedReadOnlyBanner(notice)
             } else {
@@ -370,7 +373,7 @@ struct RoomChatView: View {
     private struct TimelineViewport: Equatable {
         let height: CGFloat
         let atEnd: Bool
-        let missingBottom: CGFloat
+        let missingBottom: Bool
     }
 
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
@@ -406,11 +409,11 @@ struct RoomChatView: View {
         .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
             TimelineViewport(height: geometry.containerSize.height,
                              atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40,
-                             missingBottom: followingInitialTail ? max(0, geometry.contentSize.height - geometry.visibleRect.maxY) : 0)
+                             missingBottom: followingInitialTail && geometry.contentSize.height - geometry.visibleRect.maxY > 12)
         } action: { previous, current in
             // Lazy row estimates can change after the navigation transition. Follow the
             // measured end until the reader takes control, including on a warm re-entry.
-            if followingInitialTail, isActiveChat, current.height > 0, current.missingBottom > 12 {
+            if followingInitialTail, isActiveChat, current.height > 0, current.missingBottom, !previous.missingBottom {
                 scroll.scrollTo("timeline-bottom", anchor: .bottom)
             } else if previous.atEnd, current.height < previous.height, !current.atEnd {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
@@ -1039,7 +1042,7 @@ struct RoomChatView: View {
         }
         .scrollTargetLayout()
         .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.16), value: sendFeedback)
-        .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.16), value: rows.last?.id)
+        .animation(reduceMotion || followingInitialTail ? nil : .spring(duration: 0.29, bounce: 0.16), value: rows.last?.id)
     }
 
     @ViewBuilder
