@@ -13,6 +13,8 @@
 .im-owner:hover { background: var(--im-hover); }
 .im-rail-pages { display: flex; flex-direction: column; gap: 9px; }
 .im-nav-item { position: relative; width: 40px; height: 40px; border-radius: 12px; }
+.im-nav-item > span { display: grid; place-items: center; }
+.im-nav-item:hover { color: var(--im-blue); }
 .im-nav-item.selected {
   background: var(--im-blue-soft);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--im-blue) 13%, var(--im-line));
@@ -136,13 +138,13 @@
   .im-update-spinner { animation: none; }
   .im-update-tooltip { transition: none; }
 }
-@media (min-height: 520px) and (max-height: 560px) {
+@media (min-height: 580px) and (max-height: 620px) {
   .im-native .im-rail:has(.im-update-control) .im-owner { margin-bottom: 14px; }
   .im-native .im-rail:has(.im-update-control) .im-rail-bottom { gap: 8px; padding-top: 14px; }
 }
 /* At high zoom, keep settings and update actions reachable. Only the page
    buttons scroll, leaving the update popover outside the clipping region. */
-@media (max-height: 519px) {
+@media (max-height: 579px) {
   .im-rail { padding-bottom: 8px; }
   .im-rail .im-rail-drag { height: 8px; }
   .im-rail .im-owner { flex: none; margin-bottom: 4px; }

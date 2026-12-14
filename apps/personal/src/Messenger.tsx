@@ -84,7 +84,8 @@ import { matrixMediaLimit, readMatrixContactCard } from "./matrix-contract";
 import { DraftAttachments } from "./DraftAttachments";
 import { WorkspaceFilePicker } from "./WorkspaceFilePicker";
 import { isOwnerDirectChat, supportsWorkingDirectory, useWorkingDirectory, WorkingDirectoryPicker } from "./WorkingDirectoryPicker";
-import { ConversationList, ListToolbar, NavigationRail, navigateList, type ConversationEntry } from "./MessengerNavigation";
+import { ConversationList, ListToolbar, NavigationRail, navigateList, type ConversationEntry, type MessengerScreen as Screen } from "./MessengerNavigation";
+import { Connections } from "./Connections";
 import { DesktopUpdateControl } from "./DesktopUpdateControl";
 import { emptyDraft, localPendingText, rejectWorkingDirectory, restoreDraft, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
@@ -99,7 +100,6 @@ import type { FriendShareTarget } from "./friend-share-links";
 import "./messenger.css";
 import "./messenger-navigation.css";
 
-type Screen = "chats" | "contacts" | "discover" | "approvals" | "library";
 const draftCache = new Map<string, Draft>();
 const read = <T,>(name: string, fallback: T): T => {
   try { return JSON.parse(localStorage.getItem(`agentstudio.messenger.${name}`) || "null") ?? fallback; } catch { return fallback; }
@@ -896,7 +896,7 @@ function Messenger() {
       if (value === "new") setNewChat(true);
       if (value === "search") {
         setListHidden(false); setMobileDetail(false);
-        requestAnimationFrame(() => (screen === "discover" ? discoveryInput : searchInput).current?.focus());
+        requestAnimationFrame(() => (screen === "discover" || screen === "plugins" ? discoveryInput : searchInput).current?.focus());
       }
       if (value === "sidebar") toggleList();
       if (value === "settings") setPreferences(true);
@@ -1867,7 +1867,7 @@ function Messenger() {
       ...friendsGroups.map(item => ({ key: item.preferenceKey!, title: translate("friends.groups.title") + " · " + item.title, open: () => item.onOpen?.() })),
       ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" && (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId)))
         .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
-    ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
+    ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" || screen === "plugins" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
@@ -1984,7 +1984,8 @@ function Messenger() {
         {approvalMode !== "history" && receiptItem?.mode === "history" && <button type="button" className="im-text-button" data-testid="im-approval-receipt-history" onClick={openApprovalHistory}>{translate("messenger.receipt.history")}<ChevronRight size={15} /></button>}
         <IconButton label={translate("messenger.receipt.close")} onClick={() => setApprovalNotice(undefined)}><X size={16} /></IconButton>
       </div>}
-      {screen === "discover" ? <Discovery contacts={contacts} threads={data?.threads || []} query={discoveryQuery}
+      {screen === "plugins" ? data && <Connections data={data} onRefresh={refresh} onOpenAgentPicker={setLocalPicker} pluginSearch={discoveryInput} />
+        : screen === "discover" ? <Discovery contacts={contacts} threads={data?.threads || []} query={discoveryQuery}
         onQuery={setDiscoveryQuery} inputRef={discoveryInput} onOpenContact={openDiscoveredContact} onOpenConnection={openDiscoveredConnection}
         onRefresh={refresh} onSetupLocal={() => setLocalPicker("local")} onConnectionSettings={() => setPreferences(true)} />
         : screen === "chats" && currentAgentActivity && desktop && matrixAccount ? <OwnerAgentActivity

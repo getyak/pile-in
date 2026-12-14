@@ -18,7 +18,16 @@ import type { ConversationOrganization } from "./conversation-preferences";
 import type { ConversationReading } from "./conversation-reading";
 import type { LocalConversationUnread } from "./use-local-conversation-unread";
 
-export type MessengerScreen = "chats" | "contacts" | "discover" | "approvals" | "library";
+export type MessengerScreen = "chats" | "contacts" | "discover" | "approvals" | "library" | "plugins";
+
+function PluginsIcon({ size, strokeWidth }: { size: number; strokeWidth: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinejoin="round">
+    <rect x="2.75" y="3.5" width="7" height="7" rx="2" />
+    <rect x="2.75" y="14" width="7" height="7" rx="2" />
+    <rect x="13.25" y="14" width="7" height="7" rx="2" />
+    <rect x="13.75" y="3" width="7" height="7" rx="2" transform="rotate(45 17.25 6.5)" />
+  </svg>;
+}
 
 const railPages = [
   ["chats", MessageCircle, "nav.chats"],
@@ -26,6 +35,7 @@ const railPages = [
   ["discover", Compass, "nav.discover"],
   ["approvals", ShieldCheck, "nav.approvals"],
   ["library", FolderOpen, "nav.library"],
+  ["plugins", PluginsIcon, "nav.plugins"],
 ] as const;
 
 function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) {

@@ -99,6 +99,10 @@ Add Agent uses the advertised name when the optional name is blank. Contact prof
 
 In a private chat with an authorized Tormie contact, `im-draft-tormie-note` places the selected message in the composer as an editable create request. Send submits the draft for review. Use `im-tormie-note-review` to open the original Tormie review page, then reconcile the original task from its status row. Use `im-tormie-note-dismiss` to end the local wait and continue the conversation while leaving the original outcome unverified. A verified create or update shows `im-tormie-note-saved` with a versioned link in `im-tormie-note-open`.
 
+## Desktop plugins
+
+`im-nav-plugins` opens `im-plugins` in the personal workspace. Use `im-plugins-all`, `im-plugins-saved`, or `im-plugins-access`. The current view accepts `im-plugins-search` (Cmd/Ctrl+K). The directory uses `im-plugins-refresh`, `im-plugins-empty`, `im-plugins-scroll`, `im-plugins-group-<custom|mcp|services>` and `im-plugin-<custom|mcp|services>-<id>`. Each entry shares its connection actions with Settings, including `personal-add-mcp`, `personal-preset-token-toggle-<id>` (directory only), and `personal-preset-disconnect-<id>`. Saving a service does not grant chat access.
+
 ## Nango and MCP access (GET-538)
 
 Settings → Connections offers separate Agent and tool entries. Add Agent opens the existing local picker or its registry tab, accepts a typed A2A address, and links to the device invitation flow. Personal-service sign-in and the default local assistant settings remain available. Add Tool accepts a typed MCP address or uses the existing Nango OAuth setup. The advanced panel still offers address auto-detection and manual protocol selection. Settings labels installation, detected login, and adapter support separately. When the selected conversation contains a matching run record, its latest recorded status and time appear alongside that Agent or connection.
