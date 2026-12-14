@@ -166,16 +166,25 @@ for (const conflict of ['identity', 'credential']) test(`concurrent enrollment c
 test('a withdrawn remote agent stays visible and removable in the node catalog', async t => {
   const { request, app } = await fixture(t); let withdrawn = false;
   const server = http.createServer((_req, response) => {
-    response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ protocol: 'agentroom-node/1', id: 'node_withdrawn', name: 'Server',
-      agents: (withdrawn ? ['codex'] : ['codex', 'claude']).map(id => ({ id, name: id, url: `http://127.0.0.1:${server.address().port}/agents/${id}`, taskIdScheme: 'messageId' })) }));
+    response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ protocol: 'agentroom-node/1', id: 'node_withdrawn', name: 'Server', kind: 'desktop',
+      agents: (withdrawn ? ['codex'] : ['codex', 'claude', 'custom_a', 'custom_b', 'constructor']).map(id => ({
+        id, name: `Agent ${id}`, url: `http://127.0.0.1:${server.address().port}/agents/${id}`, taskIdScheme: 'messageId',
+      })) }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise(resolve => server.close(resolve)));
   const added = (await request('/nodes/connect', { url: `http://127.0.0.1:${server.address().port}`, token })).body;
   withdrawn = true;
   const checked = (await request(`/nodes/${added.node.id}/check`, {})).body;
-  assert.equal(checked.agents.length, 2);
+  assert.equal(checked.agents.length, 5);
+  const catalog = (await request('/integrations')).body.nodes.find(node => node.id === added.node.id);
+  for (const id of ['custom_a', 'custom_b', 'constructor']) {
+    const agent = catalog.agents.find(a => a.id === id);
+    assert.equal(agent.availability, 'withdrawn');
+    assert.equal(agent.name, `Agent ${id} · Server`);
+  }
   const missing = checked.agents.find(a => a.id === 'claude');
   assert.equal(missing.availability, 'withdrawn');
+  assert.equal(missing.name, 'Claude Code');
   assert.equal((await request(`/connections/${missing.connectionId}`, undefined, 'DELETE')).status, 200);
-  assert.equal(app.store.list('connection').length, 1);
+  assert.equal(app.store.list('connection').length, 4);
 });

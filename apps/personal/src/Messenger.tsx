@@ -1,3 +1,4 @@
+import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { DeviceChats } from "./DeviceChats";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
@@ -128,6 +129,12 @@ function IconButton({ label, children, onClick, testId, disabled }: { label: str
 }
 
 export function App() {
+  const { t } = useI18n();
+  return <ErrorBoundary className="im-recovery im-workspace-recovery" testId="im-workspace-error"
+    message={t("webworkspace.error.root")}><Workspace /></ErrorBoundary>;
+}
+
+function Workspace() {
   useEffect(() => {
     const pause = () => { document.documentElement.dataset.avatarPaused = String(document.hidden); };
     pause(); document.addEventListener("visibilitychange", pause);
@@ -1795,6 +1802,7 @@ function Messenger() {
     }} />} />
     <aside className={`im-list-panel${screen === "contacts" ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" onKeyDown={navigateList}
       aria-label={screen === "chats" ? translate("card.inbox.label") : screen === "contacts" ? translate("messenger.list.contacts") : screen === "library" ? translate("messenger.list.library") : approvalMode === "work" ? translate("messenger.list.agentWork") : translate("messenger.list.approvals")}>
+      <PanelBoundary testId="im-list-error" resetKey={screen}>{() => <>
       {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} work={agentWorkNeedsYou} onChange={changeApprovalMode} />}
       <ListToolbar screen={screen} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
         onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
@@ -1872,8 +1880,14 @@ function Messenger() {
           <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate("messenger.list.noSuchContacts")}</span>
             {!search && !hasLabelFilter && <button onClick={() => setLocalPicker("local")}>{translate("chatlist.newContact")}</button>}</div>}
       </div>
+      </>}</PanelBoundary>
     </aside>
     <main className="im-main" id="im-main" data-testid="im-main" tabIndex={screen === "approvals" ? -1 : undefined}>
+      <PanelBoundary testId="im-detail-error"
+        resetKey={JSON.stringify([screen, localChatId, activeFriend?.code, matrixRoomId, matrixAgent?.targetKey, matrixAgent?.roomId,
+          ownedWorkspaceChat?.threadId, currentAgentActivity?.conversationId, materialId, artifactId, contactSelection?.id, approvalKey])}
+        onShowList={listHidden || mobileDetail ? () => { setListHidden(false); setMobileDetail(false); } : undefined}>
+      {() => <>
       {(!connected && !loading) && <div className="im-connection-warning" role="status" data-testid="im-connection-warning"><WifiOff size={16} aria-hidden="true" /><span>{desktop ? translate("messenger.connection.localUnavailable") : translate("messenger.connection.dropped")}</span><button data-testid="im-reconnect" disabled={busy === "reconnect"} onClick={() => void reconnect()}>{busy === "reconnect" ? translate("messenger.connection.restoring") : translate("connections.services.reconnect")}</button></div>}
       {error && <div className="im-error-banner" role="alert" data-testid="im-error">{error}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-error" onClick={() => setError("")}><X size={16} /></IconButton></div>}
       {screen === "approvals" && approvalNotice && <div className="im-approval-receipt">
@@ -2139,6 +2153,8 @@ function Messenger() {
       </> : screen === "library" ? <LibraryWelcome hasArtifacts={libraryHasItems} toolbar={focusControl} onCreate={() => setGroupEditor("new")} /> : <div className="im-welcome"><div className="im-welcome-toolbar">{focusControl}</div>{screen === "chats" && data?.workspace?.onboardingCompleted === false ? <WorkspaceWelcome data={data} contacts={addressBook} friends={friendsState} friendsOffline={friendsOffline} onStartContact={async contact => { await refresh(); await startChat(contact); }} onContinue={async next => { await refresh(); if (next === "local") setLocalPicker("local"); else if (next === "agents") setOnboardingOpen(true); else if (next === "connect") setPreferences(true); else if (next === "account") setMeOpen("login"); else if (next === "chat") setNewChat(true); }} /> : <><div className="im-welcome-symbol">{screen === "approvals" ? <ShieldCheck size={37} strokeWidth={1.3} /> : screen === "contacts" ? <Users size={37} strokeWidth={1.3} /> : <MessageCircle size={39} strokeWidth={1.3} />}</div><h2>{screen === "approvals" ? translate("messenger.welcome.approvals.title") : screen === "contacts" ? translate("messenger.welcome.contacts.title") : translate("messenger.welcome.chats.title")}</h2><p>{screen === "approvals" ? translate("messenger.welcome.approvals.body") : screen === "contacts" ? translate("messenger.welcome.contacts.body") : translate("messenger.welcome.chats.body")}</p>
         {screen !== "approvals" && <><button className="im-primary" data-testid="im-welcome-start" onClick={() => screen === "contacts" ? setLocalPicker("local") : setNewChat(true)}><Plus size={17} />{screen === "contacts" ? translate("chatlist.newContact") : translate("chatlist.newChat")}</button>{quickAgents.length > 0 && <div className="im-ready-contacts"><span>{translate("messenger.welcome.startWithAssistants")}</span>{quickAgents.map(c => <button key={c.id} data-testid={`im-quick-${c.id}`} onClick={() => void startChat(c)} disabled={busy === c.id}><Avatar contact={c} size="small" /><span>{c.name}</span><ChevronRight size={14} /></button>)}</div>}</>}</>}
       </div>}
+      </>}
+      </PanelBoundary>
     </main>
     {newChat && <Modal title={translate("chatlist.newChat")} className="im-dialog" onClose={() => setNewChat(false)}><div className="im-new-chat"><button className="im-new-action" data-testid="im-new-notes" onClick={startNotes}><span className="im-action-symbol"><FileText size={22} /></span><span>{translate("messenger.header.organize")}<small>{translate("messenger.newChat.notesHint")}</small></span><ChevronRight size={17} /></button><button className="im-new-action" data-testid="im-new-group" onClick={() => { setNewChat(false); setGroupEditor("new"); }}><span className="im-action-symbol"><Users size={22} /></span><span>{translate("friends.groups.new")}<small>{translate("messenger.newChat.groupHint")}</small></span><ChevronRight size={17} /></button><button className="im-new-action" data-testid="im-new-contact" onClick={() => { setNewChat(false); setLocalPicker("local"); }}><span className="im-action-symbol"><Plus size={22} /></span><span>{translate("chatlist.newContact")}<small>{translate("messenger.newChat.addContactHint")}</small></span><ChevronRight size={17} /></button><h3>{translate("contacts.group.directoryLabel")}</h3><StartChatContacts contacts={addressBook} busy={busy} onStart={startChat} /><button className="im-text-button" onClick={() => { setNewChat(false); setPreferences(true); }}>{translate("messenger.newChat.connectMore")}<ChevronRight size={16} /></button></div></Modal>}
     {meOpen && ownerContact && <MyProfile owner={ownerContact} pending={pendingCount} startSignIn={meOpen === "login"}

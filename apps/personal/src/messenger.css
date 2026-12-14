@@ -723,3 +723,9 @@
 @media (max-height: 500px) and (min-width: 761px) {
   .im-native .im-conversation-header { min-height: 60px; padding-block: 8px; }
 }
+
+.im-recovery { flex: 1; display: flex; flex-direction: column; gap: 10px; justify-content: center; align-content: center; align-items: center; min-height: 150px; padding: 24px; text-align: center; color: var(--ink); }
+.im-recovery p { width: 100%; max-width: 36ch; margin: 0 auto 4px; line-height: 1.55; }
+.im-recovery button { min-height: 36px; padding: 6px 16px; border-radius: 9px; color: var(--accent); background: var(--accent-soft); -webkit-app-region: no-drag; }
+.im-recovery button:hover { filter: brightness(.95); }
+.im-workspace-recovery { min-height: 100dvh; background: var(--paper); -webkit-app-region: drag; }

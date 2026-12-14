@@ -16,9 +16,13 @@ const agentAvailability: Record<string, { rank: number; label: MessageId }> = {
   withdrawn: { rank: 3, label: "nodes.availability.withdrawn" },
   unsupported: { rank: 4, label: "nodes.availability.unsupported" },
 };
-const compareRemoteAgents = (a: RemoteNode["agents"][number], b: RemoteNode["agents"][number]) =>
+type RemoteAgent = RemoteNode["agents"][number];
+// Older hosts can omit the name of a withdrawn agent. Sort by the same label we show.
+const agentLabel = (agent: RemoteAgent) =>
+  typeof agent.name === "string" && agent.name.trim() ? agent.name : agent.id;
+const compareRemoteAgents = (a: RemoteAgent, b: RemoteAgent) =>
   (agentAvailability[a.availability]?.rank ?? 1) - (agentAvailability[b.availability]?.rank ?? 1) ||
-  a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id);
+  agentLabel(a).localeCompare(agentLabel(b), "zh-CN") || a.id.localeCompare(b.id);
 
 export function RemoteNodes({ nodes, onRefresh, runFact }: { nodes: RemoteNode[]; onRefresh: () => Promise<void>; runFact: (connectionId: string) => ReactNode }) {
   useI18n();
@@ -42,8 +46,8 @@ export function RemoteNodes({ nodes, onRefresh, runFact }: { nodes: RemoteNode[]
         <p>{node.presence ? presenceText({ presence: node.presence }) : node.status === "reachable" ? t("nodes.lastCheck.reachable") : t("nodes.lastCheck.unreachable")}{node.checkedAt && ` · ${new Date(node.checkedAt).toLocaleString(intlTag(activeLocale()))}`}</p>
         {node.presence?.reason && <p>{node.presence.reason}</p>}</div>
         <div className="integration-actions"><button className="integration-button" data-testid="personal-node-check" disabled={Boolean(busy)} onClick={() => void perform(node.id, async () => { await api(`/nodes/${node.id}/check`, {}); setNotice(t("nodes.notice.responded")); })}><RefreshCw size={14} />{busy === node.id ? t("nodes.checking") : t("runs.recovery.checkConnection")}</button></div></div>
-      {[...node.agents].sort(compareRemoteAgents).map(agent => <div className="integration-instance" key={agent.id}><div><strong>{agent.name}</strong><p>{t(agentAvailability[agent.availability]?.label ?? unknownAvailability)}</p>{runFact(agent.connectionId)}</div>
-        <button className="icon-button" aria-label={t("nodes.removeAgent", { agent: agent.name, node: node.name })} disabled={Boolean(busy)} data-testid="personal-node-agent-remove" onClick={() => void perform(agent.connectionId, async () => { await api(`/connections/${agent.connectionId}`, undefined, "DELETE"); })}><Trash2 size={16} /></button></div>)}
+      {[...node.agents].sort(compareRemoteAgents).map(agent => <div className="integration-instance" key={agent.id}><div><strong>{agentLabel(agent)}</strong><p>{t(agentAvailability[agent.availability]?.label ?? unknownAvailability)}</p>{runFact(agent.connectionId)}</div>
+        <button className="icon-button" aria-label={t("nodes.removeAgent", { agent: agentLabel(agent), node: node.name })} disabled={Boolean(busy)} data-testid="personal-node-agent-remove" onClick={() => void perform(agent.connectionId, async () => { await api(`/connections/${agent.connectionId}`, undefined, "DELETE"); })}><Trash2 size={16} /></button></div>)}
     </div>)}
     {open && <form className="connection-form" data-testid="personal-node-form" onSubmit={event => { event.preventDefault(); void perform("connect", async () => {
       await api("/nodes/connect", { url, token, clientId: requestId.current }); reset(); setNotice(t("nodes.notice.added"));
