@@ -89,11 +89,15 @@ try {
   expect(image.body).toBe('图片');
   await previews.click();
   await expect(previews).not.toBeChecked();
+  expect(await noticesFor(threadId)).toHaveLength(0);
   await device('text', 'Hidden body');
   const hidden = (await noticesFor(threadId)).at(-1);
   expect(hidden.title).toBe('Pile In');
   expect(hidden.body).toBe('新消息');
-  check('device chats render the unread content or media type and respect preview privacy');
+  await page.evaluate(() => window.agentStudioPersonal.notifications({ kind: 'clear-device-notices' }));
+  expect(await noticesFor(threadId)).toHaveLength(0);
+  expect((await log()).shown.filter(notice => !notice.target).length).toBe(2);
+  check('device chats render unread content and clear only their alerts on logout or privacy changes');
   await page.screenshot({ path: join(output, 'notification-settings.png') });
   await page.getByTestId('personal-modal-close').click();
   check('packaged settings enable local OS delivery and submit a test notification');

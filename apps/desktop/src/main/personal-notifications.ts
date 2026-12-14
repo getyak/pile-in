@@ -68,6 +68,10 @@ export class PersonalNotifications {
     const { kind, value, threadId } = input as Record<string, unknown>;
     const keys = Object.keys(input);
     if (kind === "state" && keys.length === 1) return this.prefs;
+    if (kind === "clear-device-notices" && keys.length === 1) {
+      this.clearDeviceNotices();
+      return this.prefs;
+    }
     if (kind === "device" && keys.length === 7 && typeof threadId === "string" && /^DV-[a-f0-9]{32}$/.test(threadId)) {
       const { id, name, text, media, device } = input as Record<string, unknown>;
       if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof name !== "string" || name.length > 128 ||
@@ -117,6 +121,7 @@ export class PersonalNotifications {
       rmSync(tmp, { force: true });
     }
     this.prefs = next;
+    if ((old.enabled && !next.enabled) || (old.devicePreview && !next.devicePreview)) this.clearDeviceNotices();
     if (old.enabled && !next.enabled) this.clearLive();
     if (next.enabled && !old.enabled) this.present({ title: "Pile In", body: t("desktopnotification.enabled.body"), silent: true });
     return next;
@@ -191,7 +196,7 @@ export class PersonalNotifications {
     const icon = symbol ? nativeImage.createFromNamedImage(symbol, { pointSize: 40 }) : undefined;
     const notification = new Notification({ title, body, silent, icon, ...(target ? { groupId: target.threadId } : {}) });
     const release = () => this.live.delete(notification);
-    notification.on("click", () => { if (target) this.open(target); release(); });
+    notification.on("click", () => { if (target && this.live.has(notification)) this.open(target); release(); });
     notification.on("close", release);
     notification.on("failed", release);
     this.live.add(notification);
@@ -212,6 +217,24 @@ export class PersonalNotifications {
 
   ackClick(token: unknown) {
     if (this.pendingClick?.token === token) this.pendingClick = null;
+  }
+
+  private clearDeviceNotices() {
+    if (this.pendingClick?.target.kind === "device") this.pendingClick = null;
+    if (this.log) {
+      this.log.shown = this.log.shown.filter(notice => notice.target?.kind !== "device");
+      return;
+    }
+    for (const notification of this.live) {
+      if (!notification.groupId?.startsWith("DV-")) continue;
+      this.live.delete(notification);
+      notification.close();
+    }
+    // macOS can retain delivered notifications even after their JS handles have closed.
+    if (enabledByPlatform()) void Notification.getHistory().then(history => {
+      const ids = history.filter(item => item.groupId?.startsWith("DV-")).map(item => item.id);
+      if (ids.length) Notification.remove(ids);
+    }).catch(() => {});
   }
 
   private clearLive() {

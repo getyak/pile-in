@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import Intents
 import Observation
 import OSLog
 import UIKit
@@ -5538,6 +5539,10 @@ final class RoomStore {
     }
 
     private func clearAccount() {
+        // Revoke preview access before clearing already displayed content and system suggestions.
+        DevicePreview.clear()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        INInteraction.deleteAll(completion: nil)
         finishChatReturn()
         launchRead?.task.cancel()
         launchRead = nil
@@ -5666,7 +5671,6 @@ final class RoomStore {
         sourceStates = [:]
         sourceStateReads = .init()
         registeredPushToken = nil
-        DevicePreview.clear()
         noticeFocus = nil
         noticeApprovalAuthority = nil
         accountSources = []

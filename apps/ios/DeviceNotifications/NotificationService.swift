@@ -3,7 +3,23 @@ import Intents
 import UIKit
 import UserNotifications
 
-final class NotificationService: UNNotificationServiceExtension {
+final class NotificationService: UNNotificationServiceExtension, @unchecked Sendable {
+    // The system deadline can race the SiriKit completion. Only one can take the delivery callback.
+    private let lock = NSLock()
+    private var finish: ((Bool) -> Void)?
+
+    private func deliver(communication: Bool) {
+        let callback = lock.withLock {
+            defer { finish = nil }
+            return finish
+        }
+        callback?(communication)
+    }
+
+    override func serviceExtensionTimeWillExpire() {
+        deliver(communication: false)
+    }
+
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler handler: @escaping (UNNotificationContent) -> Void) {
         let info = request.content.userInfo
@@ -44,8 +60,21 @@ final class NotificationService: UNNotificationServiceExtension {
         if let image { intent.setImage(image, forParameterNamed: \.sender) }
         let interaction = INInteraction(intent: intent, response: nil)
         interaction.direction = .incoming
-        interaction.donate(completion: nil)
-        handler((try? content.updating(from: intent)) ?? content)
+        lock.withLock {
+            finish = { donated in
+                // The app can sign out or replace its preview key while the donation is in flight.
+                guard DevicePreview.open(info) != nil else {
+                    INInteraction.delete(with: [interaction.identifier], completion: nil)
+                    handler(request.content)
+                    return
+                }
+                let updated = donated ? try? content.updating(from: intent) : nil
+                handler(updated ?? content)
+            }
+        }
+        interaction.donate { [weak self] error in
+            self?.deliver(communication: error == nil)
+        }
     }
 
     private func avatar(_ preview: DevicePreview) -> Data? {

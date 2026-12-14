@@ -52,7 +52,7 @@ export type PersonalNotificationKind = "approval" | "decision" | "decision-recov
 export type PersonalNotificationTarget = { kind: PersonalNotificationKind; threadId: string; id: string };
 export type PersonalNotificationPreferences = { enabled: boolean; showName: boolean; devicePreview: boolean; modes: Record<string, ConversationNotificationMode> };
 export type PersonalNotificationCommand =
-  | { kind: "state" | "test" | "system-settings" }
+  | { kind: "state" | "test" | "system-settings" | "clear-device-notices" }
   | { kind: "device"; threadId: string; id: string; name: string; device: string;
       media: "text" | "image" | "file"; text: string }
   | { kind: "enabled" | "show-name" | "device-preview"; value: boolean }

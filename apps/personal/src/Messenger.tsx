@@ -361,6 +361,9 @@ function Messenger() {
   useEffect(() => {
     const login = friendsState?.currentDevice?.code;
     const previous = deviceHeads.current;
+    if (previous && previous.login !== login) {
+      void desktop?.notifications?.({ kind: "clear-device-notices" }).catch(() => {});
+    }
     if (!login || !desktop?.notifications) { deviceHeads.current = undefined; return; }
     const peers = friendsState.devicePeers ?? [];
     deviceHeads.current = { login, heads: new Map(peers.map(peer => [peer.code, peer.lastMessageId])) };
