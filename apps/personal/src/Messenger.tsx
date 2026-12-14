@@ -1496,7 +1496,7 @@ function Messenger() {
         title: matrixRoomName(room), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
         kind: room.kind === "group" ? "group" : "human", contact: room.kind === "group" ? undefined : matrixPeer(room),
         updatedAt: room.updatedAt, preview: room.lastMessage, fallback: room.kind === "group" ? translate("approvals.relationship.matrixGroup") : translate("chatlist.fallback.start"),
-        encrypted: room.kind === "group", members: groupPortraits(room),
+        encrypted: room.kind === "group", members: groupPortraits(room, matrixAccount.mxid),
         selected: matrixRoomId === room.id, onOpen: () => openMatrixRoom(room.id),
       })),
     ...matrix.agentConversations.map((row): ConversationEntry => {
@@ -1683,7 +1683,7 @@ function Messenger() {
     return [{ id: JSON.stringify(["friends-group", friendsActorCode, room.id]), testId: `im-friends-group-${room.id}`,
       preferenceKey: `group/${room.id}`, title: room.title, kind: "group", updatedAt: room.lastMessageAt ?? 0, fallback: translate("friends.groups.title"),
       unread: friendsState?.friendInbox?.groupUnread.includes(room.id),
-      members: room.avatarMembers?.map(code => friendPersonPortrait(code)),
+      members: room.avatarMembers?.map(code => friendPersonPortrait(code === friendsActorCode ? "self" : code)),
       selected: Boolean(friendsOpen && friendsGroup?.actorCode === friendsActorCode && friendsGroup.id === room.id),
       onOpen: ready => {
         pendingReadOpen.current = { key: `group/${room.id}`, ready };

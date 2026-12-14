@@ -196,7 +196,12 @@ try {
   await frame.getByTestId('chat-history-open').click();
   await frame.getByTestId('chat-history-query').fill('另一台服务器');
   await expect(frame.getByTestId('chat-history-result')).toHaveCount(1);
-  await frame.getByTestId('chat-history-query').press('Enter');
+  const original = frame.getByTestId('chat-history-result').filter({ hasText: '从另一台服务器发来的欢迎' });
+  await original.focus();
+  await room.send(localId, '另一台服务器的新消息');
+  await expect(frame.getByTestId('chat-history-result')).toHaveCount(2, { timeout: 25_000 });
+  await expect(original).toBeFocused();
+  await original.press('Enter');
   await expect(frame.getByTestId('matrix-web-message').filter({ hasText: '从另一台服务器发来的欢迎' })).toBeFocused();
   await expect(frame.getByTestId('matrix-web-message-input')).toHaveValue('网页新用户已加入同一个群');
   await expect(frame.getByTestId('matrix-web-send')).toBeEnabled();

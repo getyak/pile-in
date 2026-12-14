@@ -249,7 +249,11 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 [data-welcome-embed] .message.mine .message-actions { left: auto; right: 0; }
 [data-welcome-embed] .message:last-child .message-actions { top: auto; bottom: calc(100% - 2px); }
 [data-welcome-embed] .message-actions :is(.message-reply, .message-pin) { margin: 0; padding: 4px 8px; white-space: nowrap; }
-[data-welcome-embed] .message:not(:hover, :focus-within) .message-actions { visibility: hidden; }
+[data-welcome-embed] .message:not(:hover, :focus-within) .message-actions { opacity: 0; pointer-events: none; }
+@media (hover: none), (pointer: coarse) {
+  [data-welcome-embed] .message:not(:hover, :focus-within) .message-actions { position: static; opacity: 1; pointer-events: auto; }
+  [data-welcome-embed] .message .message-actions { position: static; background: transparent; box-shadow: none; }
+}
 [data-welcome-embed] #room-find { color: var(--focus); }
 @media (max-width: 310px) {
   [data-welcome-embed] .welcome-encryption { display: none; }

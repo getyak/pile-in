@@ -17,6 +17,9 @@ export function roomSearch(jump: (id: string) => void, loadOlder: () => void) {
   function render() {
     if (!panel.open) return;
     const term = query.value.trim().toLowerCase();
+    const focused = document.activeElement;
+    const selectedId = focused instanceof HTMLButtonElement && results.contains(focused) ? focused.dataset.messageId : undefined;
+    let restore: HTMLButtonElement | undefined;
     const items = document.createDocumentFragment();
     for (const row of [...rows].reverse()) {
       if (row.welcomeContact) continue;
@@ -30,6 +33,8 @@ export function roomSearch(jump: (id: string) => void, loadOlder: () => void) {
       if (hit < 0 && !name.toLowerCase().includes(term)) continue;
       const button = document.createElement('button');
       button.dataset.testid = 'chat-history-result';
+      button.dataset.messageId = row.id;
+      if (row.id === selectedId) restore = button;
       const byline = document.createElement('small');
       byline.textContent = name + (date ? ' · ' + stamp.format(date) : '');
       button.append(byline);
@@ -43,6 +48,7 @@ export function roomSearch(jump: (id: string) => void, loadOlder: () => void) {
     }
     if (!items.childElementCount) items.append('已加载的消息中没有匹配结果');
     results.replaceChildren(items);
+    if (selectedId) (restore ?? query).focus({ preventScroll: true });
     earlier.hidden = !history || history.state === 'start' || history.state === 'limit';
     earlier.disabled = history?.state === 'loading';
     earlier.textContent = earlier.disabled ? '加载中…' : history?.state === 'retry' ? '重试加载更早消息' : '加载更早消息';

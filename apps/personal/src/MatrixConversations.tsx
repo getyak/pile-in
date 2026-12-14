@@ -972,7 +972,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
       <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.backToList")} data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       {room && isGroup && canSend ? <ConversationIdentity name={name} testId="matrix-group-title"
-        portrait={<Avatar group members={groupPortraits(room)} size="small" />}
+        portrait={<Avatar group members={groupPortraits(room, mxid)} size="small" />}
         status={[chatTimeline.groupRoster && t("friends.chat.memberCount", { count: chatTimeline.groupRoster.joined.length }), t("chatlist.row.encrypted")].filter(Boolean).join(" · ")}
         onOpen={() => setGroupInfo(true)} /> : room && !isGroup && peer && contactMxids.has(peer) && onOpenContact ?
         <ConversationIdentity name={name} portrait={<Avatar contact={matrixPeer(room)} size="small" />}
@@ -1010,7 +1010,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
           onClick={() => setGroupAgentsOpen(true)}><Sparkles size={19} aria-hidden="true" /></button>
       </div>}
     </header>
-    {groupInfo && isGroup && room && canSend && <MatrixGroupInfo room={room} roster={chatTimeline.groupRoster}
+    {groupInfo && isGroup && room && canSend && <MatrixGroupInfo room={room} own={mxid} roster={chatTimeline.groupRoster}
       friends={contactRooms.filter(isEstablishedMatrixContact).map(friend => ({ mxid: friend.peerMxid, name: matrixRoomName(friend) }))}
       close={() => setGroupInfo(false)} agents={() => { setGroupInfo(false); setGroupAgentsOpen(true); }}
       leave={async () => {

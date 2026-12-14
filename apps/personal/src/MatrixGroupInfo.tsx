@@ -6,12 +6,12 @@ import { GroupPeople } from "./GroupPeople";
 import type { MatrixGroupMember, MatrixGroupRoster, MatrixRoomSummary } from "./matrix-contract";
 import { useI18n } from "./use-i18n";
 
-export function groupPortraits(room: MatrixRoomSummary) {
-  return room.portraits?.map(member => friendPersonPortrait(member.mxid, member.name));
+export function groupPortraits(room: MatrixRoomSummary, own?: string) {
+  return room.portraits?.map(member => friendPersonPortrait(member.mxid === own ? "self" : member.mxid, member.name));
 }
 
-export function MatrixGroupInfo({ room, roster, friends, invite, leave, agents, close }: {
-  room: MatrixRoomSummary; roster?: MatrixGroupRoster; friends: MatrixGroupMember[];
+export function MatrixGroupInfo({ room, own, roster, friends, invite, leave, agents, close }: {
+  room: MatrixRoomSummary; own?: string; roster?: MatrixGroupRoster; friends: MatrixGroupMember[];
   invite(mxid: string, requestId?: string): Promise<void>; leave(): Promise<void>; agents(): void; close(): void;
 }) {
   const { t } = useI18n();
@@ -50,7 +50,7 @@ export function MatrixGroupInfo({ room, roster, friends, invite, leave, agents, 
   return <Modal title={t("timeline.search.groupInfo")} className="im-dialog matrix-group-info" onClose={close}>
     <div className="matrix-group-info-body" data-testid="matrix-group-info">
       <div className="matrix-group-identity">
-        <Avatar group members={groupPortraits(room)} size="large" />
+        <Avatar group members={groupPortraits(room, own)} size="large" />
         <div><strong dir="auto">{room.title}</strong><small>{t("chatlist.row.encrypted")}{roster && " · " + t("friends.chat.memberCount", { count: roster.joined.length })}</small></div>
         <button type="button" className="im-text-button" onClick={agents} data-testid="matrix-group-info-agents"><Sparkles size={15} /> Agent</button>
       </div>
@@ -66,7 +66,7 @@ export function MatrixGroupInfo({ room, roster, friends, invite, leave, agents, 
       {!people ? <p role="status">{t("webchat.search.loading")}</p> : <GroupPeople key={section} people={people.map(person => ({
         key: person.mxid, name: person.name + " " + person.mxid,
         row: <div className="group-person">
-          <Avatar contact={friendPersonPortrait(person.mxid, person.name)} size="small" />
+          <Avatar contact={friendPersonPortrait(person.mxid === own ? "self" : person.mxid, person.name)} size="small" />
           <span><strong dir="auto">{person.name}</strong><small dir="ltr">{person.mxid}</small></span>
           {section !== "joined" && (section === "invite" && invited.has(person.mxid) ? <small>{t("timeline.search.invited")}</small> :
             <button type="button" className="im-text-button" disabled={pending} data-testid="matrix-group-send-invite"

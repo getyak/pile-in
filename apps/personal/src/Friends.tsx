@@ -1550,7 +1550,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       <p role="status" data-testid="friends-contact-share-loading">{t("friends.share.findingContact")}</p>}
     {!accountOnly && state?.profile && (groupInvite ? <>
       <button type="button" className="friends-button" onClick={webWorkspace?.onCloseChat} data-testid="friends-group-back"><ArrowLeft size={16} />{t("webworkspace.nav.chats")}</button>
-      <FriendRooms rooms={[groupInvite]} allRooms={state.rooms} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
+      <FriendRooms own={browser ? undefined : state.profile.code} rooms={[groupInvite]} allRooms={state.rooms} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
     </> : room ?
       <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId, state.rooms?.find(item => item.id === room.groupId)?.historyScope])} groupId={room.groupId} requestedAgent={room.agentId}
         groupHint={groupHints(state.rooms ?? []).get(room.groupId)}
@@ -1610,7 +1610,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         <span><strong>{item.person.name}</strong><small>{item.person.code}</small></span>
         <button type="button" className="friends-text" disabled={busy} onClick={() => void respond(item, "withdraw")} data-testid={`friends-withdraw-${item.person.code}`}>{t("matrixconversations.friends.withdraw")}</button>
       </div>)}</section>}
-      {state.rooms && <FriendRooms rooms={state.rooms} friends={accepted.map(item => item.person)} open={openGroup} refresh={refresh}
+      {state.rooms && <FriendRooms own={browser ? undefined : state.profile.code} rooms={state.rooms} friends={accepted.map(item => item.person)} open={openGroup} refresh={refresh}
         legacy={Boolean(matrix)} unreadGroups={state.friendInbox?.groupUnread} />}
       {!webDirectory && contactLists()}
       {browser && !webWorkspace && !shareTarget && state.auth?.signedIn && <PairedRunnerPanel key={state.profile.code} accountScope={state.profile.code}

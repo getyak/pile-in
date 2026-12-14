@@ -83,8 +83,8 @@ export function FriendMessageReactions({ message, profile, name, submit, layout 
   </>;
 }
 
-export function FriendRooms({ rooms, allRooms = rooms, friends, open, refresh, legacy = false, inviteOnly = false, onDecline, unreadGroups }: {
-  rooms: FriendRoomSummary[]; allRooms?: FriendRoomSummary[]; friends: FriendPerson[]; open: (id: string) => void; refresh: () => Promise<unknown>;
+export function FriendRooms({ rooms, own, allRooms = rooms, friends, open, refresh, legacy = false, inviteOnly = false, onDecline, unreadGroups }: {
+  rooms: FriendRoomSummary[]; own?: string; allRooms?: FriendRoomSummary[]; friends: FriendPerson[]; open: (id: string) => void; refresh: () => Promise<unknown>;
   legacy?: boolean; inviteOnly?: boolean; onDecline?: () => void; unreadGroups?: string[];
 }) {
   useI18n();
@@ -129,7 +129,7 @@ export function FriendRooms({ rooms, allRooms = rooms, friends, open, refresh, l
     {rooms.map(room => <div key={room.id} className="friends-row" data-testid={`friends-group-${room.id}`}>
       {room.membership === "joined" ? <button type="button" className="friends-person" onClick={() => open(room.id)} data-testid={`friends-group-open-${room.id}`}
         aria-label={unreadGroups?.includes(room.id) ? t("friends.groups.unread", { title: displayTitle(room) }) : undefined}>
-        <span className="friends-portrait-label"><Avatar group members={room.avatarMembers?.map(code => friendPersonPortrait(code))} size="small" /><strong>{displayTitle(room)}</strong></span>{unreadGroups?.includes(room.id) && <span className="friends-unread-dot" data-testid="friends-group-unread" aria-hidden="true" />}</button> : <>
+        <span className="friends-portrait-label"><Avatar group members={room.avatarMembers?.map(code => friendPersonPortrait(code === own ? "self" : code))} size="small" /><strong>{displayTitle(room)}</strong></span>{unreadGroups?.includes(room.id) && <span className="friends-unread-dot" data-testid="friends-group-unread" aria-hidden="true" />}</button> : <>
         <span><strong>{displayTitle(room)}</strong><small>{t("friends.groups.invitedYou")}</small></span>
         <div className="friends-actions"><button type="button" className="friends-button primary" disabled={busy} data-testid={`friends-group-join-${room.id}`}
           onClick={() => void run(async () => { await friendAction("group-answer", { groupId: room.id, decision: "join" }); open(room.id); })}>{t("friends.groups.join")}</button>
@@ -420,7 +420,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         <div className={webThread ? "web-peer-roster-content" : "friends-group-roster-content"}>
         {webThread && dining}
         <GroupPeople people={view.people.map(person => ({ key: person.code, name: person.name + " " + person.code,
-          row: <div className="group-person"><Avatar contact={friendPersonPortrait(person.code, person.name)} size="small" />
+          row: <div className="group-person"><Avatar contact={friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name)} size="small" />
             <span><strong dir="auto">{person.name}</strong><small>{person.code}</small></span></div>,
         }))} />
         {roster.map(agent => <div className="friends-row" key={agent.id} data-testid={`friends-group-agent-${agent.id}`}>
@@ -459,7 +459,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           <button type="button" className="friends-text" onClick={() => setLeaving(true)} data-testid="friends-group-leave">{t("friends.group.leave")}</button>}</div>
         </div>
       </details>;
-  const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /> : undefined;
+  const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name))} size="small" /> : undefined;
   const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>
         {!activeContext && <FriendHistoryControl {...history} />}
         {!activeContext && !history.hasMore && view.joins?.filter(item => !item.afterId).map(item =>
@@ -471,7 +471,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const sender = message.agentId
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
                 actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
-            : <Avatar contact={friendPersonPortrait(mine ? "self" : message.from, message.name)} size="tiny" />;
+            : <Avatar contact={friendPersonPortrait(!browser && mine ? "self" : message.from, message.name)} size="tiny" />;
           const author = message.name + (message.agentId ? " · Agent" : "");
           const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
           const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.name}
@@ -576,7 +576,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     paging={activeContext ? undefined : history} limited={Boolean(activeContext)}
     rows={() => visibleMessages.map(message => ({ id: message.id, text: friendMessageDisplay(message), at: message.createdAt,
       name: message.from === profile.code && !message.agentId ? t("timeline.sender.you") : message.name,
-      portrait: message.agentId ? { kind: "agent", id: message.agentId, name: message.name, color: "teal" } : friendPersonPortrait(message.from === profile.code ? "self" : message.from, message.name),
+      portrait: message.agentId ? { kind: "agent", id: message.agentId, name: message.name, color: "teal" } : friendPersonPortrait(!browser && message.from === profile.code ? "self" : message.from, message.name),
       files: friendMediaParts(message) }))} />;
   return <section className={webThread ? "web-peer-chat" : "friends-chat"} data-testid="friends-group-chat">
     {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : t("friends.chat.groupChat")} avatar={avatar}
