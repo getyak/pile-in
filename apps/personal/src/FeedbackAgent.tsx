@@ -1,10 +1,11 @@
 import { ExternalLink } from "lucide-react";
-import { AgentConversation, AgentComposer, AgentTurn } from "./AgentConversation";
+import { AgentConversation, AgentComposer, AgentTurn, AgentMessageList } from "./AgentConversation";
 import { ChatSendButton, CopyMessageButton } from "./ChatMessage";
 import { MessageActions, turnRows } from "./MessageActions";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useFriendsAccount } from "./FriendsAccount";
+import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { useI18n } from "./use-i18n";
 
@@ -50,6 +51,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const [input, setInput] = useState("");
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [readRetry, setReadRetry] = useState(0);
   const pending = useRef<{ text: string; clientId: string } | null>(null);
   const epoch = useRef(0);
   const writing = useRef(false);
@@ -64,11 +66,22 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     try {
       const result = await friendAction<History>(action, { actorCode, ...fields });
       if (turn !== epoch.current) return;
+      setReadRetry(0);
       setHistory(result);
       setError(false);
-      if (action === "feedback-send") { setInput(""); pending.current = null; }
-    } catch { if (!quiet && turn === epoch.current) setError(true); }
-    finally { writing.current = false; if (turn === epoch.current) setBusy(false); }
+      if (action === "feedback-send") { follow.current = true; setInput(""); pending.current = null; }
+    } catch (cause) {
+      if (turn !== epoch.current) return;
+      // The server may already have finished the tool. Recover with a read,
+      // never by replaying a publication or a message.
+      const transient = cause instanceof RequestError && (cause.status === 0 || cause.status >= 500);
+      if (transient) setReadRetry(delay => delay ? Math.min(30_000, delay * 2) : 2000);
+      else setReadRetry(0);
+      if (!quiet) setError(true);
+    } finally {
+      if (action !== "feedback-view") writing.current = false;
+      if (turn === epoch.current) setBusy(false);
+    }
   }
   useEffect(() => { void update(); return () => { epoch.current++; }; }, [actorCode]);
   useEffect(() => {
@@ -77,11 +90,11 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     void update("feedback-view", {}, true);
   }, [revision, busy, waiting]);
   useEffect(() => {
-    if (waiting && !busy && !error) {
-      const timer = setTimeout(() => void update(), 1200);
+    if (!busy && (readRetry || (waiting && !error))) {
+      const timer = setTimeout(() => void update(), readRetry || 1200);
       return () => clearTimeout(timer);
     }
-  }, [waiting, busy, error]);
+  }, [waiting, busy, error, readRetry]);
   useEffect(() => {
     const node = timeline.current;
     if (!node || !follow.current) return;
@@ -94,6 +107,8 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     const text = input.trim();
     if (busy || waiting || !text || !history || error) return;
     if (pending.current?.text !== text) pending.current = { text, clientId: crypto.randomUUID() };
+    setQuery("");
+    setSearch(false);
     void update("feedback-send", pending.current);
   };
   const stateLabel: Record<string, string> = {
@@ -112,12 +127,10 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     rows={turnRows(turns.filter(item => item.state !== "registration"))}>
     <AgentConversation desktop={desktop} toolbar={toolbar} name={name} portrait={<FeedbackPortrait />} onClose={close}
       search={search} setSearch={setSearch} query={query} setQuery={setQuery}>
-      <div className={desktop ? "im-timeline" : "web-chat-scroll"} data-testid={desktop ? "im-timeline" : undefined}
-        ref={timeline} onScroll={event => {
+      <AgentMessageList desktop={desktop} list={timeline} onScroll={event => {
           const node = event.currentTarget;
           follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 72;
         }}>
-        <div className={desktop ? undefined : "web-chat-content"} role="log" aria-label={t("webchat.chat.messages")} aria-relevant="additions text">
           {!history && !error && <p role="status">{t("webchat.history.loading")}</p>}
           {history && !turns.length && <p className="web-empty-line">{term ? t("webchat.search.empty") : t("webchat.empty.start")}</p>}
           {turns.map(item => item.state === "registration" ? <small className="agent-notice" key={item.id} data-testid="registration-notice">
@@ -132,8 +145,8 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
               <strong dir="auto">{item.title}</strong><div dir="auto">{item.body}</div>
               {item.state === "draft" && <>
                 <small>{l("Check for private details. Send edits here to replace this draft.", "请检查有无隐私内容。继续发送修改意见可替换草稿。", "請確認無個人資料，或傳送修改意見。", "個人情報を確認し、修正はチャットで送ってください。")}</small>
-                <footer><button disabled={busy || error} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
-                  <button className="agent-tool-confirm" disabled={busy || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
+                <footer><button disabled={busy || error || waiting} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
+                  <button className="agent-tool-confirm" disabled={busy || waiting || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
                     {history?.canPublish ? l("Publish issue", "确认公开提交", "確認公開提交", "公開する") : l("Unavailable", "暂不可提交", "暫不可提交", "利用不可")}</button></footer></>}
               {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+$/.test(item.url) &&
                 <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">GitHub #{item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
@@ -142,13 +155,12 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
           </div>)}
           {copyError && <p role="alert">{copyError}</p>}
           {error && <button type="button" className={desktop ? "im-secondary" : "web-button"} onClick={() => void update()} data-testid="feedback-refresh">{l("Refresh conversation", "刷新对话，核对结果", "重新整理對話", "再読み込み")}</button>}
-        </div>
-      </div>
+      </AgentMessageList>
       <form className={desktop ? "im-composer-area" : "web-composer"} data-testid={desktop ? "im-composer" : undefined}
         onSubmit={event => { event.preventDefault(); send(); }}>
         <AgentComposer desktop={desktop} input={editor} name={name} draft={input} change={setInput} routing={busy && !waiting}
           send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!input.trim() || waiting || busy || !history || error}
-            sending={busy || waiting} />} />
+            sending={!error && (busy || waiting)} />} />
       </form>
     </AgentConversation>
   </MessageActions>;

@@ -1,5 +1,5 @@
 import { ArrowLeft, Search } from "lucide-react";
-import type { ClipboardEventHandler, ReactNode, RefObject } from "react";
+import type { ClipboardEventHandler, ReactNode, Ref, RefObject, UIEventHandler } from "react";
 import { ChatBubble } from "./ChatMessage";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
@@ -49,6 +49,19 @@ export function AgentConversation({ desktop, name, portrait, status, onClose, se
     </header>
     {field}{children}
   </section>;
+}
+
+export function AgentMessageList({ desktop, list, content, hidden, onScroll, children }: {
+  desktop?: boolean; list: Ref<HTMLDivElement>; content?: Ref<HTMLDivElement>;
+  hidden?: boolean; onScroll: UIEventHandler<HTMLDivElement>; children: ReactNode;
+}) {
+  const { t } = useI18n();
+  if (desktop) return <div className="im-timeline" ref={list} data-testid="im-timeline" onScroll={onScroll}>{children}</div>;
+  return <div className="web-chat-scroll" ref={list} hidden={hidden} onScroll={onScroll}>
+    <div className="web-chat-content" ref={content} role="log" aria-label={t("webchat.chat.messages")} aria-relevant="additions text">
+      {children}
+    </div>
+  </div>;
 }
 
 export function AgentTurn({ turn, name, desktop, interactive, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks }: {

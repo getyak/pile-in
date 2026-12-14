@@ -69,6 +69,7 @@ try {
   const unread = await host.act('read-position', { groupId, actorCode: host.code });
   assert.equal(unread.messageId, null);
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1120, height: 780 }, serviceWorkers: 'block' });
+  let sends = 0, interrupted = false;
   // All traffic, including login cookies, stays on the disposable loopback listener.
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
@@ -76,6 +77,15 @@ try {
     try {
       const headers = { Origin: origin, Cookie: host.cookie, 'Accept-Language': 'zh-CN' };
       if (req.method() === 'POST') headers['Content-Type'] = 'application/json';
+      if (url.pathname === '/api/friends' && req.method() === 'POST') {
+        const { action } = req.postDataJSON();
+        if (action === 'feedback-send') sends++;
+        if (action === 'feedback-view' && sends === 1 && !interrupted) {
+          interrupted = true;
+          await route.abort('timedout');
+          return;
+        }
+      }
       const result = await fetch(local + url.pathname + url.search, { method: req.method(), headers,
         body: req.postDataBuffer() ?? undefined, redirect: 'manual' });
       const reply = Object.fromEntries(result.headers);
@@ -86,7 +96,10 @@ try {
   });
   const page = await context.newPage();
   page.on('pageerror', err => errors.push(err.message));
-  page.on('console', msg => { if (['error','warning'].includes(msg.type())) errors.push(msg.text().slice(0, 120)); });
+  page.on('console', msg => {
+    if (interrupted && msg.text().includes('net::ERR_TIMED_OUT') && msg.location().url === origin + '/api/friends') return;
+    if (['error','warning'].includes(msg.type())) errors.push(msg.text().slice(0, 120));
+  });
   const id = value => page.getByTestId(value);
   await page.goto(origin + '/app?group=' + groupId);
   assert.ok(await page.title());
@@ -130,6 +143,8 @@ try {
     assert.equal(posts.length, 0);
   };
   await send();
+  assert.ok(interrupted);
+  assert.equal(sends, 1);
   await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In 反馈小助手', { timeout: 18000 });
   await page.screenshot({ path: join(evidence, 'draft.png') });
   await expect(id('web-agent-message').first()).toContainText('取消');
@@ -141,7 +156,11 @@ try {
   await expect(id('feedback-confirm')).toHaveCount(0);
   await page.reload();
   await expect(id('web-agent-chat')).toBeVisible();
+  await id('web-agent-search-toggle').click();
+  await id('web-agent-search').fill('不应命中此测试词');
   await send();
+  await expect(id('web-agent-search')).toHaveCount(0);
+  await expect(id('feedback-confirm')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(evidence, 'mobile.png') });
   await expect(id('feedback-confirm')).toBeInViewport();

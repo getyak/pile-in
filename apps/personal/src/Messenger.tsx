@@ -1,5 +1,5 @@
 import { FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
-import { ConversationHeader } from "./AgentConversation";
+import { AgentMessageList, ConversationHeader } from "./AgentConversation";
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
@@ -1681,6 +1681,7 @@ function Messenger() {
   }) : [];
   const browsedGroup = friendsGroup?.actorCode === friendsActorCode ? friendsGroup?.id : undefined;
   const friendLabelsSet = friendsState?.contactLabelsSet ? new Set(friendsState.contactLabelsSet) : undefined;
+  const showFeedbackAgent = canReport && filter !== "human" && !hasLabelFilter && matches(feedbackContact.name + " feedback 产品反馈");
   const matchedFriends = filter !== "agent" && friendsActorCode && friendsState?.auth?.signedIn
     ? [...officialFriends.values()].flatMap(friend => {
         const preferences = friendPreferences.get(friend.code);
@@ -1943,7 +1944,7 @@ function Messenger() {
           <span className="im-row-copy"><strong>{translate("messenger.list.friendManagement")}</strong>{friendInvitationCount > 0 && <small>{translate("messenger.list.pendingInvitations", { count: friendInvitationCount })}</small>}</span>
           <ChevronRight size={16} className="im-muted" />
         </button>}
-        {screen === "contacts" && canReport && filter !== "human" && !hasLabelFilter && matches(feedbackContact.name + " feedback 产品反馈") &&
+        {screen === "contacts" && showFeedbackAgent &&
           <button type="button" className="im-chat-row" data-testid="im-feedback-agent" onClick={() => openFriendChat(feedbackContact)}>
             <FeedbackPortrait /><span className="im-row-copy"><strong>{feedbackContact.name}</strong></span>
           </button>}
@@ -1982,7 +1983,7 @@ function Messenger() {
           <SentAgentRequests key={outgoingRequestsActor} actorCode={outgoingRequestsActor} revision={friendsState?.revision} />}
         {!loading && screen === "approvals" && approvalMode !== "work" && !outgoingRequestsActor && shownApprovals.length === 0 &&
           <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
-        {!loading && screen === "contacts" && people.length + matchingMatrixContacts.length + matchedFriends.length + taggedMatrixAgents.size === 0 &&
+        {!loading && screen === "contacts" && !showFeedbackAgent && people.length + matchingMatrixContacts.length + matchedFriends.length + taggedMatrixAgents.size === 0 &&
           <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate("messenger.list.noSuchContacts")}</span>
             {!search && !hasLabelFilter && <button onClick={() => setLocalPicker("local")}>{translate("chatlist.newContact")}</button>}</div>}
       </div>
@@ -2175,7 +2176,7 @@ function Messenger() {
           <ShieldCheck size={17} /><span>{translate("messenger.header.pendingApprovals", { count: thread.decisions.filter(d => isWorkspaceApproval(d) && unresolvedApproval(d)).length })}</span><ChevronRight size={17} />
         </button>}
         {notificationNotice && <p className="im-notification-notice" data-testid="im-notification-notice" role="status">{notificationNotice}</p>}
-        <div className="im-timeline" ref={bindTimeline} data-testid="im-timeline" onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
+        <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2><p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p></div>}
           {thread && orderedThread && <ConversationTimeline thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}
@@ -2188,8 +2189,7 @@ function Messenger() {
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
             } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen("contacts"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
           {!orderedThread && pendingTimelineContent}
-
-        </div>
+        </AgentMessageList>
         {newMessages && <button className="im-new-messages" data-testid="im-new-results" onClick={() => {
           nearBottom.current = true;
           if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;

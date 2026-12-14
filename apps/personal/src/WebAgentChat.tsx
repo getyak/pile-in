@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Fo
 import { ArrowDown, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { key, RequestError } from "./api";
-import { AgentConversation, AgentTurn, AgentComposer } from "./AgentConversation";
+import { AgentConversation, AgentTurn, AgentComposer, AgentMessageList } from "./AgentConversation";
 import { ChatSendButton } from "./ChatMessage";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
@@ -823,13 +823,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           disabled={searchingOlder} onClick={() => void loadOlderResults()}>{searchingOlder ? t("webchat.search.loadingOlder") : t("webchat.search.loadOlder")}</button>}
       </div>
     </section>}
-    <div className="web-chat-scroll" ref={list} hidden={searchActive} onScroll={event => {
+    <AgentMessageList list={list} content={content} hidden={searchActive} onScroll={event => {
       if (searchActive) return;
       const node = event.currentTarget;
       attach.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72;
       setAtBottom(attach.current);
     }}>
-      <div className="web-chat-content" ref={content} role="log" aria-label={t("webchat.chat.messages")} aria-relevant="additions text">
         {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? t("webchat.search.loadingOlder") : t("runner.loadOlder")}</button>}
         {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button" onClick={() => setRefresh(current => current + 1)}>{t("common.retry")}</button></div>}
         {!loaded && !historyError && <p className="web-empty-line" role="status">{t("webchat.history.loading")}</p>}
@@ -885,8 +884,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
               }
             }}>{t("webchat.turn.cancelQueue")}</button>
         </div>)}
-      </div>
-    </div>
+    </AgentMessageList>
     {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> {t("webchat.jump.latest")}</button>}
     <form className="web-composer" onSubmit={send}>
       {hosted && <div className="web-hosted-details">
