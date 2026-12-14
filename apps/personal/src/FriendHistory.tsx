@@ -48,13 +48,21 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
     });
   }, []);
 
+  function updateMessages(update: (previous: History<T>) => History<T>) {
+    // Keep metadata (including the group roster) and never revive an evicted page.
+    const cached = pages?.peek<History<T>>(key);
+    if (cached) pages?.put(key, update(cached));
+    else pages?.supersede(key);
+    setHistory(update);
+  }
+
   function append(message: T) {
-    setHistory(previous => previous.messages.some(item => item.id === message.id) ? previous :
+    updateMessages(previous => previous.messages.some(item => item.id === message.id) ? previous :
       { ...previous, messages: [...previous.messages, message] });
   }
 
   function react(messageId: string, emoji: string | null) {
-    setHistory(previous => ({ ...previous, messages: previous.messages.map(message => message.id === messageId ? {
+    updateMessages(previous => ({ ...previous, messages: previous.messages.map(message => message.id === messageId ? {
       ...message, reactions: [...(message.reactions ?? []).filter(reaction => reaction.from !== actorCode),
         ...(emoji ? [{ from: actorCode, emoji }] : [])],
     } : message) }));

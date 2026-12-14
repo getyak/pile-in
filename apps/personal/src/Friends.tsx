@@ -353,6 +353,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         if (visibleForReading) onConversationReady?.(`direct/${friend.code}`);
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (version === generation.current) {
         if (error instanceof RequestError && [401, 403, 409].includes(error.status)) {
           clear();

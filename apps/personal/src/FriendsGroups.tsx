@@ -239,6 +239,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         }
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (turn === epoch.current) {
         if (error instanceof RequestError && [401, 403, 409].includes(error.status)) {
           clear();
@@ -274,6 +275,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   };
   const changePin = (messageId: string, pinned: boolean) => void run(async () => {
     await friendAction("group-pin-set", { groupId, actorCode: profile.code, messageId, pinned });
+    pages?.supersede("group/" + groupId);
     await refresh();
   });
   const closeContext = () => {

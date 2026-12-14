@@ -107,6 +107,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   const [selected, setSelected] = useState(conversationId || "");
   const pages = useConversationPages(accountScope);
   const [chat, setChat] = useState<Chat | undefined>(() => conversationId ? pages?.peek<Chat>("runner/" + conversationId) : undefined);
+  const [verified, setVerified] = useState(false);
   const [setupOpen, setSetupOpen] = useState(initiallySetupOpen);
   const setupId = useId();
   const [platform, setPlatform] = useState<PairedRunner["platform"] | "">("");
@@ -193,11 +194,14 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         ]);
         if (controller.signal.aborted || request !== latest.current) return;
         if (state) { setRunners(state); setCatalogRead(true); }
+        setVerified(!!current);
         if (current) pages?.put("runner/" + current.runner.id, current);
         setChat(previous => latestChat(previous, current));
         setConnectionError("");
       } catch (error) {
         if (!controller.signal.aborted && request === latest.current) {
+          setVerified(false);
+          setChat(undefined);
           if (selected) pages?.forget("runner/" + selected);
           setConnectionError(message(error));
           sessionFailed(error);
@@ -264,6 +268,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     selectPending(saved.pending);
     loadingScroll.current = null;
     setReply(undefined);
+    setVerified(false);
     setSelected(runnerId);
     setChat(undefined);
     setDraft(saved.text);
@@ -276,6 +281,8 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     const next = await readChat(accountScope, runnerId);
     if (request !== latest.current) return;
     setRunners(previous => previous.map(runner => runner.id === next.runner.id ? next.runner : runner));
+    setVerified(true);
+    pages?.put("runner/" + runnerId, next);
     setChat(previous => latestChat(previous, next));
   }
 
@@ -294,7 +301,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   }
 
   function send() {
-    if (!chat || applying.current || sessionInvalid || committed || awaiting.current?.jobId) return;
+    if (!verified || !chat || applying.current || sessionInvalid || committed || awaiting.current?.jobId) return;
     const runnerId = chat.runner.id;
     const retry = awaiting.current && !awaiting.current.abandoned ? awaiting.current : null;
     const text = quotedText(draft, reply);
@@ -498,7 +505,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         </div>
         {pendingSend?.abandoned && <p className="runner-status-note" role="status" data-testid="runner-abandoned-note">
           {t("card.pending.abandonedNote")}</p>}
-        {pendingSend?.abandoned && !committed && draft.trim() && draft.trim() !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
+        {pendingSend?.abandoned && !committed && draft.trim() && quotedText(draft, reply) !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
           {t("card.pending.abandonedChanged")}</p>}
         {!chat.runner.revoked && <form onSubmit={event => { event.preventDefault(); send(); }}>
           <ForwardDraft destination={"runner/" + chat.runner.id} draft={draft} limit={4000} locked={busy || !!pendingRetry || !!committed}
@@ -507,7 +514,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
             ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
             : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}
-              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!waiting && !chat.runner.ready) || !draft.trim()} />}>
+              disabled={!verified || busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!waiting && !chat.runner.ready) || !draft.trim()} />}>
             <textarea ref={composer} rows={1} maxLength={4000} data-testid="runner-message" value={draft}
               aria-label={t("runner.composerTarget", { name: chat.runner.name })} placeholder={t("runner.composerTarget", { name: chat.runner.name })}
               onKeyDown={submitComposerOnEnter}

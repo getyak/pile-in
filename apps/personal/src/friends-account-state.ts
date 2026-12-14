@@ -42,9 +42,11 @@ export class ConversationPages {
 
   peek<T>(key: string) { return this.pages.get(key) as T | undefined; }
 
+  supersede(key: string) { this.reads.delete(key); }
+
   forget(key: string) {
     this.pages.delete(key);
-    this.reads.delete(key);
+    this.supersede(key);
   }
 
   clear() {
@@ -67,6 +69,9 @@ export class ConversationPages {
       if (this.reads.get(key) !== request) throw new DOMException("Superseded", "AbortError");
       this.put(key, value);
       return value;
+    }, error => {
+      if (this.reads.get(key) !== request) throw new DOMException("Superseded", "AbortError");
+      throw error;
     }).finally(() => {
       if (this.reads.get(key) === request) this.reads.delete(key);
     });

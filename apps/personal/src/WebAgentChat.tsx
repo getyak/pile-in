@@ -240,7 +240,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const preview = matched || attempt?.abandoned ? null : attempt;
   // Only an identical text and attachment set can reuse the stored client id, so anything else becomes a new message.
   const diverged = Boolean(attempt?.abandoned && !matched && (draft.trim() || files.length) &&
-    (attempt.text !== draft.trim() || !sameAttachments(attempt.files, files)));
+    (attempt.text !== quotedText(draft, reply) || !sameAttachments(attempt.files, files)));
 
   // A receipt can arrive after this conversation was left, so a write keeps the one the stored attempt already
   // carries instead of replacing it with this copy's older snapshot. Callers that drop a receipt on purpose pass false.
@@ -574,6 +574,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           { agentId: agent.id, jobId: currentJob, ...sendPayload(input) });
         if (!mounted.current) return;
         if (result.accepted) {
+          chatPages?.supersede(pageKey);
           if (liveDraft.current.trim() === text) updateDraft("");
           setActionError("");
           setRefresh(value => value + 1);
@@ -618,6 +619,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     attach.current = true;
     try {
       const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
+      chatPages?.supersede(pageKey);
       // A reopened conversation owns a new copy of the outbox, so an unmounted send merges its receipt by client id.
       // Nothing is mounted to report a failed write, so the next copy that opens has to read the receipt itself.
       if (!mounted.current) { mergeStoredReceipt(draftKey, input.clientId, result); return; }
@@ -715,14 +717,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   }
 
   const [retryReused, setRetryReused] = useState(false);
+  const jobReady = loaded && !historyError && !checkingHosted && (!agent.hosted || !!historyHosted);
   async function updateJob(action: JobAction, id: string) {
-    if (jobActionInFlight.current) return;
+    if (jobActionInFlight.current || !jobReady || (action === "retry" && hostedUnavailable)) return;
     jobActionInFlight.current = true;
     setJobAction({ id, action });
     setActionError("");
     setRetryReused(false);
     try {
-      const result = await webAgentAction<{ jobId?: string; reused?: boolean }>(actorCode, action, { agentId: agent.id, jobId: id });
+      const result = await webAgentAction<{ jobId?: string; reused?: boolean }>(actorCode, action, {
+        agentId: agent.id, jobId: id, ...(action === "retry" && historyHosted && { processorVersion: historyHosted.version }),
+      });
+      chatPages?.supersede(pageKey);
       setRetryReused(action === "retry" && result?.reused === true);
       setRefresh(current => current + 1);
     } catch (error) {
@@ -780,6 +786,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       ? { ...turn, [command.part + "Reaction"]: command.emoji ?? undefined } : turn;
     try {
       await webAgentAction(actorCode, "react", { agentId: agent.id, ...command });
+      const cached = chatPages?.peek<History>(pageKey);
+      if (cached) chatPages?.put(pageKey, { ...cached, turns: cached.turns.map(update) });
+      else chatPages?.supersede(pageKey);
       setTurns(previous => previous.map(update));
       return true;
     } catch (error) {
@@ -805,14 +814,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
       <span>{turn.error ? (turn.status === "failed" || turn.status === "running" ? t("webchat.status.withError", { status: statusLabel(turn.status), error: turn.error }) : turn.error) : statusLabel(turn.status)}</span>
-      {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
+      {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={!jobReady || hostedUnavailable || Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
         {jobAction?.id === turn.id && jobAction.action === "retry" ? t("webchat.turn.retrying") : t("common.retry")}
       </button>}
       {interactive && turn.needsReview && <>
-        {turn.canRecheck && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-recheck" onClick={() => void updateJob("recheck", turn.id)}>
+        {turn.canRecheck && <button type="button" className="web-button" disabled={!jobReady || Boolean(jobAction)} data-testid="web-agent-recheck" onClick={() => void updateJob("recheck", turn.id)}>
           {jobAction?.id === turn.id && jobAction.action === "recheck" ? t("webchat.turn.rechecking") : t("webchat.turn.recheck")}
         </button>}
-        <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-acknowledge" onClick={() => void updateJob("acknowledge", turn.id)}>
+        <button type="button" className="web-button" disabled={!jobReady || Boolean(jobAction)} data-testid="web-agent-acknowledge" onClick={() => void updateJob("acknowledge", turn.id)}>
           {hosted ? t("webchat.turn.acknowledgeHosted") : t("webchat.turn.acknowledge")}
         </button>
       </>}

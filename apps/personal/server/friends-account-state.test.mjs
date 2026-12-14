@@ -7,9 +7,9 @@ const signedOut = { enabled: true, profile: null, relationships: [], invitation:
 const signedIn = code => ({ ...signedOut, origin, profile: { code, name: code }, auth: { ...signedOut.auth, signedIn: true } });
 const clearedContact = { code: 'Bob', version: 2, alias: '', note: '', labels: [], labelsSet: true, favorite: false, hidden: false };
 function deferred() {
-  let resolve;
-  const promise = new Promise(accept => { resolve = accept; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 test('explicitly cleared contact labels survive both account response shapes', () => {
@@ -188,6 +188,22 @@ test('conversation pages share pending reads and never restore a stale approval 
   await assert.rejects(previous, { name: 'AbortError' });
   assert.notEqual(account.getSnapshot().pages, pages);
   assert.equal(account.getSnapshot().pages.peek('direct/Bob'), undefined);
+});
+
+test('a post-send refresh never joins a pre-send poll or surfaces its late error', async () => {
+  const account = createFriendsAccountState(async () => signedIn('Alice'));
+  await account.refresh();
+  const { pages } = account.getSnapshot();
+  const key = 'group/team';
+  pages.put(key, { messages: [1] });
+  const stale = deferred();
+  const pending = pages.read(key, () => stale.promise);
+  pages.supersede(key);
+  assert.deepEqual(pages.peek(key).messages, [1]);
+  await pages.read(key, async () => ({ messages: [1, 2] }));
+  stale.reject(new Error('stale'));
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(pages.peek(key).messages, [1, 2]);
 });
 
 test('revoked groups and changed relationship versions evict their last page', () => {

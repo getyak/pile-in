@@ -240,7 +240,8 @@ try {
   await row('thr_claude').click();
   await pane.getByTestId('web-owned-chat-back').click();
   await row('thr_codex').click();
-  await expect(pane.getByRole('status')).toHaveText('正在连接来源 Mac…');
+  await expect(pane.getByTestId('web-owned-chat-input')).toBeVisible();
+  await expect(pane).not.toContainText('正在连接来源 Mac…');
   await expect(pane.getByTestId('web-owned-chat-message')).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log('PASS synced Mac conversations recover a single reply after read timeouts and remain usable on narrow windows');

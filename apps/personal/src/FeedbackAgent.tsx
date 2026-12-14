@@ -152,7 +152,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const term = query.trim().toLocaleLowerCase();
   const turns = (history?.items ?? []).filter(item => !term ||
     [item.text, item.reply, item.title, item.body].join(" ").toLocaleLowerCase().includes(term));
-  const quotes = resolveQuotes(turns.filter(item => item.state !== "registration"));
+  const quotes = resolveQuotes((history?.items ?? []).filter(item => item.state !== "registration"));
   const name = feedbackContact.name;
   return <MessageActions scope={JSON.stringify([feedbackContact.code, actorCode])}
     rows={turnRows(turns.filter(item => item.state !== "registration"))}>
@@ -166,7 +166,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
           {turns.map(item => item.state === "registration" ? <small className="agent-notice" key={item.id} data-testid="registration-notice">
             {l("New registration", "新增注册，累计账号数", "新增註冊，累計帳號數", "新規登録・総数")} · {item.text} · {new Date(item.createdAt).toLocaleString()}
           </small> : <div key={item.id} className={desktop ? undefined : "web-turn"} data-testid={desktop ? undefined : "web-agent-turn"}>
-            <AgentTurn turn={item} name={name} desktop={desktop} interactive disableLinks quote={quotes.get(item.id + "/question")}
+            <AgentTurn turn={item} name={name} desktop={desktop} interactive disableLinks quote={term ? undefined : quotes.get(item.id + "/question")}
               onReply={target => { setReply(target); setQuery(""); setSearch(false); editor.current?.focus(); }}
               questionActions={<CopyMessageButton messageId={item.id + "/question"} text={item.text} onError={setCopyError} />}
               replyActions={item.reply && <CopyMessageButton messageId={item.id + "/reply"} text={item.reply} onError={setCopyError} />}
