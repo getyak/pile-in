@@ -1211,7 +1211,6 @@ struct RoomAddFriendView: View {
     @State private var requesting = false
     @State private var requested = false
     @State private var showsScanner = false
-    @State private var cameraMessage: LocalizedStringKey?
     @State private var qrPhoto: PhotosPickerItem?
     @State private var scanningPhoto = false
     @State private var prepared = false
@@ -1219,6 +1218,17 @@ struct RoomAddFriendView: View {
     private var normalizedInput: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
+        if opensScanner && !prepared {
+            RoomQRScanView { payload in
+                prepared = true
+                useQR(payload)
+            }
+        } else {
+            friendForm
+        }
+    }
+
+    private var friendForm: some View {
         NavigationStack {
             Form {
                 if requested {
@@ -1241,14 +1251,16 @@ struct RoomAddFriendView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done", role: .cancel) { dismiss() } }
             }
             .fullScreenCover(isPresented: $showsScanner) {
-                scanner
+                RoomQRScanView { payload in
+                    showsScanner = false
+                    useQR(payload)
+                }
             }
         }
         .task {
             guard !prepared else { return }
             prepared = true
             if let initialInput { useQR(initialInput) }
-            else if opensScanner { await prepareScanner() }
         }
     }
 
@@ -1259,7 +1271,7 @@ struct RoomAddFriendView: View {
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .submitLabel(.search)
-                .onSubmit(lookup)
+                .onSubmit { if !scanningPhoto { lookup() } }
                 .accessibilityIdentifier("room-friend-query")
             Button { lookup() } label: {
                 if lookingUp {
@@ -1268,24 +1280,34 @@ struct RoomAddFriendView: View {
                     Label("Find friend", systemImage: "magnifyingglass")
                 }
             }
-            .disabled(normalizedInput.isEmpty || lookingUp || requesting)
+            .disabled(normalizedInput.isEmpty || lookingUp || requesting || scanningPhoto)
             .accessibilityIdentifier("room-friend-lookup")
             Button {
-                Task { await prepareScanner() }
+                showsScanner = true
             } label: {
                 Label("Scan QR code", systemImage: "qrcode.viewfinder")
             }
+            .disabled(scanningPhoto || lookingUp || requesting)
             .accessibilityIdentifier("room-start-scanner")
             PhotosPicker(selection: $qrPhoto, matching: .images) {
                 Label("Scan a photo", systemImage: "photo")
             }
             .disabled(scanningPhoto || lookingUp || requesting)
             .accessibilityIdentifier("room-pick-friend-code-photo")
-            .onChange(of: qrPhoto) { _, selected in
-                if let selected { scanPhoto(selected) }
+            .task(id: qrPhoto) {
+                guard let qrPhoto else { return }
+                let session = store.accountSessionID
+                scanningPhoto = true
+                defer { self.qrPhoto = nil; scanningPhoto = false }
+                do {
+                    let payload = try await qrPhoto.roomQRPayload()
+                    guard !Task.isCancelled, session == store.accountSessionID else { return }
+                    useQR(payload)
+                } catch {
+                    guard !Task.isCancelled, session == store.accountSessionID else { return }
+                    store.errorMessage = error.localizedDescription
+                }
             }
-        } footer: {
-            if let cameraMessage { Text(cameraMessage) }
         }
     }
 
@@ -1340,46 +1362,10 @@ struct RoomAddFriendView: View {
         }
     }
 
-    private var scanner: some View {
-        ZStack(alignment: .topTrailing) {
-            RoomCameraScanner { payload in
-                showsScanner = false
-                useQR(payload)
-            } unavailable: {
-                showsScanner = false
-                cameraMessage = "The camera is unavailable. Paste a friend code or invite link."
-            }
-            .ignoresSafeArea()
-            Button("Done", systemImage: "xmark") { showsScanner = false }
-                .labelStyle(.iconOnly)
-                .roomProminentButtonStyle()
-                .padding()
-                .accessibilityIdentifier("room-close-scanner")
-        }
-        .preferredColorScheme(.dark)
-    }
-
     private func useQR(_ value: String) {
         input = value
         if let preview, previewedInput == normalizedInput, !preview.name.isEmpty { return }
         lookup()
-    }
-
-    private func scanPhoto(_ selected: PhotosPickerItem) {
-        scanningPhoto = true
-        Task {
-            defer {
-                qrPhoto = nil
-                scanningPhoto = false
-            }
-            do {
-                guard let data = try await selected.loadTransferable(type: Data.self) else { throw RoomQRDecoder.ScanError.unreadable }
-                let payload = try await Task.detached(priority: .userInitiated) { try RoomQRDecoder.decode(data) }.value
-                useQR(payload)
-            } catch {
-                store.errorMessage = error.localizedDescription
-            }
-        }
     }
 
     private func lookup() {
@@ -1419,34 +1405,6 @@ struct RoomAddFriendView: View {
             requested = await store.acceptInvite(preview)
             requesting = false
         }
-    }
-
-    private func prepareScanner() async {
-        guard DataScannerViewController.isSupported else {
-            cameraMessage = "This device can look up a pasted friend code or invite link."
-            return
-        }
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            break
-        case .notDetermined:
-            guard await AVCaptureDevice.requestAccess(for: .video) else {
-                cameraMessage = "Allow camera access in Settings or paste an invite link."
-                return
-            }
-        case .denied, .restricted:
-            cameraMessage = "Allow camera access in Settings or paste an invite link."
-            return
-        @unknown default:
-            cameraMessage = "Paste a friend code or invite link to continue."
-            return
-        }
-        guard DataScannerViewController.isAvailable else {
-            cameraMessage = "The camera is unavailable. Paste a friend code or invite link."
-            return
-        }
-        cameraMessage = nil
-        showsScanner = true
     }
 }
 
@@ -1585,6 +1543,198 @@ struct RoomFriendCodeView: View {
     }
 }
 
+private extension PhotosPickerItem {
+    func roomQRPayload() async throws -> String {
+        guard let data = try await loadTransferable(type: Data.self) else { throw RoomQRDecoder.ScanError.unreadable }
+        try Task.checkCancellation()
+        return try await Task.detached(priority: .userInitiated) { try RoomQRDecoder.decode(data) }.value
+    }
+}
+
+private struct RoomQRScanView: View {
+    let scanned: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var camera: Camera = .checking
+    @State private var picking = false
+    @State private var photo: PhotosPickerItem?
+    @State private var failure: String?
+    @State private var finished = false
+    @State private var cameraID = UUID()
+
+    private enum Camera { case checking, ready, denied, unavailable }
+
+    private var live: Bool {
+        camera == .ready && scenePhase == .active && !picking && photo == nil && failure == nil && !finished
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if live {
+                let token = cameraID
+                RoomCameraScanner { payload in
+                    guard live, cameraID == token else { return }
+                    finish(payload)
+                } unavailable: {
+                    guard live, cameraID == token else { return }
+                    camera = .unavailable
+                }
+                .id(token)
+                .ignoresSafeArea()
+                RoomScanGuide()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else if photo != nil {
+                ProgressView("Reading QR code…")
+            } else if camera == .checking {
+                ProgressView()
+            } else if camera != .ready {
+                VStack(spacing: 16) {
+                    Image(systemName: "qrcode.viewfinder").font(.system(size: 60, weight: .light))
+                    if camera == .denied {
+                        Text("Allow camera access in Settings or choose a photo.")
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                        .buttonStyle(.bordered)
+                    } else {
+                        Text("Camera unavailable. Choose a photo with a QR code.")
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(32)
+            }
+            VStack {
+                HStack {
+                    Button {
+                        finished = true
+                        dismiss()
+                    } label: {
+                        Label("Close", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .frame(width: 48, height: 48)
+                            .background(.black.opacity(0.55), in: .circle)
+                            .contentShape(.circle)
+                    }
+                    .accessibilityIdentifier("room-close-scanner")
+                    Spacer()
+                }
+                Spacer()
+                if live {
+                    Text("Point the camera at a QR code")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(.black.opacity(0.55), in: .capsule)
+                }
+                HStack {
+                    Button {
+                        cameraID = UUID()
+                        picking = true
+                    } label: {
+                        Label("Album", systemImage: "photo.on.rectangle")
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 50)
+                            .background(.ultraThinMaterial, in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .accessibilityIdentifier("room-scanner-album")
+                    .disabled(photo != nil)
+                    Spacer()
+                }
+                .padding(.top, 24)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 18)
+        }
+        .foregroundStyle(.white)
+        .tint(.white)
+        .preferredColorScheme(.dark)
+        .photosPicker(isPresented: $picking, selection: $photo, matching: .images)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else {
+                cameraID = UUID()
+                camera = .checking
+                return
+            }
+            guard DataScannerViewController.isSupported else { camera = .unavailable; return }
+            if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                _ = await AVCaptureDevice.requestAccess(for: .video)
+            }
+            guard !Task.isCancelled else { return }
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized: camera = DataScannerViewController.isAvailable ? .ready : .unavailable
+            case .denied: camera = .denied
+            default: camera = .unavailable
+            }
+        }
+        .task(id: picking ? nil : photo) {
+            guard !picking, let photo else { return }
+            defer { self.photo = nil }
+            do {
+                let payload = try await photo.roomQRPayload()
+                guard !Task.isCancelled else { return }
+                finish(payload)
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = error.localizedDescription
+            }
+        }
+        .alert("Scan QR code", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) { failure = nil }
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    private func finish(_ payload: String) {
+        guard !finished else { return }
+        finished = true
+        RoomHaptics.impact(.light)
+        scanned(payload)
+    }
+}
+
+private struct RoomScanGuide: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweeping = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width * 0.72, proxy.size.height * 0.56, 360)
+            ZStack {
+                ForEach(0..<4) { index in
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 34))
+                        path.addLine(to: CGPoint(x: 0, y: 16))
+                        path.addQuadCurve(to: CGPoint(x: 16, y: 0), control: .zero)
+                        path.addLine(to: CGPoint(x: 34, y: 0))
+                    }
+                    .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .frame(width: side, height: side, alignment: .topLeading)
+                    .rotationEffect(.degrees(Double(index) * 90))
+                }
+                if !reduceMotion {
+                    Rectangle()
+                        .fill(.linearGradient(colors: [.clear, .mint, .mint, .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 2)
+                        .shadow(color: .mint, radius: 4)
+                        .offset(y: (sweeping ? 1 : -1) * (side / 2 - 12))
+                        .onAppear {
+                            withAnimation(.easeInOut(duration: 2).repeatForever(autoreverses: true)) { sweeping = true }
+                        }
+                }
+            }
+            .frame(width: side, height: side)
+            .shadow(color: .black.opacity(0.4), radius: 3)
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
+    }
+}
+
 private struct RoomCameraScanner: UIViewControllerRepresentable {
     let scanned: (String) -> Void
     let unavailable: () -> Void
@@ -1600,7 +1750,7 @@ private struct RoomCameraScanner: UIViewControllerRepresentable {
             recognizesMultipleItems: false,
             isHighFrameRateTrackingEnabled: false,
             isPinchToZoomEnabled: true,
-            isGuidanceEnabled: true,
+            isGuidanceEnabled: false,
             isHighlightingEnabled: true
         )
         controller.delegate = context.coordinator
@@ -1615,6 +1765,7 @@ private struct RoomCameraScanner: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
 
     static func dismantleUIViewController(_ uiViewController: DataScannerViewController, coordinator: Coordinator) {
+        uiViewController.delegate = nil
         uiViewController.stopScanning()
     }
 
