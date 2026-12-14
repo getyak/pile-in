@@ -12,6 +12,7 @@ import { Avatar } from "./ContactAvatar";
 import { localIntegrationGroup } from "./local-agent-choices.mjs";
 import { DeviceSharing } from "./DeviceSharing";
 import { RemoteNodes } from "./RemoteNodes";
+import type { ToolPreview } from "./Discovery";
 import { PluginDirectory, ToolIcon } from "./PluginDirectory";
 import { MCPAccess } from "./MCPAccess";
 import { NangoConnect, NangoSession } from "./NangoConnect";
@@ -99,7 +100,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   // An address pasted in a chat's tool panel, carried here so it is not typed twice.
   directory?: { search: RefObject<HTMLInputElement | null>; contacts: Contact[]; onDiscover: () => void };
   assistants?: { query: string; showEmpty: boolean; open: (id: string) => void };
-  pendingAddress?: string; onPendingAddressUsed?: () => void;
+  pendingAddress?: string | ToolPreview; onPendingAddressUsed?: () => void;
 }) {
   useI18n();
   const desktop = desktopBridge();
@@ -142,6 +143,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const oauthInput = useRef<{ input: { presetId?: string; url?: string; name?: string; connectionId?: string }; title: string } | null>(null);
   const oauthPanel = useRef<HTMLDivElement>(null);
   const usedAddress = useRef("");
+  const [review, setReview] = useState<ToolPreview>();
   // The address form is hidden while a grant is in flight. A refused, expired or
   // cancelled attempt must not cost the user the address they pasted.
   const restoreSource = (flowId: string) => {
@@ -152,11 +154,12 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     setManual("mcp"); setUrl(source.url); setName(source.name); setToken(""); setError(""); setErrorCode(""); setErrorHint("");
   };
   useEffect(() => {
-    const value = pendingAddress?.trim() || "";
+    const preview = typeof pendingAddress === "object" ? pendingAddress : undefined;
+    const value = (typeof pendingAddress === "string" ? pendingAddress : preview?.url)?.trim();
     if (!value || value === usedAddress.current) return;
     usedAddress.current = value;
     lastAddressMode.current = "mcp";
-    setManual("mcp"); setUrl(value); setName(""); setToken(""); setError(""); setErrorCode(""); setErrorHint("");
+    setReview(preview); setManual("mcp"); setUrl(value); setName(preview?.name ?? ""); setToken(""); setError(""); setErrorCode(""); setErrorHint("");
     onPendingAddressUsed?.();
   }, [pendingAddress, onPendingAddressUsed]);
   useEffect(() => {
@@ -331,7 +334,10 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       setInputValue(""); await applyProgress(await native({ kind: "local-login", agentId }), { scope: "local", title: t("connections.login.title", { name: agent.name }) });
     }, false);
   };
-  const closeAddress = () => { setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setManual(null); };
+  const closeAddress = () => {
+    if (review) { setReview(undefined); setName(""); setUrl(""); }
+    setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setManual(null);
+  };
   const toggleAddress = (mode: AddressMode, trigger: HTMLElement) => {
     if (busyRef.current) return;
     if (manual === mode) { closeAddress(); return; }
@@ -341,23 +347,25 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setManual(mode);
   };
   const addressType = manual === "advanced" ? type : manual;
-  const offerAuthorization = addressType === "mcp" && ["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && Boolean(url.trim());
+  const offerAuthorization = !review && addressType === "mcp" && ["integration_auth_required", "integration_auth_rejected"].includes(errorCode) && Boolean(url.trim());
   const detectAgent = manual === "a2a";
   const addressForm = addressType && <form id="personal-address-form" className="connection-form integration-address-form" onSubmit={event => {
     event.preventDefault();
     const request = `manual-${manual}`;
     void perform("manual", async () => {
-      await api(detectAgent ? "/integrations/connect" : "/connections", bodyFor(request, {
+      if (review) {
+        await api("/integrations/connect", bodyFor(request, { url: review.url, previewKey: review.previewKey }));
+      } else await api(detectAgent ? "/integrations/connect" : "/connections", bodyFor(request, {
         ...((!detectAgent || name.trim()) ? { name: name.trim() } : {}), ...(detectAgent ? { expectedType: "a2a" } : { type: addressType }), url, ...(token ? { token } : {}),
       }));
       requestBodies.current.delete(request);
       if (mounted.current) { setName(""); setUrl(""); closeAddress(); }
     });
   }}>
-    <label>{detectAgent ? t("connections.form.nameOptional") : t("connections.form.name")}<input required={!detectAgent} autoFocus={!detectAgent} disabled={Boolean(busy)} value={name} onChange={event => setName(event.target.value)} placeholder={detectAgent ? t("connections.form.namePlaceholderAgent") : addressType === "a2a" ? t("connections.form.namePlaceholderA2a") : t("connections.form.namePlaceholderMcp")} data-testid="personal-connection-name" /></label>
+    <label>{detectAgent ? t("connections.form.nameOptional") : t("connections.form.name")}<input readOnly={!!review} required={!detectAgent} autoFocus={!detectAgent} disabled={Boolean(busy)} value={name} onChange={event => setName(event.target.value)} placeholder={detectAgent ? t("connections.form.namePlaceholderAgent") : addressType === "a2a" ? t("connections.form.namePlaceholderA2a") : t("connections.form.namePlaceholderMcp")} data-testid="personal-connection-name" /></label>
     {manual === "advanced" && <label>{t("connections.form.type")}<select disabled={Boolean(busy)} value={type} onChange={event => setType(event.target.value as Connection["type"])} data-testid="personal-connection-type"><option value="a2a">{t("connections.form.typeA2a")}</option><option value="mcp">{t("connections.form.typeMcp")}</option></select></label>}
-    <label>{manual === "advanced" ? t("connections.form.serviceUrl") : addressType === "a2a" ? t("nodes.connect.url") : t("connections.form.mcpUrl")}<input required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => { setUrl(event.target.value); setError(""); setErrorCode(""); setErrorHint(""); }} placeholder="https://…" data-testid="personal-connection-url" /></label>
-    <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">{t("connections.form.credentials")}</summary><label>{t("nodes.connect.token")}{t("nodes.connect.tokenOptional")}<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => { setToken(event.target.value); setError(""); setErrorCode(""); setErrorHint(""); }} data-testid="personal-connection-token" /></label><p className="field-help">{t("connections.form.credentialHelp")}</p></details>
+    <label>{manual === "advanced" ? t("connections.form.serviceUrl") : addressType === "a2a" ? t("nodes.connect.url") : t("connections.form.mcpUrl")}<input readOnly={!!review} required autoFocus={detectAgent} type="url" disabled={Boolean(busy)} value={url} onChange={event => { setUrl(event.target.value); setError(""); setErrorCode(""); setErrorHint(""); }} placeholder="https://…" data-testid="personal-connection-url" /></label>
+    {!review && <details className="credential-details"><summary data-testid="personal-connection-auth-toggle">{t("connections.form.credentials")}</summary><label>{t("nodes.connect.token")}{t("nodes.connect.tokenOptional")}<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={token} onChange={event => { setToken(event.target.value); setError(""); setErrorCode(""); setErrorHint(""); }} data-testid="personal-connection-token" /></label><p className="field-help">{t("connections.form.credentialHelp")}</p></details>}
     {error && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
     {/* A refused handshake is the moment the browser route stops being a hint. */}
     {offerAuthorization && <button type="button" className="secondary-button" data-testid="personal-mcp-authorize-error" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")}
@@ -496,7 +504,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const warnings = removalWarnings.map(connection => <p className="nango-receipt-warning" role="status" key={connection.id} data-testid={`personal-nango-removal-receipt-${connection.id}`}>
     {t("connections.removalWarning", { name: connection.name })}
   </p>);
-  const authorizeAddress = manual === "mcp" && !offerAuthorization && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || t("connections.form.thisMcpService"))}>{t("connections.tools.authorizeInstead")}</button>;
+  const authorizeAddress = !review && manual === "mcp" && !offerAuthorization && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || t("connections.form.thisMcpService"))}>{t("connections.tools.authorizeInstead")}</button>;
   const feedback = <>
     {notice && <p className="integration-notice" role="status">{notice}</p>}
     {error && !manual && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
@@ -524,7 +532,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     custom={custom.filter(item => item.type === "mcp" && !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, row: customRow(item) }))}
     loading={loading} busy={Boolean(busy)} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
     form={manual === "mcp" && <>{addressForm}{authorizeAddress}</>}
-    nango={<NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />}
+    nango={showAdd => <NangoConnect showAdd={showAdd} onConnected={() => refresh()} refreshToken={data.connections} />}
     access={query => <MCPAccess refreshToken={data.connections} query={query} />}
     onRefresh={() => void perform("refresh", () => refresh(true), false)}
     feedbackKey={JSON.stringify([notice, error, flow?.progress.state, oauth?.progress.state, removalWarnings.length])}

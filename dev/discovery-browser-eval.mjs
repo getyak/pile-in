@@ -38,6 +38,7 @@ const checks = [];
 let app, browser, page, providerOrigin;
 let serial = 0;
 let completed = false;
+let mcpVersion = '2025-11-25';
 let trialAllowed = false;
 let expandedNodeRoster = false;
 let failUpcomingNodeRead = false;
@@ -116,7 +117,7 @@ async function fixture(request, response) {
     if (rpc.method === 'notifications/initialized') return response.writeHead(202).end();
     if (rpc.method === 'initialize') {
       return sendJson(response, { jsonrpc: '2.0', id: rpc.id, result: {
-        protocolVersion: '2025-11-25',
+        protocolVersion: mcpVersion,
         serverInfo: { name: 'Synthetic itinerary', version: '1.0.0' },
         capabilities: { tools: {} },
       } });
@@ -337,9 +338,14 @@ try {
   await confirm.click();
   await expect(page.getByTestId('personal-connection-url')).toHaveValue(providerOrigin + '/mcp');
   assert.deepEqual(connectionIds(), savedIds);
+  mcpVersion = '2025-06-18';
+  await page.getByTestId('personal-connection-save').click();
+  await expect(page.getByTestId('personal-integrations-error')).toBeVisible();
+  assert.deepEqual(connectionIds(), savedIds);
+  mcpVersion = '2025-11-25';
   await page.getByTestId('personal-connection-cancel').click();
   await openDiscovery(page);
-  check('Discover hands the MCP address to Integrations without creating a connection');
+  check('Integrations rejects a changed MCP protocol after handoff from Discover');
   await localOpen.click();
   assert.equal(await openedChat(page, localContact.name), localChatId);
   const otherFriend = await api('/contacts', { kind: 'human', name: '对照成员', handle: 'discovery_control' });
@@ -390,9 +396,16 @@ try {
 
   step = 'find a saved connection on the Plugins rail and inspect access without changing it';
   await dialog.getByTestId('personal-modal-close').click();
+  const recoveryRoute = '**/api/integrations/nango/recovery';
+  await page.route(recoveryRoute, route => route.fulfill({ json: { records: [{
+    id: 'pending', integrationId: 'fixture', status: 'needs_reconciliation',
+  }] } }));
   await page.getByTestId('im-nav-plugins').click();
   const plugins = page.getByTestId('im-plugins');
   await plugins.getByTestId('im-plugins-saved').click();
+  await expect(plugins.getByTestId('personal-nango-recovery-record-pending')).toBeVisible();
+  await expect(plugins.getByTestId('personal-nango-toggle')).toBeHidden();
+  await page.unroute(recoveryRoute);
   await expect(plugins.getByTestId('personal-preset-connected-deepwiki')).toBeVisible();
   await expect(plugins.getByTestId('im-plugin-mcp-exa')).toHaveCount(0);
   await plugins.getByTestId('im-plugins-access').click();

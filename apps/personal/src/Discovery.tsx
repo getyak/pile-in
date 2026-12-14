@@ -14,6 +14,7 @@ import "./discovery.css";
 type LinkTarget = { kind: "url"; url: string; token?: string; entry?: DirectoryAgent };
 type DeviceTarget = { kind: "device"; url: string; token: string };
 type Target = LinkTarget | DeviceTarget;
+export type ToolPreview = { url: string; name: string; previewKey: string };
 type ServicePreview = {
   type: "a2a" | "mcp"; name: string; url: string; skills?: { name: string; description?: string }[];
   description?: string;
@@ -45,7 +46,7 @@ const capabilityNames: Record<string, MessageId> = {
 const tabs = { all: "contacts.group.filterAll", personal: "catalog.personal", a2a: "catalog.public" } as const;
 type Props = {
   data: Bootstrap | null;
-  onTools: (address: string) => void;
+  onTools: (preview?: ToolPreview) => void;
   contacts: Contact[];
   threads: ThreadSummary[];
   query: string;
@@ -182,10 +183,10 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
     if (!preview || !target || preview.kind !== target.kind) return;
     if (preview.kind === "url" && target.kind === "url") {
       const item = confirmedService.current || preview.item;
-      // Only a parsed, credential-free URL may cross screens. A token entered
+      // Carry the public URL and verification key together. A token entered
       // for a protected preview stays here through its explicit confirmation.
       if (item.type === "mcp" && (!target.token || item.connectionId)) {
-        onTools(item.connectionId ? "" : target.url);
+        onTools(item.connectionId ? undefined : { url: target.url, name: item.name, previewKey: item.previewKey });
         return;
       }
       if (item.connectionId) {

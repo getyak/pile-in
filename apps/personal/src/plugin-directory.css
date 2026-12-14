@@ -101,6 +101,7 @@
 }
 .plugin-directory .mcp-access, .plugin-directory .nango-connect { max-width: 760px; }
 .plugin-directory .mcp-access-item > summary { min-height: 60px; font-size: 14px; }
+.plugin-directory .nango-connect:empty { display: none; }
 .plugin-directory .nango-connect { margin-bottom: 22px; }
 @container (max-width: 760px) {
   .plugin-grid { grid-template-columns: minmax(0, 1fr); }

@@ -21,7 +21,7 @@ type View = keyof typeof views;
 export function PluginDirectory({ inputRef, presets, custom, loading, busy, adding, onAdd, form, nango, access, onRefresh, feedback, feedbackKey, contacts, onDiscover, hasConnections }: {
   inputRef: RefObject<HTMLInputElement | null>; presets: Entry[]; custom: Entry[];
   loading: boolean; busy: boolean; adding: boolean; onAdd: (trigger: HTMLElement) => void;
-  form: ReactNode; nango: ReactNode; access: (query: string) => ReactNode; feedbackKey: string; onRefresh: () => void; feedback: ReactNode;
+  form: ReactNode; nango: (showAdd: boolean) => ReactNode; access: (query: string) => ReactNode; feedbackKey: string; onRefresh: () => void; feedback: ReactNode;
   contacts: Contact[]; onDiscover: () => void; hasConnections: boolean;
 }) {
   const { t } = useI18n();
@@ -78,7 +78,7 @@ export function PluginDirectory({ inputRef, presets, custom, loading, busy, addi
     <div className="plugin-scroll" ref={body} data-testid="im-plugins-scroll">
       <div className="plugin-content">
         {form && <div className="plugin-form"><h2>{t("connections.add.mcp")}</h2>{form}</div>}
-        <div className="plugin-nango" hidden={!showNango}>{nango}</div>
+        <div hidden={view !== "all" && view !== "saved"}>{nango(showNango)}</div>
         {feedback}
         <div hidden={view !== "access"}>{access(needle)}</div>
         {view === "skills" || view === "packs" ? <SkillCatalog view={view} contacts={contacts} query={needle}

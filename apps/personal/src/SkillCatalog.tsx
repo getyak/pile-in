@@ -108,7 +108,7 @@ export function SkillCatalog({ view, query, contacts, tools, onConnect, onDiscov
     {!available.length && <p className="plugin-empty" role="status">{t("chatlist.empty.search")}</p>}
     {current && <Modal title={title(current)} className="im-dialog skill-dialog" onClose={() => { if (!saving) setCurrent(undefined); }}>
       <div className="skill-detail" data-testid="catalog-preview">
-        {isPack(current) && <h3>{t("catalog.inPack")}</h3>}
+        <h3>{t(isPack(current) ? "catalog.inPack" : "catalog.template")}</h3>
         {contents(current).map(id => <article key={id}>
           {isPack(current) && <strong>{title(id)}</strong>}
           <p>{t(`catalog.${id}Text`)}</p>
