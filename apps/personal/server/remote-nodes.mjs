@@ -6,6 +6,7 @@ import { t } from './i18n.mjs';
 import { deviceOrigin } from './device-network.mjs';
 import { fetchPeerPhoto, peerAvatarId, readSharedAppearance } from './peer-avatars.mjs';
 const originURL = deviceOrigin;
+const builtInNames = new Map([['codex', 'Codex'], ['claude', 'Claude Code'], ['pi', 'Pi']]);
 
 export function nodePresence(node, clock = Date.now()) {
   const lastSeenAt = node.lastSeenAt || (node.status === 'reachable' ? node.checkedAt : null);
@@ -73,7 +74,9 @@ export class RemoteNodes {
       const { credentialFingerprint: _private, selectedAgentIds: _selected, ...value } = node;
       return [{ ...value, presence: nodePresence(node), agents: connections.map(connection => {
         const observed = node.agents.find(a => a.id === connection.node.agentId);
-        return { id: connection.node.agentId, name: observed?.name || ({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi' })[connection.node.agentId],
+        // A desktop can stop advertising a custom agent while its saved connection remains removable.
+        const name = observed?.name || builtInNames.get(connection.node.agentId) || connection.name || connection.node.agentId;
+        return { id: connection.node.agentId, name,
           url: connection.url, availability: observed?.availability || 'withdrawn', description: observed?.description || '', agentInfo: observed?.agentInfo, deviceAccess: observed?.deviceAccess, activity: observed?.activity, connectionId: connection.id };
       }) }];
     });

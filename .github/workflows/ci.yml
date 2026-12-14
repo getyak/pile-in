@@ -82,6 +82,7 @@ jobs:
           node dev/personal-browser.mjs
           node dev/personal-browser.mjs edges
           node dev/messenger-acceptance.mjs
+          node dev/messenger-recovery-acceptance.mjs
           node dev/contact-names-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-requests" node dev/web-friends-requests-acceptance.mjs
           node dev/agentroom-acceptance.mjs

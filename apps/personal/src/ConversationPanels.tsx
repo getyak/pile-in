@@ -4,6 +4,7 @@ import { api, key } from "./api";
 import { desktopBridge } from "./native";
 import { RichText } from "./Markdown";
 import { WorkingDirectories } from "./WorkingDirectories";
+import { PanelBoundary } from "./ErrorBoundary";
 import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
@@ -107,7 +108,7 @@ export function Modal({
             <X size={20} />
           </button>
         </header>
-        {children}
+        <PanelBoundary testId="im-dialog-error" message={translate("common.error.cannotComplete")}>{children}</PanelBoundary>
       </div>
     </dialog>
   );
@@ -367,6 +368,7 @@ export function Preferences({
         ))}
       </div>
       <div className="preferences-content" key={tab} id="preference-panel" role="tabpanel" aria-labelledby={`preference-tab-${tab}`} tabIndex={0} data-testid="personal-preference-panel">
+        <PanelBoundary testId="im-preference-error" resetKey={tab}>{() => <>
         {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>{t("preferences.tabs.im")}</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>{t("preferences.allowSilence")}</span></label><p className="section-intro">{t("preferences.silenceIntro")}</p><p className="im-field-hint">{t("preferences.silenceHint")}</p></section>}
         {tab === "directories" && <WorkingDirectories />}
         {tab === "notifications" && notificationSettings}
@@ -449,6 +451,7 @@ export function Preferences({
             {error}
           </p>
         )}
+        </>}</PanelBoundary>
       </div>
       </div>
     </Modal>
