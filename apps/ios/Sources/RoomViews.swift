@@ -2706,8 +2706,8 @@ extension RoomAgent {
     }
 }
 
-struct FeedbackHistory: Decodable, Sendable {
-    struct Item: Decodable, Identifiable, Sendable {
+struct FeedbackHistory: Decodable, Equatable, Sendable {
+    struct Item: Decodable, Identifiable, Equatable, Sendable {
         let id: String
         let text: String
         let state: String
@@ -2726,14 +2726,16 @@ struct FeedbackHistory: Decodable, Sendable {
         items.flatMap { item -> [RoomMessage] in
             let time = Date(timeIntervalSince1970: item.createdAt / 1000)
             if item.state == "registration" {
-                return [RoomMessage(id: item.id, text: item.text, sender: "", isMine: false, time: time)]
+                // Notices and tool results render from the original item. They must
+                // never enter the text selection or forwarding payload.
+                return [RoomMessage(id: item.id, text: "", sender: "", isMine: false, time: time)]
             }
             var rows = [RoomMessage(id: item.id + "/input", text: item.text, sender: owner, isMine: true, time: time)]
             if let reply = item.reply, !reply.isEmpty {
                 rows.append(RoomMessage(id: item.id + "/reply", text: reply, sender: agent, isMine: false, time: time, isAgent: true))
             }
             if item.title != nil || ["thinking", "failed", "uncertain", "publishing"].contains(item.state) {
-                rows.append(RoomMessage(id: item.id, text: item.title ?? "", sender: agent, isMine: false, time: time, isAgent: true))
+                rows.append(RoomMessage(id: item.id, text: "", sender: agent, isMine: false, time: time, isAgent: true))
             }
             return rows
         }

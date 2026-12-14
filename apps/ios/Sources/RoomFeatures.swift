@@ -378,7 +378,10 @@ struct RoomChatView: View {
 
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
     private func timelineScroll(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
-        ScrollView {
+        // The initial bottom anchor already handles a short page. A fixed
+        // scroll target and a visibility callback can otherwise fight each
+        // other while SwiftUI measures a conversation shorter than the screen.
+        return ScrollView {
             timeline(scroll: scroll, tailID: tailID, loadingOlder: loadingOlder, rows: rows)
                 .padding(.horizontal, chat.kind == .friend ? 10 : 14)
                 .padding(.vertical, 12)
@@ -386,7 +389,7 @@ struct RoomChatView: View {
                 .frame(maxWidth: .infinity)
         }
         .roomChatTimestampSwipe(reveal: $timestampReveal)
-        .scrollPosition(id: followingInitialTail ? .constant("timeline-bottom") : $topVisibleMessageID,
+        .scrollPosition(id: followingInitialTail ? .constant(nil) : $topVisibleMessageID,
                         anchor: followingInitialTail ? .bottom : .top)
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { followingInitialTail = false }
@@ -413,7 +416,7 @@ struct RoomChatView: View {
         } action: { previous, current in
             // Lazy row estimates can change after the navigation transition. Follow the
             // measured end until the reader takes control, including on a warm re-entry.
-            if followingInitialTail, isActiveChat, !rows.isEmpty, current.height > 0, current.missingBottom > 12 {
+            if followingInitialTail, isActiveChat, !rows.isEmpty, current.height > 0, current.missingBottom > 12, previous.missingBottom != current.missingBottom {
                 scroll.scrollTo("timeline-bottom", anchor: .bottom)
             } else if previous.atEnd, current.height < previous.height, !current.atEnd {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
@@ -987,7 +990,7 @@ struct RoomChatView: View {
                             } else {
                                 messageRow(entry.message, previous: entry.previous, previousTime: entry.previousTime,
                                            next: entry.next, offersExcerpt: offersExcerpt, scroll: scroll)
-                                if entry.message.id == tailID {
+                                if chat.kind != .agent, entry.message.id == tailID {
                                     Color.clear.frame(height: 1)
                                         .onScrollVisibilityChange(threshold: 0.5) { visible in
                                             guard messages.last?.id == tailID else { return }
@@ -1013,7 +1016,8 @@ struct RoomChatView: View {
                     removal: .identity
                 ))
                 .onScrollVisibilityChange(threshold: 0.001) { visible in
-                    guard chat.kind == .agent, entry.pending == nil, !entry.waitingForAgentReceipt, !entry.message.isMine else { return }
+                    guard chat.kind == .agent, !chat.isService, entry.pending == nil, !entry.waitingForAgentReceipt,
+                          !entry.message.isMine, visibleAgentReplies.contains(entry.message.id) != visible else { return }
                     if visible { visibleAgentReplies.insert(entry.message.id) }
                     else { visibleAgentReplies.remove(entry.message.id) }
                 }
@@ -1040,7 +1044,7 @@ struct RoomChatView: View {
             Color.clear.frame(height: 1)
                 .overlay(alignment: .bottom) {
                     Color.clear.frame(height: 36)
-                        .onScrollVisibilityChange(threshold: 0.1) { nearBottom = $0 }
+                        .onScrollVisibilityChange(threshold: 0.1) { if nearBottom != $0 { nearBottom = $0 } }
                 }
                 .id("timeline-bottom")
                 .accessibilityHidden(true)

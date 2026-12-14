@@ -497,6 +497,7 @@ final class RoomStore {
         }
         let history = try await feedback(action, fields: fields, sessionID: sessionID)
         guard agentDetailLoads[chat.id] == request else { throw CancellationError() }
+        guard feedbackHistory != history || messages[chat.id] == nil else { return }
         feedbackHistory = history
         messages[chat.id] = history.timeline(owner: owner, agent: chat.title)
     }
