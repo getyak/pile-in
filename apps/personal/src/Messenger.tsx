@@ -179,7 +179,10 @@ function Messenger() {
     return params.has("artifact") || params.has("material") ? "library" : "chats";
   });
   const [data, setData] = useState<Bootstrap | null>(read("bootstrap", null));
-  const [contactRecords, setContacts] = useState<Contact[]>(read("contacts", []));
+  const [contactRecords, setContacts] = useState<Contact[]>(() => {
+    const cached = read<unknown>("contacts", null);
+    return Array.isArray(cached) ? cached.filter(item => typeof item?.id === "string" && typeof item.name === "string") : [];
+  });
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
   const [serviceOpeners, setServiceOpeners] = useState<Record<string, string>>({});
@@ -364,6 +367,13 @@ function Messenger() {
   useEffect(() => desktop?.onNotificationOpen?.(target => notificationOpen.current?.(target)), [desktop]);
   const [newMessages, setNewMessages] = useState(false), [messageLimit, setMessageLimit] = useState(80);
   const timeline = useRef<HTMLDivElement>(null), nearBottom = useRef(true), input = useRef<HTMLTextAreaElement>(null), searchInput = useRef<HTMLInputElement>(null);
+  // A local retry can replace the timeline without changing the selected thread.
+  // Give the read observers a new target and run the scroll layout on that mount.
+  const [readTimeline, setReadTimeline] = useState<{ current: HTMLDivElement | null }>({ current: null });
+  const bindTimeline = useCallback((node: HTMLDivElement | null) => {
+    timeline.current = node;
+    setReadTimeline({ current: node });
+  }, []);
   const focusToggle = useRef<HTMLButtonElement>(null);
   const actionRequests = useRef(new Map<string, string>());
   const contactId = contactSelection?.kind === "local" ? contactSelection.id : null;
@@ -473,7 +483,7 @@ function Messenger() {
   const localThreadVisible = !notificationRouting && screen === "chats" && !agentActivityOpen && selected === thread?.id &&
     !ownedWorkspace && !preferences && !newChat && !details && !playOpen && !reading && !source && !onboardingOpen &&
     !discoveryOpen && !localPicker && !contactEditor && !profileId && !groupEditor && !friendsOpen && !friendsChat;
-  useConversationRead(thread, localThreadVisible, timeline, didRead, messageLimit);
+  useConversationRead(thread, localThreadVisible, readTimeline, didRead, messageLimit);
   const workspaceReadKey = sourceChat?.conversationPreferenceReady && conversationReading.available(sourceChat.conversationPreferenceKey)
     ? sourceChat.conversationPreferenceKey : undefined;
   const lastAgentReply = thread?.messages.findLast(message => message.role === "assistant");
@@ -481,7 +491,7 @@ function Messenger() {
   useVisibleAgentRead(localThreadVisible && workspaceReadKey && lastAgentReply && visibleSequence !== undefined &&
     visibleSequence > (conversationReading.read(workspaceReadKey)?.sequence ?? 0)
     ? { id: lastAgentReply.id, key: workspaceReadKey, sequence: visibleSequence } : undefined,
-  timeline, conversationReading.observe, messageLimit, conversationReading.revision);
+  readTimeline, conversationReading.observe, messageLimit, conversationReading.revision);
   const refresh = useCallback(async (waitForDetails = true) => {
     lastFullRefresh.current = Date.now();
     const sequence = ++syncing.current;
@@ -887,7 +897,7 @@ function Messenger() {
       if (previous && advanced && !nearBottom.current) setNewMessages(true);
     }
     if (nearBottom.current) node.scrollTop = node.scrollHeight;
-  }, [orderedThread, orderedRows, notificationRouting, screen, mobileDetail, visiblePendingText?.clientId]);
+  }, [readTimeline, orderedThread, orderedRows, notificationRouting, screen, mobileDetail, visiblePendingText?.clientId]);
 
   const startChat = async (person: Contact, propagateError = false, stillRequested = () => true) => {
     setBusy(person.id); setError("");
@@ -2047,7 +2057,7 @@ function Messenger() {
           <ShieldCheck size={17} /><span>{translate("messenger.header.pendingApprovals", { count: thread.decisions.filter(d => isWorkspaceApproval(d) && unresolvedApproval(d)).length })}</span><ChevronRight size={17} />
         </button>}
         {notificationNotice && <p className="im-notification-notice" data-testid="im-notification-notice" role="status">{notificationNotice}</p>}
-        <div className="im-timeline" ref={timeline} data-testid="im-timeline" onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
+        <div className="im-timeline" ref={bindTimeline} data-testid="im-timeline" onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2><p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p></div>}
           {thread && orderedThread && <ConversationTimeline thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}

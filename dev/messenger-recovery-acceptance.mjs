@@ -54,15 +54,38 @@ try {
   await by('im-nav-contacts').click();
   await expect(by('im-nav-contacts')).toHaveAttribute('aria-current', 'page');
 
-  // Fail above the individual panels for one load. Even then the window must offer recovery.
+  // A persistent bad cache must not force a reload loop. Inject independent, one-load
+  // faults at the exact UI elements being created, without any production test hooks.
   await page.addInitScript(() => {
-    const key = 'agentstudio.messenger.contacts';
-    if (!sessionStorage.getItem('injected')) {
-      sessionStorage.setItem('injected', '1');
-      localStorage.setItem(key, '{}');
-    } else localStorage.removeItem(key);
+    localStorage.setItem('agentstudio.messenger.contacts', '{}');
+    const target = sessionStorage.getItem('fail-on-mount');
+    sessionStorage.removeItem('fail-on-mount');
+    const original = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      if (name === 'data-testid' && value === target && !sessionStorage.getItem('allow-retry')) {
+        throw new Error('Synthetic render failure');
+      }
+      return original.call(this, name, value);
+    };
   });
-  await page.reload();
+  const failOnMount = async testId => {
+    await page.evaluate(id => {
+      sessionStorage.removeItem('allow-retry');
+      sessionStorage.setItem('fail-on-mount', id);
+    }, testId);
+    await page.reload();
+  };
+  await failOnMount('im-timeline');
+  await expect(by('im-detail-error')).toBeVisible();
+  await expect(by('im-list-panel')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('allow-retry', '1'));
+  await by('im-detail-error-retry').click();
+  await expect(by('im-timeline')).toBeVisible();
+  await failOnMount('im-timeline');
+  await expect(by('im-detail-error')).toBeVisible();
+  await by('im-nav-contacts').click();
+  await expect(by('im-detail-error')).toHaveCount(0);
+  await failOnMount('im-rail');
   await expect(by('im-workspace-error')).toHaveAttribute('role', 'alert');
   await by('im-workspace-error-reload').click();
   await expect(by('im-rail')).toBeVisible();
