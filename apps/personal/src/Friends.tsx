@@ -97,6 +97,7 @@ export type FriendsState = {
   managedMatrix?: boolean;
   matrixWebOrigin?: string;
   matrixWelcome?: true;
+  officialFeedback?: true;
   sessionExpired?: boolean;
   profileNameEditing?: boolean;
   messageReactions?: boolean;

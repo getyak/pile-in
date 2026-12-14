@@ -1178,8 +1178,8 @@ function timeline(roomId: string): MatrixMessage[] {
   const events = room.getLiveTimeline().getEvents();
   const messages = readEncryptedMatrixMessages(events, sender => memberName(room, sender), account?.mxid,
     undefined, standardRoom ? roomId : undefined);
-  return isOfficialWelcomeGroup(room) ? mergeWelcomeContacts(events, messages, roomId,
-    account && room.getMember(account.mxid)?.events.member) : messages;
+  return standardRoom && roomSummary(room)?.kind === "group" ? mergeWelcomeContacts(events, messages, roomId,
+    isOfficialWelcomeGroup(room) && account ? room.getMember(account.mxid)?.events.member : undefined, true) : messages;
 }
 
 async function readRoomPins(active: MatrixClient, room: Room, signal: AbortSignal) {

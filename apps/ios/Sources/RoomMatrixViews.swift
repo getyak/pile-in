@@ -774,8 +774,14 @@ private struct RoomMatrixChatView: View {
                            RoomChatTimeGrouping.startsGroup(at: date, after: previous, calendar: calendar) {
                             RoomChatTimeDivider(date: date, previous: previous)
                         }
-                        messageRow(message, reference: replies.reference(for: message, canLoadEarlier: canLoadEarlier),
-                                   timelineID: timelineID, scroll: scroll, grouping: grouping)
+                        if let name = message.joinedMember {
+                            Text("\(Text(verbatim: name).foregroundStyle(Color.accentColor)) joined the group")
+                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity).accessibilityIdentifier("room-matrix-join")
+                        } else {
+                            messageRow(message, reference: replies.reference(for: message, canLoadEarlier: canLoadEarlier),
+                                       timelineID: timelineID, scroll: scroll, grouping: grouping)
+                        }
                     }
                     .id(message.displayID)
                     .task(id: focusRequest) {

@@ -1,3 +1,4 @@
+import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
@@ -1012,7 +1013,8 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
           const previous = messages[index - 1];
           const day = new Date(message.sentAt);
           const startsDay = !isGroup && startsPeerMessageDay(day, new Date(previous?.sentAt ?? NaN));
-          const canReact = canSend && mxid && !message.welcomeContact && message.text !== null && message.id.startsWith("$");
+          if (message.welcomeContact) return <GroupJoin key={message.id} name={message.senderName ?? message.sender} time={message.sentAt} />;
+          const canReact = canSend && mxid && message.text !== null && message.id.startsWith("$");
           const agentCard = message.agentCard;
           const replyPublication = message.sender === peer ? message.agent?.publicationId : undefined;
           const replyAgent = replyPublication ? friendAgents.find(card => card.publicationId === replyPublication && card.ownerReadable && card.roomReplies) : undefined;

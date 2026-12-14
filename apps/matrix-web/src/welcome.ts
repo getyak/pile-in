@@ -79,8 +79,8 @@ export function welcomeContactRow(event: MatrixEvent, roomId: string): MessageRo
   const from = event.getSender(), id = event.getId();
   if (event.getRoomId() !== roomId || event.getType() !== 'm.room.member' ||
       event.getStateKey() !== from || event.isRedacted() || !isMXID(from) || !from || !id?.startsWith('$')) return null;
-  const { membership, reason, displayname } = event.getOriginalContent();
-  if (membership !== 'join' || reason !== welcomeContactCaption) return null;
+  const { membership, displayname } = event.getOriginalContent();
+  if (membership !== 'join' || event.getPrevContent().membership === 'join') return null;
   const name = typeof displayname === 'string' ? displayname.trim().slice(0, 80).toWellFormed() : '';
   return { id, from, time: event.getTs(), welcomeContact: name || from };
 }

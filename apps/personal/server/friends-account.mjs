@@ -155,6 +155,7 @@ export class FriendsAccounts {
       if (!existing) {
         this.db.prepare('INSERT INTO friend_accounts VALUES (?,?,?)').run(claim.emailKey, profile.code, legacyDevice);
         if (legacy) this.directory.claimLegacy(legacy.code, identity.token);
+        this.onRegistration?.(profile.code, identity.browser ? 'browser' : identity.deviceInfo?.kind);
       }
       claim.afterClaim?.();
       const token = randomToken();

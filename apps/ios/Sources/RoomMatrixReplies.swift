@@ -21,6 +21,7 @@ struct RoomMatrixMessage: Identifiable, Equatable, Sendable {
     let imageRevision: Data?
     let replyTo: String?
     let isRemoteOriginal: Bool
+    var joinedMember: String? = nil
     var textFileRevision: Data? = nil
     var supportsTextReply = false
     var avatarURL: String? = nil

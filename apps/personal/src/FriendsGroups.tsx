@@ -1,3 +1,4 @@
+import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
@@ -41,7 +42,7 @@ export type FriendRoomSummary = { id: string; title: string; owner: string; memb
 type RoomAgent = { id: string; name: string; owner: string; access?: "source"; canCall?: boolean; appearance?: SyncedAgentAppearance };
 export type FriendReaction = { from: string; emoji: string };
 type RoomMessage = FriendMessageBody & { name: string; createdAt: string; agentId?: string; jobState?: "queued" | "running" | "finished" | "failed"; reactions?: FriendReaction[]; replyTo?: string };
-type RoomDetail = { room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
+type RoomDetail = { joins?: { id: number; name: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
   dining?: DiningPlan | null; diningAreas?: DiningArea[];
   messagePins?: Pick<RoomMessage, "id" | "name" | "text" | "createdAt">[]; canManageMessagePins?: boolean };
 export type SourceAgent = { id: string; name: string };
@@ -449,6 +450,8 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /> : undefined;
   const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>
         {!activeContext && <FriendHistoryControl {...history} />}
+        {!activeContext && !history.hasMore && view.joins?.filter(item => !item.afterId).map(item =>
+          <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}
         {visibleMessages.length ? visibleMessages.map((message, index) => {
           const mine = message.from === profile.code && !message.agentId;
           const previous = visibleMessages[index - 1], next = visibleMessages[index + 1];
@@ -483,17 +486,19 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
               history.react(message.id, emoji);
               await refresh();
             }} />;
-          if (!webThread) return <div className={`friends-message ${mine ? "mine" : ""}`} key={message.id}
+          const notices = !activeContext && view.joins?.filter(item => item.afterId === message.id).map(item =>
+            <GroupJoin key={item.id} name={item.name} time={item.createdAt} />);
+          if (!webThread) return <Fragment key={message.id}><div className={`friends-message ${mine ? "mine" : ""}`} key={message.id}
             data-testid="friends-group-message" data-agent-id={message.agentId} data-friend-message-id={message.id} tabIndex={-1}>
             <small className="friends-portrait-label">{sender}{author}</small>{quote}{body}
             <div className="friends-message-tools">{reply}{reactions}{pin}</div>
-          </div>;
+          </div>{notices}</Fragment>;
           const day = new Date(message.createdAt);
           return <Fragment key={message.id}>
             {startsPeerMessageDay(day, new Date(previous?.createdAt ?? NaN)) && <WebFriendDate value={day} />}
-            {reactions || webLayout()}
+            {reactions || webLayout()}{notices}
           </Fragment>;
-        }) : !outgoing.length && <p className="friends-muted">{t("friends.chat.noMessages")}</p>}
+        }) : !view.joins?.length && !outgoing.length && <p className="friends-muted">{t("friends.chat.noMessages")}</p>}
         {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}

@@ -25,6 +25,7 @@ import { configureFriendsProviders, FriendsProviderLogin, friendsProvidersFromEn
 import { FriendsManagedMatrix, isManagedDeviceId, managedMatrixFromEnv, managedMatrixPath, readManagedMatrixConfig, revokeManagedMatrixDevice } from './friends-managed-matrix.mjs';
 import { FriendsWelcomeMatrix, readWelcomeMatrixConfig, welcomeAttemptPattern, welcomeMatrixFromEnv, welcomeSessionPath } from './friends-welcome-matrix.mjs';
 import { FriendsManagedWebReservations } from './friends-managed-web-reservations.mjs';
+import { Feedback, feedbackActions, officialFeedbackFromEnv } from './official-feedback.mjs';
 import { CloudAgents, cloudActions } from './cloud-agents.mjs';
 import { AgentCardSharing, agentCardActions, browserBoundAgentCardActions, publicAgentCardActions } from './agent-card-sharing.mjs';
 import { nativeAgentCardPortrait, nativeContactPhoto, nativePortraitBytes } from './native-agent-card-portrait.mjs';
@@ -135,6 +136,7 @@ const actionFields = {
   ...friendGroupActions,
   ...friendMediaActions,
   ...diningActions,
+  ...feedbackActions,
   ...cloudActions,
   ...agentCardActions,
   ...ownedWorkspaceRelayActions,
@@ -1622,7 +1624,7 @@ function staticFile(request, response, directory, pathname, welcomeFrameOrigin) 
   return true;
 }
 
-export async function openFriendsService({ dataDir, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
+export async function openFriendsService({ dataDir, feedbackOptions, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
   // Desktop uses the request helpers from this module without running the standalone service.
   const { WebAgentService } = await import('./web-agents.mjs');
   const imageCodec = directImageWrites ? await import('./friends-direct-image-codec.mjs') : null;
@@ -1684,6 +1686,9 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
   // Existing native registrations validate the service fingerprint before opening a notification.
   const mobilePush = new FriendsMobilePush(directory, sendPush, () => legacy || canonicalOrigin);
   directory.mobilePush = mobilePush;
+  const feedback = accounts.required && feedbackOptions && canonicalOrigin === 'https://app.pilein.im'
+    ? new Feedback(directory, feedbackOptions) : null;
+  if (feedback) accounts.onRegistration = (code, kind) => feedback.registration(code, kind);
   const matrix = matrixConfig && accounts.required ? new FriendsManagedMatrix(accounts, matrixConfig) : null;
   const welcome = welcomeConfig && canonicalMatrixWeb && accounts.required
     ? new FriendsWelcomeMatrix(accounts, welcomeConfig, welcomeMatrixFetch) : null;
@@ -2171,6 +2176,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
         ...(matrix && { managedMatrix: true }),
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
+          ...(feedback && { officialFeedback: true }),
           profileAgents: directory.profileAgents(person.code),
           messageReactions: true,
           ...(!accountIdentity.browser && { agentExcerptDrafts: true, outgoingMessageReceipts: true }),
@@ -2228,6 +2234,13 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
         return json(response, 200, { ...state(profile, session), ...(stale && { sessionExpired: true }),
           ...(download && { macDownloadUrl: download.href }) });
       }
+      if (Object.hasOwn(feedbackActions, input.action)) {
+        if (!session) throw mustLogin();
+        if (!feedback) throw failure(404, 'feedback_disabled', 'Feedback unavailable.');
+        if (session.code !== input.actorCode) throw loginChanged();
+        checkRate(buckets, input.action + ':' + session.code, input.action === 'feedback-view' ? 180 : 20);
+        return json(response, 200, feedback.act(session.code, input));
+      }
       const emailDiscoveryAction = input.action === 'lookup-email' || input.action === 'set-email-discovery';
       const sessionAction = input.action === 'auth-sessions' || input.action === 'auth-revoke-session';
       const mediaAction = Object.hasOwn(friendMediaActions, input.action);
@@ -2267,6 +2280,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
         const loginIdentity = { ...identity, deviceInfo: readFriendsLoginDevice(request.headers, identity.browser) };
         const verified = isProvider ? providerLogin.finish(input, loginIdentity) : accounts.verify(input, loginIdentity,
           linking ? (emailKey, now) => providerLogin.confirmEmail(input, identity, emailKey, now) : undefined);
+        if (feedback) mobilePush.kick();
         directory.noteDeviceActivity(digest(verified.token));
         directory.bump(verified.profile.code);
         return json(response, 200, {
@@ -2556,6 +2570,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
       liveActivities.close();
       const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       await Promise.all([closed, webAgentService.close(), cloud.close()]);
+      if (feedback) await Promise.allSettled(feedback.tasks);
       directory.db.close();
     },
   };
@@ -2565,6 +2580,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { webAgentsFromEnv } = await import('./web-agents.mjs');
   const appDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const service = await openFriendsService({
+    feedbackOptions: officialFeedbackFromEnv(process.env),
     diningCatalogFile: process.env.AGENTROOM_DINING_CATALOG_FILE,
     port: Number(process.env.AGENTROOM_FRIENDS_PORT || 18753),
     sendCode: friendsMailFromEnv(process.env),

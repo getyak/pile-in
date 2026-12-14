@@ -76,6 +76,10 @@ export class FriendGroups {
         state TEXT NOT NULL, joined_after INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(group_id,code)
       );
       CREATE INDEX IF NOT EXISTS friend_group_members_by_code ON friend_group_members(code,group_id);
+      CREATE TABLE IF NOT EXISTS friend_group_joins (
+        seq INTEGER PRIMARY KEY, group_id TEXT NOT NULL REFERENCES friend_groups(id), code TEXT NOT NULL,
+        name TEXT NOT NULL, after_seq INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE(group_id,code)
+      );
       CREATE TABLE IF NOT EXISTS friend_group_agents (
         id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES friend_groups(id), owner TEXT NOT NULL REFERENCES people(code),
         name TEXT NOT NULL, visible_after INTEGER NOT NULL, removed INTEGER NOT NULL DEFAULT 0, device_key TEXT, recipients TEXT, appearance TEXT, portrait_png TEXT
@@ -290,6 +294,10 @@ export class FriendGroups {
       if (state === 'joined' && this.directory.row(code, group.owner)?.state !== 'accepted') throw forbidden();
       this.db.prepare('UPDATE friend_group_members SET state=?,joined_after=? WHERE group_id=? AND code=?')
         .run(state, this.latest(group.id), group.id, code);
+      if (state === 'joined') {
+        this.db.prepare('INSERT INTO friend_group_joins(group_id,code,name,after_seq,created_at) VALUES (?,?,?,?,?)')
+          .run(group.id, code, this.directory.person(code).name, this.latest(group.id), this.directory.clock());
+      }
       if (state === 'joined' || state === 'left') this.dining.invalidate(group.id);
       if (state === 'left') {
         this.db.prepare('UPDATE friend_group_agents SET removed=1,appearance=NULL,portrait_png=NULL WHERE group_id=? AND owner=?').run(group.id, code);
@@ -471,9 +479,19 @@ export class FriendGroups {
           const canCall = Boolean(this.sourceAudience(group.id, owner, recipients, code));
           return [{ id, name, owner, access: 'source', canCall, ...(canCall && portrait) }];
         });
+      // Membership changes never occupy a message sequence. Use a separate floor even when
+      // two members join between the same two messages. Existing members predate this log.
+      const joins = this.db.prepare(`
+        SELECT j.seq AS id,j.name,j.created_at AS createdAt,
+          (SELECT m.id FROM friend_group_messages m WHERE m.group_id=j.group_id
+            AND m.seq<=j.after_seq AND m.seq>? AND (m.source_seq IS NULL OR m.source_seq>?)
+            ORDER BY m.seq DESC LIMIT 1) AS afterId
+        FROM friend_group_joins j WHERE j.group_id=? AND j.seq>=coalesce(
+          (SELECT seq FROM friend_group_joins WHERE group_id=j.group_id AND code=?),0)
+        ORDER BY j.seq`).all(group.joined_after, group.joined_after, group.id, code);
       const receiptsFor = verified && includeOutgoingReceipts ? code : undefined;
       return { room: { ...this.summary(group, 'joined'), avatarMembers: people.map(({ code }) => code).sort(),
-        ...(verified && { historyScope: this.historyScope(group, code) }) }, people, agents,
+        ...(verified && { historyScope: this.historyScope(group, code) }) }, people, agents, ...(joins.length && { joins }),
         shareRecipients: verified ? this.shareRecipients(group.id, code) : null,
         ...this.messagePage(group, verified, undefined, receiptsFor),
         messagePins: this.messagePins(group), canManageMessagePins: group.owner === code,

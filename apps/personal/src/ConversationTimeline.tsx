@@ -1,3 +1,4 @@
+import { GroupJoin } from "./GroupJoin";
 import { MessageActions } from "./MessageActions";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
@@ -369,6 +370,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     ? thread.messages.filter(message => message.role !== "system" && !message.taskTeamReceipt && !message.groupCard) : []}>
     {firstIndex > 0 && <button className="im-load-more" data-testid="im-load-more"
       onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>{t("timeline.loadMore")}</button>}
+    {!firstIndex && thread.joins?.filter(item => !item.afterId).map(item =>
+      <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}
     {rows.map((row, index) => {
       const previousAt = rows[index - 1]?.at;
       const showDate = row.at && (!previousAt || new Date(row.at).toDateString() !== new Date(previousAt).toDateString());
@@ -380,6 +383,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         data-testid={run ? `im-response-${run.id}` : undefined} data-notification-run-id={run?.id}>
         {showDate && <div className="im-date"><span>{date(row.at!)}</span></div>}
         {content}
+        {row.type === "message" && thread.joins?.filter(item => item.afterId === row.message.id).map(item =>
+          <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}
       </div>;
     })}
     {creation && currentReview?.kind === "permission" && <OwnerPermissionReview key={currentReview.id} requestId={currentReview.id}
