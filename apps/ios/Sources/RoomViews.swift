@@ -7,7 +7,6 @@ struct RoomRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: RoomTab = .chats
     @State private var sheet: RoomSheet?
-    @State private var showsScanner = false
     @State private var chatPath: [RoomWorkspaceDestination] = []
     @State private var inboxPath: [RoomInboxDestination] = []
     @State private var pendingSentSession: UUID?
@@ -46,7 +45,6 @@ struct RoomRootView: View {
         }
         .onChange(of: store.accountSessionID) { _, _ in
             matrix.closeTextFilePreview()
-            showsScanner = false
             sheet = nil
             chatPath.removeAll()
             inboxPath.removeAll()
@@ -170,7 +168,7 @@ struct RoomRootView: View {
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
                     .toolbar {
-                        RoomHeaderActions(compose: { sheet = .compose }, scan: { showsScanner = true }, account: { sheet = .account })
+                        RoomHeaderActions(compose: { sheet = .compose }, scan: { sheet = .scan }, account: { sheet = .account })
                     }
                     .navigationDestination(for: RoomWorkspaceDestination.self) { destination in
                         workspaceDestination(destination, in: .chats, path: $chatPath)
@@ -219,7 +217,7 @@ struct RoomRootView: View {
                                         openMatrixContact: showMatrixContact)
                     }
                     .toolbar {
-                        RoomHeaderActions(addFriend: { sheet = .addFriend }, scan: { showsScanner = true },
+                        RoomHeaderActions(addFriend: { sheet = .addFriend }, scan: { sheet = .scan },
                                           friendCode: { sheet = .friendCode }, account: { sheet = .account })
                     }
                     .navigationDestination(for: RoomWorkspaceDestination.self) { destination in
@@ -229,13 +227,17 @@ struct RoomRootView: View {
             }
         }
         .accessibilityIdentifier("room-tabs")
-        .fullScreenCover(isPresented: $showsScanner) {
+        // Use one presentation route so a push, account change or verified contact also dismisses Scan.
+        .fullScreenCover(isPresented: Binding(
+            get: { sheet?.isScanner == true },
+            set: { if !$0 && sheet?.isScanner == true { sheet = nil } }
+        )) {
             RoomAddFriendView(store: store, matrix: matrix, opensScanner: true, openMatrixContact: showMatrixContact)
         }
-        .onChange(of: sheet?.id) { _, target in
-            if target != nil { showsScanner = false }
-        }
-        .sheet(item: $sheet) { target in
+        .sheet(item: Binding(
+            get: { sheet?.isScanner == true ? nil : sheet },
+            set: { if sheet?.isScanner != true { sheet = $0 } }
+        )) { target in
             switch target {
             case .review(let approval):
                 NavigationStack {
@@ -256,7 +258,7 @@ struct RoomRootView: View {
                 RoomCreateGroupView(store: store, openChat: showChat)
             case .account:
                 RoomAccountView(store: store, matrix: matrix, openChat: showChat)
-            case .addFriend:
+            case .addFriend, .scan:
                 RoomAddFriendView(store: store, matrix: matrix, openMatrixContact: showMatrixContact)
             case .matrixInvite(let address):
                 RoomAddFriendView(store: store, matrix: matrix, initialInput: address, openMatrixContact: showMatrixContact)
@@ -301,7 +303,7 @@ struct RoomRootView: View {
                 let draftRefresh = DraftRefresh(access: activeDraft, revision: store.friendsTimelineGeneration)
                 let canOpenContact = chat.kind == .friend && store.contactProfile(for: contact)?.relationship.canMessage == true
                 RoomChatView(store: store, chat: chat, isActiveChat: isActive,
-                             allowReadObservation: isActive && sheet == nil && !showsScanner && store.errorMessage == nil,
+                             allowReadObservation: isActive && sheet == nil && store.errorMessage == nil,
                              manualUnreadAtOpen: visit.manualUnread,
                              openContact: canOpenContact ? {
                                  guard tab == owner, path.wrappedValue.last == destination,
@@ -567,6 +569,7 @@ private enum RoomSheet: Identifiable {
     case createGroup
     case account
     case addFriend
+    case scan
     case matrixInvite(String)
     case friendCode
     case introduction(RoomAgentIntroduction)
@@ -575,6 +578,11 @@ private enum RoomSheet: Identifiable {
     case source
     case computer
 
+    var isScanner: Bool {
+        if case .scan = self { return true }
+        return false
+    }
+
     var id: String {
         switch self {
         case .review(let approval): "review-" + approval.id
@@ -582,6 +590,7 @@ private enum RoomSheet: Identifiable {
         case .createGroup: "createGroup"
         case .account: "account"
         case .addFriend: "addFriend"
+        case .scan: "scan"
         case .matrixInvite(let address): "matrix-invite-\(address)"
         case .friendCode: "friendCode"
         case .introduction(let card): card.url.absoluteString
