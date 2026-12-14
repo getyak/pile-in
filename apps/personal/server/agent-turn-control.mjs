@@ -6,7 +6,7 @@ export function isStopRequest(text) {
 
 export function requestedTurn(thread, body, contact) {
   if (!thread.memberIds?.includes('self') || thread.purpose || thread.federatedAgentScope ||
-      thread.taskTeam?.finishedAt || body.replyTo || body.attachments?.length || body.artifactHandoff ||
+      thread.taskTeam?.finishedAt || body.replyTo || body.attachments?.length || body.workspaceFiles?.length || body.artifactHandoff ||
       typeof body.text !== 'string') return;
   const mention = /^@([^\s]+)\s+(.+)$/u.exec(body.text.trim());
   if (!isStopRequest(mention ? mention[2] : body.text)) return;

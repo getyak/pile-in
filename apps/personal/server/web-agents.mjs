@@ -285,9 +285,9 @@ export class WebAgentService {
           AND id=? AND status IN ('queued','running') AND cleared_at IS NULL`).get(owner, agent, entry.binding, input.jobId);
         if (!row) throw conflict();
         const now = this.clock();
-        const inserted = this.db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,status,created,deadline,retry_at,request_hash)
-          VALUES (?,?,?,?,?,?,'completed',?,?,?,?) ON CONFLICT DO NOTHING`).run(randomUUID(), owner, agent, entry.binding,
-            input.clientId, input.text, now, now, now, this.accountMac('web-agent-request', owner, agent, input.text, []));
+        const inserted = this.db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,status,created,deadline,retry_at,read_at,request_hash)
+          VALUES (?,?,?,?,?,?,'completed',?,?,?,?,?) ON CONFLICT DO NOTHING`).run(randomUUID(), owner, agent, entry.binding,
+            input.clientId, input.text, now, now, now, now, this.accountMac('web-agent-request', owner, agent, input.text, []));
         if (!inserted.changes) throw conflict();
         this.cancel(owner, input);
         return { accepted: true };

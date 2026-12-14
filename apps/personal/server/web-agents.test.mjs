@@ -359,5 +359,7 @@ test('web follow-ups are scoped to the displayed turn and normal text stays queu
   assert.throws(() => service.act('owner', { ...action, jobId: randomUUID() }));
   assert.equal(service.act('owner', { ...action, text: '继续写' }).accepted, false);
   assert.equal(service.act('owner', action).accepted, true);
+  assert.equal(service.unread('owner', 'agent'), 1, 'only the cancelled turn has a new status');
+  assert.deepEqual(service.history({ owner: 'owner', agent: 'agent', binding: 'binding', created: Date.now() }), []);
   assert.equal(db.prepare('SELECT status FROM web_agent_turns WHERE id=?').get(jobId).status, 'cancelled');
 });

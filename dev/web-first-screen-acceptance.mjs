@@ -418,7 +418,7 @@ async function hostedFirstScreen() {
     let holdNextTurn = false;
     let hiddenTurn;
     let clearNextSend = false;
-    let receiptGate;
+    let receiptGate, routingGate;
     const submitted = [];
     let hosted = { version: 'fixture-v1', providerLabel: 'DeepSeek', state: 'ready', remaining: 5, resetAt: Date.now() + 86_400_000 };
     await context.route('**/api/friends', route => {
@@ -445,6 +445,9 @@ async function hostedFirstScreen() {
         case 'chat':
           // A turn the reader has not caught up with yet stays out of history, so only a stored receipt can confirm it.
           return response({ turns: eligible ? messages.filter(turn => turn.text !== hiddenTurn) : [], hasMore: false, ...(eligible && { hosted }) });
+        case 'follow-up':
+          if (routingGate) await routingGate.promise;
+          return response({ accepted: false });
         case 'send': {
           assert.equal(body.agentId, 'pile-in-ai');
           assert.equal(body.files, undefined);
@@ -569,8 +572,16 @@ async function hostedFirstScreen() {
     await expect(input).toHaveValue('存储写满也要保留');
     await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
 
+    routingGate = Promise.withResolvers();
     await input.fill('原处理方下排队');
     await send.click();
+    try {
+      await expect(input).toHaveJSProperty('readOnly', true);
+      await expect(send).toBeDisabled();
+    } finally {
+      routingGate.resolve();
+      routingGate = undefined;
+    }
     await expect(page.getByTestId('web-agent-queued-message')).toContainText('原处理方下排队');
     await input.fill('后来编辑的草稿');
     hosted = { ...hosted, version: 'fixture-intermediate', providerLabel: '已更新的处理方' };

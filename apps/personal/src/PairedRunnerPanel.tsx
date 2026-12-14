@@ -287,7 +287,20 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     }
     void apply(async () => {
       const { jobId } = await pairedRunnerAction<{ jobId: string }>(accountScope, "send",
-        { runnerId, clientId: input.clientId, text: input.text });
+        { runnerId, clientId: input.clientId, text: input.text }).catch(error => {
+          // A definite rejection has no delivery receipt. Keep the text editable for the next send.
+          if (error instanceof RequestError && ["runner_busy", "runner_offline"].includes(error.code)) {
+            const saved = accountScope ? storedDraft(accountScope, runnerId) : drafts.current.get(runnerId);
+            if (saved?.pending?.clientId === input.clientId && awaiting.current?.clientId === input.clientId) {
+              const restored = [saved.text, input.text].filter(Boolean).join("\n");
+              if (saveDraft(runnerId, restored, null, true)) {
+                selectPending(null);
+                setDraft(restored);
+              }
+            }
+          }
+          throw error;
+        });
       const saved = accountScope ? storedDraft(accountScope, runnerId) : drafts.current.get(runnerId);
       if (awaiting.current?.clientId === input.clientId && saved?.pending?.clientId === input.clientId) {
         const confirmed = { ...input, jobId };

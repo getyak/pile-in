@@ -201,6 +201,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const [historyHosted, setHistoryHosted] = useState<HostedWebAgent>();
   const [checkingHosted, setCheckingHosted] = useState(false);
   const [sending, setSending] = useState(false);
+  const [routing, setRouting] = useState(false);
   const [confirmedJob, setConfirmedJob] = useState(attempt?.jobId);
   const [jobAction, setJobAction] = useState<{ id: string; action: JobAction }>();
   const [atBottom, setAtBottom] = useState(true);
@@ -552,6 +553,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       if (requestInFlight.current) return;
       requestInFlight.current = true;
       setSending(true);
+      setRouting(true);
       try {
         const result = await webAgentAction<{ accepted: boolean }>(actorCode, "follow-up",
           { agentId: agent.id, jobId: currentJob, ...sendPayload(input) });
@@ -569,7 +571,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         return;
       } finally {
         requestInFlight.current = false;
-        if (mounted.current) setSending(false);
+        if (mounted.current) { setRouting(false); setSending(false); }
       }
     }
     const latest = liveOutbox.current;
@@ -919,18 +921,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       </ul>}
       <ChatComposer tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
-          data-testid="web-agent-file-input" onChange={event => void attachFiles(event)} />
+          data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
-          data-testid="web-agent-attach" disabled={readingFiles} onClick={() => fileInput.current?.click()}>
+          data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
-        <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
+        <ComposerEmojiButton disabled={routing} input={composerInput} onChange={updateDraft} />
       </>} send={preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && !draft.trim()
         ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
-        : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
+        : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />}>
         <textarea ref={composerInput} aria-label={t("webchat.composer.label", { name: agent.name })} rows={1} maxLength={4000} placeholder={t("webchat.composer.label", { name: agent.name })}
-          data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
+          data-testid="web-agent-input" readOnly={routing} value={draft} onChange={event => updateDraft(event.target.value)} onPaste={routing ? undefined : paste.onPaste} onKeyDown={submitComposerOnEnter} />
       </ChatComposer>
     </form>
   </section>;

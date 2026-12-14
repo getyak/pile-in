@@ -280,7 +280,13 @@ try {
   await expect(chat.getByTestId(`runner-cancel-${stopJobId}`)).toHaveCount(0);
   await expect.poll(() => jobs.filter(job => job.messages.at(-1)?.text === fifth).length,
     { timeout: 12_000, message: 'the runner claims the stopped turn' }).toBe(1);
-  await chat.getByTestId('runner-message').fill('停一下');
+  const followUp = chat.getByTestId('runner-message');
+  await followUp.fill('普通消息保留为草稿');
+  await chat.getByTestId('runner-send').click();
+  await expect(panel.getByTestId('runner-error')).toBeVisible();
+  await expect(followUp).toHaveValue('普通消息保留为草稿');
+  await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
+  await followUp.fill('停一下');
   await chat.getByTestId('runner-send').click();
   await expect(chat.getByTestId('runner-messages')).toContainText('正在等待本机确认停止', { timeout: 10_000 });
   releaseStop(); gate = null;
@@ -342,10 +348,15 @@ try {
     executions, turns: committed,
   }, null, 2));
 
-  // The composer follows the revoke control in keyboard order. A browser that makes a
-  // scrollable region without focusable content keyboard focusable may put the message
-  // list in between, so that stop is accepted and named.
+  // Each text message has a keyboard-accessible Copy action between revoke and the composer.
   await chat.getByTestId('runner-message').focus();
+  const copies = chat.getByTestId('im-message-copy');
+  const count = await copies.count();
+  assert.ok(count > 0);
+  for (let index = count - 1; index >= 0; index--) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(copies.nth(index)).toBeFocused();
+  }
   await page.keyboard.press('Shift+Tab');
   if (await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'runner-messages') {
     await page.keyboard.press('Shift+Tab');

@@ -626,7 +626,9 @@ export async function createPersonalServer(options = {}) {
     if (binary && (thread.purpose || playrooms.current(threadId)?.state === 'published')) {
       throw new APIError(409, 'attachment_chat_scope', t('servercore.attachment.textOnlyChat'));
     }
-    const target = requestedTurn(thread, body, key => store.get('contact', key));
+    // Offline relay messages can arrive days later and carry no proof of the original active turn.
+    const target = !acceptedOptions?.deferredExecutionKey && !acceptedOptions?.resumeMessageId &&
+      requestedTurn(thread, body, key => store.get('contact', key));
     if (target) {
       validateInput(store, { ...body, mode: 'local', localAgentId: 'codex', action: undefined }, threadId);
       const message = { id: id('msg'), role: 'user', contactId: 'self', text: body.text.trim(), createdAt: now() };

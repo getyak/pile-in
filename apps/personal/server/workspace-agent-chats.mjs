@@ -142,7 +142,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
           const binding = bindingFingerprint(requireAgent(agentId), directoryKey);
           const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
           const messageId = accepted.messages.at(-1).id;
-          if (accepted.messages.at(-1).ownedWorkspaceExecution === 'pending') store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory });
+          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory });
           store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
           inserted = true;
           return { messageId };
