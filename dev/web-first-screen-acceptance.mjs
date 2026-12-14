@@ -418,7 +418,7 @@ async function hostedFirstScreen() {
     let holdNextTurn = false;
     let hiddenTurn;
     let clearNextSend = false;
-    let receiptGate;
+    let receiptGate, routingGate;
     const submitted = [];
     let hosted = { version: 'fixture-v1', providerLabel: 'DeepSeek', state: 'ready', remaining: 5, resetAt: Date.now() + 86_400_000 };
     await context.route('**/api/friends', route => {
@@ -445,6 +445,9 @@ async function hostedFirstScreen() {
         case 'chat':
           // A turn the reader has not caught up with yet stays out of history, so only a stored receipt can confirm it.
           return response({ turns: eligible ? messages.filter(turn => turn.text !== hiddenTurn) : [], hasMore: false, ...(eligible && { hosted }) });
+        case 'follow-up':
+          if (routingGate) await routingGate.promise;
+          return response({ accepted: false });
         case 'send': {
           assert.equal(body.agentId, 'pile-in-ai');
           assert.equal(body.files, undefined);
@@ -569,9 +572,17 @@ async function hostedFirstScreen() {
     await expect(input).toHaveValue('存储写满也要保留');
     await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
 
-    await input.fill('原处理方下排队');
+    routingGate = Promise.withResolvers();
+    await input.fill('/draft 原处理方下排队');
     await send.click();
-    await expect(page.getByTestId('web-agent-queued-message')).toContainText('原处理方下排队');
+    try {
+      await expect(input).toHaveJSProperty('readOnly', true);
+      await expect(send).toBeDisabled();
+    } finally {
+      routingGate.resolve();
+      routingGate = undefined;
+    }
+    await expect(page.getByTestId('web-agent-queued-message')).toContainText('/draft 原处理方下排队');
     await input.fill('后来编辑的草稿');
     hosted = { ...hosted, version: 'fixture-intermediate', providerLabel: '已更新的处理方' };
     messages.at(-1).status = 'completed';
@@ -579,13 +590,13 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('已更新的处理方');
     const approve = page.getByTestId('web-agent-queued-approve');
     await expect(approve).toBeVisible();
-    assert.equal(submitted.some(entry => entry.text === '原处理方下排队'), false);
+    assert.equal(submitted.some(entry => entry.text === '/draft 原处理方下排队'), false);
     await approve.click();
     await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
     await expect(page.getByTestId('web-agent-message')).toHaveCount(8);
     await expect(input).toHaveValue('后来编辑的草稿');
-    assert.deepEqual(submitted.filter(entry => entry.text === '原处理方下排队'),
-      [{ text: '原处理方下排队', version: 'fixture-intermediate' }]);
+    assert.deepEqual(submitted.filter(entry => entry.text === '/draft 原处理方下排队'),
+      [{ text: '/draft 原处理方下排队', version: 'fixture-intermediate' }]);
 
     // A receipt for a record the service already cleared never shows up in history, so a live copy can only adopt
     // it from storage; without that the unconfirmed message would hold its queue for good.

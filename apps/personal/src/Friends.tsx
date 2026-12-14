@@ -1,3 +1,4 @@
+import { CopyMessageButton } from "./ChatMessage";
 import type { DevicePeer } from "./DeviceChats";
 import { DeviceAgent } from "./DeviceAgent";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
@@ -514,13 +515,13 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
           {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
             actorCode={profile.code} messageId={message.id} target={fileTarget} />}
         </>;
-        const reply = messageReplies && <>
+        const reply = <>{messageReplies && <>
           {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code}
             sources={device.sourceIds} draft={message.text} messageId={message.id} />}
           <FriendReplyButton disabled={busy || lockedDraft} onReply={() => {
           setReplyTarget(message);
           composerInput.current?.focus();
-        }} /></>;
+        }} /></>}{message.text && <CopyMessageButton text={message.text} onError={setError} />}</>;
         const layout = (picker?: ReactNode, details?: ReactNode) => <div className="im-peer-message-body">
           {quote}
           <div className="im-peer-message-line">

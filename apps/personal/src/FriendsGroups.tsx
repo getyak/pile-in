@@ -1,3 +1,4 @@
+import { CopyMessageButton } from "./ChatMessage";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { t } from "@agentstudio/i18n";
@@ -465,10 +466,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
               actorCode={profile.code} messageId={message.id} target={fileTarget} />}
             {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: t("friends.chat.jobQueued"), running: t("friends.chat.jobRunning"), failed: t("friends.chat.jobFailed") })[message.jobState]}</small>}
           </>;
-          const reply = !activeContext && messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
+          const reply = <>{!activeContext && messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
             setReplyTarget(message);
             composerInput.current?.focus();
-          }} />;
+          }} />}{message.text && <CopyMessageButton text={message.text} onError={setError} />}</>;
           const pin = !activeContext && view.canManageMessagePins && <ChatPinButton pinned={pinIds.has(message.id)} disabled={busy}
             onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}

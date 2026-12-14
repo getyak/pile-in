@@ -509,7 +509,7 @@ struct RoomChatView: View {
         ScrollViewReader { scroll in
             chatColumn(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: olderRequest != nil)
         }
-        .background(RoomChatBackground(direct: chat.kind == .friend))
+        .background(RoomChatBackground())
         .navigationTitle(store.displayTitle(for: chat))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
@@ -1301,12 +1301,7 @@ struct RoomChatView: View {
                     }
                 }, onReply: canQuote(message) ? {
                     guard canQuote(message), messages.contains(where: { $0.id == message.id && $0.text == message.text }) else { return }
-                    if chat.kind == .agent {
-                        let quoted = message.text.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
-                        draft = draft.isEmpty ? quoted + "\n\n" : draft + "\n\n" + quoted + "\n\n"
-                    } else {
-                        replyTarget = message
-                    }
+                    replyTarget = message
                     composerFocused = true
                 } : nil, onCopy: !message.text.isEmpty ? {
                     guard isActiveChat, scenePhase == .active, request.sessionID == store.accountSessionID,
@@ -1413,7 +1408,7 @@ struct RoomChatView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         RoomReplyExcerpt(sender: replyTarget.sender, text: replyTarget.text)
                             .accessibilityHint("Replying")
-                        if !store.supportsFriendReplies {
+                        if chat.kind != .agent && !store.supportsFriendReplies {
                             Text("Replies are unavailable on this server. Remove the quote to send.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -1725,7 +1720,7 @@ struct RoomChatView: View {
         let targetAvailable = groupTarget.map { store.canTargetGroupAgent($0, in: chat.id) } ?? true
         guard !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
               targetAvailable, store.messages[chat.id] != nil,
-              replyTarget == nil || store.supportsFriendReplies else { return false }
+              replyTarget == nil || chat.kind == .agent || store.supportsFriendReplies else { return false }
         if directFile != nil { return directScope != nil && draft.utf16.count <= 4000 }
         if let excerpt {
             return isExcerptActive(excerpt) && (excerptSubmission != nil ||
@@ -1741,6 +1736,13 @@ struct RoomChatView: View {
         }
         return store.pendingAgentMessage(in: chat) == nil &&
             !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var outgoingText: String {
+        guard chat.kind == .agent, let replyTarget else { return draft }
+        let quote = replyTarget.text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "> " + $0 }.joined(separator: "\n")
+        return quote + "\n\n" + draft
     }
 
     private func send() {
@@ -1780,7 +1782,9 @@ struct RoomChatView: View {
             return
         }
         if !textAttachmentDraft.files.isEmpty {
-            guard let scope = textAttachmentScope, textAttachmentDraft.request(text: draft) != nil else { return }
+            let text = outgoingText
+            guard let scope = textAttachmentScope, textAttachmentDraft.request(text: text) != nil else { return }
+            replyTarget = nil
             store.retainPendingTextAttachments(textAttachmentDraft, in: chat, scope: scope)
             draft = ""
             sending = true
@@ -1789,7 +1793,7 @@ struct RoomChatView: View {
             sendFeedback += 1
             return
         }
-        let outgoing = draft
+        let outgoing = outgoingText
         if chat.kind != .agent {
             if store.queueFriendsText(outgoing, in: chat, targetAgentID: groupTarget, replyTo: replyTarget?.id) {
                 sendFeedback += 1
@@ -1802,6 +1806,7 @@ struct RoomChatView: View {
         guard let preview = store.prepareAgentMessage(chat: chat, text: outgoing) else { return }
         sendFeedback += 1
         draft = ""
+        replyTarget = nil
         transmitAgentMessage(preview)
     }
 
@@ -2298,6 +2303,8 @@ private struct RoomMessageBubble: View {
     var onExcerpt: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var oppositeInset = 35
+    @State private var selectingText = false
+    @State private var selection = NSRange(location: 0, length: 0)
     @State private var isGrowing = false
     @State private var growthTask: Task<Void, Never>?
 
@@ -2408,6 +2415,8 @@ private struct RoomMessageBubble: View {
                                 .accessibilityIdentifier("room-message-reply")
                         }
                         if let onCopy {
+                            Button("Select text", systemImage: "text.cursor") { selectingText = true }
+                                .accessibilityIdentifier("room-message-select-text")
                             Button("Copy", systemImage: "doc.on.doc", action: onCopy)
                                 .accessibilityIdentifier("room-message-copy")
                         }
@@ -2441,12 +2450,30 @@ private struct RoomMessageBubble: View {
             .accessibilityIdentifier(isPendingText ? "room-friends-pending-text" : "room-message-\(message.id)")
             .accessibilityActions {
                 if let onReply { Button("Reply", action: onReply) }
-                if let onCopy { Button("Copy", action: onCopy) }
+                if let onCopy {
+                    Button("Select text") { selectingText = true }
+                    Button("Copy", action: onCopy)
+                }
                 if let onShare { Button("Forward or share", action: onShare) }
                 if let onExcerpt { Button("Send excerpt to Agent", action: onExcerpt) }
                 if let pinAction { Button(pinAction.pinned ? "Unpin message" : "Pin message", action: pinAction.update) }
             }
             if !message.isMine { Spacer(minLength: min(oppositeInset, 76)) }
+        }
+        .sheet(isPresented: $selectingText, onDismiss: { selection = NSRange(location: 0, length: 0) }) {
+            NavigationStack {
+                SelectableReply(text: message.text, selection: $selection)
+                    .padding(.horizontal)
+                    .navigationTitle("Select text")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { selectingText = false }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+            .privacySensitive()
         }
         .frame(maxWidth: .infinity)
     }
@@ -2464,10 +2491,8 @@ private struct RoomMessageBubble: View {
     private func styledContent(blocks: [RoomAgentMarkdownBlock]?) -> some View {
         if inlineMedia {
             bubbleContent(blocks: blocks)
-        } else if direct && message.standaloneEmoji {
+        } else if message.replyTo == nil && message.standaloneEmoji {
             Text(message.text).font(.system(size: 48)).padding(.horizontal, 4)
-        } else if direct && introduction == nil && message.replyTo == nil {
-            bubbleContent(blocks: blocks).directTextBubble(mine: message.isMine, grouping: grouping)
         } else {
             bubbleContent(blocks: blocks).roomMessageBubble(isMine: message.isMine, grouping: grouping)
         }
@@ -2519,7 +2544,7 @@ private struct RoomMessageBubble: View {
                 .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
                 .accessibilityIdentifier("room-friend-photo-open-\(message.id)")
                 if message.text.hasPrefix("[图片]\n") {
-                    rendered(String(message.text.dropFirst("[图片]\n".count))).directTextBubble(mine: message.isMine)
+                    rendered(String(message.text.dropFirst("[图片]\n".count))).roomMessageBubble(isMine: message.isMine)
                 }
             } else if let card = introduction {
                 Button {
@@ -2567,7 +2592,7 @@ private struct RoomMessageBubble: View {
                     .accessibilityIdentifier("room-friend-media-open-\(file.id)")
                 }
                 if inlineMedia && !message.text.isEmpty && message.text != "[附件]" {
-                    rendered(message.text).directTextBubble(mine: message.isMine)
+                    rendered(message.text).roomMessageBubble(isMine: message.isMine)
                 }
             }
             ForEach(Array(message.textAttachments.enumerated()), id: \.offset) { index, file in
