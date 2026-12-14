@@ -504,7 +504,7 @@ struct RoomRestoringView: View {
         NavigationStack {
             List {
                 VStack(spacing: 16) {
-                    if !failed { RoomDirectoryPlaceholder() }
+                    RoomAgentMark(connecting: !failed)
                     if failed {
                         Text("Can’t connect to Pile In").font(.title3.bold())
                         Text("Check your connection. We’ll keep trying.").foregroundStyle(.secondary)
