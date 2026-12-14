@@ -184,10 +184,13 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     } catch (error) { if (current()) { setError(message(error)); setErrorCode(""); setErrorHint(""); } }
     finally { if (current()) setLoading(false); }
   }, [native, nativeAvailable]);
+  // Other surfaces (notably Settings over Plugins) can change preset bindings.
+  // Bootstrap also refreshes during chats, so compare identities, not array references.
+  const bindings = JSON.stringify(data.connections.map(({ id, authorization }) => [id, authorization]));
   useEffect(() => {
     mounted.current = true; void reload();
     return () => { mounted.current = false; loadVersion.current++; };
-  }, [reload]);
+  }, [reload, bindings]);
   useEffect(() => {
     if (!nativeAvailable) return;
     let stopped = false; let timer: ReturnType<typeof setTimeout>;

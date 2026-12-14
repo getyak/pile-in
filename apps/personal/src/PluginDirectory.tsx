@@ -27,6 +27,7 @@ export function PluginDirectory({ inputRef, providers, presets, custom, loading,
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo(0, 0); }, [feedbackKey]);
   const needle = query.trim().toLowerCase();
+  const showNango = view === "all" && t("integrations.nango.action.toggle").toLowerCase().includes(needle);
   const groups = [
     { id: "custom", title: t("nav.pluginCustom"), entries: custom },
     { id: "mcp", title: t("nav.pluginTools"), entries: presets, hint: t("connections.tools.intro") },
@@ -71,7 +72,7 @@ export function PluginDirectory({ inputRef, providers, presets, custom, loading,
         <div hidden={view !== "access"}>{access(needle)}</div>
         {view !== "access" && <>
           {loading && <p role="status">{t("common.loading")}</p>}
-          {!loading && !groups.some(group => group.entries.length) && <div className="plugin-empty" data-testid="im-plugins-empty">
+          {!loading && !showNango && !groups.some(group => group.entries.length) && <div className="plugin-empty" data-testid="im-plugins-empty">
             <p role="status">{needle ? t("chatlist.empty.search") : t("nav.pluginEmpty")}</p>
             <button className="im-text-button" type="button" onClick={() => show("all")}>{t("nav.pluginAll")}</button>
           </div>}
@@ -84,7 +85,7 @@ export function PluginDirectory({ inputRef, providers, presets, custom, loading,
             </div>
           </section>)}
         </>}
-        <div hidden={view !== "all" || Boolean(needle)}>{nango}</div>
+        <div hidden={!showNango}>{nango}</div>
       </div>
     </div>
   </section>;

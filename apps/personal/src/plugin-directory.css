@@ -70,7 +70,7 @@
 .plugin-site:hover, .plugin-site:hover svg { color: var(--im-blue); }
 .plugin-form .connection-form { border: none; margin: 0; padding: 0; }
 .plugin-entry .integration-actions { max-width: 45%; flex-wrap: wrap; justify-content: flex-end; }
-.plugin-entry .integration-button {
+.plugin-directory .plugin-entry .integration-button {
   background: var(--im-well); color: var(--im-blue); border-radius: 9px; font-size: 13px;
   padding: 6px 13px; font-weight: 530; cursor: pointer; min-height: 32px;
 }
