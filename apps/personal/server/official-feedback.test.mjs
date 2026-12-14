@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { openFriendsService } from './friends-service.mjs';
 
 const official = 'https://app.pilein.im';
@@ -48,7 +49,7 @@ async function fixture(t, origin = official) {
     const actorCode = state.profile.code;
     return { state, actorCode, call: (action, fields, expected) => call(action, action === 'mobile-push-register' ? fields : { actorCode, ...fields }, expected) };
   }
-  return { register, config, posts, pushes, requests: () => requests, wrong: () => { login = 'other'; },
+  return { dataDir, register, config, posts, pushes, requests: () => requests, wrong: () => { login = 'other'; },
     lose: () => { lost = true; } };
 }
 
@@ -65,6 +66,14 @@ test('only official verified accounts have Pip; only the configured administrato
   assert.equal((await a.call('conversation-preferences-set', pin)).preference.pinned, true);
   assert.equal((await a.call('conversation-preferences-set', { ...pin, field: 'archived', version: 1 })).preference.archived, true);
   await a.call('conversation-preferences-set', { ...pin, key: 'service/unknown' }, 400);
+  // Pre-service builds reject unfamiliar keys when reading the entire inbox.
+  const db = new DatabaseSync(join(f.dataDir, 'friends.sqlite'), { readOnly: true });
+  try {
+    assert.deepEqual(db.prepare(`SELECT key FROM friend_conversation_preferences WHERE owner=?
+      UNION ALL SELECT key FROM friend_list_preferences WHERE owner=?`).all(a.actorCode, a.actorCode), []);
+    assert.equal(db.prepare('SELECT archived FROM friend_service_preferences WHERE owner=? AND key=?')
+      .get(a.actorCode, pin.key).archived, 1);
+  } finally { db.close(); }
   assert.deepEqual(f.pushes.map(item => [item.kind, item.recipientCode]), [['registration', owner.actorCode], ['registration', owner.actorCode]]);
   assert.deepEqual((await owner.call('feedback-view')).items.map(i => i.text), ['2 · other', '3 · other']);
   assert.deepEqual((await a.call('feedback-view')).items, []);

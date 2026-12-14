@@ -1461,10 +1461,12 @@ function Messenger() {
     </AgentDirectoryDisclosure>;
   const allMatrixRooms = matrix.snapshot?.rooms ?? [];
   const matrixSearch = (room: MatrixRoomSummary) => `${room.title} ${room.peerMxid || ""}`;
+  const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
   const matrixConversations: ConversationEntry[] = matrixAccount && screen === "chats" ? [
     ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" &&
       (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId))).map((room): ConversationEntry => ({
         id: JSON.stringify(["matrix", matrixAccount.mxid, room.id]), testId: "matrix-room-row",
+        preferenceKey: room.id === communityId ? "service/community" : undefined,
         title: matrixRoomName(room), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
         kind: room.kind === "group" ? "group" : "human", contact: room.kind === "group" ? undefined : matrixPeer(room),
         updatedAt: room.updatedAt, preview: room.lastMessage, fallback: room.kind === "group" ? translate("approvals.relationship.matrixGroup") : translate("chatlist.fallback.start"),
@@ -1593,8 +1595,7 @@ function Messenger() {
     preferenceKey: "service/pip", portrait: <Pip />, selected: activeFriend?.code === feedbackContact.code,
     onOpen: () => openFriendChat(feedbackContact),
   });
-  const communityId = friendsState?.communityRoomId;
-  if (communityId && supportsFeedback(true, friendsState?.origin) && friendsActorCode && desktop?.openExternal &&
+  if (communityId && friendsActorCode && desktop?.openExternal &&
       !allMatrixRooms.some(room => room.id === communityId && room.membership === "join" && room.encrypted)) {
     serviceChats.push({
       id: JSON.stringify(["community", friendsActorCode]), testId: "im-community", title: "来都来了", kind: "group",

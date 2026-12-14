@@ -94,7 +94,8 @@ const directContacts = `WITH contacts(peer) AS (
 )`;
 // Older releases reject unfamiliar keys when loading the whole preferences
 // table. Keep new scopes separate so rolling back never breaks sign-in.
-const preferenceTable = key => /^(device|directory|directory-shared|service)\//.test(key)
+const preferenceTable = key => key.startsWith('service/') ? 'friend_service_preferences'
+  : /^(device|directory|directory-shared)\//.test(key)
   ? 'friend_list_preferences' : 'friend_conversation_preferences';
 const actionFields = {
   register: ['name', 'clientId'], lookup: ['code'], request: ['code', 'version', 'actorCode'],
@@ -366,6 +367,12 @@ class FriendDirectory {
         muted INTEGER NOT NULL DEFAULT 0 CHECK(muted IN (0,1)),
         PRIMARY KEY(owner,key)
       );
+      CREATE TABLE IF NOT EXISTS friend_service_preferences (
+        owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
+        key TEXT NOT NULL, version INTEGER NOT NULL, pinned INTEGER NOT NULL,
+        archived INTEGER NOT NULL, muted INTEGER NOT NULL, pin_order INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(owner,key)
+      );
       CREATE TABLE IF NOT EXISTS friend_list_preferences (
         owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
         key TEXT NOT NULL, version INTEGER NOT NULL, pinned INTEGER NOT NULL,
@@ -399,7 +406,8 @@ class FriendDirectory {
     this.db.exec(`
       CREATE TEMP VIEW IF NOT EXISTS inbox_preferences AS
         SELECT owner,key,version,pinned,archived,muted,pin_order FROM friend_conversation_preferences
-        UNION ALL SELECT owner,key,version,pinned,archived,muted,pin_order FROM friend_list_preferences;
+        UNION ALL SELECT owner,key,version,pinned,archived,muted,pin_order FROM friend_list_preferences
+        UNION ALL SELECT owner,key,version,pinned,archived,muted,pin_order FROM friend_service_preferences;
       UPDATE friend_conversation_preferences SET pin_order=rowid+
         (SELECT coalesce(max(pin_order),0) FROM inbox_preferences) WHERE pinned=1 AND pin_order=0;
     `);

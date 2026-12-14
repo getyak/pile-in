@@ -23,7 +23,7 @@ export function useConversationPreferences(actorCode: string | undefined) {
     const a = positions.get(left ?? ""), b = positions.get(right ?? "");
     return (b?.pinOrder ?? 0) - (a?.pinOrder ?? 0) ||
       Number(Boolean(b?.hasDraft)) - Number(Boolean(a?.hasDraft)) ||
-      (b?.activityAt ?? rightTime) - (a?.activityAt ?? leftTime) ||
+      (b?.activityAt || rightTime) - (a?.activityAt || leftTime) ||
       (left && right ? (left < right ? -1 : left > right ? 1 : 0) : 0);
   };
   const workspaceIds = new Set(state?.conversationPreferenceSources);
