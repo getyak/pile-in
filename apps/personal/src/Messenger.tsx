@@ -366,7 +366,8 @@ function Messenger() {
     if (previous?.login !== login) return;
     for (const peer of peers) {
       if (peer.unread && peer.preview?.mine === false && peer.lastMessageId && previous.heads.get(peer.code) !== peer.lastMessageId) {
-        void desktop.notifications({ kind: "device", threadId: peer.code, id: peer.lastMessageId, name: peer.name }).catch(() => {});
+        void desktop.notifications({ kind: "device", threadId: peer.code, id: peer.lastMessageId,
+          name: peer.name, device: peer.kind, media: peer.preview.kind, text: peer.preview.text }).catch(() => {});
       }
     }
   }, [desktop, friendsState]);

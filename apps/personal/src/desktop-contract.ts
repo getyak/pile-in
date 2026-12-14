@@ -50,11 +50,12 @@ export type DesktopUpdateCommand = { kind: "state" } | { kind: "apply" | "postpo
 export type ConversationNotificationMode = "default" | "attention" | "mute";
 export type PersonalNotificationKind = "approval" | "decision" | "decision-recovery" | "input" | "message-input" | "recovery" | "work-recovery" | "result" | "device";
 export type PersonalNotificationTarget = { kind: PersonalNotificationKind; threadId: string; id: string };
-export type PersonalNotificationPreferences = { enabled: boolean; showName: boolean; modes: Record<string, ConversationNotificationMode> };
+export type PersonalNotificationPreferences = { enabled: boolean; showName: boolean; devicePreview: boolean; modes: Record<string, ConversationNotificationMode> };
 export type PersonalNotificationCommand =
   | { kind: "state" | "test" | "system-settings" }
-  | { kind: "device"; threadId: string; id: string; name: string }
-  | { kind: "enabled" | "show-name"; value: boolean }
+  | { kind: "device"; threadId: string; id: string; name: string; device: string;
+      media: "text" | "image" | "file"; text: string }
+  | { kind: "enabled" | "show-name" | "device-preview"; value: boolean }
   | { kind: "mode"; threadId: string; value: ConversationNotificationMode };
 
 export interface PersonalDesktopBridge extends Partial<MatrixBridge> {

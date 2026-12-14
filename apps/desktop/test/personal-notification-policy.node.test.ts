@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PersonalNotificationPolicy, type NotificationThread } from "../src/main/personal-notification-policy";
 
 const origin = 100_000;
-const prefs = { enabled: true, showName: false, modes: {} };
+const prefs = { enabled: true, showName: false, devicePreview: true, modes: {} };
 const room: NotificationThread = { id: "thr_test", title: "Private title", group: true, attention: [], results: [] };
 const approval = { threadId: room.id, id: "dec_test", kind: "approval" as const };
 const result = (id: string) => ({ threadId: room.id, id, kind: "result" as const, at: origin + 1 });

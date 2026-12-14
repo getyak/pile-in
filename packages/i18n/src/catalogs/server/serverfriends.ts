@@ -122,9 +122,7 @@ const en = {
   "mobile.pushUnconfigured": "This service has not enabled iPhone notifications",
   "mobile.pushAgentResult": "Your Agent request has a new result",
   "mobile.pushApprovalPending": "One request is waiting for you",
-  "mobile.pushGroupMessage": "A new friend group message arrived",
-  "mobile.pushDeviceMessage": "A new message from one of your devices",
-  "mobile.pushFriendMessage": "A new friend message arrived",
+  "mobile.pushMessage": "New message",
 } as const;
 
 export default {
@@ -241,9 +239,7 @@ export default {
     "mobile.pushUnconfigured": "这个服务尚未开启 iPhone 通知",
     "mobile.pushAgentResult": "你的 Agent 申请有新结果",
     "mobile.pushApprovalPending": "有一条请求待处理",
-    "mobile.pushGroupMessage": "收到一条好友群消息",
-    "mobile.pushDeviceMessage": "收到来自其他设备的消息",
-    "mobile.pushFriendMessage": "收到一条好友消息",
+    "mobile.pushMessage": "新消息",
   },
 
   "zh-Hant": {
@@ -358,9 +354,7 @@ export default {
     "mobile.pushUnconfigured": "此服務尚未開啟 iPhone 通知",
     "mobile.pushAgentResult": "你的 Agent 申請有新結果",
     "mobile.pushApprovalPending": "有一項請求待處理",
-    "mobile.pushGroupMessage": "收到一則好友群組訊息",
-    "mobile.pushDeviceMessage": "收到來自其他裝置的訊息",
-    "mobile.pushFriendMessage": "收到一則好友訊息",
+    "mobile.pushMessage": "新訊息",
   },
 
   ja: {
@@ -475,8 +469,6 @@ export default {
     "mobile.pushUnconfigured": "このサービスではまだ iPhone の通知が有効になっていません",
     "mobile.pushAgentResult": "Agent の申請に新しい結果があります",
     "mobile.pushApprovalPending": "処理待ちのリクエストが 1 件あります",
-    "mobile.pushGroupMessage": "フレンドグループに新しいメッセージが届きました",
-    "mobile.pushDeviceMessage": "ほかのデバイスから新しいメッセージが届きました",
-    "mobile.pushFriendMessage": "フレンドから新しいメッセージが届きました",
+    "mobile.pushMessage": "新着メッセージ",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:http2';
 import { APIError, digest } from './store.mjs';
 import { t } from './i18n.mjs';
+import { messagePreview } from './friends-message-content.mjs';
 
 const day = 86_400_000;
 const tokenPattern = /^(?:[a-f0-9]{2}){16,128}$/;
@@ -143,8 +144,8 @@ export class FriendsMobilePush {
     if (!approval && !result) {
       this.db.prepare('INSERT INTO mobile_push_message_events(receipt,message_id) VALUES (?,?)').run(receipt, eventId);
     }
-    const body = kind === 'device' ? t('serverfriends.mobile.pushDeviceMessage') : result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
-      : group ? t('serverfriends.mobile.pushGroupMessage') : t('serverfriends.mobile.pushFriendMessage');
+    const body = result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
+      : t('serverfriends.mobile.pushMessage');
     const threadId = kind === 'device' ? noticeId : result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
     const payload = {
       aps: { alert: { title: 'Pile In', body }, sound: 'default', 'thread-id': threadId },
@@ -204,11 +205,6 @@ export class FriendsMobilePush {
       }
       const payload = JSON.parse(row.payload);
       const group = payload.kind === 'group';
-      if (payload.kind === 'device' && (!device.environment ||
-          !this.prepareDeviceAlert(device.code, row.session_hash, row.message_id, payload))) {
-        remove[row.queue].run(row.receipt, row.token);
-        continue;
-      }
       if ((payload.recipientCode !== undefined && payload.recipientCode !== device.code) ||
           this.conversationMuted(device.code, payload.kind, payload.noticeId) ||
           (group && !device.group_messages) ||
@@ -221,6 +217,15 @@ export class FriendsMobilePush {
         payload.recipientCode = device.code;
         payload.recipientService = digest(this.origin());
         seal[row.queue].run(JSON.stringify(payload), row.receipt, row.token);
+      }
+      // Build only after rechecking access and fixing legacy envelopes. Never persist preview content.
+      if (payload.kind === 'device') {
+        if (!device.environment || !this.prepareDeviceAlert(device.code, row.session_hash, row.message_id, payload)) {
+          remove[row.queue].run(row.receipt, row.token);
+          continue;
+        }
+      } else if (device.environment && row.message_id && (group || payload.kind === 'friend')) {
+        this.prepareChatAlert(device.code, row.session_hash, row.message_id, payload);
       }
       let status;
       const collapseId = digest(JSON.stringify([row.receipt, row.token]));
@@ -245,14 +250,54 @@ export class FriendsMobilePush {
     if (!row || this.directory.deviceTarget(owner, recipient, payload.noticeId) !== row.sender) return false;
     const sender = this.directory.deviceIdentities(owner, recipient, this.directory.deviceSessions(owner)).get(row.sender);
     if (!sender) return false;
-    const preview = JSON.stringify({ name: sender.name, sentAt: row.created_at, ...this.directory.devicePreview(row) });
+    this.sealPreview(recipient, payload, { name: sender.name, device: sender.kind, sentAt: row.created_at,
+      ...this.directory.devicePreview(row) });
+    return true;
+  }
+
+  // Membership, visibility and read position were checked against this exact id in canReceiveMessage.
+  prepareChatAlert(owner, recipient, messageId, payload) {
+    const group = payload.kind === 'group';
+    const row = group ? this.db.prepare(`
+      SELECT m.sender,m.agent_id,coalesce(a.name,nullif(c.alias,''),p.name) AS name,g.title,
+        m.created_at,substr(m.text,1,160) AS text
+      FROM friend_group_messages m JOIN friend_groups g ON g.id=m.group_id JOIN people p ON p.code=m.sender
+      LEFT JOIN friend_group_agents a ON a.id=m.agent_id
+      LEFT JOIN friend_contact_preferences c ON c.owner=? AND c.peer=m.sender
+      WHERE m.id=? AND g.id=?
+    `).get(owner, messageId, payload.noticeId) : this.db.prepare(`
+      SELECT m.sender,coalesce(nullif(c.alias,''),p.name) AS name,m.created_at,substr(m.text,1,160) AS text,
+        EXISTS(SELECT 1 FROM friend_direct_images WHERE message_id=m.id) AS image
+      FROM messages m JOIN people p ON p.code=m.sender
+      LEFT JOIN friend_contact_preferences c ON c.owner=? AND c.peer=m.sender
+      WHERE m.id=? AND m.sender=?
+    `).get(owner, messageId, payload.noticeId);
+    if (!row || (row.sender === owner && !row.agent_id)) return;
+    const image = this.db.prepare("SELECT 1 FROM friend_message_media WHERE message_id=? AND mime LIKE 'image/%'").get(messageId);
+    this.sealPreview(recipient, payload, {
+      name: row.name, sentAt: row.created_at, sender: row.agent_id || row.sender,
+      ...(group && { group: row.title, agent: Boolean(row.agent_id) }),
+      ...messagePreview(row.text, Boolean(row.image), Boolean(image), () => this.directory.media.content(messageId)),
+    });
+  }
+
+  sealPreview(recipient, payload, preview) {
     const key = createHmac('sha256', recipient).update('pile-in/device-preview/v1').digest();
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, nonce);
-    cipher.setAAD(Buffer.from([payload.recipientService, owner, payload.noticeId].join('\n')));
-    payload.preview = Buffer.concat([nonce, cipher.update(preview, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
+    // Keep existing device clients readable. Chat previews also authenticate the conversation kind.
+    const route = [payload.recipientService, payload.recipientCode, payload.noticeId];
+    if (payload.kind !== 'device') route.push(payload.kind);
+    cipher.setAAD(Buffer.from(route.join('\n')));
+    const bytes = cipher.update(JSON.stringify(preview), 'utf8');
+    payload.preview = Buffer.concat([nonce, bytes, cipher.final(), cipher.getAuthTag()]).toString('base64');
     payload.aps['mutable-content'] = 1;
-    return true;
+    payload.aps['thread-id'] = digest(JSON.stringify(route));
+    // Highly escaped text can overflow APNs even with a character limit. Keep the generic alert deliverable.
+    if (Buffer.byteLength(JSON.stringify(payload)) > 4096) {
+      delete payload.preview;
+      delete payload.aps['mutable-content'];
+    }
   }
 
   canReceiveMessage(recipient, scope, conversation, messageId) {

@@ -471,6 +471,8 @@
 "Loading photo" = "正在读取照片";
 "Open photo" = "查看照片";
 "Photo" = "照片";
+"File" = "文件";
+"New chat message" = "新消息";
 "Message withdrawn" = "消息已撤回";
 "Photo attached" = "已添加照片";
 "Photo sending is unavailable on this server." = "当前服务暂时无法发送照片。";

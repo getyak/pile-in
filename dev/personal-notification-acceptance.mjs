@@ -75,6 +75,25 @@ try {
   await expect(enabled).toBeChecked();
   await page.getByTestId('personal-notification-test').click();
   expect((await log()).shown.filter(notice => !notice.target).length).toBe(2);
+  const previews = page.getByTestId('personal-notification-device-preview');
+  await expect(previews).toBeChecked();
+  const threadId = 'DV-' + 'a'.repeat(32);
+  const device = async (media, text) => page.evaluate(input => window.agentStudioPersonal.notifications(input), {
+    kind: 'device', threadId, name: 'Travel phone', device: 'iphone', id: randomUUID(), media, text,
+  });
+  await device('text', 'First line\nsecond line');
+  await device('image', '');
+  const [text, image] = await noticesFor(threadId);
+  expect(text.title).toBe('Travel phone');
+  expect(text.body).toBe('First line second line');
+  expect(image.body).toBe('图片');
+  await previews.click();
+  await expect(previews).not.toBeChecked();
+  await device('text', 'Hidden body');
+  const hidden = (await noticesFor(threadId)).at(-1);
+  expect(hidden.title).toBe('Pile In');
+  expect(hidden.body).toBe('新消息');
+  check('device chats render the unread content or media type and respect preview privacy');
   await page.screenshot({ path: join(output, 'notification-settings.png') });
   await page.getByTestId('personal-modal-close').click();
   check('packaged settings enable local OS delivery and submit a test notification');
