@@ -77,7 +77,23 @@
 .plugin-entry .integration-button:hover:not(:disabled) { background: var(--im-blue-soft); }
 .plugin-entry .integration-button:disabled { cursor: default; }
 .plugin-custom, .plugin-grid:has(.connection-form), .plugin-services:has(.integration-instance) { grid-template-columns: minmax(0, 1fr); }
-.plugin-directory .integration-instance { flex-wrap: wrap; }
+.plugin-directory .integration-instance { flex-wrap: wrap; justify-content: flex-start; }
+.plugin-entry .integration-instance {
+  margin: 0 0 12px 55px; padding: 12px 14px; background: var(--im-well); border-radius: 12px;
+}
+.plugin-entry .integration-instances .integration-instance { margin-left: 0; }
+.plugin-entry .integration-instance > div:not(.integration-actions) { flex: 1 1 150px; min-width: 0; }
+.plugin-entry .integration-instance > .integration-actions { margin-left: auto; max-width: 100%; }
+.plugin-entry .integration-instance .integration-button { background: var(--im-paper); }
+.plugin-entry .integration-instance strong { font-size: 13px; font-weight: 570; }
+.plugin-entry .integration-instance p { font-size: 12px; overflow-wrap: anywhere; }
+.plugin-services .integration-button:disabled:has(svg), .plugin-entry .integration-state {
+  display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--im-muted);
+  font-size: 13px; padding-inline: 0; opacity: 1;
+}
+.plugin-services .integration-button:disabled:has(svg) svg, .plugin-entry .integration-state svg {
+  color: light-dark(#16805a, #68d4ab);
+}
 .plugin-directory .mcp-access, .plugin-directory .nango-connect { max-width: 760px; }
 .plugin-directory .mcp-access-item > summary { min-height: 60px; font-size: 14px; }
 .plugin-directory .nango-connect { margin-top: 22px; }
@@ -85,6 +101,7 @@
   .plugin-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 450px) {
+  .plugin-entry .integration-instance { margin-inline-start: 0; }
   .plugin-entry .integration-row { flex-wrap: wrap; }
   .plugin-entry .integration-copy { flex-basis: calc(100% - 55px); }
   .plugin-entry .integration-row > .integration-actions { margin-left: 55px; max-width: calc(100% - 55px); }
