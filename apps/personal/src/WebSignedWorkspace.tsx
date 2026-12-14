@@ -838,7 +838,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread} returnToInbox={route.fromInbox}
           sourceName={workspaceEntry?.sourceName} initialTitle={route.thread ? workspaceEntry?.title : undefined}
-          appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
+          indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}
           excerptTargets={receivedAgentExcerpt ? shared : undefined}
           onConversationReady={conversationReady}

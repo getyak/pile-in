@@ -38,13 +38,14 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, indexedVersion, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
   agentId: string;
   deviceDraft?: string;
   initialThreadId?: string;
+  indexedVersion?: string;
   initialTitle?: string;
   initialDirectory?: string;
   appearance?: SyncedAgentAppearance | null;
@@ -86,7 +87,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const accountOrigin = account?.origin;
   const indexed = account?.ownedAgentThreads?.threads.find(entry =>
     entry.sourceId === sourceId && entry.agentId === agentId && entry.id === threadId);
-  const historyVersion = indexed?.historyVersion;
+  const historyVersion = indexed ? indexed.historyVersion : indexedVersion;
   const [readingOlder, setReadingOlder] = useState(false);
   const historyCache = account?.auth?.signedIn && account.profile?.code === actorCode ? ownedWorkspaceHistory : undefined;
   const cachedThread = initialThreadId === undefined ? undefined : historyCache?.get(historyKey(sourceId, agentId, initialThreadId));

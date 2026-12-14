@@ -91,8 +91,9 @@ export class FriendsMobileSources {
       CREATE TABLE IF NOT EXISTS workspace_history (
         owner TEXT NOT NULL, source_id TEXT NOT NULL, thread_id TEXT NOT NULL, agent_id TEXT NOT NULL,
         position INTEGER NOT NULL, message_id TEXT NOT NULL, hash TEXT NOT NULL, payload TEXT NOT NULL,
-        PRIMARY KEY(owner,source_id,thread_id,position),
-        UNIQUE(owner,source_id,thread_id,message_id),
+        staged INTEGER NOT NULL, replies INTEGER NOT NULL,
+        PRIMARY KEY(owner,source_id,thread_id,staged,position),
+        UNIQUE(owner,source_id,thread_id,staged,message_id),
         FOREIGN KEY(owner,source_id) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS mobile_source_thread_order ON mobile_source_threads(owner,updated_at DESC,source_id DESC,thread_id DESC);
@@ -260,7 +261,7 @@ export class FriendsMobileSources {
     `);
     const checkpoints = [];
     const cursor = this.db.prepare(`SELECT position,hash FROM workspace_history WHERE owner=? AND source_id=?
-      AND thread_id=? AND agent_id=? ORDER BY position DESC LIMIT 1`);
+      AND thread_id=? AND agent_id=? ORDER BY staged DESC,position DESC LIMIT 1`);
     for (const thread of threads) {
       if (!thread || typeof thread !== 'object' || Array.isArray(thread) ||
           Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion'].includes(key)) ||
@@ -323,7 +324,11 @@ export class FriendsMobileSources {
     if (!sourcesById.size) return { threads: [], snapshot };
     const position = before ? 'AND (thread.updated_at,thread.source_id,thread.thread_id)<(?,?,?)' : '';
     const rows = this.db.prepare(`
-      SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.title,thread.updated_at,thread.read_sequence,thread.read_baseline,thread.history_version
+      SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.title,thread.updated_at,thread.read_sequence,thread.read_baseline,
+        CASE WHEN thread.history_version IS NOT NULL THEN COALESCE((
+          SELECT hash FROM workspace_history h WHERE h.owner=thread.owner AND h.source_id=thread.source_id
+            AND h.thread_id=thread.thread_id AND h.agent_id=thread.agent_id AND h.staged=0 ORDER BY position DESC LIMIT 1
+        ),thread.history_version) END AS history_version
       FROM mobile_source_thread_indexes index_state JOIN mobile_source_threads thread
         ON thread.owner=index_state.owner AND thread.source_id=index_state.source_id AND thread.generation=index_state.active
       WHERE thread.owner=? AND thread.source_id IN (${[...sourcesById.keys()].map(() => '?').join(',')}) ${position}

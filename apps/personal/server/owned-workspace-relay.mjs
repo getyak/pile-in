@@ -328,40 +328,57 @@ export class OwnedWorkspaceRelay {
       ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
       WHERE t.owner=? AND t.source_id=? AND t.thread_id=? AND t.agent_id=?`).get(...key, agentId);
     if (!indexed?.history_version) throw unavailable();
-    const scope = 'owner=? AND source_id=? AND thread_id=?';
-    const tail = this.db.prepare(`SELECT position,hash FROM workspace_history WHERE ${scope} ORDER BY position DESC LIMIT 1`).get(...key);
+    const all = 'owner=? AND source_id=? AND thread_id=?';
+    const scope = all + ' AND staged=0';
+    const last = this.db.prepare(`SELECT position,hash,replies FROM workspace_history WHERE ${all} AND staged=?
+      ORDER BY position DESC LIMIT 1`);
+    const tail = last.get(...key, 0);
     const empty = digest('');
-    const version = indexed.history_version;
+    const version = append ? indexed.history_version : tail?.hash ?? empty;
     if (append) {
       const { previousHash, messages, complete } = input;
       if (input.generation !== indexed.generation) throw conflicted();
       if (!Array.isArray(messages) || messages.length > 100 || typeof complete !== 'boolean' ||
           !complete && !messages.length) throw invalid();
       // Accept a lost final acknowledgment without ever rewriting a sealed generation.
-      if ((tail?.hash ?? empty) === version) return { hash: version, complete: true };
-      let position = tail?.position ?? 0;
+      if ((tail?.hash ?? empty) === version) {
+        this.db.prepare(`DELETE FROM workspace_history WHERE ${all} AND staged=1`).run(...key);
+        return { hash: version, complete: true };
+      }
+      const cursor = last.get(...key, 1) ?? tail;
+      let position = cursor?.position ?? 0, replies = cursor?.replies ?? 0;
       if (previousHash === empty) {
-        this.db.prepare(`DELETE FROM workspace_history WHERE ${scope}`).run(...key);
-        position = 0;
-      } else if (!tail || tail.hash !== previousHash) throw conflicted();
+        this.db.prepare(`DELETE FROM workspace_history WHERE ${all} AND staged=1`).run(...key);
+        position = replies = 0;
+      } else if (!cursor || cursor.hash !== previousHash) throw conflicted();
       const canonical = projectedResult({ thread: { id: threadId, title: indexed.title, agentId, messages } },
         { agent_id: agentId, thread_id: threadId, operation: 'read' }).thread.messages;
       let hash = previousHash;
-      const insert = this.db.prepare('INSERT OR IGNORE INTO workspace_history VALUES (?,?,?,?,?,?,?,?)');
+      const insert = this.db.prepare('INSERT OR IGNORE INTO workspace_history VALUES (?,?,?,?,?,?,?,?,1,?)');
       for (const message of canonical) {
         validate(message.id, identifier);
         if (!Number.isFinite(Date.parse(message.createdAt))) throw invalid();
         const payload = JSON.stringify(message);
         hash = digest(hash + payload);
-        if (!insert.run(...key, agentId, ++position, message.id, hash, payload).changes) throw invalid();
+        if (message.role === 'assistant') replies++;
+        if (!insert.run(...key, agentId, ++position, message.id, hash, payload, replies).changes) throw invalid();
         if (hash === version && message !== canonical.at(-1)) throw invalid();
       }
       if (complete !== (hash === version)) throw conflicted();
-      if (complete) this.directory.bump(source.owner);
+      if (complete) {
+        if (replies !== indexed.read_sequence) throw conflicted();
+        // Promote the verified suffix within this transaction. A reset beginning at
+        // position one replaces the whole transcript, including a reset to empty.
+        const start = this.db.prepare(`SELECT min(position) AS first FROM workspace_history WHERE ${all} AND staged=1`)
+          .get(...key).first ?? 1;
+        this.db.prepare(`DELETE FROM workspace_history WHERE ${scope} AND position>=?`).run(...key, start);
+        this.db.prepare(`UPDATE workspace_history SET staged=0 WHERE ${all} AND staged=1`).run(...key);
+        this.directory.bump(source.owner);
+      }
       return { hash, complete };
     }
     if (beforeMessageId !== undefined && afterHash !== undefined) throw invalid();
-    if ((tail?.hash ?? empty) !== version) return { pending: true };
+    if (!tail && indexed.history_version !== empty) return { pending: true };
     const online = Boolean(presence.signed_in && now - presence.seen_at < heartbeatLifetime);
     const base = { id: threadId, agentId, title: indexed.title, updatedAt: new Date(indexed.updated_at).toISOString() };
     let end = (tail?.position ?? 0) + 1;
@@ -371,8 +388,8 @@ export class OwnedWorkspaceRelay {
       if (!row) throw conflicted();
       end = row.position;
     } else {
-      base.readSequence = indexed.read_sequence;
-      base.readBaseline = indexed.read_baseline;
+      base.readSequence = tail?.replies ?? 0;
+      base.readBaseline = Math.min(base.readSequence, indexed.read_baseline ?? 0);
     }
     const rows = this.db.prepare(`SELECT position,hash,payload FROM workspace_history
       WHERE ${scope} AND position<? ORDER BY position DESC LIMIT 101`).all(...key, end);

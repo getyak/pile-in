@@ -1711,6 +1711,13 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }
 
+    struct Cursor: Decodable, Hashable, Sendable {
+        let updatedAt: Int
+        let sourceId: String
+        let threadId: String
+    }
+    let snapshot: String?
+    let nextCursor: Cursor?
     let threads: [Entry]
 }
 

@@ -997,3 +997,7 @@ Web and desktop expose `message-select` beside `im-message-copy`. In `message-se
 On iOS, long press a text message and use `room-select-messages`, `room-select-row-<id>`, `room-selection-copy` or `room-selection-forward`. Friends, supported paired Agent threads and encrypted Matrix text messages share the reaction menu. Encrypted Matrix text uses system sharing. Text forwarding does not transfer attachments or a reply relationship.
 
 The receiving composer checks the combined draft length, including the paragraph break, before inserting forwarded text. A task in another conversation requires an explicit queue selection. Late task options cannot change a forwarded draft’s destination. In iOS Matrix rooms a checked emoji can be tapped again to remove just that reaction while preserving other keys.
+
+### Owned Agent chat history
+
+On the publishing Mac, open My Workspaces and use `im-history-sync` to control [owned chat history sync](personal/owned-history.md) for that account. In a synchronized remote conversation, `web-owned-history-older` loads the page before the oldest visible message. The iPhone opens Agent chats at the newest row and relinquishes automatic positioning on user scroll. The reminder action stays independent of the automatic read cursor.

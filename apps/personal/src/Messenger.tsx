@@ -2015,7 +2015,7 @@ function Messenger() {
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
         actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} onConversationReady={conversationReady}
-        appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
+        indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
         <header className="im-header im-conversation-header">

@@ -1117,9 +1117,49 @@ final class RoomStore {
         if isCurrent() { rebuild() }
     }
 
+    @ObservationIgnored private var indexPaging: Task<Void, Never>?
+    @ObservationIgnored private var pagingSnapshot: String?
+
     private func applyAccountWorkspaceIndex(_ index: RoomAccountWorkspaceThreadIndex) {
-        accountWorkspaceIndex = Dictionary(index.threads.filter(accountWorkspaceAllows).map { ($0.chatID, $0) },
-                                           uniquingKeysWith: { first, _ in first })
+        let first = Dictionary(index.threads.filter(accountWorkspaceAllows).map { ($0.chatID, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        // Absence from the newest 50 rows is not revocation. Reconcile deletions only
+        // after following a consistent snapshot through the last page.
+        guard let cursor = index.nextCursor, let snapshot = index.snapshot, let current = account else {
+            indexPaging?.cancel()
+            pagingSnapshot = nil
+            commitWorkspaceIndex(first)
+            return
+        }
+        commitWorkspaceIndex(accountWorkspaceIndex.merging(first) { _, new in new })
+        if pagingSnapshot == snapshot { return }
+        indexPaging?.cancel()
+        pagingSnapshot = snapshot
+        let sessionID = accountSessionID
+        let service = FriendsTransport(http: http, origin: current.origin)
+        indexPaging = Task { [weak self] in
+            var entries = first
+            var next: RoomAccountWorkspaceThreadIndex.Cursor? = cursor
+            var seen = Set<RoomAccountWorkspaceThreadIndex.Cursor>()
+            defer { if self?.pagingSnapshot == snapshot && !Task.isCancelled { self?.pagingSnapshot = nil } }
+            while let before = next {
+                guard !Task.isCancelled, seen.insert(before).inserted,
+                      let page = try? await service.action(RoomAccountWorkspaceThreadIndex.self, "owned-agent-thread-index",
+                        token: current.token, fields: ["actorCode": current.profile.code],
+                        objects: ["before": ["updatedAt": before.updatedAt, "sourceId": before.sourceId, "threadId": before.threadId]]),
+                      page.snapshot == snapshot else { return }
+                for row in page.threads { entries[row.chatID] = row }
+                next = page.nextCursor
+            }
+            guard let self, !Task.isCancelled, self.accountSessionID == sessionID,
+                  self.pagingSnapshot == snapshot else { return }
+            self.commitWorkspaceIndex(entries.filter { self.accountWorkspaceAllows($0.value) })
+            self.rebuild()
+        }
+    }
+
+    private func commitWorkspaceIndex(_ entries: [String: AccountWorkspaceThread]) {
+        accountWorkspaceIndex = entries
         let versions = accountWorkspaceIndex.compactMapValues(\.historyVersion)
         if versions != historyVersions {
             for id in historyVersions.keys where versions[id] == nil {
@@ -1970,7 +2010,11 @@ final class RoomStore {
         }
         let relay = accountWorkspaceThreadRoute(chat.id)
         if let relay, let version = historyVersions[chat.id] {
-            return await syncWorkspace(chat, route: relay.agent, threadID: relay.threadID, version: version, account: current)
+            let loaded = await syncWorkspace(chat, route: relay.agent, threadID: relay.threadID, version: version, account: current)
+            if loaded && !previewOnly {
+                refreshPairedMetadata(chat, version: version, route: relay.agent, threadID: relay.threadID)
+            }
+            return loaded
         }
         guard let route = threadRoutes[chat.id], let transport = source(route.sourceId),
               onlineSources.contains(route.sourceId) || relay == nil else {
@@ -2003,6 +2047,27 @@ final class RoomStore {
                 denyPairedThread(chat.id, sourceID: route.sourceId)
             }
             return false
+        }
+    }
+
+    private func refreshPairedMetadata(_ chat: RoomChat, version: String, route: AccountWorkspaceAgentRoute, threadID: String) {
+        guard onlineSources.contains(route.sourceID), let transport = source(route.sourceID),
+              threadRoutes[chat.id]?.value == threadID else { return }
+        let epoch = sourceHistoryEpochs[route.sourceID]
+        Task {
+            guard let result = try? await transport.call(SourceThread.self, "threads/\(threadID)"),
+                  let thread = result.thread, thread.id == threadID, thread.agentId == route.agentID,
+                  isCurrentSource(transport), sourceHistoryEpochs[route.sourceID] == epoch,
+                  confirmedHistory[chat.id] == version, historyVersions[chat.id] == version,
+                  let existing = messages[chat.id] else { return }
+            let live = Dictionary(workspaceMessages(thread, outgoingClientID: nil).map { ($0.id, $0) },
+                                  uniquingKeysWith: { _, latest in latest })
+            let enriched = existing.map { row -> RoomMessage in
+                guard var detail = live[row.id], detail.text == row.text, detail.isMine == row.isMine else { return row }
+                detail.outgoingClientID = row.outgoingClientID
+                return detail
+            }
+            _ = setTimeline(enriched, chatID: chat.id)
         }
     }
 
@@ -3622,15 +3687,22 @@ final class RoomStore {
         var fields = ["sourceId": route.agent.sourceID, "agentId": route.agent.agentID, "threadId": route.threadID,
                       "clientId": receipt.requestId, "actorCode": current.profile.code]
         if enqueue { fields["text"] = item.text }
-        let result = try await FriendsTransport(http: http, origin: current.origin)
-            .action(Delivery.self, enqueue ? "owned-workspace-send-enqueue" : "owned-workspace-send-status",
-                    token: current.token, fields: fields)
+        let result: Delivery
+        do {
+            result = try await FriendsTransport(http: http, origin: current.origin)
+                .action(Delivery.self, enqueue ? "owned-workspace-send-enqueue" : "owned-workspace-send-status",
+                        token: current.token, fields: fields)
+        } catch let error as RoomServerError where !enqueue && [403, 404].contains(error.status) {
+            // Expired or revoked delivery records must leave a removable, unconfirmed item.
+            result = Delivery(state: "unknown", messageId: nil)
+        }
         guard account?.token == current.token, receipts[key]?.requestId == receipt.requestId else { return false }
-        if let id = result.messageId, result.state == "delivered", messages[chat.id]?.contains(where: { $0.id == id }) == true {
+        if result.state == "delivered", result.messageId?.isEmpty == false {
+            // The receipt proves persistence even if the row already moved beyond the newest page.
             finishReceipt(key)
             return true
         }
-        let accepted = ["queued", "delivering", "delivered"].contains(result.state)
+        let accepted = ["queued", "delivering"].contains(result.state)
         if receipts[key]?.agentText?.accepted != accepted {
             receipts[key]?.agentText?.accepted = accepted
             try RoomKeychain.save(receipts, key: "receipts")
@@ -5390,6 +5462,9 @@ final class RoomStore {
         noticeApprovalAuthority = nil
         accountSources = []
         accountWorkspaceRoutes = [:]
+        indexPaging?.cancel()
+        indexPaging = nil
+        pagingSnapshot = nil
         accountWorkspaceIndex = [:]
         historyVersions = [:]
         confirmedHistory = [:]

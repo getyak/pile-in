@@ -325,6 +325,9 @@ test('owned thread cursors keep every older chat even when timestamps are equal'
   const threads = Array.from({ length: 53 }, (_, i) => ({
     id: 'thread-' + String(i + 1).padStart(3, '0'), agentId, title: 'Original history', updatedAt: now(),
   }));
+  const message = { id: 'older', role: 'assistant', text: 'Previous result', createdAt: new Date(now()).toISOString() };
+  const historyVersion = digest(digest('') + JSON.stringify(message));
+  Object.assign(threads[0], { historyVersion, readSequence: 1 });
   assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
     agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
   assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
@@ -332,10 +335,18 @@ test('owned thread cursors keep every older chat even when timestamps are equal'
   assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
     batch: 1, threads: threads.slice(50), complete: true })).status, 200);
   assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  const target = { actorCode, sourceId, agentId, threadId: threads[0].id };
+  assert.equal((await call('owned-history-append', mac.token, { ...target, generation,
+    previousHash: digest(''), messages: [message], complete: true })).status, 200);
+  addTime(61_000);
   const first = await call('owned-agent-thread-index', null, { actorCode }, browser);
   assert.equal(first.threads.length, 50);
   const second = await call('owned-agent-thread-index', null, { actorCode, before: first.nextCursor }, browser);
   assert.equal(second.threads.length, 3);
+  assert.equal(second.threads.at(-1).historyVersion, historyVersion);
+  const offline = await call('owned-history-read', null, target, browser);
+  assert.equal(offline.online, false);
+  assert.deepEqual(offline.thread.messages, [message]);
   assert.equal(second.nextCursor, undefined);
   assert.equal(second.snapshot, first.snapshot);
   assert.deepEqual([...first.threads, ...second.threads].map(thread => thread.id), threads.map(thread => thread.id).reverse());
@@ -1571,7 +1582,15 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.equal((await read({ agentId: 'other' })).status, 404);
   assert.deepEqual((await index('second', 'first', 4)).checkpoints, [{ id: 'chat', position: 2, hash: hash(2) }]);
   assert.equal((await append('first', 2, 4, true)).status, 409);
-  assert.equal((await append('second', 2, 4, true)).hash, hash(4));
+  assert.equal((await append('second', 2, 3, false)).hash, hash(3));
+  await restart();
+  const prior = await read();
+  assert.equal(prior.version, hash(2));
+  assert.equal(prior.thread.readSequence, 1);
+  assert.deepEqual(prior.thread.messages, rows.slice(0, 2));
+  const visible = await call('owned-agent-thread-index', phone.token, { actorCode: mac.code });
+  assert.equal(visible.threads[0].historyVersion, hash(2));
+  assert.equal((await append('second', 3, 4, true)).hash, hash(4));
   const key = 'workspace/' + sourceId + '/chat';
   const observe = sequence => call('conversation-read', phone.token, { actorCode: mac.code, key, operation: 'observe', sequence });
   assert.equal((await observe(3)).status, 409);
@@ -1589,6 +1608,12 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.deepEqual((await read({ afterHash: hash(4) })).thread.messages, []);
   assert.deepEqual((await read({ afterHash: digest('missing') })).thread.messages, rows);
   assert.deepEqual((await read({ beforeMessageId: 'm2' })).thread.messages, rows.slice(0, 2));
+  rows[0].text = 'Edited first row';
+  assert.equal((await index('third', 'second', 4)).status, 200);
+  assert.equal((await append('third', 0, 2, false)).hash, hash(2));
+  assert.equal((await read()).thread.messages[0].text, 'test 0');
+  assert.equal((await append('third', 2, 4, true)).hash, hash(4));
+  assert.deepEqual((await read()).thread.messages, rows);
   assert.equal((await call('owned-workspace-withdraw', mac.token, { ...actor, epoch: 3 })).status, 200);
   assert.equal((await read()).status, 404);
 });
