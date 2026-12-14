@@ -227,7 +227,17 @@ struct RoomRootView: View {
             }
         }
         .accessibilityIdentifier("room-tabs")
-        .sheet(item: $sheet) { target in
+        // Use one presentation route so a push, account change or verified contact also dismisses Scan.
+        .fullScreenCover(isPresented: Binding(
+            get: { sheet?.isScanner == true },
+            set: { if !$0 && sheet?.isScanner == true { sheet = nil } }
+        )) {
+            RoomAddFriendView(store: store, matrix: matrix, opensScanner: true, openMatrixContact: showMatrixContact)
+        }
+        .sheet(item: Binding(
+            get: { sheet?.isScanner == true ? nil : sheet },
+            set: { if sheet?.isScanner != true { sheet = $0 } }
+        )) { target in
             switch target {
             case .review(let approval):
                 NavigationStack {
@@ -248,10 +258,8 @@ struct RoomRootView: View {
                 RoomCreateGroupView(store: store, openChat: showChat)
             case .account:
                 RoomAccountView(store: store, matrix: matrix, openChat: showChat)
-            case .addFriend:
+            case .addFriend, .scan:
                 RoomAddFriendView(store: store, matrix: matrix, openMatrixContact: showMatrixContact)
-            case .scan:
-                RoomAddFriendView(store: store, matrix: matrix, opensScanner: true, openMatrixContact: showMatrixContact)
             case .matrixInvite(let address):
                 RoomAddFriendView(store: store, matrix: matrix, initialInput: address, openMatrixContact: showMatrixContact)
             case .friendCode:
@@ -569,6 +577,11 @@ private enum RoomSheet: Identifiable {
     case sharedCard(RoomSharedPreview?)
     case source
     case computer
+
+    var isScanner: Bool {
+        if case .scan = self { return true }
+        return false
+    }
 
     var id: String {
         switch self {

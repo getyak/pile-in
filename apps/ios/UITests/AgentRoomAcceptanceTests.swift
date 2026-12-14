@@ -378,6 +378,35 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testScannerOffersPhotoLibraryWithoutCamera() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+        tapTabAction("room-scan", in: app)
+        let album = identified("room-scanner-album", in: app)
+        wait(album)
+        XCTAssertTrue(album.isEnabled)
+        XCTAssertLessThan(album.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(album.frame.midY, app.frame.midY)
+        capture("Scan with photo library fallback", in: app)
+        tap(identified("room-close-scanner", in: app))
+        XCTAssertTrue(album.waitForNonExistence(timeout: 8))
+        tap(tab("Friends", in: app))
+        tap(identified("room-add-friend", in: app))
+        tap(identified("room-start-scanner", in: app))
+        tap(album)
+        let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: album)
+        await fulfillment(of: [covered], timeout: 8)
+        capture("System photo picker", in: app)
+    }
+
+    @MainActor
     func testFriendsTextAppearsBeforeReceipt() async throws {
         continueAfterFailure = false
         let (app, endpoint) = try await openIMFixture()

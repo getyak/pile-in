@@ -284,6 +284,11 @@
 "Manage access" = "管理访问";
 "Add friend" = "添加好友";
 "Scan QR code" = "扫一扫";
+"Album" = "相册";
+"Point the camera at a QR code" = "将二维码放入框内";
+"Reading QR code…" = "正在识别二维码…";
+"Allow camera access in Settings or choose a photo." = "请在设置中允许使用相机，或从相册选择二维码。";
+"Camera unavailable. Choose a photo with a QR code." = "相机不可用，请从相册选择二维码。";
 "Scan a photo" = "从照片识别";
 "No QR code found in this photo." = "这张照片里没有二维码。";
 "Select a photo with one QR code." = "请选择只有一个二维码的照片。";
