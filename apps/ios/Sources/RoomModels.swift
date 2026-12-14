@@ -1147,6 +1147,7 @@ struct FriendState: Decodable, Sendable {
     let mobileGroupAgentSharing: Bool?
     let cardSentRequests: Bool?
     let cardOwnedShares: Bool?
+    let officialFeedback: Bool?
     let managedMatrix: Bool?
     let messageReplies: Bool?
     let messageReceiptVersion: Int?
@@ -1285,6 +1286,13 @@ struct FriendGroupDetail: Decodable, Sendable {
     let room: FriendGroupSummary
     let people: [RoomAccount]
     let agents: [Agent]
+    struct Join: Decodable, Identifiable, Sendable {
+        let id: Int
+        let name: String
+        let afterId: String?
+        let createdAt: Double
+    }
+    let joins: [Join]?
     let messages: [FriendGroupMessage]
     let historyCursor: String?
     let shareAudience: String?

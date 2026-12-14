@@ -172,7 +172,7 @@ export class FriendsClient {
   }
 
   async call(input, signal, fixedPath, expectedSessionRef) {
-    const verifiedActor = input?.action?.startsWith('cloud-') || Boolean(fixedPath) || verifiedActorActions.has(input?.action) ||
+    const verifiedActor = input?.action?.startsWith('feedback-') || input?.action?.startsWith('cloud-') || Boolean(fixedPath) || verifiedActorActions.has(input?.action) ||
       (input?.action === 'respond' && input.actorCode !== undefined && Boolean(this.session));
     const sessionRef = verifiedActor ? this.requireSessionActor(input.actorCode) : this.session?.credentialRef;
     if (expectedSessionRef !== undefined && sessionRef !== expectedSessionRef) throw loginChanged();
@@ -183,6 +183,9 @@ export class FriendsClient {
     const assertSameSession = () => {
       if (this.session?.credentialRef !== sessionRef) throw loginChanged();
     };
+    if (input?.action === 'feedback-send' && typeof input.text === 'string') {
+      input = { ...input, text: this.store.vault.redactString(input.text) };
+    }
     const headers = this.credential(input?.action);
     const reportsDevice = process.platform === 'darwin' && (signInCompletions.has(input?.action) || (!input && sessionRef));
     const device = reportsDevice ? await (macDevice ??= readMacLoginDevice()) : undefined;

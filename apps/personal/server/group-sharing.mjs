@@ -131,6 +131,8 @@ export class GroupSharing extends Playrooms {
       remainingTurns: Math.max(0, room.maxTurns - room.turns),
       thread: { id: thread.id, kind: 'group', title: thread.title, groupAvatar: thread.groupAvatar, memberIds: roster.map(p => p.id), version: thread.version,
         status: thread.status, createdAt: thread.createdAt, updatedAt: thread.updatedAt, messages, runs, artifacts: [], decisions: [], events: [], memoryIds: [],
+        joins: (thread.joins ?? []).filter(item => room.participants.some(p => p.id === item.id && !p.removedAt))
+          .map(item => ({ ...item, afterId: messages.some(m => m.id === item.afterId) ? item.afterId : null })),
         timelineOrder: this.store.conversationOrder.project({ id: thread.id, messages, runs }, null, { scoped: true }),
         pinnedMessageIds: (thread.pinnedMessageIds || []).filter(id => messages.some(message => message.id === id)) },
       messages, jobs: runs.map(r => ({ ...r, actorId: thread.runs.find(run => run.id === r.id).sharedGroup.actorId })), artifacts: this.artifacts?.list(thread.id, actorId) || [] };
@@ -149,6 +151,7 @@ export class GroupSharing extends Playrooms {
       if (current.participants.filter(p => !p.isOwner && !p.removedAt).length >= current.maxGuests) groupError(429, 'guest_limit', t('serveractions.inviteFull'));
       const actorId = id('guest');
       this.store.put('contact', { id: actorId, name, handle: actorId.replaceAll('-', '').slice(0, 31), kind: 'human', groupId: thread.id, externalGuest: true, color: 'teal', version: 1, createdAt: this.stamp() });
+      (thread.joins ??= []).push({ id: actorId, name, createdAt: this.clock(), afterId: thread.messages.at(-1)?.id ?? null });
       current.participants.push({ id: actorId, name, joinedAt: this.stamp(), lastSeenAt: this.stamp() }); current.version++;
       thread.memberIds.push(actorId); thread.members.push({ contactId: actorId, membershipId: id('membership'), visibleAfterMessageId: current.boundaryMessageId }); thread.version++;
       this.store.put('thread', thread); this.store.put('play_room', current); return { actorId };

@@ -444,7 +444,26 @@ final class RoomStore {
     @ObservationIgnored private var deniedWorkspaceHistory: Set<String> = []
     @ObservationIgnored private var retiredSourceIds = Set<String>()
     private var onlineSources: Set<String> = []
-    @ObservationIgnored private var contactState: FriendState?
+    @ObservationIgnored private var contactState: FriendState? {
+        didSet { offersFeedback = contactState?.officialFeedback == true }
+    }
+    private(set) var offersFeedback = false
+
+    var canReportFeedback: Bool {
+        guard offersFeedback, let owner = matrixOwner else { return false }
+        return owner.origin.scheme == "https" && (owner.origin.port == nil || owner.origin.port == 443)
+            && ["app.pilein.im", "agentroom-friends.roamorrow.com"].contains(owner.origin.host ?? "")
+    }
+
+    func feedback(_ action: String, fields: [String: String], sessionID: UUID) async throws -> FeedbackHistory {
+        guard sessionID == accountSessionID, canReportFeedback, let current = account else { throw CancellationError() }
+        let service = FriendsTransport(http: http, origin: current.origin)
+        var payload = fields
+        payload["actorCode"] = current.profile.code
+        let result = try await service.action(FeedbackHistory.self, action, token: current.token, fields: payload)
+        guard sessionID == accountSessionID, canReportFeedback else { throw CancellationError() }
+        return result
+    }
     @ObservationIgnored private var contactPreferencesRevision = 0
     @ObservationIgnored private var conversationPreferencesRevision = 0
     @ObservationIgnored private var conversationReadsRevision = 0
@@ -5319,7 +5338,9 @@ final class RoomStore {
         openingNotice = notice.presentationId
         noticeApprovalAuthority = nil
         var approvalAuthority: RoomApprovalNoticeAuthority?
-        if notice.kind == "request-result" {
+        if notice.kind == "registration" {
+            guard await refreshFriendsState(current) != nil, canReportFeedback else { return }
+        } else if notice.kind == "request-result" {
             guard await refreshFriendsState(current) != nil, sentAgentRequestsRevision != nil else { return }
         } else if notice.kind == "device" {
             // A foreground poll can advance the timeline while a notice opens. Verify the
@@ -5375,6 +5396,7 @@ final class RoomStore {
             noticeApprovalAuthority = nil
         }
         guard openingNotice == notice.presentationId else { return false }
+        if notice.kind == "registration", noticeAccount(notice) == nil || !canReportFeedback { return false }
         if notice.kind == "device", chat(for: notice) == nil { return false }
         if notice.kind == "request-result", noticeAccount(notice) == nil || sentAgentRequestsRevision == nil {
             return false
@@ -5417,13 +5439,14 @@ final class RoomStore {
     }
 
     private func noticeAccount(_ notice: RoomPushNotice) -> AccountCredentials? {
+        if notice.kind == "registration" && (notice.recipientService == nil || notice.recipientCode == nil) { return nil }
         if notice.kind == "request-result" && (notice.id != "sent" || notice.recipientService == nil || notice.recipientCode == nil) {
             return nil
         }
         if notice.kind == "device" && (!notice.id.hasPrefix("DV-") || notice.recipientService == nil || notice.recipientCode == nil) {
             return nil
         }
-        guard let current = account, ["friend", "group", "device", "approval", "request-result"].contains(notice.kind),
+        guard let current = account, ["friend", "group", "device", "approval", "request-result", "registration"].contains(notice.kind),
               notice.recipientCode.map({ $0 == current.profile.code }) ?? (notice.kind != "group") else { return nil }
         if let fingerprint = notice.recipientService {
             guard notice.recipientCode == current.profile.code,

@@ -1,3 +1,4 @@
+import { FeedbackRow, FeedbackChat, feedbackContact, supportsFeedback } from "./FeedbackChat";
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
@@ -1506,8 +1507,9 @@ function Messenger() {
     if (item.canMessage) officialFriends.set(item.person.code, item.person);
   }
   const friendPreferences = new Map(friendsState?.contactPreferences?.map(value => [value.code, value]));
+  const canReport = friendsActorCode && supportsFeedback(friendsState?.officialFeedback, friendsState?.origin);
   const activeFriend = friendsChat && friendsChat.actorCode === friendsActorCode && friendsChat.origin === friendsState?.origin
-    ? officialFriends.get(friendsChat.code) ?? friendsState?.devicePeers?.find(peer => peer.code === friendsChat.code) : undefined;
+    ? canReport && friendsChat.code === feedbackContact.code ? feedbackContact : officialFriends.get(friendsChat.code) ?? friendsState?.devicePeers?.find(peer => peer.code === friendsChat.code) : undefined;
   useEffect(() => {
     if (friendsChat && !activeFriend) {
       pendingReadOpen.current = undefined;
@@ -1518,10 +1520,10 @@ function Messenger() {
 
   const openFriendChat = (person: { code: string }, ready?: () => void) => {
     const device = friendsState?.devicePeers?.some(peer => peer.code === person.code);
-    if (!friendsActorCode || (!device && !officialFriends.has(person.code))) return;
+    if (!friendsActorCode || (!device && !officialFriends.has(person.code) && !(canReport && person.code === feedbackContact.code))) return;
     const key = `direct/${person.code}`;
     // The list supplies its own captured version. Contact entry points need the same explicit open.
-    pendingReadOpen.current = device ? undefined : { key, ready: ready ?? (activeFriend?.code !== person.code ? conversationReading.prepareOpen(key) : undefined) };
+    pendingReadOpen.current = device || person.code === feedbackContact.code ? undefined : { key, ready: ready ?? (activeFriend?.code !== person.code ? conversationReading.prepareOpen(key) : undefined) };
     cancelNotificationRouting();
     viewEpoch.current += 1;
     setAgentActivity(undefined);
@@ -1883,6 +1885,9 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
+        {canReport && ((screen === "chats" && !showArchive) || screen === "contacts") && filter === "all" &&
+          "pip feedback 产品反馈 產品回饋 フィードバック".includes(search.trim().toLowerCase()) &&
+          <FeedbackRow open={() => openFriendChat(feedbackContact)} active={activeFriend === feedbackContact} />}
         {screen === "chats" && !showArchive && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
         {screen === "chats" && <ConversationList showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
@@ -2071,6 +2076,8 @@ function Messenger() {
           } };
         }}
         contactMxids={matrixContactIds} onOpenContact={(peer, anchor) => setMatrixProfileTrigger({ peer, roomId: matrixRoomId, anchor })} />
+      : screen === "chats" && activeFriend === feedbackContact && friendsActorCode ?
+        <FeedbackChat key={friendsActorCode} actorCode={friendsActorCode} close={() => { setFriendsChat(undefined); setMobileDetail(false); }} />
       : screen === "chats" && activeFriend && friendsChat ? <Friends
         key={JSON.stringify([friendsChat.origin, friendsChat.actorCode, friendsChat.code])}
         initialChat={{ actorCode: friendsChat.actorCode, person: activeFriend }} onConversationReady={conversationReady}

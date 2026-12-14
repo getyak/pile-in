@@ -509,3 +509,27 @@ test('the local Friends endpoint pins email discovery and subsequent requests to
   assert.equal((await call()).value.auth.signedIn, false);
   assert.equal(accountChanges.length, 1);
 });
+
+test('joins are ordered outside chat history and respect the joining member’s floor', async t => {
+  const client = await fixture(t);
+  const [host, early, late] = await Promise.all(['Host', 'Early', 'Late'].map(client));
+  await makeFriends(host, early);
+  await makeFriends(host, late);
+  const { value: { room: { id: groupId } } } = await host.call('group-create', {
+    title: 'Group events', people: [early.code, late.code], clientId: randomUUID(),
+  });
+  const view = async person => (await person.call('group-view', { groupId })).value;
+  assert.equal((await view(host)).joins, undefined);
+  const first = (await host.call('group-send', { groupId, text: 'Earlier', clientId: randomUUID() })).value.message;
+  const before = (await host.call()).value.rooms;
+  for (const person of [early, early, late]) {
+    assert.equal((await person.call('group-answer', { groupId, decision: 'join' })).status, 200);
+  }
+  const result = await view(host);
+  assert.deepEqual(result.joins.map(row => [row.name, row.afterId]), [['Early', first.id], ['Late', first.id]]);
+  assert.deepEqual(result.messages.map(row => row.id), [first.id]);
+  assert.equal((await host.call()).value.rooms[0].lastMessageAt, before[0].lastMessageAt);
+  assert.deepEqual((await view(late)).joins.map(row => [row.name, row.afterId]), [['Late', null]]);
+  assert.deepEqual((await view(early)).messages, []);
+  assert.deepEqual((await view(early)).joins.map(row => row.name), ['Early', 'Late']);
+});

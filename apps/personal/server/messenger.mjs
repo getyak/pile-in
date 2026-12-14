@@ -440,6 +440,11 @@ export class Messenger {
     const groupAvatar = body.groupAvatar === undefined ? thread.groupAvatar ?? null : validateGroupAvatar(body.groupAvatar);
     const title = body.title === undefined ? thread.title : text(body.title, 80);
     if (!title) fail(t('serverchat.group.nameRequired'));
+    for (const member of members) {
+      if (thread.memberIds.includes(member.contactId) || member.contactId === SELF) continue;
+      (thread.joins ??= []).push({ id: member.membershipId, name: this.store.require('contact', member.contactId).name,
+        createdAt: Date.now(), afterId: thread.messages.at(-1)?.id ?? null });
+    }
     Object.assign(thread, { title, memberIds, members, responsePolicies, allowSilence, groupAvatar, version: thread.version + 1, updatedAt: now() });
     this.store.refreshThread(thread);
     const saved = this.store.put('thread', thread);

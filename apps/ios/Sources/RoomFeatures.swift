@@ -934,7 +934,8 @@ struct RoomChatView: View {
         let offersExcerpt = canOfferAgentExcerpt
         return LazyVStack(spacing: 9) {
             if let context = historyContext { olderHistoryControl(context, loading: loadingOlder) }
-            if rows.isEmpty && pending.isEmpty {
+            if historyContext?.cursor == nil { joinNotices(after: nil) }
+            if rows.isEmpty && pending.isEmpty && (groupDetail?.joins ?? []).isEmpty {
                 emptyChat
                 if showsSharedWelcome, let guide = store.sharedOnboarding(in: chat) {
                     sharedChatWelcome(guide)
@@ -1013,6 +1014,7 @@ struct RoomChatView: View {
                     if visible { visibleAgentReplies.insert(entry.message.id) }
                     else { visibleAgentReplies.remove(entry.message.id) }
                 }
+                joinNotices(after: entry.message.id)
             }
             if let phase = peerComposingPhase {
                 peerTypingRow(phase: phase)
@@ -1078,6 +1080,17 @@ struct RoomChatView: View {
             if !sending { Text("Send unconfirmed").font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder private func joinNotices(after messageID: String?) -> some View {
+        if chat.kind == .group, groupPinContext == nil, let detail = groupDetail {
+            ForEach((detail.joins ?? []).filter { $0.afterId == messageID }) { item in
+                Text("\(Text(verbatim: item.name).foregroundStyle(Color.accentColor)) joined the group")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .accessibilityIdentifier("room-group-join")
+            }
+        }
     }
 
     private func timelineRows(pendingText: [RoomStore.PendingFriendsText]) -> [TimelineRow] {

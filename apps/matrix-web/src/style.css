@@ -201,3 +201,12 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   }
   [data-welcome-embed] :is(.message-meta strong, .history button, .message-reply:hover, .message-pin:hover) { color: #d6caff; }
 }
+
+.message.welcome-contact, [data-welcome-embed] .message.welcome-contact {
+  display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap;
+  gap: .3em; align-self: center; margin: 6px auto; padding: 4px; font-size: 13px;
+  background: transparent; border: none; box-shadow: none; color: #798290; text-align: center;
+}
+.message.welcome-contact .message-meta { margin: 0; font-size: inherit; color: #486596; }
+.message.welcome-contact time { display: none; }
+.message.welcome-contact details:not([open]) { font-size: 11px; }

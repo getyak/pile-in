@@ -1,0 +1,11 @@
+.group-join {
+  align-self: center;
+  width: 100%;
+  padding: 8px 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--web-muted, var(--muted, #737983));
+}
+.group-join bdi { color: #415c8c; margin-inline-end: 0.2em; font-weight: 550; }

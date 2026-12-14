@@ -1,3 +1,4 @@
+import { FeedbackRow, FeedbackChat, supportsFeedback } from "./FeedbackChat";
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
@@ -51,11 +52,12 @@ const navigation = [
 ] as const satisfies readonly { id: string; label: MessageId; icon: typeof MessageCircle }[];
 
 type View = (typeof navigation)[number]["id"];
-const destinationKinds = ["agent", "runner", "group", "person", "workspace", "community", "guide"] as const;
+const destinationKinds = ["agent", "runner", "group", "person", "workspace", "community", "guide", "feedback"] as const;
 type Destination = (typeof destinationKinds)[number];
 type Route = { view: View; thread?: string; fromInbox?: boolean; runnerSetup?: boolean } & Partial<Record<Destination, string>>;
 type Catalog = { agents: WebAgent[] };
 const newChats: Route = { view: "chats" };
+const feedbackRoute: Route = { view: "chats", feedback: "pip" };
 const welcomeRoute: Route = { view: "chats", community: "official" };
 const guideRoute: Route = { view: "chats", guide: "usage" };
 const officialAgentRoute: Route = { view: "chats", agent: PILE_IN_AI_ID };
@@ -161,6 +163,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
   const reload = () => setRevision(current => current + 1);
   const onRead = useCallback(() => setCatalogVersion(current => current + 1), []);
   const inboxOpen = route.view === "chats";
+  const feedback = supportsFeedback(state.officialFeedback, location.origin);
   const welcomeOrigin = state.matrixWelcome ? state.matrixWebOrigin : undefined;
 
   useEffect(() => {
@@ -269,7 +272,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     </header>
     {(inboxOpen || welcomeOrigin) && <ErrorBoundary className="web-view-error" testId="web-view-error"
       message={t("webworkspace.error.inbox")}>
-      <ConversationWorkspace route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
+      <ConversationWorkspace feedback={feedback} route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
         agents={agents} people={people} rooms={state.rooms ?? []} devicePeers={state.devicePeers} friendInbox={state.friendInbox}
         conversationDraftPreviews={state.conversationDraftPreviews}
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
@@ -415,7 +418,7 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
   </section>;
 }
 
-function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ feedback, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
   devicePeers?: FriendsState["devicePeers"];
   friendInbox?: FriendsState["friendInbox"];
@@ -424,6 +427,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   receivedAgentResume?: true;
   receivedAgentExcerpt?: true;
   ownedAgentThreads?: FriendsState["ownedAgentThreads"];
+  feedback: boolean;
   officialAgent?: WebAgent;
   loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; go: (route: Route) => void;
   canOpenWelcome: () => boolean; onReload: () => void; onRead: () => void; onSessionChanged: () => void;
@@ -613,7 +617,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   }))) }));
   const hasConversations = sections.some(section => section.rows.length > 0);
   const showGuideByDefault = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
-  const emptyInbox = !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
+  const showFeedback = feedback && !archived && !unreadOnly && "pip feedback 产品反馈 產品回饋 フィードバック".includes(term);
+  const emptyInbox = !feedback && !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
   const showOfficialWelcome = (!emptyInbox || Boolean(officialAgent)) && !archived && !unreadOnly && officialWelcomeName.includes(term);
   const showGuide = !officialAgent && !archived && !unreadOnly && `${guideName()} Scout`.toLocaleLowerCase().includes(term);
   const officialRow: InboxRow | undefined = officialAgent && {
@@ -667,7 +672,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     (!organization.ordered || !row.preferenceKey) && !preferenceFor(row)?.pinned) }))
     .filter(section => section.rows.length > 0);
 
-  const noMatches = !showGuide && !showOfficialAgent && !showOfficialWelcome && pinned.length === 0 && dialogs.length === 0 && recent.length === 0 &&
+  const noMatches = !showFeedback && !showGuide && !showOfficialAgent && !showOfficialWelcome && pinned.length === 0 && dialogs.length === 0 && recent.length === 0 &&
     !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
   const filterActive = Boolean(term || unreadOnly || archived);
   const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
@@ -794,6 +799,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         </div>
       </header>
       <div className="web-inbox-items">
+        {showFeedback && <FeedbackRow open={() => go(feedbackRoute)} active={Boolean(route.feedback)} />}
         {!archived && !term && !unreadOnly && <DeviceChats peers={devicePeers} open={peer => go({ view: "chats", person: peer.code })} />}
         {(loadingAgents || loadingRunners) && <p role="status">{t("webworkspace.loading.agents")}</p>}
         {(error || runnerError) && <div className="web-inline-status" role="alert">{[error, runnerError].filter(Boolean).join(" ")}
@@ -863,7 +869,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       {!route.community &&
       <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
         message={t("webworkspace.error.conversation")}><Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.conversation")}</p>}>
-      {agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
+      {feedback && route.feedback === "pip" ? <FeedbackChat key={profile.code} actorCode={profile.code} close={back} /> :
+        agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
         onOpenGuide={() => go(guideRoute)}
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}

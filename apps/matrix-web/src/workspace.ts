@@ -1119,7 +1119,7 @@ export class MatrixWorkspace {
     const history = this.historyFor(room, this.session);
     const visible = room && history?.visible().flatMap(event => {
       const row = event.getRoomId() === room.roomId ? messageRow(event) ??
-        (welcomeRoom && welcomeContactRow(event, welcomeRoom) || null) : null;
+        welcomeContactRow(event, room.roomId) : null;
       if (!row) return [];
       const txn = row.from === this.session?.mxid ? event.getTxnId() ?? event.getUnsigned().transaction_id : undefined;
       const name = welcomeRoom && room.getMember(row.from)?.name;

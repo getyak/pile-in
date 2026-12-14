@@ -143,9 +143,9 @@ export class FriendsMobilePush {
     if (!approval && !result) {
       this.db.prepare('INSERT INTO mobile_push_message_events(receipt,message_id) VALUES (?,?)').run(receipt, eventId);
     }
-    const body = kind === 'device' ? t('serverfriends.mobile.pushDeviceMessage') : result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
+    const body = kind === 'registration' ? 'A new user joined Pile In' : kind === 'device' ? t('serverfriends.mobile.pushDeviceMessage') : result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
       : group ? t('serverfriends.mobile.pushGroupMessage') : t('serverfriends.mobile.pushFriendMessage');
-    const threadId = kind === 'device' ? noticeId : result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
+    const threadId = kind === 'registration' ? 'pile-in-registrations' : kind === 'device' ? noticeId : result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
     const payload = {
       aps: { alert: { title: 'Pile In', body }, sound: 'default', 'thread-id': threadId },
       kind, noticeId, ...(sourceId && { sourceId }), recipientCode: owner, recipientService: digest(this.origin()),
