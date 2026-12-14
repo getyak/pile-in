@@ -542,7 +542,7 @@ struct RoomMatrixChatView: View {
                 }
             }
             if matrix.owner == owner, matrix.account != nil {
-                composerBar
+                composerBar.onAppear { store.appeared(in: room.id, input: true) }
             }
         }
         .background(RoomTheme.page.ignoresSafeArea())
@@ -784,6 +784,7 @@ struct RoomMatrixChatView: View {
                         }
                     }
                     .id(message.displayID)
+                    .onAppear { store.appeared(in: room.id, input: false) }
                     .task(id: focusRequest) {
                         // A lazy row may only be created after scrollTo. Already
                         // loaded rows run this task when the request changes.

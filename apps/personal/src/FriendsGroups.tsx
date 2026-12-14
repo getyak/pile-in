@@ -1,3 +1,4 @@
+import { useConversationPages } from "./FriendsAccount";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
@@ -145,7 +146,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   onConversationReady?: (key: string) => void;
 }) {
   useI18n();
-  const [view, setView] = useState<RoomDetail | null>(null);
+  const pages = useConversationPages(profile.code);
+  const [view, setView] = useState<RoomDetail | null>(() =>
+    listed && !requestedAgent ? pages?.peek<RoomDetail>("group/" + groupId) ?? null : null);
+  const [verified, setVerified] = useState(false);
   const [local, setLocal] = useState(shareAgentId || "");
   const [shareLinkAgent, setShareLinkAgent] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
@@ -177,6 +181,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     pinnedRequest.current?.abort();
     setPinnedFocus(null);
     setPinnedContext(null);
+    setVerified(false);
     setView(null);
     setReplyTarget(null);
   }, []);
@@ -185,13 +190,13 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     clearAccess();
     setError(friendError(problem));
   }, messageReceiptVersion === 1);
-  const { messages, latest, clear, cancelOlder } = history;
+  const { messages, latest, clear, cancelOlder, readPage } = history;
   const head = queued[0];
   const requiresReceipt = messageReceiptVersion === 1;
   const outgoing = queued.filter(send => pendingChatRow(messages, send, profile.code, requiresReceipt));
   useEffect(() => {
-    if (!sending && head && !pendingChatRow(messages, head, profile.code, requiresReceipt)) removePending(head.clientId);
-  }, [head, messages, profile.code, removePending, requiresReceipt, sending]);
+    if (verified && !sending && head && !pendingChatRow(messages, head, profile.code, requiresReceipt)) removePending(head.clientId);
+  }, [verified, head, messages, profile.code, removePending, requiresReceipt, sending]);
   const wasListed = useRef(listed);
   useLayoutEffect(() => {
     if (listed === false) {
@@ -220,14 +225,14 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const replyUnavailable = Boolean(replyTarget && !messageReplies);
   const linkedAgent = requestedAgent && view?.agents.find(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall);
   const showRoom = view && (!requestedAgent || linkedAgent);
-  useFriendReadPosition(readPositions && showRoom && !activeContext ? profile.code : undefined, { groupId }, messages.at(-1)?.id, timeline, refreshCount);
+  useFriendReadPosition(readPositions && verified && showRoom && !activeContext ? profile.code : undefined, { groupId }, messages.at(-1)?.id, timeline, refreshCount);
   const refresh = useCallback(async () => {
     const turn = ++epoch.current;
     try {
-      const room = await friendAction<RoomDetail & FriendHistoryPage<RoomMessage>>("group-view", { groupId, ...(messageReactions && { actorCode: profile.code }),
-        ...(readPositions && { includeOutgoingReceipts: true }) });
+      const room = await readPage(() => friendAction<RoomDetail & FriendHistoryPage<RoomMessage>>("group-view", { groupId, ...(messageReactions && { actorCode: profile.code }),
+        ...(readPositions && { includeOutgoingReceipts: true }) }));
       if (turn === epoch.current) {
-        setView(room); latest(room);
+        setVerified(true); setView(room); latest(room);
         setPinnedContext(current => current && room.messagePins?.some(pin => pin.id === current.id) ? current : null);
         if (!requestedAgent || room.agents?.some(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall)) {
           onConversationReady?.(`group/${groupId}`);
@@ -242,7 +247,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         setError(friendError(error));
       }
     }
-  }, [clear, clearAccess, groupId, latest, messageReactions, onConversationReady, profile.code, readPositions, requestedAgent]);
+  }, [clear, clearAccess, groupId, latest, readPage, messageReactions, onConversationReady, profile.code, readPositions, requestedAgent]);
   const refreshBindings = useCallback(async () => {
     if (!browser) setBindings((await api<{ bindings: typeof bindings }>("/friends/group-codex", { groupId, action: "list" })).bindings);
   }, [browser, groupId]);
@@ -309,7 +314,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   // a reader who retries needs to know what the service said and how long to wait.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
-    if (submission.mediaExpired || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
+    if (submission.mediaExpired || !verified || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
     const { clientId, text, target: destination, replyTo, media: files } = submission;
     if (files?.length && friendMediaVersion !== 1 || destination && !targets.some(agent => agent.id === destination) || replyTo && !messageReplies) {
       setError(t("friends.group.sendFailed"));
@@ -372,7 +377,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     fileDraft.clear();
   };
   useEffect(() => {
-    if (showRoom && head && !head.attempted && !sending && pendingChatRow(messages, head, profile.code, requiresReceipt)) void transmit(head);
+    if (verified && showRoom && head && !head.attempted && !sending && pendingChatRow(messages, head, profile.code, requiresReceipt)) void transmit(head);
   });
   const add = () => void run(async () => {
     if (!selectedAgent || !recipients?.length || recipientPeople.length !== recipients.length) return;
@@ -396,10 +401,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   });
   const agentOwners = new Map(view?.people.map(person => [person.code, person.name]));
   const linkPreview = origin && view?.agents.find(agent => agent.id === shareLinkAgent && agent.owner === profile.code && agent.access === "source" && agent.canCall);
-  const dining = view && showRoom && view.dining !== undefined && view.people.length >= 2 && <FriendDining key={profile.code + ":" + (view.dining?.id ?? groupId)}
+  const dining = verified && view && showRoom && view.dining !== undefined && view.people.length >= 2 && <FriendDining key={profile.code + ":" + (view.dining?.id ?? groupId)}
         groupId={groupId} actorCode={profile.code} owner={view.room.owner === profile.code} plan={view.dining}
         areas={view.diningAreas ?? []} agents={targets.filter(agent => agent.owner === profile.code)} reload={refresh} />;
-  const members = view && showRoom &&
+  const members = verified && view && showRoom &&
       <details className={webThread ? "web-peer-roster" : "friends-card"} data-testid="friends-group-members" open={shareAgentId ? true : undefined}
         onKeyDown={webThread ? event => {
           if (event.key !== "Escape" || !event.currentTarget.open) return;
@@ -572,7 +577,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     {linkedAgent && <SharedAgentIdentity name={linkedAgent.name} owner={agentOwners.get(linkedAgent.owner)} portrait={<SyncedAgentAvatar name={linkedAgent.name} appearance={linkedAgent.appearance} actorCode={profile.code} groupId={groupId} agentId={linkedAgent.id} size="large" />} />}
     {error && <p className="friends-error" role="alert" data-testid="friends-group-error">{error}</p>}
     {requestedAgent && !showRoom && <div data-testid="friends-shared-agent-status">
-      {!error && <p className="friends-muted" role="status">{t(view ? "friends.chat.shareUnavailable" : "friends.chat.openingShare")}</p>}
+      {!error && view && <p className="friends-muted" role="status">{t("friends.chat.shareUnavailable")}</p>}
       {(view || error) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>{t("friends.chat.switchAccount")}</button>}
     </div>}
     {view && showRoom && <>

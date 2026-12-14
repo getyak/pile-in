@@ -947,7 +947,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
   const contactRelationships = new Map(contactRooms.filter(candidate => isEstablishedMatrixContact(candidate) ||
     candidate.kind === "contact" && (isMatrixOutgoingRequest(candidate) || isMatrixInvitation(candidate)))
     .map(candidate => [candidate.peerMxid ?? candidate.inviterMxid, candidate]));
-  const name = room ? matrixRoomName(room) : t("matrixconversations.status.syncingChat");
+  const name = room ? matrixRoomName(room) : "";
   const peer = room?.peerMxid;
   const readSharedAgentAccess = useCallback(async () =>
     (await act({ action: "agent-view", roomId, expectedAccount: mxid, expectedDeviceId: deviceId })).agents,

@@ -1,3 +1,4 @@
+import { ReplyAction, ReplyQuote } from "./MessageReply";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions } from "./MessageActions";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -273,7 +274,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
       avatar={incoming && group && <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>}
       actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
-        <button type="button" className="im-icon" aria-label={t("timeline.action.reply")} data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button>
+        <ReplyAction onReply={() => onReply(message)} />
         <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
         {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
           disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
@@ -292,10 +293,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         onSelect={chooseReaction} />}>
         {group && <div className="group-message-sender">{message.contactId === viewerId ? t("timeline.sender.you") : sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
-        {replyId && (reply ? <button type="button" className="im-reply-quote im-reply-jump" data-testid="im-reply-quote"
-          data-reply-to={reply.id} onClick={event => jumpTo(event.currentTarget.closest<HTMLElement>(".im-timeline"), reply.id)}>
-          <span className="im-quote-text"><bdi className="im-quote-author">{reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend")}</bdi>{" "}{reply.text.trim() || reply.attachments?.map(file => file.name).join(", ")}</span>
-        </button> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
+        {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
           : fileOnly ? fileCards[0] : preview ? body : <ChatWebLink text={message.text}>{body}</ChatWebLink>}

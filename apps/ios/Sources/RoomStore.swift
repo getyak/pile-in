@@ -380,6 +380,25 @@ final class RoomStore {
     private let initialRead = RoomHTTP(requestTimeout: 5, resourceTimeout: TimeInterval(RoomStore.launchBudget))
     @ObservationIgnored private var launchRead: (session: UUID, started: ContinuousClock.Instant, task: Task<FriendState, Error>)?
     private let localHistory = RoomLocalHistory()
+    // Local device QA only. No conversation identifiers, content, or uploads.
+    @ObservationIgnored private let measureOpens = ProcessInfo.processInfo.environment["PILE_IN_MEASURE_OPEN"] == "1"
+    @ObservationIgnored private var measuringOpen: (chatID: String, start: ContinuousClock.Instant, input: Bool, row: Bool)?
+
+    func beganOpening(_ id: String) {
+        guard measureOpens else { return }
+        measuringOpen = (id, .now, false, false)
+    }
+
+    func appeared(in id: String, input: Bool) {
+        guard measureOpens, var sample = measuringOpen, sample.chatID == id else { return }
+        if input ? sample.input : sample.row { return }
+        if input { sample.input = true } else { sample.row = true }
+        measuringOpen = sample.input && sample.row ? nil : sample
+        let duration = sample.start.duration(to: .now).components
+        let ms = duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000
+        print("PILE_OPEN", input ? "input" : "message", ms)
+    }
+
     private let syncSignposts = OSSignposter(subsystem: "com.getyak.agentroom.ios", category: "ChatSync")
     @ObservationIgnored private var historyWrites: Task<Void, Never>?
     @ObservationIgnored private var groupPreviews: [String: FriendInbox.GroupEntry] = [:]
@@ -448,6 +467,12 @@ final class RoomStore {
     @ObservationIgnored private var contactState: FriendState? {
         didSet {
             offersFeedback = contactState?.officialFeedback == true
+            if !offersFeedback {
+                feedbackRead?.task.cancel()
+                feedbackRead = nil
+                feedbackHistory = nil
+                messages.removeValue(forKey: RoomChat.feedbackID)
+            }
             communityRoomID = contactState?.communityRoomId
             communityUserID = contactState?.communityUserId
             let at = contactState?.feedbackAt ?? 0
@@ -484,12 +509,39 @@ final class RoomStore {
 
     private(set) var feedbackHistory: FeedbackHistory?
     private var feedbackWrite: UUID?
+    @ObservationIgnored private var feedbackRead: (id: UUID, task: Task<Void, Error>)?
+
+    private func readFeedback() async throws {
+        if let feedbackRead { return try await feedbackRead.task.value }
+        let sessionID = accountSessionID
+        let id = UUID()
+        let task = Task {
+            try Task.checkCancellation()
+            try await updateFeedback("feedback-view", fields: [:], sessionID: sessionID)
+        }
+        feedbackRead = (id, task)
+        defer { if feedbackRead?.id == id { feedbackRead = nil } }
+        try await task.value
+    }
+
+    func prepareChat(_ chat: RoomChat) async {
+        guard let current = account, !Task.isCancelled, messages[chat.id] == nil else { return }
+        if chat.id == RoomChat.feedbackID {
+            try? await readFeedback()
+        } else if !chat.isService {
+            await hydrateLocalTimeline(chat, account: current)
+        }
+    }
     var feedbackBusy: Bool { feedbackWrite != nil || feedbackHistory?.processing == true }
 
     private func updateFeedback(_ action: String, fields: [String: String], sessionID: UUID) async throws {
         guard let chat = feedbackChat, let owner = session?.name, feedbackWrite == nil else { throw CancellationError() }
         let request = UUID()
-        if action != "feedback-view" { feedbackWrite = request }
+        if action != "feedback-view" {
+            feedbackRead?.task.cancel()
+            feedbackRead = nil
+            feedbackWrite = request
+        }
         agentDetailLoads[chat.id] = request
         defer {
             if feedbackWrite == request { feedbackWrite = nil }
@@ -2091,7 +2143,7 @@ final class RoomStore {
         guard !Task.isCancelled, let current = account else { return false }
         if chat.id == RoomChat.feedbackID {
             do {
-                try await updateFeedback("feedback-view", fields: [:], sessionID: accountSessionID)
+                try await readFeedback()
                 return true
             } catch { return false }
         }
@@ -5760,6 +5812,8 @@ final class RoomStore {
         removedPairedThreads = []
         discoveredMatrixConnections = []
         retiredSourceIds = []
+        feedbackRead?.task.cancel()
+        feedbackRead = nil
         feedbackHistory = nil
         feedbackWrite = nil
         messages = [:]

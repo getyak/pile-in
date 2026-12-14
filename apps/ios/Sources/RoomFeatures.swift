@@ -1016,6 +1016,7 @@ struct RoomChatView: View {
                     removal: .identity
                 ))
                 .onScrollVisibilityChange(threshold: 0.001) { visible in
+                    if visible && !entry.message.text.isEmpty { store.appeared(in: chat.id, input: false) }
                     guard chat.kind == .agent, !chat.isService, entry.pending == nil, !entry.waitingForAgentReceipt,
                           !entry.message.isMine, visibleAgentReplies.contains(entry.message.id) != visible else { return }
                     if visible { visibleAgentReplies.insert(entry.message.id) }
@@ -1680,6 +1681,7 @@ struct RoomChatView: View {
             RoomChatInput(placeholder: photoDraft == nil ? String(localized: "Message") : String(localized: "Caption (optional)"),
                           text: text, focused: $composerFocused, isEditable: editable, isComposing: $isComposing,
                           accessibilityID: "room-message-composer", onSend: send)
+                .onAppear { if editable { store.appeared(in: chat.id, input: true) } }
                 .contentShape(.rect)
                 .gesture(RoomDictationPressGesture { inputPress = $0 })
                 .accessibilityHint("Touch and hold to dictate into the draft.")

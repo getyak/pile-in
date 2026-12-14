@@ -1,0 +1,32 @@
+import { Reply, X } from "lucide-react";
+import { useI18n } from "./use-i18n";
+
+export type ReplyTarget = { id: string; name: string; text: string };
+
+export function ReplyAction({ onReply }: { onReply(): void }) {
+  const { t } = useI18n();
+  return <button type="button" className="im-icon" aria-label={t("timeline.action.reply")}
+    title={t("timeline.action.reply")} data-testid="im-reply-message" onClick={onReply}><Reply size={15} /></button>;
+}
+
+export function ReplyPreview({ name, text, cancel }: { name: string; text: string; cancel(): void }) {
+  const { t } = useI18n();
+  return <div className="im-composer-reply is-quote" data-testid="im-reply-preview">
+    <span><strong>{t("matrixchat.reply.label", { name })}</strong><small>{text.slice(0, 90)}</small></span>
+    <button type="button" className="im-icon" data-testid="im-cancel-reply" aria-label={t("matrixchat.reply.cancel")}
+      onClick={cancel}><X size={16} /></button>
+  </div>;
+}
+
+export function jumpToQuote(root: HTMLElement | null, id: string) {
+  const original = root?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
+  original?.scrollIntoView({ block: "center" });
+  original?.focus({ preventScroll: true });
+}
+
+export function ReplyQuote({ target, jump }: { target: ReplyTarget; jump(root: HTMLElement | null, id: string): void }) {
+  return <button type="button" className="im-reply-quote im-reply-jump" data-testid="im-reply-quote"
+    data-reply-to={target.id} onClick={event => jump(event.currentTarget.closest<HTMLElement>(".im-timeline, .web-chat-scroll, .runner-timeline"), target.id)}>
+    <span className="im-quote-text"><bdi className="im-quote-author">{target.name}</bdi>{" "}{target.text.trim()}</span>
+  </button>;
+}

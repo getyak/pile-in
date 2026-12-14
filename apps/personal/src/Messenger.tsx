@@ -1,4 +1,6 @@
-import { FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
+import { ReplyPreview } from "./MessageReply";
+import { useWarmInbox } from "./FriendsAccount";
+import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import { AgentMessageList, ConversationHeader } from "./AgentConversation";
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
@@ -255,6 +257,15 @@ function Messenger() {
   const [selected, setSelected] = useState<string | null>(selectedId);
   const currentId = useRef(selected); currentId.current = selected;
   const [thread, setThread] = useState<Thread | null>(null);
+  // Avoid parsing an entire conversation from localStorage on every click.
+  const recentThreads = useRef(new Map<string, Thread>());
+  const rememberThread = useCallback((value: Thread) => {
+    const recent = recentThreads.current;
+    recent.delete(value.id);
+    recent.set(value.id, value);
+    if (recent.size > 8) recent.delete(recent.keys().next().value!);
+    write(`thread.${value.id}`, value);
+  }, []);
   const [draft, setDraftState] = useState<Draft>(() => selected ? savedDraft(selected) : emptyDraft());
   const draftRef = useRef(draft); draftRef.current = draft;
   const [error, setError] = useState(""), [draftWarning, setDraftWarning] = useState(false);
@@ -500,7 +511,7 @@ function Messenger() {
     const sequence = ++threadFetch.current;
     const result = await api<Thread>(`/threads/${id}`);
     if (mounted.current && currentId.current === id && sequence === threadFetch.current) {
-      setThread(result); write(`thread.${id}`, result);
+      setThread(result); rememberThread(result);
       setData(current => current ? { ...current, threads: current.threads.map(item => item.id === id ? { ...item, status: result.status, updatedAt: result.updatedAt, attentionKind: result.attentionKind, pendingApprovals: result.decisions.filter(decision => decision.state === "pending").length, unreadCount: result.unreadCount ?? item.unreadCount, readSequence: result.readSequence ?? item.readSequence, readBaseline: result.readBaseline ?? item.readBaseline, readHeadMessageId: result.readHeadMessageId ?? item.readHeadMessageId, lastMessage: result.messages.at(-1) ? { text: result.messages.at(-1)!.text, contactId: result.messages.at(-1)!.contactId } : null } : item) } : current);
     }
     return result;
@@ -609,7 +620,7 @@ function Messenger() {
         }
       }
     }
-    setThread(read(`thread.${id}`, null)); setDraftState(nextDraft);
+    setThread(recentThreads.current.get(id) ?? read(`thread.${id}`, null)); setDraftState(nextDraft);
     draftRef.current = nextDraft; setError(""); setReading(null); setDetails(false); setMessageLimit(80); nearBottom.current = !fromNotification; setNewMessages(false);
     if (push) { const url = new URL(location.href); url.hash = ""; url.searchParams.delete("workspace"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.searchParams.set("thread", id); history.pushState(null, "", url); }
     if (id !== "new") return loadThread(id).catch(e => {
@@ -1080,7 +1091,7 @@ function Messenger() {
         if (settled.target) persistDraft(result.id, { ...settled.target, mode: settled.target.mode || request.body.mode as Draft["mode"], connectionId: settled.target.connectionId ?? request.body.connectionId as string | undefined });
         if (ownsView) openThread(result.id);
       } else persistDraft(id, remaining);
-      if (currentId.current === result.id) { setThread(result); write(`thread.${result.id}`, result); }
+      if (currentId.current === result.id) { setThread(result); rememberThread(result); }
       refreshSafely();
     } catch (e) {
       const rejected = e instanceof RequestError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.code !== "idempotency_conflict";
@@ -1521,6 +1532,8 @@ function Messenger() {
   }
   const friendPreferences = new Map(friendsState?.contactPreferences?.map(value => [value.code, value]));
   const canReport = friendsActorCode && supportsFeedback(friendsState?.officialFeedback, friendsState?.origin);
+  useWarmInbox();
+  useWarmFeedback(canReport ? friendsActorCode : undefined);
   const activeFriend = friendsChat && friendsChat.actorCode === friendsActorCode && friendsChat.origin === friendsState?.origin
     ? canReport && friendsChat.code === feedbackContact.code ? feedbackContact : officialFriends.get(friendsChat.code) ?? friendsState?.devicePeers?.find(peer => peer.code === friendsChat.code) : undefined;
   useEffect(() => {
@@ -2093,7 +2106,7 @@ function Messenger() {
         </header>
         <div className="friends-row" role="status" data-testid="im-group-connection">
           {managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"
-            ? translate("messenger.modal.matrixConnecting")
+            ? <Loader2 size={16} className="working" aria-label={translate("messenger.modal.matrixConnecting")} />
             : <>
               {translate("messenger.modal.matrixNotConnected")}
               <button type="button" className="friends-button" data-testid="im-group-retry" onClick={() => {
@@ -2143,7 +2156,7 @@ function Messenger() {
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
         <ConversationHeader onClose={() => setMobileDetail(false)} toolbar={focusControl}>
-          <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : translate("messenger.header.opening")} status={headerStatus}
+          <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : data?.threads.find(item => item.id === selected)?.title ?? ""} status={headerStatus}
             portrait={<Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
             testId="im-chat-info" onOpen={() => thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
           <div className="im-header-actions">
@@ -2167,7 +2180,7 @@ function Messenger() {
         {thread?.kind === "group" && <ChatPins scope={thread.id} entries={threadPinEntries(thread, contacts)}
           onOpen={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
         {thread?.taskTeam && <TaskTeamProgress key={thread.id} thread={thread} onUpdated={saved => {
-          setThread(saved); write(`thread.${saved.id}`, saved);
+          setThread(saved); rememberThread(saved);
           if (saved.taskTeam?.finishedAt) openThread(saved.taskTeam.sourceThreadId);
           void refresh();
         }} />}
@@ -2225,7 +2238,8 @@ function Messenger() {
                 onClick={() => void withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}
-          {replyMessage && <div className="im-composer-reply is-quote"><span><strong>{translate("matrixchat.reply.label", { name: replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant") })}</strong><small>{replyMessage.text.slice(0, 90)}</small></span><IconButton label={translate("matrixchat.reply.cancel")} onClick={() => editDraft({ replyTo: undefined })}><X size={16} /></IconButton></div>}
+          {replyMessage && <ReplyPreview text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
+            name={replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant")} />}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
@@ -2382,7 +2396,7 @@ function Messenger() {
       contacts={groupContacts}
       inviteFriends={inviteFriends} onInviteFriend={friend => { setGroupInviteFriend(friend); setPlayOpen(true); }}
       onOpenProfile={person => setProfileId(person.id)} initialMembers={initialGroupMembers}
-      onClose={() => setGroupEditor(null)} onSaved={async saved => { setGroupEditor(null); if (currentId.current === saved.id) { setThread(saved); write(`thread.${saved.id}`, saved); } else openThread(saved.id); await refresh(); }} />}
+      onClose={() => setGroupEditor(null)} onSaved={async saved => { setGroupEditor(null); if (currentId.current === saved.id) { setThread(saved); rememberThread(saved); } else openThread(saved.id); await refresh(); }} />}
     {shareCard && <Modal title={translate("messenger.contact.shareAgent")} className="im-dialog im-agent-share-dialog" onClose={() => setShareCardId(undefined)}>
       <AgentShareControls key={shareCard.id} contact={shareCard} openConfiguration={() => { setShareCardId(undefined); setProfileId(shareCard.id); setContactEditor(shareCard); }} />
     </Modal>}
