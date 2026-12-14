@@ -3,8 +3,9 @@ import type { ConversationOrganization, ConversationPreferenceField } from "./co
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 
-export function WebConversationOptions({ organization, conversation, title, inHeader = false, reading }: {
+export function WebConversationOptions({ organization, conversation, title, inHeader = false, reading, earlier, later }: {
   organization: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
+  earlier?: string; later?: string;
   reading?: { unread: boolean; pending: boolean; toggle(): void };
 }) {
   useI18n();
@@ -38,7 +39,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
           reading.toggle();
         }}>{reading.unread ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
       {key && preference?.pinned && ([-1, 1] as const).map(direction => {
-        const other = organization.neighbor(key, direction);
+        const other = direction === -1 ? earlier : later;
         if (!other) return null;
         return <button type="button" className="web-button" key={direction} disabled={pending || organization.pending.has(other)}
           data-testid={direction === -1 ? "web-pin-earlier" : "web-pin-later"}

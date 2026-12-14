@@ -284,6 +284,12 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       setSaveError(false);
     } catch { setSaveError(true); }
   };
+  const removeDevicePin = (id: string) => {
+    const latest = readPins();
+    const ids = defaultPin && defaultPin !== id && !latest.defaults.includes(defaultPin)
+      ? [defaultPin, ...latest.ids.filter(item => item !== defaultPin)] : latest.ids;
+    save(ids.filter(item => item !== id), latest.defaults);
+  };
   // Older builds could pin locally before the signed-in snapshot or source
   // registration arrived. Import only a row that resolves in this account.
   // A persisted false (including an unpin on another device) always wins.
@@ -301,9 +307,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       attempted.current.add(claim);
       importing.current = true;
       void organization.update(key, "pinned", true).then(saved => {
-        if (!saved) return;
-        const latest = readPins();
-        save(latest.ids.filter(item => item !== id), latest.defaults);
+        if (saved) removeDevicePin(id);
       }).finally(() => { importing.current = false; });
       break;
     }
@@ -316,10 +320,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       return;
     }
     if (await organization.update(key, "pinned", !pinnedIds.has(chat.id)) && pinnedOnDevice.has(chat.id)) {
-      const latest = readPins();
-      const ids = defaultPin && defaultPin !== chat.id && !latest.defaults.includes(defaultPin)
-        ? [defaultPin, ...latest.ids.filter(id => id !== defaultPin)] : latest.ids;
-      save(ids.filter(id => id !== chat.id), latest.defaults);
+      removeDevicePin(chat.id);
     }
   };
   const restoreFocus = (id: string, trigger: HTMLElement) => requestAnimationFrame(() => {

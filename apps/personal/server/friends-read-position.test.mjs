@@ -480,6 +480,15 @@ test('an archived received conversation remains reachable beyond the first accou
   });
   assert.equal(tail.invitations.length, 1);
   assert.notEqual(tail.invitations[0].conversationId, old.conversationId);
+  const directoryKey = 'directory-shared/' + tail.invitations[0].conversationId;
+  await recipient.act('conversation-preferences-set', {
+    actorCode: recipient.code, key: directoryKey, version: 0, field: 'pinned', value: true,
+  });
+  const fresh = await newDevice.act();
+  assert.equal(fresh.receivedConversations.nextCursor, undefined);
+  assert.ok(fresh.receivedConversations.invitations.some(row => row.conversationId === tail.invitations[0].conversationId));
+  assert.ok(fresh.agentDirectoryPins.some(row => row.key === directoryKey && row.pinned));
+  assert.ok(!fresh.dialogList.find(row => row.key === 'shared/' + tail.invitations[0].conversationId).pinOrder);
 });
 
 test('read positions require verified sessions and an exact request scope', async t => {

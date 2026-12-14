@@ -4915,6 +4915,16 @@ final class RoomStore {
         }
     }
 
+    private func directoryPin(for id: String) -> RoomAgentPin? {
+        let key = RoomAgentPin.key(for: id)
+        if let pin = directoryPins[key] { return pin }
+        // Only the first page supplies unmodified directory entries. A received
+        // Agent opened from a later page is still eligible for its first write.
+        guard contactState?.agentDirectoryPins != nil, id.hasPrefix("shared/"),
+              sharedCards[id]?.canRead == true else { return nil }
+        return RoomAgentPin(key: key, version: 0, pinned: false)
+    }
+
     func directoryPinRank(_ id: String) -> Int {
         directoryPinRanks[RoomAgentPin.key(for: id)] ?? Int.max
     }
@@ -4954,7 +4964,7 @@ final class RoomStore {
         var updated = previous
         updated.apply(action)
         guard updated != previous else { return }
-        if case .agent(let id) = entry, let pin = directoryPins[RoomAgentPin.key(for: id)], previous.pinned != updated.pinned {
+        if case .agent(let id) = entry, let pin = directoryPin(for: id), previous.pinned != updated.pinned {
             let desired = updated.pinned
             Task { await saveAgentPin(pin, value: desired, sessionID: sessionID) }
             if action == .pin && pin.version > 0 { return }
@@ -5021,15 +5031,7 @@ final class RoomStore {
         RoomDialogPosition.precedes(left, right, in: dialogPositions ?? [:])
     }
 
-    func pinNeighbor(_ preference: RoomConversationPreference, offset: Int) -> RoomConversationPreference? {
-        guard preference.pinned, let positions = dialogPositions, positions[preference.key]?.pinOrder != nil else { return nil }
-        let pins = chats.compactMap { organization(of: $0) }.filter {
-            $0.pinned && $0.archived == preference.archived && positions[$0.key]?.pinOrder != nil
-        }.sorted { (positions[$0.key]?.pinOrder ?? 0) > (positions[$1.key]?.pinOrder ?? 0) }
-        guard let index = pins.firstIndex(where: { $0.key == preference.key }),
-              pins.indices.contains(index + offset) else { return nil }
-        return pins[index + offset]
-    }
+    var canMovePins: Bool { dialogPositions != nil }
 
     func swapPins(_ first: RoomConversationPreference, _ second: RoomConversationPreference, sessionID: UUID) async {
         struct Reply: Decodable { let revision: Int }

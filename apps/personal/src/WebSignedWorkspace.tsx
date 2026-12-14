@@ -669,7 +669,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
   const noMatches = !showGuide && !showOfficialAgent && !showOfficialWelcome && pinned.length === 0 && dialogs.length === 0 && recent.length === 0 &&
     !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
   const filterActive = Boolean(term || unreadOnly || archived);
-  const renderRow = (kind: InboxKind, row: InboxRow) => {
+  const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
     const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
     const active = official ? officialSelection
@@ -734,6 +734,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
         dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={label}
+      earlier={organization.ordered && pinIndex !== undefined ? pinned[pinIndex - 1]?.row.preferenceKey : undefined}
+      later={organization.ordered && pinIndex !== undefined ? pinned[pinIndex + 1]?.row.preferenceKey : undefined}
       reading={key ? { unread: hasUnread(kind, row), pending: reading.pending.has(key), toggle: () => {
         void reading.mark(key, !hasUnread(kind, row), row.readSequence).then(saved => {
           if (saved && kind === "agent") onRead();
@@ -813,7 +815,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
             onClick={clearFilters}>{t("webworkspace.empty.showAll")}</button>}
         </div>}
         {pinned.length > 0 && <section aria-label={t("chatlist.pinned.group")} data-testid="web-chat-pinned-section"><h2>{t("webworkspace.section.pinned")}</h2>
-          <ul>{pinned.map(({ kind, row }) => renderRow(kind, row))}</ul>
+          <ul>{pinned.map(({ kind, row }, index) => renderRow(kind, row, index))}</ul>
         </section>}
         {dialogs.length > 0 && <section data-testid="web-chat-dialogs"><h2>{t("chatlist.section.recent")}</h2>
           <ul>{dialogs.map(({ kind, row }) => renderRow(kind, row))}</ul>

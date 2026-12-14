@@ -516,7 +516,7 @@ export class AgentCardSharing {
     const notDeclined = `AND NOT EXISTS (SELECT 1 FROM agent_card_declines decision
       WHERE decision.card_id=card.id AND decision.account=:account)`;
     const pinnedConversation = `EXISTS (SELECT 1 FROM agent_card_conversations c
-      JOIN friend_conversation_preferences p ON p.owner=c.account AND p.key='shared/'||c.id AND p.pinned=1
+      JOIN inbox_preferences p ON p.owner=c.account AND p.key IN ('shared/'||c.id,'directory-shared/'||c.id) AND p.pinned=1
       WHERE c.card_id=card.id AND c.account=:account)`;
     const visible = ownerCode ? `AND card.owner=:ownerCode ${notDeclined}`
       : scope === 'pending' ? `${notDeclined} AND NOT ${opened}`

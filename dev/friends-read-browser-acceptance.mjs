@@ -213,6 +213,12 @@ try {
   await expect(pinnedRows(page).first().filter({ has: group(page) })).toBeVisible();
   await focus(readerPage);
   await expect(pinnedRows(readerPage).first().filter({ has: group(readerPage) })).toBeVisible();
+  const searchPins = readerPage.getByTestId('web-conversation-search');
+  await searchPins.fill('Read position group');
+  await expect(pinnedRows(readerPage)).toHaveCount(1);
+  await expect(readerPage.getByTestId('web-pin-later')).toHaveCount(0);
+  await searchPins.clear();
+  await expect(pinnedRows(readerPage)).toHaveCount(2);
   await pinnedRows(readerPage).first().getByTestId('web-chat-organization-menu').click();
   await readerPage.getByTestId('web-pin-later').click();
   await expect(pinnedRows(readerPage).first().filter({ has: direct(readerPage) })).toBeVisible();

@@ -737,7 +737,7 @@ private struct RoomChatList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
-                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat))
+                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned))
                     }
                 }
                 .accessibilityIdentifier("room-chat-pinned")
@@ -844,15 +844,16 @@ private struct RoomChatList: View {
         }
     }
 
-    private func chatActions(_ chat: RoomChat) -> [RoomRowAction] {
+    private func chatActions(_ chat: RoomChat, pins: [RoomChat] = []) -> [RoomRowAction] {
         let sessionID = store.accountSessionID
         var actions: [RoomRowAction] = []
         if let preference = store.organization(of: chat), !store.organizationPending(for: chat) {
             actions.append(.pin("room-chat-pin", pinned: preference.pinned) {
                 Task { await store.organize(chat, field: .pinned, value: !preference.pinned, sessionID: sessionID) }
             })
-            for offset in [-1, 1] {
-                if let other = store.pinNeighbor(preference, offset: offset) {
+            if store.canMovePins, let index = pins.firstIndex(where: { $0.id == chat.id }) {
+                for offset in [-1, 1] where pins.indices.contains(index + offset) {
+                    guard let other = store.organization(of: pins[index + offset]) else { continue }
                     actions.append(.init(id: offset < 0 ? "room-pin-earlier" : "room-pin-later",
                                          title: offset < 0 ? "Move earlier" : "Move later",
                                          symbol: offset < 0 ? "arrow.up" : "arrow.down") {

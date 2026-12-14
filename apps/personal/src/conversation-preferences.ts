@@ -26,11 +26,6 @@ export function useConversationPreferences(actorCode: string | undefined) {
       (b?.activityAt ?? rightTime) - (a?.activityAt ?? leftTime) ||
       (left && right ? (left < right ? -1 : left > right ? 1 : 0) : 0);
   };
-  const neighbor = (key: string, direction: -1 | 1) => {
-    const pins = dialogs?.filter(row => row.pinOrder && preferences?.get(row.key)?.archived === preferences?.get(key)?.archived);
-    const index = pins?.findIndex(row => row.key === key) ?? -1;
-    return index < 0 ? undefined : pins?.[index + direction]?.key;
-  };
   const workspaceIds = new Set(state?.conversationPreferenceSources);
   const available = (key?: string): key is string => Boolean(preferences && key &&
     (!key.startsWith("workspace/") || workspaceIds.has(key.split("/")[1]!)));
@@ -69,7 +64,7 @@ export function useConversationPreferences(actorCode: string | undefined) {
     field === "muted" && !canMute(key) ? Promise.resolve(false) : write(key, "conversation-preferences-set", { field, value });
   const swap = (key: string, other: string) =>
     write(key, "conversation-pins-swap", { other, otherVersion: preferences?.get(other)?.version }, other);
-  return { actorCode, preferences, directory, available, canMute, pending, update, ordered, positions, compare, neighbor, swap, error: failure?.actor === actorCode ? failure?.message : undefined };
+  return { actorCode, preferences, directory, available, canMute, pending, update, ordered, positions, compare, swap, error: failure?.actor === actorCode ? failure?.message : undefined };
 }
 
 export type ConversationOrganization = ReturnType<typeof useConversationPreferences>;
