@@ -1254,7 +1254,7 @@ struct RoomChatView: View {
 
     @ViewBuilder
     private var emptyChat: some View {
-        if store.messages[chat.id] == nil {
+        if store.messages[chat.id] == nil && (chat.kind != .agent || attemptedLoad) {
             Group {
                 if attemptedLoad {
                     Text("Messages unavailable. Pull down to try again.")

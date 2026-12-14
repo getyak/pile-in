@@ -458,6 +458,9 @@ final class RoomStore {
     @ObservationIgnored private var confirmedHistory: [String: String] = [:]
     @ObservationIgnored private var accountWorkspaceIndex: [String: AccountWorkspaceThread] = [:]
     @ObservationIgnored private var accountWorkspaceRecent: [String: AccountWorkspaceThread] = [:]
+    // A list preview and an opened chat can await the same source Mac. Navigating
+    // away must not discard a reply already on its way through the relay.
+    @ObservationIgnored private var relayReads: [String: (id: UUID, route: AccountWorkspaceAgentRoute, task: Task<Bool, Never>)] = [:]
     @ObservationIgnored private var agentDetailLoads: [String: UUID] = [:]
     @ObservationIgnored private var sourceHistoryEpochs: [String: UUID] = [:]
     @ObservationIgnored private var removedPairedThreads: Set<String> = []
@@ -2305,11 +2308,26 @@ final class RoomStore {
 
     private func loadAccountWorkspaceMessages(_ chatID: String, threadID: String, route: AccountWorkspaceAgentRoute,
                                               account current: AccountCredentials) async -> Bool {
+        if let pending = relayReads[chatID], pending.route == route, agentDetailLoads[chatID] == pending.id {
+            return await pending.task.value
+        }
+        relayReads[chatID]?.task.cancel()
         let attempt = UUID()
         agentDetailLoads[chatID] = attempt
-        defer {
-            if agentDetailLoads[chatID] == attempt { agentDetailLoads.removeValue(forKey: chatID) }
+        let task = Task {
+            guard !Task.isCancelled, agentDetailLoads[chatID] == attempt, account?.token == current.token else { return false }
+            return await readRelayTimeline(chatID, threadID: threadID, route: route, account: current, attempt: attempt)
         }
+        relayReads[chatID] = (attempt, route, task)
+        defer {
+            if relayReads[chatID]?.id == attempt { relayReads[chatID] = nil }
+            if agentDetailLoads[chatID] == attempt { agentDetailLoads[chatID] = nil }
+        }
+        return await task.value
+    }
+
+    private func readRelayTimeline(_ chatID: String, threadID: String, route: AccountWorkspaceAgentRoute,
+                                   account current: AccountCredentials, attempt: UUID) async -> Bool {
         do {
             let thread = try await accountWorkspaceThread(.read(threadID: threadID, clientID: UUID().uuidString),
                                                          route: route, account: current)
@@ -2562,12 +2580,12 @@ final class RoomStore {
 
     private func persistLocalTimeline(_ chat: RoomChat, account current: AccountCredentials) {
         guard account?.token == current.token, let scope = localHistoryScope(chat),
-              let rows = messages[chat.id], !rows.isEmpty else { return }
+              let rows = messages[chat.id], chat.kind == .agent || !rows.isEmpty else { return }
         var cached = RoomCachedTimeline(scope: scope, messages: rows,
                                         olderCursor: friendsMessageHistory[chat.id]?.cursor)
         cached.historyVersion = confirmedHistory[chat.id]
         cached.replySequence = renderedAgentReadTails[chat.id]?.sequence
-        guard !cached.messages.isEmpty, lastCachedTimelines[chat.preferenceKey] != cached else { return }
+        guard rows.isEmpty || !cached.messages.isEmpty, lastCachedTimelines[chat.preferenceKey] != cached else { return }
         if lastCachedTimelines.count >= 24 { lastCachedTimelines.removeAll() }
         lastCachedTimelines[chat.preferenceKey] = cached
         saveLocalValue(cached, key: "timeline/" + chat.preferenceKey, account: current)
@@ -5806,6 +5824,8 @@ final class RoomStore {
         historyVersions = [:]
         confirmedHistory = [:]
         accountWorkspaceRecent = [:]
+        for read in relayReads.values { read.task.cancel() }
+        relayReads.removeAll()
         agentDetailLoads = [:]
         deniedWorkspaceHistory = []
         sourceHistoryEpochs = [:]
@@ -5861,6 +5881,7 @@ final class RoomStore {
         for key in affected {
             messages.removeValue(forKey: key)
             friendsMessageHistory.removeValue(forKey: key)
+            relayReads.removeValue(forKey: key)?.task.cancel()
             agentDetailLoads.removeValue(forKey: key)
             lastCachedTimelines.removeValue(forKey: key)
         }
@@ -5912,6 +5933,7 @@ final class RoomStore {
             return
         }
         deniedWorkspaceHistory.insert(chatID)
+        relayReads.removeValue(forKey: chatID)?.task.cancel()
         agentDetailLoads.removeValue(forKey: chatID)
         messages.removeValue(forKey: chatID)
         removeLocalTimeline(chatID)
