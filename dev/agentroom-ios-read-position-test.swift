@@ -36,5 +36,18 @@ struct ReadPositionCapabilityTest {
                      "A later manual mark must survive an older open.")
         precondition(entered?.matches(.init(key: "direct/peer", version: 4, manualUnread: false, sequence: nil), sessionID: sessionID) == false)
         precondition(entered?.matches(manual, sessionID: UUID()) == false)
+
+        let swipe = RoomConversationReadAction(key: "direct/peer", operation: .markUnread, sessionID: sessionID, version: 3)
+        let quick = RoomManualUnreadRequest(swipe)!
+        precondition(quick.visit() == nil && quick.visited)
+        precondition(quick.confirm(manual) == entered, "An early visit must wait for this swipe's acknowledgement.")
+        let delayed = RoomManualUnreadRequest(swipe)!
+        precondition(delayed.confirm(manual) == nil)
+        precondition(delayed.visit() == entered, "A late first render must still clear this swipe.")
+        let foreign = RoomManualUnreadRequest(swipe)!
+        _ = foreign.visit()
+        precondition(foreign.confirm(.init(key: "direct/peer", version: 5, manualUnread: true, sequence: nil)) == nil)
+        precondition(foreign.confirm(.init(key: "direct/other", version: 4, manualUnread: true, sequence: nil)) == nil)
+        precondition(foreign.confirm(nil) == nil)
     }
 }

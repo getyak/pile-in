@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useI18n } from "./use-i18n";
+import { useFriendsAccount } from "./FriendsAccount";
+import { friendAction, friendError } from "./friend-api";
 import { Modal } from "./ConversationPanels";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import { WebOwnedAgentSources } from "./WebOwnedAgentSources";
@@ -11,9 +13,10 @@ type OwnedWorkspaceAgent = { sourceId: string; sourceName: string; agentId: stri
 
 export type OwnedWorkspaceTarget = OwnedWorkspaceAgent & { threadId: string; title: string };
 
-export function DesktopOwnedConversation({ actorCode, chat, appearance, toolbar, onBack, onSessionChanged, onConversationReady }: {
+export function DesktopOwnedConversation({ actorCode, chat, appearance, indexedVersion, toolbar, onBack, onSessionChanged, onConversationReady }: {
   actorCode: string;
   chat: OwnedWorkspaceTarget;
+  indexedVersion?: string;
   appearance?: SyncedAgentAppearance | null;
   toolbar: ReactNode;
   onBack: () => void;
@@ -22,8 +25,37 @@ export function DesktopOwnedConversation({ actorCode, chat, appearance, toolbar,
 }) {
   return <div className="im-owned-workspace-chat im-owned-workspace-pane" data-testid="im-owned-workspace-chat">
     <WebOwnedWorkspaceChat actorCode={actorCode} sourceId={chat.sourceId} sourceName={chat.sourceName} agentId={chat.agentId}
-      initialThreadId={chat.threadId} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} returnToInbox onClose={onBack}
+      initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} returnToInbox onClose={onBack}
       onSessionChanged={onSessionChanged} onConversationReady={onConversationReady} />
+  </div>;
+}
+
+function HistorySync({ actorCode, sourceId }: { actorCode: string; sourceId: string }) {
+  const { t } = useI18n();
+  const { state, refresh } = useFriendsAccount();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState("");
+  const origin = state?.origin;
+  if (!origin || state.profile?.code !== actorCode || state.localOwnedWorkspaceId !== sourceId ||
+      state.localHistorySync === undefined) return null;
+  async function change(enabled: boolean) {
+    setSaving(true);
+    setFailure("");
+    try {
+      await friendAction("local-history-sync", { sourceId, origin, expectedProfileCode: actorCode, enabled });
+      await refresh({ fresh: true });
+    } catch (error) {
+      setFailure(friendError(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <div className="im-history-sync">
+    <label><input type="checkbox" role="switch" data-testid="im-history-sync" checked={state.localHistorySync}
+      disabled={saving} aria-describedby="history-sync-scope" onChange={event => void change(event.target.checked)} />
+      {t("webworkspace.owned.historySync")}</label>
+    <small id="history-sync-scope">{t("webworkspace.owned.historyScope", { origin })}</small>
+    {failure && <p role="alert">{failure}</p>}
   </div>;
 }
 
@@ -41,6 +73,7 @@ export function DesktopOwnedWorkspaces({ actorCode, localSourceId, onClose, onSe
       <WebOwnedWorkspaceChat actorCode={actorCode} sourceId={chat.sourceId} sourceName={chat.sourceName} agentId={chat.agentId}
         onSessionChanged={onSessionChanged} onClose={() => setChat(undefined)} />
     </div> : <div className="im-owned-workspace-catalog" data-testid="im-owned-workspace-catalog">
+      {localSourceId && <HistorySync key={localSourceId} actorCode={actorCode} sourceId={localSourceId} />}
       <WebOwnedAgentSources actorCode={actorCode} desktop localSourceId={localSourceId} onSessionChanged={onSessionChanged}
         onOpenChat={(sourceId, agentId, sourceName) => setChat({ sourceId, agentId, sourceName })} />
     </div>}

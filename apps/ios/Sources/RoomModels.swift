@@ -153,6 +153,32 @@ struct RoomConversationOpenRead: Hashable, Sendable {
     }
 }
 
+// A visit can arrive before the server acknowledges this device's swipe.
+// Only the response to this exact request can authorize clearing its reminder.
+@MainActor
+final class RoomManualUnreadRequest {
+    let id = UUID()
+    let action: RoomConversationReadAction
+    private(set) var visited = false
+    private var ticket: RoomConversationOpenRead?
+
+    init?(_ action: RoomConversationReadAction) {
+        guard action.operation == .markUnread, action.version != nil else { return nil }
+        self.action = action
+    }
+
+    func visit() -> RoomConversationOpenRead? {
+        visited = true
+        return ticket
+    }
+
+    func confirm(_ read: RoomConversationRead?) -> RoomConversationOpenRead? {
+        guard let read, read.key == action.key, read.version > 0, read.version - 1 == action.version else { return nil }
+        ticket = RoomConversationOpenRead(read: read, sessionID: action.sessionID)
+        return visited ? ticket : nil
+    }
+}
+
 struct RoomAgent: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let name: String
@@ -1391,6 +1417,8 @@ struct RoomCachedTimeline: Codable, Equatable, Sendable {
     let scope: String
     let messages: [RoomMessage]
     let olderCursor: String?
+    var historyVersion: String?
+    var replySequence: Int?
 
     init(scope: String, messages: [RoomMessage], olderCursor: String?) {
         self.scope = scope
@@ -1483,7 +1511,8 @@ struct SourceState: Decodable, Sendable {
             let textAttachments: [RoomOwnedTextAttachmentSummary]
 
             let reactions: [RoomFriendReaction]?
-            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments, reactions }
+            let outgoingClientId: String?
+            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments, reactions, outgoingClientId }
 
             init(from decoder: any Decoder) throws {
                 let value = try decoder.container(keyedBy: CodingKeys.self)
@@ -1492,6 +1521,7 @@ struct SourceState: Decodable, Sendable {
                 text = try value.decode(String.self, forKey: .text)
                 createdAt = try value.decodeIfPresent(Date.self, forKey: .createdAt)
                 reactions = try value.decodeIfPresent([RoomFriendReaction].self, forKey: .reactions)
+                outgoingClientId = try value.decodeIfPresent(String.self, forKey: .outgoingClientId)
                 let attachments = try? value.decode([RoomOwnedTextAttachmentSummary].self, forKey: .textAttachments)
                 textAttachments = Array((attachments ?? []).prefix(20).filter(\.isValid))
             }
@@ -1702,9 +1732,18 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
 
         var appearance: RoomAgentAppearance? = nil
 
+        var historyVersion: String? = nil
+
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }
 
+    struct Cursor: Decodable, Hashable, Sendable {
+        let updatedAt: Int
+        let sourceId: String
+        let threadId: String
+    }
+    let snapshot: String?
+    let nextCursor: Cursor?
     let threads: [Entry]
 }
 

@@ -30,6 +30,8 @@ const conflicted = () => new APIError(409, 'owned_workspace_changed', t('servere
 const offline = () => new APIError(503, 'owned_workspace_offline', t('servererrors.ownedWorkspaceOffline'));
 
 export const ownedWorkspaceRelayActions = {
+  'owned-history-read': ['actorCode', 'sourceId', 'agentId', 'threadId', 'beforeMessageId', 'afterHash'],
+  'owned-history-append': ['actorCode', 'sourceId', 'agentId', 'threadId', 'generation', 'previousHash', 'messages', 'complete'],
   'owned-workspace-submit': ['actorCode', 'sourceId', 'agentId', 'threadId', 'operation', 'clientId', 'text',
     'decisionId', 'reviewRequestId', 'version', 'choice', 'beforeMessageId', 'messageId', 'runId'],
   'owned-workspace-result': ['actorCode', 'sourceId', 'requestId', 'clientId', 'agentId', 'threadId'],
@@ -44,7 +46,7 @@ export const ownedWorkspaceRelayActions = {
   'owned-workspace-send-finish': ['actorCode', 'sourceId', 'epoch', 'claim', 'clientId', 'agentId', 'threadId', 'result'],
 };
 
-const publisherActions = new Set(['owned-workspace-claim', 'owned-workspace-authorize-answer', 'owned-workspace-finish',
+const publisherActions = new Set(['owned-history-append', 'owned-workspace-claim', 'owned-workspace-authorize-answer', 'owned-workspace-finish',
   'owned-workspace-withdraw', 'owned-workspace-send-claim', 'owned-workspace-send-finish']);
 
 function validate(value, pattern) {
@@ -294,6 +296,8 @@ export class OwnedWorkspaceRelay {
       const agents = new Set(JSON.parse(source.agents).map(agent => agent.id));
       const sessionHash = digest(token);
       switch (input.action) {
+        case 'owned-history-read':
+        case 'owned-history-append': return this.syncHistory(source, agents, input, now);
         case 'owned-workspace-submit':
           if (!browser && (input.operation === 'approval-preview' || isWritingApproval(input.operation))) throw unavailable();
           return this.submit(source, agents, input, sessionHash, now);
@@ -312,6 +316,99 @@ export class OwnedWorkspaceRelay {
         default: throw invalid();
       }
     });
+  }
+
+  syncHistory(source, agents, input, now) {
+    const { agentId, threadId, beforeMessageId, afterHash } = input;
+    const append = input.action === 'owned-history-append';
+    const key = [source.owner, source.source_id, validate(threadId, identifier)];
+    const presence = this.presence(source, now);
+    if (!agents.has(validate(agentId, identifier)) || !presence?.enabled) throw unavailable();
+    const indexed = this.db.prepare(`SELECT t.* FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
+      ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
+      WHERE t.owner=? AND t.source_id=? AND t.thread_id=? AND t.agent_id=?`).get(...key, agentId);
+    if (!indexed?.history_version) throw unavailable();
+    const all = 'owner=? AND source_id=? AND thread_id=?';
+    const scope = all + ' AND staged=0';
+    const last = this.db.prepare(`SELECT position,hash,replies FROM workspace_history WHERE ${all} AND staged=?
+      ORDER BY position DESC LIMIT 1`);
+    const tail = last.get(...key, 0);
+    const empty = digest('');
+    const version = append ? indexed.history_version : tail?.hash ?? empty;
+    if (append) {
+      const { previousHash, messages, complete } = input;
+      if (input.generation !== indexed.generation) throw conflicted();
+      if (!Array.isArray(messages) || messages.length > 100 || typeof complete !== 'boolean' ||
+          !complete && !messages.length) throw invalid();
+      // Accept a lost final acknowledgment without ever rewriting a sealed generation.
+      if ((tail?.hash ?? empty) === version) {
+        this.db.prepare(`DELETE FROM workspace_history WHERE ${all} AND staged=1`).run(...key);
+        return { hash: version, complete: true };
+      }
+      const cursor = last.get(...key, 1) ?? tail;
+      let position = cursor?.position ?? 0, replies = cursor?.replies ?? 0;
+      if (previousHash === empty) {
+        this.db.prepare(`DELETE FROM workspace_history WHERE ${all} AND staged=1`).run(...key);
+        position = replies = 0;
+      } else if (!cursor || cursor.hash !== previousHash) throw conflicted();
+      const canonical = projectedResult({ thread: { id: threadId, title: indexed.title, agentId, messages } },
+        { agent_id: agentId, thread_id: threadId, operation: 'read' }).thread.messages;
+      let hash = previousHash;
+      const insert = this.db.prepare('INSERT OR IGNORE INTO workspace_history VALUES (?,?,?,?,?,?,?,?,1,?)');
+      for (const message of canonical) {
+        validate(message.id, identifier);
+        if (!Number.isFinite(Date.parse(message.createdAt))) throw invalid();
+        const payload = JSON.stringify(message);
+        hash = digest(hash + payload);
+        if (message.role === 'assistant') replies++;
+        if (!insert.run(...key, agentId, ++position, message.id, hash, payload, replies).changes) throw invalid();
+        if (hash === version && message !== canonical.at(-1)) throw invalid();
+      }
+      if (complete !== (hash === version)) throw conflicted();
+      if (complete) {
+        if (replies !== indexed.read_sequence) throw conflicted();
+        // Promote the verified suffix within this transaction. A reset beginning at
+        // position one replaces the whole transcript, including a reset to empty.
+        const start = this.db.prepare(`SELECT min(position) AS first FROM workspace_history WHERE ${all} AND staged=1`)
+          .get(...key).first ?? 1;
+        this.db.prepare(`DELETE FROM workspace_history WHERE ${scope} AND position>=?`).run(...key, start);
+        this.db.prepare(`UPDATE workspace_history SET staged=0 WHERE ${all} AND staged=1`).run(...key);
+        this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
+          WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
+        this.directory.bump(source.owner);
+      }
+      return { hash, complete };
+    }
+    if (beforeMessageId !== undefined && afterHash !== undefined) throw invalid();
+    if (!tail && indexed.history_version !== empty) return { pending: true };
+    const online = Boolean(presence.signed_in && now - presence.seen_at < heartbeatLifetime);
+    const base = { id: threadId, agentId, title: indexed.title, updatedAt: new Date(indexed.updated_at).toISOString() };
+    let end = (tail?.position ?? 0) + 1;
+    if (beforeMessageId !== undefined) {
+      const row = this.db.prepare(`SELECT position FROM workspace_history WHERE ${scope} AND message_id=?`)
+        .get(...key, validate(beforeMessageId, identifier));
+      if (!row) throw conflicted();
+      end = row.position;
+    } else {
+      base.readSequence = tail?.replies ?? 0;
+      base.readBaseline = Math.min(base.readSequence, indexed.read_baseline ?? 0);
+    }
+    const rows = this.db.prepare(`SELECT position,hash,payload FROM workspace_history
+      WHERE ${scope} AND position<? ORDER BY position DESC LIMIT 101`).all(...key, end);
+    const messages = [];
+    let remaining = 240_000;
+    for (const row of rows) {
+      if (afterHash !== undefined && row.hash === afterHash) {
+        return { online, version, delta: true, thread: { ...base, messages } };
+      }
+      remaining -= Buffer.byteLength(row.payload) + 1;
+      if (remaining < 0 || messages.length === 100) break;
+      messages.unshift(JSON.parse(row.payload));
+    }
+    // A new device, a rewritten prefix or a gap larger than a page needs a fresh tail.
+    const truncated = end > messages.length + 1;
+    return { online, version, thread: { ...base, messages,
+      ...(truncated && { truncated, historyCursor: messages[0].id }) } };
   }
 
   presence(source, now) {
@@ -633,7 +730,12 @@ export class OwnedWorkspaceRelay {
     if (existing && epoch < existing.epoch) throw conflicted();
     const remainsAvailable = input.offline === true && existing?.enabled === 1;
     this.db.prepare('DELETE FROM owned_workspace_requests WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
-    if (!remainsAvailable) this.sendQueue.withdraw(source, now);
+    if (!remainsAvailable) {
+      this.sendQueue.withdraw(source, now);
+      this.db.prepare('DELETE FROM workspace_history WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
+      this.db.prepare('UPDATE mobile_source_threads SET history_version=NULL WHERE owner=? AND source_id=?')
+        .run(source.owner, source.source_id);
+    }
     this.db.prepare(`INSERT INTO owned_workspace_presence (owner,source_id,epoch,seen_at,enabled,source_session)
       VALUES (?,?,?,0,?,NULL) ON CONFLICT(owner,source_id) DO UPDATE SET epoch=excluded.epoch,seen_at=0,
         enabled=excluded.enabled,source_session=NULL,approval_preview_seen_at=0,approval_decisions_seen_at=0`)

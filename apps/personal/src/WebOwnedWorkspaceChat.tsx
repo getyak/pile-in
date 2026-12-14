@@ -16,7 +16,7 @@ import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStat
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
-import { openOwnedWorkspaceThread, readOwnedAgentSources, readOwnedWorkspaceSendReceipt, webSessionChanged, type OwnedWorkspaceThread } from "./web-agent-api";
+import { readOwnedHistory, openOwnedWorkspaceThread, readOwnedAgentSources, readOwnedWorkspaceSendReceipt, webSessionChanged, type OwnedWorkspaceThread } from "./web-agent-api";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
 import { useConversationReading } from "./conversation-reading";
@@ -38,13 +38,14 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, indexedVersion, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
   agentId: string;
   deviceDraft?: string;
   initialThreadId?: string;
+  indexedVersion?: string;
   initialTitle?: string;
   initialDirectory?: string;
   appearance?: SyncedAgentAppearance | null;
@@ -84,6 +85,10 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const desktop = Boolean(desktopBridge());
   const { state: account, ownedWorkspaceHistory, getSnapshot } = useFriendsAccount();
   const accountOrigin = account?.origin;
+  const indexed = account?.ownedAgentThreads?.threads.find(entry =>
+    entry.sourceId === sourceId && entry.agentId === agentId && entry.id === threadId);
+  const historyVersion = indexed ? indexed.historyVersion : indexedVersion;
+  const [readingOlder, setReadingOlder] = useState(false);
   const historyCache = account?.auth?.signedIn && account.profile?.code === actorCode ? ownedWorkspaceHistory : undefined;
   const cachedThread = initialThreadId === undefined ? undefined : historyCache?.get(historyKey(sourceId, agentId, initialThreadId));
   const visibleThread = thread ?? cachedThread;
@@ -201,7 +206,10 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         }
         const threadId = confirmed?.threadId ?? threadRef.current?.id ?? initialThreadId ?? excerptAttemptRef.current?.threadId;
         if (pendingRef.current?.state === "unknown" && threadId === undefined) return;
-        const next = await openOwnedWorkspaceThread(actorCode, sourceId, agentId, threadId !== undefined
+        const page = threadId && historyVersion
+          ? await readOwnedHistory(actorCode, sourceId, agentId, threadId, controller.signal, threadRef.current) : undefined;
+        if (!current() || (historyVersion && !page)) return;
+        const next = page?.thread ?? await openOwnedWorkspaceThread(actorCode, sourceId, agentId, threadId !== undefined
           ? { operation: "read", threadId, clientId: crypto.randomUUID() }
           : { operation: "open", clientId: crypto.randomUUID() }, controller.signal);
         if (!current()) return;
@@ -210,12 +218,12 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           const key = historyKey(sourceId, agentId, next.id);
           const { id, title, messages, truncated } = next;
           historyCache.delete(key);
-          historyCache.set(key, { sourceId, id, title, messages, truncated });
+          historyCache.set(key, { sourceId, id, title, messages: messages.slice(-100), truncated: truncated || messages.length > 100 });
           const oldest = historyCache.keys().next().value;
           if (oldest !== undefined && historyCache.size > workspaceHistoryLimit) historyCache.delete(oldest);
         }
         replace(next);
-        setSourceOffline(false);
+        setSourceOffline(page?.online === false);
         onConversationReady?.(`workspace/${sourceId}/${next.id}`);
         if (confirmed) clearPending(true);
         setError("");
@@ -224,7 +232,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
       } finally {
         loading = false;
         if (!controller.signal.aborted && !pendingRef.current?.expiredDuringLookup && (pendingRef.current?.state !== "unknown" || threadRef.current || initialThreadId !== undefined)) {
-          timer = window.setTimeout(wake, 3500);
+          timer = window.setTimeout(wake, historyVersion && threadRef.current?.historyVersion === historyVersion ? 20000 : 3500);
         }
       }
     };
@@ -238,7 +246,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [actorCode, sourceId, agentId, initialThreadId, retry, clearPending, getSnapshot, historyCache, onConversationReady, report, replace, updatePending]);
+  }, [actorCode, sourceId, agentId, initialThreadId, historyVersion, retry, clearPending, getSnapshot, historyCache, onConversationReady, report, replace, updatePending]);
 
   useEffect(() => {
     for (const row of outgoing) {
@@ -251,6 +259,44 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     if (timeline.current && stickToBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
   }, [pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
     visibleThread?.messages.at(-1)?.id, thread?.messages.at(-1)?.executionState, visibleThread?.id]);
+
+  // Live-only capabilities never derive authority from an archived response.
+  useEffect(() => {
+    if (!threadId || !historyVersion || sourceOffline || thread?.historyVersion !== historyVersion) return;
+    const controller = new AbortController();
+    void openOwnedWorkspaceThread(actorCode, sourceId, agentId,
+      { operation: "read", threadId, clientId: crypto.randomUUID() }, controller.signal).then(live => {
+      const current = threadRef.current;
+      if (controller.signal.aborted || current?.historyVersion !== historyVersion || live.id !== current.id) return;
+      const matches = !live.truncated && current.messages.length === live.messages.length &&
+        live.messages.every((m, i) => m.id === current.messages[i]?.id && m.text === current.messages[i]?.text);
+      replace({ ...current, directories: live.directories, readRequestId: matches ? live.readRequestId : undefined });
+    }).catch(() => { /* Offline history remains readable without directory or forwarding rights. */ });
+    return () => controller.abort();
+  }, [actorCode, sourceId, agentId, threadId, historyVersion, sourceOffline, thread?.historyVersion, replace]);
+
+  async function loadEarlier() {
+    const signal = lifecycle.current?.signal;
+    const current = threadRef.current;
+    if (!signal || readingOlder || !current?.historyCursor || !current.historyVersion) return;
+    setReadingOlder(true);
+    try {
+      const page = await readOwnedHistory(actorCode, sourceId, agentId, current.id, signal, undefined, current.historyCursor);
+      if (signal.aborted || !page || threadRef.current !== current || page.thread.historyVersion !== current.historyVersion) return;
+      stickToBottom.current = false;
+      const pane = timeline.current;
+      const height = pane?.scrollHeight ?? 0;
+      replace({ ...current, messages: [...page.thread.messages, ...current.messages],
+        historyCursor: page.thread.historyCursor, truncated: page.thread.truncated });
+      requestAnimationFrame(() => {
+        if (pane && pane === timeline.current && !signal.aborted) pane.scrollTop += pane.scrollHeight - height;
+      });
+    } catch (failure) {
+      if (!signal.aborted) report(failure);
+    } finally {
+      setReadingOlder(false);
+    }
+  }
 
   function send(event: FormEvent) {
     event.preventDefault();
@@ -343,7 +389,9 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         {!thread && !error && !pending && <p role="status">{sourceOffline
           ? t("webworkspace.chat.offline.pending", { source: sourceName || t("webworkspace.chat.source.fallbackMac") })
           : cachedThread ? t("webworkspace.chat.syncing") : t("webworkspace.chat.connecting")}</p>}
-        {visibleThread?.truncated && <p role="status">{t("webworkspace.chat.truncated")}</p>}
+        {thread?.historyCursor && thread.historyVersion ? <button type="button" className="web-button web-older"
+          disabled={readingOlder} data-testid="web-owned-history-older" onClick={() => void loadEarlier()}>{t("runner.loadOlder")}</button>
+          : visibleThread?.truncated && <p role="status">{t("webworkspace.chat.truncated")}</p>}
         {visibleThread?.messages.map(message => message.role === "user"
           ? <div key={message.id} className="web-owned-message-turn">
             <div className="web-owned-outgoing">

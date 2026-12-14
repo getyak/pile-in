@@ -220,6 +220,8 @@ final class RoomStore {
         let text: String
         let accountBinding: String
         let createdAt: Date
+        var durable: Bool? = nil
+        var accepted: Bool? = nil
     }
 
     private struct Receipt: Codable {
@@ -407,6 +409,8 @@ final class RoomStore {
     @ObservationIgnored private var sourceStateReads = RoomApprovalNoticeSourceReads()
     @ObservationIgnored private var accountSources: [AccountSourceDirectory.Entry] = []
     @ObservationIgnored private var accountWorkspaceRoutes: [String: AccountWorkspaceAgentRoute] = [:]
+    private var historyVersions: [String: String] = [:]
+    @ObservationIgnored private var confirmedHistory: [String: String] = [:]
     @ObservationIgnored private var accountWorkspaceIndex: [String: AccountWorkspaceThread] = [:]
     @ObservationIgnored private var accountWorkspaceRecent: [String: AccountWorkspaceThread] = [:]
     @ObservationIgnored private var agentDetailLoads: [String: UUID] = [:]
@@ -419,6 +423,7 @@ final class RoomStore {
     @ObservationIgnored private var contactPreferencesRevision = 0
     @ObservationIgnored private var conversationPreferencesRevision = 0
     @ObservationIgnored private var conversationReadsRevision = 0
+    private var observedSequences: [String: Int] = [:]
     @ObservationIgnored private var pendingAgentReads: [String: (sequence: Int, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var friendPreviews: [String: FriendInbox.Entry] = [:]
     @ObservationIgnored private var loadedChatPreviews: [String: ChatPreviewRequest] = [:]
@@ -843,6 +848,10 @@ final class RoomStore {
                 pending?.task.cancel()
                 state = try await service.state(current.token)
             }
+            var restoredReads: [String: Int] = [:]
+            if let partition {
+                restoredReads = (try? await localHistory.read([String: Int].self, partition: partition, key: "agent-reads")) ?? [:]
+            }
             let (saved, photos) = await presentation
             guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token else { return nil }
             // Retry a read that overlaps a decision so other callers still get fresh authority.
@@ -904,6 +913,8 @@ final class RoomStore {
             applyContactPreferences(state)
             applyConversationPreferences(state)
             applyConversationReads(state)
+            observedSequences.merge(restoredReads, uniquingKeysWith: max)
+            flushAgentReads(current)
             let listed = state.rooms ?? []
             let retained = groupOutsideDirectory.flatMap { groupSummaries[$0] }
             if let summaries = groupAccess.applyDirectory(listed, retaining: retained, startedAt: priorGroupRevision) {
@@ -1106,9 +1117,60 @@ final class RoomStore {
         if isCurrent() { rebuild() }
     }
 
+    @ObservationIgnored private var indexPaging: Task<Void, Never>?
+    @ObservationIgnored private var pagingSnapshot: String?
+
     private func applyAccountWorkspaceIndex(_ index: RoomAccountWorkspaceThreadIndex) {
-        accountWorkspaceIndex = Dictionary(index.threads.filter(accountWorkspaceAllows).map { ($0.chatID, $0) },
-                                           uniquingKeysWith: { first, _ in first })
+        let first = Dictionary(index.threads.filter(accountWorkspaceAllows).map { ($0.chatID, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        // Absence from the newest 50 rows is not revocation. Reconcile deletions only
+        // after following a consistent snapshot through the last page.
+        guard let cursor = index.nextCursor, let snapshot = index.snapshot, let current = account else {
+            indexPaging?.cancel()
+            pagingSnapshot = nil
+            commitWorkspaceIndex(first)
+            return
+        }
+        commitWorkspaceIndex(accountWorkspaceIndex.merging(first) { _, new in new })
+        if pagingSnapshot == snapshot { return }
+        indexPaging?.cancel()
+        pagingSnapshot = snapshot
+        let sessionID = accountSessionID
+        let service = FriendsTransport(http: http, origin: current.origin)
+        indexPaging = Task { [weak self] in
+            var entries = first
+            var next: RoomAccountWorkspaceThreadIndex.Cursor? = cursor
+            var seen = Set<RoomAccountWorkspaceThreadIndex.Cursor>()
+            defer { if self?.pagingSnapshot == snapshot && !Task.isCancelled { self?.pagingSnapshot = nil } }
+            while let before = next {
+                guard !Task.isCancelled, seen.insert(before).inserted,
+                      let page = try? await service.action(RoomAccountWorkspaceThreadIndex.self, "owned-agent-thread-index",
+                        token: current.token, fields: ["actorCode": current.profile.code],
+                        objects: ["before": ["updatedAt": before.updatedAt, "sourceId": before.sourceId, "threadId": before.threadId]]),
+                      page.snapshot == snapshot else { return }
+                for row in page.threads { entries[row.chatID] = row }
+                next = page.nextCursor
+            }
+            guard let self, !Task.isCancelled, self.accountSessionID == sessionID,
+                  self.pagingSnapshot == snapshot else { return }
+            self.commitWorkspaceIndex(entries.filter { self.accountWorkspaceAllows($0.value) })
+            self.rebuild()
+        }
+    }
+
+    private func commitWorkspaceIndex(_ entries: [String: AccountWorkspaceThread]) {
+        accountWorkspaceIndex = entries
+        let versions = accountWorkspaceIndex.compactMapValues(\.historyVersion)
+        if versions != historyVersions {
+            for id in historyVersions.keys where versions[id] == nil {
+                confirmedHistory.removeValue(forKey: id)
+                removeLocalTimeline(id)
+                messages.removeValue(forKey: id)
+                renderedAgentReadTails.removeValue(forKey: id)
+                accountWorkspaceRecent.removeValue(forKey: id)
+            }
+            historyVersions = versions
+        }
         accountWorkspaceRecent = accountWorkspaceRecent.filter { entry in
             guard let indexed = accountWorkspaceIndex[entry.key] else { return true }
             return (entry.value.updatedAt ?? .distantPast) > (indexed.updatedAt ?? .distantPast)
@@ -1927,6 +1989,10 @@ final class RoomStore {
         }
         await hydrateLocalTimeline(chat, account: current)
         guard !Task.isCancelled, account?.token == current.token else { return false }
+        if agentMessageQueued(in: chat) {
+            _ = try? await transferAgentMessage(chat, account: current, enqueue: false)
+            guard !Task.isCancelled, account?.token == current.token else { return false }
+        }
         let span = syncSignposts.beginInterval("Latest conversation read")
         defer { syncSignposts.endInterval("Latest conversation read", span) }
         return await readMessages(chat, account: current)
@@ -1943,6 +2009,13 @@ final class RoomStore {
             return await loadFriendMessages(chat, account: current)
         }
         let relay = accountWorkspaceThreadRoute(chat.id)
+        if let relay, let version = historyVersions[chat.id] {
+            let loaded = await syncWorkspace(chat, route: relay.agent, threadID: relay.threadID, version: version, account: current)
+            if loaded && !previewOnly {
+                refreshPairedMetadata(chat, version: version, route: relay.agent, threadID: relay.threadID)
+            }
+            return loaded
+        }
         guard let route = threadRoutes[chat.id], let transport = source(route.sourceId),
               onlineSources.contains(route.sourceId) || relay == nil else {
             if let relay {
@@ -1975,6 +2048,95 @@ final class RoomStore {
             }
             return false
         }
+    }
+
+    private func refreshPairedMetadata(_ chat: RoomChat, version: String, route: AccountWorkspaceAgentRoute, threadID: String) {
+        guard onlineSources.contains(route.sourceID), let transport = source(route.sourceID),
+              threadRoutes[chat.id]?.value == threadID else { return }
+        let epoch = sourceHistoryEpochs[route.sourceID]
+        Task {
+            guard let result = try? await transport.call(SourceThread.self, "threads/\(threadID)"),
+                  let thread = result.thread, thread.id == threadID, thread.agentId == route.agentID,
+                  isCurrentSource(transport), sourceHistoryEpochs[route.sourceID] == epoch,
+                  confirmedHistory[chat.id] == version, historyVersions[chat.id] == version,
+                  let existing = messages[chat.id] else { return }
+            let live = Dictionary(workspaceMessages(thread, outgoingClientID: nil).map { ($0.id, $0) },
+                                  uniquingKeysWith: { _, latest in latest })
+            let enriched = existing.map { row -> RoomMessage in
+                guard var detail = live[row.id], detail.text == row.text, detail.isMine == row.isMine else { return row }
+                detail.outgoingClientID = row.outgoingClientID
+                return detail
+            }
+            _ = setTimeline(enriched, chatID: chat.id)
+        }
+    }
+
+    struct HistoryPage: Decodable, Sendable {
+        let version: String?
+        let delta: Bool?
+        let thread: SourceState.Thread?
+    }
+
+    func synchronizedHistoryVersion(_ id: String) -> String? { historyVersions[id] }
+
+    private func readHistory(_ route: AccountWorkspaceAgentRoute, threadID: String,
+                             account current: AccountCredentials, after: String? = nil, before: String? = nil) async throws -> HistoryPage {
+        var fields = ["actorCode": current.profile.code, "sourceId": route.sourceID,
+                      "agentId": route.agentID, "threadId": threadID]
+        fields["afterHash"] = after
+        fields["beforeMessageId"] = before
+        return try await FriendsTransport(http: http, origin: current.origin)
+            .action(HistoryPage.self, "owned-history-read", token: current.token, fields: fields, maximumResponseBytes: 260_000)
+    }
+
+    private func syncWorkspace(_ chat: RoomChat, route: AccountWorkspaceAgentRoute, threadID: String,
+                               version: String, account current: AccountCredentials) async -> Bool {
+        let id = chat.id
+        let request = UUID()
+        agentDetailLoads[id] = request
+        defer { if agentDetailLoads[id] == request { agentDetailLoads[id] = nil } }
+        let previous = messages[id] == nil ? nil : confirmedHistory[id]
+        func valid() -> Bool {
+            !Task.isCancelled && account?.token == current.token && agentDetailLoads[id] == request &&
+                historyVersions[id] == version && accountWorkspaceThreadRoute(id)?.agent == route
+        }
+        do {
+            let page = try await readHistory(route, threadID: threadID, account: current, after: previous)
+            guard valid(), page.version == version, let thread = page.thread,
+                  thread.id == threadID, thread.agentId == route.agentID, let details = thread.messages else { return false }
+            let incoming = workspaceMessages(thread, outgoingClientID: nil)
+            let latest: [RoomMessage]
+            let cursor: String?
+            if page.delta == true {
+                guard let previous, confirmedHistory[id] == previous, let history = friendsMessageHistory[id] else { return false }
+                let combined = history.latest + incoming
+                latest = Array(combined.suffix(100))
+                cursor = combined.count > latest.count ? latest.first?.id : history.cursor
+            } else {
+                // A rewritten prefix invalidates previously loaded pages even if some IDs still match.
+                friendsMessageHistory[id] = nil
+                latest = incoming
+                cursor = thread.historyCursor
+            }
+            confirmedHistory[id] = version
+            deniedWorkspaceHistory.remove(id)
+            retainFriendsLatest(latest, chatID: id, cursor: cursor, generation: 0)
+            if let reply = latest.last(where: { !$0.isMine }), let sequence = thread.readSequence {
+                renderedAgentReadTails[id] = .init(messageID: reply.id, sequence: sequence, baseline: thread.readBaseline)
+            } else {
+                renderedAgentReadTails[id] = nil
+            }
+            if let receipt = receipts["message/" + id], receipt.agentText?.durable == true,
+               details.contains(where: { $0.role == "user" && $0.outgoingClientId == receipt.requestId }) {
+                finishReceipt("message/" + id)
+            }
+            persistLocalTimeline(chat, account: current)
+            rebuild()
+            return true
+        } catch let error as RoomServerError where [401, 403, 404].contains(error.status) {
+            if valid() { handleWorkspaceHistoryDenial(error.status, chatID: id) }
+        } catch { /* Keep verified local rows and retry on the next refresh. */ }
+        return false
     }
 
     private func loadAccountWorkspaceMessages(_ chatID: String, threadID: String, route: AccountWorkspaceAgentRoute,
@@ -2201,6 +2363,7 @@ final class RoomStore {
 
     private func removeLocalTimeline(_ chatKey: String) {
         guard let account else { return }
+        confirmedHistory.removeValue(forKey: chatKey)
         lastCachedTimelines.removeValue(forKey: chatKey)
         if chatKey.hasPrefix("workspace/") { friendsMessageHistory.removeValue(forKey: chatKey) }
         preloadedTimeline.removeValue(forKey: chatKey)
@@ -2236,8 +2399,10 @@ final class RoomStore {
     private func persistLocalTimeline(_ chat: RoomChat, account current: AccountCredentials) {
         guard account?.token == current.token, let scope = localHistoryScope(chat),
               let rows = messages[chat.id], !rows.isEmpty else { return }
-        let cached = RoomCachedTimeline(scope: scope, messages: rows,
+        var cached = RoomCachedTimeline(scope: scope, messages: rows,
                                         olderCursor: friendsMessageHistory[chat.id]?.cursor)
+        cached.historyVersion = confirmedHistory[chat.id]
+        cached.replySequence = renderedAgentReadTails[chat.id]?.sequence
         guard !cached.messages.isEmpty, lastCachedTimelines[chat.preferenceKey] != cached else { return }
         if lastCachedTimelines.count >= 24 { lastCachedTimelines.removeAll() }
         lastCachedTimelines[chat.preferenceKey] = cached
@@ -2258,9 +2423,16 @@ final class RoomStore {
               !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token,
               messages[chat.id] == nil, localHistoryScope(chat) == scope, cached.scope == scope else { return }
         var history = RoomFriendsMessageHistory()
+        guard cached.historyVersion == nil || historyVersions[chat.id] != nil else { return }
         history.restoreCache(cached)
+        confirmedHistory[chat.id] = cached.historyVersion
         friendsMessageHistory[chat.id] = history
         renderedAgentReadTails.removeValue(forKey: chat.id)
+        if let version = cached.historyVersion, version == historyVersions[chat.id],
+           let sequence = cached.replySequence, sequence == accountWorkspaceIndex[chat.id]?.readSequence,
+           let reply = cached.messages.last(where: { !$0.isMine }) {
+            renderedAgentReadTails[chat.id] = .init(messageID: reply.id, sequence: sequence)
+        }
         setTimeline(cached.messages, chatID: chat.id)
         lastCachedTimelines[chat.preferenceKey] = cached
         rebuild()
@@ -2316,6 +2488,7 @@ final class RoomStore {
         guard messages[chat.id] != nil else { return false }
         if chat.kind != .agent { return friendsMessageHistory[chat.id]?.generation == friendsTimelineGeneration }
         if chat.id.hasPrefix("shared/") { return sharedCards[chat.id]?.canRead == true }
+        if let version = historyVersions[chat.id] { return confirmedHistory[chat.id] == version }
         return friendsMessageHistory[chat.id]?.generation == 0
     }
 
@@ -2468,7 +2641,14 @@ final class RoomStore {
         guard context.cursor.wholeMatch(of: /[A-Za-z0-9_-]{1,128}/) != nil else { throw CancellationError() }
         let relay = accountWorkspaceThreadRoute(chat.id)
         let thread: SourceState.Thread
-        if let paired = threadRoutes[chat.id], let transport = source(paired.sourceId),
+        if let relay, let version = historyVersions[chat.id] {
+            let page = try await readHistory(relay.agent, threadID: relay.threadID, account: current, before: context.cursor)
+            guard page.version == version, confirmedHistory[chat.id] == version, historyVersions[chat.id] == version,
+                  let history = page.thread, history.id == relay.threadID, history.agentId == relay.agent.agentID else {
+                throw CancellationError()
+            }
+            thread = history
+        } else if let paired = threadRoutes[chat.id], let transport = source(paired.sourceId),
            onlineSources.contains(paired.sourceId) || relay == nil {
             let epoch = sourceHistoryEpochs[paired.sourceId]
             do {
@@ -3475,7 +3655,8 @@ final class RoomStore {
             errorMessage = String(localized: "The previous request is unconfirmed. Retry the same request first.")
             return nil
         }
-        let submission = AgentTextSubmission(text: trimmed, accountBinding: friendsTextAccountBinding(account), createdAt: .now)
+        let submission = AgentTextSubmission(text: trimmed, accountBinding: friendsTextAccountBinding(account), createdAt: .now,
+                                             durable: previous == nil && historyVersions[chat.id] != nil)
         let receipt = Receipt(fingerprint: fingerprint, requestId: previous?.requestId ?? UUID().uuidString, agentText: submission)
         var next = receipts
         next[key] = receipt
@@ -3487,6 +3668,46 @@ final class RoomStore {
             errorMessage = String(localized: "Couldn’t save the pending message. Your draft is still here.")
             return nil
         }
+    }
+
+    func agentMessageQueued(in chat: RoomChat) -> Bool {
+        receipts["message/" + chat.id]?.agentText?.accepted == true
+    }
+
+    private struct Delivery: Decodable, Sendable {
+        let state: String
+        let messageId: String?
+    }
+
+    private func transferAgentMessage(_ chat: RoomChat, account current: AccountCredentials, enqueue: Bool) async throws -> Bool {
+        let key = "message/" + chat.id
+        guard let route = accountWorkspaceThreadRoute(chat.id), let receipt = receipts[key],
+              let item = receipt.agentText, item.durable == true,
+              item.accountBinding == friendsTextAccountBinding(current) else { return false }
+        var fields = ["sourceId": route.agent.sourceID, "agentId": route.agent.agentID, "threadId": route.threadID,
+                      "clientId": receipt.requestId, "actorCode": current.profile.code]
+        if enqueue { fields["text"] = item.text }
+        let result: Delivery
+        do {
+            result = try await FriendsTransport(http: http, origin: current.origin)
+                .action(Delivery.self, enqueue ? "owned-workspace-send-enqueue" : "owned-workspace-send-status",
+                        token: current.token, fields: fields)
+        } catch let error as RoomServerError where !enqueue && [403, 404].contains(error.status) {
+            // Expired or revoked delivery records must leave a removable, unconfirmed item.
+            result = Delivery(state: "unknown", messageId: nil)
+        }
+        guard account?.token == current.token, receipts[key]?.requestId == receipt.requestId else { return false }
+        if result.state == "delivered", result.messageId?.isEmpty == false {
+            // The receipt proves persistence even if the row already moved beyond the newest page.
+            finishReceipt(key)
+            return true
+        }
+        let accepted = ["queued", "delivering"].contains(result.state)
+        if receipts[key]?.agentText?.accepted != accepted {
+            receipts[key]?.agentText?.accepted = accepted
+            try RoomKeychain.save(receipts, key: "receipts")
+        }
+        return accepted
     }
 
     func discardAgentMessage(in chat: RoomChat, id: String) {
@@ -3504,6 +3725,9 @@ final class RoomStore {
         let key = "message/" + chat.id
         return await perform(default: false, receiptKey: key) {
             let receipt = try self.receipt(key, material: trimmed, proposedID: proposedID)
+            if self.receipts[key]?.agentText?.durable == true {
+                return try await self.transferAgentMessage(chat, account: current, enqueue: true)
+            }
             if let shared {
                 let card = shared.card
                 let result = try await FriendsTransport(http: self.http, origin: current.origin)
@@ -4454,10 +4678,43 @@ final class RoomStore {
             && canUseConversationRead(chat)
     }
 
-    func clearManualUnread(_ opened: RoomConversationOpenRead, in chat: RoomChat) async {
+    private var openingReminders = Set<RoomConversationOpenRead>()
+    private var pendingManualReminders: [String: RoomManualUnreadRequest] = [:]
+
+    func pendingReminder(atEntryTo chat: RoomChat) -> RoomManualUnreadRequest? {
+        pendingManualReminders[chat.preferenceKey]
+    }
+
+    func visitPendingReminder(_ request: RoomManualUnreadRequest, in chat: RoomChat) {
+        guard request.action.sessionID == accountSessionID, request.action.key == chat.preferenceKey,
+              canUseConversationRead(chat) else { return }
+        if let ticket = request.visit() { acknowledgeVisit(ticket, in: chat) }
+        else { rebuild() }
+    }
+
+    func acknowledgeVisit(_ opened: RoomConversationOpenRead, in chat: RoomChat) {
         guard canClearManualUnread(opened, in: chat) else { return }
-        await changeConversationRead(.init(key: opened.key, operation: .open, sessionID: opened.sessionID,
-                                           version: opened.version))
+        clearReminder(opened)
+    }
+
+    private func clearReminder(_ opened: RoomConversationOpenRead) {
+        guard opened.matches(conversationReads?[opened.key], sessionID: accountSessionID),
+              openingReminders.insert(opened).inserted else { return }
+        rebuild()
+        // Outlive navigation and polling. The server compares the captured reminder version atomically.
+        Task { [weak self] in
+            guard let self, self.accountSessionID == opened.sessionID else { return }
+            await self.changeConversationRead(.init(key: opened.key, operation: .open, sessionID: opened.sessionID,
+                                                     version: opened.version))
+            self.openingReminders.remove(opened)
+            if self.accountSessionID == opened.sessionID { self.rebuild() }
+        }
+    }
+
+    private func hasManualReminder(_ key: String) -> Bool {
+        if let pending = pendingManualReminders[key] { return !pending.visited }
+        guard let ticket = RoomConversationOpenRead(read: conversationReads?[key], sessionID: accountSessionID) else { return false }
+        return !openingReminders.contains(ticket)
     }
 
     func conversationReadAction(for chat: RoomChat, operation: RoomConversationRead.Operation) -> RoomConversationReadAction? {
@@ -4482,38 +4739,53 @@ final class RoomStore {
     func observeAgentRead(_ chat: RoomChat, tail: AgentReadTail, sessionID: UUID) {
         guard sessionID == accountSessionID, let current = account, agentReadTail(in: chat) == tail else { return }
         let key = chat.preferenceKey
-        if let pending = pendingAgentReads[key] {
-            guard pending.sequence < tail.sequence else { return }
-            pending.task.cancel()
-        }
-        let action = RoomConversationReadAction(key: key, operation: .observe, sessionID: sessionID, sequence: tail.sequence)
-        // The timeline already displayed this reply. The publishing index may still be catching up after it closes.
-        let task = Task { [weak self] in
-            guard let self else { return }
-            defer {
-                if self.accountSessionID == sessionID, self.pendingAgentReads[key]?.sequence == tail.sequence {
-                    self.pendingAgentReads.removeValue(forKey: key)
-                }
+        observedSequences[key] = max(observedSequences[key] ?? 0, tail.sequence)
+        saveLocalValue(observedSequences, key: "agent-reads", account: current)
+        rebuild()
+        flushAgentReads(current)
+    }
+
+    // Only automatic observations commute. Explicit "Mark unread" uses the versioned server action.
+    private func flushAgentReads(_ current: AccountCredentials) {
+        guard conversationReads != nil, account?.token == current.token else { return }
+        let sessionID = accountSessionID
+        for (key, sequence) in observedSequences {
+            if (conversationReads?[key]?.sequence ?? 0) >= sequence {
+                observedSequences[key] = nil
+                saveLocalValue(observedSequences, key: "agent-reads", account: current)
+                continue
             }
-            let delays: [Duration] = [.zero, .milliseconds(750), .seconds(2), .seconds(4), .seconds(8)]
-            for delay in delays {
-                if delay > .zero {
-                    do { try await Task.sleep(for: delay) } catch { return }
-                }
-                guard !Task.isCancelled, self.accountSessionID == sessionID, self.account?.token == current.token,
-                      self.canUseConversationRead(chat), tail.sequence > (self.conversationReads?[key]?.sequence ?? 0) else { return }
-                do {
-                    try await self.submitConversationRead(action, account: current)
-                    return
-                } catch let error as RoomServerError
-                    where key.hasPrefix("workspace/") && error.status == 409 && error.code == "friend_state_changed" {
-                    continue
-                } catch {
-                    return
-                }
+            if let pending = pendingAgentReads[key] {
+                if pending.sequence >= sequence { continue }
+                pending.task.cancel()
             }
+            let action = RoomConversationReadAction(key: key, operation: .observe, sessionID: sessionID, sequence: sequence)
+            let task = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    if self.accountSessionID == sessionID, self.pendingAgentReads[key]?.sequence == sequence {
+                        self.pendingAgentReads[key] = nil
+                    }
+                }
+                var delay = 1
+                while !Task.isCancelled, self.accountSessionID == sessionID, self.account?.token == current.token,
+                      self.observedSequences[key] == sequence {
+                    do {
+                        try await self.submitConversationRead(action, account: current)
+                        if (self.conversationReads?[key]?.sequence ?? 0) >= sequence { break }
+                    } catch let error as RoomServerError where [401, 403, 404].contains(error.status) {
+                        break
+                    } catch { /* Replaying a monotonic cursor is safe after a lost acknowledgment. */ }
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                    delay = min(delay * 2, 30)
+                }
+                guard !Task.isCancelled, self.accountSessionID == sessionID, self.observedSequences[key] == sequence else { return }
+                self.observedSequences[key] = nil
+                self.saveLocalValue(self.observedSequences, key: "agent-reads", account: current)
+                self.rebuild()
+            }
+            pendingAgentReads[key] = (sequence, task)
         }
-        pendingAgentReads[key] = (tail.sequence, task)
     }
 
     func changeConversationRead(_ action: RoomConversationReadAction) async {
@@ -4521,11 +4793,23 @@ final class RoomStore {
               conversationReads != nil else { return }
         let explicit = action.operation == .markRead || action.operation == .markUnread
         if explicit, !pendingConversationReadActions.insert(action.key).inserted { return }
+        let reminder = RoomManualUnreadRequest(action)
+        if let reminder {
+            pendingManualReminders[action.key] = reminder
+            rebuild()
+        }
         defer {
-            if explicit, accountSessionID == action.sessionID { pendingConversationReadActions.remove(action.key) }
+            if explicit, accountSessionID == action.sessionID {
+                pendingConversationReadActions.remove(action.key)
+                if reminder != nil {
+                    pendingManualReminders[action.key] = nil
+                    rebuild()
+                }
+            }
         }
         do {
-            try await submitConversationRead(action, account: current)
+            let read = try await submitConversationRead(action, account: current)
+            if let ticket = reminder?.confirm(read) { clearReminder(ticket) }
         } catch {
             guard explicit, !Task.isCancelled, accountSessionID == action.sessionID else { return }
             _ = await refreshFriendsState(current)
@@ -4536,7 +4820,8 @@ final class RoomStore {
         }
     }
 
-    private func submitConversationRead(_ action: RoomConversationReadAction, account current: AccountCredentials) async throws {
+    @discardableResult
+    private func submitConversationRead(_ action: RoomConversationReadAction, account current: AccountCredentials) async throws -> RoomConversationRead? {
         let service = FriendsTransport(http: http, origin: current.origin)
         var fields = ["actorCode": current.profile.code, "key": action.key, "operation": action.operation.rawValue]
         fields["messageId"] = action.messageId
@@ -4546,7 +4831,8 @@ final class RoomStore {
         let result = try await service.action(ConversationReadReply.self, "conversation-read", token: current.token,
                                               fields: fields, numbers: numbers)
         guard !Task.isCancelled, accountSessionID == action.sessionID, account?.token == current.token,
-              result.read.key == action.key, result.revision >= conversationReadsRevision else { return }
+              result.read.key == action.key else { return nil }
+        guard result.revision >= conversationReadsRevision else { return result.read }
         conversationReads?[action.key] = result.read
         conversationReadsRevision = result.revision
         if action.operation == .markRead, action.messageId != nil {
@@ -4554,6 +4840,7 @@ final class RoomStore {
         } else {
             rebuild()
         }
+        return result.read
     }
 
     func organization(of chat: RoomChat) -> RoomConversationPreference? {
@@ -5179,6 +5466,9 @@ final class RoomStore {
         pendingConversationReadActions = []
         for pending in pendingAgentReads.values { pending.task.cancel() }
         pendingAgentReads.removeAll()
+        observedSequences.removeAll()
+        openingReminders.removeAll()
+        pendingManualReminders.removeAll()
         renderedAgentReadTails = [:]
         sharedReadHeads = [:]
         deviceChats = []
@@ -5207,7 +5497,12 @@ final class RoomStore {
         noticeApprovalAuthority = nil
         accountSources = []
         accountWorkspaceRoutes = [:]
+        indexPaging?.cancel()
+        indexPaging = nil
+        pagingSnapshot = nil
         accountWorkspaceIndex = [:]
+        historyVersions = [:]
+        confirmedHistory = [:]
         accountWorkspaceRecent = [:]
         agentDetailLoads = [:]
         deniedWorkspaceHistory = []
@@ -5373,7 +5668,7 @@ final class RoomStore {
         return RoomChat(id: id, title: card.name, summary: last?.chatPreview ?? "",
                         kind: .agent, time: last?.time ?? card.lastActivityAt,
                         unreadCount: (sequence ?? 0) > lastReadSequence(in: id) ? 1 : 0,
-                        agentID: id, readSequence: sequence, manualUnread: conversationReads?[id]?.manualUnread == true)
+                        agentID: id, readSequence: sequence, manualUnread: hasManualReminder(id))
     }
 
     private func hydrateReceivedConversations(
@@ -5657,14 +5952,16 @@ final class RoomStore {
     }
 
     private func workspaceReadSequence(chatID: String, reported: Int?) -> Int? {
-        [reported, accountWorkspaceIndex[chatID]?.readSequence, renderedAgentReadTails[chatID]?.sequence,
+        // Paired live state can run ahead of a batch that Friends has not yet committed.
+        if let indexed = accountWorkspaceIndex[chatID], indexed.historyVersion != nil { return indexed.readSequence }
+        return [reported, accountWorkspaceIndex[chatID]?.readSequence, renderedAgentReadTails[chatID]?.sequence,
          conversationReadHeads[chatID]?.sequence].compactMap { $0 }.max()
     }
 
     private func lastReadSequence(in chatID: String, reportedBaseline: Int? = nil) -> Int {
         max(reportedBaseline ?? 0, accountWorkspaceIndex[chatID]?.readBaseline ?? 0,
             renderedAgentReadTails[chatID]?.baseline ?? 0, sharedReadHeads[chatID]?.baseline ?? 0,
-            conversationReads?[chatID]?.sequence ?? 0)
+            conversationReads?[chatID]?.sequence ?? 0, observedSequences[chatID] ?? 0)
     }
 
     private func workspaceUnreadCount(chatID: String, sequence: Int?, baseline: Int?) -> Int {
@@ -5684,7 +5981,7 @@ final class RoomStore {
                         kind: .agent, time: thread.updatedAt,
                         unreadCount: workspaceUnreadCount(chatID: id, sequence: sequence, baseline: thread.readBaseline),
                         agentID: sourceId + "/" + thread.agentId, workspaceOnline: onlineSources.contains(sourceId) || relayAvailable,
-                        readSequence: sequence, manualUnread: conversationReads?[id]?.manualUnread == true)
+                        readSequence: sequence, manualUnread: hasManualReminder(id))
     }
 
     private func relayChat(_ thread: AccountWorkspaceThread, preview: String? = nil) -> RoomChat {
@@ -5693,7 +5990,7 @@ final class RoomStore {
                         time: thread.updatedAt,
                         unreadCount: workspaceUnreadCount(chatID: thread.chatID, sequence: sequence, baseline: thread.readBaseline),
                         agentID: thread.sourceId + "/" + thread.agentId, workspaceOnline: accountWorkspaceOnline(thread.sourceId),
-                        readSequence: sequence, manualUnread: conversationReads?[thread.chatID]?.manualUnread == true)
+                        readSequence: sequence, manualUnread: hasManualReminder(thread.chatID))
     }
 
     private func retainAccountWorkspaceThread(_ thread: SourceState.Thread, route: AccountWorkspaceAgentRoute,
@@ -5726,7 +6023,7 @@ final class RoomStore {
             let mine = ["owner", "user", "human"].contains(item.role)
             return RoomMessage(id: item.id, text: item.text, sender: mine ? session?.name ?? "You" : thread.title,
                                isMine: mine, time: item.createdAt,
-                               outgoingClientID: mine && item.id == thread.sentMessageId ? outgoingClientID : nil,
+                               outgoingClientID: mine ? (item.outgoingClientId ?? (item.id == thread.sentMessageId ? outgoingClientID : nil)) : nil,
                                trackableRun: mine ? runsByMessage[item.id] : nil, textAttachments: item.textAttachments,
                                pairedReactions: thread.supportsReactions == true && ["user", "assistant"].contains(item.role) ? item.reactions ?? [] : nil,
                                ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil)
@@ -5735,6 +6032,7 @@ final class RoomStore {
 
     private func retainWorkspaceTimeline(_ thread: SourceState.Thread, chat: RoomChat, outgoingClientID: String?) {
         if let details = thread.messages {
+            confirmedHistory[chat.id] = nil
             deniedWorkspaceHistory.remove(chat.id)
             if let reply = details.last(where: { $0.role == "assistant" }), let sequence = thread.readSequence {
                 renderedAgentReadTails[chat.id] = .init(messageID: reply.id, sequence: sequence, baseline: thread.readBaseline)
@@ -5831,7 +6129,7 @@ final class RoomStore {
             let preview = introduction(in: summary).map { String(localized: "Agent card · \($0.name)") } ?? summary
             return RoomChat(id: friend.id, title: friend.name, summary: preview, kind: .friend,
                             time: time, unreadCount: unread ? 1 : 0,
-                            manualUnread: conversationReads?["direct/" + friend.id]?.manualUnread == true)
+                            manualUnread: hasManualReminder("direct/" + friend.id))
         }
 
         for group in groupSummaries.values.sorted(by: { $0.id < $1.id }) {
@@ -5844,7 +6142,7 @@ final class RoomStore {
                 rows.append(RoomChat(id: group.id, title: group.title, summary: preview?.text ?? last?.chatPreview ?? "",
                                      kind: .group, time: preview?.createdAt ?? last?.time, unreadCount: unreadGroups.contains(group.id) ? 1 : 0,
                                      avatarMembers: group.avatarMembers ?? groupDetails[group.id]?.people.map(\.code) ?? [],
-                                     manualUnread: conversationReads?["group/" + group.id]?.manualUnread == true))
+                                     manualUnread: hasManualReminder("group/" + group.id)))
             case "invited":
                 let inviter = contactState?.relationships?.first { $0.person.code == group.owner }?.person.name ?? group.owner
                 todo.append(RoomApproval(id: "group-invite/" + group.id, title: group.title,

@@ -2031,7 +2031,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
           mobileSourceRetirement: true,
           mobileSourceDiscovery: true,
           ...(!accountIdentity.browser && { mobileCatalogRevision: mobileSources.catalogRevision(person.code) }),
-          accountWorkspaceAccess: true,
+          accountWorkspaceAccess: true, ownedHistoryProtocol: 1,
           mobileGroupAgentSharing: true,
           mobileCardWriteScope: true,
           ...(liveActivities.enabled && !accountIdentity.browser && { liveActivityRegistration: true }),

@@ -121,6 +121,7 @@ export type FriendsState = {
   boundSessionRevocation?: true;
   ownedAgentThreads?: OwnedThreadPage;
   localOwnedWorkspaceId?: string;
+  localHistorySync?: boolean;
   requestActors?: boolean;
   friendJoinActor?: boolean;
   socialProfile?: SocialProfile;

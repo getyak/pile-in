@@ -737,6 +737,7 @@ export async function createPersonalServer(options = {}) {
         return result;
       },
       publishThreadIndex: (index, ownerCode) => friends.actForProfile({ action: 'mobile-source-thread-index', actorCode: ownerCode, ...index }, ownerCode),
+      publishHistory: (batch, actorCode) => friends.act({ action: 'owned-history-append', actorCode, ...batch }),
       onThreadIndexChanged: () => notify({ workspaceIndexChanged: true }),
       ownedWorkspaceRelay: {
         captureSession,
@@ -788,7 +789,8 @@ export async function createPersonalServer(options = {}) {
     const prior = store.get('setting', key);
     if (prior && (prior.ownerCode !== ownerCode || prior.origin !== friends.origin)) return;
     const { sourceId } = prior ?? store.put('setting', { id: key, sourceId: randomUUID(), ownerCode, origin: friends.origin });
-    mobileCompanion = makeMobileCompanion(null, { sourceId, sourceName, ownerCode });
+    mobileCompanion = makeMobileCompanion(null, { sourceId, sourceName, ownerCode,
+      syncHistory: prior?.syncHistory === true });
     void mobileCompanion.listen();
   }
   try {
@@ -800,7 +802,7 @@ export async function createPersonalServer(options = {}) {
   };
   const configuredMobileCompanion = mobileCompanion;
   const ownedWorkspaceActions = new Set([
-    'owned-agent-sources', 'owned-agent-thread-index', 'owned-workspace-submit', 'owned-workspace-result',
+    'owned-agent-sources', 'owned-agent-thread-index', 'owned-history-read', 'owned-workspace-submit', 'owned-workspace-result',
     'owned-workspace-send-enqueue', 'owned-workspace-send-status', 'owned-workspace-send-cancel',
   ]);
   const server = http.createServer((request, response) => withRequestLocale(request.headers, async () => {
@@ -830,10 +832,21 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET') {
           const state = await friends.state();
           const localOwnedWorkspaceId = state.auth?.signedIn ? mobileCompanion?.ownedSourceId() : undefined;
-          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId }));
+          const localHistorySync = localOwnedWorkspaceId && !configuredMobileCompanion && state.ownedHistoryProtocol === 1 ? mobileCompanion.historySync() : undefined;
+          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync }));
         }
         if (method === 'POST') {
           const { expectedProfileCode, ...body } = await readJSON(request);
+          if (body.action === 'local-history-sync') {
+            const workspace = store.get('setting', 'account-owned-workspace');
+            if (!workspace || configuredMobileCompanion || !mobileCompanion || typeof body.enabled !== 'boolean' ||
+                expectedProfileCode !== workspace.ownerCode || workspace.ownerCode !== friends.session?.profileCode ||
+                body.sourceId !== workspace.sourceId || mobileCompanion.ownedSourceId() !== workspace.sourceId ||
+                workspace.origin !== friends.origin || body.origin !== workspace.origin) invalid(t('servercore.friends.workspaceRequest'));
+            store.put('setting', { ...workspace, syncHistory: body.enabled });
+            mobileCompanion.setHistorySync(body.enabled);
+            return json(response, 200, { enabled: body.enabled });
+          }
           if (ownedWorkspaceActions.has(body.action)) {
             if (expectedProfileCode !== undefined && body.actorCode !== expectedProfileCode) invalid(t('servercore.friends.workspaceRequest'));
             return json(response, 200, await friends.act(body));

@@ -70,11 +70,11 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     return run.status === 'completed' ? {} : { executionState: 'waiting-agent' };
   }
 
-  function threadDetail(thread, beforeMessageId, includeOutgoingReceipts = false) {
+  function threadDetail(thread, beforeMessageId, includeOutgoingReceipts = false, fullHistory = false) {
     const messages = (thread.messages || []).filter(message => ['user', 'assistant'].includes(message.role) && typeof message.text === 'string');
     const end = beforeMessageId === undefined ? messages.length : messages.findIndex(message => message.id === beforeMessageId);
     if (end < 0) throw missing();
-    const start = Math.max(0, end - 100);
+    const start = fullHistory ? 0 : Math.max(0, end - 100);
     const agentId = threadAgent(thread);
     const visible = messages.slice(start, end);
     const contact = visible.some(message => message.ownedWorkspaceExecution) ? messenger.publicContact(requireAgent(agentId)) : undefined;

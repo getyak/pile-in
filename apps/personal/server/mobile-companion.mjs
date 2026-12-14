@@ -71,7 +71,7 @@ function sourceOrigin(value) {
 }
 
 function checkConfig(value, allowEphemeralPort = false) {
-  const flags = ['allowApprovals', 'allowSharing', 'allowWebChats', 'allowWebApprovalPreview', 'allowWebApprovalDecisions', 'allowMCPConnections'];
+  const flags = ['allowApprovals', 'allowSharing', 'allowWebChats', 'syncHistory', 'allowWebApprovalPreview', 'allowWebApprovalDecisions', 'allowMCPConnections'];
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Object.keys(value).some(key => !['port', 'publicOrigin', 'ownerCode', 'pairingCodeHash', 'sourceName', 'sourceId', 'agentIds', ...flags, 'accessEpoch'].includes(key))
     || !Number.isInteger(value.port) || value.port < (allowEphemeralPort ? 0 : 1024) || value.port > 65_535
@@ -82,6 +82,7 @@ function checkConfig(value, allowEphemeralPort = false) {
     || !Array.isArray(value.agentIds) || value.agentIds.length < 1 || value.agentIds.length > 100
     || value.agentIds.some(id => typeof id !== 'string' || !identifierPattern.test(id))
     || flags.some(key => Object.hasOwn(value, key) && typeof value[key] !== 'boolean')
+    || value.syncHistory === true && value.allowWebChats !== true
     || value.allowWebApprovalPreview === true && value.allowWebChats !== true
     || value.allowWebApprovalDecisions === true && !(value.allowWebApprovalPreview === true && value.allowApprovals === true)
     || Object.hasOwn(value, 'accessEpoch') && (!Number.isSafeInteger(value.accessEpoch) || value.accessEpoch < 1)) throw invalidConfig();
@@ -255,7 +256,7 @@ export function createMobileCompanion({
   config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing,
   refreshAgents = async () => {}, onThreadChanged = () => {}, afterDecision = () => {},
   guardRequest = () => {}, beginMutation = () => () => {}, canPublishCatalog = () => true, publishCatalog, publishNotice, ownedWorkspaceRelay, activityRelay,
-  publishThreadIndex, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
+  publishThreadIndex, publishHistory, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
   prepareContactPortrait = nativeContactPhoto,
 }) {
   const config = accountWorkspace ? { ...accountWorkspace, allowWebChats: true } : checkConfig(input, true);
@@ -500,27 +501,70 @@ export function createMobileCompanion({
         ...(config.allowSharing && groupSharing?.canShareMobile(contact) && { canShareToGroup: true }) };
     });
 
-  function threadIndex(agents) {
+  function threadIndex(agents, histories) {
     const published = new Set(agents.map(agent => agent.id));
     return store.list('thread').flatMap(thread => {
       const agentId = threadAgent(thread);
       if (!published.has(agentId) || !identifierPattern.test(thread.id)) return [];
       const { readSequence, readBaseline } = assistantReadPosition(store, thread);
-      return [{ id: thread.id, agentId, title: (thread.title?.trim() || requireAgent(agentId).name).slice(0, 80),
+      let historyVersion;
+      if (config.syncHistory && publishHistory && config.allowWebChats &&
+          !thread.sharedAgent && !thread.federatedAgentScope && !thread.friendAgentGrant && !thread.taskTeam) {
+        const { messages } = threadDetail(thread, undefined, true, true).thread;
+        let hash = digest('');
+        const rows = messages.map(message => {
+          const payload = JSON.stringify(message);
+          hash = digest(hash + payload);
+          return { message, hash, size: Buffer.byteLength(payload) + 1 };
+        });
+        // Keep unrepresentable transcripts on the live route. Never seal a partial reply.
+        if (rows.every(row => row.size <= 180_000 && identifierPattern.test(row.message.id) &&
+            typeof row.message.createdAt === 'string' && Number.isFinite(Date.parse(row.message.createdAt))) &&
+            messages.filter(message => message.role === 'assistant').length === readSequence) {
+          histories.set(thread.id, rows);
+          historyVersion = hash;
+        }
+      }
+      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), title: (thread.title?.trim() || requireAgent(agentId).name).slice(0, 80),
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
     }).sort((first, second) => first.id.localeCompare(second.id));
   }
 
-  async function uploadThreadIndex(sourceId, previous, threads, fingerprint) {
+  async function uploadThreadIndex(sourceId, previous, threads, fingerprint, histories) {
     if (!publishThreadIndex || previous === undefined ||
         lastThreadIndex?.generation === previous && lastThreadIndex.fingerprint === fingerprint) return;
     const generation = randomUUID();
+    const checkpoints = new Map();
     for (let offset = 0; offset < Math.max(1, threads.length); offset += mobileThreadIndexBatchSize) {
       if (closing) return;
       guardRequest();
       const next = offset + mobileThreadIndexBatchSize;
-      await publishThreadIndex({ sourceId, generation, previous, batch: offset / mobileThreadIndexBatchSize,
+      const result = await publishThreadIndex({ sourceId, generation, previous, batch: offset / mobileThreadIndexBatchSize,
         threads: threads.slice(offset, next), complete: next >= threads.length }, config.ownerCode);
+      for (const checkpoint of result?.checkpoints ?? []) checkpoints.set(checkpoint.id, checkpoint);
+    }
+    // Upload only after the full index is committed. A failed upload can be resumed
+    // from the service's verified prefix on the next catalog publication.
+    const empty = digest('');
+    for (const { id, agentId, historyVersion } of threads.filter(t => t.historyVersion).sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const rows = histories.get(id);
+      const checkpoint = checkpoints.get(id);
+      if (!checkpoint?.staged && (checkpoint?.hash ?? empty) === historyVersion) continue;
+      let offset = checkpoint && rows[checkpoint.position - 1]?.hash === checkpoint.hash ? checkpoint.position : 0;
+      do {
+        if (closing || !canPublishCatalog() || !config.syncHistory) return;
+        guardRequest();
+        const previousHash = rows[offset - 1]?.hash ?? empty;
+        let remaining = 180_000;
+        const messages = [];
+        while (offset < rows.length && messages.length < 100 && rows[offset].size <= remaining) {
+          remaining -= rows[offset].size;
+          messages.push(rows[offset++].message);
+        }
+        const ack = await publishHistory({ sourceId, generation, agentId, threadId: id, previousHash,
+          messages, complete: offset === rows.length }, config.ownerCode);
+        if (ack.hash !== (rows[offset - 1]?.hash ?? empty)) throw invalid();
+      } while (offset < rows.length);
     }
     lastThreadIndex = { generation, fingerprint };
     indexedThreads = new Set(threads.map(thread => thread.id));
@@ -550,16 +594,18 @@ export function createMobileCompanion({
       const input = { ...source(), sourceOrigin: config.publicOrigin,
         agents: (agents || catalog()).map(({ id, name, description, status, appearance }) => ({ id, name: name.slice(0, 80), description: description.slice(0, 400),
           status: status.slice(0, 40), appearance })) };
-      const threads = publishThreadIndex ? threadIndex(input.agents) : [];
+      const histories = new Map();
+      const threads = publishThreadIndex ? threadIndex(input.agents, histories) : [];
       // The service stores the first baseline. Reading locally should not republish the index.
       const threadSnapshot = threads.map(({ readBaseline, ...thread }) => thread);
       const fingerprint = digest(JSON.stringify([input, threadSnapshot]));
       if (fingerprint === lastPublished && Date.now() - publishedAt < 30_000) return;
       const receipt = await publishCatalog(input, config.ownerCode);
-      const publishedThreads = receipt?.threadReadSequences === true ? threads
-        : threadSnapshot.map(({ readSequence, ...thread }) => thread);
-      const publishedSnapshot = receipt?.threadReadSequences === true ? threadSnapshot : publishedThreads;
-      await uploadThreadIndex(input.sourceId, receipt?.threadIndexGeneration, publishedThreads, digest(JSON.stringify(publishedSnapshot)));
+      const compatible = receipt?.historyProtocol === 1 ? threads : threads.map(({ historyVersion, ...thread }) => thread);
+      const publishedThreads = receipt?.threadReadSequences === true ? compatible
+        : threadSnapshot.map(({ readSequence, historyVersion, ...thread }) => thread);
+      const publishedSnapshot = publishedThreads.map(({ readBaseline, ...thread }) => thread);
+      await uploadThreadIndex(input.sourceId, receipt?.threadIndexGeneration, publishedThreads, digest(JSON.stringify(publishedSnapshot)), histories);
       lastPublished = fingerprint;
       publishedAt = Date.now();
       changed(true);
@@ -1024,6 +1070,13 @@ export function createMobileCompanion({
     conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread)
       ? `workspace/${source().sourceId}/${thread.id}` : undefined,
     conversationPreferenceReady: threadId => indexedThreads.has(threadId),
+    historySync: () => Boolean(config.syncHistory),
+    setHistorySync(enabled) {
+      config.syncHistory = enabled;
+      lastPublished = undefined;
+      lastThreadIndex = undefined;
+      publish();
+    },
     publish, changed, scheduleThreadIndex, recheckPairingSession: () => { currentPairing(); },
     async listen() {
       if (accountWorkspace) {

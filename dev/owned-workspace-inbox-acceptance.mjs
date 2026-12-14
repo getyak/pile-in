@@ -28,6 +28,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const rows = [
     { id: 'thr_codex', agentId: 'agent_codex', title: 'Codex', appearance: { color: 'violet', icon: 'auto', avatar: null, avatarAgent: 'codex' } },
+    { id: 'thr_synced', agentId: 'agent_synced', title: 'Offline Agent', historyVersion: 'synced' },
     { id: 'thr_claude', agentId: 'agent_claude', title: 'Claude Code' },
   ];
   await page.addInitScript(rows => {
@@ -54,9 +55,16 @@ try {
           enabled: true, origin: 'https://friends.example.test', auth: { signedIn: true }, relationships: [],
           profile: { code: actorCode, name: '工作区测试' }, localOwnedWorkspaceId: 'workspace_local',
           ownedAgentThreads: { snapshot: 'test', threads: rows.map((row, index) => ({
-            ...row, sourceId, sourceName: '测试 MacBook', online: true, updatedAt: Date.now() - index,
+            ...row, sourceId, sourceName: '测试 MacBook', online: !row.historyVersion, updatedAt: Date.now() - index,
           })) },
         });
+        if (path === '/api/friends' && body?.action === 'owned-history-read') {
+          const earlier = body.beforeMessageId === 'latest';
+          return ok({ online: false, version: 'synced', thread: { id: body.threadId, agentId: body.agentId, title: 'Offline Agent',
+            messages: [{ id: earlier ? 'first' : 'latest', role: 'assistant', text: earlier ? 'Earlier reply' : 'Latest reply',
+              createdAt: '2026-01-01T00:00:00.000Z' }],
+            ...(!earlier && { historyCursor: 'latest', truncated: true }) } });
+        }
         if (path === '/api/friends' && body?.action === 'owned-workspace-send-enqueue') {
           window.ownedChatRequests.push(body);
           requests.set(body.clientId, body);
@@ -121,6 +129,11 @@ try {
   const main = page.getByTestId('im-main');
   const pane = main.getByTestId('web-owned-workspace-chat');
   const row = id => page.getByTestId('im-owned-chat-workspace_book-' + id);
+  await row('thr_synced').click();
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Latest reply');
+  await pane.getByTestId('web-owned-history-older').click();
+  await expect(pane.getByTestId('web-owned-chat-message')).toHaveText(['Earlier reply', 'Latest reply']);
+  assert.equal(await page.evaluate(() => window.ownedChatRequests.some(row => row.threadId === 'thr_synced')), false);
   const codexPortrait = row('thr_codex').getByTestId('im-avatar-image');
   await expect(codexPortrait).toBeVisible();
   const codexImage = await codexPortrait.getAttribute('src');

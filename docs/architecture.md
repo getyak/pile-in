@@ -10,6 +10,8 @@ Pile In 围绕同一份个人工作区组织联系人、对话、运行、决定
 
 默认模式使用 Electron、React 与 Node/SQLite。桌面个人模式可以连接 Matrix 账号，在现有 Messenger 中收发加密的远程会话。独立的旧 Matrix 收件箱和 Go/PostgreSQL/Synapse 栈仍作为兼容入口。辅助 Web 便于开发和验收，其数据目录与桌面分开。 [个人模式的 Matrix 会话](matrix-events.md#个人模式的联邦会话) · [兼容入口](legacy-matrix.md)
 
+Mac 可为自己的 Agent 私聊[开启历史同步](personal/owned-history.md)。Friends 保存经授权的文字副本和已读位置，Mac 继续负责执行、文件和审批。关闭同步后，原有直连和中转路径仍可用。
+
 ## 进程与信任路径
 
 ```mermaid
