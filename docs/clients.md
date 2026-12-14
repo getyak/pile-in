@@ -983,3 +983,9 @@ The unfiltered Chats list uses `my-devices` and `my-device-<device code>` on des
 iPhone shows a dot and the confirmed online count beside My devices. Its sheet keeps offline devices selectable and displays status, unread markers and available Agent names. With older servers the app uses linked workspace connectivity or shows Unknown when unavailable. iPhone uses `room-my-devices`, `room-device-<device code>`, the normal RoomChatView and `room-device-agents`. The normal text forwarding picker includes devices.
 
 Device attachments use friends-media-input and friends-media-open on desktop and Web. On iPhone use room-quick-photo or room-quick-file from the empty composer or open room-chat-add, select a photo or room-owned-text-attachment-picker for Files, inspect room-direct-file-draft and use room-direct-file-remove or room-message-send. Direct chats accept one file up to 16 MiB per send. Hold room-message-composer to dictate without sending.
+
+### Cloud Agents
+
+Web and desktop Friends use cloud-directory, cloud-new, cloud-connection, cloud-endpoint, cloud-key, cloud-load, cloud-model, cloud-name, cloud-role, cloud-create, cloud-contact, cloud-message, cloud-send, cloud-history, cloud-back, cloud-share, cloud-friend, cloud-duration-{1d,7d,30d,always}, cloud-invite, cloud-grant, cloud-renew, cloud-revoke and cloud-delete. iOS uses room-cloud-agents and cloud-create. After building personal, run AGENTROOM_EVIDENCE_DIR=/tmp/cloud-proof node dev/cloud-agents-acceptance.mjs for the isolated mobile and desktop Chromium flow with test provider responses.
+
+Expired cloud invitations in Contacts expose cloud-request-renewal. The owner can extend the same conversation in the sharing panel.

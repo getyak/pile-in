@@ -771,6 +771,8 @@ struct RoomReceivedAgentListControls: View {
 }
 
 private struct RoomReceivedAgentRow: View {
+    @State private var asking = false
+    @State private var requestError = ""
     let store: RoomStore
     let route: RoomContactRoute
     let invitation: RoomReceivedAgentInvitation
@@ -799,6 +801,23 @@ private struct RoomReceivedAgentRow: View {
             }
             if !invitation.agent.description.isEmpty && invitation.agent.description != headingAgent.description {
                 Text(invitation.agent.description).font(.caption).foregroundStyle(.secondary)
+            }
+            if shareExpired, let renewal = invitation.cloudRenewal, let actor = store.session?.code {
+                if renewal == "requested" { Text("Renewal requested") }
+                else {
+                    Button("Request renewal") {
+                        asking = true
+                        requestError = ""
+                        Task {
+                            defer { asking = false }
+                            do {
+                                _ = try await store.cloudAction("request-renewal", actor: actor, fields: ["cardId": invitation.id])
+                                await store.refreshReceivedAgents()
+                            } catch { requestError = error.localizedDescription }
+                        }
+                    }.disabled(asking).buttonStyle(.bordered)
+                    if !requestError.isEmpty { Text(requestError).foregroundStyle(.red) }
+                }
             }
             if !shareExpired, status == .pending, let guide = invitation.agent.onboarding, guide.hasContent {
                 RoomShareGuideContent(guide: guide)

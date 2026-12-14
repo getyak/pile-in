@@ -1856,6 +1856,8 @@ struct RoomReceivedAgentInvitation: Decodable, Identifiable, Sendable {
     var readSequence: Int? = nil
     var readBaseline: Int? = nil
 
+    var cloudRenewal: String? = nil
+
     var sharedAgentKey: String { agent.id.flatMap { $0.isEmpty ? nil : $0 } ?? id }
     var canOpenChat: Bool { url != nil && conversationId != nil }
     var waitsForFirstApproval: Bool { requiresApproval == true && expiresAt == nil }

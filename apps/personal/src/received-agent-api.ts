@@ -15,6 +15,7 @@ export type ReceivedAgentInvitation = {
   readBaseline?: number;
   shareExpiresAt?: number | null;
   shareExpired?: boolean;
+  cloudRenewal?: "available" | "requested";
   expiresAt?: number | null;
   requiresApproval?: boolean;
   url?: string;

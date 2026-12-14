@@ -1,0 +1,18 @@
+.cloud-directory fieldset { min-width:0; margin:0; display:grid; gap:12px; padding:14px; border:1px solid var(--friends-border); border-radius:14px }
+.cloud-directory label { display:grid; gap:5px; font-size:13px; font-weight:500 }
+.cloud-directory :is(input,select,textarea) { min-width:0; width:100%; box-sizing:border-box; padding:10px; color:inherit; background:var(--pile-paper); border:1px solid var(--friends-border); border-radius:9px; font:inherit; font-size:16px }
+.cloud-row { display:flex; align-items:center; gap:8px; min-width:0 }
+.cloud-row strong { flex:1; min-width:0; overflow-wrap:anywhere }
+.cloud-item,.cloud-icon { background:none; border:none; color:inherit; font:inherit; cursor:pointer; padding:6px; text-align:start }
+.cloud-item:hover { background:var(--pile-canvas); border-radius:8px }
+.cloud-directory svg { flex:none }
+.cloud-directory small { display:block; opacity:.75; font-size:13px; font-weight:400; overflow-wrap:anywhere }
+.cloud-directory .cloud-durations { flex-wrap:wrap }
+.cloud-durations button { flex:auto }
+.cloud-durations button[aria-pressed=true] { color:white; background:var(--friends-fill) }
+.cloud-history { overflow:auto; max-height:44dvh; line-height:1.55; overflow-wrap:anywhere; white-space:pre-wrap }
+.cloud-history:empty { display:none }
+.cloud-history p { padding:10px 12px; width:fit-content; max-width:85%; border-radius:16px; margin-block:6px }
+.cloud-history p:first-child { background:var(--friends-fill); color:white; margin-inline-start:auto }
+.cloud-grant { border-top:1px solid var(--friends-border); padding-top:10px; flex-wrap:wrap }
+.cloud-directory .cloud-delete { color:#c33737; justify-self:start }

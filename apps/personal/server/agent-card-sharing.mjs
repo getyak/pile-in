@@ -5,6 +5,8 @@ import { normalizeEmail } from './friends-account.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { t } from './i18n.mjs';
 
+// Native login device keys are always digests. Only the server worker owns this source.
+export const cloudCardDevice = 'cloud:responses';
 export const agentCardActions = {
   'card-create': ['clientId', 'localAgentId', 'name', 'description', 'audience', 'recipient', 'shareDuration', 'requireApproval', 'profile', 'onboarding', 'mobileSource'],
   'card-list': ['management'], 'card-inbox': [], 'card-revoke': ['cardId', 'localAgentId', 'mobileSource'],
@@ -172,6 +174,9 @@ export class AgentCardSharing {
       );
       CREATE TABLE IF NOT EXISTS agent_card_profiles (
         card_id TEXT PRIMARY KEY REFERENCES agent_cards(id) ON DELETE CASCADE, snapshot TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS cloud_renewal_requests (
+        card_id TEXT PRIMARY KEY REFERENCES agent_cards(id) ON DELETE CASCADE
       );
       CREATE TABLE IF NOT EXISTS agent_card_renewals (
         card_id TEXT NOT NULL REFERENCES agent_cards(id) ON DELETE CASCADE,
@@ -555,6 +560,9 @@ export class AgentCardSharing {
       ...(card.require_owner_approval && { requiresApproval: true }),
       ...(card.share_open_until != null && { shareExpiresAt: card.share_open_until }),
       ...(shareExpired && { shareExpired: true }),
+      ...(card.device === cloudCardDevice && card.conversation_id && {
+        cloudRenewal: this.renewalRequested(card.id) ? 'requested' : 'available',
+      }),
       ...(card.conversation_id && {
         conversationId: card.conversation_id, conversationUpdatedAt: card.updated_at,
         readSequence: card.read_sequence ?? 0, readBaseline: card.read_baseline,
@@ -841,8 +849,28 @@ export class AgentCardSharing {
     return { card: result, url: result.url };
   }
 
+  renewalRequested(cardId) {
+    return Boolean(this.db.prepare('SELECT 1 FROM cloud_renewal_requests WHERE card_id=?').get(cardId));
+  }
+
+  requestCloudRenewal(session, cardId) {
+    return this.directory.transaction(() => {
+      const [card] = this.receivedRows(session.code, { cardId: validate(uuidPattern, cardId) });
+      if (!card || card.device !== cloudCardDevice || !card.conversation_id || !this.shareExpired(card)) throw unavailable();
+      const { changes } = this.db.prepare('INSERT OR IGNORE INTO cloud_renewal_requests VALUES (?)').run(cardId);
+      if (changes) this.bumpInvitation(card);
+      return { requested: true };
+    });
+  }
+
   canRenew(card, now) {
-    if (card.revoked || card.share_open_until == null || this.shareExpired(card, now)) return false;
+    if (card.revoked || card.share_open_until == null) return false;
+    if (this.shareExpired(card, now)) {
+      if (card.device !== cloudCardDevice || !this.renewalRequested(card.id)) return false;
+      if (this.db.prepare(`SELECT 1 FROM agent_cards WHERE owner=? AND device=? AND local_agent_id=? AND recipient=?
+        AND revoked=0 AND (share_open_until IS NULL OR share_open_until>?)`)
+        .get(card.owner, card.device, card.local_agent_id, card.recipient, now)) return false;
+    }
     if (card.audience === 'friend' && !this.verifiedFriend(card.owner, card.recipient)) return false;
     return !this.db.prepare('SELECT 1 FROM agent_card_declines WHERE card_id=?').get(card.id);
   }
@@ -861,20 +889,25 @@ export class AgentCardSharing {
         .get(cardId, session.code, session.device, agentId);
       if (!card) throw unavailable();
       if (card.revoked) throw revokedShare();
-      const prior = this.db.prepare(`SELECT previous_expires_at AS previousExpiresAt, expires_at AS expiresAt
+      const prior = this.db.prepare(`SELECT previous_expires_at AS previousExpiresAt, expires_at AS expiresAt, created_at AS renewedAt
         FROM agent_card_renewals WHERE card_id=? AND client_id=?`).get(cardId, clientId);
       if (prior) {
-        if (prior.previousExpiresAt !== expectedExpiresAt || prior.expiresAt - prior.previousExpiresAt !== extension) throw shareChanged();
-        return { renewal: { cardId, ...prior } };
+        if (prior.previousExpiresAt !== expectedExpiresAt || prior.expiresAt - Math.max(prior.previousExpiresAt, prior.renewedAt) !== extension) throw shareChanged();
+        return { renewal: { cardId, previousExpiresAt: prior.previousExpiresAt, expiresAt: prior.expiresAt } };
       }
       const now = this.clock();
       if (!this.canRenew(card, now)) throw notRenewable();
       if (card.share_open_until !== expectedExpiresAt) throw shareChanged();
-      const expiresAt = expectedExpiresAt + extension;
+      const expiresAt = Math.max(expectedExpiresAt, now) + extension;
       if (expiresAt > 8_640_000_000_000_000) throw invalid();
       this.db.prepare('UPDATE agent_cards SET share_open_until=? WHERE id=?').run(expiresAt, cardId);
       this.db.prepare(`INSERT INTO agent_card_renewals(card_id,client_id,previous_expires_at,expires_at,created_at)
         VALUES (?,?,?,?,?)`).run(cardId, clientId, expectedExpiresAt, expiresAt, now);
+      if (card.device === cloudCardDevice) {
+        this.db.prepare('DELETE FROM cloud_renewal_requests WHERE card_id=?').run(cardId);
+        this.db.prepare(`UPDATE agent_card_conversations SET expires_at=? WHERE card_id=? AND account=? AND access='allowed'`)
+          .run(expiresAt, cardId, card.recipient);
+      }
       this.bumpInvitation(card);
       return { renewal: { cardId, previousExpiresAt: expectedExpiresAt, expiresAt } };
     });
@@ -905,6 +938,9 @@ export class AgentCardSharing {
   }
 
   friendshipRemoved(owner, recipient) {
+    // Re-adding a friend must not silently restore a paid connection.
+    this.db.prepare(`UPDATE agent_cards SET revoked=1 WHERE device=? AND audience='friend'
+      AND ((owner=? AND recipient=?) OR (owner=? AND recipient=?))`).run(cloudCardDevice, owner, recipient, recipient, owner);
     const cancelled = this.db.prepare(`UPDATE agent_card_jobs SET status='cancelled' WHERE status IN ('queued','running')
       AND conversation_id IN (
         SELECT c.id FROM agent_card_conversations c JOIN agent_cards a ON a.id=c.card_id
@@ -964,7 +1000,8 @@ export class AgentCardSharing {
     const requiresApproval = guest || Boolean(card.require_owner_approval);
     this.db.prepare(`INSERT INTO agent_card_conversations(id,card_id,account,nickname,access,expires_at,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?)`).run(id, card.id, guest ? null : session.code, nickname,
-      requiresApproval ? 'unrequested' : 'allowed', requiresApproval ? null : Math.min(now + 30 * day, card.share_open_until ?? Infinity), now, now);
+      requiresApproval ? 'unrequested' : 'allowed', requiresApproval ? null : card.device === cloudCardDevice
+        ? card.share_open_until ?? 8_640_000_000_000_000 : Math.min(now + 30 * day, card.share_open_until ?? Infinity), now, now);
     if (!guest) this.directory.bump(card.owner, session.code);
     return this.conversation(id);
   }
@@ -1067,8 +1104,8 @@ export class AgentCardSharing {
     const rows = this.db.prepare(`SELECT m.id, m.role, m.text, m.created_at AS createdAt, m.seq,
       CASE WHEN m.id=? OR j.status IN ('queued','running') AND j.deadline<=? THEN 'failed' ELSE m.status END AS status
       FROM agent_card_messages m LEFT JOIN agent_card_jobs j ON j.id=m.id
-      WHERE m.conversation_id=? ORDER BY m.seq`)
-      .all(expiredRequest, now, conversation.id);
+      WHERE m.conversation_id=? ORDER BY m.seq DESC LIMIT 200`)
+      .all(expiredRequest, now, conversation.id).reverse();
     const messages = rows.map(({ seq, ...message }) => conversation.account && message.role === 'agent'
       ? { ...message, readSequence: seq } : message);
     return { conversation: { id: conversation.id, nickname: conversation.nickname },
@@ -1131,11 +1168,11 @@ export class AgentCardSharing {
       const access = this.access(current, now);
       if (access === 'denied' || requireAllowed && access !== 'allowed') throw denied();
       if (access === 'pending' || this.busy(conversation.id)) throw error(409, 'card_busy', t('serverconnect.card.busy'));
-      const conversationUsage = this.db.prepare("SELECT count(*) AS n FROM agent_card_messages WHERE conversation_id=? AND role='visitor'")
+      const conversationUsage = card.device === cloudCardDevice ? null : this.db.prepare("SELECT count(*) AS n FROM agent_card_messages WHERE conversation_id=? AND role='visitor'")
         .get(conversation.id);
       const cardUsage = this.db.prepare(`SELECT count(*) AS n FROM agent_card_messages m JOIN agent_card_conversations c ON c.id=m.conversation_id
         WHERE c.card_id=? AND m.role='visitor' AND m.created_at>?`).get(card.id, now - day);
-      if (conversationUsage.n >= 100 || cardUsage.n >= 80) throw limited();
+      if ((conversationUsage && conversationUsage.n >= 100) || cardUsage.n >= 80) throw limited();
       if (access === 'unrequested') {
         const pending = this.db.prepare("SELECT count(*) AS n FROM agent_card_conversations WHERE card_id=? AND access='pending'").get(card.id);
         if (pending.n >= pendingPerCard) throw limited();
