@@ -94,7 +94,7 @@ const directContacts = `WITH contacts(peer) AS (
 )`;
 // Older releases reject unfamiliar keys when loading the whole preferences
 // table. Keep new scopes separate so rolling back never breaks sign-in.
-const preferenceTable = key => /^(device|directory|directory-shared)\//.test(key)
+const preferenceTable = key => /^(device|directory|directory-shared|service)\//.test(key)
   ? 'friend_list_preferences' : 'friend_conversation_preferences';
 const actionFields = {
   register: ['name', 'clientId'], lookup: ['code'], request: ['code', 'version', 'actorCode'],
@@ -1327,6 +1327,10 @@ class FriendDirectory {
   }
 
   requirePreferenceAccess(owner, key, deviceKeys) {
+    if (key === 'service/pip' || key === 'service/community') {
+      if (!this.serviceDialogs?.has(key)) throw forbidden();
+      return;
+    }
     if (typeof key === 'string' && key.startsWith('device/')) {
       if (!deviceKeys.has(key)) throw forbidden();
       return;
@@ -1692,6 +1696,9 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
   const matrix = matrixConfig && accounts.required ? new FriendsManagedMatrix(accounts, matrixConfig) : null;
   const welcome = welcomeConfig && canonicalMatrixWeb && accounts.required
     ? new FriendsWelcomeMatrix(accounts, welcomeConfig, welcomeMatrixFetch) : null;
+  directory.serviceDialogs = new Set([
+    ...(feedback ? ['service/pip'] : []), ...(welcome ? ['service/community'] : []),
+  ]);
   const managedEligibilityEnabled = matrixWebManagedEligibility === true && matrix?.homeserver.startsWith('https:');
   const matrixWebReservations = canonicalMatrixWeb && managedEligibilityEnabled ? new FriendsManagedWebReservations(directory.db) : null;
   const pairedRunners = new PairedRunnerService(directory.db, clock);
@@ -2176,7 +2183,8 @@ export async function openFriendsService({ dataDir, feedbackOptions, cloudOption
         ...(matrix && { managedMatrix: true }),
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
-          ...(feedback && { officialFeedback: true }),
+          ...(feedback && { officialFeedback: true, feedbackAt: feedback.activity(person.code) }),
+          ...(welcome && { communityRoomId: welcome.config.roomId }),
           profileAgents: directory.profileAgents(person.code),
           messageReactions: true,
           ...(!accountIdentity.browser && { agentExcerptDrafts: true, outgoingMessageReceipts: true }),

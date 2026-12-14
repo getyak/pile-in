@@ -461,7 +461,7 @@ private struct RoomMatrixContactHistoryView: View {
     }
 }
 
-private struct RoomMatrixChatView: View {
+struct RoomMatrixChatView: View {
     let matrix: RoomMatrixTransport
     let owner: RoomMatrixOwner
     let room: RoomMatrixRoom

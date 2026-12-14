@@ -88,8 +88,15 @@ export class Feedback {
     this.request = config.request ?? fetch;
     this.tasks = new Set();
     this.db.exec("CREATE TABLE IF NOT EXISTS pile_feedback (seq INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES friend_accounts(code), id TEXT NOT NULL, client_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, reply TEXT, title TEXT, body TEXT, url TEXT, UNIQUE(owner,id), UNIQUE(owner,client_id))");
+    this.db.exec('CREATE INDEX IF NOT EXISTS pile_feedback_history ON pile_feedback(owner,seq)');
     // A crash after POST may have created the issue. Never replay an uncertain write.
     this.db.exec("UPDATE pile_feedback SET state='uncertain' WHERE state='publishing'; UPDATE pile_feedback SET state='failed' WHERE state='thinking'");
+  }
+
+  activity(owner) {
+    // Registration alerts belong to the administrator, not to their support conversation.
+    return this.db.prepare("SELECT created_at FROM pile_feedback WHERE owner=? AND state<>'registration' ORDER BY seq DESC LIMIT 1")
+      .get(owner)?.created_at ?? 0;
   }
 
   view(owner) {

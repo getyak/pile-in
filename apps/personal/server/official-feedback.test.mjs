@@ -60,6 +60,11 @@ test('only official verified accounts have Pip; only the configured administrato
   const a = await f.register('alpha');
   const b = await f.register('beta');
   assert.equal(a.state.officialFeedback, true);
+  assert.equal(a.state.dialogList.find(row => row.key === 'service/pip').activityAt, 0);
+  const pin = { key: 'service/pip', version: 0, field: 'pinned', value: true };
+  assert.equal((await a.call('conversation-preferences-set', pin)).preference.pinned, true);
+  assert.equal((await a.call('conversation-preferences-set', { ...pin, field: 'archived', version: 1 })).preference.archived, true);
+  await a.call('conversation-preferences-set', { ...pin, key: 'service/unknown' }, 400);
   assert.deepEqual(f.pushes.map(item => [item.kind, item.recipientCode]), [['registration', owner.actorCode], ['registration', owner.actorCode]]);
   assert.deepEqual((await owner.call('feedback-view')).items.map(i => i.text), ['2 · other', '3 · other']);
   assert.deepEqual((await a.call('feedback-view')).items, []);

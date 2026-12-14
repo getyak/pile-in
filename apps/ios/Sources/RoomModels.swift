@@ -90,8 +90,13 @@ struct RoomChat: Identifiable, Hashable, Sendable {
         return hints
     }
 
+    static let feedbackID = "service/pip"
+    static let communityID = "service/community"
+    var isService: Bool { id == Self.feedbackID || id == Self.communityID }
+
     var preferenceKey: String {
-        switch kind {
+        if isService { return id }
+        return switch kind {
         case .friend: devicePreferenceKey ?? ("direct/" + id)
         case .group: "group/" + id
         case .agent: id
@@ -1148,6 +1153,8 @@ struct FriendState: Decodable, Sendable {
     let cardSentRequests: Bool?
     let cardOwnedShares: Bool?
     let officialFeedback: Bool?
+    let feedbackAt: Double?
+    let communityRoomId: String?
     let managedMatrix: Bool?
     let messageReplies: Bool?
     let messageReceiptVersion: Int?
