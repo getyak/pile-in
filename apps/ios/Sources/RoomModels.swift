@@ -153,6 +153,32 @@ struct RoomConversationOpenRead: Hashable, Sendable {
     }
 }
 
+// A visit can arrive before the server acknowledges this device's swipe.
+// Only the response to this exact request can authorize clearing its reminder.
+@MainActor
+final class RoomManualUnreadRequest {
+    let id = UUID()
+    let action: RoomConversationReadAction
+    private(set) var visited = false
+    private var ticket: RoomConversationOpenRead?
+
+    init?(_ action: RoomConversationReadAction) {
+        guard action.operation == .markUnread, action.version != nil else { return nil }
+        self.action = action
+    }
+
+    func visit() -> RoomConversationOpenRead? {
+        visited = true
+        return ticket
+    }
+
+    func confirm(_ read: RoomConversationRead?) -> RoomConversationOpenRead? {
+        guard let read, read.key == action.key, read.version > 0, read.version - 1 == action.version else { return nil }
+        ticket = RoomConversationOpenRead(read: read, sessionID: action.sessionID)
+        return visited ? ticket : nil
+    }
+}
+
 struct RoomAgent: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let name: String

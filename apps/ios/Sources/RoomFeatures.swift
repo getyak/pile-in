@@ -52,6 +52,7 @@ struct RoomChatView: View {
     @State private var visibleTailID: String?
     @State private var visibleAgentReplies: Set<String> = []
     @State private var entryReminder: RoomConversationOpenRead?
+    @State private var entryRequest: RoomManualUnreadRequest?
     @State private var timelineReadGeneration = 0
     @State private var topVisibleMessageID: String?
     @State private var followingInitialTail = false
@@ -240,9 +241,12 @@ struct RoomChatView: View {
         return .init(tail: tail, sessionID: store.accountSessionID)
     }
 
+    private var canAcknowledgeVisit: Bool {
+        canObserveTimeline && (store.hasFreshReadTimeline(in: chat) || (chat.kind == .agent && !messages.isEmpty))
+    }
+
     private var openRead: OpenRead? {
-        guard canObserveTimeline, let ticket = entryReminder, store.canClearManualUnread(ticket, in: chat),
-              store.hasFreshReadTimeline(in: chat) || (chat.kind == .agent && !messages.isEmpty) else { return nil }
+        guard canAcknowledgeVisit, let ticket = entryReminder, store.canClearManualUnread(ticket, in: chat) else { return nil }
         return .init(ticket: ticket, generation: timelineReadGeneration)
     }
 
@@ -810,7 +814,12 @@ struct RoomChatView: View {
         .onAppear {
             // NavigationLink can be built before a swipe action sets a reminder.
             // Freeze the version at entry. A reminder set while reading belongs to a later visit.
-            entryReminder = store.manualUnreadAtOpen(chat) ?? manualUnreadAtOpen
+            entryRequest = store.pendingReminder(atEntryTo: chat)
+            entryReminder = entryRequest == nil ? store.manualUnreadAtOpen(chat) ?? manualUnreadAtOpen : nil
+        }
+        .onChange(of: canAcknowledgeVisit ? entryRequest?.id : nil, initial: true) { _, requestID in
+            guard let entryRequest, requestID == entryRequest.id else { return }
+            store.visitPendingReminder(entryRequest, in: chat)
         }
         .onChange(of: opened, initial: true) { _, opened in
             guard let opened else { return }

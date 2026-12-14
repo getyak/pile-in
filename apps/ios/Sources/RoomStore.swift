@@ -4679,9 +4679,27 @@ final class RoomStore {
     }
 
     private var openingReminders = Set<RoomConversationOpenRead>()
+    private var pendingManualReminders: [String: RoomManualUnreadRequest] = [:]
+
+    func pendingReminder(atEntryTo chat: RoomChat) -> RoomManualUnreadRequest? {
+        pendingManualReminders[chat.preferenceKey]
+    }
+
+    func visitPendingReminder(_ request: RoomManualUnreadRequest, in chat: RoomChat) {
+        guard request.action.sessionID == accountSessionID, request.action.key == chat.preferenceKey,
+              canUseConversationRead(chat) else { return }
+        if let ticket = request.visit() { acknowledgeVisit(ticket, in: chat) }
+        else { rebuild() }
+    }
 
     func acknowledgeVisit(_ opened: RoomConversationOpenRead, in chat: RoomChat) {
-        guard canClearManualUnread(opened, in: chat), openingReminders.insert(opened).inserted else { return }
+        guard canClearManualUnread(opened, in: chat) else { return }
+        clearReminder(opened)
+    }
+
+    private func clearReminder(_ opened: RoomConversationOpenRead) {
+        guard opened.matches(conversationReads?[opened.key], sessionID: accountSessionID),
+              openingReminders.insert(opened).inserted else { return }
         rebuild()
         // Outlive navigation and polling. The server compares the captured reminder version atomically.
         Task { [weak self] in
@@ -4694,6 +4712,7 @@ final class RoomStore {
     }
 
     private func hasManualReminder(_ key: String) -> Bool {
+        if let pending = pendingManualReminders[key] { return !pending.visited }
         guard let ticket = RoomConversationOpenRead(read: conversationReads?[key], sessionID: accountSessionID) else { return false }
         return !openingReminders.contains(ticket)
     }
@@ -4774,11 +4793,23 @@ final class RoomStore {
               conversationReads != nil else { return }
         let explicit = action.operation == .markRead || action.operation == .markUnread
         if explicit, !pendingConversationReadActions.insert(action.key).inserted { return }
+        let reminder = RoomManualUnreadRequest(action)
+        if let reminder {
+            pendingManualReminders[action.key] = reminder
+            rebuild()
+        }
         defer {
-            if explicit, accountSessionID == action.sessionID { pendingConversationReadActions.remove(action.key) }
+            if explicit, accountSessionID == action.sessionID {
+                pendingConversationReadActions.remove(action.key)
+                if reminder != nil {
+                    pendingManualReminders[action.key] = nil
+                    rebuild()
+                }
+            }
         }
         do {
-            try await submitConversationRead(action, account: current)
+            let read = try await submitConversationRead(action, account: current)
+            if let ticket = reminder?.confirm(read) { clearReminder(ticket) }
         } catch {
             guard explicit, !Task.isCancelled, accountSessionID == action.sessionID else { return }
             _ = await refreshFriendsState(current)
@@ -4789,7 +4820,8 @@ final class RoomStore {
         }
     }
 
-    private func submitConversationRead(_ action: RoomConversationReadAction, account current: AccountCredentials) async throws {
+    @discardableResult
+    private func submitConversationRead(_ action: RoomConversationReadAction, account current: AccountCredentials) async throws -> RoomConversationRead? {
         let service = FriendsTransport(http: http, origin: current.origin)
         var fields = ["actorCode": current.profile.code, "key": action.key, "operation": action.operation.rawValue]
         fields["messageId"] = action.messageId
@@ -4799,7 +4831,8 @@ final class RoomStore {
         let result = try await service.action(ConversationReadReply.self, "conversation-read", token: current.token,
                                               fields: fields, numbers: numbers)
         guard !Task.isCancelled, accountSessionID == action.sessionID, account?.token == current.token,
-              result.read.key == action.key, result.revision >= conversationReadsRevision else { return }
+              result.read.key == action.key else { return nil }
+        guard result.revision >= conversationReadsRevision else { return result.read }
         conversationReads?[action.key] = result.read
         conversationReadsRevision = result.revision
         if action.operation == .markRead, action.messageId != nil {
@@ -4807,6 +4840,7 @@ final class RoomStore {
         } else {
             rebuild()
         }
+        return result.read
     }
 
     func organization(of chat: RoomChat) -> RoomConversationPreference? {
@@ -5434,6 +5468,7 @@ final class RoomStore {
         pendingAgentReads.removeAll()
         observedSequences.removeAll()
         openingReminders.removeAll()
+        pendingManualReminders.removeAll()
         renderedAgentReadTails = [:]
         sharedReadHeads = [:]
         deviceChats = []
