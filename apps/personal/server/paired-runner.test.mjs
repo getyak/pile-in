@@ -202,6 +202,22 @@ test('history paginates across new turns with stable runner-owned cursors', t =>
   rejected(404, () => web('chat', { runnerId: pair().runner.id, before: latest.nextBefore }));
 });
 
+test('runner reactions are private to the owner and address a real question or reply', t => {
+  const { pair, web, cli, restart } = setup(t);
+  const { runner, token } = pair();
+  cli('poll', {}, token);
+  const { jobId } = web('send', { runnerId: runner.id, clientId: clientId(), text: 'Hello' });
+  const command = { actorCode: owner.code, runnerId: runner.id, jobId, part: 'question', emoji: '👍' };
+  rejected(404, () => web('react', { ...command, actorCode: other.code }, other));
+  rejected(404, () => web('react', { ...command, part: 'reply' }));
+  web('react', command);
+  restart();
+  const read = () => web('chat', { runnerId: runner.id }).turns[0];
+  assert.equal(read().questionReaction, '👍');
+  web('react', { ...command, emoji: null });
+  assert.equal(read().questionReaction, undefined);
+});
+
 test('browser sends idempotently and a restarted service does not dispatch a claimed run twice', t => {
   const { pair, web, cli, restart } = setup(t);
   const { runner, token } = pair(undefined, 'darwin');

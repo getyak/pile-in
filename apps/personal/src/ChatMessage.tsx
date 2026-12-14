@@ -1,3 +1,4 @@
+import { SelectMessage } from "./MessageActions";
 import type { ReactNode } from "react";
 import { ArrowUp, Copy } from "lucide-react";
 import { t } from "@agentstudio/i18n";
@@ -16,7 +17,7 @@ export function ChatBubble({ incoming, label, testId, contactId, messageId, grou
   </article>;
 }
 
-export function CopyMessageButton({ text, onError, onCopied }: { text: string; onError(message: string): void; onCopied?(): void }) {
+export function CopyMessageButton({ text, messageId, onError, onCopied }: { text: string; messageId?: string; onError(message: string): void; onCopied?(): void }) {
   useI18n();
   const copy = async () => {
     try {
@@ -24,7 +25,7 @@ export function CopyMessageButton({ text, onError, onCopied }: { text: string; o
       onCopied?.();
     } catch { onError(t("message.copy.failed")); }
   };
-  return <button className="im-icon" type="button" data-testid="im-message-copy" aria-label={t("message.copy.label")} title={t("message.copy.label")} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button>;
+  return <>{messageId && <SelectMessage id={messageId} />}<button className="im-icon" type="button" data-testid="im-message-copy" aria-label={t("message.copy.label")} title={t("message.copy.label")} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button></>;
 }
 
 export function ChatSendButton({ disabled, sending, label, testId = "im-send" }: {

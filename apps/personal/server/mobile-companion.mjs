@@ -352,14 +352,21 @@ export function createMobileCompanion({
         message.contactId !== 'self' || store.get('mcp_request', run.id)) return null;
     return projectRunStatus(run, thread.decisions);
   };
+  // A paired phone only needs public reaction values. Never expose contact snapshots or recipients.
+  const canReact = thread => !thread.sharedAgent && !thread.friendAgentGrant && !thread.federatedAgentScope && !thread.taskTeam;
+  const reactionsFor = message => (message.reactions ?? []).filter(item =>
+    item.contactId === 'self' || item.contactId === message.contactId || item.recipientIds?.includes('self'))
+    .map(item => ({ from: item.contactId === 'self' ? 'self' : 'agent', emoji: item.emoji }));
   const mobileThreadDetail = (thread, includeTrackedRuns = false, beforeMessageId) => {
     const { thread: detail } = threadDetail(thread, beforeMessageId);
     const visibleIds = new Set(detail.messages.map(message => message.id));
     const byId = new Map((thread.messages || []).filter(message => visibleIds.has(message.id)).map(message => [message.id, message]));
     const messages = detail.messages.map(message => {
       const textAttachments = projectTextAttachments(byId.get(message.id));
-      return textAttachments.length ? { ...message, textAttachments } : message;
+      const reactions = canReact(thread) ? reactionsFor(byId.get(message.id)) : [];
+      return { ...message, ...(textAttachments.length && { textAttachments }), ...(reactions.length && { reactions }) };
     });
+    if (canReact(thread)) detail.supportsReactions = true;
     if (!includeTrackedRuns) return { thread: { ...detail, messages } };
     const runs = thread.runs || [], trackedRuns = [];
     for (let index = runs.length - 1; index >= 0 && trackedRuns.length < 20; index--) {
@@ -886,6 +893,22 @@ export function createMobileCompanion({
     if (type === 'threads' && !suffix && method === 'GET') return mobileThreadDetail(requireThread(id), true);
     const runPath = type === 'threads' && method === 'GET' && suffix?.match(/^runs\/([A-Za-z0-9_-]+)$/);
     if (runPath) return runStatus(id, runPath[1]);
+    if (type === 'threads' && suffix === 'reactions' && method === 'POST') {
+      const input = await body(request, ['messageId', 'emoji', 'active', 'clientId']);
+      const command = { messageId: field(input.messageId, 160), emoji: field(input.emoji, 16), active: input.active };
+      const receipt = clientId(input.clientId);
+      if (typeof command.active !== 'boolean') throw invalid();
+      await access.revalidate();
+      const thread = requireThread(id);
+      const find = item => item.id === command.messageId && ['user', 'assistant'].includes(item.role) && typeof item.text === 'string';
+      if (!canReact(thread) || !thread.messages.some(find)) throw missing();
+      store.idempotent(`mobile:reaction:${id}`, receipt, command, () => {
+        messenger.react(id, command);
+        return { ok: true };
+      });
+      onThreadChanged(id, false);
+      return { reactions: reactionsFor(requireThread(id).messages.find(find)) };
+    }
     if (type === 'threads' && suffix === 'messages' && method === 'POST') return sendMessage(request, id, access);
     if (type === 'decisions' && !suffix && method === 'POST') return answerDecision(request, id, access, deviceId);
     if (type === 'agents' && suffix === 'open' && method === 'POST') return openAgent(request, id, access);

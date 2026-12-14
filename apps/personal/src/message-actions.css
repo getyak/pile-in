@@ -1,0 +1,31 @@
+.message-selection {
+  color: CanvasText;
+  background: Canvas;
+  border: 0;
+  border-radius: 18px;
+  padding: 18px;
+  width: min(460px, 86vw);
+  max-height: 82dvh;
+  box-sizing: border-box;
+  box-shadow: 0 14px 50px #0003;
+  font: inherit;
+}
+.message-selection[open] { display: flex; flex-direction: column; gap: 14px; }
+.message-selection::backdrop { background: #08122266; }
+.message-selection > div { overflow: auto; overscroll-behavior: contain; }
+.message-selection label, .message-selection > div > button {
+  display: flex; width: 100%; box-sizing: border-box; align-items: flex-start; gap: 10px;
+  padding: 12px 8px; cursor: pointer; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.message-selection label:has(:checked) { background: color-mix(in srgb, Highlight 12%, transparent); border-radius: 10px; }
+.message-selection button, .message-transfer button {
+  font: inherit; color: inherit; cursor: pointer; border: none; background: transparent; border-radius: 10px; padding: 9px 12px;
+}
+.message-selection button:hover, .message-transfer button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.message-selection button:disabled, .message-transfer button:disabled { opacity: .45; cursor: default; }
+.message-selection footer, .message-transfer { display: flex; align-items: center; gap: 4px; }
+.message-selection footer button:first-child { margin-inline-end: auto; }
+.message-transfer { flex-wrap: wrap; padding: 8px; font-size: 14px; }
+.message-selection p, .message-transfer p {
+  flex: 1 1 120px; min-width: 0; max-height: 8em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+}

@@ -2352,7 +2352,8 @@ final class RoomStore {
         case .group:
             session != nil && groupSummaries[chat.id]?.membership == "joined" && groupAccess.scope(for: chat.id) != nil
         case .agent:
-            false
+            session != nil && chats.contains(where: { $0.id == chat.id && $0.kind == .agent && $0.title == chat.title })
+                && sharedReadOnlyNotice(chat) == nil && pendingAgentMessage(in: chat) == nil
         }
     }
 
@@ -2656,6 +2657,36 @@ final class RoomStore {
               acceptedFriends.contains(where: { $0.id == chat.id }),
               let relationship = contactState?.relationships?.first(where: { $0.person.code == chat.id && $0.state == "accepted" }) else { return nil }
         return RoomFriendImageScope(sessionID: accountSessionID, peer: chat.id, relationshipVersion: relationship.version)
+    }
+
+    func updatePairedReaction(_ choice: RoomFriendReactionChoice, on message: RoomMessage, in chat: RoomChat) async {
+        struct Reply: Decodable, Sendable { let reactions: [RoomFriendReaction] }
+        guard chat.kind == .agent, let route = threadRoutes[chat.id], let transport = source(route.sourceId),
+              onlineSources.contains(route.sourceId), let values = message.pairedReactions,
+              messages[chat.id]?.contains(where: { $0.id == message.id && $0.pairedReactions == values }) == true else { return }
+        let emoji: RoomFriendReactionEmoji
+        switch choice {
+        case .select(let value): emoji = value
+        case .remove:
+            guard let own = RoomFriendReactionSummary(values, actorCode: "self").ownEmoji else { return }
+            emoji = own
+        case .retry: return
+        }
+        let epoch = sourceHistoryEpochs[route.sourceId]
+        let sessionID = accountSessionID
+        do {
+            let reply = try await transport.call(Reply.self, "threads/\(route.value)/reactions",
+                body: ["clientId": UUID().uuidString.lowercased(), "messageId": message.id, "emoji": emoji.rawValue],
+                flags: ["active": choice != .remove])
+            guard isCurrentSource(transport), accountSessionID == sessionID, sourceHistoryEpochs[route.sourceId] == epoch,
+                  threadRoutes[chat.id]?.value == route.value,
+                  let index = messages[chat.id]?.firstIndex(where: { $0.id == message.id && $0.pairedReactions == values }) else { return }
+            messages[chat.id]?[index].pairedReactions = reply.reactions
+        } catch {
+            if isCurrentSource(transport), accountSessionID == sessionID, sourceHistoryEpochs[route.sourceId] == epoch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func friendReactionContext(in chat: RoomChat) -> RoomFriendReactionContext? {
@@ -5697,6 +5728,7 @@ final class RoomStore {
                                isMine: mine, time: item.createdAt,
                                outgoingClientID: mine && item.id == thread.sentMessageId ? outgoingClientID : nil,
                                trackableRun: mine ? runsByMessage[item.id] : nil, textAttachments: item.textAttachments,
+                               pairedReactions: thread.supportsReactions == true && ["user", "assistant"].contains(item.role) ? item.reactions ?? [] : nil,
                                ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil)
         }
     }

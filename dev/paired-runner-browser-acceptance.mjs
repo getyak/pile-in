@@ -162,6 +162,13 @@ try {
   // The browser may need another four-second polling cycle after the server records the reply.
   await expect(chat.getByTestId(`runner-reply-${jobId}`)).toHaveText(reply, { timeout: 10_000 });
   await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
+  await chat.getByTestId(`runner-reply-${jobId}`).hover();
+  await chat.getByTestId(`im-react-${jobId}/reply`).click();
+  await page.getByTestId(`im-react-choice-${jobId}/reply-👍`).click();
+  const reacted = chat.getByTestId(`im-reaction-${jobId}/reply-👍`);
+  await expect(reacted).toHaveAttribute('aria-pressed', 'true');
+  await reacted.click();
+  await expect(reacted).toHaveCount(0);
   await expect(chat.getByTestId('runner-message')).toHaveValue('留给下一条消息的草稿');
   assert.equal(executions, 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -356,6 +363,10 @@ try {
   for (let index = count - 1; index >= 0; index--) {
     await page.keyboard.press('Shift+Tab');
     await expect(copies.nth(index)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(chat.getByTestId("message-select").nth(index)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(chat.getByTestId(/^im-react-/).nth(index)).toBeFocused();
   }
   await page.keyboard.press('Shift+Tab');
   if (await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'runner-messages') {

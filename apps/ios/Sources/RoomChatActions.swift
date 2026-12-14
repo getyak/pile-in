@@ -11,10 +11,12 @@ struct RoomChatShareRequest: Equatable {
 enum RoomChatComposerSheet: Identifiable {
     case attachments
     case share(RoomChatShareRequest)
+    case select(RoomChatShareRequest)
 
     var id: String {
         switch self {
         case .attachments: "attachments"
+        case .select(let request): "select-" + request.messageID
         case .share(let request): "share-" + request.messageID
         }
     }
@@ -23,6 +25,7 @@ enum RoomChatComposerSheet: Identifiable {
 struct RoomChatSharePanel: View {
     let text: String
     let destinations: [RoomChat]
+    let load: @MainActor @Sendable () -> String?
     let forward: (RoomChat) -> Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -41,7 +44,7 @@ struct RoomChatSharePanel: View {
                     Text(text)
                         .lineLimit(4)
                         .foregroundStyle(.secondary)
-                    ShareLink(item: text) {
+                    ShareLink(item: RoomSelectionShareText(load: load), preview: SharePreview(Text("Message"))) {
                         Label("Share via…", systemImage: "square.and.arrow.up")
                     }
                     .accessibilityIdentifier("room-chat-share-system")
@@ -69,7 +72,7 @@ struct RoomChatSharePanel: View {
                                     }
                                 } else {
                                     RoomIdentityRow(name: chat.title,
-                                                detail: chat.kind == .group ? groupDetail : chat.id,
+                                                detail: chat.kind == .group ? groupDetail : (chat.kind == .agent ? String(localized: "Agent") : chat.id),
                                                 kind: chat.avatarKind,
                                                 avatar: .init(personID: chat.kind == .friend ? chat.id : nil,
                                                               members: chat.avatarMembers))
@@ -270,5 +273,83 @@ private struct RoomChatPhotoThumbnail: View {
                 if let requestID { PHImageManager.default().cancelImageRequest(requestID) }
                 requestID = nil
             }
+    }
+}
+
+// Keep only IDs selected. Rebuild the payload from the live timeline in display order.
+struct RoomSelectionPanel: View {
+    let rows: [RoomTextRow]
+    let initial: String
+    let destinations: [RoomChat]
+    let resolve: @MainActor @Sendable ([RoomTextRow]) -> String?
+    let forward: ((RoomChat, String) -> Bool)?
+    @State private var snapshot: [RoomTextRow]?
+    @State private var selected: Set<String> = []
+    @State private var reviewing = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let live = Set(rows)
+        let available = (snapshot ?? rows).filter { live.contains($0) }
+        let chosen = available.filter { selected.contains($0.id) }
+        let valid = !chosen.isEmpty && chosen.count == selected.count && resolve(chosen) != nil
+        NavigationStack {
+            ScrollViewReader { reader in
+                List(available) { row in
+                    Button {
+                        if !selected.insert(row.id).inserted { selected.remove(row.id) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Image(systemName: selected.contains(row.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(RoomTheme.accent)
+                            Text(verbatim: row.text).lineLimit(4).foregroundStyle(.primary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(selected.contains(row.id) ? .isSelected : [])
+                    .accessibilityIdentifier("room-select-row-" + row.id)
+                }
+                .onAppear {
+                    guard snapshot == nil else { return }
+                    snapshot = rows
+                    selected = [initial]
+                    reader.scrollTo(initial, anchor: .center)
+                }
+            }
+            .navigationTitle("Select messages")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        guard valid, let text = resolve(chosen) else { return }
+                        UIPasteboard.general.string = text
+                        dismiss()
+                    }.disabled(!valid).accessibilityIdentifier("room-selection-copy")
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Text(selected.count.formatted()).monospacedDigit()
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    if forward != nil {
+                        Button("Forward or share", systemImage: "square.and.arrow.up") { reviewing = true }
+                            .disabled(!valid).accessibilityIdentifier("room-selection-forward")
+                    } else if valid {
+                        ShareLink(item: RoomSelectionShareText(load: { resolve(chosen) }), preview: SharePreview(Text("Message"))) {
+                            Label("Forward or share", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $reviewing) {
+                if valid, let text = resolve(chosen), let forward {
+                    RoomChatSharePanel(text: text, destinations: destinations, load: { resolve(chosen) }) { target in
+                        guard resolve(chosen) == text, forward(target, text) else { return false }
+                        dismiss()
+                        return true
+                    }
+                }
+            }
+        }
+        .privacySensitive()
     }
 }

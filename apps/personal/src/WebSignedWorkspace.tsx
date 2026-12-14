@@ -1,3 +1,4 @@
+import { ForwardProvider } from "./MessageActions";
 import { DeviceChats } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
@@ -729,7 +730,18 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       } } : undefined} /></li>;
   };
 
-  return <main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !devicePeers?.length || undefined}
+  return <ForwardProvider scope={profile.code}
+    current={!visible ? undefined : person ? "direct/" + person.code : route.group ? "group/" + route.group :
+      workspaceEntry && route.thread ? `workspace/${workspaceEntry.sourceId}/${route.thread}` :
+      route.runner ? "runner/" + route.runner : agent ? "agent/" + agent.id : undefined}
+    targets={[
+      ...owned.threads.map(item => ({ key: `workspace/${item.sourceId}/${item.id}`, title: item.title + " · " + item.sourceName,
+        open: () => go({ view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true }) })),
+      ...agents.map(item => ({ key: "agent/" + item.id, title: "Agent · " + item.name, open: () => go({ view: "chats", agent: item.id }) })),
+      ...[...people, ...devicePeers ?? []].map(item => ({ key: "direct/" + item.code, title: item.name + " · " + item.code, open: () => go({ view: "chats", person: item.code }) })),
+      ...rooms.filter(room => room.membership === "joined").map(room => ({ key: "group/" + room.id, title: t("friends.groups.title") + " · " + room.title, open: () => openGroup(room.id) })),
+      ...runners.filter(item => !item.revoked).map(item => ({ key: "runner/" + item.id, title: t("runner.title") + " · " + item.name, open: () => go({ view: "chats", runner: item.id }) })),
+    ]}><main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !devicePeers?.length || undefined}
     data-loading={loadingAgents || loadingRunners || undefined} data-testid="web-conversations">
     <aside className="web-inbox" ref={inboxRef} onKeyDown={moveInboxFocus} aria-label={archived ? t("webworkspace.inbox.archivedLabel") : t("card.inbox.label")}>
       <header className="web-inbox-header">
@@ -857,5 +869,5 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
         </div>}
       </Suspense></ErrorBoundary>}
     </div>
-  </main>;
+  </main></ForwardProvider>;
 }

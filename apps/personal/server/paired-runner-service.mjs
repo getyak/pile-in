@@ -1,3 +1,4 @@
+import { turnReactionColumn, turnReactions } from './im-participation.mjs';
 import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -21,6 +22,7 @@ const workerFields = {
   finish: ['jobId', 'claim', 'text', 'failed', 'reason'],
 };
 const browserFields = {
+  react: ['runnerId', 'jobId', 'part', 'emoji'],
   'start-pair': ['platform', 'harness'], state: [], chat: ['runnerId', 'before', 'limit'], send: ['runnerId', 'clientId', 'text'],
   cancel: ['runnerId', 'jobId'], revoke: ['runnerId'],
 };
@@ -90,6 +92,9 @@ export class PairedRunnerService {
       const turns = db.prepare('PRAGMA table_info(paired_runner_turns)').all();
       if (!turns.some(column => column.name === 'cancel_requested_at')) db.exec('ALTER TABLE paired_runner_turns ADD COLUMN cancel_requested_at INTEGER;');
       if (!turns.some(column => column.name === 'started_at')) db.exec('ALTER TABLE paired_runner_turns ADD COLUMN started_at INTEGER;');
+      for (const name of ['question_reaction', 'reply_reaction']) {
+        if (!turns.some(column => column.name === name)) db.exec(`ALTER TABLE paired_runner_turns ADD COLUMN ${name} TEXT`);
+      }
       if (!turns.some(column => column.name === 'failure_reason')) db.exec('ALTER TABLE paired_runner_turns ADD COLUMN failure_reason TEXT;');
     });
   }
@@ -187,6 +192,15 @@ export class PairedRunnerService {
     if (!runner) throw unavailable();
     this.expire(runner, now);
     if (input.action === 'chat') return this.chat(runner, input, now);
+    if (input.action === 'react') {
+      if (input.actorCode !== owner || runner.revoked_at !== null) throw unavailable();
+      const jobId = string(input.jobId, 36, uuidPattern);
+      const column = turnReactionColumn(input, invalid);
+      const result = this.db.prepare(`UPDATE paired_runner_turns SET ${column}=?
+        WHERE runner_id=? AND id=? AND (?='question' OR length(reply)>0)`).run(input.emoji, runnerId, jobId, input.part);
+      if (!result.changes) throw unavailable();
+      return { ok: true };
+    }
     const cancelTurn = jobId => {
       const job = this.db.prepare('SELECT status FROM paired_runner_turns WHERE id=? AND runner_id=?').get(jobId, runnerId);
       if (!job) throw unavailable();
@@ -245,7 +259,7 @@ export class PairedRunnerService {
     } else {
       rows = this.db.prepare('SELECT * FROM paired_runner_turns WHERE runner_id=? ORDER BY rowid DESC LIMIT ?').all(runner.id, limit + 1);
     }
-    const turns = rows.slice(0, limit).reverse().map(row => ({ ...publicTurn(row), outgoingClientId: row.client_id }));
+    const turns = rows.slice(0, limit).reverse().map(row => ({ ...publicTurn(row), ...turnReactions(row), outgoingClientId: row.client_id }));
     return { runner: publicRunner(runner, now), turns, nextBefore: rows.length > limit ? turns[0].id : null };
   }
 

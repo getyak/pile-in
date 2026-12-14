@@ -107,3 +107,25 @@ export function MessageReactionChips({ scope, messageId, disabled, actors, onSel
     })}
   </div>;
 }
+
+export type TurnReactions = { questionReaction?: string; replyReaction?: string };
+export type TurnReactionCommand = { jobId: string; part: "question" | "reply"; emoji: string | null };
+
+export function TurnReaction({ turn, part, save }: {
+  turn: TurnReactions & { id: string }; part: TurnReactionCommand["part"]; save(command: TurnReactionCommand): Promise<boolean>;
+}) {
+  const [pending, setPending] = useState(false);
+  const value = part === "question" ? turn.questionReaction : turn.replyReaction;
+  const messageId = turn.id + "/" + part;
+  const choose = async (emoji: string) => {
+    if (pending) return false;
+    setPending(true);
+    try { return await save({ jobId: turn.id, part, emoji: value === emoji ? null : emoji }); }
+    finally { setPending(false); }
+  };
+  return <>
+    <MessageReactionPicker scope="im" messageId={messageId} disabled={pending} selected={emoji => emoji === value} onSelect={choose} />
+    <MessageReactionChips scope="im" messageId={messageId} disabled={pending}
+      actors={value ? [{ emoji: value, name: t("nav.me"), own: true }] : []} onSelect={emoji => void choose(emoji)} />
+  </>;
+}

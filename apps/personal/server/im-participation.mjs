@@ -58,3 +58,18 @@ export function acknowledgeInput(thread, run) {
   const current = thread.messages.findIndex(message => message.id === run.messageId);
   if (current >= previous) membership.lastReadMessageId = run.messageId;
 }
+
+// A turn stores two independently addressable messages. Never pass reactions to the model or runner.
+export function turnReactionColumn(input, invalid) {
+  if (input.emoji !== null && !REACTIONS.includes(input.emoji)) throw invalid();
+  if (input.part === 'question') return 'question_reaction';
+  if (input.part === 'reply') return 'reply_reaction';
+  throw invalid();
+}
+
+export function turnReactions(row) {
+  return {
+    ...(row.question_reaction && { questionReaction: row.question_reaction }),
+    ...(row.reply_reaction && { replyReaction: row.reply_reaction }),
+  };
+}

@@ -26,6 +26,7 @@ struct RoomMatrixMessage: Identifiable, Equatable, Sendable {
     var avatarURL: String? = nil
     var sdkTimelineID: String? = nil
     var isPinnable = false
+    var reactionSenders: [String: [String]] = [:]
 
     var displayID: String { sdkTimelineID ?? id }
 }

@@ -47,10 +47,14 @@ final class RoomDraftEditor {
         }
     }
 
-    func append(_ text: String, chatID: String, access: RoomDraftAccess?, store: RoomStore) {
+    @discardableResult
+    func append(_ text: String, chatID: String, access: RoomDraftAccess?, store: RoomStore, limit: Int? = nil) -> Bool {
         if let access { restore(access) }
         let previous = draft(for: chatID).text
-        edit(previous.isEmpty ? text : previous + "\n\n" + text, chatID: chatID, access: access, store: store)
+        let combined = previous.isEmpty ? text : previous + "\n\n" + text
+        if let limit, combined.utf16.count > limit { return false }
+        edit(combined, chatID: chatID, access: access, store: store)
+        return true
     }
 
     func refresh(_ access: RoomDraftAccess, store: RoomStore) {

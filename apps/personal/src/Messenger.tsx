@@ -1,3 +1,4 @@
+import { ForwardProvider, ForwardDraft } from "./MessageActions";
 import { DeviceChats } from "./DeviceChats";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
@@ -446,6 +447,7 @@ function Messenger() {
   const editDraft = (patch: Partial<Draft>) => {
     if (!currentId.current) return;
     const { text, ...metadata } = patch;
+    if (text === "") metadata.forwardedText = undefined;
     if (accountDraft.enabled && text !== undefined) accountDraft.edit(text);
     persistDraft(currentId.current, { ...draftRef.current, ...metadata,
       ...(!accountDraft.enabled && text !== undefined && { text }), revision: draftRef.current.revision + 1 });
@@ -924,23 +926,27 @@ function Messenger() {
   const mediaEnabled = Boolean(thread?.id === selected && thread?.kind && !thread.purpose &&
     (thread.kind !== "direct" || directContact) && (!externalConnectionId || externalMedia));
   const attachmentLabel = externalConnectionId ? translate("messenger.composer.attachProject") : mediaEnabled ? translate("messenger.composer.attachMedia") : translate("messenger.composer.attachText");
-  const [appendOptions, setAppendOptions] = useState<AppendOptions>();
-  const [appendChoice, setAppendChoice] = useState<"queue" | "reply">("queue");
+  const [appendResult, setAppendResult] = useState<{ source: string; options: AppendOptions }>();
+  const [appendChoice, setAppendChoice] = useState<{ scope: string; kind: "queue" | "reply" }>();
   const [appendInFlight, setAppendInFlight] = useState(false);
   const appendClaim = useRef<AppendClaim | undefined>(undefined);
-  // A task that cannot receive a supplement right now falls back to replying in this chat.
-  const appendMode = appendChoice === "queue" && appendOptions && !appendOptions.queue.available ? "reply" : appendChoice;
   // Legacy local notes don't have a membership record and cannot accept task supplements.
   const appendThreadId = thread?.id === selected && thread.memberIds?.includes("self") ? thread.id : undefined;
   useEffect(() => {
-    if (!appendThreadId) { setAppendOptions(undefined); return; }
+    if (!appendThreadId) { setAppendResult(undefined); return; }
     let live = true;
     void api<AppendOptions>(`/threads/${appendThreadId}/append-options`)
-      .then(value => { if (live) setAppendOptions(value); })
-      .catch(() => { if (live) setAppendOptions(undefined); });
+      .then(value => { if (live) setAppendResult({ source: appendThreadId, options: value }); })
+      .catch(() => { if (live) setAppendResult(undefined); });
     return () => { live = false; };
   }, [appendThreadId, thread?.updatedAt]);
+  const appendOptions = appendResult && appendResult.source === appendThreadId ? appendResult.options : undefined;
   const appendTarget = appendOptions?.target;
+  // A task in another conversation must never become the recipient merely because its options arrived.
+  const appendScope = JSON.stringify([appendThreadId, appendTarget?.threadId, appendTarget?.runId]);
+  const explicitMode = appendChoice?.scope === appendScope ? appendChoice.kind : undefined;
+  const appendMode = appendOptions?.queue.available && (explicitMode === "queue" ||
+    (!explicitMode && !draft.forwardedText && appendTarget?.threadId === appendThreadId)) ? "queue" : "reply";
   // What this draft holds that an append cannot carry to the task.
   const appendScopeText = appendScopeNote(appendScopeLimits({
     mediaAttachments: draft.attachments.some(attachment => attachment.media),
@@ -961,7 +967,8 @@ function Messenger() {
     const sendingView = viewEpoch.current;
     if (snapshot.recoveryError) { setError(snapshot.recoveryError); return; }
     if (!snapshot.pending && !text.trim() && !snapshot.attachments.length) return;
-    if (thread?.id === id && !snapshot.pending && !snapshot.artifactHandoff && !snapshot.attachments.length && !snapshot.workspaceFiles?.length) {
+    if (!snapshot.pending && text.length > 30000) { setError(translate("message.selection.tooLong")); return; }
+    if (thread?.id === id && !snapshot.forwardedText && !snapshot.pending && !snapshot.artifactHandoff && !snapshot.attachments.length && !snapshot.workspaceFiles?.length) {
       const intent = friendDraftSendIntent(thread, text, snapshot.replyTo);
       if (intent) {
         const friends = getFriendsSnapshot();
@@ -1775,7 +1782,20 @@ function Messenger() {
     }}>{translate("matrixagents.chat.removePending")}</button>}
   </ChatBubble>;
 
-  return <div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
+  return <ForwardProvider scope={JSON.stringify([friendsActorCode, friendsState?.origin, matrixAccount?.mxid, matrixAccount?.deviceId])}
+    current={screen !== "chats" ? undefined : friendsOpen && browsedGroup ? "group/" + browsedGroup :
+      activeFriend ? "direct/" + activeFriend.code : ownedWorkspaceChat?.threadId ? `workspace/${ownedWorkspaceChat.sourceId}/${ownedWorkspaceChat.threadId}` :
+      matrixRoomId ? "matrix/" + matrixRoomId : selected ? "thread/" + selected : undefined}
+    targets={[
+      ...(data?.threads ?? []).filter(item => (item.kind === "direct" || item.kind === "group") && !item.taskTeam?.finishedAt)
+        .map(item => ({ key: "thread/" + item.id, title: "Agent · " + item.title, open: () => { setFriendsOpen(false); void openThread(item.id); } })),
+      ...[...officialFriends.values(), ...friendsState?.devicePeers ?? []].filter(item => !friendPreferences.get(item.code)?.hidden)
+        .map(item => ({ key: "direct/" + item.code, title: item.name + " · " + item.code, open: () => openFriendChat(item) })),
+      ...ownedConversations.map(item => ({ key: item.preferenceKey!, title: "Agent · " + item.title + " · " + item.searchTerms, open: () => { setFriendsOpen(false); item.onOpen?.(); } })),
+      ...friendsGroups.map(item => ({ key: item.preferenceKey!, title: translate("friends.groups.title") + " · " + item.title, open: () => item.onOpen?.() })),
+      ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" && (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId)))
+        .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
+    ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
@@ -2061,13 +2081,18 @@ function Messenger() {
             <span><strong dir="auto">{draft.artifactHandoff.title}</strong><small>{translate("messenger.composer.handoffVersion", { version: draft.artifactHandoff.versionNumber })}</small></span>
             <IconButton label={translate("messenger.composer.removeHandoff")} testId="im-artifact-handoff-remove" onClick={() => editDraft({ artifactHandoff: undefined })}><X size={16} /></IconButton>
           </div>}
+          {thread && thread.id === selected && <ForwardDraft destination={"thread/" + thread.id} draft={composerText}
+            limit={30000} locked={sending || appendInFlight || !!draft.pending || !!draft.artifactHandoff} change={text => {
+              setAppendChoice(undefined);
+              editDraft({ text, forwardedText: true });
+            }} />}
           {appendTarget && <div className="im-append" data-testid="im-append">
             <strong data-testid="im-append-target">{translate("messenger.composer.appendTo", { title: appendTarget.title })}</strong>
             {appendTarget.handler && <span data-testid="im-append-handler">{translate("messenger.composer.appendingTo", { name: appendTarget.handler.name })}</span>}
             <span role="group" aria-label={translate("messenger.composer.appendHowSent")}>
               {appendActions(appendOptions).map(action => <button key={action.kind} type="button" className="im-text-button"
                 data-testid={`im-append-action-${action.kind}`} aria-pressed={appendMode === action.kind} disabled={!action.available}
-                title={action.note} onClick={() => { if (action.kind === "original") { void openOriginalTask(); return; } setAppendChoice(action.kind); }}>{action.label}</button>)}
+                title={action.note} onClick={() => { if (action.kind === "original") { void openOriginalTask(); return; } setAppendChoice({ scope: appendScope, kind: action.kind }); }}>{action.label}</button>)}
             </span>
             {!appendOptions?.amend.available && <small data-testid="im-append-amend-note">{translate("messenger.composer.amendCurrentRound", { reason: appendOptions?.amend.reason ?? "" })}</small>}
             {appendOptions && !appendOptions.queue.available && <small data-testid="im-append-queue-note">{appendOptions.queue.reason}</small>}
@@ -2260,5 +2285,5 @@ function Messenger() {
       onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setOwnedWorkspace(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); if (guideThreadId) { openThread(guideThreadId, false); setOpenGuidePins(guideThreadId); } }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
     {reading && <Reader artifact={reading} sources={thread?.messages.flatMap(m => m.attachments || []) || []} onClose={() => setReading(null)} />}
     {source && <Modal title={source.name} className="reader-modal" onClose={() => setSource(null)}>{sourcePreview?.materialId && <div className="library-preview-toolbar"><CommittedMaterialActions key={sourcePreview.materialId} id={sourcePreview.materialId} onOpenArtifact={openArtifact} onChanged={refreshLibrary} /></div>}<div className="reader-scroll">{source.media ? <ChatAttachmentContent key={source.media.id} attachment={{ ...source, media: source.media }} /> : <RichText text={source.text} reading />}</div></Modal>}
-  </div>;
+  </div></ForwardProvider>;
 }

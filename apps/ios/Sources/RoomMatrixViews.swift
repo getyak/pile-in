@@ -473,6 +473,8 @@ private struct RoomMatrixChatView: View {
     }
     @State private var friendsSessionID: UUID
     @State private var replyForegroundGeneration = UUID()
+    @State private var reacting = false
+    @State private var selectionStart: RoomMatrixMessage?
     @State private var composerFocused = false
     @State private var isComposing = false
     @State private var isDictating = false
@@ -606,6 +608,7 @@ private struct RoomMatrixChatView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 replyForegroundGeneration = UUID()
+                selectionStart = nil
                 pendingQuoteFocus = nil
                 quoteHistoryRequest = nil
                 quoteFocus = nil
@@ -618,6 +621,16 @@ private struct RoomMatrixChatView: View {
         }
         .onChange(of: matrix.textFilePreview?.id) { _, preview in
             if preview != nil { pendingQuoteFocus = nil }
+        }
+        .sheet(item: $selectionStart) { first in
+            if let timeline = matrix.openTimelineID(roomID: room.id, owner: owner),
+               currentDecryptedText(of: first, timelineID: timeline) != nil {
+                RoomSelectionPanel(rows: selectableRows, initial: first.id, destinations: [], resolve: { rows in
+                    guard scenePhase == .active, hasCurrentReplyOwner,
+                          matrix.openTimelineID(roomID: room.id, owner: owner) == timeline else { return nil }
+                    return RoomTextRow.resolve(rows, in: selectableRows)
+                }, forward: nil)
+            }
         }
         .sheet(isPresented: Binding(
             get: { matrix.owner == owner && matrix.imagePreview?.roomID == room.id },
@@ -854,6 +867,9 @@ private struct RoomMatrixChatView: View {
                         replyShortcut(for: message, isEnabled: canSelectReply)
                     }
                 }
+                if !message.reactionSenders.isEmpty, let menu = reactionMenu(message, timelineID: timelineID) {
+                    menu.disabled(menu.isDisabled)
+                }
                 if message.state == .failed {
                     Text("Send not confirmed").font(.caption).foregroundStyle(.secondary)
                 }
@@ -878,11 +894,31 @@ private struct RoomMatrixChatView: View {
             .accessibilityIdentifier("room-matrix-reply-to-\(message.id)")
     }
 
+    private func reactionMenu(_ message: RoomMatrixMessage, timelineID: UUID?) -> RoomReactionMenu? {
+        guard let timelineID, let actor = matrix.account?.userId, Self.decryptedText(of: message) != nil else { return nil }
+        let values = RoomFriendReactionEmoji.allCases.flatMap { emoji in
+            (message.reactionSenders[emoji.rawValue] ?? []).map { RoomFriendReaction(from: $0, emoji: emoji.rawValue) }
+        }
+        return RoomReactionMenu(messageID: message.id, isMine: message.isMine,
+                                summary: RoomFriendReactionSummary(values, actorCode: actor, multiplePerSender: true), unconfirmed: false,
+                                isDisabled: reacting || scenePhase != .active || !hasCurrentReplyOwner) { choice in
+            guard !reacting, currentDecryptedText(of: message, timelineID: timelineID) != nil else { return }
+            reacting = true
+            Task {
+                defer { reacting = false }
+                await matrix.changeReaction(choice, message: message, roomID: room.id, owner: owner, timelineID: timelineID)
+            }
+        }
+    }
+
     @ViewBuilder
     private func messageActions(_ message: RoomMatrixMessage, timelineID: UUID?, canReply: Bool) -> some View {
         if canReply {
             Button("Reply", systemImage: "arrowshape.turn.up.left") { selectReply(message) }
                 .accessibilityIdentifier("room-matrix-message-reply")
+        }
+        if let menu = reactionMenu(message, timelineID: timelineID) {
+            Menu("React", systemImage: "face.smiling") { menu.actions }.disabled(menu.isDisabled)
         }
         if let timelineID, scenePhase == .active, hasCurrentReplyOwner, Self.decryptedText(of: message) != nil {
             let foreground = replyForegroundGeneration
@@ -892,7 +928,12 @@ private struct RoomMatrixChatView: View {
                 UIPasteboard.general.string = text
             }
             .accessibilityIdentifier("room-matrix-message-copy")
-            ShareLink(item: RoomMatrixShareText(load: {
+            Button("Select messages", systemImage: "checkmark.circle") {
+                guard replyForegroundGeneration == foreground,
+                      currentDecryptedText(of: message, timelineID: timelineID) != nil else { return }
+                selectionStart = message
+            }.accessibilityIdentifier("room-select-messages")
+            ShareLink(item: RoomSelectionShareText(load: {
                 guard replyForegroundGeneration == foreground else { return nil }
                 return currentDecryptedText(of: message, timelineID: timelineID)
             }), preview: SharePreview(Text("Message"))) {
@@ -907,6 +948,12 @@ private struct RoomMatrixChatView: View {
             }
             .disabled(messagePinRequest != nil || matrix.messagePinWrite != nil)
             .accessibilityIdentifier("room-matrix-message-pin")
+        }
+    }
+
+    private var selectableRows: [RoomTextRow] {
+        messages.compactMap { message in
+            Self.decryptedText(of: message).map { RoomTextRow(id: message.id, text: $0) }
         }
     }
 
@@ -1119,7 +1166,7 @@ private struct RoomMatrixChatView: View {
     }
 }
 
-private struct RoomMatrixShareText: Transferable {
+struct RoomSelectionShareText: Transferable {
     let load: @MainActor @Sendable () -> String?
 
     static var transferRepresentation: some TransferRepresentation {
