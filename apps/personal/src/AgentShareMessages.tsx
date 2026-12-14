@@ -1,3 +1,4 @@
+import { MessageActions } from "./MessageActions";
 import { activeLocale, intlTag, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ChatWebLink } from "./ChatWebLink";
@@ -19,7 +20,8 @@ export function AgentShareMessages({ card, messages, onProfile, onError, onCopie
   useI18n();
   const portrait = sharedAgentPortrait(card);
   const addressOnly = navigator.userAgent.includes("AgentRoomCardWindow/");
-  return messages.map((message, index) => {
+  return <MessageActions scope={JSON.stringify([card.ownerName, card.name])}
+    rows={messages.filter(message => message.status !== "withdrawn")}>{messages.map((message, index) => {
     const incoming = message.role === "agent";
     const day = message.createdAt ? date(message.createdAt) : null;
     const previousAt = messages[index - 1]?.createdAt;
@@ -28,10 +30,10 @@ export function AgentShareMessages({ card, messages, onProfile, onError, onCopie
       <ChatBubble incoming={incoming} label={incoming ? t("card.message.agentReply", { name: card.name }) : t("card.message.yours")}
         messageId={message.id} testId={`agent-share-message-${message.role}`}
         avatar={incoming && <button type="button" className="im-message-avatar" aria-label={t("card.message.viewCard")} onClick={onProfile}><Avatar contact={portrait} size="small" /></button>}
-        actions={<div className="im-message-actions"><CopyMessageButton text={message.text} onError={onError} onCopied={onCopied} /></div>}>
+        actions={<div className="im-message-actions"><CopyMessageButton messageId={message.id} text={message.text} onError={onError} onCopied={onCopied} /></div>}>
         <ChatWebLink text={message.text} addressOnly={addressOnly}>{incoming ? <RichText text={message.text} /> : <span className="agent-share-plain-message">{message.text}</span>}</ChatWebLink>
         {message.status === "withdrawn" && <small className="agent-share-message-receipt" data-testid="agent-share-message-withdrawn">{t("card.message.withdrawn")}</small>}
       </ChatBubble>
     </div>;
-  });
+  })}</MessageActions>;
 }

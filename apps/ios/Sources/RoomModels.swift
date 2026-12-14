@@ -512,6 +512,7 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     var friendImage: RoomFriendImageDescriptor? = nil
     var textAttachments: [RoomOwnedTextAttachmentSummary] = []
     var friendReactions: [RoomFriendReaction] = []
+    var pairedReactions: [RoomFriendReaction]? = nil
     var ownedAgentReplyID: String? = nil
     var sharedRequestWithdrawn = false
     var friendWebLink: URL? = nil
@@ -601,16 +602,19 @@ struct RoomFriendReaction: Codable, Hashable, Sendable {
 
 struct RoomFriendReactionSummary: Equatable {
     private(set) var counts: [RoomFriendReactionEmoji: Int] = [:]
-    private(set) var ownEmoji: RoomFriendReactionEmoji?
+    private(set) var ownEmojis: Set<RoomFriendReactionEmoji> = []
+    var ownEmoji: RoomFriendReactionEmoji? { ownEmojis.count == 1 ? ownEmojis.first : nil }
+    let multiplePerSender: Bool
     private(set) var total = 0
 
-    init(_ reactions: [RoomFriendReaction], actorCode: String) {
-        var seen = Set<String>()
+    init(_ reactions: [RoomFriendReaction], actorCode: String, multiplePerSender: Bool = false) {
+        self.multiplePerSender = multiplePerSender
+        var seen = Set<RoomFriendReaction>()
         for reaction in reactions {
-            guard let emoji = RoomFriendReactionEmoji(rawValue: reaction.emoji), seen.insert(reaction.from).inserted else { continue }
+            guard let emoji = RoomFriendReactionEmoji(rawValue: reaction.emoji), seen.insert(multiplePerSender ? reaction : .init(from: reaction.from, emoji: "")).inserted else { continue }
             counts[emoji, default: 0] += 1
             total += 1
-            if reaction.from == actorCode { ownEmoji = emoji }
+            if reaction.from == actorCode { ownEmojis.insert(emoji) }
         }
     }
 }
@@ -1478,7 +1482,8 @@ struct SourceState: Decodable, Sendable {
             let createdAt: Date?
             let textAttachments: [RoomOwnedTextAttachmentSummary]
 
-            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments }
+            let reactions: [RoomFriendReaction]?
+            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments, reactions }
 
             init(from decoder: any Decoder) throws {
                 let value = try decoder.container(keyedBy: CodingKeys.self)
@@ -1486,6 +1491,7 @@ struct SourceState: Decodable, Sendable {
                 role = try value.decode(String.self, forKey: .role)
                 text = try value.decode(String.self, forKey: .text)
                 createdAt = try value.decodeIfPresent(Date.self, forKey: .createdAt)
+                reactions = try value.decodeIfPresent([RoomFriendReaction].self, forKey: .reactions)
                 let attachments = try? value.decode([RoomOwnedTextAttachmentSummary].self, forKey: .textAttachments)
                 textAttachments = Array((attachments ?? []).prefix(20).filter(\.isValid))
             }
@@ -1498,6 +1504,7 @@ struct SourceState: Decodable, Sendable {
         let updatedAt: Date?
         let status: String?
         let messages: [Message]?
+        var supportsReactions: Bool? = nil
         let trackedRuns: [RoomAgentRunStatus]?
         let readSequence: Int?
         let readBaseline: Int?
@@ -1997,5 +2004,25 @@ extension RoomSentAgentRequest.Status {
         case .withdrawn: .withdrawn
         case .expired: .expired
         }
+    }
+}
+
+struct RoomTextRow: Identifiable, Hashable, Sendable {
+    let id: String
+    let text: String
+
+    static func resolve(_ rows: [Self], in current: [Self]) -> String? {
+        let ids = Set(rows.map(\.id))
+        let ordered = current.filter { ids.contains($0.id) }
+        guard !ids.isEmpty, ids.count == rows.count, ordered == rows else { return nil }
+        return ordered.map(\.text).joined(separator: "\n\n")
+    }
+}
+
+extension RoomMessage {
+    var selectableRow: RoomTextRow? {
+        guard !sharedRequestWithdrawn, friendImage == nil, text != "[附件]",
+              text.contains(where: { !$0.isWhitespace }) else { return nil }
+        return RoomTextRow(id: id, text: text)
     }
 }

@@ -41,7 +41,7 @@ try {
   } finally {
     bootstrap.resolve();
   }
-  await expect.poll(() => page.getByTestId('im-profile').ariaSnapshot()).toContain('Codex');
+  await expect.poll(() => page.getByTestId('im-profile').ariaSnapshot(), { timeout: 30000 }).toContain('Codex');
   await page.unroute('**/api/bootstrap');
   await page.getByTestId('im-friends-open').click();
   await page.getByTestId('friends-account-email').fill(ownerEmail);
@@ -203,6 +203,18 @@ try {
   const messageContact = incoming.getByTestId('friends-message-contact');
   await expect(messageContact.getByTestId('im-avatar')).toBeVisible();
   await expect(chat.getByTestId('friends-message-date')).toBeVisible();
+  await incoming.hover();
+  await incoming.getByTestId('message-select').click();
+  const selection = page.getByTestId('message-selection');
+  await expect(selection.getByTestId('message-select-row').last()).toBeChecked();
+  await selection.getByTestId('message-select-row').first().check();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async text => { window.testCopy = text; } },
+  }));
+  await selection.getByTestId('message-selection-copy').click();
+  await expect(selection).toBeHidden();
+  assert.equal(await page.evaluate(() => window.testCopy), [greeting, incomingText].join('\n\n'));
+  await page.evaluate(() => { delete navigator.clipboard; delete window.testCopy; });
   await messageContact.click();
   const profile = main.getByTestId('friends-peer-profile');
   await expect(profile).toBeVisible();
@@ -225,6 +237,32 @@ try {
   await chat.getByTestId('friends-chat-contact').hover();
   await page.screenshot({ path: join(evidence, 'friends-main-chat.png') });
 
+  await incoming.hover();
+  await incoming.getByTestId('message-select').click();
+  await selection.getByTestId('message-select-row').first().check();
+  await selection.getByTestId('message-selection-forward').click();
+  const lateOptions = Promise.withResolvers();
+  await page.route('**/append-options', async route => {
+    await lateOptions.promise;
+    await route.fulfill({ json: {
+      target: { threadId: 'different-group', title: 'Other group', handler: null, runId: 'task', status: 'running' },
+      queue: { available: true }, amend: { available: false }, original: { available: false }, withdraw: [],
+    } });
+  });
+  await selection.getByTestId('message-forward-target').first().click();
+  await expect(page.getByTestId('message-forward-review')).toBeVisible();
+  const targetInput = page.getByTestId('im-message-input');
+  const fullDraft = 'a'.repeat(30000);
+  await targetInput.fill(fullDraft);
+  await expect(page.getByTestId('message-forward-add')).toBeDisabled();
+  await expect(targetInput).toHaveValue(fullDraft);
+  await targetInput.fill('Existing draft');
+  await page.getByTestId('message-forward-add').click();
+  await expect(targetInput).toHaveValue(['Existing draft', greeting, incomingText].join('\n\n'));
+  await expect(page.getByTestId('message-forward-review')).toHaveCount(0);
+  lateOptions.resolve();
+  await expect(page.getByTestId('im-append-action-reply')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('im-append-action-queue')).toHaveAttribute('aria-pressed', 'false');
   assert.deepEqual(errors, []);
   console.log('PASS Friends nickname, acceptance timestamp on both sides, main chat routes, contact card and message delivery');
 } finally {

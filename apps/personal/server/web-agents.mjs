@@ -1,3 +1,4 @@
+import { turnReactionColumn, turnReactions } from './im-participation.mjs';
 import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import { controlCharacterPattern as invalidControl } from './message-control.mjs
 const agentId = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const jobId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const fields = {
+  react: ['agentId', 'jobId', 'part', 'emoji'],
   list: [],
   chat: ['agentId', 'before'],
   search: ['agentId', 'query', 'before', 'epoch'],
@@ -178,6 +180,9 @@ export class WebAgentService {
     if (!columns.some(field => field.name === 'cancel_requested')) {
       this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0');
     }
+    for (const name of ['question_reaction', 'reply_reaction']) {
+      if (!columns.some(field => field.name === name)) this.db.exec(`ALTER TABLE web_agent_turns ADD COLUMN ${name} TEXT`);
+    }
     if (!columns.some(field => field.name === 'reviewed_at')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN reviewed_at INTEGER');
     if (!columns.some(field => field.name === 'files_json')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN files_json TEXT');
     if (!columns.some(field => field.name === 'request_hash')) this.db.exec('ALTER TABLE web_agent_turns ADD COLUMN request_hash TEXT');
@@ -272,6 +277,15 @@ export class WebAgentService {
         ...this.chat(owner, input, entry.binding),
         ...(entry.hosted && input.action === 'chat' && { hosted: this.pileInAi.view(owner, entry.hosted) }),
       }));
+    }
+    if (input.action === 'react') {
+      if (input.actorCode !== owner || typeof input.jobId !== 'string' || !jobId.test(input.jobId)) throw invalid();
+      const column = turnReactionColumn(input, invalid);
+      const result = this.db.prepare(`UPDATE web_agent_turns SET ${column}=?
+        WHERE owner=? AND agent=? AND id=? AND cleared_at IS NULL AND (?='question' OR length(reply)>0)`)
+        .run(input.emoji, owner, input.agentId, input.jobId, input.part);
+      if (!result.changes) throw unavailable();
+      return { ok: true };
     }
     if (input.action === 'read') return this.read(owner, input);
     if (input.action === 'clear-history') return this.clear(owner, input.agentId);
@@ -394,7 +408,7 @@ export class WebAgentService {
     }
     const match = term === undefined ? '' : ` AND (instr(web_agent_search_normalize(question),?) OR
       instr(web_agent_search_normalize(reply),?) OR instr(web_agent_search_normalize(partial),?))`;
-    const rows = this.db.prepare(`SELECT id,client_id,question,status,reply,partial,error,created,reviewed_at,task_id,binding,files_json,read_at,read_version,reply_truncated FROM web_agent_turns
+    const rows = this.db.prepare(`SELECT id,client_id,question,status,reply,partial,error,created,reviewed_at,task_id,binding,files_json,read_at,read_version,reply_truncated,question_reaction,reply_reaction FROM web_agent_turns
       WHERE owner=? AND agent=? AND cleared_at IS NULL AND rowid<?${match} ORDER BY rowid DESC LIMIT ?`)
       .all(owner, agent, beforeRow, ...(term === undefined ? [] : [term, term, term]), size + 1);
     const hasMore = rows.length > size;
@@ -403,7 +417,7 @@ export class WebAgentService {
       ...(action === 'search' && { nextBefore: hasMore ? rows[size - 1].id : null }),
       turns: rows.slice(0, size).reverse().map(row => ({
         id: row.id, text: row.question, reply: row.reply, status: row.status, createdAt: new Date(row.created).toISOString(),
-        ...(action === 'chat' && { outgoingClientId: row.client_id }),
+        ...(action === 'chat' && { outgoingClientId: row.client_id, ...turnReactions(row) }),
         ...(row.partial && { partial: row.partial }), ...(row.error && { error: row.error }),
         ...(row.reply_truncated === 1 && { truncated: true }),
         ...(action === 'chat' && row.read_at === null && row.status !== 'queued' && row.status !== 'running' && { readVersion: row.read_version }),
@@ -463,7 +477,7 @@ export class WebAgentService {
       for (const row of older) bind.run(this.accountMac('web-agent-request', owner, agent, row.question, []), row.id);
       const previous = this.epoch(owner, agent);
       const next = Math.max(this.clock(), previous + 1);
-      const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL,reply_truncated=0
+      const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question_reaction=NULL,reply_reaction=NULL,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL,reply_truncated=0
          WHERE owner=? AND agent=? AND cleared_at IS NULL`).run(next, owner, agent);
       return { epoch: result.changes ? next : previous };
     }, true);

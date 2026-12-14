@@ -132,6 +132,16 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   assert.equal((await agentPost(owner, { action: 'chat', agentId: 'test-remote', before: reply.id })).body.turns.length, 0);
 
   const agentId = 'test-remote';
+  const react = { action: 'react', agentId, jobId: reply.id, part: 'reply', emoji: '👍' };
+  assert.equal((await agentPost(stranger, react)).status, 404);
+  assert.equal((await agentPost(owner, react)).status, 200);
+  assert.equal((await agentPost(owner, { ...react, part: 'question', emoji: '✅' })).status, 200);
+  const latest = async () => (await agentPost(owner, { action: 'chat', agentId })).body.turns[0];
+  assert.equal((await latest()).questionReaction, '✅');
+  assert.equal((await latest()).replyReaction, '👍');
+  assert.equal((await agentPost(owner, { ...react, emoji: null })).status, 200);
+  assert.equal((await latest()).replyReaction, undefined);
+  assert.equal(requests.length, 1);
   const attachment = { name: 'brief.md', text: 'source from the picker' };
   const withFile = { action: 'send', agentId, clientId: randomUUID(), text: 'Read this', files: [attachment] };
   assert.equal((await agentPost(owner, { ...withFile, files: [{ ...attachment, name: '../brief.md' }] })).status, 400);

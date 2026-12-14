@@ -990,3 +990,11 @@ Device attachments use friends-media-input and friends-media-open on desktop and
 Web and desktop Friends use cloud-directory, cloud-new, cloud-connection, cloud-endpoint, cloud-key, cloud-load, cloud-model, cloud-name, cloud-role, cloud-create, cloud-contact, cloud-message, cloud-send, cloud-history, cloud-back, cloud-share, cloud-friend, cloud-duration-{1d,7d,30d,always}, cloud-invite, cloud-grant, cloud-renew, cloud-revoke and cloud-delete. iOS uses room-cloud-agents and cloud-create. After building personal, run AGENTROOM_EVIDENCE_DIR=/tmp/cloud-proof node dev/cloud-agents-acceptance.mjs for the isolated mobile and desktop Chromium flow with test provider responses.
 
 Expired cloud invitations in Contacts expose cloud-request-renewal. The owner can extend the same conversation in the sharing panel.
+
+### Selecting and forwarding text
+
+Web and desktop expose `message-select` beside `im-message-copy`. In `message-selection`, check `message-select-row` and use `message-selection-copy` or `message-selection-forward`. Choose `message-forward-target`, then inspect `message-forward-review` and append via `message-forward-add`. This leaves the composer unsent. The source dialog rejects a changed, missing or reordered selection.
+
+On iOS, long press a text message and use `room-select-messages`, `room-select-row-<id>`, `room-selection-copy` or `room-selection-forward`. Friends, supported paired Agent threads and encrypted Matrix text messages share the reaction menu. Encrypted Matrix text uses system sharing. Text forwarding does not transfer attachments or a reply relationship.
+
+The receiving composer checks the combined draft length, including the paragraph break, before inserting forwarded text. A task in another conversation requires an explicit queue selection. Late task options cannot change a forwarded draft’s destination. In iOS Matrix rooms a checked emoji can be tapped again to remove just that reaction while preserving other keys.

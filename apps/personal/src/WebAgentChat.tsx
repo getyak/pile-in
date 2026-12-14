@@ -1,3 +1,5 @@
+import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
+import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowDown, ArrowLeft, Bot, Download, Paperclip, Search, Trash2, X } from "lucide-react";
@@ -18,7 +20,7 @@ import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent }
 type Attachment = { name: string; text: string };
 type AttachedFile = { name: string; bytes: number };
 type TurnStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
-type Turn = {
+type Turn = TurnReactions & {
   id: string; text: string; outgoingClientId?: string; reply?: string | null; partial?: string | null; status: TurnStatus; createdAt: string;
   error?: string; needsReview?: boolean; canRecheck?: boolean; files?: AttachedFile[]; readVersion?: number; truncated?: boolean;
 };
@@ -535,6 +537,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     event.preventDefault();
     if (readingFiles || historyActionInFlight.current || clearConfirm) return;
     const text = liveDraft.current.trim();
+    if (text.length > 4000) { setActionError(t("message.selection.tooLong")); return; }
     const current = liveOutbox.current;
     const pending = current.attempt && !current.attempt.abandoned ? current.attempt : null;
     if (!text) {
@@ -756,14 +759,28 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     else setActionError(storageError);
   }, [attempt, clearConfirm, historyAction, hostedUnavailable, jobAction, loaded, queued, queueProcessorChanged, sending, turnBusy]);
 
+  const saveReaction = async (command: TurnReactionCommand) => {
+    const update = (turn: Turn) => turn.id === command.jobId
+      ? { ...turn, [command.part + "Reaction"]: command.emoji ?? undefined } : turn;
+    try {
+      await webAgentAction(actorCode, "react", { agentId: agent.id, ...command });
+      setTurns(previous => previous.map(update));
+      return true;
+    } catch (error) {
+      if (webSessionChanged(error)) onSessionChanged();
+      else setActionError(requestError(error));
+      return false;
+    }
+  };
+
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
-      {interactive && <CopyMessageButton text={turn.text} onError={setActionError} />}
+      {interactive && <TurnReaction turn={turn} part="question" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}
       <p dir="auto">{turn.text}<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time></p>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
     </div>
     {(turn.reply || turn.partial) && <div className="web-message web-agent-reply" data-testid={interactive ? "web-agent-message" : undefined} data-author="agent">
       <div className="web-reply-meta"><span className="web-reply-name">{agent.name}</span>
-        {interactive && <CopyMessageButton text={turn.reply || turn.partial || ""} onError={setActionError} />}
+        {interactive && turn.reply && <TurnReaction turn={turn} part="reply" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />}
         {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
           title={t("webchat.turn.download")} data-testid="web-agent-download-reply"
           onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}
@@ -792,7 +809,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     </div>}
   </div>;
 
-  return <section className="web-chat" data-testid="web-agent-chat" aria-label={t("webchat.chat.label", { name: agent.name })}>
+  return <MessageActions scope={draftKey} rows={turnRows(turns)}><section className="web-chat" data-testid="web-agent-chat" aria-label={t("webchat.chat.label", { name: agent.name })}>
     <header className="web-chat-header">
       <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
       <span className="web-identity">{hosted
@@ -919,6 +936,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
+      <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
       <ChatComposer tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
           data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />
@@ -935,5 +953,5 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           data-testid="web-agent-input" readOnly={routing} value={draft} onChange={event => updateDraft(event.target.value)} onPaste={routing ? undefined : paste.onPaste} onKeyDown={submitComposerOnEnter} />
       </ChatComposer>
     </form>
-  </section>;
+  </section></MessageActions>;
 }

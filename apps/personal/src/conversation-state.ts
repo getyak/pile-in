@@ -12,6 +12,7 @@ export type ConversationDraft = {
   replyTo?: string;
   workspaceFiles?: WorkspaceReference[];
   artifactHandoff?: ArtifactHandoffDraft;
+  forwardedText?: boolean;
   mode?: Mode;
   connectionId?: string;
   recoveryError?: string;

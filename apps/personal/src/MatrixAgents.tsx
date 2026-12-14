@@ -1,3 +1,4 @@
+import { MessageActions, turnRows } from "./MessageActions";
 import type { Contact } from "./types";
 import type { MatrixGroupParticipation } from "./matrix-group-contract";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -535,7 +536,8 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
     void transmit(command);
   }
 
-  return <>
+  return <MessageActions scope={JSON.stringify([roomId, targetKey])}
+    rows={turnRows(calls.map(call => ({ id: call.id, text: call.purpose, reply: call.result })))}>
     <header className="im-header im-conversation-header">
       <button className="im-icon" type="button" aria-label={groupRoomId ? t("matrixagents.chat.backToGroup") : t("matrixagents.chat.backToFriend")} data-testid="matrix-agent-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       <ConversationIdentity name={contact.name} portrait={portrait} testId="matrix-agent-profile-open"
@@ -577,7 +579,8 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
         <p>{t("matrixagents.chat.firstQuestion")}</p>
       </div>}
       {calls.map(call => <div className="matrix-agent-turn" key={call.id} data-testid="matrix-agent-call-result">
-        <ChatBubble incoming={false} label={t("card.message.yours")} testId="im-message" messageId={call.id}>
+        <ChatBubble incoming={false} label={t("card.message.yours")} testId="im-message" messageId={call.id}
+          actions={<div className="im-message-actions"><CopyMessageButton messageId={call.id + "/question"} text={call.purpose} onError={setCopyError} /></div>}>
           <RichText text={call.purpose} />
         </ChatBubble>
         {call.state !== "succeeded" && <p className="matrix-agent-delivery" data-approval-state={call.state ?? undefined} role="status">
@@ -586,7 +589,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
         {call.result && <ChatBubble incoming label={t("matrixagents.chat.replyLabel", { name: call.agentName })} testId="im-message" messageId={`${call.id}-reply`} contactId={targetKey}
           avatar={<button type="button" className="im-peer-message-contact" data-testid="matrix-agent-message-profile"
             aria-label={t("matrixagents.chat.viewProfile", { name: call.agentName })} aria-haspopup="dialog" onClick={event => setProfileAnchor(event.currentTarget)}>{portrait}</button>}
-          actions={<div className="im-message-actions"><CopyMessageButton text={call.result} onError={setCopyError} onCopied={() => setCopyError("")} /></div>}>
+          actions={<div className="im-message-actions"><CopyMessageButton messageId={call.id + "/reply"} text={call.result} onError={setCopyError} onCopied={() => setCopyError("")} /></div>}>
           <strong className="matrix-agent-result-author" data-testid="matrix-agent-result-author">{call.agentName}</strong>
           <div data-testid="matrix-agent-result-text"><RichText text={call.result} /></div>
           {call.projectSave ? <small className="im-field-hint" data-testid="matrix-agent-project-receipt">
@@ -660,7 +663,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
         </form>
       </> : <p className="im-composer-hint">{view?.ready ? t("matrixagents.chat.agentUnavailable") : t("matrixagents.chat.syncingPermissions")}</p>}
     </div>
-  </>;
+  </MessageActions>;
 }
 
 function IdentityEditor({ roomId, card, outbox, perform, pending, error, templateRuntimes, act, onImported, onClose }: {

@@ -795,3 +795,24 @@ test('an authorized workspace conversation exposes the rest of its history by cu
   assert.equal((await f.api(path + '/history/history_3', undefined, { unpaired: true })).status, 401);
   assert.equal((await f.api('/threads/' + f.hidden.id + '/history/history_3')).status, 404);
 });
+
+test('paired owner reactions use the desktop store, respect the grant and never replay an older choice', async t => {
+  const f = await fixture(t);
+  await f.pair();
+  const path = '/threads/' + f.visible.id;
+  const sent = await f.api(path + '/messages', { text: 'fixture', clientId: randomUUID() });
+  const messageId = sent.value.thread.messages[0].id;
+  assert.equal(sent.value.thread.supportsReactions, true);
+  const input = { messageId, emoji: '👍', active: true, clientId: randomUUID() };
+  const react = body => f.api(path + '/reactions', body);
+  assert.equal((await f.api('/threads/' + f.hidden.id + '/reactions', input)).status, 404);
+  assert.equal((await react({ ...input, active: 'true' })).status, 400);
+  assert.equal((await react({ ...input, messageId: 'missing' })).status, 404);
+  assert.deepEqual((await react(input)).value.reactions, [{ from: 'self', emoji: '👍' }]);
+  assert.equal(f.store.get('thread', f.visible.id).messages[0].reactions[0].contactId, 'self');
+  const changed = { ...input, emoji: '❤️', clientId: randomUUID() };
+  await react(changed);
+  assert.deepEqual((await react(input)).value.reactions, [{ from: 'self', emoji: '❤️' }]);
+  assert.deepEqual((await f.api(path)).value.thread.messages[0].reactions, [{ from: 'self', emoji: '❤️' }]);
+  assert.deepEqual((await react({ ...changed, active: false, clientId: randomUUID() })).value.reactions, []);
+});

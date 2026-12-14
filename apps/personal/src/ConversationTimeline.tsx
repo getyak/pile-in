@@ -1,3 +1,4 @@
+import { MessageActions } from "./MessageActions";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
 import { ChatWebLink } from "./ChatWebLink";
@@ -272,7 +273,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       avatar={incoming && group && <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>}
       actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
         <button type="button" className="im-icon" aria-label={t("timeline.action.reply")} data-testid="im-reply-message" onClick={() => onReply(message)}><Reply size={15} /></button>
-        <CopyMessageButton text={message.text} onError={onError} />
+        <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
         {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
           disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
         {onDraftToFriend && ownerControls && viewerId === "self" && canDraftToFriend(thread, message, run) &&
@@ -364,7 +365,8 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     }
   };
   let latestQuestion = allRows.slice(0, firstIndex).findLast(row => row.type === "message" && row.message.role === "user")?.id;
-  return <>
+  return <MessageActions scope={thread.id} rows={ownerControls && viewerId === "self"
+    ? thread.messages.filter(message => message.role !== "system" && !message.taskTeamReceipt && !message.groupCard) : []}>
     {firstIndex > 0 && <button className="im-load-more" data-testid="im-load-more"
       onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>{t("timeline.loadMore")}</button>}
     {rows.map((row, index) => {
@@ -384,5 +386,5 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       contacts={contacts} onClose={() => setReview(undefined)} onChanged={creation.refresh} />}
     {creation && currentReview?.kind === "work" && <OwnerWorkReview key={currentReview.id} workId={currentReview.id}
       contacts={contacts} onClose={() => setReview(undefined)} onChanged={creation.refresh} />}
-  </>;
+  </MessageActions>;
 }

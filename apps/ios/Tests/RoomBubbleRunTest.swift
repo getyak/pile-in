@@ -3,6 +3,20 @@ import Foundation
 @main
 struct RoomBubbleRunTest {
     static func main() {
+        let first = RoomTextRow(id: "one", text: "First")
+        let second = RoomTextRow(id: "two", text: "Second")
+        let rows = [first, second]
+        precondition(RoomTextRow.resolve(rows, in: rows) == "First\n\nSecond")
+        precondition(RoomTextRow.resolve(rows, in: [first]) == nil)
+        precondition(RoomTextRow.resolve(rows, in: [second, first]) == nil)
+        precondition(RoomTextRow.resolve([first, first], in: rows) == nil)
+        precondition(RoomTextRow.resolve([first], in: [.init(id: "one", text: "Edited")]) == nil)
+
+        let values = ["👍", "✅", "✅"].map { RoomFriendReaction(from: "me", emoji: $0) }
+        let reactions = RoomFriendReactionSummary(values, actorCode: "me", multiplePerSender: true)
+        precondition(reactions.total == 2 && reactions.ownEmojis == [.thumbsUp, .check])
+        precondition(RoomFriendReactionSummary(values, actorCode: "me").total == 1)
+
         let calendar = Calendar(identifier: .gregorian)
         let base = Date(timeIntervalSince1970: 1_700_000_000)
         func run(_ sameAuthor: Bool, _ laterQuotes: Bool = false, _ earlierQuotes: Bool = false,
