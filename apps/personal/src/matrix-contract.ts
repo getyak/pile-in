@@ -161,7 +161,7 @@ export type MatrixCommand = (MatrixAgentCommand
   | { action: "friend-preview"; mxid: string }
   | { action: "friend-request"; mxid: string; note?: string }
   | { action: "group-create"; title: string; members: string[] }
-  | { action: "group-invite"; roomId: string; mxid: string }
+  | { action: "group-invite"; roomId: string; mxid: string; requestId?: string }
   | { action: "group-agent-view"; roomId: string }
   | { action: "group-public-agents-setup"; roomId: string }
   | { action: "group-participation-set"; roomId: string; enabled: boolean }
@@ -169,7 +169,8 @@ export type MatrixCommand = (MatrixAgentCommand
   | { action: "group-agent-set"; roomId: string; agentId: string; enabled: boolean }
   | { action: "accept"; roomId: string; agentSelections?: FederatedInvitationSelection[]; agentSelectionsEdited?: boolean }
   | { action: "reject" | "leave"; roomId: string; approvalMembership?: "invite" | "join" }
-  | { action: "friend-remove" | "timeline"; roomId: string }
+  | { action: "friend-remove"; roomId: string }
+  | { action: "timeline"; roomId: string; history?: "expanded" | "older" }
   | { action: "verify-start" | "verify-setup"; roomId: string }
   | { action: "verify-accept" | "verify-cancel"; roomId: string; flowId: string }
   | { action: "verify-reply"; roomId: string; flowId: string; comparisonId: string; matches: boolean }
@@ -189,7 +190,16 @@ export type MatrixVerificationView =
   | { phase: "offer" | "waiting"; flowId: string }
   | { phase: "compare"; flowId: string; comparisonId: string; emoji?: [string, string][]; decimal?: [number, number, number] };
 
+export type MatrixGroupMember = { mxid: string; name: string };
+export type MatrixGroupRoster = {
+  joined: MatrixGroupMember[];
+  invited: MatrixGroupMember[];
+  requests: (MatrixGroupMember & { requestId: string })[];
+  canInvite: boolean;
+};
+
 export interface MatrixRoomSummary {
+  portraits?: MatrixGroupMember[];
   id: string;
   title: string;
   alias?: string;
@@ -264,6 +274,8 @@ export interface MatrixSnapshot {
   rooms: MatrixRoomSummary[];
   officialWelcomeRoom?: { roomId: string; joined: boolean; cardSent: boolean; left?: true };
   activeRoomId?: string;
+  groupRoster?: MatrixGroupRoster;
+  hasEarlier?: boolean;
   mentionableMxids?: string[];
   messages?: MatrixMessage[];
   friendAgentCalls?: { requestId: string; transactionId: string; name: string; state: AgentCallState | null }[];

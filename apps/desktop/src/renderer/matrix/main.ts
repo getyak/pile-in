@@ -1036,6 +1036,22 @@ async function ownAgentContext(active: MatrixClient, roomId: string) {
   return { scope: { roomId, ownerMxid, peerMxid, deviceId, membership: token }, joins };
 }
 
+function groupMember(room: Room, mxid: string) {
+  return { mxid, name: matrixDisplayName(mxid, memberName(room, mxid)) };
+}
+
+function groupRoster(room: Room, own: string): MatrixSnapshot["groupRoster"] {
+  const canInvite = state === "ready" && room.canInvite(own);
+  const joined = room.getJoinedMembers().map(member => groupMember(room, member.userId));
+  const invited = canInvite ? room.getMembersWithMembership(KnownMembership.Invite).map(member => groupMember(room, member.userId)) : [];
+  const requests = canInvite ? room.getMembersWithMembership(KnownMembership.Knock).flatMap(member => {
+    const event = member.events.member, requestId = event?.getId();
+    return requestId && !event?.isRedacted() && event?.getSender() === member.userId
+      ? [{ ...groupMember(room, member.userId), requestId }] : [];
+  }) : [];
+  return { joined, invited, requests, canInvite };
+}
+
 function roomSummary(room: Room): MatrixRoomSummary | undefined {
   const own = account?.mxid;
   if (!own) return;
@@ -1078,6 +1094,9 @@ function roomSummary(room: Room): MatrixRoomSummary | undefined {
     last?.getContent().body?.slice(0, 150);
   return {
     id: room.roomId, membership, encrypted,
+    ...(!contact && encrypted && membership === "join" && {
+      portraits: room.getJoinedMembers().slice(0, 9).map(member => groupMember(room, member.userId)),
+    }),
     title: peerMxid ? matrixDisplayName(peerMxid, peer?.rawDisplayName ?? peer?.name) : room.name || room.roomId,
     ...(alias ? { alias } : {}),
     ...(preferences && { contactPreferences: preferences }),
@@ -1143,7 +1162,7 @@ function groupPins(room: Room): MatrixSnapshot["pins"] {
   };
 }
 
-function snapshot(roomId?: string, messages = false): MatrixSnapshot {
+function snapshot(roomId?: string, messages = false, expanded = false): MatrixSnapshot {
   const rooms = (client?.getRooms() ?? []).flatMap(room => {
     const view = roomSummary(room);
     return view ? [view] : [];
@@ -1159,27 +1178,31 @@ function snapshot(roomId?: string, messages = false): MatrixSnapshot {
     cardSent: Boolean(ownJoin && officialWelcomeCard(ownJoin, officialWelcomeRoom.roomId) ||
       joined && entrance?.getLiveTimeline().getEvents().some(event => event.getSender() === account?.mxid &&
         officialWelcomeCard(event, officialWelcomeRoom!.roomId))),
-    ...(welcomeRoomLeft && { left: true as const }),
+    ...(!joined && (welcomeRoomLeft || entrance && myMembership(entrance) === KnownMembership.Leave) && { left: true as const }),
   };
   const room = roomId && messages ? client?.getRoom(roomId) : undefined;
   const mentionableMxids = room && myMembership(room) === KnownMembership.Join
     ? room.getJoinedMembers().filter(member => member.userId !== account?.mxid).map(member => member.userId) : undefined;
+  const group = room && account && organized.find(item => item.id === room.roomId && item.membership === "join" && item.encrypted && item.kind === "group");
+  const rows = roomId && messages ? timeline(roomId, expanded ? Infinity : 101) : [];
   return { state, account, rooms: presenceIsLive && friendPresence ? friendPresence.project(organized) : organized,
     ...(welcome && { officialWelcomeRoom: welcome }),
     ...(roomId ? { activeRoomId: roomId } : {}), ...(mentionableMxids ? { mentionableMxids } : {}),
-    ...(roomId && messages ? { messages: timeline(roomId), pins: room ? groupPins(room) : undefined } : {}) };
+    ...(group && room && account && { groupRoster: groupRoster(room, account.mxid) }),
+    ...(roomId && messages ? { messages: expanded ? rows : rows.slice(-100), pins: room ? groupPins(room) : undefined,
+      hasEarlier: !expanded && rows.length > 100 || Boolean(room && room.oldState.paginationToken) } : {}) };
 }
 
-function timeline(roomId: string): MatrixMessage[] {
+function timeline(roomId: string, limit: number): MatrixMessage[] {
   const room = client?.getRoom(roomId);
   if (!room || !roomSummary(room)?.encrypted || myMembership(room) !== KnownMembership.Join) return [];
   const creation = room.currentState.getStateEvents(EventType.RoomCreate, "");
   const standardRoom = creation && !creation.isRedacted() && creation.getOriginalContent().type === undefined;
   const events = room.getLiveTimeline().getEvents();
   const messages = readEncryptedMatrixMessages(events, sender => memberName(room, sender), account?.mxid,
-    undefined, standardRoom ? roomId : undefined);
+    undefined, standardRoom ? roomId : undefined, limit);
   return standardRoom && roomSummary(room)?.kind === "group" ? mergeWelcomeContacts(events, messages, roomId,
-    isOfficialWelcomeGroup(room) && account ? room.getMember(account.mxid)?.events.member : undefined, true) : messages;
+    isOfficialWelcomeGroup(room) && account ? room.getMember(account.mxid)?.events.member : undefined, true, limit) : messages;
 }
 
 async function readRoomPins(active: MatrixClient, room: Room, signal: AbortSignal) {
@@ -1854,6 +1877,13 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       const room = requireRoom(command.roomId);
       const view = roomSummary(room);
       if (view?.kind !== "group" || !view?.encrypted || view.membership !== "join") throw new MatrixActionError(t("matrixclient.error.joinGroupFirst"));
+      if (!room.canInvite(account.mxid)) throw new MatrixActionError(t("matrixclient.error.needRoomAdmin"));
+      const member = room.getMember(command.mxid), event = member?.events.member;
+      if (command.requestId ? member?.membership !== KnownMembership.Knock || !event || event.isRedacted() ||
+          event.getId() !== command.requestId || event.getSender() !== command.mxid :
+          member && member.membership !== KnownMembership.Leave) {
+        throw new MatrixActionError(t("matrixsetup.error.invalidInvitationState"));
+      }
       await client.invite(room.roomId, command.mxid);
       break;
     }
@@ -1968,6 +1998,7 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
       localStorage.removeItem(acceptanceKey(command.roomId));
       localStorage.removeItem(shareDraftKey(command.roomId));
       await active.leave(command.roomId);
+      if (active === client && officialWelcomeRoom?.roomId === command.roomId) welcomeRoomLeft = true;
       // Incremental sync can still recalculate from the superseded invite.
       // Keep the acknowledgement scoped to the original membership event.
       if (membership && client === active && active.getRoom(room.roomId) === room &&
@@ -2213,9 +2244,18 @@ async function execute(command: MatrixRuntimeCommand, signal: AbortSignal): Prom
     }
     case "timeline": {
       const active = client, room = active.getRoom(command.roomId);
+      if (command.history === "older") {
+        if (!room || !roomSummary(room)?.encrypted || myMembership(room) !== KnownMembership.Join) throw new MatrixActionError(t("matrixclient.error.roomSyncPending"));
+        const live = room.getLiveTimeline(), previous = new Set(live.getEvents());
+        if (room.oldState.paginationToken) await active.scrollback(room, 100);
+        if (client !== active || signal.aborted || myMembership(room) !== KnownMembership.Join) throw new MatrixActionError(t("matrixclient.error.roomSyncPending"));
+        await Promise.all(live.getEvents().filter(event => !previous.has(event) && event.isEncrypted())
+          .map(event => active.decryptEventIfNeeded(event)));
+      }
       void refreshContactAgentPreview(active, command.roomId);
       const participation = room && await groupParticipation.view(active, room);
-      return { snapshot: { ...snapshot(command.roomId, true), ...(participation && { groupParticipation: participation }) },
+      if (client !== active || signal.aborted) throw new MatrixActionError(t("matrixclient.error.roomSyncPending"));
+      return { snapshot: { ...snapshot(command.roomId, true, Boolean(command.history)), ...(participation && { groupParticipation: participation }) },
         shareDraft: shareDraft(command.roomId) };
     }
     case "verify-setup":

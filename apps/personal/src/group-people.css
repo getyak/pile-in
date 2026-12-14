@@ -1,0 +1,30 @@
+.group-people { display: grid; gap: 5px; min-width: 0; }
+.group-people > label {
+  display: flex; align-items: center; gap: 8px; padding: 0 12px; margin: 4px 0 8px;
+  color: var(--im-muted, var(--web-muted)); border-radius: 10px; background: var(--im-well, #8881);
+}
+.group-people > label:focus-within { outline: 2px solid var(--im-blue, var(--web-accent)); }
+.group-people > label input[type=search] {
+  flex: 1; width: 0; min-width: 0; height: 36px; padding: 0; border: 0; outline: 0; box-shadow: none;
+  font: inherit; font-size: 13px; color: var(--im-ink, var(--web-ink)); background: transparent;
+}
+.group-people > p { font-size: 13px; text-align: center; color: var(--im-muted, var(--web-muted)); }
+.group-people > div { min-width: 0; }
+.group-person, .matrix-group-identity { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.group-person > span:last-of-type, .matrix-group-identity > div { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.group-person strong { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+.group-person small, .matrix-group-identity small { color: var(--im-muted, var(--web-muted)); font-size: 12px; overflow-wrap: anywhere; }
+.matrix-group-identity strong { overflow-wrap: anywhere; }
+.matrix-group-info { width: min(460px, 94vw); }
+.matrix-group-info-body { padding: 16px 22px 22px; display: grid; gap: 14px; }
+.matrix-group-info-body nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--im-line); }
+.matrix-group-info-body nav button {
+  font-size: 13px; padding: 9px 0; color: var(--im-muted); border-bottom: 2px solid transparent;
+}
+.matrix-group-info-body nav button[aria-pressed=true] { color: var(--im-blue); border-color: currentColor; }
+.matrix-group-info-body .group-people { max-height: 41dvh; overflow: auto; }
+.matrix-group-info-body .group-people > label { position: sticky; top: 2px; z-index: 1; margin-inline: 2px; background: var(--im-well); }
+.matrix-group-info-body footer { border-top: 1px solid var(--im-line); padding-top: 14px; display: flex; gap: 12px; justify-content: flex-end; }
+.matrix-group-info-body .group-leave { color: var(--danger); }
+.matrix-members-trigger { position: relative; }
+.matrix-members-trigger small { position: absolute; top: 0; right: 0; background: var(--im-blue); color: white; font-size: 10px; border-radius: 12px; padding: 1px 4px; }

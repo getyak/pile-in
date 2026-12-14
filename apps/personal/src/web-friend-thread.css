@@ -316,3 +316,6 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   .web-peer-feedback { max-height: 12dvh; }
   .web-peer-footer .chat-composer .chat-composer-editor textarea { max-height: 12dvh; padding-block: 3px; }
 }
+
+.web-peer-message.mine[data-group] { padding-inline-end: 36px; }
+.web-peer-message.mine[data-group] .web-peer-message-avatar { inset-inline: auto 0; }

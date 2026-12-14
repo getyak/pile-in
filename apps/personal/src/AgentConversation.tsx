@@ -20,9 +20,9 @@ export function ConversationHeader({ children, onClose, toolbar }: {
 }
 
 // The transport owns its history and permissions. The same controls render every turn.
-export function AgentConversation({ desktop, name, portrait, status, onClose, search, setSearch, query, setQuery, actions, children, toolbar }: {
+export function AgentConversation({ desktop, name, portrait, status, onClose, search, setSearch, query, setQuery, actions, children, toolbar, historySearch }: {
   desktop?: boolean; name: string; portrait: ReactNode; status?: string; onClose(): void; actions?: ReactNode;
-  search: boolean; setSearch(value: boolean): void; query: string; setQuery(value: string): void; children: ReactNode; toolbar?: ReactNode;
+  historySearch?: ReactNode; search: boolean; setSearch(value: boolean): void; query: string; setQuery(value: string): void; children: ReactNode; toolbar?: ReactNode;
 }) {
   const { t } = useI18n();
   const searchLabel = t("webchat.chat.searchMessages");
@@ -37,7 +37,7 @@ export function AgentConversation({ desktop, name, portrait, status, onClose, se
   if (desktop) return <>
     <ConversationHeader onClose={onClose} toolbar={toolbar}>
       <div className="im-chat-identity">{portrait}<span><strong dir="auto">{name}</strong></span></div>
-      <div className="im-header-actions">{actions}{toggle}</div>
+      <div className="im-header-actions">{actions}{historySearch ?? toggle}</div>
     </ConversationHeader>
     {field}{children}
   </>;

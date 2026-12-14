@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { ReplyPreview, type ReplyTarget } from "./MessageReply";
 import { quotedText, resolveQuotes } from "./agent-quote";
 import { ExternalLink } from "lucide-react";
@@ -157,13 +158,19 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   return <MessageActions scope={JSON.stringify([feedbackContact.code, actorCode])}
     rows={turnRows(turns.filter(item => item.state !== "registration"))}>
     <AgentConversation desktop={desktop} toolbar={toolbar} name={name} portrait={<FeedbackPortrait />} onClose={close}
+      historySearch={desktop ? <ChatHistory title={name} timeline={timeline} rows={() => turns.flatMap(item =>
+        item.state === "registration" ? [{ id: item.id, text: item.text, name, at: item.createdAt }] : [
+          { id: item.id + "/question", text: item.text, name: t("timeline.sender.you"), at: item.createdAt },
+          ...(item.reply ? [{ id: item.id + "/reply", text: item.reply, name, at: item.createdAt }] : []),
+          ...(item.title ? [{ id: item.id + "/card", text: [item.title, item.body].join(" "), name, at: item.createdAt }] : []),
+        ])} /> : undefined}
       search={search} setSearch={setSearch} query={query} setQuery={setQuery}>
       <AgentMessageList desktop={desktop} list={timeline} onScroll={event => {
           const node = event.currentTarget;
           follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 72;
         }}>
           {history && !turns.length && term && <p className="web-empty-line">{t("webchat.search.empty")}</p>}
-          {turns.map(item => item.state === "registration" ? <small className="agent-notice" key={item.id} data-testid="registration-notice">
+          {turns.map(item => item.state === "registration" ? <small className="agent-notice" data-message-id={item.id} tabIndex={-1} key={item.id} data-testid="registration-notice">
             {l("New registration", "新增注册，累计账号数", "新增註冊，累計帳號數", "新規登録・総数")} · {item.text} · {new Date(item.createdAt).toLocaleString()}
           </small> : <div key={item.id} className={desktop ? undefined : "web-turn"} data-testid={desktop ? undefined : "web-agent-turn"}>
             <AgentTurn turn={item} name={name} desktop={desktop} interactive disableLinks quote={term ? undefined : quotes.get(item.id + "/question")}
@@ -171,7 +178,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
               questionActions={<CopyMessageButton messageId={item.id + "/question"} text={item.text} onError={setCopyError} />}
               replyActions={item.reply && <CopyMessageButton messageId={item.id + "/reply"} text={item.reply} onError={setCopyError} />}
               time={!desktop && <time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>} />
-            {item.title && <article className="agent-tool-card" data-testid="feedback-card">
+            {item.title && <article className="agent-tool-card" data-message-id={item.id + "/card"} tabIndex={-1} data-testid="feedback-card">
               <small>Kubbot → getyak/pile-in · {l("Public", "公开", "公開", "公開")}</small>
               <strong dir="auto">{item.title}</strong><div dir="auto">{item.body}</div>
               {item.state === "draft" && <>

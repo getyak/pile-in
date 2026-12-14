@@ -1,4 +1,6 @@
 import './style.css';
+import { roomInfo, monogram } from './room-info.ts';
+import { roomSearch } from './room-search.ts';
 import { bindAttachmentComposer } from './attachment-composer.ts';
 import { composerShortcut } from './composer-keyboard.ts';
 import { prepareMatrixImage } from './image-send.ts';
@@ -188,6 +190,20 @@ function roomList(rooms: RoomRow[], selected?: string) {
   element('rooms-empty').hidden = rooms.length > 0;
 }
 
+const info = roomInfo(() => { void controller?.leaveWelcome(); });
+const search = roomSearch(id => {
+  const target = messageItems.get(id)?.node;
+  if (!target?.isConnected) return;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center' });
+}, () => { if (activeRoom) void controller?.loadOlder(activeRoom); });
+
+function authorName(row: MessageRow, owner: string) {
+  const localpart = row.from.slice(1).split(':', 1)[0] ?? '';
+  const brief = localpart.startsWith('ar_') ? '成员 ' + localpart.slice(-4) : localpart;
+  return row.welcomeContact || (welcomeEmbed ? row.from === owner ? '你' : row.participant || brief : row.from);
+}
+
 function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, prepended: boolean, pins: WorkspaceView['pins']) {
   const pinnedIds = new Set(pins?.ids);
   const follow = changedRoom || !prepended && nearLatestMessage();
@@ -276,14 +292,17 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
       const contactLabel = document.createElement('summary'), contactAddress = document.createElement('code');
       contactLabel.textContent = '成员名片';
       contact.append(contactLabel, contactAddress);
-      node.append(meta, quote, body, image, file, audio, reply, pin, contact);
+      const actions = document.createElement('span');
+      actions.className = 'message-actions';
+      actions.append(reply, pin);
+      node.append(meta, quote, body, image, file, audio, actions, contact);
       item = { node, author, body, time, image, file, audio, quote, quoteJump, quoteMissing, reply, pin, contact, contactAddress };
       messageItems.set(row.id, item);
     }
     item.node.className = `message${row.from === owner ? ' mine' : ''}`;
-    const localpart = row.from.slice(1).split(':', 1)[0] ?? '';
-    const brief = localpart.startsWith('ar_') ? '成员 ' + localpart.slice(-4) : localpart;
-    const authorLabel = row.welcomeContact || (welcomeEmbed ? row.from === owner ? '你' : row.participant || brief : row.from);
+    const authorLabel = authorName(row, owner);
+    item.author.hidden = row.from === owner && !row.welcomeContact;
+    if (welcomeEmbed) item.node.dataset.portrait = monogram(row.participant || authorLabel);
     item.node.classList.toggle('welcome-contact', Boolean(row.welcomeContact));
     setText(item.author, authorLabel);
     item.author.title = row.from;
@@ -525,6 +544,8 @@ function render(view: WorkspaceView) {
   access.hidden = Boolean(live);
   if (!live) {
     for (const attachment of attachmentComposers) if (attachment) attachment.sync();
+    search.clear();
+    info.clear();
     showHistory(undefined);
     showPins(undefined, [], true);
     showImage(undefined, false);
@@ -556,12 +577,15 @@ function render(view: WorkspaceView) {
   }
   hadPrivateView = true;
   const verifiedScope = JSON.stringify([live.home, live.mxid, live.id]);
-  if (deviceScope !== verifiedScope) {
+  const changedDevice = deviceScope !== verifiedScope;
+  if (changedDevice) {
     for (const attempt of pendingByRoom.values()) clearPendingSend(attempt);
     deviceScope = verifiedScope;
   }
   const rooms = view.rooms ?? [];
-  const changedRoom = activeRoom !== view.roomId;
+  const changedRoom = changedDevice || activeRoom !== view.roomId;
+  if (changedRoom || !view.roomId) { search.clear(); info.clear(); }
+  if (welcomeEmbed && view.roomId) info.update(view.members);
   activeRoom = view.roomId;
   if (changedRoom) {
     clearDraft();
@@ -578,6 +602,7 @@ function render(view: WorkspaceView) {
   showPins(view.pins, messages, changedRoom);
   historyRevision = nextRevision;
   showHistory(view.history);
+  if (activeRoom) search.update(messages, row => authorName(row, live.mxid), view.history);
   showImage(view.image, !changedRoom);
   showTextFile(view.textFile, !changedRoom);
   showAudio(view.audio, !changedRoom);
@@ -626,7 +651,6 @@ retry.addEventListener('click', () => {
   else if (welcomeEmbed && accessState === 'live') controller?.retryWelcome();
   else controller?.recheck();
 });
-element('leave-welcome').addEventListener('click', () => { void controller?.leaveWelcome(); });
 disconnect.addEventListener('click', () => { void controller?.disconnect(); });
 imageClose.addEventListener('click', () => controller?.closeImage());
 imageDialog.addEventListener('cancel', event => { event.preventDefault(); controller?.closeImage(); });
