@@ -1,0 +1,105 @@
+/* The last row follows the same tracks as the first, even if it has a single pin. */
+.im-pinned.pin-grid, .web-inbox-items ul.pin-grid {
+  --pin-size: 44px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 9px 2px;
+  position: relative;
+  padding: 8px 3px 12px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--im-line, var(--web-line));
+}
+.im-pinned.pin-grid .im-chat-item, .web-inbox-items .pin-grid .web-inbox-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  align-items: center;
+  min-width: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pin-grid .im-chat-item .im-chat-row, .web-inbox-items .pin-grid .web-inbox-row > a {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  place-items: center;
+  width: var(--pin-size);
+  height: var(--pin-size);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  outline-offset: 2px;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pin-grid .im-chat-portrait, .web-inbox-items .pin-grid .web-identity {
+  display: grid;
+  pointer-events: none;
+  position: relative;
+  width: var(--pin-size);
+  height: var(--pin-size);
+  border-radius: 50%;
+  place-items: center;
+}
+.pin-grid .im-chat-portrait > :is(.im-avatar, .device-chat-icon),
+.web-inbox-items .pin-grid .web-identity > :is(.im-avatar, .device-chat-icon) {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+.pin-grid .im-avatar:not(.im-group-member) > img { border-radius: inherit; }
+.pin-grid .im-chat-portrait .im-presence-dot, .pin-grid .pin-presence {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--im-paper, var(--web-panel, white));
+  box-sizing: content-box;
+  border-radius: 50%;
+}
+.pin-grid .pin-presence[data-online="true"] { background: #24966a; }
+.pin-grid .pin-presence[data-online="false"] { background: #92989e; }
+.pin-grid .im-row-copy, .pin-grid .im-chat-portrait .im-unread-badge,
+.pin-grid .im-avatar-orbit, .pin-grid .im-avatar-state-mark, .web-inbox-items .pin-grid .web-inbox-body { display: none; }
+.pin-grid .im-chat-item .im-chat-row:is(:hover, :focus-visible, .selected),
+.web-inbox-items .pin-grid .web-inbox-row > a:is(:hover, :focus-visible, [aria-current]) {
+  outline: 2px solid var(--im-blue, var(--web-accent));
+  outline-offset: 2px;
+}
+.pin-grid .im-chat-item .im-row-pin, .web-inbox-items .pin-grid .web-conversation-options summary {
+  grid-area: 1 / 1;
+  position: relative;
+  align-self: start;
+  justify-self: end;
+  inset: auto;
+  margin: -3px 0 0;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--im-paper, var(--web-panel));
+  box-shadow: 0 1px 4px #0002;
+  opacity: 0;
+  pointer-events: none;
+}
+.pin-grid .im-chat-item .im-row-pin:focus-visible,
+.web-inbox-items .pin-grid .web-conversation-options summary:focus-visible { opacity: 1; pointer-events: auto; }
+@media (hover: hover) {
+  .pin-grid .im-chat-item:hover .im-row-pin, .web-inbox-items .pin-grid .web-inbox-row:hover summary { opacity: 1; pointer-events: auto; }
+}
+.web-inbox-items .pin-grid .web-conversation-option-actions {
+  position: absolute;
+  inset-inline: 0;
+  align-self: start;
+  margin-top: calc(var(--pin-size) + 4px);
+  z-index: 4;
+  padding: 7px;
+  background: var(--web-panel);
+  border: 1px solid var(--web-line);
+  box-shadow: var(--web-pop-shadow);
+  border-radius: 12px;
+}

@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Mail, MailOpen, Pin, PinOff } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
 import { t } from "@agentstudio/i18n";
+import { useInboxMenu } from "./inbox-menu";
 import { useI18n } from "./use-i18n";
 
 export function WebConversationOptions({ organization, conversation, title, inHeader = false, reading, earlier, later }: {
@@ -9,6 +10,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
   reading?: { unread: boolean; pending: boolean; toggle(): void };
 }) {
   useI18n();
+  const onToggle = useInboxMenu();
   const key = organization.available(conversation) ? conversation : undefined;
   if (!key && !reading) return null;
   const preference = key ? organization.preferences?.get(key) : undefined;
@@ -19,7 +21,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
   ] : [];
   if (key && organization.canMute(key)) actions.push(["muted", preference?.muted ? t("chatlist.menu.unmute") : t("chatlist.menu.mute"), preference?.muted ? Bell : BellOff]);
   return <details className={`web-conversation-options${inHeader ? " web-conversation-options-header" : ""}`}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+    onToggle={onToggle}
     onKeyDown={event => {
       if (event.key !== "Escape" || !event.currentTarget.open) return;
       event.preventDefault();

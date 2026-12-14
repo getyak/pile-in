@@ -35,7 +35,7 @@
 .im-filter summary { position: relative; display: grid; place-items: center; list-style: none; width: 30px; height: 30px; border-radius: 7px; cursor: pointer; color: var(--im-muted); }
 .im-filter summary::-webkit-details-marker { display: none; }
 .im-filter summary:hover, .im-filter[open] summary { background: var(--im-paper); color: var(--im-blue); }
-.im-filter-applied { flex-basis: 100%; display: flex; }
+.im-filter-applied { flex-basis: 100%; display: flex; gap: 5px; flex-wrap: wrap; }
 .im-filter-applied button {
   display: inline-flex; align-items: center; gap: 6px; min-height: 26px;
   padding: 3px 7px 3px 10px; border-radius: 8px;
@@ -158,3 +158,5 @@
 .im-attention-heading { margin: 12px 14px 4px; color: var(--im-muted); font-size: 12px; font-weight: 600; }
 .im-notification-menu { border-top: 1px solid var(--im-line); margin-top: 4px; padding-top: 4px; }
 .im-notification-unchecked { visibility: hidden; }
+
+.im-filter-options .im-archive-option { margin-top: 4px; box-shadow: 0 -1px var(--im-line); }
