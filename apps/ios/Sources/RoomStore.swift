@@ -445,12 +445,33 @@ final class RoomStore {
     @ObservationIgnored private var retiredSourceIds = Set<String>()
     private var onlineSources: Set<String> = []
     @ObservationIgnored private var contactState: FriendState? {
-        didSet { offersFeedback = contactState?.officialFeedback == true }
+        didSet {
+            offersFeedback = contactState?.officialFeedback == true
+            communityRoomID = contactState?.communityRoomId
+            let at = contactState?.feedbackAt ?? 0
+            feedbackTime = at > 0 ? Date(timeIntervalSince1970: at / 1000) : nil
+        }
     }
     private(set) var offersFeedback = false
 
-    var canReportFeedback: Bool {
-        guard offersFeedback, let owner = matrixOwner else { return false }
+    private(set) var communityRoomID: String?
+    private var feedbackTime: Date?
+    var canReportFeedback: Bool { offersFeedback && officialAccount }
+
+    var serviceChats: [RoomChat] {
+        guard officialAccount else { return [] }
+        var rows: [RoomChat] = []
+        if offersFeedback {
+            rows.append(RoomChat(id: RoomChat.feedbackID, title: "Pip", summary: "", kind: .friend, time: feedbackTime, unreadCount: 0))
+        }
+        if communityRoomID != nil {
+            rows.append(RoomChat(id: RoomChat.communityID, title: "来都来了", summary: "", kind: .group, time: nil, unreadCount: 0))
+        }
+        return rows
+    }
+
+    private var officialAccount: Bool {
+        guard let owner = matrixOwner else { return false }
         return owner.origin.scheme == "https" && (owner.origin.port == nil || owner.origin.port == 443)
             && ["app.pilein.im", "agentroom-friends.roamorrow.com"].contains(owner.origin.host ?? "")
     }
@@ -5043,7 +5064,7 @@ final class RoomStore {
     }
 
     func canMute(_ chat: RoomChat) -> Bool {
-        supportsConversationMute && !chat.id.hasPrefix("DV-") && (chat.kind == .friend || chat.kind == .group)
+        supportsConversationMute && !chat.isService && !chat.id.hasPrefix("DV-") && (chat.kind == .friend || chat.kind == .group)
     }
 
     func dialogPrecedes(_ left: RoomChat, _ right: RoomChat) -> Bool {
@@ -5085,7 +5106,7 @@ final class RoomStore {
     func organize(_ chat: RoomChat, field: RoomConversationPreference.Field, value: Bool, sessionID: UUID) async {
         guard accountSessionID == sessionID, let current = account, let previous = organization(of: chat),
               field != .muted || canMute(chat),
-              chats.contains(where: { $0.id == chat.id }),
+              (chat.isService ? serviceChats : chats).contains(where: { $0.id == chat.id }),
               pendingConversationPreferences.insert(previous.key).inserted else { return }
         defer {
             if accountSessionID == sessionID { pendingConversationPreferences.remove(previous.key) }

@@ -1,4 +1,4 @@
-import { FeedbackRow, FeedbackChat, feedbackContact, supportsFeedback } from "./FeedbackChat";
+import { Pip, FeedbackChat, feedbackContact, supportsFeedback } from "./FeedbackChat";
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
@@ -1461,10 +1461,12 @@ function Messenger() {
     </AgentDirectoryDisclosure>;
   const allMatrixRooms = matrix.snapshot?.rooms ?? [];
   const matrixSearch = (room: MatrixRoomSummary) => `${room.title} ${room.peerMxid || ""}`;
+  const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
   const matrixConversations: ConversationEntry[] = matrixAccount && screen === "chats" ? [
     ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" &&
       (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId))).map((room): ConversationEntry => ({
         id: JSON.stringify(["matrix", matrixAccount.mxid, room.id]), testId: "matrix-room-row",
+        preferenceKey: room.id === communityId ? "service/community" : undefined,
         title: matrixRoomName(room), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
         kind: room.kind === "group" ? "group" : "human", contact: room.kind === "group" ? undefined : matrixPeer(room),
         updatedAt: room.updatedAt, preview: room.lastMessage, fallback: room.kind === "group" ? translate("approvals.relationship.matrixGroup") : translate("chatlist.fallback.start"),
@@ -1586,6 +1588,21 @@ function Messenger() {
       online: peer.online, portrait: <DeviceIcon kind={peer.kind} />, preview: preview?.text, fallback: label,
       selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
   });
+  const serviceChats: ConversationEntry[] = [];
+  if (canReport) serviceChats.push({
+    id: JSON.stringify(["pip", friendsActorCode]), testId: "feedback-contact", title: feedbackContact.name, kind: "human",
+    searchTerms: "feedback 产品反馈 產品回饋 フィードバック", updatedAt: friendsState?.feedbackAt ?? 0,
+    preferenceKey: "service/pip", portrait: <Pip />, selected: activeFriend?.code === feedbackContact.code,
+    onOpen: () => openFriendChat(feedbackContact),
+  });
+  if (communityId && friendsActorCode && desktop?.openExternal &&
+      !allMatrixRooms.some(room => room.id === communityId && room.membership === "join" && room.encrypted)) {
+    serviceChats.push({
+      id: JSON.stringify(["community", friendsActorCode]), testId: "im-community", title: "来都来了", kind: "group",
+      preferenceKey: "service/community", updatedAt: 0, selected: false,
+      onOpen: () => { void desktop.openExternal?.("https://app.pilein.im/app?community=official"); },
+    });
+  }
   const receivedConversations: ConversationEntry[] = desktop && friendsActorCode && screen === "chats" ? receivedIndex.chats.map(item => ({
     id: JSON.stringify(["received-agent", friendsActorCode, item.conversationId]), testId: `im-received-chat-${item.conversationId}`,
     preferenceKey: `shared/${item.conversationId}`, title: item.agent.name, searchTerms: item.owner.name, kind: "agent",
@@ -1651,7 +1668,7 @@ function Messenger() {
   const browsedGroup = friendsGroup?.actorCode === friendsActorCode ? friendsGroup?.id : undefined;
   const friendLabelsSet = friendsState?.contactLabelsSet ? new Set(friendsState.contactLabelsSet) : undefined;
   const matchedFriends = filter !== "agent" && friendsActorCode && friendsState?.auth?.signedIn
-    ? [...officialFriends.values()].flatMap(friend => {
+    ? [...officialFriends.values(), ...(canReport ? [feedbackContact] : [])].flatMap(friend => {
         const preferences = friendPreferences.get(friend.code);
         if (preferences?.hidden) return [];
         const labelsSet = hasSyncedContactLabels(preferences, friendLabelsSet?.has(friend.code));
@@ -1885,11 +1902,8 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
-        {canReport && ((screen === "chats" && !showArchive) || screen === "contacts") && filter === "all" &&
-          "pip feedback 产品反馈 產品回饋 フィードバック".includes(search.trim().toLowerCase()) &&
-          <FeedbackRow open={() => openFriendChat(feedbackContact)} active={activeFriend === feedbackContact} />}
         {screen === "chats" && !showArchive && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
-        {screen === "chats" && <ConversationList showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
+        {screen === "chats" && <ConversationList showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
@@ -1922,17 +1936,17 @@ function Messenger() {
           <ChevronRight size={13} className="im-muted" aria-hidden="true" />
         </button>)}
         {screen === "contacts" && (matchingMatrixContacts.length > 0 || matchedFriends.length > 0) && <section className="matrix-directory-contacts" aria-label={translate("contacts.group.sectionFriends")}>
-          <h2>{translate("contacts.group.sectionFriends")}</h2>
           {shownMatrixContacts.map(room =>
             <MatrixRoomRow key={room.id} room={room} contactRow selected={selectedMatrixContact?.id === room.id}
               onOpen={() => { setContactSelection({ kind: "matrix", id: room.peerMxid }); setMobileDetail(true); }} />)}
           {friendsActorCode && matchedFriends.map(person => <button type="button" className="im-chat-row" key={person.code}
             data-testid={`im-tagged-friend-${person.code}`} onClick={() => {
               cancelNotificationRouting();
+              if (canReport && person.code === feedbackContact.code) { openFriendChat(person); return; }
               setFriendsContact({ actorCode: friendsActorCode, person: officialFriends.get(person.code) ?? person });
               setFriendsOpen(true);
             }}>
-            <Avatar contact={friendPersonPortrait(person.code, person.name)} />
+            {person.code === feedbackContact.code ? <Pip /> : <Avatar contact={friendPersonPortrait(person.code, person.name)} />}
             <span className="im-row-copy"><strong dir="auto">{person.name}</strong></span>
             <ChevronRight size={13} className="im-muted" aria-hidden="true" />
           </button>)}

@@ -94,7 +94,32 @@ try {
   await expect(id('group-join').last()).toContainText('Momo');
   await expect(id('friends-group-message')).toHaveCount(1);
   await page.screenshot({ path: join(evidence, 'joins.png') });
-  await id('feedback-contact').click();
+  const dialogs = id('web-chat-dialogs');
+  await expect(id('feedback-contact')).toHaveText('Pip');
+  await expect(id('web-official-welcome-link')).toHaveText('来都来了');
+  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('周末散步');
+  const scope = async value => {
+    await id('web-chat-more').click();
+    await id('web-filter-' + value).click();
+  };
+  await scope('human');
+  await expect(id('feedback-contact')).toBeVisible();
+  await expect(id('web-official-welcome-link')).toHaveCount(0);
+  await scope('agent');
+  await expect(id('feedback-contact')).toHaveCount(0);
+  await expect(id('web-scout-conversation')).toBeVisible();
+  await scope('group');
+  await expect(id('web-official-welcome-link')).toBeVisible();
+  await expect(id('feedback-contact')).toHaveCount(0);
+  await id('web-clear-scope').click();
+  const pip = id('web-conversation-row').filter({ has: id('feedback-contact') });
+  for (const pinned of [true, false]) {
+    await id('feedback-contact').click({ button: 'right' });
+    await pip.getByTestId('web-chat-organization-pinned').click();
+    await expect(id('web-chat-pinned-section').getByTestId('feedback-contact')).toHaveCount(Number(pinned));
+  }
+  await id('web-nav-contacts').click();
+  await id('friends-open-pip').click();
   await expect(id('registration-notice')).toHaveCount(2);
   await user('Nova');
   await expect(id('registration-notice')).toHaveCount(3, { timeout: 18000 });
@@ -105,6 +130,7 @@ try {
     assert.equal(posts.length, 0);
   };
   await send();
+  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pip', { timeout: 18000 });
   await page.screenshot({ path: join(evidence, 'draft.png') });
   await id('feedback-cancel').click();
   await expect(id('feedback-confirm')).toHaveCount(0);

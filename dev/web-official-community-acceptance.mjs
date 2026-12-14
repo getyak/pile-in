@@ -145,7 +145,8 @@ try {
   await expect.poll(() => leases.length).toBeGreaterThan(0);
   const [grant] = leases;
   const community = page.getByTestId('web-official-welcome-link');
-  await expect(community).toContainText('官方群聊', { timeout: 45_000 });
+  await expect(community).toHaveAttribute('data-membership', 'joined', { timeout: 45_000 });
+  await expect(community).toHaveText('来都来了');
   assert.equal(grant.roomId, room.roomId);
   const localId = grant.userId, deviceId = grant.deviceId;
   assert.equal(grant.hasRefreshToken, false);

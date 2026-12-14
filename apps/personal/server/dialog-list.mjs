@@ -3,6 +3,8 @@
 export function dialogList(state, pinPositions) {
   const activity = new Map();
   const add = (key, at = 0) => activity.set(key, Math.max(activity.get(key) ?? 0, at || 0));
+  if (state.officialFeedback) add('service/pip', state.feedbackAt);
+  if (state.communityRoomId) add('service/community');
   for (const relation of state.relationships) {
     if (relation.state === 'accepted') add('direct/' + relation.person.code, Date.parse(relation.updatedAt));
   }

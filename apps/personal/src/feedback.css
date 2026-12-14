@@ -1,14 +1,9 @@
 .pip-avatar { flex: none; }
-.pip-row, .pip-chat header, .pip-chat form, .pip-chat footer {
+.pip-chat header, .pip-chat form, .pip-chat footer {
   display: flex; align-items: center; gap: 12px;
 }
-.pip-row {
-  width: 100%; text-align: start; font: inherit; color: inherit; background: transparent;
-  border: 0; border-radius: 12px; padding: 10px 13px; cursor: pointer;
-}
-.pip-row:hover, .pip-row[aria-current] { background: color-mix(in srgb, #3c907a 12%, transparent); }
-.pip-row strong, .pip-chat strong { font-size: 15px; font-weight: 600; }
-.pip-row small, .pip-chat small { display: block; font-size: 12px; line-height: 1.45; opacity: .76; margin-top: 2px; }
+.pip-chat strong { font-size: 15px; font-weight: 600; }
+.pip-chat small { display: block; font-size: 12px; line-height: 1.45; opacity: .76; margin-top: 2px; }
 .pip-chat {
   display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%;
   color: var(--ink, #243735); background: var(--paper, white); font-size: 15px;

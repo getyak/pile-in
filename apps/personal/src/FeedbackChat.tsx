@@ -12,7 +12,7 @@ export function supportsFeedback(enabled?: boolean, origin?: string) {
   return Boolean(enabled && (origin === "https://app.pilein.im" || origin === "https://agentroom-friends.roamorrow.com"));
 }
 
-function Pip() {
+export function Pip() {
   return <svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true" className="pip-avatar">
     <circle cx="24" cy="24" r="24" fill="#fee7bc"/>
     <path fill="#db7737" d="M8 27Q5 5 13 9L21 15H27L35 9Q43 5 40 27Z"/>
@@ -28,14 +28,6 @@ function Pip() {
 function useCopy() {
   const { locale } = useI18n();
   return (en: string, zh: string, tw: string, ja: string) => ({ en, "zh-Hans": zh, "zh-Hant": tw, ja })[locale];
-}
-
-export function FeedbackRow({ open, active }: { open: () => void; active?: boolean }) {
-  const l = useCopy();
-  return <button type="button" className="pip-row" data-testid="feedback-contact" aria-current={active ? "page" : undefined} onClick={open}>
-    <Pip /><span><strong>Pip · {l("Feedback", "产品反馈", "產品回饋", "フィードバック")}</strong>
-      <small>{l("Report a bug to Pile In", "遇到问题，直接告诉我", "遇到問題，直接告訴我", "Pile In の不具合を報告")}</small></span>
-  </button>;
 }
 
 export function FeedbackChat({ actorCode, close }: { actorCode: string; close: () => void }) {

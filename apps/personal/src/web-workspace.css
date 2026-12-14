@@ -841,13 +841,16 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-inbox-more summary { list-style: none; cursor: pointer; }
 .web-inbox-more summary::-webkit-details-marker { display: none; }
 .web-inbox-more[open] summary { background: var(--web-panel); color: var(--web-accent); }
-.web-inbox-more > .web-button {
+.web-scope-options .web-button { justify-content: start; border: none; }
+.web-scope-options .web-button[aria-pressed=true] { background: var(--web-selection); color: var(--web-accent); }
+.web-inbox-more > .web-scope-options {
+  display: grid; gap: 2px;
   position: absolute;
   top: calc(100% + 6px);
   inset-inline-end: 0;
   z-index: 5;
   min-width: max-content;
-  padding: 12px 20px;
+  padding: 6px;
   background: var(--web-panel);
   box-shadow: var(--web-pop-shadow);
   border: 1px solid var(--web-line);
