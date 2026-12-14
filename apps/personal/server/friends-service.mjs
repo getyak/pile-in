@@ -1992,6 +1992,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
       const profile = accounts.required ? session && { code: session.code, name: session.name } : directory.account(identity.token);
       const state = (person, currentSession, token = accountIdentity.token) => ({
         ...directory.state(person, Boolean(currentSession)),
+        cloudAgents: true,
         cardProfiles: true,
         avatarAppearances: true,
         cardNameLimit: 80,

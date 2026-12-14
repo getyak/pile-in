@@ -40,9 +40,15 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
     api<T>("/friends", { action: "cloud-" + action, actorCode: actor, ...fields }, undefined, signal);
   const failure = label("Couldn’t connect. Check your key and model.", "连接失败，请检查密钥和模型。", "連線失敗，請檢查金鑰和模型。", "接続できません。キーとモデルを確認してください。");
   const pending = turns.at(-1)?.answer === null;
+  const readDirectory = async (signal?: AbortSignal) => {
+    const result = await call<Directory>("list", {}, signal);
+    if (!Array.isArray(result.agents) || !Array.isArray(result.connections) ||
+      !Array.isArray(result.shares) || !Array.isArray(result.endpoints)) throw new Error(failure);
+    return result;
+  };
   useEffect(() => {
     const controller = new AbortController();
-    void call<Directory>("list", {}, controller.signal).then(setDirectory).catch(() => {
+    void readDirectory(controller.signal).then(setDirectory).catch(() => {
       if (!controller.signal.aborted) setError(label("Couldn't load Agents", "无法载入 Agent", "無法載入 Agent", "読み込み失敗"));
     });
     return () => controller.abort();
@@ -91,7 +97,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
         {mode === "list" && <button type="button" className="friends-button" disabled={!directory} data-testid="cloud-new"
           onClick={() => { setConnection(directory?.connections[0]?.id ?? ""); setMode("create"); }}><Plus size={16} />{create}</button>}
         {mode === "chat" && <button type="button" className="friends-button" data-testid="cloud-share"
-          onClick={() => void run(async () => { setDirectory(await call<Directory>("list")); setRecipient(""); setDuration("7d"); setMode("share"); })}><Share2 size={16} />{share}</button>}
+          onClick={() => void run(async () => { setDirectory(await readDirectory()); setRecipient(""); setDuration("7d"); setMode("share"); })}><Share2 size={16} />{share}</button>}
       </div>
       {mode === "list" && directory?.agents.map(item => <button key={item.id} type="button" className="cloud-row cloud-item"
         data-testid="cloud-contact" onClick={() => void run(async () => {

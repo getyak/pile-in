@@ -75,6 +75,7 @@ export type FriendsState = {
   devicePeers?: DevicePeer[];
   cardSentRequests?: boolean;
   cardOwnedShares?: boolean;
+  cloudAgents?: boolean;
   cardContactShares?: boolean;
   cardAccessApprovals?: boolean;
   enabled: boolean;
@@ -1472,7 +1473,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
 
   return <><div className="friends-panel" data-testid="friends-panel">
     {errorPanel}
-    {profileCode && state?.auth?.signedIn && !profileFriend && !offline && <CloudAgents key={profileCode} actor={profileCode}
+    {profileCode && state?.cloudAgents && state.auth?.signedIn && !profileFriend && !offline && !focusAddFriend && <CloudAgents key={profileCode} actor={profileCode}
       friends={state.relationships.filter(item => item.state === "accepted").map(item => item.person)} />}
     {responding && <p role="status" className="friends-notice">{t("approvals.relationship.handlingFriendRequest")}</p>}
     {notice && !profileFriend && <p role="status" className="friends-notice" data-testid="friends-notice">{notice}</p>}
