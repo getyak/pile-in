@@ -1400,6 +1400,8 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   assert(roomId?.startsWith('!'), 'The isolated encrypted group must be created');
   const friends = await openFriendsPanel(peer);
   await friends.getByTestId('matrix-invitation').filter({ hasText: title }).getByTestId('matrix-accept').click(wait);
+  // Joining opens the room and dismisses the invitation panel asynchronously.
+  await friends.waitFor({ ...wait, state: 'hidden' });
   const openGroup = async page => {
     if (await page.getByTestId('personal-modal').isVisible()) await page.getByTestId('personal-modal-close').click();
     await page.getByTestId('im-nav-chats').click();

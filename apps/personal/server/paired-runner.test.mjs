@@ -526,7 +526,7 @@ test('a paired chat follow-up interrupts only its own turn and is replay safe', 
   const runnerId = runner.id;
   const send = text => ({ runnerId, clientId: clientId(), text });
   web('send', send('Write a story'));
-  const request = send('停一下');
+  const request = send('/stop');
   rejected(404, () => web('send', request, other));
   const receipt = web('send', request);
   assert.equal(web('chat', { runnerId }).turns[0].status, 'cancelled');

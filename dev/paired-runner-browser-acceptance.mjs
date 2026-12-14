@@ -286,7 +286,7 @@ try {
   await expect(panel.getByTestId('runner-error')).toBeVisible();
   await expect(followUp).toHaveValue('普通消息保留为草稿');
   await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
-  await followUp.fill('停一下');
+  await followUp.fill('/stop');
   await chat.getByTestId('runner-send').click();
   await expect(chat.getByTestId('runner-messages')).toContainText('正在等待本机确认停止', { timeout: 10_000 });
   releaseStop(); gate = null;

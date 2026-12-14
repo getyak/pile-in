@@ -145,9 +145,9 @@ test('owner chat interrupts a running Agent without dispatching a second prompt'
  const path=`/threads/${f.chat.id}/messages`;
  await f.api(path,{text:'Start a long answer'});
  await f.wait(f.chat.id,t=>Boolean(t.runs[0]?.progress));
- const result=await f.api(path,{text:'请停一下。'});
+ const result=await f.api(path,{text:'/stop'});
  assert.equal(result.status,200);
- assert.equal(result.body.messages.at(-1).text,'请停一下。');
+ assert.equal(result.body.messages.at(-1).text,'/stop');
  const done=await f.wait(f.chat.id,t=>t.runs[0].status==='unknown' && !t.runs[0].cancelPending);
  assert.equal(done.runs.length,1);
  assert.equal((await f.calls()).length,1);

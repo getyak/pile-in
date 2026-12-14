@@ -354,7 +354,7 @@ test('web follow-ups are scoped to the displayed turn and normal text stays queu
   const jobId = randomUUID();
   db.prepare(`INSERT INTO web_agent_turns (id,owner,agent,binding,client_id,question,status,created,deadline,retry_at)
     VALUES (?, 'owner','agent','binding',?,'Question','queued',0,0,0)`).run(jobId, randomUUID());
-  const action = { action: 'follow-up', agentId: 'agent', jobId, clientId: randomUUID(), text: '停一下' };
+  const action = { action: 'follow-up', agentId: 'agent', jobId, clientId: randomUUID(), text: '/stop' };
   assert.throws(() => service.act('other', action));
   assert.throws(() => service.act('owner', { ...action, jobId: randomUUID() }));
   assert.equal(service.act('owner', { ...action, text: '继续写' }).accepted, false);

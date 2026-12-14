@@ -573,7 +573,7 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
 
     routingGate = Promise.withResolvers();
-    await input.fill('原处理方下排队');
+    await input.fill('/draft 原处理方下排队');
     await send.click();
     try {
       await expect(input).toHaveJSProperty('readOnly', true);
@@ -582,7 +582,7 @@ async function hostedFirstScreen() {
       routingGate.resolve();
       routingGate = undefined;
     }
-    await expect(page.getByTestId('web-agent-queued-message')).toContainText('原处理方下排队');
+    await expect(page.getByTestId('web-agent-queued-message')).toContainText('/draft 原处理方下排队');
     await input.fill('后来编辑的草稿');
     hosted = { ...hosted, version: 'fixture-intermediate', providerLabel: '已更新的处理方' };
     messages.at(-1).status = 'completed';
@@ -590,13 +590,13 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('已更新的处理方');
     const approve = page.getByTestId('web-agent-queued-approve');
     await expect(approve).toBeVisible();
-    assert.equal(submitted.some(entry => entry.text === '原处理方下排队'), false);
+    assert.equal(submitted.some(entry => entry.text === '/draft 原处理方下排队'), false);
     await approve.click();
     await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
     await expect(page.getByTestId('web-agent-message')).toHaveCount(8);
     await expect(input).toHaveValue('后来编辑的草稿');
-    assert.deepEqual(submitted.filter(entry => entry.text === '原处理方下排队'),
-      [{ text: '原处理方下排队', version: 'fixture-intermediate' }]);
+    assert.deepEqual(submitted.filter(entry => entry.text === '/draft 原处理方下排队'),
+      [{ text: '/draft 原处理方下排队', version: 'fixture-intermediate' }]);
 
     // A receipt for a record the service already cleared never shows up in history, so a live copy can only adopt
     // it from storage; without that the unconfirmed message would hold its queue for good.

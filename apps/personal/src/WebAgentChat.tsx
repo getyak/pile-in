@@ -549,7 +549,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       ...(hosted ? { processorVersion: reused?.processorVersion ?? hosted.version } : files.length && { files }) };
     // Let the runtime consume a follow-up immediately or leave it in the ordinary outbox.
     const currentJob = turns.find(active)?.id ?? confirmedJob;
-    if (currentJob && !input.files?.length && !needsReview && !reused && !jobActionInFlight.current) {
+    if (currentJob && text.startsWith("/") && !input.files?.length && !needsReview && !reused && !jobActionInFlight.current) {
       if (requestInFlight.current) return;
       requestInFlight.current = true;
       setSending(true);
