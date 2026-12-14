@@ -900,7 +900,7 @@ private struct RoomMatrixChatView: View {
             (message.reactionSenders[emoji.rawValue] ?? []).map { RoomFriendReaction(from: $0, emoji: emoji.rawValue) }
         }
         return RoomReactionMenu(messageID: message.id, isMine: message.isMine,
-                                summary: RoomFriendReactionSummary(values, actorCode: actor), unconfirmed: false,
+                                summary: RoomFriendReactionSummary(values, actorCode: actor, multiplePerSender: true), unconfirmed: false,
                                 isDisabled: reacting || scenePhase != .active || !hasCurrentReplyOwner) { choice in
             guard !reacting, currentDecryptedText(of: message, timelineID: timelineID) != nil else { return }
             reacting = true

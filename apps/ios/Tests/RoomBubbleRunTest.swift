@@ -12,6 +12,11 @@ struct RoomBubbleRunTest {
         precondition(RoomTextRow.resolve([first, first], in: rows) == nil)
         precondition(RoomTextRow.resolve([first], in: [.init(id: "one", text: "Edited")]) == nil)
 
+        let values = ["👍", "✅", "✅"].map { RoomFriendReaction(from: "me", emoji: $0) }
+        let reactions = RoomFriendReactionSummary(values, actorCode: "me", multiplePerSender: true)
+        precondition(reactions.total == 2 && reactions.ownEmojis == [.thumbsUp, .check])
+        precondition(RoomFriendReactionSummary(values, actorCode: "me").total == 1)
+
         let calendar = Calendar(identifier: .gregorian)
         let base = Date(timeIntervalSince1970: 1_700_000_000)
         func run(_ sameAuthor: Bool, _ laterQuotes: Bool = false, _ earlierQuotes: Bool = false,

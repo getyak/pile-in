@@ -25,6 +25,7 @@ enum RoomChatComposerSheet: Identifiable {
 struct RoomChatSharePanel: View {
     let text: String
     let destinations: [RoomChat]
+    let load: @MainActor @Sendable () -> String?
     let forward: (RoomChat) -> Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -43,7 +44,7 @@ struct RoomChatSharePanel: View {
                     Text(text)
                         .lineLimit(4)
                         .foregroundStyle(.secondary)
-                    ShareLink(item: text) {
+                    ShareLink(item: RoomSelectionShareText(load: load), preview: SharePreview(Text("Message"))) {
                         Label("Share via…", systemImage: "square.and.arrow.up")
                     }
                     .accessibilityIdentifier("room-chat-share-system")
@@ -288,7 +289,8 @@ struct RoomSelectionPanel: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let available = snapshot ?? rows
+        let live = Set(rows)
+        let available = (snapshot ?? rows).filter { live.contains($0) }
         let chosen = available.filter { selected.contains($0.id) }
         let valid = !chosen.isEmpty && chosen.count == selected.count && resolve(chosen) != nil
         NavigationStack {
@@ -340,7 +342,7 @@ struct RoomSelectionPanel: View {
             }
             .sheet(isPresented: $reviewing) {
                 if valid, let text = resolve(chosen), let forward {
-                    RoomChatSharePanel(text: text, destinations: destinations) { target in
+                    RoomChatSharePanel(text: text, destinations: destinations, load: { resolve(chosen) }) { target in
                         guard resolve(chosen) == text, forward(target, text) else { return false }
                         dismiss()
                         return true

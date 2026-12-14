@@ -1139,31 +1139,12 @@ final class RoomMatrixTransport {
     // Matrix exposes a toggle per key. Serialize changes and never replay a toggle on an uncertain result.
     func changeReaction(_ choice: RoomFriendReactionChoice, message: RoomMatrixMessage,
                         roomID: String, owner: RoomMatrixOwner, timelineID: UUID) async {
-        guard let userID = account?.userId, let timeline = selectedTimeline?.timeline,
+        guard case .select(let emoji) = choice, let timeline = selectedTimeline?.timeline,
               openTimelineID(roomID: roomID, owner: owner) == timelineID,
               message.state == .sent, message.isRemoteOriginal, RoomMatrixMessagePins.isEventID(message.id),
               messages[roomID]?.contains(message) == true else { return }
-        let desired: String?
-        switch choice {
-        case .select(let emoji): desired = emoji.rawValue
-        case .remove: desired = nil
-        case .retry: return
-        }
-        let own = message.reactionSenders.filter { $0.value.contains(userID) }.keys
-        let event = EventOrTransactionId.eventId(eventId: message.id)
         do {
-            for key in own where key != desired {
-                guard openTimelineID(roomID: roomID, owner: owner) == timelineID,
-                      let current = messages[roomID]?.first(where: { $0.id == message.id }),
-                      current.reactionSenders[key]?.contains(userID) == true else { return }
-                _ = try await timeline.toggleReaction(itemId: event, key: key)
-            }
-            if let desired, !own.contains(desired),
-               openTimelineID(roomID: roomID, owner: owner) == timelineID,
-               let current = messages[roomID]?.first(where: { $0.id == message.id }),
-               current.body == message.body, current.reactionSenders[desired]?.contains(userID) != true {
-                _ = try await timeline.toggleReaction(itemId: event, key: desired)
-            }
+            _ = try await timeline.toggleReaction(itemId: .eventId(eventId: message.id), key: emoji.rawValue)
         } catch {
             if openTimelineID(roomID: roomID, owner: owner) == timelineID {
                 errorMessage = String(localized: "Reaction unconfirmed")

@@ -331,9 +331,10 @@ struct RoomRootView: View {
                                  guard tab == owner, path.wrappedValue.last == destination, sheet == nil,
                                        scenePhase == .active, agentExcerptDraft?.route.target.chatID != target.id,
                                        store.canStageForward(to: target) else { return false }
+                                 let limit = target.kind == .agent && !target.id.hasPrefix("shared/") ? 30_000 : 4_000
+                                 guard drafts.append(text, chatID: target.id, access: store.draftAccess(in: target),
+                                                     store: store, limit: limit) else { return false }
                                  openedChats[target.id] = target
-                                 let access = store.draftAccess(in: target)
-                                 drafts.append(text, chatID: target.id, access: access, store: store)
                                  follow(.chat(.init(target, store: store)), in: path)
                                  return true
                              },

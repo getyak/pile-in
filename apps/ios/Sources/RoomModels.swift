@@ -602,16 +602,19 @@ struct RoomFriendReaction: Codable, Hashable, Sendable {
 
 struct RoomFriendReactionSummary: Equatable {
     private(set) var counts: [RoomFriendReactionEmoji: Int] = [:]
-    private(set) var ownEmoji: RoomFriendReactionEmoji?
+    private(set) var ownEmojis: Set<RoomFriendReactionEmoji> = []
+    var ownEmoji: RoomFriendReactionEmoji? { ownEmojis.count == 1 ? ownEmojis.first : nil }
+    let multiplePerSender: Bool
     private(set) var total = 0
 
-    init(_ reactions: [RoomFriendReaction], actorCode: String) {
-        var seen = Set<String>()
+    init(_ reactions: [RoomFriendReaction], actorCode: String, multiplePerSender: Bool = false) {
+        self.multiplePerSender = multiplePerSender
+        var seen = Set<RoomFriendReaction>()
         for reaction in reactions {
-            guard let emoji = RoomFriendReactionEmoji(rawValue: reaction.emoji), seen.insert(reaction.from).inserted else { continue }
+            guard let emoji = RoomFriendReactionEmoji(rawValue: reaction.emoji), seen.insert(multiplePerSender ? reaction : .init(from: reaction.from, emoji: "")).inserted else { continue }
             counts[emoji, default: 0] += 1
             total += 1
-            if reaction.from == actorCode { ownEmoji = emoji }
+            if reaction.from == actorCode { ownEmojis.insert(emoji) }
         }
     }
 }
@@ -2004,7 +2007,7 @@ extension RoomSentAgentRequest.Status {
     }
 }
 
-struct RoomTextRow: Identifiable, Equatable, Sendable {
+struct RoomTextRow: Identifiable, Hashable, Sendable {
     let id: String
     let text: String
 

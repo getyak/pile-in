@@ -537,6 +537,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     event.preventDefault();
     if (readingFiles || historyActionInFlight.current || clearConfirm) return;
     const text = liveDraft.current.trim();
+    if (text.length > 4000) { setActionError(t("message.selection.tooLong")); return; }
     const current = liveOutbox.current;
     const pending = current.attempt && !current.attempt.abandoned ? current.attempt : null;
     if (!text) {
@@ -935,7 +936,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
           <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
-      <ForwardDraft destination={"agent/" + agent.id} draft={draft} change={updateDraft} locked={!!routing || !!attempt} />
+      <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
       <ChatComposer tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
           data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />

@@ -537,7 +537,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
-        <ForwardDraft destination={"group/" + groupId} draft={draft} change={setDraft} locked={stagingFiles} limit={4000} />
+        <ForwardDraft destination={"group/" + groupId} draft={draft} change={value => { setTarget(""); setDraft(value); }} locked={stagingFiles} limit={4000} />
         <ChatComposer tools={<>
           {friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">

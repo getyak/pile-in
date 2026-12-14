@@ -89,6 +89,8 @@ function SelectionDialog({ rows, current, initial, close, forward }: {
     first.current?.scrollIntoView({ block: "center" });
     return () => element.close();
   }, []);
+  const liveText = new Map(current.map(row => [row.id, row.text]));
+  const visible = rows.filter(row => liveText.get(row.id) === row.text);
   const chosen = rows.filter(row => selected.has(row.id));
   const live = current.filter(row => selected.has(row.id));
   const stale = live.length !== chosen.length || chosen.some((row, i) => row.id !== live[i]?.id || row.text !== live[i]?.text);
@@ -101,7 +103,7 @@ function SelectionDialog({ rows, current, initial, close, forward }: {
       choosing ? <><p dir="auto">{text}</p><div>{forward?.targets.map(target =>
         <button key={target.key} type="button" data-testid="message-forward-target" data-target={target.key}
           onClick={() => { forward.stage(target, text); close(); }}>{target.title}</button>)}</div></> :
-      <div>{rows.map(row => <label key={row.id}><input type="checkbox" ref={row.id === initial ? first : undefined}
+      <div>{visible.map(row => <label key={row.id}><input type="checkbox" ref={row.id === initial ? first : undefined}
         data-testid="message-select-row" checked={selected.has(row.id)} onChange={() => {
           const next = new Set(selected);
           if (next.has(row.id)) next.delete(row.id); else next.add(row.id);

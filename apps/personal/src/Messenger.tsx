@@ -447,6 +447,7 @@ function Messenger() {
   const editDraft = (patch: Partial<Draft>) => {
     if (!currentId.current) return;
     const { text, ...metadata } = patch;
+    if (text === "") metadata.forwardedText = undefined;
     if (accountDraft.enabled && text !== undefined) accountDraft.edit(text);
     persistDraft(currentId.current, { ...draftRef.current, ...metadata,
       ...(!accountDraft.enabled && text !== undefined && { text }), revision: draftRef.current.revision + 1 });
@@ -925,23 +926,27 @@ function Messenger() {
   const mediaEnabled = Boolean(thread?.id === selected && thread?.kind && !thread.purpose &&
     (thread.kind !== "direct" || directContact) && (!externalConnectionId || externalMedia));
   const attachmentLabel = externalConnectionId ? translate("messenger.composer.attachProject") : mediaEnabled ? translate("messenger.composer.attachMedia") : translate("messenger.composer.attachText");
-  const [appendOptions, setAppendOptions] = useState<AppendOptions>();
-  const [appendChoice, setAppendChoice] = useState<"queue" | "reply">("queue");
+  const [appendResult, setAppendResult] = useState<{ source: string; options: AppendOptions }>();
+  const [appendChoice, setAppendChoice] = useState<{ scope: string; kind: "queue" | "reply" }>();
   const [appendInFlight, setAppendInFlight] = useState(false);
   const appendClaim = useRef<AppendClaim | undefined>(undefined);
-  // A task that cannot receive a supplement right now falls back to replying in this chat.
-  const appendMode = appendChoice === "queue" && appendOptions && !appendOptions.queue.available ? "reply" : appendChoice;
   // Legacy local notes don't have a membership record and cannot accept task supplements.
   const appendThreadId = thread?.id === selected && thread.memberIds?.includes("self") ? thread.id : undefined;
   useEffect(() => {
-    if (!appendThreadId) { setAppendOptions(undefined); return; }
+    if (!appendThreadId) { setAppendResult(undefined); return; }
     let live = true;
     void api<AppendOptions>(`/threads/${appendThreadId}/append-options`)
-      .then(value => { if (live) setAppendOptions(value); })
-      .catch(() => { if (live) setAppendOptions(undefined); });
+      .then(value => { if (live) setAppendResult({ source: appendThreadId, options: value }); })
+      .catch(() => { if (live) setAppendResult(undefined); });
     return () => { live = false; };
   }, [appendThreadId, thread?.updatedAt]);
+  const appendOptions = appendResult && appendResult.source === appendThreadId ? appendResult.options : undefined;
   const appendTarget = appendOptions?.target;
+  // A task in another conversation must never become the recipient merely because its options arrived.
+  const appendScope = JSON.stringify([appendThreadId, appendTarget?.threadId, appendTarget?.runId]);
+  const explicitMode = appendChoice?.scope === appendScope ? appendChoice.kind : undefined;
+  const appendMode = appendOptions?.queue.available && (explicitMode === "queue" ||
+    (!explicitMode && !draft.forwardedText && appendTarget?.threadId === appendThreadId)) ? "queue" : "reply";
   // What this draft holds that an append cannot carry to the task.
   const appendScopeText = appendScopeNote(appendScopeLimits({
     mediaAttachments: draft.attachments.some(attachment => attachment.media),
@@ -962,7 +967,8 @@ function Messenger() {
     const sendingView = viewEpoch.current;
     if (snapshot.recoveryError) { setError(snapshot.recoveryError); return; }
     if (!snapshot.pending && !text.trim() && !snapshot.attachments.length) return;
-    if (thread?.id === id && !snapshot.pending && !snapshot.artifactHandoff && !snapshot.attachments.length && !snapshot.workspaceFiles?.length) {
+    if (!snapshot.pending && text.length > 30000) { setError(translate("message.selection.tooLong")); return; }
+    if (thread?.id === id && !snapshot.forwardedText && !snapshot.pending && !snapshot.artifactHandoff && !snapshot.attachments.length && !snapshot.workspaceFiles?.length) {
       const intent = friendDraftSendIntent(thread, text, snapshot.replyTo);
       if (intent) {
         const friends = getFriendsSnapshot();
@@ -2076,14 +2082,17 @@ function Messenger() {
             <IconButton label={translate("messenger.composer.removeHandoff")} testId="im-artifact-handoff-remove" onClick={() => editDraft({ artifactHandoff: undefined })}><X size={16} /></IconButton>
           </div>}
           {thread && thread.id === selected && <ForwardDraft destination={"thread/" + thread.id} draft={composerText}
-            locked={sending || !!draft.pending || !!draft.artifactHandoff} change={text => editDraft({ text })} />}
+            limit={30000} locked={sending || appendInFlight || !!draft.pending || !!draft.artifactHandoff} change={text => {
+              setAppendChoice(undefined);
+              editDraft({ text, forwardedText: true });
+            }} />}
           {appendTarget && <div className="im-append" data-testid="im-append">
             <strong data-testid="im-append-target">{translate("messenger.composer.appendTo", { title: appendTarget.title })}</strong>
             {appendTarget.handler && <span data-testid="im-append-handler">{translate("messenger.composer.appendingTo", { name: appendTarget.handler.name })}</span>}
             <span role="group" aria-label={translate("messenger.composer.appendHowSent")}>
               {appendActions(appendOptions).map(action => <button key={action.kind} type="button" className="im-text-button"
                 data-testid={`im-append-action-${action.kind}`} aria-pressed={appendMode === action.kind} disabled={!action.available}
-                title={action.note} onClick={() => { if (action.kind === "original") { void openOriginalTask(); return; } setAppendChoice(action.kind); }}>{action.label}</button>)}
+                title={action.note} onClick={() => { if (action.kind === "original") { void openOriginalTask(); return; } setAppendChoice({ scope: appendScope, kind: action.kind }); }}>{action.label}</button>)}
             </span>
             {!appendOptions?.amend.available && <small data-testid="im-append-amend-note">{translate("messenger.composer.amendCurrentRound", { reason: appendOptions?.amend.reason ?? "" })}</small>}
             {appendOptions && !appendOptions.queue.available && <small data-testid="im-append-queue-note">{appendOptions.queue.reason}</small>}

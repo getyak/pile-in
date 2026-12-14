@@ -578,7 +578,9 @@ struct RoomChatView: View {
                 }
             case .share(let request):
                 if let text = shareableText(for: request) {
-                    RoomChatSharePanel(text: text, destinations: forwardDestinations) { destination in
+                    RoomChatSharePanel(text: text, destinations: forwardDestinations, load: {
+                        shareableText(for: request)
+                    }) { destination in
                         guard let current = shareableText(for: request) else { return false }
                         return stageForward(destination, current)
                     }
@@ -2110,7 +2112,7 @@ struct RoomReactionMenu: View {
             return String(localized: "\(name), \(count)")
         }
         var values = counts
-        if let own = summary.ownEmoji {
+        for own in usedEmoji where summary.ownEmojis.contains(own) {
             values.append(String(localized: "Your reaction: \(own.name)"))
         }
         if unconfirmed { values.append(String(localized: "Reaction unconfirmed")) }
@@ -2124,18 +2126,18 @@ struct RoomReactionMenu: View {
         } else {
             ForEach(RoomFriendReactionEmoji.allCases, id: \.self) { emoji in
                 Button { choose(.select(emoji)) } label: {
-                    if summary.ownEmoji == emoji {
+                    if summary.ownEmojis.contains(emoji) {
                         Label("\(emoji.rawValue) \(emoji.name)", systemImage: "checkmark")
                     } else {
                         Text("\(emoji.rawValue) \(emoji.name)")
                     }
                 }
                 .accessibilityLabel(Text(emoji.name))
-                .accessibilityAddTraits(summary.ownEmoji == emoji ? .isSelected : [])
+                .accessibilityAddTraits(summary.ownEmojis.contains(emoji) ? .isSelected : [])
                 .accessibilityIdentifier("room-friend-reaction-choice-\(emoji.rawValue)")
-                .disabled(summary.ownEmoji == emoji)
+                .disabled(!summary.multiplePerSender && summary.ownEmojis.contains(emoji))
             }
-            if summary.ownEmoji != nil {
+            if !summary.multiplePerSender && summary.ownEmoji != nil {
                 Button("Remove reaction", systemImage: "minus.circle") { choose(.remove) }
                     .accessibilityIdentifier("room-friend-reaction-remove")
             }
@@ -2160,10 +2162,10 @@ struct RoomReactionMenu: View {
                                         .contentTransition(.numericText(value: Double(summary.counts[emoji, default: 0])))
                                 }
                                 .padding(.horizontal, 4)
-                                .background(summary.ownEmoji == emoji ? RoomTheme.accent.opacity(0.16) : .clear, in: .capsule)
+                                .background(summary.ownEmojis.contains(emoji) ? RoomTheme.accent.opacity(0.16) : .clear, in: .capsule)
                             }
                         }
-                        Label(summary.total.formatted(), systemImage: summary.ownEmoji == nil ? "face.smiling" : "checkmark.circle")
+                        Label(summary.total.formatted(), systemImage: summary.ownEmojis.isEmpty ? "face.smiling" : "checkmark.circle")
                             .contentTransition(.numericText(value: Double(summary.total)))
                     }
                 }
@@ -2171,7 +2173,7 @@ struct RoomReactionMenu: View {
             }
             .font(.caption.weight(.medium))
             .lineLimit(1)
-            .foregroundStyle(summary.ownEmoji != nil ? RoomTheme.accent : .secondary)
+            .foregroundStyle(!summary.ownEmojis.isEmpty ? RoomTheme.accent : .secondary)
             .padding(.horizontal, 9)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(.rect)
