@@ -188,15 +188,12 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       : run.status === "completed" ? t("timeline.run.completed") : runLabel(run);
     const label = [thread.kind === "group" && (contact?.name || (run.groupTask && t("timeline.run.assistant"))), groupStageLabel(run, thread.runs), text].filter(Boolean).join(" · ");
     const active = pendingStatuses.includes(run.status) || run.status === "needs_input";
-    const managedACP = thread.kind === "direct" && run.executionSnapshot?.runtime?.protocol === "acp" && Boolean(run.contextDispatch);
-    const canStop = (run.groupTask || managedACP) && active && !run.cancelPending && !run.stopUnconfirmed;
     const noteReview = ownerControls && viewerId === "self" && thread.kind === "direct" &&
       run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview;
     const canDismissNote = ownerControls && viewerId === "self" && thread.kind === "direct" &&
       run.tormieNoteAction && run.externalTaskId && run.requiresReconciliation && !active;
     const canContinue = ownerControls && viewerId === "self" && canContinueCodexChat(thread, run);
     const action = !ownerControls ? null
-      : canStop ? { action: "cancel", label: t("timeline.run.stop") }
       : !active && (run.requiresReconciliation || (run.status !== "cancelled" && attentionStatuses.includes(run.status))) ? recovery(run) : null;
     if (workspaceAgent && workspaceRuns.has(run.messageId) && !noteReview && !canDismissNote && !canContinue) {
       if (workspaceRuns.get(run.messageId) !== run.id) return null;
@@ -207,8 +204,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         <AgentActivity state={state} agentName={workspaceAgent.name} runDetail={run.error} testId="im-workspace-agent-activity"
           action={safeAction ? {
             label: safeAction.action === "retry" ? t("timeline.run.rerun") : safeAction.label,
-            accessibleLabel: safeAction.action === "cancel" ? t("timeline.run.stopTaskOf", { name: workspaceAgent.name }) : undefined,
-            testId: safeAction.action === "cancel" ? "im-acp-stop" : "im-run-recovery",
+            testId: "im-run-recovery",
             disabled: busy === run.id,
             onClick: () => onRun(run, safeAction.action),
           } : undefined} />
@@ -219,7 +215,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
       <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
       {noteReview && <a className="im-text-button im-note-action-link" href={noteReview.url} target="_blank"
         rel="noopener noreferrer" data-testid="im-tormie-note-review">{t("timeline.run.reviewInTormie")}</a>}
-      {action && <button className="im-text-button" disabled={busy === run.id} aria-label={action.action === "cancel" ? t("timeline.run.stopTaskOf", { name: contact?.name || t("timeline.run.assistant") }) : undefined} data-testid={run.groupTask ? `im-group-task-${action.action}` : managedACP && action.action === "cancel" ? "im-acp-stop" : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
+      {action && <button className="im-text-button" disabled={busy === run.id} data-testid={run.groupTask ? `im-group-task-${action.action}` : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
       {canContinue && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
         title={t("timeline.run.continueTitle")} onClick={() => onRun(run, "continue-chat")}>{t("timeline.run.continueChat")}</button>}
       {canDismissNote && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-tormie-note-dismiss"

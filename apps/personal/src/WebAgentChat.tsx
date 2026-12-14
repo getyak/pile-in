@@ -1,5 +1,6 @@
+import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { ArrowDown, ArrowLeft, Bot, Download, Paperclip, Search, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bot, Download, Paperclip, Search, Trash2, X } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { key, RequestError } from "./api";
 import { ChatComposer } from "./ChatComposer";
@@ -30,7 +31,7 @@ type QueuedSend = { clientId: string; text: string; files?: Attachment[]; proces
 type SendAttempt = QueuedSend & { jobId?: string; abandoned?: boolean; cleared?: boolean };
 type Outbox = { attempt: SendAttempt | null; queued: QueuedSend[] };
 const queueLimit = 10;
-type JobAction = "cancel" | "recheck" | "acknowledge" | "retry";
+type JobAction = "recheck" | "acknowledge" | "retry";
 
 const statusLabel = (status: Exclude<TurnStatus, "completed">) => ({
   queued: t("webchat.status.queued"),
@@ -200,6 +201,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const [historyHosted, setHistoryHosted] = useState<HostedWebAgent>();
   const [checkingHosted, setCheckingHosted] = useState(false);
   const [sending, setSending] = useState(false);
+  const [routing, setRouting] = useState(false);
   const [confirmedJob, setConfirmedJob] = useState(attempt?.jobId);
   const [jobAction, setJobAction] = useState<{ id: string; action: JobAction }>();
   const [atBottom, setAtBottom] = useState(true);
@@ -545,14 +547,42 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       sameAttachments(current.attempt.files, files) ? current.attempt : undefined;
     const input: QueuedSend = { clientId: reused?.clientId ?? key(), text,
       ...(hosted ? { processorVersion: reused?.processorVersion ?? hosted.version } : files.length && { files }) };
-    const mustQueue = turnBusy || pending || current.queued.length || requestInFlight.current || jobActionInFlight.current;
-    if (mustQueue && current.queued.length >= queueLimit) {
+    // Let the runtime consume a follow-up immediately or leave it in the ordinary outbox.
+    const currentJob = turns.find(active)?.id ?? confirmedJob;
+    if (currentJob && text.startsWith("/") && !input.files?.length && !needsReview && !reused && !jobActionInFlight.current) {
+      if (requestInFlight.current) return;
+      requestInFlight.current = true;
+      setSending(true);
+      setRouting(true);
+      try {
+        const result = await webAgentAction<{ accepted: boolean }>(actorCode, "follow-up",
+          { agentId: agent.id, jobId: currentJob, ...sendPayload(input) });
+        if (!mounted.current) return;
+        if (result.accepted) {
+          if (liveDraft.current.trim() === text) updateDraft("");
+          setActionError("");
+          setRefresh(value => value + 1);
+          return;
+        }
+        if (liveDraft.current.trim() !== text) return;
+      } catch (error) {
+        if (webSessionChanged(error)) onSessionChanged();
+        if (mounted.current) setActionError(requestError(error));
+        return;
+      } finally {
+        requestInFlight.current = false;
+        if (mounted.current) { setRouting(false); setSending(false); }
+      }
+    }
+    const latest = liveOutbox.current;
+    const mustQueue = turnBusy || pending || latest.queued.length || requestInFlight.current || jobActionInFlight.current;
+    if (mustQueue && latest.queued.length >= queueLimit) {
       setActionError(t("webchat.error.queueLimit", { count: queueLimit }));
       return;
     }
     const next = mustQueue
-      ? { attempt: reused ? null : current.attempt, queued: [...current.queued, input] }
-      : { ...current, attempt: input };
+      ? { attempt: reused ? null : latest.attempt, queued: [...latest.queued, input] }
+      : { ...latest, attempt: input };
     if (!saveOutbox(next)) {
       setActionError(t("friends.group.draftSaveFailed"));
       return;
@@ -728,10 +758,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
+      {interactive && <CopyMessageButton text={turn.text} onError={setActionError} />}
       <p dir="auto">{turn.text}<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time></p>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
     </div>
     {(turn.reply || turn.partial) && <div className="web-message web-agent-reply" data-testid={interactive ? "web-agent-message" : undefined} data-author="agent">
       <div className="web-reply-meta"><span className="web-reply-name">{agent.name}</span>
+        {interactive && <CopyMessageButton text={turn.reply || turn.partial || ""} onError={setActionError} />}
         {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
           title={t("webchat.turn.download")} data-testid="web-agent-download-reply"
           onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}
@@ -746,9 +778,6 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
       <span>{turn.error ? (turn.status === "failed" || turn.status === "running" ? t("webchat.status.withError", { status: statusLabel(turn.status), error: turn.error }) : turn.error) : statusLabel(turn.status)}</span>
-      {interactive && active(turn) && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-stop" onClick={() => void updateJob("cancel", turn.id)}>
-        <Square size={13} aria-hidden="true" />{jobAction?.id === turn.id && jobAction.action === "cancel" ? t("webchat.turn.stopping") : turn.status === "running" ? t("timeline.run.stop") : t("webchat.turn.cancelQueue")}
-      </button>}
       {interactive && turn.status === "failed" && <button type="button" className="web-button" disabled={Boolean(jobAction)} data-testid="web-agent-retry" onClick={() => void updateJob("retry", turn.id)}>
         {jobAction?.id === turn.id && jobAction.action === "retry" ? t("webchat.turn.retrying") : t("common.retry")}
       </button>}
@@ -892,18 +921,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       </ul>}
       <ChatComposer tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
-          data-testid="web-agent-file-input" onChange={event => void attachFiles(event)} />
+          data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
-          data-testid="web-agent-attach" disabled={readingFiles} onClick={() => fileInput.current?.click()}>
+          data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
-        <ComposerEmojiButton input={composerInput} onChange={updateDraft} />
+        <ComposerEmojiButton disabled={routing} input={composerInput} onChange={updateDraft} />
       </>} send={preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && !draft.trim()
         ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
-        : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
+        : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />}>
         <textarea ref={composerInput} aria-label={t("webchat.composer.label", { name: agent.name })} rows={1} maxLength={4000} placeholder={t("webchat.composer.label", { name: agent.name })}
-          data-testid="web-agent-input" value={draft} onChange={event => updateDraft(event.target.value)} onPaste={paste.onPaste} onKeyDown={submitComposerOnEnter} />
+          data-testid="web-agent-input" readOnly={routing} value={draft} onChange={event => updateDraft(event.target.value)} onPaste={routing ? undefined : paste.onPaste} onKeyDown={submitComposerOnEnter} />
       </ChatComposer>
     </form>
   </section>;

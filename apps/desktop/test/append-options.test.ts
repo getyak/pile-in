@@ -7,7 +7,6 @@ const options: AppendOptions = {
   target: { threadId: "team", title: "青海过年攻略", runId: "run2", status: "running", handler: { contactId: "agent_trip", name: "旅行助手", handle: "trip_helper" } },
   queue: { available: true },
   amend: { available: false, reason: "当前执行器不支持在运行中追加输入" },
-  stopRedo: { available: true, runId: "run2" },
   original: { available: false },
   withdraw: [{ messageId: "m2", text: "改成三天", at: "2026-12-09T01:00:00Z" }],
 };
@@ -22,7 +21,7 @@ const taskThread = (runs: unknown[], runIds: string[] = []) =>
 
 it("offers queueing next by default and never offers amending a round no executor supports", () => {
   const actions = appendActions(options);
-  expect(actions.map(action => [action.kind, action.available])).toEqual([["queue", true], ["stop-redo", true], ["original", false], ["reply", true]]);
+  expect(actions.map(action => [action.kind, action.available])).toEqual([["queue", true], ["original", false], ["reply", true]]);
   expect(actions[0].note).toBe("追加给 旅行助手");
   expect(appendActions({ ...options, target: null })).toEqual([]);
 });

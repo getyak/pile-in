@@ -1,3 +1,4 @@
+import { CopyMessageButton } from "./ChatMessage";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -286,7 +287,20 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     }
     void apply(async () => {
       const { jobId } = await pairedRunnerAction<{ jobId: string }>(accountScope, "send",
-        { runnerId, clientId: input.clientId, text: input.text });
+        { runnerId, clientId: input.clientId, text: input.text }).catch(error => {
+          // A definite rejection has no delivery receipt. Keep the text editable for the next send.
+          if (error instanceof RequestError && ["runner_busy", "runner_offline"].includes(error.code)) {
+            const saved = accountScope ? storedDraft(accountScope, runnerId) : drafts.current.get(runnerId);
+            if (saved?.pending?.clientId === input.clientId && awaiting.current?.clientId === input.clientId) {
+              const restored = [saved.text, input.text].filter(Boolean).join("\n");
+              if (saveDraft(runnerId, restored, null, true)) {
+                selectPending(null);
+                setDraft(restored);
+              }
+            }
+          }
+          throw error;
+        });
       const saved = accountScope ? storedDraft(accountScope, runnerId) : drafts.current.get(runnerId);
       if (awaiting.current?.clientId === input.clientId && saved?.pending?.clientId === input.clientId) {
         const confirmed = { ...input, jobId };
@@ -419,15 +433,10 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>{t("runner.loadOlder")}</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
-            <div className="friends-message mine"><span>{turn.text}</span></div>
-            {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /></div>}
+            <div className="friends-message mine"><span>{turn.text}</span><CopyMessageButton text={turn.text} onError={setError} /></div>
+            {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /><CopyMessageButton text={turn.reply} onError={setError} /></div>}
             {turn.status === "failed" && <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>}
             {turn.status !== "failed" && turn.status !== "completed" && <small>{t(turnStatusIds[turn.status])}</small>}
-            {!chat.runner.revoked && (turn.status === "queued" || turn.status === "running") && <button type="button" className="friends-text"
-              disabled={busy} data-testid={`runner-cancel-${turn.id}`} onClick={() => void apply(async () => {
-                await pairedRunnerAction(accountScope, "cancel", { runnerId: chat.runner.id, jobId: turn.id });
-                await refresh(chat.runner.id);
-              })}>{t("runner.cancelRun")}</button>}
           </div>)}
           {outgoing && !chat.runner.revoked && <div className="friends-message mine" data-testid="runner-pending-message">
             <span>{outgoing.text}</span>
@@ -451,7 +460,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
             ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
             : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}
-              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || waiting || !chat.runner.ready || !draft.trim()} />}>
+              disabled={busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!waiting && !chat.runner.ready) || !draft.trim()} />}>
             <textarea rows={1} maxLength={4000} data-testid="runner-message" value={draft}
               aria-label={t("runner.composerTarget", { name: chat.runner.name })} placeholder={t("runner.composerTarget", { name: chat.runner.name })}
               onKeyDown={submitComposerOnEnter}

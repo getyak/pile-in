@@ -1,3 +1,4 @@
+import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
@@ -186,8 +187,7 @@ export class PairedRunnerService {
     if (!runner) throw unavailable();
     this.expire(runner, now);
     if (input.action === 'chat') return this.chat(runner, input, now);
-    if (input.action === 'cancel') {
-      const jobId = string(input.jobId, 36, uuidPattern);
+    const cancelTurn = jobId => {
       const job = this.db.prepare('SELECT status FROM paired_runner_turns WHERE id=? AND runner_id=?').get(jobId, runnerId);
       if (!job) throw unavailable();
       if (job.status === 'queued') {
@@ -195,6 +195,10 @@ export class PairedRunnerService {
       } else if (job.status === 'running') {
         this.db.prepare('UPDATE paired_runner_turns SET cancel_requested_at=COALESCE(cancel_requested_at,?) WHERE id=?').run(now, jobId);
       }
+    };
+    if (input.action === 'cancel') {
+      const jobId = string(input.jobId, 36, uuidPattern);
+      cancelTurn(jobId);
       return {};
     }
     if (input.action === 'revoke') {
@@ -210,8 +214,16 @@ export class PairedRunnerService {
       if (previous.text !== text) throw conflict();
       return { jobId: previous.id };
     }
+    const current = this.db.prepare("SELECT id FROM paired_runner_turns WHERE runner_id=? AND status IN ('queued','running')").get(runnerId);
+    if (current && runner.revoked_at === null && isStopRequest(text)) {
+      const jobId = randomUUID();
+      cancelTurn(current.id);
+      this.db.prepare(`INSERT INTO paired_runner_turns (id,runner_id,client_id,text,status,created_at,deadline,finished_at)
+        VALUES (?,?,?,?,'completed',?,?,?)`).run(jobId, runnerId, clientId, text, now, now, now);
+      return { jobId };
+    }
     if (!publicRunner(runner, now).ready) throw new APIError(409, 'runner_offline', t('servererrors.runnerOffline'));
-    if (this.db.prepare(`SELECT id FROM paired_runner_turns WHERE runner_id=? AND status IN ('queued', 'running')`).get(runnerId)) {
+    if (current) {
       throw new APIError(409, 'runner_busy', t('servererrors.runnerBusy'));
     }
     const jobId = randomUUID();
@@ -260,7 +272,7 @@ export class PairedRunnerService {
           .run(claim, now + RUN_LEASE, now, id);
       } else if (job.status !== 'running' || job.claim_hash !== claim) throw conflict();
       ready();
-      const history = this.db.prepare(`SELECT text,reply FROM paired_runner_turns WHERE runner_id=? AND status='completed'
+      const history = this.db.prepare(`SELECT text,reply FROM paired_runner_turns WHERE runner_id=? AND status='completed' AND reply IS NOT NULL
         ORDER BY rowid DESC LIMIT 8`).all(runner.id).reverse();
       return { id, ...(job.cancel_requested_at !== null && { cancel: true }), messages: [...history.flatMap(turn => [{ role: 'user', text: turn.text }, { role: 'assistant', text: turn.reply }]),
         { role: 'user', text: job.text }] };

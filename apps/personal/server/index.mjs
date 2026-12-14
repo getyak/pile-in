@@ -1,3 +1,4 @@
+import { requestedTurn } from './agent-turn-control.mjs';
 import { A2ADirectory } from './agent-directory-a2a.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
 import { notificationItems, UnreadMessages } from './unread.mjs';
@@ -599,11 +600,52 @@ export async function createPersonalServer(options = {}) {
     switchPrepared = false; scheduler.closed = false; scheduler.start(options.schedulerTickMs ?? 30_000);
     if (federatedAgentHost) { federatedAgentHost.suspended = false; federatedAgentHost.authorityChanged(); }
   };
+  function requestTurnStop(thread, run, dismissNote = false) {
+    const localStopping = run.mode === 'codex' && ['running', 'verifying'].includes(run.status);
+    const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
+    run.status = 'cancelled'; run.finishedAt = now(); thread.status = 'cancelled';
+    thread.summary = uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
+    run.requiresReconciliation = !dismissNote && uncertain;
+    if (dismissNote) {
+      run.tormieNoteDismissedAt = run.finishedAt;
+      run.verificationState = 'not_provided';
+      delete run.tormieNoteReview;
+      thread.summary = '已结束等待；Tormie 原任务的保存结果仍未确认。';
+    }
+    if (localStopping) { run.cancelPending = true; thread.summary = '已请求停止，正在确认本机助手退出'; }
+    if (uncertain || dismissNote) run.error = thread.summary;
+    for (const decision of thread.decisions.filter((item) => item.runId === run.id && item.state === 'pending')) {
+      decision.state = 'cancelled'; decision.version += 1;
+    }
+    store.event(thread, 'cancelled', thread.summary, { runId: run.id });
+  }
+
   const appendChatMessage = (thread, body, acceptedOptions) => {
     const threadId = thread.id;
     const binary = Array.isArray(body.attachments) && body.attachments.some(item => item && Object.hasOwn(item, 'mediaId'));
     if (binary && (thread.purpose || playrooms.current(threadId)?.state === 'published')) {
       throw new APIError(409, 'attachment_chat_scope', t('servercore.attachment.textOnlyChat'));
+    }
+    // Offline relay messages can arrive days later and carry no proof of the original active turn.
+    const target = !acceptedOptions?.deferredExecutionKey && !acceptedOptions?.resumeMessageId &&
+      requestedTurn(thread, body, key => store.get('contact', key));
+    if (target) {
+      validateInput(store, { ...body, mode: 'local', localAgentId: 'codex', action: undefined }, threadId);
+      const message = { id: id('msg'), role: 'user', contactId: 'self', text: body.text.trim(), createdAt: now() };
+      thread.messages.push(message);
+      requestTurnStop(thread, target);
+      store.refreshThread(thread);
+      thread.updatedAt = now();
+      store.put('thread', thread);
+      // The enclosing receipt or relay transaction may still roll back.
+      queueMicrotask(() => {
+        if (shuttingDown) return;
+        const saved = store.get('thread', threadId);
+        if (!saved?.messages.some(item => item.id === message.id)) return;
+        worker.cancel(threadId, target.id);
+        scheduler.afterRun(threadId, target.id);
+      });
+      return thread;
     }
     const result = messenger.appendMessage(thread, body, input => validateInput(store, input, threadId), 'self', acceptedOptions);
     if (binary) bindChatAttachments(store, threadId, result.messages.findLast(message => message.role === 'user'));
@@ -1502,23 +1544,7 @@ export async function createPersonalServer(options = {}) {
             }
             const dismissNote = run.tormieNoteAction && run.externalTaskId && terminal.includes(run.status) && store.unresolved(run);
             if (!dismissNote && terminal.includes(run.status) && run.status !== 'unknown' && run.status !== 'blocked') return { thread, runId: run.id };
-            const localStopping = run.mode === 'codex' && ['running', 'verifying'].includes(run.status);
-            const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
-            run.status = 'cancelled'; run.finishedAt = now(); thread.status = 'cancelled';
-            thread.summary = uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
-            run.requiresReconciliation = !dismissNote && uncertain;
-            if (dismissNote) {
-              run.tormieNoteDismissedAt = run.finishedAt;
-              run.verificationState = 'not_provided';
-              delete run.tormieNoteReview;
-              thread.summary = '已结束等待；Tormie 原任务的保存结果仍未确认。';
-            }
-            if (localStopping) { run.cancelPending = true; thread.summary = '已请求停止，正在确认本机助手退出'; }
-            if (uncertain || dismissNote) run.error = thread.summary;
-            for (const decision of thread.decisions.filter((item) => item.runId === run.id && item.state === 'pending')) {
-              decision.state = 'cancelled'; decision.version += 1;
-            }
-            store.event(thread, 'cancelled', thread.summary, { runId: run.id });
+            requestTurnStop(thread, run, dismissNote);
           } else {
             if (!terminal.includes(run.status)) throw new APIError(409, 'active_run', t('servercore.run.active'));
             if (action === 'retry' && store.get('mcp_request', run.id)) throw new APIError(409, 'mcp_request_retry_requires_discovery', t('servercore.run.mcpRequestRetry'));

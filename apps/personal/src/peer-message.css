@@ -20,18 +20,18 @@
   width: fit-content;
   min-width: 0;
   max-width: 100%;
-  padding: 8px 13px;
+  padding: 8px 14px;
   background: var(--im-incoming);
-  border-radius: 15px 15px 15px 5px;
+  border-radius: 17px 17px 17px 7px;
   color: var(--im-ink);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.7;
   text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .im-peer-message.mine .im-peer-bubble {
-  border-radius: 15px 15px 5px 15px;
+  border-radius: 17px 17px 7px 17px;
   background: var(--im-outgoing);
   color: #fff;
 }
@@ -48,7 +48,12 @@
 @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
   .im-peer-message-line { display: flex; align-items: flex-start; gap: 4px; }
   .mine .im-peer-message-line { flex-direction: row-reverse; }
-  .im-peer-message-line .im-peer-message-controls { flex: none; margin-block-start: 6px; }
+  .im-peer-message-line .im-peer-message-controls {
+    flex: none; align-self: center; padding: 3px; gap: 2px;
+    border: 1px solid var(--im-line); background: var(--im-paper);
+    box-shadow: var(--im-row-shadow); border-radius: 10px;
+  }
+  .im-peer-message-time { margin-inline: 4px; }
 }
 
 @media (hover: hover) and (pointer: fine) {
