@@ -2,16 +2,14 @@ import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./Me
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { ArrowDown, ArrowLeft, Bot, Download, Paperclip, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { key, RequestError } from "./api";
-import { ChatComposer } from "./ChatComposer";
+import { AgentConversation, AgentTurn, AgentComposer } from "./AgentConversation";
 import { ChatSendButton } from "./ChatMessage";
-import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
-import { RichText } from "./Markdown";
 import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
 import { useI18n } from "./use-i18n";
@@ -774,23 +772,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   };
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
-    <div className="web-message web-user-message" data-testid={interactive ? "web-agent-message" : undefined} data-author="user">
-      {interactive && <TurnReaction turn={turn} part="question" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}
-      <p dir="auto">{turn.text}<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time></p>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-    </div>
-    {(turn.reply || turn.partial) && <div className="web-message web-agent-reply" data-testid={interactive ? "web-agent-message" : undefined} data-author="agent">
-      <div className="web-reply-meta"><span className="web-reply-name">{agent.name}</span>
-        {interactive && turn.reply && <TurnReaction turn={turn} part="reply" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />}
+    <AgentTurn turn={turn} name={agent.name} interactive={interactive} disableLinks={Boolean(hosted)}
+      questionActions={<>{interactive && <TurnReaction turn={turn} part="question" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}</>} attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}
+      time={<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time>}
+      replyActions={<>{interactive && turn.reply && <TurnReaction turn={turn} part="reply" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />}
         {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
           title={t("webchat.turn.download")} data-testid="web-agent-download-reply"
-          onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}
-      </div>
-      <div data-read-id={interactive && turn.status === "completed" && turn.readVersion !== undefined ? turn.id : undefined}
-        data-read-version={interactive && turn.status === "completed" ? turn.readVersion : undefined}>
-        <RichText text={turn.reply || turn.partial || ""} disableLinks={Boolean(hosted)} />
-        {turn.truncated && <p className="web-turn-note" data-testid={interactive ? "web-agent-truncated" : undefined}>{t("webchat.turn.truncated")}</p>}
-      </div>
-    </div>}
+          onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}</>}
+      readId={interactive && turn.status === "completed" && turn.readVersion !== undefined ? turn.id : undefined}
+      readVersion={interactive && turn.status === "completed" ? turn.readVersion : undefined}
+      note={<>{turn.truncated && <p className="web-turn-note" data-testid={interactive ? "web-agent-truncated" : undefined}>{t("webchat.turn.truncated")}</p>}</>} />
     {turn.status !== "completed" && <div className="web-turn-status" role={interactive ? "status" : undefined} data-testid={interactive ? "web-agent-status" : undefined} data-status={turn.status}
       data-read-id={interactive && turn.readVersion !== undefined ? turn.id : undefined}
       data-read-version={interactive ? turn.readVersion : undefined}>
@@ -809,27 +800,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     </div>}
   </div>;
 
-  return <MessageActions scope={draftKey} rows={turnRows(turns)}><section className="web-chat" data-testid="web-agent-chat" aria-label={t("webchat.chat.label", { name: agent.name })}>
-    <header className="web-chat-header">
-      <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
-      <span className="web-identity">{hosted
-        ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
-        : <Bot size={21} aria-hidden="true" />}</span>
-      <div className="web-chat-heading"><h2>{agent.name}</h2><span>{hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}</span></div>
+  return <MessageActions scope={draftKey} rows={turnRows(turns)}><AgentConversation name={agent.name} onClose={onClose}
+    portrait={hosted ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" /> : <Bot size={21} aria-hidden="true" />}
+    status={hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}
+    search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear" title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button web-chat-search-toggle" aria-label={t("webchat.chat.searchMessages")} aria-expanded={search} data-testid="web-agent-search-toggle" onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>
-    </header>
+    </>}>
     {clearConfirm && <div className="web-inline-status" role="group" aria-label={t("webchat.chat.clearConfirmLabel")}>
       <span>{t("webchat.chat.clearConfirm")}</span>
       <button type="button" className="web-button" data-testid="web-agent-clear-confirm" disabled={clearBlocked} onClick={() => void manageHistory("clear")}>{t("webchat.chat.clearConfirmButton")}</button>
       <button type="button" className="web-button" data-testid="web-agent-clear-cancel" disabled={Boolean(historyAction)} onClick={() => setClearConfirm(false)}>{t("webchat.chat.backButton")}</button>
     </div>}
-    {search && <label className="web-search web-message-search">
-      <Search size={17} aria-hidden="true" />
-      <input type="search" value={query} aria-label={t("webchat.search.label")} placeholder={t("webchat.search.label")} data-testid="web-agent-search"
-        onChange={event => setQuery(event.target.value)} />
-    </label>}
     {searchActive && <section className="web-chat-scroll" aria-label={t("assistants.group.searchResults")} data-testid="web-agent-search-results">
       <div className="web-chat-content">
         {searchFailure && <div className="web-inline-status" role="alert">{searchFailure.message}
@@ -937,21 +919,18 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         </li>)}
       </ul>}
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
-      <ChatComposer tools={<>
+      <AgentComposer name={agent.name} input={composerInput} draft={draft} change={updateDraft} routing={routing}
+        onPaste={routing ? undefined : paste.onPaste} tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
           data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
           data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
-        <ComposerEmojiButton disabled={routing} input={composerInput} onChange={updateDraft} />
       </>} send={preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && !draft.trim()
         ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
         : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
-            sending={sending && !draft.trim()} />}>
-        <textarea ref={composerInput} aria-label={t("webchat.composer.label", { name: agent.name })} rows={1} maxLength={4000} placeholder={t("webchat.composer.label", { name: agent.name })}
-          data-testid="web-agent-input" readOnly={routing} value={draft} onChange={event => updateDraft(event.target.value)} onPaste={routing ? undefined : paste.onPaste} onKeyDown={submitComposerOnEnter} />
-      </ChatComposer>
+            sending={sending && !draft.trim()} />} />
     </form>
-  </section></MessageActions>;
+  </AgentConversation></MessageActions>;
 }

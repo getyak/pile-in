@@ -1,4 +1,5 @@
-import { Pip, FeedbackChat, feedbackContact, supportsFeedback } from "./FeedbackChat";
+import { FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
+import { ConversationHeader } from "./AgentConversation";
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
@@ -1600,9 +1601,9 @@ function Messenger() {
   });
   const serviceChats: ConversationEntry[] = [];
   if (canReport) serviceChats.push({
-    id: JSON.stringify(["pip", friendsActorCode]), testId: "feedback-contact", title: feedbackContact.name, kind: "human",
+    id: JSON.stringify(["pip", friendsActorCode]), testId: "feedback-contact", title: feedbackContact.name, kind: "agent",
     searchTerms: "feedback 产品反馈 產品回饋 フィードバック", updatedAt: friendsState?.feedbackAt ?? 0,
-    preferenceKey: "service/pip", portrait: <Pip />, selected: activeFriend?.code === feedbackContact.code,
+    preferenceKey: "service/pip", portrait: <FeedbackPortrait />, selected: activeFriend?.code === feedbackContact.code,
     onOpen: () => openFriendChat(feedbackContact),
   });
   if (communityId && friendsActorCode && desktop &&
@@ -1681,7 +1682,7 @@ function Messenger() {
   const browsedGroup = friendsGroup?.actorCode === friendsActorCode ? friendsGroup?.id : undefined;
   const friendLabelsSet = friendsState?.contactLabelsSet ? new Set(friendsState.contactLabelsSet) : undefined;
   const matchedFriends = filter !== "agent" && friendsActorCode && friendsState?.auth?.signedIn
-    ? [...officialFriends.values(), ...(canReport ? [feedbackContact] : [])].flatMap(friend => {
+    ? [...officialFriends.values()].flatMap(friend => {
         const preferences = friendPreferences.get(friend.code);
         if (preferences?.hidden) return [];
         const labelsSet = hasSyncedContactLabels(preferences, friendLabelsSet?.has(friend.code));
@@ -1869,7 +1870,7 @@ function Messenger() {
 
   return <ForwardProvider scope={JSON.stringify([friendsActorCode, friendsState?.origin, matrixAccount?.mxid, matrixAccount?.deviceId])}
     current={screen !== "chats" ? undefined : friendsOpen && browsedGroup ? "group/" + browsedGroup :
-      activeFriend ? "direct/" + activeFriend.code : ownedWorkspaceChat?.threadId ? `workspace/${ownedWorkspaceChat.sourceId}/${ownedWorkspaceChat.threadId}` :
+      activeFriend === feedbackContact ? "service/pip" : activeFriend ? "direct/" + activeFriend.code : ownedWorkspaceChat?.threadId ? `workspace/${ownedWorkspaceChat.sourceId}/${ownedWorkspaceChat.threadId}` :
       matrixRoomId ? "matrix/" + matrixRoomId : selected ? "thread/" + selected : undefined}
     targets={[
       ...(data?.threads ?? []).filter(item => (item.kind === "direct" || item.kind === "group") && !item.taskTeam?.finishedAt)
@@ -1942,6 +1943,10 @@ function Messenger() {
           <span className="im-row-copy"><strong>{translate("messenger.list.friendManagement")}</strong>{friendInvitationCount > 0 && <small>{translate("messenger.list.pendingInvitations", { count: friendInvitationCount })}</small>}</span>
           <ChevronRight size={16} className="im-muted" />
         </button>}
+        {screen === "contacts" && canReport && filter !== "human" && !hasLabelFilter && matches(feedbackContact.name + " feedback 产品反馈") &&
+          <button type="button" className="im-chat-row" data-testid="im-feedback-agent" onClick={() => openFriendChat(feedbackContact)}>
+            <FeedbackPortrait /><span className="im-row-copy"><strong>{feedbackContact.name}</strong></span>
+          </button>}
         {screen === "contacts" && [...taggedMatrixAgents.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name, "zh-CN")).map(([target, agent]) => <button type="button" className="im-chat-row" key={target}
           data-testid={`im-tagged-matrix-agent-${agent.targetKey}`} onClick={() => openMatrixAgent(agent)}>
           <Avatar contact={{ name: agent.name, kind: "agent", color: agent.avatar?.palette || "teal", avatar: agent.avatar }} />
@@ -1955,11 +1960,10 @@ function Messenger() {
           {friendsActorCode && matchedFriends.map(person => <button type="button" className="im-chat-row" key={person.code}
             data-testid={`im-tagged-friend-${person.code}`} onClick={() => {
               cancelNotificationRouting();
-              if (canReport && person.code === feedbackContact.code) { openFriendChat(person); return; }
               setFriendsContact({ actorCode: friendsActorCode, person: officialFriends.get(person.code) ?? person });
               setFriendsOpen(true);
             }}>
-            {person.code === feedbackContact.code ? <Pip /> : <Avatar contact={friendPersonPortrait(person.code, person.name)} />}
+            <Avatar contact={friendPersonPortrait(person.code, person.name)} />
             <span className="im-row-copy"><strong dir="auto">{person.name}</strong></span>
             <ChevronRight size={13} className="im-muted" aria-hidden="true" />
           </button>)}
@@ -2125,7 +2129,7 @@ function Messenger() {
         }}
         contactMxids={matrixContactIds} onOpenContact={(peer, anchor) => setMatrixProfileTrigger({ peer, roomId: matrixRoomId, anchor })} />
       : screen === "chats" && activeFriend === feedbackContact && friendsActorCode ?
-        <FeedbackChat key={friendsActorCode} actorCode={friendsActorCode} close={() => { setFriendsChat(undefined); setMobileDetail(false); }} />
+        <FeedbackAgent desktop toolbar={focusControl} key={friendsActorCode} actorCode={friendsActorCode} close={() => { setFriendsChat(undefined); setMobileDetail(false); }} />
       : screen === "chats" && activeFriend && friendsChat ? <Friends
         key={JSON.stringify([friendsChat.origin, friendsChat.actorCode, friendsChat.code])}
         initialChat={{ actorCode: friendsChat.actorCode, person: activeFriend }} onConversationReady={conversationReady}
@@ -2137,8 +2141,7 @@ function Messenger() {
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
-        <header className="im-header im-conversation-header">
-          <IconButton label={translate("matrixconversations.chat.backToList")} testId="im-back" onClick={() => setMobileDetail(false)}><ArrowLeft size={21} /></IconButton>{focusControl}
+        <ConversationHeader onClose={() => setMobileDetail(false)} toolbar={focusControl}>
           <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : translate("messenger.header.opening")} status={headerStatus}
             portrait={<Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
             testId="im-chat-info" onOpen={() => thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
@@ -2150,7 +2153,7 @@ function Messenger() {
             {thread?.kind === "direct" && <IconButton label={translate("messenger.header.promoteGroup")} testId="im-promote-group" onClick={() => setGroupEditor("new")}><Users size={19} /></IconButton>}
             <IconButton label={translate("runs.details.title")} testId="im-results" onClick={() => setDetails(true)}><Info size={20} /></IconButton>
           </div>
-        </header>
+        </ConversationHeader>
         {directContact?.systemRole === "guide" && selected === guideThreadId && data && <ChatPins scope={selected}
           entries={[]} label={translate("messenger.header.guideSettings", { name: guideName })} testId="workspace-guide-pin" open={openGuidePins === selected}
           onOpenChange={open => setOpenGuidePins(open ? selected : undefined)}>

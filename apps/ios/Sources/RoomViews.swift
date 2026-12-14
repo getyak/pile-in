@@ -178,7 +178,6 @@ struct RoomRootView: View {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
                                      welcome: welcome,
                                      openChat: showChat,
-                                     openFeedback: { chatPath.append(.feedback(store.accountSessionID)) },
                                      openRoom: { chatPath.append(.encryptedRoom($0, store.accountSessionID)) },
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
@@ -338,8 +337,6 @@ struct RoomRootView: View {
             } else {
                 ContentUnavailableView("Encrypted chats unavailable", systemImage: "lock")
             }
-        case .feedback(let sessionID):
-            FeedbackConversation(store: store, sessionID: sessionID).id(sessionID)
         case .chat(let visit):
             let id = visit.chatID
             if let chat = chatForDestination(id) {
@@ -499,6 +496,7 @@ struct RoomRootView: View {
     }
 
     private func chatForDestination(_ id: String) -> RoomChat? {
+        if id == RoomChat.feedbackID { return store.feedbackChat }
         if let device = store.deviceChats.first(where: { $0.id == id }) { return device }
         if let chat = store.chats.first(where: { $0.id == id }) { return chat }
         if store.friends.contains(where: { $0.id == id }) { return openedChats[id] }
@@ -526,7 +524,7 @@ struct RoomRootView: View {
         case "registration":
             sheet = nil
             tab = .chats
-            chatPath = [.feedback(store.accountSessionID)]
+            if let chat = store.feedbackChat { showChat(chat) }
         case "request-result":
             openSentRequests()
         case "approval":
@@ -595,7 +593,6 @@ private struct RoomChatVisit: Hashable {
 }
 
 private enum RoomWorkspaceDestination: Hashable {
-    case feedback(UUID)
     case encryptedRoom(String, UUID)
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
@@ -725,7 +722,6 @@ private struct RoomChatList: View {
     let isActive: Bool
     let welcome: RoomAgentWelcome
     let openChat: (RoomChat) -> Void
-    let openFeedback: () -> Void
     let openRoom: (String) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
@@ -888,9 +884,7 @@ private struct RoomChatList: View {
     }
 
     private func openServiceOrChat(_ chat: RoomChat) {
-        if chat.id == RoomChat.feedbackID {
-            openFeedback()
-        } else if chat.id == RoomChat.communityID {
+        if chat.id == RoomChat.communityID {
             if let roomID = store.communityRoomID { openRoom(roomID) }
         } else {
             openChat(chat)
@@ -901,7 +895,7 @@ private struct RoomChatList: View {
         let preference = store.organization(of: chat)
         let previewRequest = isActive && !chat.isService ? store.chatPreviewRequest(for: chat) : nil
         return Group {
-            if chat.isService {
+            if chat.id == RoomChat.communityID {
                 Button { openServiceOrChat(chat) } label: {
                     RoomChatRow(chat: chat, store: store, muted: false)
                 }.buttonStyle(.plain)
@@ -1104,7 +1098,10 @@ private struct RoomAgentList: View {
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let results = store.agents.filter {
+        let assistant = store.feedbackChat.map {
+            RoomAgent(id: $0.id, name: $0.title, summary: "", source: "", status: "", isShared: true)
+        }
+        let results = (store.agents + [assistant].compactMap { $0 }).filter {
             filter.includes($0, matching: store.nickname(for: $0.id)?.localizedStandardContains(query) == true ? "" : query,
                             visibility: organization($0).visibility)
         }.sorted {
@@ -1275,32 +1272,45 @@ private struct RoomAgentList: View {
     private func agentRows(_ agents: [RoomAgent]) -> some View {
         ForEach(agents) { agent in
             let presence = RoomDirectoryPresence(rawValue: agent.status)
-            NavigationLink {
-                RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
-            } label: {
-                RoomDirectoryRowLayout(presence: presence) {
-                    avatar(agent, size: RoomDirectoryMetrics.portraitSize)
-                } details: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(store.nickname(for: agent.id) ?? agent.name)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
+            if agent.id == RoomChat.feedbackID, let chat = store.feedbackChat {
+                Button { openChat(chat) } label: {
+                    RoomDirectoryRow(name: chat.title, detail: "", status: "") { FeedbackPortrait() }
+                }
+                .buttonStyle(.plain)
+                .roomDirectoryGroupedRow()
+                .accessibilityIdentifier("room-agent-\(agent.id)")
+            } else {
+                agentLink(agent, presence: presence)
+            }
+        }
+    }
+
+    private func agentLink(_ agent: RoomAgent, presence: RoomDirectoryPresence?) -> some View {
+        NavigationLink {
+            RoomAgentDetailView(store: store, agent: agent, openChat: openChat)
+        } label: {
+            RoomDirectoryRowLayout(presence: presence) {
+                avatar(agent, size: RoomDirectoryMetrics.portraitSize)
+            } details: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(store.nickname(for: agent.id) ?? agent.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    RoomDirectorySubtitle(source: agent.source, detail: agent.summary)
+                    if presence == nil, !agent.status.isEmpty {
+                        Text(RoomAgent.directoryStatusTitle(agent.status))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(RoomTheme.accent)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        RoomDirectorySubtitle(source: agent.source, detail: agent.summary)
-                        if presence == nil, !agent.status.isEmpty {
-                            Text(RoomAgent.directoryStatusTitle(agent.status))
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(RoomTheme.accent)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        }
                     }
                 }
             }
-            .roomDirectoryGroupedRow()
-            .accessibilityValue(presence?.label ?? "")
-            .accessibilityIdentifier("room-agent-\(agent.id)")
-            .roomRowActions(agentActions(agent))
         }
+        .roomDirectoryGroupedRow()
+        .accessibilityValue(presence?.label ?? "")
+        .accessibilityIdentifier("room-agent-\(agent.id)")
+        .roomRowActions(agentActions(agent))
     }
 
     private func avatar(_ agent: RoomAgent, size: CGFloat) -> some View {
@@ -1894,10 +1904,7 @@ private struct RoomFriendsList: View {
         let canMessage = Set(store.friends.map(\.id))
         let invitations = Dictionary(grouping: store.receivedAgentInvitations, by: \.owner.code)
         let entries = Set(friends.keys).union(invitations.keys)
-        return entries.union(store.canReportFeedback ? [RoomChat.feedbackID] : []).compactMap { id in
-            if id == RoomChat.feedbackID {
-                return Contact(id: id, name: "Pip", canMessage: true, preference: nil, agentNames: ["产品反馈", "Feedback"])
-            }
+        return entries.compactMap { id in
             let friend = friends[id]
             let shares = invitations[id] ?? []
             guard let name = friend?.name ?? shares.first?.owner.name else { return nil }
@@ -2012,17 +2019,9 @@ private struct RoomFriendsList: View {
                     }
                 } else {
                     ForEach(rows) { contact in
-                        if contact.id == RoomChat.feedbackID {
-                            NavigationLink(value: RoomWorkspaceDestination.feedback(store.accountSessionID)) {
-                                RoomDirectoryRow(name: contact.displayName, detail: "", status: "") { FeedbackPortrait() }
-                            }
+                        contactRow(contact, query: query)
                             .roomDirectoryListRow()
-                            .accessibilityIdentifier("room-friend-pip")
-                        } else {
-                            contactRow(contact, query: query)
-                                .roomDirectoryListRow()
-                                .roomRowActions(contactActions(contact))
-                        }
+                            .roomRowActions(contactActions(contact))
                     }
                     if !encryptedRows.isEmpty, let owner = store.matrixOwner, let matrixAccount {
                         Section("Encrypted contacts") {
@@ -2720,99 +2719,63 @@ struct FeedbackHistory: Decodable, Sendable {
     }
     let items: [Item]
     let canPublish: Bool
+
+    var processing: Bool { items.contains { $0.state == "thinking" || $0.state == "publishing" } }
+
+    func timeline(owner: String, agent: String) -> [RoomMessage] {
+        items.flatMap { item -> [RoomMessage] in
+            let time = Date(timeIntervalSince1970: item.createdAt / 1000)
+            if item.state == "registration" {
+                return [RoomMessage(id: item.id, text: item.text, sender: "", isMine: false, time: time)]
+            }
+            var rows = [RoomMessage(id: item.id + "/input", text: item.text, sender: owner, isMine: true, time: time)]
+            if let reply = item.reply, !reply.isEmpty {
+                rows.append(RoomMessage(id: item.id + "/reply", text: reply, sender: agent, isMine: false, time: time, isAgent: true))
+            }
+            if item.title != nil || ["thinking", "failed", "uncertain", "publishing"].contains(item.state) {
+                rows.append(RoomMessage(id: item.id, text: item.title ?? "", sender: agent, isMine: false, time: time, isAgent: true))
+            }
+            return rows
+        }
+    }
 }
 
-private struct FeedbackPortrait: View {
+struct FeedbackPortrait: View {
     var body: some View {
         Text("🦊").font(.system(size: 30)).frame(width: 46, height: 46)
             .background(.orange.opacity(0.18), in: Circle()).accessibilityHidden(true)
     }
 }
 
-private struct FeedbackConversation: View {
+struct RoomIssueToolResult: View {
     let store: RoomStore
+    let item: FeedbackHistory.Item
     let sessionID: UUID
-    @State private var history: FeedbackHistory?
-    @State private var draft = ""
-    @State private var retry: (String, String)?
-    @State private var busy = false
-    @State private var failed = false
-
-    private var waiting: Bool {
-        history?.items.contains { $0.state == "thinking" || $0.state == "publishing" } == true
-    }
 
     var body: some View {
-        Group {
-            if store.canReportFeedback && sessionID == store.accountSessionID {
-                VStack(spacing: 0) {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                FeedbackPortrait()
-                                Text("Tell me what happened in Pile In. I use OpenAI GPT-6.2 Sol and will ask before posting to GitHub. Leave out personal details.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                                ForEach(history?.items ?? []) { item in turn(item) }
-                                Color.clear.frame(height: 1).id("bottom")
-                            }.padding()
-                        }
-                        .onChange(of: history?.items.last?.id) { proxy.scrollTo("bottom") }
-                        .onChange(of: history?.items.last?.state) { proxy.scrollTo("bottom") }
-                    }
-                    if failed {
-                        Button("Refresh conversation") { Task { await refresh() } }
-                            .accessibilityIdentifier("room-feedback-refresh")
-                    }
-                    HStack(alignment: .bottom) {
-                        TextField("Describe the problem", text: $draft, axis: .vertical)
-                            .lineLimit(1...6).textFieldStyle(.roundedBorder)
-                            .accessibilityIdentifier("room-feedback-input")
-                        Button("Send", systemImage: "arrow.up.circle.fill") {
-                            let text = draft
-                            let key = retry?.0 == text ? retry?.1 ?? UUID().uuidString : UUID().uuidString
-                            retry = (text, key)
-                            Task { await refresh("feedback-send", ["text": text, "clientId": key]) }
-                        }
-                        .labelStyle(.iconOnly).font(.title)
-                        .disabled(busy || failed || history == nil || waiting || draft.utf16.count > 4000 ||
-                                  draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("room-feedback-send")
-                    }.padding()
-                }.task { await refresh() }
-                .onChange(of: store.friendsTimelineGeneration) { Task { await refresh() } }
-            }
-        }
-        .navigationTitle("Pip")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    @ViewBuilder private func turn(_ item: FeedbackHistory.Item) -> some View {
         if item.state == "registration" {
             Text("New registration · \(item.text) · \(Date(timeIntervalSince1970: item.createdAt / 1000).formatted())")
                 .font(.footnote).foregroundStyle(.secondary)
         } else {
-            Text(verbatim: item.text).padding(12).background(.tint.opacity(0.12), in: .rect(cornerRadius: 16))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            if let reply = item.reply { Text(verbatim: reply) }
             if let title = item.title, let body = item.body {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Public · Kubbot → getyak/pile-in").font(.caption).foregroundStyle(.secondary)
+                    Text("Public · Kubbot → getyak/pile-in").font(.caption)
                     Text(verbatim: title).font(.headline)
                     Text(verbatim: body).font(.callout).textSelection(.enabled)
                     if item.state == "draft" {
                         Text("Check for private details. Send edits to replace this draft.").font(.footnote)
                         HStack {
-                            Button("Cancel") { decide(item, "cancel") }.accessibilityIdentifier("room-feedback-cancel")
+                            Button("Cancel") { decide(false) }.accessibilityIdentifier("room-feedback-cancel")
                             Spacer()
-                            Button("Publish issue") { decide(item, "confirm") }
-                                .buttonStyle(.borderedProminent).disabled(history?.canPublish != true)
+                            Button("Publish issue") { decide(true) }
+                                .buttonStyle(.borderedProminent).disabled(store.feedbackHistory?.canPublish != true)
                                 .accessibilityIdentifier("room-feedback-confirm")
-                        }.disabled(busy)
+                        }.disabled(store.busy || store.feedbackBusy)
                     }
                     if let url = item.url, url.wholeMatch(of: /https:\/\/github\.com\/getyak\/pile-in\/issues\/[0-9]+/) != nil,
                        let link = URL(string: url) { Link("View issue on GitHub", destination: link) }
                 }
-                .padding().background(.quaternary, in: .rect(cornerRadius: 18))
+                .roomToolCard()
                 .accessibilityElement(children: .contain).accessibilityIdentifier("room-feedback-card")
             }
             switch item.state {
@@ -2826,30 +2789,7 @@ private struct FeedbackConversation: View {
         }
     }
 
-    private func decide(_ item: FeedbackHistory.Item, _ decision: String) {
-        var fields = ["id": item.id, "decision": decision]
-        if decision == "confirm" {
-            fields["reviewedTitle"] = item.title
-            fields["reviewedBody"] = item.body
-        }
-        Task { await refresh("feedback-decide", fields) }
-    }
-
-    private func refresh(_ action: String = "feedback-view", _ fields: [String: String] = [:]) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            history = try await store.feedback(action, fields: fields, sessionID: sessionID)
-            if action == "feedback-send" {
-                if draft == fields["text"] { draft = "" }
-                retry = nil
-            }
-            failed = false
-            while waiting {
-                try await Task.sleep(for: .seconds(1.2))
-                history = try await store.feedback("feedback-view", fields: [:], sessionID: sessionID)
-            }
-        } catch { failed = true }
+    private func decide(_ publish: Bool) {
+        Task { await store.decideIssue(item, publish: publish, sessionID: sessionID) }
     }
 }

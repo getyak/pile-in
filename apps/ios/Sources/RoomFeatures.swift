@@ -108,7 +108,7 @@ struct RoomChatView: View {
 
     private var timelineLoad: TimelineLoad {
         TimelineLoad(phase: isActiveChat ? scenePhase : .inactive,
-                     friendsGeneration: chat.kind == .agent ? nil : store.friendsTimelineGeneration,
+                     friendsGeneration: chat.kind == .agent && !chat.isService ? nil : store.friendsTimelineGeneration,
                      agentActivity: chat.kind == .agent ? chat.time : nil,
                      historyVersion: store.synchronizedHistoryVersion(chat.id))
     }
@@ -962,6 +962,9 @@ struct RoomChatView: View {
                                         .foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, alignment: .trailing)
                                 }
+                            } else if chat.id == RoomChat.feedbackID,
+                                      let item = store.feedbackHistory?.items.first(where: { $0.id == entry.message.id }) {
+                                RoomIssueToolResult(store: store, item: item, sessionID: store.accountSessionID)
                             } else if entry.waitingForAgentReceipt {
                                 RoomMessageBubble(message: entry.message, showsSender: false, quote: nil,
                                                   avatar: nil, senderKind: .person, store: store,
@@ -1262,8 +1265,11 @@ struct RoomChatView: View {
             .padding(.vertical, 16)
         } else if showsEmptyIdentity {
             VStack(spacing: 9) {
-                RoomAvatar(name: chat.title, kind: chat.kind == .agent ? .agent : chat.avatarKind, size: 52,
-                           content: store.avatar(for: chat), store: store)
+                if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
+                else {
+                    RoomAvatar(name: chat.title, kind: chat.kind == .agent ? .agent : chat.avatarKind, size: 52,
+                               content: store.avatar(for: chat), store: store)
+                }
                 Text(chat.title).font(.title3.weight(.semibold))
                 if chat.kind != .agent {
                     // A friend or group chat with nothing in it used to render as a blank timeline.
@@ -1811,6 +1817,7 @@ struct RoomChatView: View {
         guard !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
               targetAvailable, store.messages[chat.id] != nil,
               replyTarget == nil || chat.kind == .agent || store.supportsFriendReplies else { return false }
+        if chat.id == RoomChat.feedbackID && (store.feedbackBusy || outgoingText.utf16.count > 4000) { return false }
         if directFile != nil { return directScope != nil && draft.utf16.count <= 4000 }
         if let excerpt {
             return isExcerptActive(excerpt) && (excerptSubmission != nil ||

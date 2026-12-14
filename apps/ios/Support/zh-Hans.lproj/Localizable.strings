@@ -928,9 +928,7 @@
 "Select messages" = "多选消息";
 
 "%@ joined the group" = "%@加入了群聊";
-"Pip · Feedback" = "Pip · 产品反馈";
 "Report a bug to Pile In" = "遇到问题，直接告诉我";
-"Tell me what happened in Pile In. I use OpenAI GPT-6.2 Sol and will ask before posting to GitHub. Leave out personal details." = "遇到什么问题了？我用 OpenAI GPT-6.2 Sol 帮你整理，等你确认再公开到 GitHub。请别发送隐私信息。";
 "Refresh conversation" = "刷新对话";
 "Describe the problem" = "说说你遇到的问题…";
 "New registration · %@ · %@" = "新增注册，累计账号数 · %1$@ · %2$@";

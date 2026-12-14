@@ -1,4 +1,4 @@
-import { Pip, FeedbackChat, supportsFeedback } from "./FeedbackChat";
+import { FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
@@ -287,7 +287,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       <div className="web-page-inner"><header className="web-page-header"><h1 tabIndex={-1}>{t("nav.contacts")}</h1></header>
         <Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.contacts")}</p>}>
           <section className="friends-panel web-received-agents"><ReceivedAgentInvitations hideWhenEmpty actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
-          <Friends browser webWorkspace={{ onFeedback: feedback ? () => go(feedbackRoute) : undefined, onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
+          <Friends browser webWorkspace={{ onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
         </Suspense>
       </div>
     </main>}
@@ -302,6 +302,10 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
               <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
               <span><strong>{officialAgent?.name ?? guideName()}</strong>{officialAgent && <small>{t("webchat.hosted.label")}</small>}</span><ChevronRight size={17} aria-hidden="true" />
             </a></li>
+            {feedback && <li><a href={routeHref(feedbackRoute)} data-testid="web-feedback-agent"
+              onClick={event => intercept(event, feedbackRoute, go)}>
+              <FeedbackPortrait /><span><strong>{feedbackContact.name}</strong></span><ChevronRight size={17} aria-hidden="true" />
+            </a></li>}
             {agents.filter(agent => agent.builtIn && agent.id !== officialAgent?.id).map(agent => <li key={agent.id}><a href={routeHref({ view: "chats", agent: agent.id })}
               data-testid="web-builtin-agent" data-agent-id={agent.id} onClick={event => intercept(event, { view: "chats", agent: agent.id }, go)}>
                 <span className="web-identity"><Bot size={20} aria-hidden="true" /></span>
@@ -623,8 +627,8 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     id: "official", name: officialWelcomeName, route: welcomeRoute, symbol: <Users size={19} />,
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
   }] });
-  if (feedback) listed.push({ kind: "feedback", title: "chatlist.filter.human", rows: [{
-    id: "pip", name: "Pip", route: feedbackRoute, symbol: <Pip />, preferenceKey: "service/pip", lastAt: feedbackAt || undefined,
+  if (feedback) listed.push({ kind: "feedback", title: "chatlist.filter.agent", rows: [{
+    id: "pip", name: feedbackContact.name, route: feedbackRoute, symbol: <FeedbackPortrait />, preferenceKey: "service/pip", lastAt: feedbackAt || undefined,
   }] });
   const hostedWelcomeEligible = Boolean(officialAgent?.hosted?.firstVisit && officialAgent.hosted.state === "ready");
   const hasPairedRuntime = runners.some(runner => !runner.revoked && runner.status !== "revoked");
@@ -657,7 +661,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     initialWelcome.current = true;
     if (!officialAgent && !hasSelection && showGuideByDefault && canOpenWelcome() && !inboxRef.current?.contains(document.activeElement)) go(welcomeRoute);
   }, [visible, welcomeOrigin, welcomeStatus, loadingAgents, loadingRunners, officialAgent, hasSelection, showGuideByDefault, canOpenWelcome, go]);
-  const category = (kind: InboxKind) => kind === "person" || kind === "feedback" ? "human"
+  const category = (kind: InboxKind) => kind === "person" ? "human"
     : kind === "group" || kind === "community" ? "group" : "agent";
   const matches = listed.filter(section => scope === "all" || category(section.kind) === scope)
     .map(section => ({ ...section, rows: section.rows.map(row => ({ ...row,
@@ -711,7 +715,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
         kind === "community" ? "web-official-welcome-link" : kind === "guide" ? "web-scout-conversation" :
         official ? "web-pile-in-ai-conversation" : `web-${kind === "person" ? "friend" : kind}-conversation`}
       data-membership={kind === "community" ? welcomeStatus : undefined}
-      data-agent-id={kind === "agent" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
+      data-agent-id={kind === "agent" || kind === "feedback" ? row.id : undefined} data-group-id={kind === "group" ? row.id : undefined}
       data-runner-id={kind === "runner" ? row.id : undefined} data-status={row.status}
       data-thread-id={kind === "workspace" ? row.id : undefined} title={compact ? name : undefined}
       {...(compact && pinPress(anchor => { if (anchor.parentElement) openOptions(anchor.parentElement); }))}
@@ -860,7 +864,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
       {!route.community &&
       <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
         message={t("webworkspace.error.conversation")}><Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.conversation")}</p>}>
-      {feedback && route.feedback === "pip" ? <FeedbackChat key={profile.code} actorCode={profile.code} close={back} /> :
+      {feedback && route.feedback === "pip" ? <FeedbackAgent key={profile.code} actorCode={profile.code} close={back} /> :
         agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
         onOpenGuide={() => go(guideRoute)}
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :

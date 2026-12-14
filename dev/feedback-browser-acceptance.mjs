@@ -95,7 +95,7 @@ try {
   await expect(id('friends-group-message')).toHaveCount(1);
   await page.screenshot({ path: join(evidence, 'joins.png') });
   const dialogs = id('web-chat-dialogs');
-  await expect(id('feedback-contact')).toHaveText('Pip');
+  await expect(id('feedback-contact')).toHaveText('Pile In 反馈小助手');
   await expect(id('web-official-welcome-link')).toHaveText('来都来了');
   await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('周末散步');
   const scope = async value => {
@@ -103,10 +103,10 @@ try {
     await id('web-filter-' + value).click();
   };
   await scope('human');
-  await expect(id('feedback-contact')).toBeVisible();
+  await expect(id('feedback-contact')).toHaveCount(0);
   await expect(id('web-official-welcome-link')).toHaveCount(0);
   await scope('agent');
-  await expect(id('feedback-contact')).toHaveCount(0);
+  await expect(id('feedback-contact')).toBeVisible();
   await expect(id('web-scout-conversation')).toBeVisible();
   await scope('group');
   await expect(id('web-official-welcome-link')).toBeVisible();
@@ -118,24 +118,29 @@ try {
     await pip.getByTestId('web-chat-organization-pinned').click();
     await expect(id('web-chat-pinned-section').getByTestId('feedback-contact')).toHaveCount(Number(pinned));
   }
-  await id('web-nav-contacts').click();
-  await id('friends-open-pip').click();
+  await id('web-nav-agents').click();
+  await id('web-feedback-agent').click();
   await expect(id('registration-notice')).toHaveCount(2);
   await user('Nova');
   await expect(id('registration-notice')).toHaveCount(3, { timeout: 18000 });
   const send = async () => {
-    await id('feedback-input').fill('Pile In iPhone 版群聊页点搜索，再点取消后搜索框仍占满屏幕且无法返回聊天。每次都能复现，预期回到群聊。请整理一个中文 bug issue。');
-    await id('feedback-send').click();
+    await id('web-agent-input').fill('Pile In iPhone 版群聊页点搜索，再点取消后搜索框仍占满屏幕且无法返回聊天。每次都能复现，预期回到群聊。请整理一个中文 bug issue。');
+    await id('web-agent-send').click();
     await id('feedback-confirm').waitFor({ timeout: 100000 });
     assert.equal(posts.length, 0);
   };
   await send();
-  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pip', { timeout: 18000 });
+  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In 反馈小助手', { timeout: 18000 });
   await page.screenshot({ path: join(evidence, 'draft.png') });
+  await expect(id('web-agent-message').first()).toContainText('取消');
+  await id('web-agent-search-toggle').click();
+  await id('web-agent-search').fill('不应命中此测试词');
+  await expect(id('feedback-card')).toHaveCount(0);
+  await id('web-agent-search-toggle').click();
   await id('feedback-cancel').click();
   await expect(id('feedback-confirm')).toHaveCount(0);
   await page.reload();
-  await expect(id('feedback-chat')).toBeVisible();
+  await expect(id('web-agent-chat')).toBeVisible();
   await send();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(evidence, 'mobile.png') });

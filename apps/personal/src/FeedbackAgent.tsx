@@ -1,0 +1,155 @@
+import { ExternalLink } from "lucide-react";
+import { AgentConversation, AgentComposer, AgentTurn } from "./AgentConversation";
+import { ChatSendButton, CopyMessageButton } from "./ChatMessage";
+import { MessageActions, turnRows } from "./MessageActions";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFriendsAccount } from "./FriendsAccount";
+import { friendAction } from "./friend-api";
+import { useI18n } from "./use-i18n";
+
+type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; createdAt: number };
+type History = { items: Item[]; canPublish: boolean };
+export const feedbackContact = { name: "Pile In 反馈小助手", code: "pile-in-feedback" };
+export function supportsFeedback(enabled?: boolean, origin?: string) {
+  return Boolean(enabled && (origin === "https://app.pilein.im" || origin === "https://agentroom-friends.roamorrow.com"));
+}
+
+export function FeedbackPortrait() {
+  return <svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true" className="agent-portrait">
+    <circle cx="24" cy="24" r="24" fill="#fee7bc"/>
+    <path fill="#db7737" d="M8 27Q5 5 13 9L21 15H27L35 9Q43 5 40 27Z"/>
+    <ellipse fill="#ffab53" cx="24" cy="26" rx="18" ry="15"/>
+    <path fill="#fff9ec" d="M7 26Q14 20 24 30Q34 20 41 26Q41 41 24 41T7 26"/>
+    <g fill="#493023"><ellipse cx="16" cy="24" rx="2" ry="2.6"/><ellipse cx="32" cy="24" rx="2" ry="2.6"/>
+      <path d="M21 29Q24 27 27 29Q24 34 21 29"/></g>
+    <path stroke="#623825" fill="none" strokeLinecap="round" strokeWidth="1.4" d="M24 31q-2 4-5 1m5-1q2 4 5 1"/>
+    <path d="M11 29h3m20 0h3" stroke="#ff9885" strokeWidth="2.4" strokeLinecap="round"/>
+  </svg>;
+}
+
+function useCopy() {
+  const { locale } = useI18n();
+  return (en: string, zh: string, tw: string, ja: string) => ({ en, "zh-Hans": zh, "zh-Hant": tw, ja })[locale];
+}
+
+export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
+  actorCode: string; close(): void; desktop?: boolean; toolbar?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState(false);
+  const [query, setQuery] = useState("");
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [copyError, setCopyError] = useState("");
+  const l = useCopy();
+  const { state } = useFriendsAccount();
+  const revision = state?.profile?.code === actorCode ? state.revision : undefined;
+  const observed = useRef(revision);
+  const follow = useRef(true);
+  const [history, setHistory] = useState<History>();
+  const [input, setInput] = useState("");
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<{ text: string; clientId: string } | null>(null);
+  const epoch = useRef(0);
+  const writing = useRef(false);
+  const timeline = useRef<HTMLDivElement>(null);
+  const last = history?.items.findLast(item => item.state !== "registration") ?? history?.items.at(-1);
+  const waiting = last?.state === "thinking" || last?.state === "publishing";
+  async function update(action = "feedback-view", fields = {}, quiet = false) {
+    if (writing.current) return;
+    if (action !== "feedback-view") { writing.current = true; follow.current = true; }
+    const turn = ++epoch.current;
+    if (!quiet) setBusy(true);
+    try {
+      const result = await friendAction<History>(action, { actorCode, ...fields });
+      if (turn !== epoch.current) return;
+      setHistory(result);
+      setError(false);
+      if (action === "feedback-send") { setInput(""); pending.current = null; }
+    } catch { if (!quiet && turn === epoch.current) setError(true); }
+    finally { writing.current = false; if (turn === epoch.current) setBusy(false); }
+  }
+  useEffect(() => { void update(); return () => { epoch.current++; }; }, [actorCode]);
+  useEffect(() => {
+    if (busy || waiting || observed.current === revision) return;
+    observed.current = revision;
+    void update("feedback-view", {}, true);
+  }, [revision, busy, waiting]);
+  useEffect(() => {
+    if (waiting && !busy && !error) {
+      const timer = setTimeout(() => void update(), 1200);
+      return () => clearTimeout(timer);
+    }
+  }, [waiting, busy, error]);
+  useEffect(() => {
+    const node = timeline.current;
+    if (!node || !follow.current) return;
+    node.scrollTop = node.scrollHeight;
+    const resize = () => { node.scrollTop = node.scrollHeight; };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [last?.id, last?.state, history?.items.at(-1)?.id]);
+  const send = () => {
+    const text = input.trim();
+    if (busy || waiting || !text || !history || error) return;
+    if (pending.current?.text !== text) pending.current = { text, clientId: crypto.randomUUID() };
+    void update("feedback-send", pending.current);
+  };
+  const stateLabel: Record<string, string> = {
+    thinking: l("Looking into it…", "正在整理…", "正在整理…", "整理中…"),
+    publishing: l("Submitting…", "正在提交…", "正在提交…", "送信中…"),
+    cancelled: l("Cancelled", "已取消", "已取消", "キャンセル済み"),
+    superseded: l("Replaced", "已被新反馈替代", "已被新回饋取代", "更新済み"),
+    failed: l("Couldn’t prepare a reply. Please rephrase without personal data.", "暂时无法整理，请去除隐私信息后重试。", "請移除個人資料後重試。", "個人情報を除いて再試行してください。"),
+    uncertain: l("Submission unconfirmed. Check GitHub before resending.", "未能确认提交结果，重新提交前请先检查 GitHub。", "無法確認，請先查閱 GitHub。", "送信結果は不明です。GitHub を確認してください。"),
+  };
+  const term = query.trim().toLocaleLowerCase();
+  const turns = (history?.items ?? []).filter(item => !term ||
+    [item.text, item.reply, item.title, item.body].join(" ").toLocaleLowerCase().includes(term));
+  const name = feedbackContact.name;
+  return <MessageActions scope={JSON.stringify([feedbackContact.code, actorCode])}
+    rows={turnRows(turns.filter(item => item.state !== "registration"))}>
+    <AgentConversation desktop={desktop} toolbar={toolbar} name={name} portrait={<FeedbackPortrait />} onClose={close}
+      search={search} setSearch={setSearch} query={query} setQuery={setQuery}>
+      <div className={desktop ? "im-timeline" : "web-chat-scroll"} data-testid={desktop ? "im-timeline" : undefined}
+        ref={timeline} onScroll={event => {
+          const node = event.currentTarget;
+          follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 72;
+        }}>
+        <div className={desktop ? undefined : "web-chat-content"} role="log" aria-label={t("webchat.chat.messages")} aria-relevant="additions text">
+          {!history && !error && <p role="status">{t("webchat.history.loading")}</p>}
+          {history && !turns.length && <p className="web-empty-line">{term ? t("webchat.search.empty") : t("webchat.empty.start")}</p>}
+          {turns.map(item => item.state === "registration" ? <small className="agent-notice" key={item.id} data-testid="registration-notice">
+            {l("New registration", "新增注册，累计账号数", "新增註冊，累計帳號數", "新規登録・総数")} · {item.text} · {new Date(item.createdAt).toLocaleString()}
+          </small> : <div key={item.id} className={desktop ? undefined : "web-turn"} data-testid={desktop ? undefined : "web-agent-turn"}>
+            <AgentTurn turn={item} name={name} desktop={desktop} interactive disableLinks
+              questionActions={<CopyMessageButton messageId={item.id + "/question"} text={item.text} onError={setCopyError} />}
+              replyActions={item.reply && <CopyMessageButton messageId={item.id + "/reply"} text={item.reply} onError={setCopyError} />}
+              time={<time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>} />
+            {item.title && <article className="agent-tool-card" data-testid="feedback-card">
+              <small>Kubbot → getyak/pile-in · {l("Public", "公开", "公開", "公開")}</small>
+              <strong dir="auto">{item.title}</strong><div dir="auto">{item.body}</div>
+              {item.state === "draft" && <>
+                <small>{l("Check for private details. Send edits here to replace this draft.", "请检查有无隐私内容。继续发送修改意见可替换草稿。", "請確認無個人資料，或傳送修改意見。", "個人情報を確認し、修正はチャットで送ってください。")}</small>
+                <footer><button disabled={busy || error} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
+                  <button className="agent-tool-confirm" disabled={busy || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
+                    {history?.canPublish ? l("Publish issue", "确认公开提交", "確認公開提交", "公開する") : l("Unavailable", "暂不可提交", "暫不可提交", "利用不可")}</button></footer></>}
+              {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+$/.test(item.url) &&
+                <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">GitHub #{item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
+            </article>}
+            {stateLabel[item.state] && <small role="status">{stateLabel[item.state]}</small>}
+          </div>)}
+          {copyError && <p role="alert">{copyError}</p>}
+          {error && <button type="button" className={desktop ? "im-secondary" : "web-button"} onClick={() => void update()} data-testid="feedback-refresh">{l("Refresh conversation", "刷新对话，核对结果", "重新整理對話", "再読み込み")}</button>}
+        </div>
+      </div>
+      <form className={desktop ? "im-composer-area" : "web-composer"} data-testid={desktop ? "im-composer" : undefined}
+        onSubmit={event => { event.preventDefault(); send(); }}>
+        <AgentComposer desktop={desktop} input={editor} name={name} draft={input} change={setInput} routing={busy && !waiting}
+          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!input.trim() || waiting || busy || !history || error}
+            sending={busy || waiting} />} />
+      </form>
+    </AgentConversation>
+  </MessageActions>;
+}

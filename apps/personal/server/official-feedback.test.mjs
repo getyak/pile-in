@@ -53,7 +53,7 @@ async function fixture(t, origin = official) {
     lose: () => { lost = true; } };
 }
 
-test('only official verified accounts have Pip; only the configured administrator gets registration notices', async t => {
+test('only official verified accounts have the feedback Agent; only the configured administrator gets registration notices', async t => {
   const f = await fixture(t);
   const owner = await f.register('owner');
   f.config.admin = owner.actorCode;

@@ -1,0 +1,89 @@
+import { ArrowLeft, Search } from "lucide-react";
+import type { ClipboardEventHandler, ReactNode, RefObject } from "react";
+import { ChatBubble } from "./ChatMessage";
+import { ChatComposer } from "./ChatComposer";
+import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
+import { RichText } from "./Markdown";
+import { useI18n } from "./use-i18n";
+import "./agent-conversation.css";
+
+export function ConversationHeader({ children, onClose, toolbar }: {
+  children: ReactNode; onClose(): void; toolbar?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const label = t("matrixconversations.chat.backToList");
+  return <header className="im-header im-conversation-header">
+    <button className="im-icon" type="button" aria-label={label} title={label} onClick={onClose} data-testid="im-back"><ArrowLeft size={21} /></button>
+    {toolbar}{children}
+  </header>;
+}
+
+// The transport owns its history and permissions. The same controls render every turn.
+export function AgentConversation({ desktop, name, portrait, status, onClose, search, setSearch, query, setQuery, actions, children, toolbar }: {
+  desktop?: boolean; name: string; portrait: ReactNode; status?: string; onClose(): void; actions?: ReactNode;
+  search: boolean; setSearch(value: boolean): void; query: string; setQuery(value: string): void; children: ReactNode; toolbar?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const searchLabel = t("webchat.chat.searchMessages");
+  const toggle = <button type="button" className={desktop ? "im-icon" : "web-icon-button web-chat-search-toggle"}
+    aria-label={searchLabel} title={searchLabel} aria-expanded={search} data-testid="web-agent-search-toggle"
+    onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>;
+  const field = search && <label className={desktop ? "im-search" : "web-search web-message-search"}>
+    <Search size={17} aria-hidden="true" />
+    <input type="search" value={query} aria-label={t("webchat.search.label")} placeholder={t("webchat.search.label")} data-testid="web-agent-search"
+      onChange={event => setQuery(event.target.value)} />
+  </label>;
+  if (desktop) return <>
+    <ConversationHeader onClose={onClose} toolbar={toolbar}>
+      <div className="im-chat-identity">{portrait}<span><strong dir="auto">{name}</strong></span></div>
+      <div className="im-header-actions">{actions}{toggle}</div>
+    </ConversationHeader>
+    {field}{children}
+  </>;
+  return <section className="web-chat agent-conversation" data-testid="web-agent-chat" aria-label={t("webchat.chat.label", { name })}>
+    <header className="web-chat-header">
+      <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
+      <span className="web-identity">{portrait}</span>
+      <div className="web-chat-heading"><h2>{name}</h2>{status && <span>{status}</span>}</div>
+      {actions}{toggle}
+    </header>
+    {field}{children}
+  </section>;
+}
+
+export function AgentTurn({ turn, name, desktop, interactive, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks }: {
+  turn: { text: string; reply?: string | null; partial?: string | null }; name: string; desktop?: boolean; interactive: boolean;
+  questionActions?: ReactNode; attachments?: ReactNode; time?: ReactNode; replyActions?: ReactNode; note?: ReactNode;
+  readId?: string; readVersion?: number; disableLinks?: boolean;
+}) {
+  const { t } = useI18n();
+  const testId = interactive ? desktop ? "im-message" : "web-agent-message" : undefined;
+  return <>
+    <ChatBubble incoming={false} label={t("timeline.sender.you")} testId={testId} author="user"
+      className={desktop ? "" : "web-message web-user-message"}>
+      {questionActions}<p dir="auto" className="agent-question">{turn.text}{time}</p>{attachments}
+    </ChatBubble>
+    {(turn.reply || turn.partial) && <ChatBubble incoming label={name} testId={testId} author="agent"
+      className={desktop ? "" : "web-message web-agent-reply"}>
+      <div className={desktop ? "agent-turn-actions" : "web-reply-meta"}>
+        {!desktop && <span className="web-reply-name">{name}</span>}{replyActions}
+      </div>
+      <div data-read-id={readId} data-read-version={readVersion}>
+        <RichText text={turn.reply || turn.partial || ""} disableLinks={disableLinks} />{note}
+      </div>
+    </ChatBubble>}
+  </>;
+}
+
+export function AgentComposer({ desktop, input, name, draft, change, routing, onPaste, tools, send }: {
+  desktop?: boolean; input: RefObject<HTMLTextAreaElement | null>; name: string; draft: string; change(text: string): void;
+  routing: boolean; onPaste?: ClipboardEventHandler<HTMLTextAreaElement>; tools?: ReactNode; send: ReactNode;
+}) {
+  const { t } = useI18n();
+  const label = desktop ? t("friends.chat.composerPlaceholder") : t("webchat.composer.label", { name });
+  return <ChatComposer tools={<>{tools}<ComposerEmojiButton disabled={routing} input={input} onChange={change} /></>} send={send}>
+    <textarea ref={input} aria-label={label} rows={1} maxLength={4000} placeholder={label}
+      data-testid={desktop ? "im-message-input" : "web-agent-input"} readOnly={routing} value={draft}
+      onChange={event => change(event.target.value)} onPaste={onPaste} onKeyDown={submitComposerOnEnter} />
+  </ChatComposer>;
+}
