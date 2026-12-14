@@ -11,6 +11,7 @@ const resultLifetimeMs = 15 * 60_000;
 const seenLimit = 5_000;
 // The copy is rendered per language, so the map holds message ids and not text.
 const inboxCopy = {
+  device: "devices.chats.notice",
   approval: "desktopnotification.inbox.approval",
   decision: "desktopnotification.inbox.decision",
   "decision-recovery": "desktopnotification.inbox.decisionRecovery",

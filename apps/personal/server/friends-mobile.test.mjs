@@ -1633,3 +1633,51 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.equal((await call('owned-workspace-withdraw', mac.token, { ...actor, epoch: 3 })).status, 200);
   assert.equal((await read()).status, 404);
 });
+
+test('offline device first message creates a private inbox row and one encrypted, directional push', async t => {
+  const { call, login, notices, addTime, origin, restart } = await fixture(t);
+  const state = async user => (await fetch(origin() + '/api/friends', { headers: { Authorization: 'Bearer ' + user.token } })).json();
+  const sender = await login('my-devices');
+  addTime(65_000);
+  const phone = await login('my-devices');
+  addTime(65_000);
+  const third = await login('my-devices');
+  const actorCode = sender.code;
+  for (const [index, user] of [sender, phone, third].entries()) {
+    assert.equal((await call('mobile-push-register', user.token, { token: String(index + 1).repeat(64),
+      deviceMessages: 1, groupMessages: 1, pushEnvironment: 'development' })).status, 200);
+  }
+  const { currentDevice } = await state(sender);
+  await call('device-rename', sender.token, { actorCode, code: currentDevice.code, name: 'Test Studio' });
+  addTime(91_000);
+  const [, destination] = (await state(sender)).devicePeers;
+  assert.equal(destination.online, false);
+  const send = { code: destination.code, text: 'Private preview', clientId: randomUUID(), actorCode };
+  const result = await call('send', sender.token, send);
+  assert.equal(result.status, 200);
+  assert.equal((await call('send', sender.token, send)).message.id, result.message.id);
+  assert.equal(notices.length, 1);
+  const [{ token, payload }] = notices;
+  assert.equal(token, '2'.repeat(64));
+  assert.equal(payload.kind, 'device');
+  assert.equal(payload.aps['mutable-content'], 1);
+  assert.ok(!JSON.stringify(payload).includes(send.text) && !JSON.stringify(payload).includes('Test Studio'));
+  const { createDecipheriv, createHmac } = await import('node:crypto');
+  const key = createHmac('sha256', digest(phone.token)).update('pile-in/device-preview/v1').digest();
+  const bytes = Buffer.from(payload.preview, 'base64');
+  const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+  decipher.setAAD(Buffer.from([digest(origin()), actorCode, payload.noticeId].join('\n')));
+  decipher.setAuthTag(bytes.subarray(-16));
+  const notice = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]));
+  assert.equal(notice.name, 'Test Studio');
+  assert.equal(notice.text, send.text);
+  await restart();
+  const peer = (await state(phone)).devicePeers.find(p => p.unread);
+  assert.equal(peer.code, payload.noticeId);
+  assert.equal(peer.lastMessageAt, notice.sentAt);
+  assert.equal(peer.unreadCount, 1);
+  assert.deepEqual(peer.preview, { kind: 'text', text: send.text, mine: false });
+  assert.ok((await state(third)).devicePeers.every(p => !p.preview && !p.unread));
+  assert.equal((await call('read-position', phone.token, { actorCode, code: peer.code, messageId: result.message.id })).status, 200);
+  assert.ok((await state(phone)).devicePeers.every(p => !p.unread));
+});

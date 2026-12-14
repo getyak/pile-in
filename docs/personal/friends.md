@@ -230,7 +230,7 @@ Mac 和独立好友页在打开好友面板时长轮询当前账号的修订号�
 
 若普通提醒的 HTTP/2 流在返回响应头前关闭，服务将当次投递标记为未知，按原队列和原标识安排重试，后续提醒可继续投递。 [Node.js HTTP/2 流关闭](https://nodejs.org/api/http2.html#event-close_1)
 
-已登记发布设备的审批源由该设备上报提醒。推送只带通用提示、打开所需标识、接收账号和 Friends 源站摘要。升级前已入队的提醒在重试时补全范围。点开后 iPhone 核对已提供的范围，再从权威服务读取原会话或审批。群 Agent 的执行回执仍在群聊内查看。 [跨端 Messenger 设计](cross-platform-messenger-design.md) · [iPhone 推送配置](../../apps/ios/README.md#signed-links-and-push)
+已登记发布设备的审批源由该设备上报提醒。普通推送只带通用提示、打开所需标识、接收账号和 Friends 源站摘要。设备私聊另带加密预览，通知扩展在目标设备上解密。云端在同一事务中保存设备消息、更新修订号，并为已登记的目标设备排队推送。目标设备离线也能收取，重新连接后通过会话目录和历史接口同步。升级前已入队的提醒在重试时补全范围。点开后 iPhone 核对已提供的范围，再从权威服务读取原会话或审批。群 Agent 的执行回执仍在群聊内查看。 [跨端 Messenger 设计](cross-platform-messenger-design.md) · [iPhone 推送配置](../../apps/ios/README.md#signed-links-and-push)
 
 ### 自有 Agent 运行活动的后台注册
 

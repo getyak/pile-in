@@ -67,6 +67,17 @@ export class PersonalNotifications {
     const { kind, value, threadId } = input as Record<string, unknown>;
     const keys = Object.keys(input);
     if (kind === "state" && keys.length === 1) return this.prefs;
+    if (kind === "device" && keys.length === 4 && typeof threadId === "string" && /^DV-[a-f0-9]{32}$/.test(threadId)) {
+      const { id, name } = input as Record<string, unknown>;
+      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || typeof name !== "string" || name.length > 128) {
+        throw new Error(t("desktopstatus.notification.invalidSettings"));
+      }
+      if (this.enabled && !focused()) this.present({
+        title: this.prefs.showName && name.trim() || "Pile In", body: t("devices.chats.notice"),
+        silent: false, target: { kind, threadId, id },
+      });
+      return this.prefs;
+    }
     if (kind === "test" && keys.length === 1 && this.enabled) {
       this.present({ title: "Pile In", body: t("desktopnotification.test.body"), silent: true });
       return this.prefs;

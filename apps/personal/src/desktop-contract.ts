@@ -48,11 +48,12 @@ export type DesktopUpdate = {
 export type DesktopUpdateCommand = { kind: "state" } | { kind: "apply" | "postpone"; version: string };
 
 export type ConversationNotificationMode = "default" | "attention" | "mute";
-export type PersonalNotificationKind = "approval" | "decision" | "decision-recovery" | "input" | "message-input" | "recovery" | "work-recovery" | "result";
+export type PersonalNotificationKind = "approval" | "decision" | "decision-recovery" | "input" | "message-input" | "recovery" | "work-recovery" | "result" | "device";
 export type PersonalNotificationTarget = { kind: PersonalNotificationKind; threadId: string; id: string };
 export type PersonalNotificationPreferences = { enabled: boolean; showName: boolean; modes: Record<string, ConversationNotificationMode> };
 export type PersonalNotificationCommand =
   | { kind: "state" | "test" | "system-settings" }
+  | { kind: "device"; threadId: string; id: string; name: string }
   | { kind: "enabled" | "show-name"; value: boolean }
   | { kind: "mode"; threadId: string; value: ConversationNotificationMode };
 

@@ -96,7 +96,7 @@ export class FriendMessageMedia {
       return { key: group.id, audience: this.directory.groups.mediaAudience(group.id), group };
     }
     if (typeof input.code === 'string' && input.code.startsWith('DV-')) {
-      const peer = current && this.directory.devicePeers(owner, current, input.code);
+      const peer = current && this.directory.deviceTarget(owner, current, input.code);
       if (!peer) throw denied();
       const sessions = [current, peer].sort();
       return { key: 'device/' + digest(JSON.stringify(sessions)), audience: current, peer };

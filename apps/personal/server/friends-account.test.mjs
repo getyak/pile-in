@@ -1335,3 +1335,42 @@ test('device chats are directional, receipt-safe and scoped to two active logins
   await b.act({ action: 'auth-logout' });
   await assert.rejects(a.act(send));
 });
+
+test('device names sync in both directions, survive metadata refresh and cannot cross sign-ins', async t => {
+  const f = await fixture(t);
+  const mac = f.desktop().client();
+  const phone = f.desktop().client((url, opts) => fetch(url, { ...opts,
+    headers: { ...opts.headers, 'x-agentroom-client-device': 'iphone' } }));
+  const { profile, currentDevice: desktop } = await login(mac, f.outbox, 'devices@example.org');
+  assert.ok(desktop.code);
+  f.advance(65_000);
+  const { currentDevice, devicePeers: [computer] } = await login(phone, f.outbox, 'devices@example.org');
+  const { devicePeers: [mobile], revision } = await mac.state();
+  assert.equal(mobile.name, 'iPhone');
+  const rename = (client, code, name) => client.act({ action: 'device-rename', actorCode: profile.code, code, name });
+  await rename(mac, desktop.code, 'iPhone');
+  const collision = await phone.state();
+  assert.equal(collision.currentDevice.name, 'iPhone (2)');
+  assert.equal(collision.currentDevice.baseName, 'iPhone');
+  assert.equal(collision.devicePeers[0].name, 'iPhone (1)');
+  assert.equal(collision.devicePeers[0].alias, 'iPhone');
+  assert.equal((await mac.state()).devicePeers[0].name, collision.currentDevice.name);
+  await rename(mac, mobile.code, '旅行手机');
+  assert.equal((await phone.state()).currentDevice.name, 'iPhone · 旅行手机');
+  assert.equal((await mac.state()).currentDevice.name, 'iPhone');
+  assert.ok((await phone.state()).revision > revision);
+  await rename(phone, computer.code, 'Studio');
+  assert.equal((await mac.state()).currentDevice.name, 'Studio');
+  await rename(phone, currentDevice.code, 'Pocket');
+  assert.equal((await mac.state()).devicePeers[0].alias, 'Pocket');
+  await assert.rejects(rename(mac, currentDevice.code, 'Wrong endpoint'));
+  await assert.rejects(mac.act({ action: 'send', code: desktop.code, text: 'self', clientId: randomUUID() }));
+  for (const invalid of ['  ', 'x\n', '\u200B', 'a\u202Eb', '字'.repeat(32), 0]) {
+    await assert.rejects(rename(mac, mobile.code, invalid));
+  }
+  await f.restart(true);
+  phone.endpoint = mac.endpoint = f.origin + '/api/friends';
+  assert.equal((await phone.state()).currentDevice.alias, 'Pocket');
+  await rename(phone, currentDevice.code, '');
+  assert.equal((await mac.state()).devicePeers[0].name, 'iPhone');
+});

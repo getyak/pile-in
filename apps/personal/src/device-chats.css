@@ -12,3 +12,27 @@
 .device-agent-sheet > button { display: block; margin: 5px 0; padding: 10px; cursor: pointer; width: 100%; background: #80809012; color: inherit; border-radius: 10px; border: 0; }
 @media (prefers-color-scheme: dark) { .device-chats { color: var(--accent, #b8b4ff); } }
 .device-chat-icon { width: 34px; height: 34px; display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: var(--accent, #433bc4); background: color-mix(in srgb, currentColor 9%, transparent); }
+.device-directory { max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; }
+.device-directory button { min-width: 0; padding-block: 7px; gap: 10px; }
+.device-directory button > span:not(.device-chat-icon) { flex: 1; }
+.device-directory b, .device-directory small { display: block; text-overflow: ellipsis; overflow: hidden; }
+.device-directory small { margin-top: 3px; font-size: 12px; }
+.device-directory .device-current { background: color-mix(in srgb, currentColor 9%, transparent); }
+.device-current .device-chat-icon { background: var(--accent, #5148c7); color: white; }
+.device-choice { display: flex; align-items: center; color: var(--text, CanvasText); }
+.device-choice > button + button { width: 40px; flex: none; opacity: .76; }
+.device-choice b { font-weight: 550; }
+.device-choice small { opacity: .78; }
+.device-choice small i { display: inline-block; background: #90929b; margin-right: 5px; }
+.device-choice i[data-online] { background: #15935e; }
+.device-editor { width: min(360px,90vw); background: Canvas; color: CanvasText; border: 1px solid #8884; border-radius: 18px; padding: 22px; }
+.device-editor::backdrop { background: #10132350; }
+.device-editor form { display: grid; gap: 12px; }
+.device-editor input { padding: 10px; min-width: 0; font: inherit; background: transparent; color: inherit; border: 1px solid #8888; border-radius: 9px; }
+.device-editor small { opacity: .76; }
+.device-editor footer { display: flex; justify-content: flex-end; gap: 6px; }
+.device-editor button { color: inherit; background: transparent; border-radius: 9px; border: 0; cursor: pointer; font: inherit; font-size: 14px; padding: 9px 12px; }
+.device-editor button:hover { background: #8882; }
+.device-editor button[type=submit] { background: #5148c7; color: white; }
+.device-editor button:disabled { opacity: .5; cursor: default; }
+.device-editor button[data-testid=device-reset] { margin-right: auto; }

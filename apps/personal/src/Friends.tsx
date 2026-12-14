@@ -1,6 +1,6 @@
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
-import type { DevicePeer } from "./DeviceChats";
+import type { DeviceIdentity, DevicePeer } from "./DeviceChats";
 import { DeviceAgent } from "./DeviceAgent";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import type { ConversationRead, ConversationReadHead } from "./conversation-reading";
@@ -74,6 +74,7 @@ type Relationship = {
 type Invitation = { id: string; expiresAt: string; claims: number; revealable?: boolean };
 type ProfileAgent = { id: string; name: string };
 export type FriendsState = {
+  currentDevice?: DeviceIdentity;
   devicePeers?: DevicePeer[];
   cardSentRequests?: boolean;
   cardOwnedShares?: boolean;

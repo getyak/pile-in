@@ -1,6 +1,6 @@
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
-import { DeviceChats } from "./DeviceChats";
+import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
@@ -354,6 +354,20 @@ function Messenger() {
   const [notificationFocus, setNotificationFocus] = useState<PersonalNotificationTarget | null>(null);
   const [notificationNotice, setNotificationNotice] = useState("");
   const notificationOpen = useRef<(target: PersonalNotificationTarget) => void>(undefined);
+  const deviceHeads = useRef<{ login: string; heads: Map<string, string | undefined> }>(undefined);
+  useEffect(() => {
+    const login = friendsState?.currentDevice?.code;
+    const previous = deviceHeads.current;
+    if (!login || !desktop?.notifications) { deviceHeads.current = undefined; return; }
+    const peers = friendsState.devicePeers ?? [];
+    deviceHeads.current = { login, heads: new Map(peers.map(peer => [peer.code, peer.lastMessageId])) };
+    if (previous?.login !== login) return;
+    for (const peer of peers) {
+      if (peer.unread && peer.preview?.mine === false && peer.lastMessageId && previous.heads.get(peer.code) !== peer.lastMessageId) {
+        void desktop.notifications({ kind: "device", threadId: peer.code, id: peer.lastMessageId, name: peer.name }).catch(() => {});
+      }
+    }
+  }, [desktop, friendsState]);
   const notificationEpoch = useRef(0);
   const cancelNotificationRouting = useCallback(() => {
     notificationEpoch.current++;
@@ -597,6 +611,11 @@ function Messenger() {
     setFriendsOpen(false); setFriendsContact(undefined); setShareAgentId(undefined); setShareCardId(undefined);
     setGroupEditor(null); setPlayOpen(false); setContactEditor(null); setLocalPicker(null);
     setOnboardingOpen(false); setDiscoveryOpen(false); setMeOpen(false);
+    if (target.kind === "device") {
+      const peer = friendsState?.devicePeers?.find(item => item.code === target.threadId);
+      if (peer) openFriendChat(peer);
+      return;
+    }
     const fresh = openThread(target.threadId, true, true);
     const epoch = notificationEpoch.current;
     void fresh.then(async current => {
@@ -1548,6 +1567,16 @@ function Messenger() {
       onOpen: ready => openFriendChat(person, ready),
     }];
   }) : [];
+  const deviceConversations: ConversationEntry[] = (friendsState?.devicePeers ?? []).flatMap(peer => {
+    if (peer.lastMessageAt === undefined && !peer.unread) return [];
+    const preview = peer.preview;
+    const label = preview?.kind === "image" ? translate("webworkspace.preview.image") :
+      preview?.kind === "file" ? translate("webworkspace.preview.attachment") : translate("devices.chats.title");
+    return [{ id: peer.code, testId: "device-chat-" + peer.code, title: peer.name, kind: "human",
+      updatedAt: peer.lastMessageAt ?? 0, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
+      portrait: <DeviceIcon kind={peer.kind} />, preview: preview?.text, fallback: label,
+      selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
+  });
   const receivedConversations: ConversationEntry[] = desktop && friendsActorCode && screen === "chats" ? receivedIndex.chats.map(item => ({
     id: JSON.stringify(["received-agent", friendsActorCode, item.conversationId]), testId: `im-received-chat-${item.conversationId}`,
     preferenceKey: `shared/${item.conversationId}`, title: item.agent.name, searchTerms: item.owner.name, kind: "agent",
@@ -1807,7 +1836,7 @@ function Messenger() {
       ...(data?.threads ?? []).filter(item => (item.kind === "direct" || item.kind === "group") && !item.taskTeam?.finishedAt)
         .map(item => ({ key: "thread/" + item.id, title: "Agent · " + item.title, open: () => { setFriendsOpen(false); void openThread(item.id); } })),
       ...[...officialFriends.values(), ...friendsState?.devicePeers ?? []].filter(item => !friendPreferences.get(item.code)?.hidden)
-        .map(item => ({ key: "direct/" + item.code, title: item.name + " · " + item.code, open: () => openFriendChat(item) })),
+        .map(item => ({ key: "direct/" + item.code, title: item.code.startsWith("DV-") ? item.name : item.name + " · " + item.code, open: () => openFriendChat(item) })),
       ...ownedConversations.map(item => ({ key: item.preferenceKey!, title: "Agent · " + item.title + " · " + item.searchTerms, open: () => { setFriendsOpen(false); item.onOpen?.(); } })),
       ...friendsGroups.map(item => ({ key: item.preferenceKey!, title: translate("friends.groups.title") + " · " + item.title, open: () => item.onOpen?.() })),
       ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" && (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId)))
@@ -1820,7 +1849,7 @@ function Messenger() {
     <NavigationRail ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={(data?.threads || []).reduce((sum, item) => sum +
         (conversationReading.unreadCount(item.conversationPreferenceKey, item.readSequence, item.readBaseline, item.unreadCount) ?? 0), 0)}
-      friendsUnread={directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
+      friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
         Boolean(data?.threads.some(item => localReading.marks.has(item.id))) ||
         [...receivedConversations, ...ownedConversations].some(item => item.unread || item.unreadCount)}
@@ -1846,7 +1875,7 @@ function Messenger() {
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
         {screen === "chats" && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
-        {screen === "chats" && <ConversationList threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
+        {screen === "chats" && <ConversationList threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
           onOpen={async id => {
             pendingReadOpen.current = undefined;

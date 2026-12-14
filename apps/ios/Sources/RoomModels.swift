@@ -55,7 +55,7 @@ struct RoomChat: Identifiable, Hashable, Sendable {
     var isUnread: Bool { unreadCount > 0 || manualUnread }
 
     var unreadBadgeCount: Int? {
-        kind == .agent && id.hasPrefix("workspace/") && unreadCount > 0 ? unreadCount : nil
+        (id.hasPrefix("DV-") || kind == .agent && id.hasPrefix("workspace/")) && unreadCount > 0 ? unreadCount : nil
     }
 
     var readAccessibilityValue: String? {
@@ -1136,8 +1136,35 @@ struct FriendState: Decodable, Sendable {
     let mobileInboxRevisions: Bool?
     let mobileHistoryTail: Bool?
     private let mobileInboxReadPositions: Bool?
+    struct DeviceIdentity: Decodable, Sendable, Equatable, Identifiable {
+        let code: String
+        let kind: String
+        let name: String
+        let alias: String
+        let baseName: String?
+        var id: String { code }
+        var icon: String {
+            ["mac": "laptopcomputer", "iphone": "iphone", "ipad": "ipad", "browser": "globe"][kind] ?? "display"
+        }
+    }
+    var currentDevice: DeviceIdentity? = nil
     struct DevicePeer: Decodable, Sendable, Equatable {
+        struct Preview: Decodable, Sendable, Equatable {
+            let kind: String
+            let text: String
+            var summary: String {
+                if !text.isEmpty { return text }
+                return kind == "image" ? String(localized: "Photo") : String(localized: "File")
+            }
+        }
         let online: Bool?
+        let alias: String?
+        let baseName: String?
+        let signedInAt: Date?
+        let lastMessageAt: Date?
+        let preview: Preview?
+        let unreadCount: Int?
+        var identity: DeviceIdentity { .init(code: code, kind: kind, name: name, alias: alias ?? "", baseName: baseName) }
         let code: String
         let name: String
         let kind: String

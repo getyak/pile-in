@@ -14,7 +14,7 @@ import { controlCharacterCode, hasControlCharacters } from './message-control.mj
 import { FriendMessageMedia, friendMediaActions } from './friends-message-media.mjs';
 import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
-import { readFriendsLoginDevice } from './friends-login-device.mjs';
+import { loginDeviceName, readFriendsLoginDevice } from './friends-login-device.mjs';
 import { FriendsMobileSources } from './friends-mobile-sources.mjs';
 import { OwnedWorkspaceRelay, ownedWorkspaceRelayActions } from './owned-workspace-relay.mjs';
 import { FriendsMobilePush, liveActivityPushFromEnv, mobilePushFromEnv } from './friends-mobile-push.mjs';
@@ -104,6 +104,7 @@ const actionFields = {
   'message-history': ['actorCode', 'code', 'groupId', 'beforeMessageId', 'includeOutgoingReceipts'],
   'mobile-history-tail': ['actorCode', 'code', 'groupId', 'afterMessageId'],
   watch: ['revision'],
+  'device-rename': ['actorCode', 'code', 'name'],
   follow: ['code', 'actorCode', 'following'],
   'profile-view': ['code', 'actorCode'],
   'profile-update': ['actorCode', 'name', 'bio', 'presence', 'agents'],
@@ -123,7 +124,7 @@ const actionFields = {
   'owned-agent-sources': ['actorCode'],
   'owned-agent-thread-index': ['actorCode', 'before'],
   'owned-agent-source-remove': ['actorCode', 'sourceId'],
-  'mobile-push-register': ['token', 'groupMessages'], 'mobile-push-unregister': [],
+  'mobile-push-register': ['token', 'groupMessages', 'deviceMessages', 'pushEnvironment'], 'mobile-push-unregister': [],
   'mobile-push-event': ['sourceId', 'noticeId', 'kind'],
   ...friendGroupActions,
   ...friendMediaActions,
@@ -902,37 +903,108 @@ class FriendDirectory {
     }
   }
 
-  devicePeers(owner, current, target) {
-    const sessions = this.db.prepare(`
-      SELECT token_hash, browser, device_name, device_kind, device_key
+  deviceCode(owner, current, peer) {
+    return 'DV-' + digest(JSON.stringify([owner, current, peer])).slice(0, 32);
+  }
+
+  deviceSessions(owner) {
+    return this.db.prepare(`
+      SELECT token_hash, browser, device_name, device_alias, device_kind, device_key, created_at
       FROM friend_login_sessions WHERE code=? AND expires_at>?
       ORDER BY expires_at DESC, token_hash LIMIT 100
     `).all(owner, this.clock());
-    if (!sessions.some(row => row.token_hash === current)) return target === undefined ? [] : undefined;
-    const peers = sessions.filter(row => row.token_hash !== current);
-    const peerCode = peer => 'DV-' + digest(JSON.stringify([owner, current, peer])).slice(0, 32);
-    if (target !== undefined) return peers.find(row => peerCode(row.token_hash) === target)?.token_hash;
+  }
+
+  deviceTarget(owner, current, target) {
+    const sessions = this.deviceSessions(owner);
+    if (!sessions.some(row => row.token_hash === current)) return;
+    return sessions.find(row => row.token_hash !== current && this.deviceCode(owner, current, row.token_hash) === target)?.token_hash;
+  }
+
+  renameDevice(owner, current, { code, name }) {
+    const alias = name === '' ? null : loginDeviceName(name);
+    if (alias !== null && (!hasVisibleText(alias) || !alias.isWellFormed() || /[\u2028\u2029]/u.test(alias))) throw invalid();
+    return this.transaction(() => {
+      const target = code === this.deviceCode(owner, current, current) ? current : this.deviceTarget(owner, current, code);
+      if (!target) throw forbidden();
+      const result = this.db.prepare('UPDATE friend_login_sessions SET device_alias=? WHERE token_hash=? AND code=? AND expires_at>?')
+        .run(alias, target, owner, this.clock());
+      if (!result.changes) throw forbidden();
+      this.bump(owner);
+      return { ok: true };
+    });
+  }
+
+  devicePreview(row) {
+    const image = this.db.prepare("SELECT 1 FROM friend_message_media WHERE message_id=? AND mime LIKE 'image/%'").get(row.id);
+    return messagePreview(row.text, false, Boolean(image), () => this.media.content(row.id));
+  }
+
+  deviceIdentity(owner, current, row) {
+    const kind = row.device_kind || (row.browser ? 'browser' : 'app');
+    const type = ({ iphone: 'iPhone', ipad: 'iPad', mac: 'Mac', browser: 'Web' })[kind] || 'Pile In';
+    const label = row.device_alias || row.device_name;
+    const name = label && ['iphone', 'ipad'].includes(kind) && !label.toLowerCase().includes(kind)
+      ? type + ' · ' + label : label || type;
+    return { code: this.deviceCode(owner, current, row.token_hash), kind, name, alias: row.device_alias || '',
+      ...(row.created_at && { signedInAt: row.created_at }) };
+  }
+
+  // Order collisions by sign-in time across the whole account, including this device.
+  // Peers can be online in a different order on every screen. Never persist a suffix.
+  deviceIdentities(owner, current, sessions) {
+    const identities = new Map();
+    const groups = new Map();
+    for (const row of [...sessions].sort((a, b) => a.created_at - b.created_at || a.token_hash.localeCompare(b.token_hash))) {
+      const identity = this.deviceIdentity(owner, current, row);
+      identities.set(row.token_hash, identity);
+      const group = groups.get(identity.name) ?? [];
+      group.push(identity);
+      groups.set(identity.name, group);
+    }
+    const names = new Set(groups.keys());
+    for (const [baseName, group] of groups) {
+      if (group.length < 2) continue;
+      let index = 0;
+      for (const identity of group) {
+        identity.baseName = baseName;
+        do { identity.name = baseName + ' (' + ++index + ')'; } while (names.has(identity.name));
+        names.add(identity.name);
+      }
+    }
+    return identities;
+  }
+
+  deviceDirectory(owner, current) {
+    const sessions = this.deviceSessions(owner);
+    const self = sessions.find(row => row.token_hash === current) ?? this.db.prepare(
+      'SELECT * FROM friend_login_sessions WHERE token_hash=? AND code=? AND expires_at>?').get(current, owner, this.clock());
+    if (!self) return { devicePeers: [] };
     const source = this.db.prepare(`SELECT source_id FROM mobile_discovered_sources WHERE owner=? AND publisher_device=?
       UNION SELECT source_id FROM mobile_sources WHERE owner=? AND publisher_device=?`);
-    const latest = this.db.prepare('SELECT seq, created_at FROM device_messages WHERE sender=? AND recipient=? ORDER BY seq DESC LIMIT 1');
-    const unread = this.db.prepare('SELECT seq FROM device_messages WHERE sender=? AND recipient=? AND seen=0 LIMIT 1');
-    const names = peers.map(row => row.device_name || (row.browser ? 'Web' :
-      ({ iphone: 'iPhone', ipad: 'iPad', mac: 'Mac' })[row.device_kind] || 'Pile In'));
-    return peers.map((row, i) => {
+    const latest = this.db.prepare('SELECT seq,id,created_at,substr(text,1,200) AS text FROM device_messages WHERE sender=? AND recipient=? ORDER BY seq DESC LIMIT 1');
+    const unread = this.db.prepare('SELECT count(*) AS n FROM device_messages WHERE sender=? AND recipient=? AND seen=0');
+    const identities = this.deviceIdentities(owner, current, sessions);
+    const currentDevice = identities.get(current) ?? this.deviceIdentity(owner, current, self);
+    const peers = sessions.includes(self) ? sessions.filter(row => row !== self) : [];
+    const devicePeers = peers.map(row => {
       const peer = row.token_hash;
-      const code = peerCode(peer);
-      const name = names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : names[i] + ' · ' + code.slice(-6);
-      const lastMessageAt = Math.max(latest.get(current, peer)?.created_at || 0, latest.get(peer, current)?.created_at || 0);
-      return { code, name, kind: row.device_kind || (row.browser ? 'browser' : 'app'),
-        online: this.activeDevices.get(peer) > this.clock(),
+      const incoming = latest.get(peer, current);
+      const outgoing = latest.get(current, peer);
+      const mine = (outgoing?.seq ?? 0) > (incoming?.seq ?? 0);
+      const last = mine ? outgoing : incoming;
+      const unreadCount = unread.get(peer, current).n;
+      return { ...identities.get(peer), online: this.activeDevices.get(peer) > this.clock(),
         sourceIds: row.browser ? [] : source.all(owner, row.device_key, owner, row.device_key).map(r => r.source_id),
-        unread: Boolean(unread.get(peer, current)), ...(lastMessageAt && { lastMessageAt }) };
+        unread: unreadCount > 0, unreadCount, ...(last && { lastMessageAt: last.created_at, lastMessageId: last.id,
+          preview: { ...this.devicePreview(last), mine } }) };
     });
+    return { currentDevice, devicePeers };
   }
 
   deviceConversation(owner, current, input) {
     return this.transaction(() => {
-      const other = this.devicePeers(owner, current, input.code);
+      const other = this.deviceTarget(owner, current, input.code);
       if (!other || input.groupId !== undefined) throw forbidden();
       const pair = [current, other, other, current];
       const condition = '((sender=? AND recipient=?) OR (sender=? AND recipient=?))';
@@ -961,6 +1033,8 @@ class FriendDirectory {
           this.db.prepare(`INSERT INTO device_messages(id,sender,recipient,client_id,text,created_at,reply_to)
             VALUES (?,?,?,?,?,?,?)`).run(row.id, current, other, clientId, text, row.created_at, reply);
           if (payload.parts) this.media.attach(owner, this.media.destination(owner, input, current), row.id, payload.parts);
+          this.mobilePush.enqueue(owner, { kind: 'device', target: other,
+            noticeId: this.deviceCode(owner, other, current), eventId: row.id });
           this.bump(owner);
         }
         return { message: project(row), ...(receipt && { receipt: committedReceipt(clientId, row.id) }) };
@@ -1923,7 +1997,8 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
         if (accountIdentity.browser || !session) throw mustLogin();
         checkRate(buckets, `mobile-push:${session.device}`, 120);
         if (input.action === 'mobile-push-register') {
-          const result = directory.transaction(() => mobilePush.register(accountIdentity.token, input.token, input.groupMessages));
+          const result = directory.transaction(() => mobilePush.register(accountIdentity.token, input.token,
+            input.groupMessages, input.deviceMessages, input.pushEnvironment));
           return json(response, 200, result);
         }
         if (input.action === 'mobile-push-unregister') return json(response, 200, mobilePush.remove(accountIdentity.token));
@@ -2016,7 +2091,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
           requestActors: true,
           friendJoinActor: true,
           readPositions: true,
-          devicePeers: directory.devicePeers(person.code, digest(token)),
+          ...directory.deviceDirectory(person.code, digest(token)),
           friendInbox: directory.friendInbox(person.code),
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
@@ -2062,7 +2137,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
       const mediaSend = input.generatedFiles !== undefined ||
         Array.isArray(input.content?.parts) && input.content.parts.some(part => part?.type === 'media');
       if ((mediaAction || mediaSend) && !session) throw mustLogin();
-      const accountAction = Object.hasOwn(cloudActions, input.action) || emailDiscoveryAction || sessionAction || mediaAction || Object.hasOwn(diningActions, input.action) ||
+      const accountAction = input.action === 'device-rename' || Object.hasOwn(cloudActions, input.action) || emailDiscoveryAction || sessionAction || mediaAction || Object.hasOwn(diningActions, input.action) ||
         ['contact-preferences-set', 'read-position', 'conversation-read', 'message-history', 'conversation-preferences-set',
           'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt'].includes(input.action);
       if (accountAction && !session) throw mustLogin();
@@ -2207,10 +2282,13 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
       if (typeof input.code === 'string' && input.code.startsWith('DV-') &&
           ['messages', 'message-history', 'send', 'read-position'].includes(input.action)) {
         if (!session) throw mustLogin();
-        return json(response, 200, directory.deviceConversation(code, digest(accountIdentity.token), input));
+        const conversation = directory.deviceConversation(code, digest(accountIdentity.token), input);
+        if (input.action === 'send') mobilePush.kick();
+        return json(response, 200, conversation);
       }
       let result;
       switch (input.action) {
+        case 'device-rename': result = directory.renameDevice(code, digest(accountIdentity.token), input); break;
         case 'contact-preferences-set': result = directory.setContactPreferences(code, input); break;
         case 'conversation-preferences-set': result = directory.setConversationPreference(code, input); break;
         case 'conversation-draft': result = { draft: directory.conversationDraft(code, input.key) }; break;

@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct RoomRowAction: Identifiable {
     enum Position { case leading, trailing, menu }
@@ -605,7 +606,24 @@ struct RoomAgentWelcome: View {
     }
 }
 
+struct RoomDeviceIcon: View {
+    let device: FriendState.DeviceIdentity
+    let current: Bool
+
+    var body: some View {
+        Image(systemName: device.icon)
+            .font(.body.weight(.medium))
+            .foregroundStyle(current ? Color.white : RoomTheme.secondaryText)
+            .frame(width: RoomDirectoryMetrics.portraitSize, height: RoomDirectoryMetrics.portraitSize)
+            .background(current ? RoomTheme.accent : RoomTheme.avatarSurface, in: .circle)
+            .accessibilityHidden(true)
+    }
+}
+
 struct RoomDevicePicker: View {
+    @State private var editing: FriendState.DeviceIdentity?
+    @State private var notificationStatus: UNAuthorizationStatus?
+    @Environment(\.scenePhase) private var phase
     let store: RoomStore
     let openChat: (RoomChat) -> Void
     @State private var presented = false
@@ -636,21 +654,82 @@ struct RoomDevicePicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("room-my-devices")
+        .onChange(of: store.claimedNoticeID) {
+            selectedID = nil
+            editing = nil
+            presented = false
+        }
         .sheet(isPresented: $presented, onDismiss: {
             defer { selectedID = nil }
             if let chat = store.deviceChats.first(where: { $0.id == selectedID }) { openChat(chat) }
         }) {
             NavigationStack {
                 let remaining = peers.filter { store.deviceOnline($0) != true }
-                List(online + remaining, id: \.code) { peer in
-                    Button {
-                        selectedID = peer.code
-                        presented = false
-                    } label: {
-                        row(peer)
+                List {
+                    if let device = store.currentDevice {
+                        Section {
+                            Button { editing = device } label: {
+                                HStack(spacing: 12) {
+                                    RoomDeviceIcon(device: device, current: true)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(verbatim: device.name).font(.body.weight(.semibold))
+                                        Text("This device").font(.subheadline.weight(.medium))
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "pencil").frame(width: 44, height: 44)
+                                }
+                                .foregroundStyle(RoomTheme.accent)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("room-device-current")
+                            if store.supportsRemoteNotifications, notificationStatus == .notDetermined || notificationStatus == .denied {
+                                Button {
+                                    if notificationStatus == .denied {
+                                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    } else {
+                                        Task {
+                                            try? await store.requestNotifications()
+                                            notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                                        }
+                                    }
+                                } label: {
+                                    Label("Enable notifications", systemImage: "bell")
+                                }
+                                .accessibilityIdentifier("room-device-notifications")
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("room-device-\(peer.code)")
+                    Section {
+                        ForEach(online + remaining, id: \.code) { peer in
+                            HStack(spacing: 0) {
+                                Button {
+                                    selectedID = peer.code
+                                    presented = false
+                                } label: { row(peer) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("room-device-\(peer.code)")
+                                if store.currentDevice != nil {
+                                    Button { editing = peer.identity } label: {
+                                        Image(systemName: "pencil").frame(width: 44, height: 44).contentShape(.rect)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(RoomTheme.secondaryText)
+                                    .accessibilityLabel("Rename \(peer.name)")
+                                    .accessibilityIdentifier("room-device-rename-\(peer.code)")
+                                }
+                            }
+                        }
+                    }
+                }
+                .sheet(item: $editing) { device in
+                    RoomDeviceEditor(store: store, device: device)
+                }
+                .task(id: phase) {
+                    guard phase == .active else { return }
+                    notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
                 }
                 .contentMargins(.top, 8, for: .scrollContent)
                 .navigationTitle("My devices")
@@ -661,7 +740,7 @@ struct RoomDevicePicker: View {
                     }
                 }
                 .task { await store.refreshFriendDirectory() }
-                .onChange(of: store.devicePeers.isEmpty) { if store.devicePeers.isEmpty { presented = false } }
+                .onChange(of: store.accountSessionID) { presented = false }
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -676,18 +755,20 @@ struct RoomDevicePicker: View {
     private func row(_ peer: FriendState.DevicePeer) -> some View {
         let online = store.deviceOnline(peer)
         let names = store.deviceAgents(peer.code).map(\.name)
-        let icon = ["mac": "desktopcomputer", "iphone": "iphone", "ipad": "ipad", "browser": "globe"][peer.kind]
+        let repeated = peer.baseName != nil || store.devicePeers.contains { $0.name == peer.name && $0.code != peer.code }
         return HStack(spacing: 12) {
-            Image(systemName: icon ?? "display").foregroundStyle(RoomTheme.accent)
-                .frame(width: 40, height: 40).background(RoomTheme.avatarSurface, in: .circle)
-                .accessibilityHidden(true)
+            RoomDeviceIcon(device: peer.identity, current: false)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: peer.name).font(.body.weight(.medium)).lineLimit(2)
                 HStack(spacing: 6) {
                     dot(online == true)
                     Text(online.map { $0 ? String(localized: "Online") : String(localized: "Offline") }
                          ?? String(localized: "Unknown")).layoutPriority(1)
-                    if !names.isEmpty { Text(verbatim: "· " + names.joined(separator: ", ")).lineLimit(1) }
+                    if repeated, let date = peer.signedInAt {
+                        Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption).lineLimit(2)
+                    } else if !names.isEmpty {
+                        Text(verbatim: "· " + names.joined(separator: ", ")).lineLimit(1)
+                    }
                 }
                 .font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
             }
@@ -695,9 +776,72 @@ struct RoomDevicePicker: View {
             if peer.unread {
                 Image(systemName: "envelope.fill").foregroundStyle(RoomTheme.accent).accessibilityLabel("Unread")
             }
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
         .contentShape(.rect)
+    }
+}
+
+private struct RoomDeviceEditor: View {
+    let store: RoomStore
+    let device: FriendState.DeviceIdentity
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var problem: String?
+    @State private var saving = false
+    @FocusState private var focused: Bool
+
+    private var valid: Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !saving && !trimmed.isEmpty && trimmed != device.alias &&
+            ((try? JSONEncoder().encode(trimmed).count) ?? 97) <= 96
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Device name", text: $name)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit { if valid { save(name) } }
+                        .accessibilityIdentifier("room-device-name")
+                    if !device.alias.isEmpty {
+                        Button("Use default name") { save("") }
+                            .accessibilityIdentifier("room-device-reset")
+                    }
+                } footer: {
+                    Text("This name appears on all your devices.")
+                }
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }
+            .disabled(saving)
+            .navigationTitle("Rename device")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save(name) }.disabled(!valid).accessibilityIdentifier("room-device-save")
+                }
+            }
+            .onAppear {
+                name = device.alias.isEmpty ? (device.baseName ?? device.name) : device.alias
+                focused = true
+            }
+        }
+        .interactiveDismissDisabled(saving)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save(_ value: String) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await store.renameDevice(device, name: value)
+                dismiss()
+            } catch { problem = error.localizedDescription }
+        }
     }
 }
