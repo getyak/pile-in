@@ -1,4 +1,3 @@
-import { Pip, feedbackContact } from "./FeedbackChat";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import type { DeviceIdentity, DevicePeer } from "./DeviceChats";
@@ -776,7 +775,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   onConversationReady?: (key: string) => void;
   workspaceChat?: WorkspaceFriendChat;
   onOpenChat?: (person: Person) => void;
-  webWorkspace?: { groupId?: string; onFeedback?: () => void; onOpenChat?: (person: Person) => void; onOpenGroup?: (groupId: string) => void; onCloseChat?: () => void };
+  webWorkspace?: { groupId?: string; onOpenChat?: (person: Person) => void; onOpenGroup?: (groupId: string) => void; onCloseChat?: () => void };
   renderAgentList?: (value: { publishedAgents?: ProfileAgent[]; otherAgents?: ProfileAgent[]; busy: boolean;
     onToggle: (contactId: string, visible: boolean) => void; onHide: (agentId: string) => void }) => ReactNode;
   matrix?: {
@@ -1252,11 +1251,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const favoriteFirst = (a: { person: Person }, b: { person: Person }) =>
     Number(Boolean(preferences.get(b.person.code)?.favorite)) - Number(Boolean(preferences.get(a.person.code)?.favorite));
   const contactName = (person: Person) => preferences.get(person.code)?.alias || person.name;
-  const listedFriends = [
-    ...accepted.filter(contactVisible),
-    ...(webDirectory && webWorkspace?.onFeedback && "pip 产品反馈 產品回饋 feedback フィードバック".includes(directoryTerm)
-      ? [{ person: feedbackContact, support: true }] : []),
-  ].sort((a, b) => favoriteFirst(a, b) || contactName(a.person).localeCompare(contactName(b.person)));
+  const listedFriends = accepted.filter(contactVisible).sort((a, b) => favoriteFirst(a, b) || contactName(a.person).localeCompare(contactName(b.person)));
   const listedSocialContacts = socialContacts.filter(contactVisible).sort(favoriteFirst);
   const hasHiddenContacts = [...accepted, ...socialContacts].some(item => preferences.get(item.person.code)?.hidden);
   const socialEnabled = Boolean(state?.socialProfile);
@@ -1359,11 +1354,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         </div>)}
       </section>}
       {(!directoryTerm || listedFriends.length > 0) && <section className="friends-list" aria-label={t("friends.list.friendsTitle")}><h3>{t(matrix ? "friends.list.legacyFriends" : "contacts.group.sectionFriends")}</h3>
-        {listedFriends.length ? listedFriends.map(item => "support" in item ? <div key={item.person.code} className="friends-row">
-          <button className="friends-person" type="button" onClick={webWorkspace?.onFeedback} data-testid="friends-open-pip">
-            <span className="friends-portrait-label"><Pip /><strong>Pip</strong></span>
-          </button>
-        </div> : <div key={item.person.code} className="friends-row">
+        {listedFriends.length ? listedFriends.map(item => <div key={item.person.code} className="friends-row">
           <button type="button" className="friends-person" onClick={() => openMessage(item.person)} data-testid={`friends-open-${item.person.code}`}><span className="friends-portrait-label"><Avatar contact={friendPersonPortrait(item.person.code, contactName(item.person))} size="small" /><span><strong>{contactName(item.person)}</strong><small>{item.person.code}</small></span></span></button>
           {confirmRemove === item.person.code ? <div className="friends-actions"><button type="button" className="friends-text" onClick={() => setConfirmRemove(null)}>{t("common.cancel")}</button><button type="button" className="friends-button" disabled={busy} onClick={() => void respond(item, "remove")}>{t("matrixconversations.friends.confirmRemove")}</button></div> :
             <div className="friends-actions">

@@ -330,6 +330,7 @@
 .web-inbox-row .web-conversation-options summary { grid-area: 1 / 2; align-self: center; margin-inline-end: 4px; width: 32px; height: 32px; }
 @media (hover: hover) {
   .web-inbox-row:not(:hover):not(:focus-within) .web-conversation-options:not([open]) summary { opacity: 0; }
+  .web-inbox-row:not(:hover):not(:focus-within):has(.web-conversation-options:not([open])) > a { padding-inline-end: 10px; }
 }
 .web-conversation-option-actions { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 6px 8px; grid-column: 1 / -1; }
 .web-conversation-options-header { position: relative; flex: none; }

@@ -464,9 +464,7 @@ final class RoomStore {
     var serviceChats: [RoomChat] {
         guard officialAccount else { return [] }
         var rows: [RoomChat] = []
-        if offersFeedback {
-            rows.append(RoomChat(id: RoomChat.feedbackID, title: "Pip", summary: "", kind: .friend, time: feedbackTime, unreadCount: 0))
-        }
+        if let feedbackChat { rows.append(feedbackChat) }
         if communityRoomID != nil {
             rows.append(RoomChat(id: RoomChat.communityID, title: "来都来了", summary: "", kind: .group, time: nil, unreadCount: 0))
         }
@@ -479,7 +477,46 @@ final class RoomStore {
             && ["app.pilein.im", "agentroom-friends.roamorrow.com"].contains(owner.origin.host ?? "")
     }
 
-    func feedback(_ action: String, fields: [String: String], sessionID: UUID) async throws -> FeedbackHistory {
+    var feedbackChat: RoomChat? {
+        guard canReportFeedback else { return nil }
+        return RoomChat(id: RoomChat.feedbackID, title: "Pile In 反馈小助手", summary: "", kind: .agent, time: feedbackTime, unreadCount: 0)
+    }
+
+    private(set) var feedbackHistory: FeedbackHistory?
+    private var feedbackWrite: UUID?
+    var feedbackBusy: Bool { feedbackWrite != nil || feedbackHistory?.processing == true }
+
+    private func updateFeedback(_ action: String, fields: [String: String], sessionID: UUID) async throws {
+        guard let chat = feedbackChat, let owner = session?.name, feedbackWrite == nil else { throw CancellationError() }
+        let request = UUID()
+        if action != "feedback-view" { feedbackWrite = request }
+        agentDetailLoads[chat.id] = request
+        defer {
+            if feedbackWrite == request { feedbackWrite = nil }
+            if agentDetailLoads[chat.id] == request { agentDetailLoads[chat.id] = nil }
+        }
+        let history = try await feedback(action, fields: fields, sessionID: sessionID)
+        guard agentDetailLoads[chat.id] == request else { throw CancellationError() }
+        guard feedbackHistory != history || messages[chat.id] == nil else { return }
+        feedbackHistory = history
+        messages[chat.id] = history.timeline(owner: owner, agent: chat.title)
+    }
+
+    func decideIssue(_ item: FeedbackHistory.Item, publish: Bool, sessionID: UUID) async {
+        guard sessionID == accountSessionID, !feedbackBusy, item.state == "draft",
+              let current = feedbackHistory?.items.first(where: { $0.id == item.id }),
+              current.state == "draft", current.title == item.title, current.body == item.body else { return }
+        var fields = ["id": item.id, "decision": publish ? "confirm" : "cancel"]
+        if publish {
+            fields["reviewedTitle"] = item.title
+            fields["reviewedBody"] = item.body
+        }
+        await perform(default: ()) {
+            try await self.updateFeedback("feedback-decide", fields: fields, sessionID: sessionID)
+        }
+    }
+
+    private func feedback(_ action: String, fields: [String: String], sessionID: UUID) async throws -> FeedbackHistory {
         guard sessionID == accountSessionID, canReportFeedback, let current = account else { throw CancellationError() }
         let service = FriendsTransport(http: http, origin: current.origin)
         var payload = fields
@@ -2052,6 +2089,12 @@ final class RoomStore {
     @discardableResult
     func loadMessages(chat: RoomChat) async -> Bool {
         guard !Task.isCancelled, let current = account else { return false }
+        if chat.id == RoomChat.feedbackID {
+            do {
+                try await updateFeedback("feedback-view", fields: [:], sessionID: accountSessionID)
+                return true
+            } catch { return false }
+        }
         if !loadedDirectory, chat.id.hasPrefix("workspace/"), threadRoutes[chat.id] == nil {
             _ = await refreshDirectory(current)
             guard !Task.isCancelled, account?.token == current.token else { return false }
@@ -3794,6 +3837,12 @@ final class RoomStore {
         let key = "message/" + chat.id
         return await perform(default: false, receiptKey: key) {
             let receipt = try self.receipt(key, material: trimmed, proposedID: proposedID)
+            if chat.id == RoomChat.feedbackID {
+                try await self.updateFeedback("feedback-send", fields: ["text": trimmed, "clientId": receipt],
+                                              sessionID: self.accountSessionID)
+                self.finishReceipt(key)
+                return true
+            }
             if self.receipts[key]?.agentText?.durable == true {
                 return try await self.transferAgentMessage(chat, account: current, enqueue: true)
             }
@@ -4935,7 +4984,7 @@ final class RoomStore {
         guard let preferences = conversationPreferences else { return nil }
         if chat.id.hasPrefix("DV-"), chat.devicePreferenceKey == nil { return nil }
         let key = chat.preferenceKey
-        if chat.kind == .agent, !chat.id.hasPrefix("shared/"), accountWorkspaceIndex[chat.id] == nil,
+        if chat.kind == .agent, !chat.isService, !chat.id.hasPrefix("shared/"), accountWorkspaceIndex[chat.id] == nil,
            !isInitialWorkspaceChat(chat.id) {
             guard let route = threadRoutes[chat.id], accountSources.contains(where: { $0.id == route.sourceId }) else { return nil }
             if let saved = preferences[key] { return saved }
@@ -5711,6 +5760,8 @@ final class RoomStore {
         removedPairedThreads = []
         discoveredMatrixConnections = []
         retiredSourceIds = []
+        feedbackHistory = nil
+        feedbackWrite = nil
         messages = [:]
         receipts = [:]
         pendingTextAttachments = [:]

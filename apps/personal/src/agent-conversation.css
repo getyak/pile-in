@@ -1,0 +1,38 @@
+.agent-portrait { flex: none; }
+.web-identity > .agent-portrait, .im-chat-identity .agent-portrait { width: 36px; height: 36px; }
+.agent-conversation .web-message.im-message { min-width: 0; max-width: min(680px, 86%); }
+.agent-conversation .web-message.incoming .im-bubble {
+  padding: 8px 14px;
+  background: var(--im-incoming, color-mix(in srgb, var(--web-ink) 6%, var(--web-panel)));
+  border-radius: 17px 17px 17px 7px;
+}
+.agent-conversation .web-message.outgoing { padding: 8px 14px; border-radius: 17px 17px 7px; }
+.agent-conversation .web-message .im-bubble { min-width: 0; overflow-wrap: anywhere; }
+.agent-conversation .web-message .im-icon, .agent-turn-actions .im-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; padding: 4px; color: inherit; background: transparent; border-radius: 7px;
+}
+.agent-conversation .web-message .im-icon:hover { background: rgb(128 128 128 / 14%); }
+.agent-question { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-question time { font-size: 11px; margin-inline-start: 10px; opacity: .8; user-select: none; }
+.im-message.outgoing:has(.agent-question) .im-icon,
+.agent-conversation .web-user-message .im-icon { float: inline-end; margin-inline-start: 4px; }
+.agent-turn-actions { float: inline-end; }
+.agent-notice { display: block; color: var(--im-muted, var(--web-muted)); text-align: center; margin-block: 14px; font-size: 12px; }
+.agent-tool-card {
+  display: grid; gap: 10px; max-width: 35rem; min-width: 0;
+  margin: 6px 0 16px; padding: 15px 16px; border-radius: 16px;
+  background: var(--im-paper, var(--web-panel)); border: 1px solid var(--im-line, var(--web-line));
+  overflow-wrap: anywhere; font-size: 14px; line-height: 1.5;
+}
+.agent-tool-card small { color: var(--im-muted, var(--web-muted)); font-size: 12px; }
+.agent-tool-card strong { font-weight: 620; font-size: 16px; }
+.agent-tool-card > div { white-space: pre-wrap; }
+.agent-tool-card footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.agent-tool-card button {
+  color: inherit; border: 0; background: var(--im-hover, var(--web-bg)); padding: 8px 14px;
+  border-radius: 10px; font: inherit; cursor: pointer;
+}
+.agent-tool-card .agent-tool-confirm { color: white; background: var(--im-outgoing, var(--web-filled, var(--web-accent))); }
+.agent-tool-card button:disabled { opacity: .55; cursor: default; }
+.agent-tool-card a { color: var(--im-blue, var(--web-accent)); }

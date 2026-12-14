@@ -442,14 +442,20 @@ struct RoomChatApprovalCard: View {
             .foregroundStyle(RoomTheme.accent)
             .frame(minHeight: 30)
         }
-        .padding(14)
+        .roomToolCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    func roomToolCard() -> some View {
+        self.padding(14)
         .background(RoomTheme.surface, in: .rect(cornerRadius: 20))
         .overlay {
             RoundedRectangle(cornerRadius: 20)
                 .strokeBorder(RoomTheme.attention.opacity(0.35), lineWidth: 1)
                 .allowsHitTesting(false)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
