@@ -55,6 +55,7 @@ struct RoomRootView: View {
             agentExcerptDraft = nil
             tab = .chats
         }
+        .onChange(of: visibleDeviceID, initial: true) { _, id in store.visibleDeviceChatID = id }
         .onChange(of: store.returningChat?.id) { _, _ in restoreChatIfAvailable() }
         .onChange(of: tab != .chats || !chatPath.isEmpty || sheet != nil) { _, navigating in
             if navigating { store.finishChatReturn() }
@@ -466,6 +467,12 @@ struct RoomRootView: View {
         inboxPath = [.sentRequests]
     }
 
+    private var visibleDeviceID: String? {
+        guard scenePhase == .active, sheet == nil else { return nil }
+        let id = (tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : nil)?.chatID
+        return id?.hasPrefix("DV-") == true ? id : nil
+    }
+
     private func showNotice(_ notice: RoomPushNotice) {
         pendingSentSession = nil
         guard store.session != nil else { return }
@@ -477,7 +484,7 @@ struct RoomRootView: View {
             sheet = nil
             tab = .inbox
             inboxPath = [.request(approval)]
-        case "friend", "group":
+        case "friend", "group", "device":
             sheet = nil
             tab = .chats
             chatPath.removeAll()
@@ -720,7 +727,7 @@ private struct RoomChatList: View {
                 }
                 .roomActiveFilterRow()
             }
-            if !showsArchived, query.isEmpty, filter == .all, !store.deviceChats.isEmpty {
+            if !showsArchived, query.isEmpty, filter == .all, store.currentDevice != nil || !store.deviceChats.isEmpty {
                 RoomDevicePicker(store: store, openChat: openChat)
                     .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 8, trailing: 14))
                     .listRowBackground(Color.clear)
@@ -928,9 +935,15 @@ private struct RoomChatRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
 
-        RoomDirectoryRowLayout(presence: chat.directoryPresence) {
-            RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.portraitSize,
-                       content: store.avatar(for: chat), store: store)
+        let device = store.devicePeers.first { $0.code == chat.id }
+        let presence = device.flatMap { store.deviceOnline($0) }.map { $0 ? RoomDirectoryPresence.online : .offline }
+        RoomDirectoryRowLayout(presence: presence ?? chat.directoryPresence) {
+            if let device {
+                RoomDeviceIcon(device: device.identity, current: false)
+            } else {
+                RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.portraitSize,
+                           content: store.avatar(for: chat), store: store)
+            }
         } details: {
             layout {
                 VStack(alignment: .leading, spacing: 3) {

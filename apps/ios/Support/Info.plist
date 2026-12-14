@@ -20,6 +20,7 @@
         </dict>
     </array>
     <key>AgentRoomFriendsURL</key><string>$(AGENTROOM_FRIENDS_URL)</string>
+    <key>DevicePreviewGroup</key><string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).notifications</string>
     <key>AgentRoomPushEnvironment</key><string>$(AGENTROOM_PUSH_ENV)</string>
     <key>NSCameraUsageDescription</key><string>Scan a Pile In friend invitation.</string>
     <key>NSMicrophoneUsageDescription</key><string>Use the microphone to dictate chat messages.</string>

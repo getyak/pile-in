@@ -1,5 +1,5 @@
 import { ForwardProvider } from "./MessageActions";
-import { DeviceChats } from "./DeviceChats";
+import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
@@ -581,11 +581,16 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       description: room.membership === "invited" ? t("webworkspace.row.invited") : undefined, status: room.membership,
       unread: room.membership === "joined" && unreadGroups.has(room.id), lastAt: room.lastMessageAt, preview: room.preview,
       symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
-    { kind: "person", title: "nav.contacts", rows: people.map(person => ({ id: person.code, name: person.name,
+    { kind: "person", title: "nav.contacts", rows: [
+      ...(devicePeers ?? []).filter(peer => peer.lastMessageAt !== undefined || peer.unread).map(peer => ({
+        id: peer.code, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
+        symbol: <DeviceIcon kind={peer.kind} />,
+      })),
+      ...people.map(person => ({ id: person.code, name: person.name,
       preferenceKey: `direct/${person.code}`,
       unread: unreadPeople.has(person.code), lastAt: directInbox.get(person.code)?.lastMessageAt,
       preview: directInbox.get(person.code)?.preview,
-      symbol: <Avatar contact={friendPersonPortrait(person.code, person.name)} size="small" /> })) },
+      symbol: <Avatar contact={friendPersonPortrait(person.code, person.name)} size="small" /> }))] },
     { kind: "shared", title: "webworkspace.section.shared", rows: shared.chats.flatMap(item => {
       const link = readFriendShareUrl(item.url, location.origin);
       if (link?.kind !== "card") return [];
@@ -615,7 +620,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     `${officialRow.name} Scout`.toLocaleLowerCase().includes(term);
   const hostedWelcomeEligible = Boolean(officialAgent?.hosted?.firstVisit && officialAgent.hosted.state === "ready");
   const hasPairedRuntime = runners.some(runner => !runner.revoked && runner.status !== "revoked");
-  const hasStartedConversation = Boolean(officialAgent?.readSequence || friendInbox?.direct.length || rooms.length ||
+  const hasStartedConversation = Boolean(officialAgent?.readSequence || friendInbox?.direct.length || devicePeers?.some(p => p.lastMessageAt) || rooms.length ||
     owned.threads.length || shared.chats.length || agents.some(agent => agent.readSequence));
   useEffect(() => {
     const canOpen = () => canOpenWelcome() && !inboxRef.current?.contains(document.activeElement);
@@ -738,7 +743,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       ...owned.threads.map(item => ({ key: `workspace/${item.sourceId}/${item.id}`, title: item.title + " · " + item.sourceName,
         open: () => go({ view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true }) })),
       ...agents.map(item => ({ key: "agent/" + item.id, title: "Agent · " + item.name, open: () => go({ view: "chats", agent: item.id }) })),
-      ...[...people, ...devicePeers ?? []].map(item => ({ key: "direct/" + item.code, title: item.name + " · " + item.code, open: () => go({ view: "chats", person: item.code }) })),
+      ...[...people, ...devicePeers ?? []].map(item => ({ key: "direct/" + item.code, title: item.code.startsWith("DV-") ? item.name : item.name + " · " + item.code, open: () => go({ view: "chats", person: item.code }) })),
       ...rooms.filter(room => room.membership === "joined").map(room => ({ key: "group/" + room.id, title: t("friends.groups.title") + " · " + room.title, open: () => openGroup(room.id) })),
       ...runners.filter(item => !item.revoked).map(item => ({ key: "runner/" + item.id, title: t("runner.title") + " · " + item.name, open: () => go({ view: "chats", runner: item.id }) })),
     ]}><main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !devicePeers?.length || undefined}

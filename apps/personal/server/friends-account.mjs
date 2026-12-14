@@ -54,6 +54,7 @@ export class FriendsAccounts {
     if (!sessionColumns.has('created_at')) this.db.exec('ALTER TABLE friend_login_sessions ADD COLUMN created_at INTEGER');
     if (!sessionColumns.has('device_kind')) this.db.exec('ALTER TABLE friend_login_sessions ADD COLUMN device_kind TEXT');
     if (!sessionColumns.has('device_name')) this.db.exec('ALTER TABLE friend_login_sessions ADD COLUMN device_name TEXT');
+    if (!sessionColumns.has('device_alias')) this.db.exec('ALTER TABLE friend_login_sessions ADD COLUMN device_alias TEXT');
     if (sendCode || providers.length) this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('account_login', 'required')").run();
     this.required = Boolean(this.db.prepare("SELECT 1 FROM settings WHERE key='account_login'").get());
   }
@@ -198,7 +199,7 @@ export class FriendsAccounts {
   }
 
   listSessions(code, current) {
-    return { sessions: this.db.prepare(`SELECT token_hash,browser,created_at,expires_at,device_kind,device_name
+    return { sessions: this.db.prepare(`SELECT token_hash,browser,created_at,expires_at,device_kind,coalesce(device_alias,device_name) AS device_name
       FROM friend_login_sessions WHERE code=? AND expires_at>? ORDER BY token_hash=? DESC, expires_at DESC LIMIT 100`)
       .all(code, this.directory.clock(), current).map(row => ({
         id: this.mac('session-view', row.token_hash), platform: row.browser ? 'browser' : 'desktop',

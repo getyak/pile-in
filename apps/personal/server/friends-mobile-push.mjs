@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from 'node:crypto';
+import { createCipheriv, createHmac, createPrivateKey, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:http2';
 import { APIError, digest } from './store.mjs';
@@ -32,6 +32,10 @@ export class FriendsMobilePush {
         token TEXT NOT NULL UNIQUE,
         PRIMARY KEY(session_hash)
       );
+      CREATE TABLE IF NOT EXISTS mobile_push_device_clients (
+        session_hash TEXT PRIMARY KEY REFERENCES mobile_push_devices(session_hash) ON DELETE CASCADE,
+        token TEXT NOT NULL, environment TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS mobile_push_group_devices (
         session_hash TEXT PRIMARY KEY REFERENCES mobile_push_devices(session_hash) ON DELETE CASCADE,
         token TEXT NOT NULL
@@ -58,15 +62,25 @@ export class FriendsMobilePush {
 
   get enabled() { return typeof this.send === 'function'; }
 
-  register(sessionToken, token, groupMessages) {
+  register(sessionToken, token, groupMessages, deviceMessages, pushEnvironment) {
     if (!this.enabled) throw new APIError(503, 'mobile_push_unconfigured', t('serverfriends.mobile.pushUnconfigured'));
     if (typeof token !== 'string' || !tokenPattern.test(token) || (groupMessages !== undefined && groupMessages !== 1)) throw invalid();
+    if (deviceMessages !== undefined || pushEnvironment !== undefined) {
+      if (deviceMessages !== 1 || !['development', 'production'].includes(pushEnvironment)) throw invalid();
+    }
     const sessionHash = digest(sessionToken);
     this.db.prepare('DELETE FROM mobile_push_devices WHERE token=? AND session_hash<>?').run(token, sessionHash);
     this.db.prepare(`
       INSERT INTO mobile_push_devices(session_hash,token) VALUES (?,?)
       ON CONFLICT(session_hash) DO UPDATE SET token=excluded.token
     `).run(sessionHash, token);
+    if (deviceMessages === 1) {
+      this.db.prepare(`INSERT INTO mobile_push_device_clients VALUES (?,?,?)
+        ON CONFLICT(session_hash) DO UPDATE SET token=excluded.token,environment=excluded.environment`)
+        .run(sessionHash, token, pushEnvironment);
+    } else {
+      this.db.prepare('DELETE FROM mobile_push_device_clients WHERE session_hash=?').run(sessionHash);
+    }
     if (groupMessages === 1) {
       this.db.prepare(`
         INSERT INTO mobile_push_group_devices VALUES (?,?)
@@ -107,11 +121,15 @@ export class FriendsMobilePush {
   }
 
   // The caller commits this outbox entry with the change it describes, then kicks delivery.
-  enqueue(owner, { kind, noticeId, sourceId, eventId }) {
+  enqueue(owner, { kind, noticeId, sourceId, eventId, target }) {
     if (!this.enabled || this.closed || this.conversationMuted(owner, kind, noticeId)) return;
     const now = this.clock();
     const group = kind === 'group';
-    const devices = this.db.prepare(`
+    const devices = kind === 'device' ? this.db.prepare(`
+      SELECT d.token,d.session_hash FROM mobile_push_device_clients d
+      JOIN friend_login_sessions s ON s.token_hash=d.session_hash
+      WHERE s.code=? AND s.expires_at>? AND d.session_hash=?
+    `).all(owner, now, target) : this.db.prepare(`
       SELECT d.token,d.session_hash FROM mobile_push_devices d JOIN friend_login_sessions s ON s.token_hash=d.session_hash
       LEFT JOIN mobile_push_group_devices g ON g.session_hash=d.session_hash AND g.token=d.token
       WHERE s.code=? AND s.expires_at>? AND (?=0 OR g.session_hash IS NOT NULL)
@@ -125,9 +143,9 @@ export class FriendsMobilePush {
     if (!approval && !result) {
       this.db.prepare('INSERT INTO mobile_push_message_events(receipt,message_id) VALUES (?,?)').run(receipt, eventId);
     }
-    const body = result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
+    const body = kind === 'device' ? t('serverfriends.mobile.pushDeviceMessage') : result ? t('serverfriends.mobile.pushAgentResult') : approval ? t('serverfriends.mobile.pushApprovalPending')
       : group ? t('serverfriends.mobile.pushGroupMessage') : t('serverfriends.mobile.pushFriendMessage');
-    const threadId = result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
+    const threadId = kind === 'device' ? noticeId : result ? 'sent-requests' : approval ? 'approvals' : group ? `group-${noticeId}` : 'friend-messages';
     const payload = {
       aps: { alert: { title: 'Pile In', body }, sound: 'default', 'thread-id': threadId },
       kind, noticeId, ...(sourceId && { sourceId }), recipientCode: owner, recipientService: digest(this.origin()),
@@ -169,9 +187,10 @@ export class FriendsMobilePush {
     const retryDelivery = deliveryTables.map(table => this.db.prepare(
       `UPDATE ${table} SET next_at=?,attempt=attempt+1 WHERE receipt=? AND token=?`));
     const registration = this.db.prepare(`
-      SELECT s.code,g.session_hash IS NOT NULL AS group_messages
+      SELECT s.code,g.session_hash IS NOT NULL AS group_messages,c.environment
       FROM mobile_push_devices d JOIN friend_login_sessions s ON s.token_hash=d.session_hash
       LEFT JOIN mobile_push_group_devices g ON g.session_hash=d.session_hash AND g.token=d.token
+      LEFT JOIN mobile_push_device_clients c ON c.session_hash=d.session_hash AND c.token=d.token
       WHERE d.session_hash=? AND d.token=? AND s.expires_at>?
     `);
     const publishedSource = this.db.prepare('SELECT 1 FROM mobile_sources WHERE owner=? AND source_id=?');
@@ -185,6 +204,11 @@ export class FriendsMobilePush {
       }
       const payload = JSON.parse(row.payload);
       const group = payload.kind === 'group';
+      if (payload.kind === 'device' && (!device.environment ||
+          !this.prepareDeviceAlert(device.code, row.session_hash, row.message_id, payload))) {
+        remove[row.queue].run(row.receipt, row.token);
+        continue;
+      }
       if ((payload.recipientCode !== undefined && payload.recipientCode !== device.code) ||
           this.conversationMuted(device.code, payload.kind, payload.noticeId) ||
           (group && !device.group_messages) ||
@@ -200,7 +224,7 @@ export class FriendsMobilePush {
       }
       let status;
       const collapseId = digest(JSON.stringify([row.receipt, row.token]));
-      try { status = await this.send(row.token, payload, collapseId); } catch { /* Keep the durable job for retry. */ }
+      try { status = await this.send(row.token, payload, collapseId, device.environment); } catch { /* Keep the durable job for retry. */ }
       if (this.closed) return;
       const retry = retryable(status) && retryDelays[row.attempt];
       if (retry) {
@@ -211,6 +235,25 @@ export class FriendsMobilePush {
       if (status === 410) this.db.prepare('DELETE FROM mobile_push_devices WHERE token=? AND session_hash=?').run(row.token, row.session_hash);
       remove[row.queue].run(row.receipt, row.token);
     }
+  }
+
+  // Re-check both endpoints and the exact unread message before every attempt.
+  // Only the destination's notification extension gets a preview key, never its login token.
+  prepareDeviceAlert(owner, recipient, messageId, payload) {
+    const row = this.db.prepare(`SELECT id,sender,created_at,substr(text,1,160) AS text
+      FROM device_messages WHERE id=? AND recipient=? AND seen=0`).get(messageId, recipient);
+    if (!row || this.directory.deviceTarget(owner, recipient, payload.noticeId) !== row.sender) return false;
+    const login = this.db.prepare('SELECT * FROM friend_login_sessions WHERE token_hash=?').get(row.sender);
+    if (!login) return false;
+    const sender = this.directory.deviceIdentity(owner, recipient, login);
+    const preview = JSON.stringify({ name: sender.name, sentAt: row.created_at, ...this.directory.devicePreview(row) });
+    const key = createHmac('sha256', recipient).update('pile-in/device-preview/v1').digest();
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, nonce);
+    cipher.setAAD(Buffer.from([payload.recipientService, owner, payload.noticeId].join('\n')));
+    payload.preview = Buffer.concat([nonce, cipher.update(preview, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
+    payload.aps['mutable-content'] = 1;
+    return true;
   }
 
   canReceiveMessage(recipient, scope, conversation, messageId) {
@@ -307,7 +350,10 @@ export function mobilePushFromEnv(env, options) {
   }
   if (!transport) return;
   const clock = options?.clock ?? Date.now;
-  return (token, payload, collapseId) => transport.send(token, payload, {
+  // A development-signed phone has a sandbox token even when it uses the live Friends service.
+  const sandbox = transport.environment === 'production'
+    ? applePushTransport({ ...env, AGENTROOM_APNS_ENV: 'sandbox' }, options) : transport;
+  return (token, payload, collapseId, environment) => (environment === 'development' ? sandbox : transport).send(token, payload, {
     'apns-topic': transport.topic, 'apns-push-type': 'alert', 'apns-expiration': String(Math.floor(clock() / 1000) + 3600),
     ...(typeof collapseId === 'string' && /^[a-f0-9]{64}$/.test(collapseId) && { 'apns-collapse-id': collapseId }),
   });

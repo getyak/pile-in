@@ -858,6 +858,13 @@
 "Sent" = "已发送";
 
 "My devices" = "我的设备";
+"This device" = "当前设备";
+"Rename %@" = "为 %@ 重命名";
+"Rename device" = "重命名设备";
+"Device name" = "设备名称";
+"Use default name" = "恢复默认名称";
+"This name appears on all your devices." = "名称会同步到你的所有设备。";
+"Couldn’t confirm this device name. Try again." = "未能确认设备名称，请重试。";
 "Open Agent chat" = "打开 Agent 对话";
 "Copy draft to Agent chat" = "复制草稿到 Agent 对话";
 "Copy to Agent chat" = "复制到 Agent 对话";

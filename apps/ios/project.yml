@@ -18,10 +18,13 @@ targets:
     platform: iOS
     dependencies:
       - package: MatrixRustSDK
+      - target: DeviceNotifications
+        embed: true
       - target: AgentRoomLiveActivity
         embed: true
     sources:
       - path: Sources
+      - path: NotificationShared
       - path: LiveActivityShared
       - path: Assets.xcassets
       - path: Support/zh-Hans.lproj
@@ -57,6 +60,23 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.getyak.agentroom.ios.liveactivity
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: LiveActivity/Info.plist
+        SKIP_INSTALL: YES
+  DeviceNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DeviceNotifications
+        excludes: [Info.plist]
+      - path: NotificationShared
+      - path: Support/zh-Hans.lproj
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.getyak.agentroom.ios.notifications
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: DeviceNotifications/Info.plist
         SKIP_INSTALL: YES
   AgentRoomUITests:
     type: bundle.ui-testing

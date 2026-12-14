@@ -51,6 +51,26 @@ final class RoomStore {
 
     private(set) var devicePeers: [FriendState.DevicePeer] = []
 
+    private(set) var currentDevice: FriendState.DeviceIdentity?
+    var visibleDeviceChatID: String?
+
+    func renameDevice(_ device: FriendState.DeviceIdentity, name: String) async throws {
+        guard let current = account, currentDevice?.code == device.code || devicePeers.contains(where: { $0.code == device.code })
+        else { throw CancellationError() }
+        let service = FriendsTransport(http: http, origin: current.origin)
+        let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        let fields = ["actorCode": current.profile.code, "code": device.code, "name": normalized]
+        let failure = RoomServerError(status: 409, message: String(localized: "Couldn’t confirm this device name. Try again."))
+        var problem: Error = failure
+        do {
+            _ = try await service.action(Success.self, "device-rename", token: current.token, fields: fields)
+        } catch { problem = error }
+        guard account?.token == current.token, let state = await refreshFriendsState(current) else { throw problem }
+        let alias = state.currentDevice?.code == device.code ? state.currentDevice?.alias :
+            state.devicePeers?.first(where: { $0.code == device.code })?.alias
+        guard alias == normalized else { throw problem }
+    }
+
     private var devicePresenceStale = false
 
     func deviceOnline(_ peer: FriendState.DevicePeer) -> Bool? {
@@ -1871,6 +1891,7 @@ final class RoomStore {
     }
 
     func canMarkRead(_ chat: RoomChat) -> Bool {
+        if chat.id.hasPrefix("DV-") { return canObserveFriendsRead(chat) }
         if conversationReads != nil { return canUseConversationRead(chat) && !pendingConversationReadActions.contains(chat.preferenceKey) }
         return switch chat.kind {
         case .friend: canObserveFriendsRead(chat)
@@ -1881,7 +1902,7 @@ final class RoomStore {
 
     func markRead(_ chat: RoomChat, sessionID: UUID) async {
         guard accountSessionID == sessionID, let current = account, canMarkRead(chat) else { return }
-        if conversationReads != nil {
+        if conversationReads != nil && !chat.id.hasPrefix("DV-") {
             if let action = conversationReadAction(for: chat, operation: .markRead) { await changeConversationRead(action) }
             return
         }
@@ -4653,7 +4674,7 @@ final class RoomStore {
     }
 
     private func canUseConversationRead(_ chat: RoomChat) -> Bool {
-        guard conversationReads != nil else { return false }
+        guard !chat.id.hasPrefix("DV-"), conversationReads != nil else { return false }
         switch chat.kind {
         case .friend:
             return canObserveFriendsRead(chat)
@@ -4844,7 +4865,7 @@ final class RoomStore {
     }
 
     func organization(of chat: RoomChat) -> RoomConversationPreference? {
-        guard let preferences = conversationPreferences else { return nil }
+        guard !chat.id.hasPrefix("DV-"), let preferences = conversationPreferences else { return nil }
         let key = chat.preferenceKey
         if chat.kind == .agent, !chat.id.hasPrefix("shared/"), accountWorkspaceIndex[chat.id] == nil,
            !isInitialWorkspaceChat(chat.id) {
@@ -5172,8 +5193,16 @@ final class RoomStore {
         let service = FriendsTransport(http: http, origin: current.origin)
         do {
             do {
-                _ = try await service.action(Success.self, "mobile-push-register", token: current.token,
-                                             fields: ["token": token], numbers: ["groupMessages": 1])
+                DevicePreview.prepare(sessionDigest: Self.fingerprint(current.token))
+                let environment = Bundle.main.object(forInfoDictionaryKey: "AgentRoomPushEnvironment") as? String ?? ""
+                do {
+                    _ = try await service.action(Success.self, "mobile-push-register", token: current.token,
+                        fields: ["token": token, "pushEnvironment": environment], numbers: ["groupMessages": 1, "deviceMessages": 1])
+                } catch let error as RoomServerError where error.status == 400 && error.code == "invalid_input"
+                    && account?.token == current.token {
+                    _ = try await service.action(Success.self, "mobile-push-register", token: current.token,
+                        fields: ["token": token], numbers: ["groupMessages": 1])
+                }
             } catch let error as RoomServerError where error.status == 400 && error.code == "invalid_input"
                 && account?.token == current.token {
                 // Older Friends servers accept only the device token.
@@ -5195,6 +5224,11 @@ final class RoomStore {
         var approvalAuthority: RoomApprovalNoticeAuthority?
         if notice.kind == "request-result" {
             guard await refreshFriendsState(current) != nil, sentAgentRequestsRevision != nil else { return }
+        } else if notice.kind == "device" {
+            guard await refreshFriendsState(current) != nil, isOpeningNotice(notice, sessionID: sessionID, account: current),
+                  let chat = deviceChats.first(where: { $0.id == notice.id }),
+                  await loadFriendMessages(chat, account: current),
+                  devicePeers.contains(where: { $0.code == notice.id }) else { return }
         } else if notice.kind == "friend" {
             guard let state = await refreshFriendsState(current), !Task.isCancelled, accountSessionID == sessionID,
                   account?.token == current.token, openingNotice == notice.presentationId,
@@ -5270,7 +5304,9 @@ final class RoomStore {
     }
 
     func chat(for notice: RoomPushNotice) -> RoomChat? {
-        guard noticeAccount(notice) != nil, notice.kind == "group" || notice.kind == "friend" else { return nil }
+        guard noticeAccount(notice) != nil else { return nil }
+        if notice.kind == "device" { return deviceChats.first { $0.id == notice.id } }
+        guard notice.kind == "group" || notice.kind == "friend" else { return nil }
         let kind: RoomChatKind = notice.kind == "group" ? .group : .friend
         return chats.first { $0.kind == kind && $0.id == notice.id }
     }
@@ -5279,7 +5315,10 @@ final class RoomStore {
         if notice.kind == "request-result" && (notice.id != "sent" || notice.recipientService == nil || notice.recipientCode == nil) {
             return nil
         }
-        guard let current = account, ["friend", "group", "approval", "request-result"].contains(notice.kind),
+        if notice.kind == "device" && (!notice.id.hasPrefix("DV-") || notice.recipientService == nil || notice.recipientCode == nil) {
+            return nil
+        }
+        guard let current = account, ["friend", "group", "device", "approval", "request-result"].contains(notice.kind),
               notice.recipientCode.map({ $0 == current.profile.code }) ?? (notice.kind != "group") else { return nil }
         if let fingerprint = notice.recipientService {
             guard notice.recipientCode == current.profile.code,
@@ -5472,6 +5511,8 @@ final class RoomStore {
         renderedAgentReadTails = [:]
         sharedReadHeads = [:]
         deviceChats = []
+        currentDevice = nil
+        visibleDeviceChatID = nil
         devicePeers = []
         devicePresenceStale = false
         friendPreviews = [:]
@@ -5493,6 +5534,7 @@ final class RoomStore {
         sourceStates = [:]
         sourceStateReads = .init()
         registeredPushToken = nil
+        DevicePreview.clear()
         noticeFocus = nil
         noticeApprovalAuthority = nil
         accountSources = []
@@ -6061,11 +6103,13 @@ final class RoomStore {
     }
 
     private func rebuild() {
+        currentDevice = contactState?.currentDevice
         let peers = (contactState?.devicePeers ?? []).filter { $0.code.hasPrefix("DV-") }
         if peers != devicePeers { devicePeers = peers }
         let devices = peers.map { peer in
-            RoomChat(id: peer.code, title: peer.name, summary: String(localized: "My devices"),
-                     kind: .friend, time: nil, unreadCount: peer.unread ? 1 : 0)
+            RoomChat(id: peer.code, title: peer.name,
+                     summary: peer.preview?.summary ?? messages[peer.code]?.last?.chatPreview ?? String(localized: "My devices"),
+                     kind: .friend, time: peer.lastMessageAt, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0))
         }
         if devices != deviceChats { deviceChats = devices }
         var contacts: [String: RoomAccount] = [:]
@@ -6245,6 +6289,7 @@ final class RoomStore {
         }
         if agents != nextAgents { agents = nextAgents }
         if sources != nextSources { sources = nextSources }
+        rows += devices.filter { $0.time != nil || $0.isUnread }
         publishChats(rows)
         if approvals != todo { approvals = todo }
     }

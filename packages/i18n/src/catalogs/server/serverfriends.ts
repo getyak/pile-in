@@ -123,6 +123,7 @@ const en = {
   "mobile.pushAgentResult": "Your Agent request has a new result",
   "mobile.pushApprovalPending": "One request is waiting for you",
   "mobile.pushGroupMessage": "A new friend group message arrived",
+  "mobile.pushDeviceMessage": "A new message from one of your devices",
   "mobile.pushFriendMessage": "A new friend message arrived",
 } as const;
 
@@ -241,6 +242,7 @@ export default {
     "mobile.pushAgentResult": "你的 Agent 申请有新结果",
     "mobile.pushApprovalPending": "有一条请求待处理",
     "mobile.pushGroupMessage": "收到一条好友群消息",
+    "mobile.pushDeviceMessage": "收到来自其他设备的消息",
     "mobile.pushFriendMessage": "收到一条好友消息",
   },
 
@@ -357,6 +359,7 @@ export default {
     "mobile.pushAgentResult": "你的 Agent 申請有新結果",
     "mobile.pushApprovalPending": "有一項請求待處理",
     "mobile.pushGroupMessage": "收到一則好友群組訊息",
+    "mobile.pushDeviceMessage": "收到來自其他裝置的訊息",
     "mobile.pushFriendMessage": "收到一則好友訊息",
   },
 
@@ -473,6 +476,7 @@ export default {
     "mobile.pushAgentResult": "Agent の申請に新しい結果があります",
     "mobile.pushApprovalPending": "処理待ちのリクエストが 1 件あります",
     "mobile.pushGroupMessage": "フレンドグループに新しいメッセージが届きました",
+    "mobile.pushDeviceMessage": "ほかのデバイスから新しいメッセージが届きました",
     "mobile.pushFriendMessage": "フレンドから新しいメッセージが届きました",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

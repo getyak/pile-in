@@ -16,6 +16,7 @@ struct AgentRoomApp: App {
     var body: some Scene {
         WindowGroup {
             RoomRootView(store: store)
+                .onAppear { delegate.store = store }
                 .task(id: phase) {
                     guard phase == .active else { return }
                     store.restoreAgentRunActivityContext()
@@ -48,11 +49,9 @@ struct AgentRoomApp: App {
                     guard let token = notice.object as? String else { return }
                     Task { await store.updatePushToken(token) }
                 }
-                .onReceive(delegate.$pendingNotice.compactMap { $0 }) { notice in
-                    Task { @MainActor in
-                        guard delegate.claimNotice(notice) else { return }
-                        await store.openNotice(notice)
-                    }
+                .onChange(of: store.session == nil ? nil : delegate.pendingNotice, initial: true) { _, notice in
+                    guard let notice, delegate.claimNotice(notice) else { return }
+                    Task { await store.openNotice(notice) }
                 }
         }
     }
@@ -89,6 +88,7 @@ struct RoomPushNotice: Equatable, Sendable {
 }
 
 private final class RoomAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
+    weak var store: RoomStore?
     @Published private(set) var pendingNotice: RoomPushNotice?
 
     func claimNotice(_ notice: RoomPushNotice) -> Bool {
@@ -129,6 +129,14 @@ private final class RoomAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list]
+        let info = notification.request.content.userInfo
+        if info["kind"] as? String == "device", let id = info["noticeId"] as? String {
+            let visible = await MainActor.run {
+                Task { await self.store?.refreshFriendDirectory() }
+                return self.store?.visibleDeviceChatID == id
+            }
+            if visible { return [] }
+        }
+        return [.banner, .list]
     }
 }
