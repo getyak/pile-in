@@ -16,7 +16,7 @@ export function officialWelcomeCard(event: MatrixEvent, roomId: string, includeO
     text: matrixContactCardBody(card, t("matrixclient.welcome.caption")), contactCard: card, welcomeContact: true };
 }
 
-export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: MatrixMessage[], roomId: string, ownMembership?: MatrixEvent, includeOtherJoins = false) {
+export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: MatrixMessage[], roomId: string, ownMembership?: MatrixEvent, includeOtherJoins = false, limit = 100) {
   const byId = new Map(messages.map(message => [message.id, message]));
   const introduced = new Set<string>();
   const timeline: MatrixMessage[] = [];
@@ -41,5 +41,5 @@ export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: M
     const later = timeline.findIndex(message => message.sentAt > ownCard.sentAt);
     timeline.splice(later < 0 ? timeline.length : later, 0, ownCard);
   }
-  return timeline.slice(-100);
+  return timeline.slice(-limit);
 }

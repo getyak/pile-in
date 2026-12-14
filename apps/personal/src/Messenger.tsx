@@ -1,3 +1,5 @@
+import { groupPortraits } from "./MatrixGroupInfo";
+import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
 import { useWarmInbox } from "./FriendsAccount";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
@@ -1492,7 +1494,7 @@ function Messenger() {
         title: matrixRoomName(room), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
         kind: room.kind === "group" ? "group" : "human", contact: room.kind === "group" ? undefined : matrixPeer(room),
         updatedAt: room.updatedAt, preview: room.lastMessage, fallback: room.kind === "group" ? translate("approvals.relationship.matrixGroup") : translate("chatlist.fallback.start"),
-        encrypted: room.kind === "group",
+        encrypted: room.kind === "group", members: groupPortraits(room),
         selected: matrixRoomId === room.id, onOpen: () => openMatrixRoom(room.id),
       })),
     ...matrix.agentConversations.map((row): ConversationEntry => {
@@ -1870,7 +1872,8 @@ function Messenger() {
     if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void submitComposer(); }
   };
 
-  const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label={translate("card.pending.label")} testId="im-message">
+  const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label={translate("card.pending.label")} testId="im-message"
+    group={thread?.kind === "group"} avatar={thread?.kind === "group" && <span className="im-self-avatar"><Avatar contact={ownerContact} size="small" /></span>}>
     <p className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto">{visiblePendingText.text}</p>
     {!(sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId) &&
       <p className="im-message-notice" role="status" data-testid="im-pending-chat-error">
@@ -2102,7 +2105,7 @@ function Messenger() {
       : screen === "chats" && openingGroup && !(activeMatrixRoom?.encrypted && activeMatrixRoom.membership === "join" && activeMatrixRoom.kind === "group") ? <>
         <header className="im-header">
           <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={() => { setMatrixRoomId(null); setMobileDetail(false); }}><ArrowLeft size={21} /></IconButton>
-          {focusControl}<div className="im-header-copy"><strong>来都来了</strong></div>
+          {focusControl}<Avatar group size="small" /><div className="im-header-copy"><strong>来都来了</strong></div>
         </header>
         <div className="friends-row" role="status" data-testid="im-group-connection">
           {managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"
@@ -2116,7 +2119,7 @@ function Messenger() {
               }}>{translate("common.retry")}</button>
             </>}
         </div>
-      </> : screen === "chats" && matrixRoomId ? <MatrixChat key={JSON.stringify([matrix.snapshot?.account?.mxid, matrixRoomId])} roomId={matrixRoomId}
+      </> : screen === "chats" && matrixRoomId ? <MatrixChat key={JSON.stringify([matrix.snapshot?.account?.mxid, matrix.snapshot?.account?.deviceId, matrixRoomId])} roomId={matrixRoomId}
         room={activeMatrixRoom} mxid={matrix.snapshot?.account?.mxid} deviceId={matrix.snapshot?.account?.deviceId} identityReady={matrix.snapshot?.account?.identityReady}
         contactDetailsOpen={matrixContactDetails} setContactDetailsOpen={setMatrixContactDetails} composerRef={matrixComposer} mediaDrafts={matrixMediaDrafts} toolbar={focusControl}
         ownName={ownerContact?.name} ownAgents={ownMatrixAgents} shareAgents={matrixCardAgents} shareContacts={matrixCardContacts} contactRooms={allMatrixRooms}
@@ -2160,6 +2163,9 @@ function Messenger() {
             portrait={<Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
             testId="im-chat-info" onOpen={() => thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
           <div className="im-header-actions">
+            {!thread && selected === "new" && <ChatHistory title={translate("messenger.header.organize")} rows={() => []} timeline={timeline} />}
+            {thread && <ThreadHistory thread={thread} contacts={contacts} timeline={timeline}
+              jump={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
             {!thread?.sharedAgent && canOpenAgentSharing(directContact) && <IconButton label={translate("messenger.contact.shareAgent")} testId="im-chat-agent-share" onClick={() => openAgentSharing(directContact.id)}><Link2 size={19} /></IconButton>}
             {thread?.kind === "group" && !thread.taskTeam && <IconButton label={translate("messenger.header.groupSharing")} testId="group-sharing-open" onClick={() => setPlayOpen(true)}><Users size={19} /></IconButton>}
             {thread?.kind === "direct" && !thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" &&

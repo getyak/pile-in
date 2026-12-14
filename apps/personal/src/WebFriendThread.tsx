@@ -65,13 +65,13 @@ export function WebFriendDate({ value }: { value: Date }) {
   return <div className="web-peer-date" data-testid="friends-message-date"><span>{peerMessageDay.format(value)}</span></div>;
 }
 
-export function WebFriendMessage({ body, quote, author, avatar, sentAt, mine, connected, continues, controls, details, testId, messageId, agentId }: {
-  body: ReactNode; quote?: ReactNode; author?: string; avatar?: ReactNode; sentAt: string; mine: boolean; connected: boolean; continues: boolean;
+export function WebFriendMessage({ group, body, quote, author, avatar, sentAt, mine, connected, continues, controls, details, testId, messageId, agentId }: {
+  group?: boolean; body: ReactNode; quote?: ReactNode; author?: string; avatar?: ReactNode; sentAt: string; mine: boolean; connected: boolean; continues: boolean;
   controls?: ReactNode; details?: ReactNode; testId: string; messageId: string; agentId?: string;
 }) {
   useI18n();
   const timestamp = new Date(sentAt);
-  return <article className={`web-peer-message${mine ? " mine" : ""}`} data-connected={connected || undefined} data-continues={continues || undefined}
+  return <article className={`web-peer-message${mine ? " mine" : ""}`} data-group={group || undefined} title={group && Number.isFinite(timestamp.getTime()) ? peerMessageTime.format(timestamp) : undefined} data-connected={connected || undefined} data-continues={continues || undefined}
     data-testid={testId} data-friend-message-id={messageId} data-agent-id={agentId} tabIndex={-1}>
     {avatar && <div className="web-peer-message-avatar">{avatar}</div>}
     <div className="web-peer-stack">
@@ -80,7 +80,7 @@ export function WebFriendMessage({ body, quote, author, avatar, sentAt, mine, co
         {quote}
         {/* The time ends the text flow, so it shares the last line the way Telegram writes it. */}
         <div className="web-peer-copy" dir="auto">{body}
-          {Number.isFinite(timestamp.getTime()) && <time className="web-peer-time" data-testid="web-peer-time" dateTime={sentAt}
+          {!group && Number.isFinite(timestamp.getTime()) && <time className="web-peer-time" data-testid="web-peer-time" dateTime={sentAt}
             title={`${peerMessageDay.format(timestamp)} ${peerMessageTime.format(timestamp)}`}>{peerMessageTime.format(timestamp)}</time>}
         </div>
         {details}

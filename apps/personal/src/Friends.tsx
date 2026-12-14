@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import type { DeviceIdentity, DevicePeer } from "./DeviceChats";
@@ -653,6 +654,15 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       </ChatComposer>
     </form>;
 
+  const searchHistory = <ChatHistory key={friend.code} title={friend.name} timeline={list} paging={history}
+    rows={() => messages.map(message => {
+      const mine = message.from === profile.code;
+      const files = friendMediaParts(message);
+      return { id: message.id, name: mine ? t("timeline.sender.you") : friend.name, at: message.createdAt,
+        portrait: friendPersonPortrait(message.from, mine ? profile.name : friend.name),
+        text: friendMessageDisplay(message, Boolean(message.image)), files: message.image
+          ? [...files, { name: t("webworkspace.preview.image"), kind: "image" }] : files };
+    })} />;
   return <section className={webThread ? "web-peer-chat" : workspace ? "friends-chat friends-workspace-chat" : "friends-chat"} data-testid="friends-chat" hidden={contact?.hidden}>
     {workspace ? <header className="im-header im-conversation-header">
       <button type="button" className="im-icon" aria-label={t("matrixconversations.chat.backToList")} data-testid="im-back" onClick={workspace.onBack}><ArrowLeft size={21} /></button>
@@ -660,12 +670,14 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       {contact ? <ConversationIdentity name={friend.name} portrait={portrait} status={t("friends.chat.direct")} className="im-chat-contact-trigger"
         testId="friends-chat-contact" onOpen={openContact} buttonRef={contact.buttonRef} opensDialog={false} />
         : <>{portrait}<div className="im-header-copy"><strong dir="auto">{friend.name}</strong><small>{t(device ? "devices.chats.title" : "friends.chat.direct")}</small></div></>}
+      {searchHistory}
     </header> : webThread
-      ? <WebFriendHeader name={friend.name} avatar={portrait} detail={t(device ? "devices.chats.title" : "friends.chat.directWithFriend")} backId="friends-chat-back" busy={busy} onBack={onBack}
+      ? <WebFriendHeader headerAction={searchHistory} name={friend.name} avatar={portrait} detail={t(device ? "devices.chats.title" : "friends.chat.directWithFriend")} backId="friends-chat-back" busy={busy} onBack={onBack}
           contactRef={contact?.buttonRef} onOpenContact={contact && openContact} />
       : <header className="friends-row">
       <button type="button" className="friends-button" onClick={onBack} disabled={busy} data-testid="friends-chat-back"><ArrowLeft size={16} />{t("contacts.group.sectionFriends")}</button>
       <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
+      {searchHistory}
     </header>}
     {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">{t("friends.chat.sendingTo", { name: friend.name, code: friend.code })}</p>}
     {webThread ? <WebFriendTimeline label={t("friends.chat.friendMessages")} list={list} follow={follow}>{timelineContent}</WebFriendTimeline>
@@ -1540,7 +1552,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       <button type="button" className="friends-button" onClick={webWorkspace?.onCloseChat} data-testid="friends-group-back"><ArrowLeft size={16} />{t("webworkspace.nav.chats")}</button>
       <FriendRooms rooms={[groupInvite]} allRooms={state.rooms} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
     </> : room ?
-      <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId])} groupId={room.groupId} requestedAgent={room.agentId}
+      <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId, state.rooms?.find(item => item.id === room.groupId)?.historyScope])} groupId={room.groupId} requestedAgent={room.agentId}
         groupHint={groupHints(state.rooms ?? []).get(room.groupId)}
         revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} webThread={Boolean(webWorkspace?.groupId)} sourceAgents={sourceAgents}
         listed={state.rooms?.some(candidate => candidate.id === room.groupId && candidate.membership === "joined")}

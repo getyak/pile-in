@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { quotedText, resolveMessages } from "./agent-quote";
 import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
 import { MessageActions, ForwardDraft } from "./MessageActions";
@@ -402,6 +403,10 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
       {desktopToolbar
         ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || t("webworkspace.chat.source.fallback")}</small></div>
         : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
+      <ChatHistory key={visibleThread?.id} title={title} timeline={timeline} limited={visibleThread?.truncated}
+        paging={{ hasMore: Boolean(thread?.historyCursor && thread.historyVersion), loading: readingOlder, older: loadEarlier }}
+        rows={() => (visibleThread?.messages ?? []).map(message => ({ id: message.id, text: message.text,
+          at: message.createdAt, name: message.role === "user" ? t("timeline.sender.you") : title }))} />
       {thread && <WebConversationOptions organization={organization} title={thread.title} inHeader
         conversation={`workspace/${sourceId}/${thread.id}`} />}
     </header>

@@ -729,3 +729,15 @@
 .im-recovery button { min-height: 36px; padding: 6px 16px; border-radius: 9px; color: var(--accent); background: var(--accent-soft); -webkit-app-region: no-drag; }
 .im-recovery button:hover { filter: brightness(.95); }
 .im-workspace-recovery { min-height: 100dvh; background: var(--paper); -webkit-app-region: drag; }
+
+.im-message.outgoing > :is(.im-self-avatar, .im-file-avatar-space) { order: 1; flex: none; align-self: flex-start; }
+.im-message.outgoing > .im-self-avatar { display: flex; padding-top: 4px; }
+.im-message.outgoing > .im-file-avatar-space { width: var(--im-small-avatar-size); }
+.im-message.im-group-message.outgoing > :is(.im-bubble, .im-bubble-stack) {
+  max-width: min(39rem, 85%, calc(100% - var(--im-small-avatar-size) - var(--im-message-column-gap)));
+}
+@media (hover: none) {
+  .im-message.im-group-message.outgoing { grid-template-columns: minmax(0, 1fr) var(--im-small-avatar-size); }
+  .im-message.im-group-message.outgoing > :is(.im-self-avatar, .im-file-avatar-space) { grid-column: 2; grid-row: 1; }
+  .im-message.im-group-message.outgoing > :is(.im-bubble, .im-bubble-stack) { max-width: 100%; }
+}

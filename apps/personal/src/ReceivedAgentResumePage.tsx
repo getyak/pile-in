@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { t } from "@agentstudio/i18n";
@@ -182,6 +183,9 @@ function ReadOnlyConversation({ actorCode, browserAuthEpoch, conversationId }: {
           <span><strong data-testid="agent-share-name">{card.name}<ChevronRight size={13} aria-hidden="true" /></strong>
             <small>{card.ownerName} · <bdi>{ownerCode}</bdi></small></span>
         </button>
+        <ChatHistory title={card.name} timeline={timeline} rows={() => view.messages.filter(message => message.status !== "withdrawn")
+          .map(message => ({ id: message.id, text: message.text, at: message.createdAt,
+            name: message.role === "agent" ? card.name : t("timeline.sender.you") }))} />
       </header>
       <div className="im-timeline" ref={timeline} role="region" aria-labelledby="agent-resume-title" data-testid="received-agent-resume-history">
         <div className="agent-share-resume-status">

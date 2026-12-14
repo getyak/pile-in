@@ -257,8 +257,6 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     const taskResult = !thread.kind || run?.groupTask || run?.mode === "local";
     // Only a settled outcome of that run, saved in this chat, can be handed back to the Agent that asked for it.
     const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
-    // A truncated result says where the rest is; this opens that record.
-    const receiptAction = !preview && ownerControls && run && message.runId === run.id && run.remoteReceipt !== undefined ? () => onRun(run, "details") : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
     const fileCards = (message.attachments || []).map((source, i) => <button type="button" className="im-attachment" key={source.id || i}
       data-testid="im-message-attachment" onClick={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{source.name}</strong></button>);
@@ -272,7 +270,9 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     }} />;
     return <><ChatBubble incoming={incoming} label={incoming ? t("timeline.bubble.replyOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourMessage")}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
-      avatar={incoming && group && <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>}
+      avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
+        <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
+      </span> : <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
       actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
         <ReplyAction onReply={() => onReply(message)} />
         <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
@@ -291,7 +291,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,
           name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || t("timeline.run.assistant") }))}
         onSelect={chooseReaction} />}>
-        {group && <div className="group-message-sender">{message.contactId === viewerId ? t("timeline.sender.you") : sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
+        {group && incoming && <div className="group-message-sender">{sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {message.noteStatistics
@@ -305,8 +305,6 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{t("timeline.skipped", { name: contact.name, reason: contact.reason })}</p>)}
         {continueAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-continue-with-result"
           onClick={continueAction.action}>{continueAction.label}</button></p>}
-        {receiptAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-open-receipt"
-          onClick={receiptAction}>{t("timeline.receipt.viewFull")}</button></p>}
         {(incomplete || message.deliveryState === "local_only" || noDispatch) && <p className="im-message-notice" role="status">
           {incomplete ? t("timeline.notice.incomplete") : noDispatch
             ? message.deliveryState === "local_only" ? t("timeline.notice.savedNotDispatched") : t("timeline.notice.notDispatched")
@@ -314,7 +312,7 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
         </p>}
     </ChatBubble>
       {fileCards.slice(fileOnly ? 1 : 0).map(file => <ChatBubble key={file.key} incoming={incoming} label={incoming ? t("timeline.bubble.fileOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourFile")}
-        testId="im-file-message" group={group} avatar={incoming && group && <span className="im-file-avatar-space" aria-hidden="true" />}>
+        testId="im-file-message" group={group} avatar={group && <span className="im-file-avatar-space" aria-hidden="true" />}>
         {file}
       </ChatBubble>)}
     </>;

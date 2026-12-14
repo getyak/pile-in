@@ -25,6 +25,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const room = { id: '!friend:example.test', title: 'Neo', kind: 'contact', membership: 'join', accepted: true, encrypted: true,
   peerMxid: '@neo:example.test', peerMembership: 'join', updatedAt: Date.now() };
 const group = { id: '!group:example.test', title: '周末计划', kind: 'group', membership: 'join', encrypted: true, updatedAt: room.updatedAt };
+group.portraits = [{ mxid: '@owner:example.test', name: '小雨' }, { mxid: room.peerMxid, name: 'Neo' }, { mxid: '@lin:example.test', name: '小林' }];
 const snapshot = { state: 'ready', account: { mxid: '@owner:example.test', deviceId: 'SYNTHETIC', homeserver: 'https://example.test' }, rooms: [room, group] };
 const publication = { agentId: 'researcher', name: '研究助手', avatar: null, capability: 'conversation', availability: 'ready',
   publicationId: 'published-researcher', publicationVersion: 1, targetKey: 'researcher-key', skills: ['文档摘要', '资料整理'] };
@@ -50,6 +51,13 @@ try {
       agentCard: { ...agentCard, publicationId: publication.publicationId } },
     { ...peerMessage, id: '$mention', sentAt: Date.now() + 2, text: '@Owner hello', mentionsMe: true },
   ];
+  const groupMessages = [
+    { ...peerMessage, id: '$plan', text: '周六去湖边走走？' },
+    { ...peerMessage, id: '$link', text: '集合地点 https://example.test/walk' },
+    { ...peerMessage, id: '$mine', sender: snapshot.account.mxid, text: '好，我带相机。' },
+    { ...peerMessage, id: '$route', sender: '@lin:example.test', senderName: '小林', text: '路线图我放在这儿了。' },
+  ];
+  const invites = [];
   const groupAgents = [
     { ownerMxid: snapshot.account.mxid, agentId: 'local-codex-test', enableEventId: '$enabled-weekend', name: '周末顾问', proactive: false },
     { ownerMxid: room.peerMxid, agentId: 'researcher', enableEventId: '$enabled-research', name: '研究助手', proactive: false },
@@ -63,6 +71,7 @@ try {
   let outgoing = [];
   let showAllFriendProfiles = true;
   await page.exposeFunction('fixtureMatrix', command => {
+    if (command.action === 'group-invite') invites.push(command);
     if (command.action === 'agent-view' && command.expectedAccount) accessReads.push(command);
     if (['send', 'own-agent-ask', 'agent-ask-in-room'].includes(command.action)) composerCommands.push(command);
     if (command.action === 'agent-ask-in-room') messages.push({
@@ -90,6 +99,10 @@ try {
     }
     return { ...snapshot, messages: command.action === 'timeline' && command.roomId === room.id ? messages : [],
       ...(command.roomId === group.id && { mentionableMxids: [room.peerMxid],
+        messages: command.history ? [{ ...peerMessage, id: '$old', text: '上次的集合地点', sentAt: peerMessage.sentAt - 86400000 }, ...groupMessages] : groupMessages,
+        hasEarlier: !command.history,
+        groupRoster: { joined: group.portraits, invited: [], canInvite: true,
+          requests: invites.length ? [] : [{ mxid: '@new:example.test', name: '小夏', requestId: '$knock' }] },
         groupParticipation: { proactive: groupProactive, canManage: true, canManageAgents: true, agents: groupAgents } }), ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
       { agents: { ...roster, cards: profiles?.length && publicationAvailable
         ? roster.cards.map(card => roomRepliesEnabled ? { ...card, roomReplies: true, ownerReadable: true } : card) : [], friendAgentProfiles: profiles, outgoing, showAllFriendProfiles } }) };
@@ -304,6 +317,42 @@ try {
   await closeCard.click();
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.getByTestId('matrix-room-row').filter({ hasText: group.title }).click();
+  await expect(page.getByTestId('matrix-group-title').getByTestId('im-group-avatar-collage')).toBeVisible();
+  await expect(page.getByTestId('matrix-message')).toHaveCount(4);
+  await expect(page.getByTestId('matrix-message').nth(1)).toHaveAttribute('data-continued', 'true');
+  await expect(page.getByTestId('matrix-group-message-sender-toggle')).toHaveCount(2);
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-chat.png') });
+  await page.getByTestId('matrix-group-title').click();
+  await page.getByTestId('group-member-search').fill('小林');
+  await expect(page.getByTestId('group-member-row')).toHaveCount(1);
+  await page.getByTestId('group-member-search').clear();
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-info.png') });
+  await page.getByTestId('matrix-group-requests').click();
+  await page.getByTestId('matrix-group-send-invite').click();
+  await expect.poll(() => invites.length).toBe(1);
+  assert.deepEqual(invites[0], { action: 'group-invite', roomId: group.id, mxid: '@new:example.test', requestId: '$knock',
+    expectedAccount: snapshot.account.mxid, expectedDeviceId: snapshot.account.deviceId });
+  await page.getByTestId('personal-modal-close').click();
+  await page.getByTestId('chat-history-open').click();
+  await page.getByTestId('chat-history-links').click();
+  await expect(page.getByTestId('chat-history-result')).toHaveCount(1);
+  await page.getByTestId('chat-history-all').click();
+  await page.getByTestId('chat-history-older').click();
+  await expect(page.getByTestId('chat-history-result')).toHaveCount(5);
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-search.png') });
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByTestId('chat-history-query').fill('集合地点');
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-search-narrow.png') });
+  await expect(page.getByTestId('chat-history-result')).toHaveCount(2);
+  await page.getByTestId('chat-history-date').fill('2020-01-01');
+  await expect(page.getByTestId('chat-history-result')).toHaveCount(0);
+  await page.getByTestId('chat-history-reset-date').click();
+  await page.getByTestId('chat-history-result').last().click();
+  await expect(page.getByTestId('matrix-message').first()).toBeFocused();
+  await expect(page.getByTestId('matrix-message').first()).toContainText('上次的集合地点');
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.emulateMedia({ colorScheme: 'light' });
   await composer.fill('@Neo');
   const groupFriend = page.getByTestId('matrix-mention-option').filter({ hasText: 'Neo' });
   await expect(groupFriend).toContainText('提及好友');

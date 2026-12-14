@@ -1,3 +1,4 @@
+import { ChatHistory } from "./ChatHistory";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { activeLocale, intlTag, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -403,6 +404,9 @@ export function AgentShareCard({ target }: { target: AgentCardShareTarget }) {
           <span><strong data-testid="agent-share-name">{card.name}<ChevronRight size={13} aria-hidden="true" /></strong><small>{t("card.shared.by", { owner: card.ownerName })}</small></span>
         </button>
         {!appWindow && <div className="friends-panel agent-share-header-actions">{desktopActions}</div>}
+        <ChatHistory title={card.name} timeline={list} rows={() => view.messages.filter(message => message.status !== "withdrawn")
+          .map(message => ({ id: message.id, text: message.text, at: message.createdAt,
+            name: message.role === "agent" ? card.name : t("timeline.sender.you") }))} />
       </header>
       {problem && <p role="alert" className="im-error-banner" data-testid="agent-share-error">{problem}</p>}
       <div className="im-timeline" role="log" aria-label={t("card.chat.messagesLabel")} data-testid="agent-share-timeline" ref={list} onScroll={event => {

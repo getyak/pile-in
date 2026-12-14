@@ -83,6 +83,14 @@ try {
   const lastResult = page.getByTestId('im-message-artifact').last();
   await expect(page.getByTestId('im-message-artifact')).toHaveCount(4);
   await expect(page.getByTestId('im-file-message').filter({ has: page.getByTestId('im-message-artifact') })).toHaveCount(4);
+  await page.getByTestId('chat-history-open').click();
+  await page.getByTestId('chat-history-files').click();
+  await page.getByTestId('chat-history-query').fill('SYNTHETIC.TS');
+  await expect(page.getByTestId('chat-history-result').first()).toContainText('synthetic.ts');
+  await page.getByTestId('chat-history-audio').click();
+  await expect(page.getByTestId('chat-history-result')).toHaveCount(0);
+  await page.getByTestId('chat-history-query').press('Escape');
+  await expect(page.getByTestId('chat-history')).toHaveCount(0);
   await lastResult.click();
   await expect(page.getByTestId('personal-reader')).toContainText('synthetic.ts');
   await expect(page.getByTestId('personal-reader-download')).toBeVisible();
