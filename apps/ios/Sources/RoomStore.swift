@@ -6036,3 +6036,15 @@ final class RoomStore {
         }
     }
 }
+
+extension RoomStore {
+    func cloudAction(_ action: String, actor: String, fields: [String: String] = [:],
+                     numbers: [String: Int] = [:]) async throws -> CloudReply {
+        guard let current = account, current.profile.code == actor else { throw CancellationError() }
+        let service = FriendsTransport(http: http, origin: current.origin)
+        let reply = try await service.action(CloudReply.self, "cloud-" + action, token: current.token,
+            fields: fields.merging(["actorCode": actor]) { _, new in new }, numbers: numbers)
+        guard account?.token == current.token, !Task.isCancelled else { throw CancellationError() }
+        return reply
+    }
+}

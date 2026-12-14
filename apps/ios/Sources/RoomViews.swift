@@ -1011,6 +1011,13 @@ private struct RoomAgentList: View {
         let mine = listed.filter { !$0.isShared }
         let shared = listed.filter(\.isShared)
         List {
+            if let code = store.session?.code {
+                NavigationLink {
+                    CloudAgentDirectory(store: store, actor: code).id(store.accountSessionID)
+                } label: {
+                    Label("Cloud Agents · OpenAI", systemImage: "cloud")
+                }.accessibilityIdentifier("room-cloud-agents")
+            }
             if let selection = activeAgentFilter {
                 RoomActiveFilter(selection: selection) {
                     filter = RoomAgentDirectoryFilter()

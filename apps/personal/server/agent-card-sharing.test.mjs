@@ -10,12 +10,12 @@ import { AgentCardHost } from './agent-card-host.mjs';
 import { APIError, PersonalStore } from './store.mjs';
 import { checkFriendsRelease } from '../../../dev/check-friends-release.mjs';
 
-async function fixture(t, sendPush) {
+async function fixture(t, sendPush, cloudOptions) {
   const temp = await mkdtemp(join(tmpdir(), 'agentroom-agent-cards-'));
   const codes = new Map();
   let now = Date.now();
   const options = {
-    dataDir: temp, sendPush, clock: () => now,
+    dataDir: temp, sendPush, cloudOptions, clock: () => now,
     sendCode: async (email, code) => { codes.set(email, code); },
   };
   let service = await openFriendsService(options);
@@ -1774,4 +1774,63 @@ test('a signed-in applicant gets one opaque notification per access decision', a
   for (const privateField of [requestId, conversationId, card.token, card.name, 'Private question', source.profile.code]) {
     assert.ok(!JSON.stringify(notice).includes(privateField));
   }
+});
+
+test('cloud connections stay owner-bound and expiry or revocation blocks delivery', async t => {
+  const secret = randomBytes(32).toString('hex');
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let calls = 0;
+  const f = await fixture(t, undefined, { fetch: async (url, options) => {
+    assert.ok(options.headers.Authorization === 'Bearer ' + secret);
+    assert.equal(options.redirect, 'error');
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'gpt-fixture' }] });
+    calls++;
+    started.resolve();
+    await pending.promise;
+    return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Late result' }] }] });
+  } });
+  const owner = await f.login('cloud-owner@example.test', true);
+  const friend = await f.login('cloud-friend@example.test', true);
+  const actorCode = owner.profile.code;
+  const recipient = friend.profile.code;
+  const own = (action, fields = {}) => f.ok(action, { actorCode, ...fields }, owner.auth);
+  const invite = await own('request', { code: recipient, version: 0 });
+  await f.ok('respond', { code: actorCode, version: invite.relationship.version, decision: 'accept' }, friend.auth);
+  const draft = { name: 'Research', model: 'gpt-fixture', clientId: randomUUID(), apiKey: secret };
+  assert.equal((await f.raw('cloud-create', { ...draft, actorCode, baseUrl: 'http://example.test' }, owner.auth)).status, 400);
+  const created = await own('cloud-create', draft);
+  const agentId = created.created;
+  assert.equal((await own('cloud-create', draft)).created, agentId);
+  assert.ok(!JSON.stringify(created).includes(secret));
+  assert.ok(!(await readFile(f.databasePath)).includes(secret));
+  const connectionId = created.connections[0].id;
+  assert.equal((await f.raw('cloud-models', { actorCode: recipient, connectionId }, friend.auth)).status, 400);
+  assert.equal((await f.raw('cloud-chat', { actorCode: recipient, agentId }, friend.auth)).status, 400);
+  const second = await own('cloud-create', { connectionId, name: 'Other', model: draft.model, clientId: randomUUID() });
+  assert.equal(second.connections.length, 1);
+  const share = async () => {
+    const { shares } = await own('cloud-share', { agentId, recipient, shareDuration: '1d', clientId: randomUUID() });
+    const cardId = shares[0].id;
+    const { invitation } = await f.ok('card-received-answer', { actorCode: recipient, cardId, decision: 'accept' }, friend.auth);
+    const token = invitation.url.split('#card=')[1];
+    const opened = await f.open({ token }, {}, friend.auth);
+    return { cardId, auth: opened.auth, fields: { token, conversationId: invitation.conversationId, clientId: randomUUID(), text: 'Hello' } };
+  };
+  const first = await share();
+  f.advance(86400001);
+  assert.notEqual((await f.raw('card-send', first.fields, first.auth)).status, 200);
+  assert.equal(calls, 0);
+  const next = await share();
+  await f.ok('card-send', next.fields, next.auth);
+  await started.promise;
+  await own('cloud-revoke', { agentId, cardId: next.cardId });
+  pending.resolve();
+  await own('cloud-delete', { agentId });
+  assert.equal((await own('cloud-delete', { agentId: second.created })).connections.length, 0);
+  assert.equal(calls, 1);
+  const db = new DatabaseSync(f.databasePath, { readOnly: true });
+  try {
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM agent_card_messages WHERE role='agent'").get().n, 0);
+  } finally { db.close(); }
 });

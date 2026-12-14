@@ -171,7 +171,7 @@ export class FriendsClient {
   }
 
   async call(input, signal, fixedPath, expectedSessionRef) {
-    const verifiedActor = Boolean(fixedPath) || verifiedActorActions.has(input?.action) ||
+    const verifiedActor = input?.action?.startsWith('cloud-') || Boolean(fixedPath) || verifiedActorActions.has(input?.action) ||
       (input?.action === 'respond' && input.actorCode !== undefined && Boolean(this.session));
     const sessionRef = verifiedActor ? this.requireSessionActor(input.actorCode) : this.session?.credentialRef;
     if (expectedSessionRef !== undefined && sessionRef !== expectedSessionRef) throw loginChanged();

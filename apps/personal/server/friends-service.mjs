@@ -24,6 +24,7 @@ import { configureFriendsProviders, FriendsProviderLogin, friendsProvidersFromEn
 import { FriendsManagedMatrix, isManagedDeviceId, managedMatrixFromEnv, managedMatrixPath, readManagedMatrixConfig, revokeManagedMatrixDevice } from './friends-managed-matrix.mjs';
 import { FriendsWelcomeMatrix, readWelcomeMatrixConfig, welcomeAttemptPattern, welcomeMatrixFromEnv, welcomeSessionPath } from './friends-welcome-matrix.mjs';
 import { FriendsManagedWebReservations } from './friends-managed-web-reservations.mjs';
+import { CloudAgents, cloudActions } from './cloud-agents.mjs';
 import { AgentCardSharing, agentCardActions, browserBoundAgentCardActions, publicAgentCardActions } from './agent-card-sharing.mjs';
 import { nativeAgentCardPortrait, nativeContactPhoto, nativePortraitBytes } from './native-agent-card-portrait.mjs';
 
@@ -127,6 +128,7 @@ const actionFields = {
   ...friendGroupActions,
   ...friendMediaActions,
   ...diningActions,
+  ...cloudActions,
   ...agentCardActions,
   ...ownedWorkspaceRelayActions,
 };
@@ -1459,7 +1461,7 @@ function staticFile(request, response, directory, pathname, welcomeFrameOrigin) 
   return true;
 }
 
-export async function openFriendsService({ dataDir, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
+export async function openFriendsService({ dataDir, cloudOptions, port = 0, origin: publicOrigin, legacyOrigin, staticDir, macDownloadUrl, clock = Date.now, proxyIpHeader = null, sendCode, managedMatrix, sendPush, liveActivityPush, iosAppId, providers, providerFetch, webAgents = [], directImageWrites = false, diningCatalogFile, matrixWebOrigin, legacyMatrixWebOrigin, matrixWebManagedEligibility = false, welcomeMatrix, welcomeMatrixFetch }) {
   // Desktop uses the request helpers from this module without running the standalone service.
   const { WebAgentService } = await import('./web-agents.mjs');
   const imageCodec = directImageWrites ? await import('./friends-direct-image-codec.mjs') : null;
@@ -1539,6 +1541,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
     throw error;
   }
   const agentCards = new AgentCardSharing(directory, accounts, ownedWorkspaceRelay);
+  const cloud = new CloudAgents(agentCards, dataDir, cloudOptions);
   directory.agentCards = agentCards;
   const buckets = new Map();
   const shutdown = new AbortController();
@@ -2058,7 +2061,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       const mediaSend = input.generatedFiles !== undefined ||
         Array.isArray(input.content?.parts) && input.content.parts.some(part => part?.type === 'media');
       if ((mediaAction || mediaSend) && !session) throw mustLogin();
-      const accountAction = emailDiscoveryAction || sessionAction || mediaAction || Object.hasOwn(diningActions, input.action) ||
+      const accountAction = Object.hasOwn(cloudActions, input.action) || emailDiscoveryAction || sessionAction || mediaAction || Object.hasOwn(diningActions, input.action) ||
         ['contact-preferences-set', 'read-position', 'conversation-read', 'message-history', 'conversation-preferences-set',
           'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt'].includes(input.action);
       if (accountAction && !session) throw mustLogin();
@@ -2128,6 +2131,13 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
         if (invitation.claims >= 20) throw unavailable();
         return json(response, 200, { person: directory.person(invitation.owner), socialProfile: directory.socialProfile(invitation.owner) });
       }
+      if (Object.hasOwn(cloudActions, input.action)) {
+        checkRate(buckets, 'cloud:' + session.code + ':' + input.action, input.action === 'cloud-chat' ? 120 : 30);
+        const result = await cloud.act(input, session, origin, () => {
+          if (accounts.session(accountIdentity)?.code !== session.code) throw loginChanged();
+        });
+        return json(response, 200, result);
+      }
       if (Object.hasOwn(agentCardActions, input.action)) {
         const limit = { 'card-view': 120, 'card-open': 24, 'card-send': 36, 'card-received-send-excerpt': 36, 'card-handoff': 12,
           'card-received-handoff': 12, 'card-work': 40 }[input.action] ?? 60;
@@ -2143,6 +2153,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
           browserSessionHash,
           checkCardRate: id => checkRate(buckets, `${input.action}:${id}:${actor}`, limit),
         });
+        if (['card-send', 'card-received-send-excerpt'].includes(input.action)) cloud.kick();
         if (input.action === 'card-decide' || input.action === 'card-access-answer') mobilePush.kick();
         if (input.action === 'card-preview' && input.nativePortrait === true && result.card?.profile?.avatar) {
           const portraitPng = await nativeAgentCardPortrait(result.card.profile.avatar);
@@ -2350,7 +2361,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       server.once('error', reject);
       server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
     });
-  } catch (error) { liveActivities.close(); mobilePush.close(); await webAgentService.close(); directory.db.close(); throw error; }
+  } catch (error) { liveActivities.close(); mobilePush.close(); await cloud.close(); await webAgentService.close(); directory.db.close(); throw error; }
   canonicalOrigin ||= `http://127.0.0.1:${server.address().port}`;
   const privateDataExpiry = setInterval(() => {
     try { directory.groups.dining.expire(); } catch { /* The expiry is enforced on read and delivery. */ }
@@ -2367,7 +2378,7 @@ export async function openFriendsService({ dataDir, port = 0, origin: publicOrig
       mobilePush.close();
       liveActivities.close();
       const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      await Promise.all([closed, webAgentService.close()]);
+      await Promise.all([closed, webAgentService.close(), cloud.close()]);
       directory.db.close();
     },
   };
@@ -2393,6 +2404,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     matrixWebManagedEligibility: process.env.AGENTROOM_WEB_MATRIX_MANAGED_ELIGIBILITY === '1',
     origin: process.env.AGENTROOM_FRIENDS_URL,
     legacyOrigin: process.env.AGENTROOM_FRIENDS_LEGACY_URL,
+    cloudOptions: { endpoints: (process.env.PILE_IN_RESPONSES_ENDPOINTS || '').split(',').filter(Boolean) },
     dataDir: process.env.AGENTROOM_FRIENDS_DATA_DIR || join(appDir, '..', '..', '.local', 'friends'),
     staticDir: process.env.AGENTROOM_FRIENDS_STATIC_DIR || join(appDir, 'dist'),
     macDownloadUrl: process.env.AGENTROOM_FRIENDS_MAC_DOWNLOAD_URL,

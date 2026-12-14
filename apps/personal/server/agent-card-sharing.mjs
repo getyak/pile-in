@@ -5,6 +5,8 @@ import { normalizeEmail } from './friends-account.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { t } from './i18n.mjs';
 
+// Native login device keys are always digests. Only the server worker owns this source.
+export const cloudCardDevice = 'cloud:responses';
 export const agentCardActions = {
   'card-create': ['clientId', 'localAgentId', 'name', 'description', 'audience', 'recipient', 'shareDuration', 'requireApproval', 'profile', 'onboarding', 'mobileSource'],
   'card-list': ['management'], 'card-inbox': [], 'card-revoke': ['cardId', 'localAgentId', 'mobileSource'],
@@ -875,6 +877,10 @@ export class AgentCardSharing {
       this.db.prepare('UPDATE agent_cards SET share_open_until=? WHERE id=?').run(expiresAt, cardId);
       this.db.prepare(`INSERT INTO agent_card_renewals(card_id,client_id,previous_expires_at,expires_at,created_at)
         VALUES (?,?,?,?,?)`).run(cardId, clientId, expectedExpiresAt, expiresAt, now);
+      if (card.device === cloudCardDevice) {
+        this.db.prepare(`UPDATE agent_card_conversations SET expires_at=? WHERE card_id=? AND account=? AND access='allowed'`)
+          .run(expiresAt, cardId, card.recipient);
+      }
       this.bumpInvitation(card);
       return { renewal: { cardId, previousExpiresAt: expectedExpiresAt, expiresAt } };
     });
@@ -905,6 +911,9 @@ export class AgentCardSharing {
   }
 
   friendshipRemoved(owner, recipient) {
+    // Re-adding a friend must not silently restore a paid connection.
+    this.db.prepare(`UPDATE agent_cards SET revoked=1 WHERE device=? AND audience='friend'
+      AND ((owner=? AND recipient=?) OR (owner=? AND recipient=?))`).run(cloudCardDevice, owner, recipient, recipient, owner);
     const cancelled = this.db.prepare(`UPDATE agent_card_jobs SET status='cancelled' WHERE status IN ('queued','running')
       AND conversation_id IN (
         SELECT c.id FROM agent_card_conversations c JOIN agent_cards a ON a.id=c.card_id
@@ -964,7 +973,8 @@ export class AgentCardSharing {
     const requiresApproval = guest || Boolean(card.require_owner_approval);
     this.db.prepare(`INSERT INTO agent_card_conversations(id,card_id,account,nickname,access,expires_at,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?)`).run(id, card.id, guest ? null : session.code, nickname,
-      requiresApproval ? 'unrequested' : 'allowed', requiresApproval ? null : Math.min(now + 30 * day, card.share_open_until ?? Infinity), now, now);
+      requiresApproval ? 'unrequested' : 'allowed', requiresApproval ? null : card.device === cloudCardDevice
+        ? card.share_open_until ?? 8_640_000_000_000_000 : Math.min(now + 30 * day, card.share_open_until ?? Infinity), now, now);
     if (!guest) this.directory.bump(card.owner, session.code);
     return this.conversation(id);
   }
