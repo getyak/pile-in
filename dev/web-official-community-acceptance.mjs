@@ -110,13 +110,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
   const browserErrors = [];
   page.on('pageerror', error => browserErrors.push(error.message));
-  let grant;
+  const isWelcomeSession = response => response.url() === friendsOrigin + '/api/friends/matrix-web/welcome-session' &&
+    response.request().method() === 'POST';
   const leases = [];
   page.on('response', async response => {
-    if (!response.url().endsWith('/matrix-web/welcome-session') || !response.ok() || response.request().method() !== 'POST') return;
+    if (!isWelcomeSession(response) || !response.ok()) return;
     try {
-      grant = await response.json();
-      leases.push(grant);
+      leases.push(await response.json());
     } catch {}
   });
   await page.goto(friendsOrigin + '/app');
@@ -128,10 +128,16 @@ try {
   await expect(page.getByTestId('friends-account-code')).toBeVisible();
   await page.getByTestId('friends-account-name').fill('跨服新朋友');
   await page.getByTestId('friends-account-code').fill(codes.get(email));
-  await page.getByTestId('friends-account-verify').click();
+  // The inbox link can paint before the encrypted frame completes its 8s binding and 12s grant requests.
+  const [sessionResponse] = await Promise.all([
+    page.waitForResponse(isWelcomeSession, { timeout: 45_000 }),
+    page.getByTestId('friends-account-verify').click(),
+  ]);
+  assert.equal(sessionResponse.status(), 200, 'The embedded frame must acquire its welcome session');
+  const grant = await sessionResponse.json();
   const community = page.getByTestId('web-official-welcome-link');
   await expect(community).toContainText('官方群聊', { timeout: 45_000 });
-  await expect.poll(() => grant?.roomId).toBe(room.roomId);
+  assert.equal(grant.roomId, room.roomId);
   const localId = grant.userId, deviceId = grant.deviceId;
   assert.equal(Object.hasOwn(grant, 'refresh_token'), false);
   assert(grant.validForMs > 0 && grant.validForMs <= 120_000);
