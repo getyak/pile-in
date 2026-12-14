@@ -1141,6 +1141,7 @@ struct FriendState: Decodable, Sendable {
         let kind: String
         let name: String
         let alias: String
+        let baseName: String?
         var id: String { code }
         var icon: String {
             ["mac": "laptopcomputer", "iphone": "iphone", "ipad": "ipad", "browser": "globe"][kind] ?? "display"
@@ -1158,11 +1159,12 @@ struct FriendState: Decodable, Sendable {
         }
         let online: Bool?
         let alias: String?
+        let baseName: String?
         let signedInAt: Date?
         let lastMessageAt: Date?
         let preview: Preview?
         let unreadCount: Int?
-        var identity: DeviceIdentity { .init(code: code, kind: kind, name: name, alias: alias ?? "") }
+        var identity: DeviceIdentity { .init(code: code, kind: kind, name: name, alias: alias ?? "", baseName: baseName) }
         let code: String
         let name: String
         let kind: String

@@ -654,6 +654,11 @@ struct RoomDevicePicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("room-my-devices")
+        .onChange(of: store.claimedNoticeID) {
+            selectedID = nil
+            editing = nil
+            presented = false
+        }
         .sheet(isPresented: $presented, onDismiss: {
             defer { selectedID = nil }
             if let chat = store.deviceChats.first(where: { $0.id == selectedID }) { openChat(chat) }
@@ -750,7 +755,7 @@ struct RoomDevicePicker: View {
     private func row(_ peer: FriendState.DevicePeer) -> some View {
         let online = store.deviceOnline(peer)
         let names = store.deviceAgents(peer.code).map(\.name)
-        let repeated = store.devicePeers.contains { $0.name == peer.name && $0.code != peer.code }
+        let repeated = peer.baseName != nil || store.devicePeers.contains { $0.name == peer.name && $0.code != peer.code }
         return HStack(spacing: 12) {
             RoomDeviceIcon(device: peer.identity, current: false)
             VStack(alignment: .leading, spacing: 4) {
@@ -820,7 +825,7 @@ private struct RoomDeviceEditor: View {
                 }
             }
             .onAppear {
-                name = device.alias.isEmpty ? device.name : device.alias
+                name = device.alias.isEmpty ? (device.baseName ?? device.name) : device.alias
                 focused = true
             }
         }

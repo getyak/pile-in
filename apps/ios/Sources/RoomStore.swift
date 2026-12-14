@@ -109,6 +109,7 @@ final class RoomStore {
     private(set) var incomingContact: RoomContactRoute?
     private(set) var incomingSharedCard: RoomSharedPreview?
     private(set) var noticeFocus: RoomPushNotice?
+    private(set) var claimedNoticeID: UUID?
     private(set) var friendsTimelineGeneration = 0
     private(set) var supportsFriendReplies = false
     private(set) var supportsFriendReactions = false
@@ -5225,10 +5226,13 @@ final class RoomStore {
         if notice.kind == "request-result" {
             guard await refreshFriendsState(current) != nil, sentAgentRequestsRevision != nil else { return }
         } else if notice.kind == "device" {
-            guard await refreshFriendsState(current) != nil, isOpeningNotice(notice, sessionID: sessionID, account: current),
-                  let chat = deviceChats.first(where: { $0.id == notice.id }),
-                  await loadFriendMessages(chat, account: current),
-                  devicePeers.contains(where: { $0.code == notice.id }) else { return }
+            // A foreground poll can advance the timeline while a notice opens. Verify the
+            // latest directory here and let the destination own its cancellable history load.
+            let prior = contactState?.revision
+            let fresh = await refreshFriendsState(current)
+            guard fresh != nil || contactState?.revision != prior,
+                  isOpeningNotice(notice, sessionID: sessionID, account: current),
+                  chat(for: notice) != nil else { return }
         } else if notice.kind == "friend" {
             guard let state = await refreshFriendsState(current), !Task.isCancelled, accountSessionID == sessionID,
                   account?.token == current.token, openingNotice == notice.presentationId,
@@ -5275,13 +5279,15 @@ final class RoomStore {
             noticeApprovalAuthority = nil
         }
         guard openingNotice == notice.presentationId else { return false }
-        if notice.kind == "request-result" {
-            return noticeAccount(notice) != nil && sentAgentRequestsRevision != nil
+        if notice.kind == "device", chat(for: notice) == nil { return false }
+        if notice.kind == "request-result", noticeAccount(notice) == nil || sentAgentRequestsRevision == nil {
+            return false
         }
         if notice.kind == "approval" {
             guard noticeAccount(notice) != nil, let target = notice.approvalTarget, let authority = noticeApprovalAuthority,
                   approval(for: target, expected: authority) != nil else { return false }
         }
+        claimedNoticeID = notice.presentationId
         return true
     }
 
@@ -5305,7 +5311,10 @@ final class RoomStore {
 
     func chat(for notice: RoomPushNotice) -> RoomChat? {
         guard noticeAccount(notice) != nil else { return nil }
-        if notice.kind == "device" { return deviceChats.first { $0.id == notice.id } }
+        if notice.kind == "device" {
+            guard devicePeers.contains(where: { $0.code == notice.id && $0.lastMessageAt != nil }) else { return nil }
+            return deviceChats.first { $0.id == notice.id }
+        }
         guard notice.kind == "group" || notice.kind == "friend" else { return nil }
         let kind: RoomChatKind = notice.kind == "group" ? .group : .friend
         return chats.first { $0.kind == kind && $0.id == notice.id }

@@ -950,6 +950,31 @@ class FriendDirectory {
       ...(row.created_at && { signedInAt: row.created_at }) };
   }
 
+  // Order collisions by sign-in time across the whole account, including this device.
+  // Peers can be online in a different order on every screen. Never persist a suffix.
+  deviceIdentities(owner, current, sessions) {
+    const identities = new Map();
+    const groups = new Map();
+    for (const row of [...sessions].sort((a, b) => a.created_at - b.created_at || a.token_hash.localeCompare(b.token_hash))) {
+      const identity = this.deviceIdentity(owner, current, row);
+      identities.set(row.token_hash, identity);
+      const group = groups.get(identity.name) ?? [];
+      group.push(identity);
+      groups.set(identity.name, group);
+    }
+    const names = new Set(groups.keys());
+    for (const [baseName, group] of groups) {
+      if (group.length < 2) continue;
+      let index = 0;
+      for (const identity of group) {
+        identity.baseName = baseName;
+        do { identity.name = baseName + ' (' + ++index + ')'; } while (names.has(identity.name));
+        names.add(identity.name);
+      }
+    }
+    return identities;
+  }
+
   deviceDirectory(owner, current) {
     const sessions = this.deviceSessions(owner);
     const self = sessions.find(row => row.token_hash === current) ?? this.db.prepare(
@@ -959,7 +984,8 @@ class FriendDirectory {
       UNION SELECT source_id FROM mobile_sources WHERE owner=? AND publisher_device=?`);
     const latest = this.db.prepare('SELECT seq,id,created_at,substr(text,1,200) AS text FROM device_messages WHERE sender=? AND recipient=? ORDER BY seq DESC LIMIT 1');
     const unread = this.db.prepare('SELECT count(*) AS n FROM device_messages WHERE sender=? AND recipient=? AND seen=0');
-    const currentDevice = this.deviceIdentity(owner, current, self);
+    const identities = this.deviceIdentities(owner, current, sessions);
+    const currentDevice = identities.get(current) ?? this.deviceIdentity(owner, current, self);
     const peers = sessions.includes(self) ? sessions.filter(row => row !== self) : [];
     const devicePeers = peers.map(row => {
       const peer = row.token_hash;
@@ -968,7 +994,7 @@ class FriendDirectory {
       const mine = (outgoing?.seq ?? 0) > (incoming?.seq ?? 0);
       const last = mine ? outgoing : incoming;
       const unreadCount = unread.get(peer, current).n;
-      return { ...this.deviceIdentity(owner, current, row), online: this.activeDevices.get(peer) > this.clock(),
+      return { ...identities.get(peer), online: this.activeDevices.get(peer) > this.clock(),
         sourceIds: row.browser ? [] : source.all(owner, row.device_key, owner, row.device_key).map(r => r.source_id),
         unread: unreadCount > 0, unreadCount, ...(last && { lastMessageAt: last.created_at, lastMessageId: last.id,
           preview: { ...this.devicePreview(last), mine } }) };

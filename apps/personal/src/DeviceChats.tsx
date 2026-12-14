@@ -6,7 +6,7 @@ import { useFriendsAccount } from "./FriendsAccount";
 import { friendAction, friendError } from "./friend-api";
 import "./device-chats.css";
 
-export type DeviceIdentity = { code: string; name: string; kind: string; alias?: string; signedInAt?: number };
+export type DeviceIdentity = { code: string; name: string; kind: string; alias?: string; baseName?: string; signedInAt?: number };
 export type DevicePeer = DeviceIdentity & {
   sourceIds: string[];
   unread: boolean;
@@ -26,7 +26,7 @@ function RenameDevice({ device, close }: { device: DeviceIdentity; close: () => 
   const { t } = useI18n();
   const { state, refresh, getSnapshot } = useFriendsAccount();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [name, setName] = useState(device.alias || device.name);
+  const [name, setName] = useState(device.alias || device.baseName || device.name);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const normalized = name.trim().normalize();
@@ -88,7 +88,7 @@ export function DeviceChats({ peers = [], open }: { peers?: DevicePeer[]; open: 
         <Pencil size={15} aria-label={t("devices.chats.rename")} />
       </button>}
       {rows.map(peer => {
-        const repeated = peer.signedInAt && peers.some(p => p.name === peer.name && p.code !== peer.code);
+        const repeated = peer.signedInAt && (peer.baseName || peers.some(p => p.name === peer.name && p.code !== peer.code));
         const status = error || peer.online === undefined ? t("devices.chats.unknown")
           : t(peer.online ? "contacts.presence.online" : "contacts.presence.offline");
         return <div className="device-choice" key={peer.code}>

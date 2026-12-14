@@ -1348,8 +1348,16 @@ test('device names sync in both directions, survive metadata refresh and cannot 
   const { devicePeers: [mobile], revision } = await mac.state();
   assert.equal(mobile.name, 'iPhone');
   const rename = (client, code, name) => client.act({ action: 'device-rename', actorCode: profile.code, code, name });
+  await rename(mac, desktop.code, 'iPhone');
+  const collision = await phone.state();
+  assert.equal(collision.currentDevice.name, 'iPhone (2)');
+  assert.equal(collision.currentDevice.baseName, 'iPhone');
+  assert.equal(collision.devicePeers[0].name, 'iPhone (1)');
+  assert.equal(collision.devicePeers[0].alias, 'iPhone');
+  assert.equal((await mac.state()).devicePeers[0].name, collision.currentDevice.name);
   await rename(mac, mobile.code, '旅行手机');
   assert.equal((await phone.state()).currentDevice.name, 'iPhone · 旅行手机');
+  assert.equal((await mac.state()).currentDevice.name, 'iPhone');
   assert.ok((await phone.state()).revision > revision);
   await rename(phone, computer.code, 'Studio');
   assert.equal((await mac.state()).currentDevice.name, 'Studio');

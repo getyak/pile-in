@@ -243,9 +243,8 @@ export class FriendsMobilePush {
     const row = this.db.prepare(`SELECT id,sender,created_at,substr(text,1,160) AS text
       FROM device_messages WHERE id=? AND recipient=? AND seen=0`).get(messageId, recipient);
     if (!row || this.directory.deviceTarget(owner, recipient, payload.noticeId) !== row.sender) return false;
-    const login = this.db.prepare('SELECT * FROM friend_login_sessions WHERE token_hash=?').get(row.sender);
-    if (!login) return false;
-    const sender = this.directory.deviceIdentity(owner, recipient, login);
+    const sender = this.directory.deviceIdentities(owner, recipient, this.directory.deviceSessions(owner)).get(row.sender);
+    if (!sender) return false;
     const preview = JSON.stringify({ name: sender.name, sentAt: row.created_at, ...this.directory.devicePreview(row) });
     const key = createHmac('sha256', recipient).update('pile-in/device-preview/v1').digest();
     const nonce = randomBytes(12);
