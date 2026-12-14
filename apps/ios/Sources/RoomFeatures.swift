@@ -78,6 +78,7 @@ struct RoomChatView: View {
     @State private var textAttachmentSendAttempt: UUID?
     @State private var textAttachmentError: String?
     @State private var confirmsDiscardingAttachmentRetry = false
+    @State private var pairedReactionPending = false
     @State private var reactionAttempt: ReactionAttempt?
     @State private var groupPinRequest: GroupPinRequest?
     @State private var groupPinJump: GroupPinJump?
@@ -182,8 +183,12 @@ struct RoomChatView: View {
     // A member sheet can obscure the newest message without removing the timeline.
     private var showingGroupDetails: Bool { showsGroupRoster || selectedMember != nil }
 
+    private var canInteractWithReactions: Bool {
+        isActiveChat && allowReadObservation && scenePhase == .active && !showingGroupDetails && viewingPhoto == nil
+    }
+
     private var reactionAccess: RoomFriendReactionContext? {
-        guard isActiveChat, allowReadObservation, scenePhase == .active, !showingGroupDetails, viewingPhoto == nil else { return nil }
+        guard canInteractWithReactions else { return nil }
         return store.friendReactionContext(in: chat)
     }
 
@@ -563,6 +568,14 @@ struct RoomChatView: View {
             switch sheet {
             case .attachments:
                 if isActiveChat { attachmentPanel(sessionID: store.accountSessionID) }
+            case .select(let request):
+                if shareableText(for: request) != nil {
+                    RoomSelectionPanel(rows: messages.compactMap(\.selectableRow), initial: request.messageID,
+                        destinations: forwardDestinations, resolve: { rows in
+                            guard isActiveChat, scenePhase == .active, request.sessionID == store.accountSessionID else { return nil }
+                            return RoomTextRow.resolve(rows, in: messages.compactMap(\.selectableRow))
+                        }, forward: stageForward)
+                }
             case .share(let request):
                 if let text = shareableText(for: request) {
                     RoomChatSharePanel(text: text, destinations: forwardDestinations) { destination in
@@ -1307,7 +1320,7 @@ struct RoomChatView: View {
                     guard isActiveChat, scenePhase == .active, request.sessionID == store.accountSessionID,
                           messages.contains(where: { $0.id == request.messageID && $0.text == request.text }) else { return }
                     UIPasteboard.general.string = request.text
-                } : nil, onShare: !message.text.isEmpty || message.friendImage != nil ? {
+                } : nil, onShare: message.selectableRow != nil || message.friendImage != nil ? {
                     if let photoScope, message.friendImage != nil {
                         photoViewer = RoomChatPhotoViewer(scope: photoScope, messageID: message.id)
                     } else if shareableText(for: request) != nil {
@@ -1330,7 +1343,9 @@ struct RoomChatView: View {
                           load: { requestOlderHistory(context, replyID: message.id) })
                 }, pinAction: groupPinAction(for: message), grouping: grouping,
                 showsAvatar: endsGroup && !message.isMine, onAvatar: avatarAction(for: message),
-                colorsSenderName: chat.kind == .group, onExcerpt: excerptOrigin.map { origin in
+                colorsSenderName: chat.kind == .group, onSelect: message.selectableRow == nil ? nil : {
+                    if shareableText(for: request) != nil { composerSheet = .select(request) }
+                }, onExcerpt: excerptOrigin.map { origin in
                     {
                         guard canOfferAgentExcerpt, store.isCurrentAgentExcerptOrigin(origin) else { return }
                         excerptReview = RoomAgentExcerptReview(origin: origin, text: message.text)
@@ -1338,7 +1353,7 @@ struct RoomChatView: View {
                 })
         if let reactions, reactions.summary.total > 0 || reactions.unconfirmed {
             reactions
-                .disabled(reactionsDisabled)
+                .disabled(reactions.isDisabled)
         }
         if message.isMine, let run = message.trackableRun, run.phase?.isTerminal == false,
            store.canTrackAgentRun(in: chat) {
@@ -1365,9 +1380,20 @@ struct RoomChatView: View {
 
     private var reactionsDisabled: Bool { reactionAccess == nil || reactionAttempt != nil }
 
-    private func reactionControls(for message: RoomMessage) -> RoomFriendReactionMenu? {
+    private func reactionControls(for message: RoomMessage) -> RoomReactionMenu? {
+        if let values = message.pairedReactions {
+            return RoomReactionMenu(messageID: message.id, isMine: message.isMine, summary: RoomFriendReactionSummary(values, actorCode: "self"),
+                                    unconfirmed: false, isDisabled: pairedReactionPending || !canInteractWithReactions) { choice in
+                guard !pairedReactionPending, canInteractWithReactions else { return }
+                pairedReactionPending = true
+                Task {
+                    defer { pairedReactionPending = false }
+                    await store.updatePairedReaction(choice, on: message, in: chat)
+                }
+            }
+        }
         guard let context = store.friendReactionContext(in: chat), store.canReact(to: message.id) else { return nil }
-        return RoomFriendReactionMenu(message: message,
+        return RoomReactionMenu(messageID: message.id, isMine: message.isMine,
                                       summary: RoomFriendReactionSummary(message.friendReactions, actorCode: context.actorCode),
                                       unconfirmed: reactionAttempt?.messageID != message.id &&
                                           store.hasUnconfirmedFriendReaction(message.id, in: context),
@@ -1695,7 +1721,7 @@ struct RoomChatView: View {
             store.chats.first(where: { $0.kind == .friend && $0.id == friend.id })
                 ?? RoomChat(id: friend.id, title: friend.name, summary: "", kind: .friend, time: nil, unreadCount: 0)
         }
-        return (store.deviceChats + direct + store.chats.filter { $0.kind == .group })
+        return (store.deviceChats + direct + store.chats.filter { $0.kind != .friend })
             .filter { $0.id != chat.id && store.canStageForward(to: $0) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -1703,7 +1729,7 @@ struct RoomChatView: View {
     private func shareableText(for request: RoomChatShareRequest) -> String? {
         guard isActiveChat, request.sessionID == store.accountSessionID,
               let current = messages.first(where: { $0.id == request.messageID }), current.text == request.text,
-              current.friendImage == nil, !current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+              current.selectableRow != nil else { return nil }
         return current.text
     }
 
@@ -2063,8 +2089,9 @@ private struct RoomTextAttachmentLabel: View {
     }
 }
 
-private struct RoomFriendReactionMenu: View {
-    let message: RoomMessage
+struct RoomReactionMenu: View {
+    let messageID: String
+    let isMine: Bool
     let summary: RoomFriendReactionSummary
     let unconfirmed: Bool
     let isDisabled: Bool
@@ -2153,8 +2180,8 @@ private struct RoomFriendReactionMenu: View {
         .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.35), value: summary.counts)
         .accessibilityLabel("Message reactions")
         .accessibilityValue(Text(accessibilitySummary))
-        .accessibilityIdentifier("room-friend-reactions-\(message.id)")
-        .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
+        .accessibilityIdentifier("room-friend-reactions-\(messageID)")
+        .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
     }
 }
 
@@ -2284,7 +2311,7 @@ private struct RoomMessageBubble: View {
     let onReply: (() -> Void)?
     let onCopy: (() -> Void)?
     let onShare: (() -> Void)?
-    let reactions: RoomFriendReactionMenu?
+    let reactions: RoomReactionMenu?
     let onOpenPhoto: (() -> Void)?
     var direct = false
     var photoScope: RoomFriendImageScope? = nil
@@ -2300,6 +2327,7 @@ private struct RoomMessageBubble: View {
     var showsAvatar = false
     var onAvatar: (() -> Void)? = nil
     var colorsSenderName = false
+    var onSelect: (() -> Void)? = nil
     var onExcerpt: (() -> Void)? = nil
 
     @ScaledMetric(relativeTo: .body) private var oppositeInset = 35
@@ -2420,6 +2448,10 @@ private struct RoomMessageBubble: View {
                             Button("Copy", systemImage: "doc.on.doc", action: onCopy)
                                 .accessibilityIdentifier("room-message-copy")
                         }
+                        if let onSelect {
+                            Button("Select messages", systemImage: "checkmark.circle", action: onSelect)
+                                .accessibilityIdentifier("room-select-messages")
+                        }
                         if let onShare {
                             Button("Forward or share", systemImage: "square.and.arrow.up", action: onShare)
                                 .accessibilityIdentifier("room-message-share")
@@ -2454,6 +2486,7 @@ private struct RoomMessageBubble: View {
                     Button("Select text") { selectingText = true }
                     Button("Copy", action: onCopy)
                 }
+                if let onSelect { Button("Select messages", action: onSelect) }
                 if let onShare { Button("Forward or share", action: onShare) }
                 if let onExcerpt { Button("Send excerpt to Agent", action: onExcerpt) }
                 if let pinAction { Button(pinAction.pinned ? "Unpin message" : "Pin message", action: pinAction.update) }

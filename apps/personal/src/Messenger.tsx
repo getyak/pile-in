@@ -1,3 +1,4 @@
+import { ForwardProvider, ForwardDraft } from "./MessageActions";
 import { DeviceChats } from "./DeviceChats";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
@@ -1775,7 +1776,20 @@ function Messenger() {
     }}>{translate("matrixagents.chat.removePending")}</button>}
   </ChatBubble>;
 
-  return <div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
+  return <ForwardProvider scope={JSON.stringify([friendsActorCode, friendsState?.origin, matrixAccount?.mxid, matrixAccount?.deviceId])}
+    current={screen !== "chats" ? undefined : friendsOpen && browsedGroup ? "group/" + browsedGroup :
+      activeFriend ? "direct/" + activeFriend.code : ownedWorkspaceChat?.threadId ? `workspace/${ownedWorkspaceChat.sourceId}/${ownedWorkspaceChat.threadId}` :
+      matrixRoomId ? "matrix/" + matrixRoomId : selected ? "thread/" + selected : undefined}
+    targets={[
+      ...(data?.threads ?? []).filter(item => (item.kind === "direct" || item.kind === "group") && !item.taskTeam?.finishedAt)
+        .map(item => ({ key: "thread/" + item.id, title: "Agent · " + item.title, open: () => { setFriendsOpen(false); void openThread(item.id); } })),
+      ...[...officialFriends.values(), ...friendsState?.devicePeers ?? []].filter(item => !friendPreferences.get(item.code)?.hidden)
+        .map(item => ({ key: "direct/" + item.code, title: item.name + " · " + item.code, open: () => openFriendChat(item) })),
+      ...ownedConversations.map(item => ({ key: item.preferenceKey!, title: "Agent · " + item.title + " · " + item.searchTerms, open: () => { setFriendsOpen(false); item.onOpen?.(); } })),
+      ...friendsGroups.map(item => ({ key: item.preferenceKey!, title: translate("friends.groups.title") + " · " + item.title, open: () => item.onOpen?.() })),
+      ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" && (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId)))
+        .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
+    ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
@@ -2061,6 +2075,8 @@ function Messenger() {
             <span><strong dir="auto">{draft.artifactHandoff.title}</strong><small>{translate("messenger.composer.handoffVersion", { version: draft.artifactHandoff.versionNumber })}</small></span>
             <IconButton label={translate("messenger.composer.removeHandoff")} testId="im-artifact-handoff-remove" onClick={() => editDraft({ artifactHandoff: undefined })}><X size={16} /></IconButton>
           </div>}
+          {thread && thread.id === selected && <ForwardDraft destination={"thread/" + thread.id} draft={composerText}
+            locked={sending || !!draft.pending || !!draft.artifactHandoff} change={text => editDraft({ text })} />}
           {appendTarget && <div className="im-append" data-testid="im-append">
             <strong data-testid="im-append-target">{translate("messenger.composer.appendTo", { title: appendTarget.title })}</strong>
             {appendTarget.handler && <span data-testid="im-append-handler">{translate("messenger.composer.appendingTo", { name: appendTarget.handler.name })}</span>}
@@ -2260,5 +2276,5 @@ function Messenger() {
       onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setOwnedWorkspace(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); if (guideThreadId) { openThread(guideThreadId, false); setOpenGuidePins(guideThreadId); } }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
     {reading && <Reader artifact={reading} sources={thread?.messages.flatMap(m => m.attachments || []) || []} onClose={() => setReading(null)} />}
     {source && <Modal title={source.name} className="reader-modal" onClose={() => setSource(null)}>{sourcePreview?.materialId && <div className="library-preview-toolbar"><CommittedMaterialActions key={sourcePreview.materialId} id={sourcePreview.materialId} onOpenArtifact={openArtifact} onChanged={refreshLibrary} /></div>}<div className="reader-scroll">{source.media ? <ChatAttachmentContent key={source.media.id} attachment={{ ...source, media: source.media }} /> : <RichText text={source.text} reading />}</div></Modal>}
-  </div>;
+  </div></ForwardProvider>;
 }

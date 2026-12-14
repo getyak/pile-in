@@ -356,6 +356,10 @@ try {
   for (let index = count - 1; index >= 0; index--) {
     await page.keyboard.press('Shift+Tab');
     await expect(copies.nth(index)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(chat.getByTestId("message-select").nth(index)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(chat.getByTestId(/^im-react-/).nth(index)).toBeFocused();
   }
   await page.keyboard.press('Shift+Tab');
   if (await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'runner-messages') {

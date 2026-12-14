@@ -1,3 +1,5 @@
+import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
+import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
@@ -12,7 +14,7 @@ import { RequestError } from "./api";
 import { webSessionChanged } from "./web-agent-api";
 import { pairedRunnerAction, pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
 
-type Turn = {
+type Turn = TurnReactions & {
   id: string;
   outgoingClientId?: string;
   text: string;
@@ -316,6 +318,21 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     <a className="friends-text" href={archivePath} download data-testid="runner-download">{t("runner.download")}</a>
     <a className="friends-text" href="/downloads/pile-in-runner-checksum" download>SHA-256</a>
   </>;
+  const saveReaction = async (command: TurnReactionCommand) => {
+    const update = (turn: Turn) => turn.id === command.jobId
+      ? { ...turn, [command.part + "Reaction"]: command.emoji ?? undefined } : turn;
+    if (!chat || !accountScope) return false;
+    try {
+      await pairedRunnerAction(accountScope, "react", { runnerId: chat.runner.id, ...command });
+      setChat(previous => previous?.runner.id === chat.runner.id ? { ...previous, turns: previous.turns.map(update) } : previous);
+      return true;
+    } catch (error) {
+      setError(message(error));
+      sessionFailed(error);
+      return false;
+    }
+  };
+
   const management = !sessionInvalid && !conversationId && <>
       <div className="runner-management-bar">
         {heading}
@@ -410,7 +427,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     {management}
     {!sessionInvalid && <>
       {selected && !chat && !connectionError && <small role="status">{t("runner.loading")}</small>}
-      {chat && <section className="friends-chat runner-conversation" data-testid="runner-chat">
+      {chat && <MessageActions scope={JSON.stringify([accountScope, chat.runner.id])} rows={turnRows(chat.turns)}><section className="friends-chat runner-conversation" data-testid="runner-chat">
         <div className="friends-row">
           <span><strong>{chat.runner.name}</strong><small>{pairedRunnerSummary(chat.runner)}</small>
             {chat.runner.lastSeenAt && <small>{t("runner.lastSeen")}<time dateTime={chat.runner.lastSeenAt}>{new Date(chat.runner.lastSeenAt).toLocaleString(intlTag(activeLocale()))}</time></small>}
@@ -433,8 +450,8 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>{t("runner.loadOlder")}</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
-            <div className="friends-message mine"><span>{turn.text}</span><CopyMessageButton text={turn.text} onError={setError} /></div>
-            {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /><CopyMessageButton text={turn.reply} onError={setError} /></div>}
+            <div className="friends-message mine"><span>{turn.text}</span>{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="question" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setError} /></div>
+            {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} />{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="reply" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply} onError={setError} /></div>}
             {turn.status === "failed" && <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>}
             {turn.status !== "failed" && turn.status !== "completed" && <small>{t(turnStatusIds[turn.status])}</small>}
           </div>)}
@@ -457,6 +474,8 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         {pendingSend?.abandoned && !committed && draft.trim() && draft.trim() !== pendingSend.text && <p className="runner-status-note" role="status" data-testid="runner-abandoned-changed">
           {t("card.pending.abandonedChanged")}</p>}
         {!chat.runner.revoked && <form onSubmit={event => { event.preventDefault(); send(); }}>
+          <ForwardDraft destination={"runner/" + chat.runner.id} draft={draft} limit={4000} locked={busy || !!pendingRetry || !!committed}
+            change={value => { setDraft(value); saveDraft(chat.runner.id, value, awaiting.current); }} />
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
             ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
             : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}
@@ -467,7 +486,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
               onChange={event => { setDraft(event.target.value); saveDraft(chat.runner.id, event.target.value, awaiting.current); }} />
           </ChatComposer>
         </form>}
-      </section>}
+      </section></MessageActions>}
     </>}
   </div>;
   if (conversationId || heading) return <div className="runner-panel" data-testid="runner-panel">{content}</div>;

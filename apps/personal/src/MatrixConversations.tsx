@@ -1,3 +1,4 @@
+import { MessageActions, ForwardDraft } from "./MessageActions";
 import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
@@ -689,7 +690,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     {onReact && <MessageReactionPicker scope="matrix" messageId={message.id} disabled={reacting}
       selected={emoji => ownReactions.has(emoji)} onSelect={chooseReaction} />}
     {pin && <ChatPinButton pinned={pin.active} disabled={pin.busy} onClick={pin.toggle} />}
-    <CopyMessageButton text={message.text} onError={onCopyStatus} onCopied={() => onCopyStatus(t("card.notice.copied"))} />
+    <CopyMessageButton messageId={message.id} text={message.text} onError={onCopyStatus} onCopied={() => onCopyStatus(t("card.notice.copied"))} />
     {!isGroup && sentAt && <time className="im-peer-message-time" dateTime={sentAt.toISOString()}>{peerMessageTime.format(sentAt)}</time>}
   </div>;
   const senderName = mine ? ownName || t("nav.me") : room?.peerMxid === message.sender ? matrixRoomName(room) :
@@ -958,7 +959,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     }
     requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
   }
-  return <>
+  return <MessageActions scope={JSON.stringify([mxid, deviceId, roomId])} rows={messages}>
     <header className="im-header im-conversation-header">
       <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.backToList")} data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
@@ -1068,6 +1069,8 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
     </div>
     {reactionError && <p className="im-composer-hint friends-error" role="alert" data-testid="matrix-reaction-error">{reactionError}</p>}
     {copyStatus && <p className="im-composer-hint" role="status" data-testid="matrix-copy-status">{copyStatus}</p>}
+    {canSend && draftKey && <ForwardDraft destination={"matrix/" + roomId} draft={draft.text} locked={!!draft.attempt}
+      change={text => updateMatrixDraft(draftKey, { text })} />}
     {canSend && mxid && deviceId && draftKey ? <MatrixChatComposer key={deviceId} inputRef={composerRef} roomId={roomId} mxid={mxid} deviceId={deviceId}
       agents={contact ? ownAgents : undefined} groupRoom={isGroup} friendAgents={friendAgents} groupAgents={chatTimeline.groupParticipation?.agents}
       groupProactive={chatTimeline.groupParticipation?.proactive && chatTimeline.groupParticipation.agents.some(agent => agent.proactive)}
@@ -1082,5 +1085,5 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
         void loadTimeline();
       }} />
       : <p className="im-composer-hint">{room?.kind === "contact" ? room.peerMembership === "leave" ? t("matrixconversations.chat.friendEnded") : t("matrixconversations.chat.waitingFriend") : t("matrixconversations.chat.waitingEncrypted")}</p>}
-  </>;
+  </MessageActions>;
 }

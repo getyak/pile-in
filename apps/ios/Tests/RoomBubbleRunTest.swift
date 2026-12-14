@@ -3,6 +3,15 @@ import Foundation
 @main
 struct RoomBubbleRunTest {
     static func main() {
+        let first = RoomTextRow(id: "one", text: "First")
+        let second = RoomTextRow(id: "two", text: "Second")
+        let rows = [first, second]
+        precondition(RoomTextRow.resolve(rows, in: rows) == "First\n\nSecond")
+        precondition(RoomTextRow.resolve(rows, in: [first]) == nil)
+        precondition(RoomTextRow.resolve(rows, in: [second, first]) == nil)
+        precondition(RoomTextRow.resolve([first, first], in: rows) == nil)
+        precondition(RoomTextRow.resolve([first], in: [.init(id: "one", text: "Edited")]) == nil)
+
         let calendar = Calendar(identifier: .gregorian)
         let base = Date(timeIntervalSince1970: 1_700_000_000)
         func run(_ sameAuthor: Bool, _ laterQuotes: Bool = false, _ earlierQuotes: Bool = false,

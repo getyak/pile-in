@@ -1,3 +1,5 @@
+import { MessageActions, ForwardDraft } from "./MessageActions";
+import { CopyMessageButton } from "./ChatMessage";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Bot, Forward } from "lucide-react";
@@ -317,7 +319,8 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
 
   const title = visibleThread?.title || initialTitle || t("webworkspace.agents.workspace");
   const draftBlocked = !threadId;
-  return <section className="web-chat" aria-label={t("webworkspace.chat.label.section")} data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
+  return <MessageActions scope={JSON.stringify([actorCode, sourceId, agentId, threadId])} rows={thread?.messages ?? []}>
+    <section className="web-chat" aria-label={t("webworkspace.chat.label.section")} data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
     <header className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
       <button className={desktopToolbar ? "im-icon" : "web-icon-button web-chat-back"} type="button" onClick={onClose}
         aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
@@ -346,6 +349,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
             <div className="web-owned-outgoing">
               <div className="web-message web-user-message" data-testid="web-owned-chat-message" data-message-id={message.id} data-author="user">
                 <RichText text={message.text} />
+            {thread && <CopyMessageButton messageId={message.id} text={message.text} onError={setError} />}
               </div>
               {message.outgoingClientId && <MessageDeliveryReceipt
                 status={{ state: "delivered", storedAt: message.createdAt }} destination={sourceName} />}
@@ -361,6 +365,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           : <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
             className="web-message web-agent-reply">
             <RichText text={message.text} />
+            {thread && <CopyMessageButton messageId={message.id} text={message.text} onError={setError} />}
             {excerptTargets && thread && !thread.truncated && thread.readRequestId && message.text.trim() &&
               <button type="button" className="web-button web-excerpt-trigger" data-testid="web-owned-excerpt-open"
                 hidden={Boolean(excerptAttempt)}
@@ -405,6 +410,8 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         onClick={() => setDraft(deviceDraft)}>{t("devices.chats.insert")}</button>}
       <AccountDraftConflict draft={draftSync} />
       {thread && directoryUnavailable && <p role="alert">{t("webworkspace.chat.directory.unavailable")}</p>}
+      {thread && <ForwardDraft destination={`workspace/${sourceId}/${thread.id}`} draft={draft} change={setDraft}
+        limit={10000} locked={draftBlocked || !!pending} />}
       <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />
         {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
           aria-label={t("webworkspace.chat.directory.label")} disabled={!thread} title={sourceName} value={directoryKey}
@@ -431,5 +438,5 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           if (!document.activeElement || document.activeElement === document.body) composerInput.current?.focus();
         });
       }} onSessionChanged={onSessionChanged} />}
-  </section>;
+  </section></MessageActions>;
 }

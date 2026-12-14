@@ -1136,6 +1136,41 @@ final class RoomMatrixTransport {
         }
     }
 
+    // Matrix exposes a toggle per key. Serialize changes and never replay a toggle on an uncertain result.
+    func changeReaction(_ choice: RoomFriendReactionChoice, message: RoomMatrixMessage,
+                        roomID: String, owner: RoomMatrixOwner, timelineID: UUID) async {
+        guard let userID = account?.userId, let timeline = selectedTimeline?.timeline,
+              openTimelineID(roomID: roomID, owner: owner) == timelineID,
+              message.state == .sent, message.isRemoteOriginal, RoomMatrixMessagePins.isEventID(message.id),
+              messages[roomID]?.contains(message) == true else { return }
+        let desired: String?
+        switch choice {
+        case .select(let emoji): desired = emoji.rawValue
+        case .remove: desired = nil
+        case .retry: return
+        }
+        let own = message.reactionSenders.filter { $0.value.contains(userID) }.keys
+        let event = EventOrTransactionId.eventId(eventId: message.id)
+        do {
+            for key in own where key != desired {
+                guard openTimelineID(roomID: roomID, owner: owner) == timelineID,
+                      let current = messages[roomID]?.first(where: { $0.id == message.id }),
+                      current.reactionSenders[key]?.contains(userID) == true else { return }
+                _ = try await timeline.toggleReaction(itemId: event, key: key)
+            }
+            if let desired, !own.contains(desired),
+               openTimelineID(roomID: roomID, owner: owner) == timelineID,
+               let current = messages[roomID]?.first(where: { $0.id == message.id }),
+               current.body == message.body, current.reactionSenders[desired]?.contains(userID) != true {
+                _ = try await timeline.toggleReaction(itemId: event, key: desired)
+            }
+        } catch {
+            if openTimelineID(roomID: roomID, owner: owner) == timelineID {
+                errorMessage = String(localized: "Reaction unconfirmed")
+            }
+        }
+    }
+
     func send(roomId: String, submission: RoomMatrixComposerState.Submission, owner: RoomMatrixOwner, timelineID: UUID,
               isPending: @MainActor () -> Bool) async -> RoomMatrixSendOutcome {
         guard self.owner == owner, !submission.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -1786,7 +1821,10 @@ private final class MatrixTimelineListener: TimelineListener {
                                  time: Date(timeIntervalSince1970: Double(event.timestamp) / 1_000), state: state,
                                  imageRevision: imageRevision, replyTo: replyTo, isRemoteOriginal: isRemoteOriginal,
                                  textFileRevision: textFileRevision, supportsTextReply: supportsTextReply, avatarURL: avatarURL,
-                                 isPinnable: isPinnable)
+                                 isPinnable: isPinnable, reactionSenders: event.reactions.reduce(into: [:]) { result, reaction in
+                                     guard RoomFriendReactionEmoji(rawValue: reaction.key) != nil else { return }
+                                     result[reaction.key] = reaction.senders.map(\.senderId)
+                                 })
     }
 
     private static func displayText(_ value: String?, limit: Int, isReply: Bool) -> String? {

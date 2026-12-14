@@ -1,3 +1,4 @@
+import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -446,7 +447,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         </div>
       </details>;
   const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(person.code, person.name))} size="small" /> : undefined;
-  const timelineContent = view && showRoom && <>
+  const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>
         {!activeContext && <FriendHistoryControl {...history} />}
         {visibleMessages.length ? visibleMessages.map((message, index) => {
           const mine = message.from === profile.code && !message.agentId;
@@ -469,7 +470,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const reply = <>{!activeContext && messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
             setReplyTarget(message);
             composerInput.current?.focus();
-          }} />}{message.text && <CopyMessageButton text={message.text} onError={setError} />}</>;
+          }} />}{message.text && <CopyMessageButton messageId={message.id} text={message.text} onError={setError} />}</>;
           const pin = !activeContext && view.canManageMessagePins && <ChatPinButton pinned={pinIds.has(message.id)} disabled={busy}
             onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
@@ -515,7 +516,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             abandonFriendMedia(profile.code, item.media);
             setError("");
           }} />)}
-  </>;
+  </MessageActions>;
   const paste = useComposerPaste(composerInput, draft, setDraft);
   const draftConflict = <AccountDraftConflict draft={draftSync} />;
   const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
@@ -536,6 +537,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
+        <ForwardDraft destination={"group/" + groupId} draft={draft} change={setDraft} locked={stagingFiles} limit={4000} />
         <ChatComposer tools={<>
           {friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">

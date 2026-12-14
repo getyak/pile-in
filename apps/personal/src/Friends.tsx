@@ -1,3 +1,4 @@
+import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import type { DevicePeer } from "./DeviceChats";
 import { DeviceAgent } from "./DeviceAgent";
@@ -499,7 +500,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const contactPortrait = contact ? <button type="button" className="friends-chat-avatar" ref={contact.buttonRef}
     data-testid="friends-chat-contact" aria-label={t("friends.chat.viewFriendCard")} title={t("friends.chat.viewFriendCard")} onClick={event => openContact(event.currentTarget)}>{portrait}</button> : portrait;
 
-  const timelineContent = <>
+  const timelineContent = <MessageActions scope={profile.code + "/" + "direct/" + friend.code} rows={messages}>
       <FriendHistoryControl {...history} />
       {messages.map((message, index) => {
         const mine = message.from === profile.code;
@@ -523,7 +524,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
           <FriendReplyButton disabled={busy || lockedDraft} onReply={() => {
           setReplyTarget(message);
           composerInput.current?.focus();
-        }} /></>}{message.text && <CopyMessageButton text={message.text} onError={setError} />}</>;
+        }} /></>}{message.text && <CopyMessageButton messageId={message.id} text={message.text} onError={setError} />}</>;
         const layout = (picker?: ReactNode, details?: ReactNode) => <div className="im-peer-message-body">
           {quote}
           <div className="im-peer-message-line">
@@ -591,7 +592,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
           abandonFriendMedia(profile.code, item.media);
           setError("");
         }} />)}
-  </>;
+  </MessageActions>;
 
   const paste = useComposerPaste(composerInput, lockedDraft && head ? "" : draft, setDraft);
   const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
@@ -622,7 +623,8 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   </>;
   const form = <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
       {!webThread && attachments}
-      <ChatComposer tools={<>
+      <ForwardDraft destination={"direct/" + friend.code} draft={draft} change={setDraft} locked={busy || stagingFiles || lockedDraft || !!handoff} limit={4000} />
+        <ChatComposer tools={<>
         {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code} sources={device.sourceIds} draft={draft} />}
         {canAttachFiles && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles || Boolean(image)} />}
         {canSendImage && <label className="im-icon im-file-button" title={t("friends.chat.chooseFriendImage")}>

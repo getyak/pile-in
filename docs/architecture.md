@@ -158,3 +158,11 @@ Scout optionally observes changed group/environment context through the existing
 ## 标准协议依赖
 
 Electron utility 从其私有 ESM 包加载 ACPX、A2A JS 和 MCP TypeScript 客户端，桌面 UI 继续使用现有固定 IPC。个人 ACP 私聊复用会话台账和 Decisions。A2A 标准卡片连接记录已确认的协议与租户，私有节点继续使用原任务回执。MCP SDK 管理传输，工具的权限、调用意图和核查仍由 Pile In 的运行记录持有。详见 [API](api.md#标准-a2amcp-和本机-acp)。
+
+## 消息操作的边界
+
+桌面和 Web 的 `MessageActions`、iOS 的 `RoomSelectionPanel` 都接收按时间线排序的消息 ID 和可见文字。协议层保留自己的事件、加密密钥、回执和成员权限。一次问答拆成 question 与 reply 两个可选对象。只有已加载的正文进入选择范围，操作前重新检查选中项的内容和顺序。附件、执行过程和内部标识不会随文字转发。
+
+转发分为选择、预览、写入目标草稿三个步骤。目标会话沿用自己的草稿存储与发送校验，选择器没有发送权限。桌面和 Web 在目标会话中确认追加，跨页面的待追加文字仅在当前账号的内存中保留两分钟。iOS 在目标选择页确认后追加。iOS Matrix 的明文导出沿用系统分享和前台会话校验。
+
+表情回应由会话服务保存。Friends 使用原有的成员校验和回执，配对手机复用 Mac 的消息服务，Matrix 由客户端 SDK 写入房间事件。Web Agent 和 Runner 的回应只属于账号持有人，不进入模型上下文、执行队列或 Runner 的工作请求。没有写回通道的只读或转授会话不显示模拟成功状态。
