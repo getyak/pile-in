@@ -14,6 +14,22 @@ const missingSource = () => new APIError(404, 'mobile_source_unavailable', t('se
 const changedIndex = () => new APIError(409, 'mobile_thread_index_changed', t('serverfriends.mobile.threadIndexChanged'));
 const indexedId = value => typeof value === 'string' && sourceIdPattern.test(value);
 
+// Both the badge and read acknowledgments must describe the same visible rows.
+// A publisher can advertise newer metadata before its final history batch arrives.
+const visibleThreads = `
+  SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.title,thread.updated_at,
+    CASE WHEN thread.history_version IS NULL THEN thread.read_sequence ELSE COALESCE(tail.replies,0) END AS read_sequence,
+    CASE WHEN thread.history_version IS NULL THEN thread.read_baseline
+      ELSE min(COALESCE(thread.read_baseline,0),COALESCE(tail.replies,0)) END AS read_baseline,
+    COALESCE(tail.hash,thread.history_version) AS history_version
+  FROM mobile_source_thread_indexes index_state JOIN mobile_source_threads thread
+    ON thread.owner=index_state.owner AND thread.source_id=index_state.source_id AND thread.generation=index_state.active
+  LEFT JOIN workspace_history tail ON tail.rowid=(
+    SELECT h.rowid FROM workspace_history h WHERE thread.history_version IS NOT NULL
+      AND h.owner=thread.owner AND h.source_id=thread.source_id AND h.thread_id=thread.thread_id
+      AND h.staged=0 AND h.agent_id=thread.agent_id ORDER BY h.position DESC LIMIT 1
+  )`;
+
 function matrixConnection(value) {
   if (value === undefined) return null;
   if (!value || typeof value !== 'object' || Object.keys(value).length !== 2 ||
@@ -101,6 +117,9 @@ export class FriendsMobileSources {
     const columns = db.prepare('PRAGMA table_info(mobile_sources)').all();
     if (!columns.some(column => column.name === 'publisher_device')) {
       db.exec('ALTER TABLE mobile_sources ADD COLUMN publisher_device TEXT');
+    }
+    if (!db.prepare('PRAGMA table_info(mobile_source_thread_indexes)').all().some(column => column.name === 'history_revision')) {
+      db.exec('ALTER TABLE mobile_source_thread_indexes ADD COLUMN history_revision INTEGER NOT NULL DEFAULT 0');
     }
     const threadColumns = db.prepare('PRAGMA table_info(mobile_source_threads)').all().map(column => column.name);
     if (!threadColumns.includes('read_sequence')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_sequence INTEGER');
@@ -261,7 +280,7 @@ export class FriendsMobileSources {
     `);
     const checkpoints = [];
     const cursor = this.db.prepare(`SELECT position,hash FROM workspace_history WHERE owner=? AND source_id=?
-      AND thread_id=? AND agent_id=? ORDER BY staged DESC,position DESC LIMIT 1`);
+      AND thread_id=? AND agent_id=? AND staged=? ORDER BY position DESC LIMIT 1`);
     for (const thread of threads) {
       if (!thread || typeof thread !== 'object' || Array.isArray(thread) ||
           Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion'].includes(key)) ||
@@ -275,8 +294,11 @@ export class FriendsMobileSources {
       if (thread.historyVersion !== undefined) {
         if (typeof thread.historyVersion !== 'string' || !/^[a-f0-9]{64}$/.test(thread.historyVersion) ||
             readSequence === undefined) throw invalid();
-        const tail = cursor.get(owner, sourceId, thread.id, thread.agentId);
-        if (tail) checkpoints.push({ id: thread.id, ...tail });
+        const key = [owner, sourceId, thread.id, thread.agentId];
+        const sealed = cursor.get(...key, 0);
+        const staged = sealed?.hash !== thread.historyVersion && cursor.get(...key, 1);
+        if (staged) checkpoints.push({ id: thread.id, ...staged, staged: true });
+        else if (sealed) checkpoints.push({ id: thread.id, ...sealed });
       }
       // Seed old transcripts once with the publisher's existing local read position.
       const baseline = prior.get(owner, sourceId, previous, thread.id)?.read_baseline ??
@@ -298,8 +320,7 @@ export class FriendsMobileSources {
 
   indexedThread(owner, sourceId, threadId) {
     return this.db.prepare(`
-      SELECT thread.read_sequence,thread.read_baseline FROM mobile_source_thread_indexes index_state JOIN mobile_source_threads thread
-        ON thread.owner=index_state.owner AND thread.source_id=index_state.source_id AND thread.generation=index_state.active
+      ${visibleThreads}
       WHERE thread.owner=? AND thread.source_id=? AND thread.thread_id=?
     `).get(owner, sourceId, threadId);
   }
@@ -317,20 +338,14 @@ export class FriendsMobileSources {
         Object.keys(before).length !== 3 || !Number.isSafeInteger(before.updatedAt) || before.updatedAt < 0 ||
         !indexedId(before.sourceId) || !indexedId(before.threadId))) throw invalid();
     const sourcesById = new Map(sources.filter(source => source.webChat).map(source => [source.id, source]));
-    const active = new Map(this.db.prepare('SELECT source_id,active FROM mobile_source_thread_indexes WHERE owner=?').all(owner)
-      .map(row => [row.source_id, row.active]));
+    const active = new Map(this.db.prepare('SELECT source_id,active,history_revision FROM mobile_source_thread_indexes WHERE owner=?').all(owner)
+      .map(row => [row.source_id, [row.active, row.history_revision]]));
     const snapshot = digest(JSON.stringify([...sourcesById.values()].map(source =>
       [source.id, source.name, active.get(source.id), source.agents.map(agent => [agent.id, agent.appearance])])));
     if (!sourcesById.size) return { threads: [], snapshot };
     const position = before ? 'AND (thread.updated_at,thread.source_id,thread.thread_id)<(?,?,?)' : '';
     const rows = this.db.prepare(`
-      SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.title,thread.updated_at,thread.read_sequence,thread.read_baseline,
-        CASE WHEN thread.history_version IS NOT NULL THEN COALESCE((
-          SELECT hash FROM workspace_history h WHERE h.owner=thread.owner AND h.source_id=thread.source_id
-            AND h.thread_id=thread.thread_id AND h.agent_id=thread.agent_id AND h.staged=0 ORDER BY position DESC LIMIT 1
-        ),thread.history_version) END AS history_version
-      FROM mobile_source_thread_indexes index_state JOIN mobile_source_threads thread
-        ON thread.owner=index_state.owner AND thread.source_id=index_state.source_id AND thread.generation=index_state.active
+      ${visibleThreads}
       WHERE thread.owner=? AND thread.source_id IN (${[...sourcesById.keys()].map(() => '?').join(',')}) ${position}
       ORDER BY thread.updated_at DESC,thread.source_id DESC,thread.thread_id DESC LIMIT 51
     `).all(owner, ...sourcesById.keys(), ...(before ? [before.updatedAt, before.sourceId, before.threadId] : []));

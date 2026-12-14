@@ -549,7 +549,7 @@ export function createMobileCompanion({
     for (const { id, agentId, historyVersion } of threads.filter(t => t.historyVersion).sort((a, b) => b.updatedAt - a.updatedAt)) {
       const rows = histories.get(id);
       const checkpoint = checkpoints.get(id);
-      if ((checkpoint?.hash ?? empty) === historyVersion) continue;
+      if (!checkpoint?.staged && (checkpoint?.hash ?? empty) === historyVersion) continue;
       let offset = checkpoint && rows[checkpoint.position - 1]?.hash === checkpoint.hash ? checkpoint.position : 0;
       do {
         if (closing || !canPublishCatalog() || !config.syncHistory) return;

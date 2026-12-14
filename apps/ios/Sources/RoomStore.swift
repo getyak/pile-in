@@ -5917,7 +5917,9 @@ final class RoomStore {
     }
 
     private func workspaceReadSequence(chatID: String, reported: Int?) -> Int? {
-        [reported, accountWorkspaceIndex[chatID]?.readSequence, renderedAgentReadTails[chatID]?.sequence,
+        // Paired live state can run ahead of a batch that Friends has not yet committed.
+        if let indexed = accountWorkspaceIndex[chatID], indexed.historyVersion != nil { return indexed.readSequence }
+        return [reported, accountWorkspaceIndex[chatID]?.readSequence, renderedAgentReadTails[chatID]?.sequence,
          conversationReadHeads[chatID]?.sequence].compactMap { $0 }.max()
     }
 

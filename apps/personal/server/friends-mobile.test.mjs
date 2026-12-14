@@ -1575,6 +1575,8 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.equal((await append('first', 0, 1, true)).status, 409);
   assert.equal((await append('first', 0, 1, false)).hash, hash(1));
   assert.equal((await read()).pending, true);
+  const list = () => call('owned-agent-thread-index', phone.token, { actorCode: mac.code });
+  assert.equal((await list()).threads[0].readSequence, 0);
   assert.equal((await append('first', 1, 2, true)).hash, hash(2));
   assert.equal((await append('first', 1, 2, true)).hash, hash(2));
   assert.deepEqual((await read()).thread.messages, rows.slice(0, 2));
@@ -1588,11 +1590,17 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.equal(prior.version, hash(2));
   assert.equal(prior.thread.readSequence, 1);
   assert.deepEqual(prior.thread.messages, rows.slice(0, 2));
-  const visible = await call('owned-agent-thread-index', phone.token, { actorCode: mac.code });
+  const visible = await list();
   assert.equal(visible.threads[0].historyVersion, hash(2));
-  assert.equal((await append('second', 3, 4, true)).hash, hash(4));
+  assert.equal(visible.threads[0].readSequence, prior.thread.readSequence);
   const key = 'workspace/' + sourceId + '/chat';
   const observe = sequence => call('conversation-read', phone.token, { actorCode: mac.code, key, operation: 'observe', sequence });
+  assert.equal((await observe(2)).status, 409);
+  assert.equal((await observe(1)).read.sequence, 1);
+  assert.equal((await append('second', 3, 4, true)).hash, hash(4));
+  const committed = await list();
+  assert.notEqual(committed.snapshot, visible.snapshot);
+  assert.equal(committed.threads[0].readSequence, 2);
   assert.equal((await observe(3)).status, 409);
   assert.equal((await observe(2)).read.sequence, 2);
   assert.equal((await observe(1)).read.sequence, 2);
@@ -1614,6 +1622,14 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.equal((await read()).thread.messages[0].text, 'test 0');
   assert.equal((await append('third', 2, 4, true)).hash, hash(4));
   assert.deepEqual((await read()).thread.messages, rows);
+  rows[0].text = 'Another edit';
+  assert.equal((await index('fourth', 'third', 4)).status, 200);
+  assert.equal((await append('fourth', 0, 2, false)).hash, hash(2));
+  // A changed transcript may now end exactly at the interrupted checkpoint.
+  assert.deepEqual((await index('short', 'fourth', 2)).checkpoints,
+    [{ id: 'chat', position: 2, hash: hash(2), staged: true }]);
+  assert.equal((await append('short', 2, 2, true)).hash, hash(2));
+  assert.deepEqual((await read()).thread.messages, rows.slice(0, 2));
   assert.equal((await call('owned-workspace-withdraw', mac.token, { ...actor, epoch: 3 })).status, 200);
   assert.equal((await read()).status, 404);
 });
