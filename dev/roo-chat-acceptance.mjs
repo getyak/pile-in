@@ -128,6 +128,8 @@ try {
   }
   const guidePin = page.getByTestId(`im-pin-${threadId}`);
   await expect(guidePin).toHaveAttribute('aria-pressed', 'true');
+  await guideChat.hover();
+  await expect(guidePin).toHaveCSS('opacity', '1');
   await guidePin.click();
   await page.reload();
   await expect(guidePin).toHaveAttribute('aria-pressed', 'false');

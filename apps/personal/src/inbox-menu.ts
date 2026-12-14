@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
+
+// WebKit can blur a summary with no relatedTarget before its button gets the
+// click. Dismiss on a real outside interaction, even when the menu has no focus.
+export function useInboxMenu() {
+  const [menu, setMenu] = useState<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (event: Event) => {
+      if (!menu.contains(event.target as Node)) menu.open = false;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !menu.open) return;
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menu]);
+  return (event: SyntheticEvent<HTMLDetailsElement>) => {
+    setMenu(event.currentTarget.open ? event.currentTarget : null);
+  };
+}
+
+// A long press brings up the same actions as a secondary click. A scroll
+// cancels the press, and releasing a successful press must not enter the chat.
+export function usePinPress() {
+  const timer = useRef<number | undefined>(undefined);
+  const held = useRef<HTMLElement | null>(null);
+  const start = useRef({ x: 0, y: 0 });
+  const cancel = () => window.clearTimeout(timer.current);
+  useEffect(() => cancel, []);
+  return (open: (element: HTMLElement) => void) => ({
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      cancel();
+      held.current = null;
+      if (event.pointerType !== "touch" || !event.isPrimary) return;
+      const target = event.currentTarget;
+      start.current = { x: event.clientX, y: event.clientY };
+      timer.current = window.setTimeout(() => {
+        if (!target.isConnected) return;
+        held.current = target;
+        open(target);
+      }, 500);
+    },
+    onPointerMove(event: PointerEvent<HTMLElement>) {
+      if (Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerCancel: cancel,
+    onPointerUp: cancel,
+    onClickCapture(event: MouseEvent<HTMLElement>) {
+      if (held.current !== event.currentTarget || event.detail === 0) return;
+      held.current = null;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  });
+}
