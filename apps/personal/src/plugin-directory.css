@@ -1,0 +1,100 @@
+.plugin-directory {
+  flex: 1; display: flex; flex-direction: column; min-height: 0;
+  --plugin-gutter: clamp(20px, 4vw, 48px);
+  --plugin-width: 1080px;
+}
+.plugin-head, .plugin-content {
+  width: min(100%, var(--plugin-width)); margin-inline: auto; padding-inline: var(--plugin-gutter);
+}
+.plugin-head { padding-top: clamp(18px, 4vh, 36px); }
+.plugin-top, .plugin-controls, .plugin-views, .plugin-search,
+.plugin-add {
+  display: flex; align-items: center;
+}
+.plugin-top { gap: 12px; }
+.plugin-top h1 { font-size: 28px; font-weight: 680; letter-spacing: -.035em; }
+.plugin-top .im-icon { margin-left: auto; }
+.plugin-add {
+  gap: 6px; background: var(--im-blue); color: var(--im-bg); border-radius: 10px;
+  font-size: 13px; font-weight: 550; min-height: 36px; padding: 7px 15px;
+}
+.plugin-add:hover { filter: brightness(1.08); }
+.plugin-controls { justify-content: space-between; gap: 12px; margin-top: 20px; border-bottom: 1px solid var(--im-line); }
+.plugin-views { gap: clamp(12px, 2.5vw, 28px); }
+.plugin-views button {
+  position: relative; min-height: 52px; padding: 0 1px; color: var(--im-muted); font-size: 14px; font-weight: 540;
+}
+.plugin-views button[aria-pressed="true"], .plugin-views button:hover { color: var(--im-blue); }
+.plugin-views button[aria-pressed="true"]::after {
+  content: ""; position: absolute; inset: auto 0 -1px; height: 2px; border-radius: 2px; background: currentColor;
+}
+.plugin-search {
+  min-width: 0; width: min(30%, 230px); gap: 8px; padding: 8px 11px; background: var(--im-well);
+  border-radius: 9px; color: var(--im-muted);
+}
+.plugin-search input { flex: 1; min-width: 0; padding: 0; font: inherit; font-size: 13px; border: 0; background: none; color: var(--im-ink); }
+.im-app .plugin-search input:focus-visible { outline: none; }
+.plugin-search:focus-within { box-shadow: 0 0 0 2px var(--im-blue); }
+.plugin-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.plugin-content { padding-block: 26px 44px; container-type: inline-size; }
+.plugin-content > section + section { margin-top: 32px; }
+.plugin-content h2 { font-size: 17px; font-weight: 640; letter-spacing: -.02em; }
+.plugin-content .plugin-hint, .plugin-empty { font-size: 13px; color: var(--im-muted); margin-top: 4px; line-height: 1.65; }
+.plugin-empty { padding-block: 64px; text-align: center; }
+.plugin-empty button { margin-top: 14px; }
+.plugin-content > :is(.integration-flow, .integration-notice, .error-text, .nango-receipt-warning),
+.plugin-form { margin: 0 0 20px; }
+.plugin-form { max-width: 660px; padding: 14px 20px; border: 1px solid var(--im-line); border-radius: 14px; }
+.plugin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(20px, 4cqw, 52px); margin-top: 8px; }
+.plugin-entry { min-width: 0; border-bottom: 1px solid var(--im-line); }
+.plugin-entry .integration-row { padding-block: 20px; gap: 13px; align-items: flex-start; }
+.plugin-entry .integration-symbol {
+  flex-basis: 42px; height: 42px; background: var(--im-well); border-radius: 12px; color: var(--im-blue);
+}
+.plugin-symbol {
+  --hue: var(--im-blue); width: 100%; height: 100%; display: grid; place-items: center;
+  color: var(--hue); background: color-mix(in srgb, currentColor 10%, var(--im-bg)); border-radius: inherit;
+}
+.plugin-symbol[data-tool="deepwiki"] { --hue: light-dark(#2771cf, #8abbff); }
+.plugin-symbol[data-tool="exa"] { --hue: light-dark(#107975, #72d5c8); }
+.plugin-symbol[data-tool="notion"], .plugin-symbol[data-tool="github"] { --hue: var(--im-ink); }
+.plugin-symbol[data-tool="gitlab"] { --hue: light-dark(#bf511e, #ffac72); }
+.plugin-symbol[data-tool="sentry"] { --hue: light-dark(#8153be, #c8a1ff); }
+.plugin-symbol[data-tool="supabase"] { --hue: light-dark(#138059, #63dbaa); }
+.plugin-entry .integration-symbol img { width: 30px; height: 30px; border-radius: 8px; }
+.plugin-entry .integration-copy > strong { font-size: 15px; line-height: 1.4; font-weight: 620; }
+.plugin-entry .integration-copy > p { font-size: 13px; line-height: 1.55; }
+.plugin-entry .integration-account { font-size: 12px; margin-top: 3px; }
+.plugin-site { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
+.plugin-site svg { color: var(--im-muted); }
+.plugin-site:hover, .plugin-site:hover svg { color: var(--im-blue); }
+.plugin-form .connection-form { border: none; margin: 0; padding: 0; }
+.plugin-entry .integration-actions { max-width: 45%; flex-wrap: wrap; justify-content: flex-end; }
+.plugin-entry .integration-button {
+  background: var(--im-well); color: var(--im-blue); border-radius: 9px; font-size: 13px;
+  padding: 6px 13px; font-weight: 530; cursor: pointer; min-height: 32px;
+}
+.plugin-entry .integration-button:hover:not(:disabled) { background: var(--im-blue-soft); }
+.plugin-entry .integration-button:disabled { cursor: default; }
+.plugin-custom, .plugin-grid:has(.connection-form), .plugin-services:has(.integration-instance) { grid-template-columns: minmax(0, 1fr); }
+.plugin-directory .integration-instance { flex-wrap: wrap; }
+.plugin-directory .mcp-access, .plugin-directory .nango-connect { max-width: 760px; }
+.plugin-directory .mcp-access-item > summary { min-height: 60px; font-size: 14px; }
+.plugin-directory .nango-connect { margin-top: 22px; }
+@container (max-width: 830px) {
+  .plugin-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 450px) {
+  .plugin-entry .integration-row { flex-wrap: wrap; }
+  .plugin-entry .integration-copy { flex-basis: calc(100% - 55px); }
+  .plugin-entry .integration-row > .integration-actions { margin-left: 55px; max-width: calc(100% - 55px); }
+}
+@media (max-width: 680px) {
+  .plugin-controls { flex-direction: column-reverse; align-items: stretch; gap: 4px; margin-top: 12px; }
+  .plugin-search { width: 100%; }
+  .plugin-views { justify-content: space-between; flex-wrap: wrap; gap: 0 8px; }
+  .plugin-views button { font-size: 12px; min-height: 42px; }
+  .plugin-top { gap: 4px; flex-wrap: wrap; }
+  .plugin-top h1 { font-size: 21px; }
+  .plugin-add { padding-inline: 9px; }
+}

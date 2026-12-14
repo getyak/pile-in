@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { activeLocale, dateTimeFormat, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ArrowUpRight, Bot, Check, ChevronRight, FileText, KeyRound, Laptop, LibraryBig, Link2, Loader2, Plus, RefreshCw, Search, Terminal, Trash2, Unplug, X } from "lucide-react";
@@ -12,6 +12,7 @@ import { Avatar } from "./ContactAvatar";
 import { localIntegrationGroup } from "./local-agent-choices.mjs";
 import { DeviceSharing } from "./DeviceSharing";
 import { RemoteNodes } from "./RemoteNodes";
+import { PluginDirectory, ToolIcon } from "./PluginDirectory";
 import { MCPAccess } from "./MCPAccess";
 import { NangoConnect, NangoSession } from "./NangoConnect";
 import { CcSwitchInventory } from "./CcSwitchInventory";
@@ -84,7 +85,7 @@ function rememberFlow(flow: Flow | null) {
   } catch { /* No credentials or input values are persisted here. */ }
 }
 function Row({ icon, name, description, action, children, testId }: {
-  icon: ReactNode; name: string; description?: ReactNode; action?: ReactNode; children?: ReactNode; testId?: string;
+  icon: ReactNode; name: ReactNode; description?: ReactNode; action?: ReactNode; children?: ReactNode; testId?: string;
 }) {
   return <div className="integration-row" data-testid={testId}>
     <div className="integration-symbol" aria-hidden="true">{icon}</div>
@@ -93,9 +94,10 @@ function Row({ icon, name, description, action, children, testId }: {
   </div>;
 }
 
-export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingAddress, onPendingAddressUsed }: {
+export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingAddress, onPendingAddressUsed, pluginSearch }: {
   data: Bootstrap; runs?: readonly Run[]; onRefresh: () => Promise<void>; onOpenAgentPicker: (tab: AgentPickerTab) => void;
   // An address pasted in a chat's tool panel, carried here so it is not typed twice.
+  pluginSearch?: RefObject<HTMLInputElement | null>;
   pendingAddress?: string; onPendingAddressUsed?: () => void;
 }) {
   useI18n();
@@ -114,6 +116,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const [removalWarnings, setRemovalWarnings] = useState<{ id: string; name: string }[]>([]);
   const [flow, setFlow] = useState<Flow | null>(restoreFlow);
   const [oauth, setOAuth] = useState<OAuthFlow | null>(null);
+  const [tokenForm, setTokenForm] = useState("");
   const [presetTokens, setPresetTokens] = useState<Record<string, string>>({});
   const [inputValue, setInputValue] = useState("");
   const [ownOpen, setOwnOpen] = useState(false);
@@ -377,15 +380,129 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const presetIds = new Set((integrations?.presets || []).map(item => item.connectionId).filter(Boolean));
   const custom = data.connections.filter(item => !item.node && !nativeIds.has(item.id) && !presetIds.has(item.id));
   const connectionRunFact = (id: string) => <RunFact run={runs?.findLast(run => run.connectionId === id)} />;
-  const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(connection => <Row key={connection.id} icon={<Unplug size={18} />} name={connection.name} description={<>{connection.error || t("connections.custom.saved")}{connection.authorization && <span className="integration-account" data-testid={`personal-connection-stale-${connection.id}`}>{t("connections.staleAuthorization")}</span>}</>} action={<>
+  const customRow = (connection: Connection) => <Row key={connection.id} icon={pluginSearch ? <Link2 size={20} /> : <Unplug size={18} />} name={connection.name} description={<>{connection.error || t("connections.custom.saved")}{connection.authorization && <span className="integration-account" data-testid={`personal-connection-stale-${connection.id}`}>{t("connections.staleAuthorization")}</span>}</>} action={<>
     {/* A hand-added connection has no catalog row, so this is where its grant is renewed. */}
     {(connection.oauth || connection.authorization) && <button className="integration-button" data-testid={`personal-connection-reauthorize-${connection.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth({ connectionId: connection.id, name: connection.name }, connection.name)}>{busy === "oauth" ? t("connections.oauth.preparing") : t("connections.oauth.reauthorize")}</button>}
     <button className="icon-button" data-testid={`personal-connection-remove-${connection.id}`} aria-label={t("connections.remove", { name: connection.name })} disabled={Boolean(busy)} onClick={() => void perform(`delete-${connection.id}`, () => removeConnection(connection))}><Trash2 size={16} /></button></>}>
     {connectionRunFact(connection.id)}
     {connection.nango && <NangoSession connection={connection} onRenewed={() => refresh()} />}
     <details className="integration-details"><summary>{t("connections.custom.details")}</summary><dl><dt>{t("connections.form.serviceUrl")}</dt><dd>{connection.url}</dd><dt>{t("connections.form.type")}</dt><dd>{connection.type.toUpperCase()}</dd>{connection.auth?.configured && <><dt>{t("connections.custom.auth")}</dt><dd>{t("connections.custom.authDetail")}</dd></>}</dl></details>
-  </Row>);
+  </Row>;
+  const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(customRow);
   const current = flow?.progress;
+
+  const providers = PROVIDERS.map(provider => {
+    const instances = (catalog?.instances || []).filter(item => item.service === provider.id);
+    const connected = instances.some(item => item.status === "ready" && item.connectionId);
+    const InstanceGroup = instances.length > 2 ? "details" : "div";
+    const needsAttention = instances.filter(item => item.status !== "ready" || !item.connectionId).length;
+    const row = <div key={provider.id} className="integration-provider">
+      <Row icon={<img src={provider.icon} alt="" />} name={provider.name} description={t(provider.descriptionId)}
+        action={<button className="integration-button" data-testid={`personal-service-connect-${provider.id}`} disabled={!nativeAvailable || Boolean(busy) || activeFlow || connected} onClick={() => void beginService(provider.id, provider.name)}>{connected ? <><Check size={14} />{t("contacts.availability.ready")}</> : busy === `service-${provider.id}` ? t("connections.services.opening") : instances.length ? t("connections.services.reconnect") : t("connections.connect")}</button>} />
+      <InstanceGroup className={instances.length > 2 ? "integration-instances" : undefined} data-testid={`personal-service-instances-${provider.id}`}>
+      {instances.length > 2 && <summary data-testid={`personal-service-instances-toggle-${provider.id}`}>{t("connections.services.instances", { count: instances.length })}{needsAttention > 0 && <small>{t("connections.services.needsAttention", { count: needsAttention })}</small>}</summary>}
+      {instances.map(instance => {
+        const instanceId = instance.id || instance.instanceId;
+        return <div key={instanceId || instance.name} className="integration-instance" data-testid="personal-service-instance"><Avatar contact={{ name: instance.name, kind: "agent", color: "teal", avatarService: instance.service, avatarDataUrl: instance.avatarDataUrl }} size="small" /><div><strong title={instance.name}>{instance.name}</strong><p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
+          {instance.status === "ready" && !instance.connectionId && instanceId && <button className="integration-button" data-testid="personal-service-reconnect" disabled={Boolean(busy)} onClick={() => void perform(`reconnect-${instanceId}`, () => nativeAction({ kind: "reconnect", instanceId }))}>{t("connections.instance.continue")}</button>}
+          {instance.canOpen && instanceId && <button className="integration-button" disabled={Boolean(busy)} onClick={() => void perform(`open-${instanceId}`, () => nativeAction({ kind: "open", instanceId }), false)}>{t("connections.instance.open")}<ArrowUpRight size={13} /></button>}
+          {instanceId && instance.hasCredentials !== false && <button className="icon-button" data-testid={`personal-service-remove-${instanceId}`} aria-label={t("connections.remove", { name: instance.name })} disabled={Boolean(busy)} onClick={() => void perform(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))}><Trash2 size={16} /></button>}
+        </div></div>;
+      })}
+      </InstanceGroup>
+    </div>;
+    return { id: provider.id, name: provider.name, saved: instances.length > 0, row };
+  });
+  const presets = (integrations?.presets || []).map(preset => {
+    const authorized = preset.auth === "oauth";
+    const tokenPreset = preset.auth === "token";
+    const stale = Boolean(preset.authorization);
+    const connected = Boolean(preset.connectionId) && !stale;
+    const website = webLink(preset.website);
+    const linkLabel = tokenPreset ? t("connections.preset.howToGetToken") : t("connections.preset.learnMore");
+    const title = pluginSearch && website ? <a className="plugin-site" href={website} target="_blank" rel="noreferrer noopener"
+      data-testid={`personal-preset-website-${preset.id}`} title={linkLabel} aria-label={`${preset.name} · ${linkLabel}`}>
+      {preset.name}<ArrowUpRight size={14} aria-hidden="true" />
+    </a> : preset.name;
+    const row = <Row key={preset.id} icon={pluginSearch ? <ToolIcon id={preset.id} /> : authorized || tokenPreset ? <KeyRound size={19} /> : <Search size={19} />} name={title}
+      description={<>{preset.description}<span className="integration-account">{preset.account}</span>{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>{t("connections.staleAuthorization")}</span>}</>}
+      action={<>{connected ? <span className="integration-state" data-testid={`personal-preset-connected-${preset.id}`}><Check size={14} />{t("contacts.availability.ready")}</span>
+        : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? t("connections.oauth.reauthorize") : busy === "oauth" ? t("connections.oauth.preparing") : t("connections.preset.authorize")}</button>
+        : tokenPreset ? pluginSearch && <button className="integration-button" data-testid={`personal-preset-token-toggle-${preset.id}`}
+          disabled={Boolean(busy)} aria-expanded={tokenForm === preset.id} onClick={() => {
+            setTokenForm(tokenForm === preset.id ? "" : preset.id);
+            setPresetTokens({});
+          }}>{tokenForm === preset.id ? t("common.cancel") : t("connections.connect")}</button>
+        : <button className="integration-button" data-testid={`personal-preset-connect-${preset.id}`} disabled={Boolean(busy)} onClick={() => void perform(`preset-${preset.id}`, async () => { await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id })); requestBodies.current.delete(`preset-${preset.id}`); })}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button>}
+        {preset.connectionId && <button className="icon-button" data-testid={`personal-preset-disconnect-${preset.id}`} aria-label={t("connections.disconnect", { name: preset.name })} disabled={Boolean(busy)} onClick={() => void perform(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))}><Unplug size={15} /></button>}</>}>
+      {tokenPreset && !preset.connectionId && (!pluginSearch || tokenForm === preset.id) && <form className="connection-form integration-address-form" onSubmit={event => {
+        event.preventDefault();
+        void perform(`preset-${preset.id}`, async () => {
+          await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id, token: presetTokens[preset.id] || "" }));
+          requestBodies.current.delete(`preset-${preset.id}`);
+          if (mounted.current) { setTokenForm(""); setPresetTokens(current => ({ ...current, [preset.id]: "" })); }
+        });
+      }}>
+        <label>{t("nodes.connect.token")}<input type="password" required autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={presetTokens[preset.id] || ""} onChange={event => setPresetTokens(current => ({ ...current, [preset.id]: event.target.value }))} data-testid={`personal-preset-token-${preset.id}`} /></label>
+        <p className="field-help">{t("connections.preset.tokenHelp")}</p>
+        <div className="form-actions"><button className="integration-button" data-testid={`personal-preset-token-save-${preset.id}`} disabled={Boolean(busy)}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button></div>
+      </form>}
+      {!pluginSearch && website && <a className="text-button integration-entry-link" href={website} target="_blank" rel="noreferrer noopener" data-testid={`personal-preset-website-${preset.id}`}>{linkLabel}<ArrowUpRight size={13} /></a>}
+      {preset.connectionId && connectionRunFact(preset.connectionId)}
+    </Row>;
+    return { id: preset.id, name: preset.name, saved: Boolean(preset.connectionId), row };
+  });
+  const missing = (catalog?.instances || []).filter(instance => !instance.service).map(instance => <div className="integration-instance" data-testid="personal-service-missing" key={instance.id}>
+    <div><strong>{instance.name}</strong><p>{t("connections.instance.missing")}</p></div>
+  </div>);
+  const login = flow && current && <div className={`integration-flow flow-${current.state}`} data-testid="personal-integration-flow" aria-label={flow.title}>
+    <div className="integration-flow-heading"><strong>{flow.title}</strong>{terminal(current.state) && <button className="icon-button" aria-label={t("connections.flow.close")} onClick={() => { rememberFlow(null); flowRef.current = null; setFlow(null); setInputValue(""); }}><X size={16} /></button>}</div>
+    <p role="status" aria-live="polite">{current.message || (current.state === "ready" ? t("connections.flow.ready") : current.state === "cancelled" ? t("connections.flow.cancelled") : current.state === "failed" ? t("connections.flow.failed") : t("connections.flow.waiting"))}</p>
+    {current.state === "waiting" && <div className="integration-flow-actions"><Loader2 className="working" size={15} /><span>{t("connections.flow.waitingLocal")}</span></div>}
+    {current.state === "waiting" && webLink(current.link?.url) && <details className="integration-details integration-login-link"><summary>{t("connections.flow.useBrowser")}</summary>
+      <div className="integration-flow-input">
+      <label>{current.link!.label}<input readOnly value={webLink(current.link?.url)!} aria-label={t("connections.flow.grokLoginLink")} data-testid="personal-integration-login-url" onFocus={event => event.currentTarget.select()} /></label>
+      <button className="integration-button" data-testid="personal-integration-copy-login" disabled={Boolean(busy)} onClick={() => void perform("copy-login", async () => { await applyProgress(await native({ kind: "choose", flowId: flow.flowId, choiceId: "copy-login" }), flow); setNotice(t("connections.flow.loginLinkCopied")); }, false)}>{t("connections.flow.copyLoginLink")}</button>
+      {current.expiresAt && <p className="field-help">{t("connections.flow.waitUntilBefore")}{new Date(current.expiresAt).toLocaleTimeString(intlTag(activeLocale()), { hour: "2-digit", minute: "2-digit" })}{t("connections.flow.waitUntilAfter")}</p>}
+      </div></details>}
+    {(current.state === "choose" ? current.choices : current.state === "waiting" ? current.actions : [])?.map(choice => <button key={choice.id} className="integration-button" data-testid="personal-integration-choice" disabled={Boolean(busy)} onClick={() => void perform(`choose-${choice.id}`, async () => applyProgress(await native({ kind: "choose", flowId: flow.flowId, choiceId: choice.id }), flow), false)}>{choice.label}</button>)}
+    {current.state === "input" && <form className="integration-flow-input" onSubmit={event => { event.preventDefault(); void perform("submit-login", async () => { await applyProgress(await native({ kind: "submit", flowId: flow.flowId, value: inputValue }), flow); if (mounted.current) setInputValue(""); }, false); }}><label>{current.label || t("connections.flow.inputLabel")}<input ref={loginInput} data-testid="personal-integration-input" type={current.secret ? "password" : "text"} autoComplete={current.secret ? "new-password" : "off"} spellCheck={!current.secret} required maxLength={8000} disabled={Boolean(busy)} value={inputValue} onChange={event => setInputValue(event.target.value)} /></label>
+      {current.link && webLink(current.link.url) && <a className="text-button" href={webLink(current.link.url)!} target="_blank" rel="noreferrer noopener">{current.link.label}<ArrowUpRight size={13} /></a>}
+      {current.error && <p className="error-text" role="alert">{current.error}</p>}<button className="integration-button" data-testid="personal-integration-submit" disabled={Boolean(busy) || !inputValue.trim()}>{t("connections.flow.continue")}</button></form>}
+    {flowError && <p className="error-text" role="alert">{flowError}{t("connections.flow.errorKept")}</p>}
+    {!terminal(current.state) && <button className="text-button" data-testid="personal-integration-cancel" disabled={Boolean(busy)} onClick={() => void perform("cancel-login", async () => { await applyProgress(await native({ kind: flow.scope === "local" ? "local-login-cancel" : "cancel", flowId: flow.flowId }), flow); setInputValue(""); }, false)}>{t("connections.flow.cancel")}</button>}
+  </div>;
+  const authorization = oauth && <div ref={oauthPanel} className={`integration-flow flow-${oauthTone(oauth.progress.state)}`} data-testid="personal-oauth-flow" aria-label={t("connections.oauth.panelLabel", { name: oauth.title })}>
+    <div className="integration-flow-heading"><strong>{t("connections.oauth.heading", { name: oauth.title })}</strong><button className="icon-button" aria-label={t("connections.oauth.close")} onClick={() => { oauthInput.current = null; setOAuth(null); }}><X size={16} /></button></div>
+    <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? t("connections.oauth.ready") : oauth.progress.state === "exchanging" ? t("connections.oauth.exchanging") : oauthActive(oauth.progress.state) ? t("connections.oauth.waiting") : t("connections.oauth.failed"))}</p>
+    {!oauthActive(oauth.progress.state) && oauth.progress.errorCode && <p className="field-help" data-testid="personal-oauth-error-code">{t("connections.oauth.errorCode", { code: oauth.progress.errorCode })}</p>}
+    {oauthActive(oauth.progress.state) && authorizationLink && (browserNote
+      ? <div className="integration-flow-input"><p className="field-help" role="status" data-testid="personal-oauth-browser-note">{browserNote}</p><label>{t("connections.oauth.link")}<input readOnly value={authorizationLink} aria-label={t("connections.oauth.link")} data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
+      : <details className="integration-details integration-login-link"><summary>{t("connections.oauth.otherBrowser")}</summary>
+        <div className="integration-flow-input"><label>{t("connections.oauth.link")}<input readOnly value={authorizationLink} aria-label={t("connections.oauth.link")} data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
+      </details>)}
+    {oauthActive(oauth.progress.state) && <button className="text-button" data-testid="personal-oauth-cancel" disabled={Boolean(busy)} onClick={() => void cancelOAuth()}>{t("connections.oauth.cancel")}</button>}
+    {!oauthActive(oauth.progress.state) && oauth.progress.state !== "ready" && oauthInput.current && oauthRetryable(oauth.progress) && <button className="text-button" data-testid="personal-oauth-retry" disabled={Boolean(busy)} onClick={() => { const saved = oauthInput.current; if (saved) void beginOAuth(saved.input, saved.title); }}>{t("connections.oauth.retry")}</button>}
+  </div>;
+  const warnings = removalWarnings.map(connection => <p className="nango-receipt-warning" role="status" key={connection.id} data-testid={`personal-nango-removal-receipt-${connection.id}`}>
+    {t("connections.removalWarning", { name: connection.name })}
+  </p>);
+  const authorizeAddress = manual === "mcp" && !offerAuthorization && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || t("connections.form.thisMcpService"))}>{t("connections.tools.authorizeInstead")}</button>;
+  const feedback = <>
+    {notice && <p className="integration-notice" role="status">{notice}</p>}
+    {error && !manual && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
+  </>;
+
+  if (pluginSearch) return <PluginDirectory inputRef={pluginSearch} providers={providers} presets={presets}
+    custom={custom.filter(item => !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, row: customRow(item) }))}
+    loading={loading} busy={Boolean(busy)} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
+    form={manual === "mcp" && <>{addressForm}{authorizeAddress}</>}
+    nango={<NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />}
+    access={query => <MCPAccess refreshToken={data.connections} query={query} />}
+    onRefresh={() => void perform("refresh", () => refresh(true), false)}
+    feedbackKey={JSON.stringify([notice, error, flow?.progress.state, oauth?.progress.state, removalWarnings.length])}
+    feedback={<>{feedback}{warnings}{login}{authorization}{missing}</>}
+    nativeAvailable={nativeAvailable} />;
 
   return <div className="connections" data-testid="personal-connections">
     <nav className="integration-jumps" aria-label={t("connections.nav.label")}>
@@ -419,47 +536,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1}>{t("connections.section.personalAgents")}</h3></div>
       <p className="integration-intro">{t("connections.services.intro")}</p>
       {!nativeAvailable && <p className="integration-note">{t("connections.services.macNote")}</p>}
-      {PROVIDERS.map(provider => {
-        const instances = (catalog?.instances || []).filter(item => item.service === provider.id);
-        const connected = instances.some(item => item.status === "ready" && item.connectionId);
-        const InstanceGroup = instances.length > 2 ? "details" : "div";
-        const needsAttention = instances.filter(item => item.status !== "ready" || !item.connectionId).length;
-        return <div key={provider.id} className="integration-provider">
-          <Row icon={<img src={provider.icon} alt="" />} name={provider.name} description={t(provider.descriptionId)}
-            action={<button className="integration-button" data-testid={`personal-service-connect-${provider.id}`} disabled={!nativeAvailable || Boolean(busy) || activeFlow || connected} onClick={() => void beginService(provider.id, provider.name)}>{connected ? <><Check size={14} />{t("contacts.availability.ready")}</> : busy === `service-${provider.id}` ? t("connections.services.opening") : instances.length ? t("connections.services.reconnect") : t("connections.connect")}</button>} />
-          <InstanceGroup className={instances.length > 2 ? "integration-instances" : undefined} data-testid={`personal-service-instances-${provider.id}`}>
-          {instances.length > 2 && <summary data-testid={`personal-service-instances-toggle-${provider.id}`}>{t("connections.services.instances", { count: instances.length })}{needsAttention > 0 && <small>{t("connections.services.needsAttention", { count: needsAttention })}</small>}</summary>}
-          {instances.map(instance => {
-            const instanceId = instance.id || instance.instanceId;
-            return <div key={instanceId || instance.name} className="integration-instance" data-testid="personal-service-instance"><Avatar contact={{ name: instance.name, kind: "agent", color: "teal", avatarService: instance.service, avatarDataUrl: instance.avatarDataUrl }} size="small" /><div><strong title={instance.name}>{instance.name}</strong><p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
-              {instance.status === "ready" && !instance.connectionId && instanceId && <button className="integration-button" data-testid="personal-service-reconnect" disabled={Boolean(busy)} onClick={() => void perform(`reconnect-${instanceId}`, () => nativeAction({ kind: "reconnect", instanceId }))}>{t("connections.instance.continue")}</button>}
-              {instance.canOpen && instanceId && <button className="integration-button" disabled={Boolean(busy)} onClick={() => void perform(`open-${instanceId}`, () => nativeAction({ kind: "open", instanceId }), false)}>{t("connections.instance.open")}<ArrowUpRight size={13} /></button>}
-              {instanceId && instance.hasCredentials !== false && <button className="icon-button" data-testid={`personal-service-remove-${instanceId}`} aria-label={t("connections.remove", { name: instance.name })} disabled={Boolean(busy)} onClick={() => void perform(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))}><Trash2 size={16} /></button>}
-            </div></div>;
-          })}
-          </InstanceGroup>
-        </div>;
-      })}
-      {(catalog?.instances || []).filter(instance => !instance.service).map(instance => <div className="integration-instance" data-testid="personal-service-missing" key={instance.id}>
-        <div><strong>{instance.name}</strong><p>{t("connections.instance.missing")}</p></div>
-      </div>)}
-      {flow && current && <div className={`integration-flow flow-${current.state}`} data-testid="personal-integration-flow" aria-label={flow.title}>
-        <div className="integration-flow-heading"><strong>{flow.title}</strong>{terminal(current.state) && <button className="icon-button" aria-label={t("connections.flow.close")} onClick={() => { rememberFlow(null); flowRef.current = null; setFlow(null); setInputValue(""); }}><X size={16} /></button>}</div>
-        <p role="status" aria-live="polite">{current.message || (current.state === "ready" ? t("connections.flow.ready") : current.state === "cancelled" ? t("connections.flow.cancelled") : current.state === "failed" ? t("connections.flow.failed") : t("connections.flow.waiting"))}</p>
-        {current.state === "waiting" && <div className="integration-flow-actions"><Loader2 className="working" size={15} /><span>{t("connections.flow.waitingLocal")}</span></div>}
-        {current.state === "waiting" && webLink(current.link?.url) && <details className="integration-details integration-login-link"><summary>{t("connections.flow.useBrowser")}</summary>
-          <div className="integration-flow-input">
-          <label>{current.link!.label}<input readOnly value={webLink(current.link?.url)!} aria-label={t("connections.flow.grokLoginLink")} data-testid="personal-integration-login-url" onFocus={event => event.currentTarget.select()} /></label>
-          <button className="integration-button" data-testid="personal-integration-copy-login" disabled={Boolean(busy)} onClick={() => void perform("copy-login", async () => { await applyProgress(await native({ kind: "choose", flowId: flow.flowId, choiceId: "copy-login" }), flow); setNotice(t("connections.flow.loginLinkCopied")); }, false)}>{t("connections.flow.copyLoginLink")}</button>
-          {current.expiresAt && <p className="field-help">{t("connections.flow.waitUntilBefore")}{new Date(current.expiresAt).toLocaleTimeString(intlTag(activeLocale()), { hour: "2-digit", minute: "2-digit" })}{t("connections.flow.waitUntilAfter")}</p>}
-          </div></details>}
-        {(current.state === "choose" ? current.choices : current.state === "waiting" ? current.actions : [])?.map(choice => <button key={choice.id} className="integration-button" data-testid="personal-integration-choice" disabled={Boolean(busy)} onClick={() => void perform(`choose-${choice.id}`, async () => applyProgress(await native({ kind: "choose", flowId: flow.flowId, choiceId: choice.id }), flow), false)}>{choice.label}</button>)}
-        {current.state === "input" && <form className="integration-flow-input" onSubmit={event => { event.preventDefault(); void perform("submit-login", async () => { await applyProgress(await native({ kind: "submit", flowId: flow.flowId, value: inputValue }), flow); if (mounted.current) setInputValue(""); }, false); }}><label>{current.label || t("connections.flow.inputLabel")}<input ref={loginInput} data-testid="personal-integration-input" type={current.secret ? "password" : "text"} autoComplete={current.secret ? "new-password" : "off"} spellCheck={!current.secret} required maxLength={8000} disabled={Boolean(busy)} value={inputValue} onChange={event => setInputValue(event.target.value)} /></label>
-          {current.link && webLink(current.link.url) && <a className="text-button" href={webLink(current.link.url)!} target="_blank" rel="noreferrer noopener">{current.link.label}<ArrowUpRight size={13} /></a>}
-          {current.error && <p className="error-text" role="alert">{current.error}</p>}<button className="integration-button" data-testid="personal-integration-submit" disabled={Boolean(busy) || !inputValue.trim()}>{t("connections.flow.continue")}</button></form>}
-        {flowError && <p className="error-text" role="alert">{flowError}{t("connections.flow.errorKept")}</p>}
-        {!terminal(current.state) && <button className="text-button" data-testid="personal-integration-cancel" disabled={Boolean(busy)} onClick={() => void perform("cancel-login", async () => { await applyProgress(await native({ kind: flow.scope === "local" ? "local-login-cancel" : "cancel", flowId: flow.flowId }), flow); setInputValue(""); }, false)}>{t("connections.flow.cancel")}</button>}
-      </div>}
+      {providers.map(item => item.row)}
+      {missing}
+      {login}
     </section>
 
     <section className="integration-section" aria-labelledby="connections-servers-title">
@@ -475,53 +554,12 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       <p className="integration-intro">{t("connections.tools.intro")}</p>
       <button type="button" className="text-button integration-own-toggle" data-testid="personal-add-mcp" aria-expanded={manual === "mcp"} disabled={Boolean(busy)} onClick={event => toggleAddress("mcp", event.currentTarget)}><Plus size={15} aria-hidden="true" />{t("connections.add.mcp")}</button>
       {manual === "mcp" && addressForm}
-      {manual === "mcp" && !offerAuthorization && <button type="button" className="text-button integration-own-toggle" data-testid="personal-mcp-authorize" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "") || !url.trim()} onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || t("connections.form.thisMcpService"))}>{t("connections.tools.authorizeInstead")}</button>}
+      {authorizeAddress}
       <NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />
-      {(integrations?.presets || []).map(preset => {
-        const authorized = preset.auth === "oauth";
-        const tokenPreset = preset.auth === "token";
-        const stale = Boolean(preset.authorization);
-        const connected = Boolean(preset.connectionId) && !stale;
-        const website = webLink(preset.website);
-        return <Row key={preset.id} icon={authorized || tokenPreset ? <KeyRound size={19} /> : <Search size={19} />} name={preset.name}
-          description={<>{preset.description}<span className="integration-account">{preset.account}</span>{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>{t("connections.staleAuthorization")}</span>}</>}
-          action={<>{connected ? <span className="integration-state" data-testid={`personal-preset-connected-${preset.id}`}><Check size={14} />{t("contacts.availability.ready")}</span>
-            : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? t("connections.oauth.reauthorize") : busy === "oauth" ? t("connections.oauth.preparing") : t("connections.preset.authorize")}</button>
-            : tokenPreset ? null
-            : <button className="integration-button" data-testid={`personal-preset-connect-${preset.id}`} disabled={Boolean(busy)} onClick={() => void perform(`preset-${preset.id}`, async () => { await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id })); requestBodies.current.delete(`preset-${preset.id}`); })}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button>}
-            {preset.connectionId && <button className="icon-button" aria-label={t("connections.disconnect", { name: preset.name })} disabled={Boolean(busy)} onClick={() => void perform(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))}><Unplug size={15} /></button>}</>}>
-          {tokenPreset && !preset.connectionId && <form className="connection-form integration-address-form" onSubmit={event => {
-            event.preventDefault();
-            void perform(`preset-${preset.id}`, async () => {
-              await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id, token: presetTokens[preset.id] || "" }));
-              requestBodies.current.delete(`preset-${preset.id}`);
-              if (mounted.current) setPresetTokens(current => ({ ...current, [preset.id]: "" }));
-            });
-          }}>
-            <label>{t("nodes.connect.token")}<input type="password" required autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={presetTokens[preset.id] || ""} onChange={event => setPresetTokens(current => ({ ...current, [preset.id]: event.target.value }))} data-testid={`personal-preset-token-${preset.id}`} /></label>
-            <p className="field-help">{t("connections.preset.tokenHelp")}</p>
-            <div className="form-actions"><button className="integration-button" data-testid={`personal-preset-token-save-${preset.id}`} disabled={Boolean(busy)}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button></div>
-          </form>}
-          {website && <a className="text-button integration-entry-link" href={website} target="_blank" rel="noreferrer noopener" data-testid={`personal-preset-website-${preset.id}`}>{tokenPreset ? t("connections.preset.howToGetToken") : t("connections.preset.learnMore")}<ArrowUpRight size={13} /></a>}
-          {preset.connectionId && connectionRunFact(preset.connectionId)}
-        </Row>;
-      })}
-      {oauth && <div ref={oauthPanel} className={`integration-flow flow-${oauthTone(oauth.progress.state)}`} data-testid="personal-oauth-flow" aria-label={t("connections.oauth.panelLabel", { name: oauth.title })}>
-        <div className="integration-flow-heading"><strong>{t("connections.oauth.heading", { name: oauth.title })}</strong><button className="icon-button" aria-label={t("connections.oauth.close")} onClick={() => { oauthInput.current = null; setOAuth(null); }}><X size={16} /></button></div>
-        <p role="status" aria-live="polite">{oauth.progress.message || (oauth.progress.state === "ready" ? t("connections.oauth.ready") : oauth.progress.state === "exchanging" ? t("connections.oauth.exchanging") : oauthActive(oauth.progress.state) ? t("connections.oauth.waiting") : t("connections.oauth.failed"))}</p>
-        {!oauthActive(oauth.progress.state) && oauth.progress.errorCode && <p className="field-help" data-testid="personal-oauth-error-code">{t("connections.oauth.errorCode", { code: oauth.progress.errorCode })}</p>}
-        {oauthActive(oauth.progress.state) && authorizationLink && (browserNote
-          ? <div className="integration-flow-input"><p className="field-help" role="status" data-testid="personal-oauth-browser-note">{browserNote}</p><label>{t("connections.oauth.link")}<input readOnly value={authorizationLink} aria-label={t("connections.oauth.link")} data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
-          : <details className="integration-details integration-login-link"><summary>{t("connections.oauth.otherBrowser")}</summary>
-            <div className="integration-flow-input"><label>{t("connections.oauth.link")}<input readOnly value={authorizationLink} aria-label={t("connections.oauth.link")} data-testid="personal-oauth-link" onFocus={event => event.currentTarget.select()} /></label></div>
-          </details>)}
-        {oauthActive(oauth.progress.state) && <button className="text-button" data-testid="personal-oauth-cancel" disabled={Boolean(busy)} onClick={() => void cancelOAuth()}>{t("connections.oauth.cancel")}</button>}
-        {!oauthActive(oauth.progress.state) && oauth.progress.state !== "ready" && oauthInput.current && oauthRetryable(oauth.progress) && <button className="text-button" data-testid="personal-oauth-retry" disabled={Boolean(busy)} onClick={() => { const saved = oauthInput.current; if (saved) void beginOAuth(saved.input, saved.title); }}>{t("connections.oauth.retry")}</button>}
-      </div>}
+      {presets.map(item => item.row)}
+      {authorization}
       {customRows("mcp")}
-      {removalWarnings.map(connection => <p className="nango-receipt-warning" role="status" key={connection.id} data-testid={`personal-nango-removal-receipt-${connection.id}`}>
-        {t("connections.removalWarning", { name: connection.name })}
-      </p>)}
+      {warnings}
     </section>
 
     <MCPAccess refreshToken={data.connections} />
@@ -547,7 +585,6 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         {manual === "advanced" && addressForm}
       </details>
     </section>
-    {notice && <p className="integration-notice" role="status">{notice}</p>}
-    {error && !manual && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
+    {feedback}
   </div>;
 }

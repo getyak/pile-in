@@ -299,7 +299,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   </details>;
 }
 
-export function MCPAccess({ threadId, refreshToken }: { threadId?: string; refreshToken?: unknown }) {
+export function MCPAccess({ threadId, refreshToken, query }: { query?: string; threadId?: string; refreshToken?: unknown }) {
   useI18n();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
@@ -324,6 +324,7 @@ export function MCPAccess({ threadId, refreshToken }: { threadId?: string; refre
     window.addEventListener(ACCESS_CHANGED, reload);
     return () => window.removeEventListener(ACCESS_CHANGED, reload);
   }, [refresh]);
+  const matches = (connection: AccessConnection) => connection.name.toLowerCase().includes(query || "");
   return <section className="integration-section mcp-access" data-testid={threadId ? "personal-chat-mcp-access" : "personal-mcp-access"}>
     <div className="integration-section-heading">
       <h3>{t("mcp.title")}</h3>
@@ -332,7 +333,11 @@ export function MCPAccess({ threadId, refreshToken }: { threadId?: string; refre
     <p className="integration-intro">{t("mcp.intro")}</p>
     {loading && <p role="status" className="integration-loading">{t("mcp.loading")}</p>}
     {error && <p role="alert" className="error-text" data-testid="personal-mcp-access-error">{error}</p>}
-    {catalog?.connections.map(connection => <AccessEditor key={`${threadId || "all"}:${connection.id}`} connection={connection} catalog={catalog} threadId={threadId} onSaved={refresh} />)}
+    {catalog?.connections.map(connection => {
+      const editor = <AccessEditor key={`${threadId || "all"}:${connection.id}`} connection={connection} catalog={catalog} threadId={threadId} onSaved={refresh} />;
+      return query !== undefined ? <div key={connection.id} hidden={!matches(connection)}>{editor}</div> : editor;
+    })}
+    {query && Boolean(catalog?.connections.length) && !catalog?.connections.some(matches) && <p role="status">{t("chatlist.empty.search")}</p>}
     {catalog && !catalog.connections.length && <p className="field-help">{t("mcp.empty")}</p>}
     {catalog && <p className="field-help">{t("mcp.refreshHint")}</p>}
   </section>;
