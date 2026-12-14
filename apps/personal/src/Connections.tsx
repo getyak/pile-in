@@ -21,7 +21,7 @@ import { webLink } from "./web-links";
 import { offersBrowserAuthorization } from "./integration-errors";
 import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId } from "./desktop-contract";
 import type { AgentPickerTab } from "./LocalAgentPicker";
-import type { Bootstrap, Connection, Integrations, LocalAgent, Run } from "./types";
+import type { Bootstrap, Contact, Connection, Integrations, LocalAgent, Run } from "./types";
 
 const PROVIDERS: { id: PersonalServiceId; name: string; descriptionId: MessageId; icon: string }[] = [
   { id: "grokbot", name: "Grok Bot", descriptionId: "connections.provider.grokbot", icon: grokIcon },
@@ -94,15 +94,18 @@ function Row({ icon, name, description, action, children, testId }: {
   </div>;
 }
 
-export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingAddress, onPendingAddressUsed, pluginSearch }: {
+export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingAddress, onPendingAddressUsed, directory, assistants }: {
   data: Bootstrap; runs?: readonly Run[]; onRefresh: () => Promise<void>; onOpenAgentPicker: (tab: AgentPickerTab) => void;
   // An address pasted in a chat's tool panel, carried here so it is not typed twice.
-  pluginSearch?: RefObject<HTMLInputElement | null>;
+  directory?: { search: RefObject<HTMLInputElement | null>; contacts: Contact[]; onDiscover: () => void };
+  assistants?: { query: string; showEmpty: boolean; open: (id: string) => void };
   pendingAddress?: string; onPendingAddressUsed?: () => void;
 }) {
   useI18n();
   const desktop = desktopBridge();
-  const nativeAvailable = Boolean(desktop?.nativeIntegration);
+  const pluginSearch = directory?.search;
+  const personalOnly = Boolean(assistants);
+  const nativeAvailable = !directory && Boolean(desktop?.nativeIntegration);
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
   const [catalog, setCatalog] = useState<NativeIntegrationReply | null>(null);
   const [loading, setLoading] = useState(true);
@@ -114,7 +117,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const [flowError, setFlowError] = useState("");
   const [notice, setNotice] = useState("");
   const [removalWarnings, setRemovalWarnings] = useState<{ id: string; name: string }[]>([]);
-  const [flow, setFlow] = useState<Flow | null>(restoreFlow);
+  const [flow, setFlow] = useState<Flow | null>(() => directory ? null : restoreFlow());
   const [oauth, setOAuth] = useState<OAuthFlow | null>(null);
   const [tokenForm, setTokenForm] = useState("");
   const [presetTokens, setPresetTokens] = useState<Record<string, string>>({});
@@ -178,12 +181,13 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     if (nativeAvailable) void native({ kind: "services" }).then(value => {
       if (current()) setCatalog(value);
     }).catch(error => { if (current()) { setError(message(error)); setErrorCode(""); setErrorHint(""); } });
+    if (personalOnly) return;
     try {
       const value = await api<Integrations>(force ? "/integrations/refresh" : "/integrations", force ? {} : undefined);
       if (current()) setIntegrations(value);
     } catch (error) { if (current()) { setError(message(error)); setErrorCode(""); setErrorHint(""); } }
     finally { if (current()) setLoading(false); }
-  }, [native, nativeAvailable]);
+  }, [native, nativeAvailable, personalOnly]);
   // Other surfaces (notably Settings over Plugins) can change preset bindings.
   // Bootstrap also refreshes during chats, so compare identities, not array references.
   const bindings = JSON.stringify(data.connections.map(({ id, authorization }) => [id, authorization]));
@@ -408,13 +412,15 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         const instanceId = instance.id || instance.instanceId;
         return <div key={instanceId || instance.name} className="integration-instance" data-testid="personal-service-instance"><Avatar contact={{ name: instance.name, kind: "agent", color: "teal", avatarService: instance.service, avatarDataUrl: instance.avatarDataUrl }} size="small" /><div><strong title={instance.name}>{instance.name}</strong><p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
           {instance.status === "ready" && !instance.connectionId && instanceId && <button className="integration-button" data-testid="personal-service-reconnect" disabled={Boolean(busy)} onClick={() => void perform(`reconnect-${instanceId}`, () => nativeAction({ kind: "reconnect", instanceId }))}>{t("connections.instance.continue")}</button>}
+          {assistants && instance.status === "ready" && instance.connectionId && <button className="integration-button"
+            data-testid={`discovery-service-chat-${instance.connectionId}`} onClick={() => assistants.open(instance.connectionId!)}>{t("approvals.decision.openChat")}</button>}
           {instance.canOpen && instanceId && <button className="integration-button" disabled={Boolean(busy)} onClick={() => void perform(`open-${instanceId}`, () => nativeAction({ kind: "open", instanceId }), false)}>{t("connections.instance.open")}<ArrowUpRight size={13} /></button>}
           {instanceId && instance.hasCredentials !== false && <button className="icon-button" data-testid={`personal-service-remove-${instanceId}`} aria-label={t("connections.remove", { name: instance.name })} disabled={Boolean(busy)} onClick={() => void perform(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))}><Trash2 size={16} /></button>}
         </div></div>;
       })}
       </InstanceGroup>
     </div>;
-    return { id: provider.id, name: provider.name, saved: instances.length > 0, row };
+    return { id: provider.id, name: provider.name, names: instances.map(item => item.name), saved: instances.length > 0, row };
   });
   const presets = (integrations?.presets || []).map(preset => {
     const authorized = preset.auth === "oauth";
@@ -428,7 +434,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {preset.name}<ArrowUpRight size={14} aria-hidden="true" />
     </a> : preset.name;
     const row = <Row key={preset.id} icon={pluginSearch ? <ToolIcon id={preset.id} /> : authorized || tokenPreset ? <KeyRound size={19} /> : <Search size={19} />} name={title}
-      description={<>{preset.description}<span className="integration-account">{preset.account}</span>{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>{t("connections.staleAuthorization")}</span>}</>}
+      description={<>{preset.description}{(!directory || tokenPreset || preset.id === "gitlab") && <span className="integration-account">{preset.account}</span>}{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>{t("connections.staleAuthorization")}</span>}</>}
       action={<>{connected ? <span className="integration-state" data-testid={`personal-preset-connected-${preset.id}`}><Check size={14} />{t("contacts.availability.ready")}</span>
         : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? t("connections.oauth.reauthorize") : busy === "oauth" ? t("connections.oauth.preparing") : t("connections.preset.authorize")}</button>
         : tokenPreset ? pluginSearch && <button className="integration-button" data-testid={`personal-preset-token-toggle-${preset.id}`}
@@ -453,7 +459,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {!pluginSearch && website && <a className="text-button integration-entry-link" href={website} target="_blank" rel="noreferrer noopener" data-testid={`personal-preset-website-${preset.id}`}>{linkLabel}<ArrowUpRight size={13} /></a>}
       {preset.connectionId && connectionRunFact(preset.connectionId)}
     </Row>;
-    return { id: preset.id, name: preset.name, saved: Boolean(preset.connectionId), row };
+    return { id: preset.id, name: preset.name, description: preset.description, saved: Boolean(preset.connectionId), row };
   });
   const missing = (catalog?.instances || []).filter(instance => !instance.service).map(instance => <div className="integration-instance" data-testid="personal-service-missing" key={instance.id}>
     <div><strong>{instance.name}</strong><p>{t("connections.instance.missing")}</p></div>
@@ -496,16 +502,33 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     {error && !manual && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
   </>;
 
-  if (pluginSearch) return <PluginDirectory inputRef={pluginSearch} providers={providers} presets={presets}
-    custom={custom.filter(item => !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, row: customRow(item) }))}
+  if (assistants) {
+    const matches = providers.filter(item => [item.name, ...item.names].some(name => name.toLowerCase().includes(assistants.query)));
+    if (!matches.length && !login && !missing.length && !notice && !error) {
+      return assistants.showEmpty ? <p className="plugin-empty" role="status">{t("chatlist.empty.search")}</p> : null;
+    }
+    return <section className="discovery-services connections" data-testid="discovery-services">
+      {matches.length > 0 && <>
+        <h2>{t("nav.pluginServices")}</h2>
+        <p className="plugin-hint">{t(nativeAvailable ? "connections.services.intro" : "connections.services.macNote")}</p>
+      </>}
+      {feedback}{login}{missing}
+      <div className="plugin-grid plugin-services">
+        {matches.map(item => <div className="plugin-entry" key={item.id}>{item.row}</div>)}
+      </div>
+    </section>;
+  }
+
+  if (directory) return <PluginDirectory inputRef={directory.search} presets={presets} contacts={directory.contacts}
+    onDiscover={directory.onDiscover} hasConnections={data.connections.some(item => item.type === "mcp" && !item.nativeService)}
+    custom={custom.filter(item => item.type === "mcp" && !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, row: customRow(item) }))}
     loading={loading} busy={Boolean(busy)} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
     form={manual === "mcp" && <>{addressForm}{authorizeAddress}</>}
     nango={<NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />}
     access={query => <MCPAccess refreshToken={data.connections} query={query} />}
     onRefresh={() => void perform("refresh", () => refresh(true), false)}
     feedbackKey={JSON.stringify([notice, error, flow?.progress.state, oauth?.progress.state, removalWarnings.length])}
-    feedback={<>{feedback}{warnings}{login}{authorization}{missing}</>}
-    nativeAvailable={nativeAvailable} />;
+    feedback={<>{feedback}{warnings}{authorization}</>} />;
 
   return <div className="connections" data-testid="personal-connections">
     <nav className="integration-jumps" aria-label={t("connections.nav.label")}>

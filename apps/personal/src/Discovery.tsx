@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { t } from "@agentstudio/i18n";
+import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ArrowUpRight, ChevronRight, Link, Plus, Search, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { Avatar } from "./ContactAvatar";
 import { canStartContactChat } from "./contact-directory.mjs";
-import { containsConnectionSecret, directoryMatches, parseDiscoveryInput, type DirectoryAgent } from "./quick-discovery";
-import type { Connection, Contact, ThreadSummary } from "./types";
+import { containsConnectionSecret, directoryMatches, parseDiscoveryInput, publicDirectory, type DirectoryAgent } from "./quick-discovery";
+import { desktopBridge } from "./native";
+import { Connections } from "./Connections";
+import type { Bootstrap, Connection, Contact, ThreadSummary } from "./types";
 import "./discovery.css";
 
 type LinkTarget = { kind: "url"; url: string; token?: string; entry?: DirectoryAgent };
@@ -21,7 +23,29 @@ type ServicePreview = {
 type DevicePreview = { id: string; name: string; agents: { id: string; name: string; availability: string }[] };
 type Preview = { kind: "url"; item: ServicePreview } | { kind: "device"; item: DevicePreview };
 type ActionCurrent = () => boolean;
+const capabilityNames: Record<string, MessageId> = {
+  "图像生成": "catalog.image",
+  "网页研究": "catalog.web",
+  "语音处理": "catalog.speech",
+  "网页性能检查": "catalog.performance",
+  "翻译": "catalog.translate",
+  "文本嵌入": "catalog.embeddings",
+  "提取网页": "catalog.extract",
+  "网页截图": "catalog.screenshot",
+  "查找真人服务": "catalog.service",
+  "人工协助": "catalog.help",
+  "查询在售作品": "catalog.products",
+  "商品问答": "catalog.faq",
+  "航班查询": "catalog.flights",
+  "行程预订": "catalog.trips",
+  "酒店查询": "catalog.hotels",
+  "查数据 API": "catalog.data",
+  "法国企业查询": "catalog.companies",
+};
+const tabs = { all: "contacts.group.filterAll", personal: "catalog.personal", a2a: "catalog.public" } as const;
 type Props = {
+  data: Bootstrap | null;
+  onTools: (address: string) => void;
   contacts: Contact[];
   threads: ThreadSummary[];
   query: string;
@@ -41,8 +65,10 @@ const stalePreview = (code: string) => code === "integration_preview_changed" ||
 const localStatus = (person: Contact) => person.availability === "login_required" ? t("discovery.state.loginRequired") :
   person.availability === "not_installed" ? t("connections.local.notInstalled") : person.presence?.state === "offline" ? t("discovery.page.status.deviceOffline") : t("contacts.directory.setup");
 
-export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenContact, onOpenConnection, onRefresh, onSetupLocal, onConnectionSettings }: Props) {
+export function Discovery({ data, onTools, contacts, threads, query, onQuery, inputRef, onOpenContact, onOpenConnection, onRefresh, onSetupLocal, onConnectionSettings }: Props) {
   useI18n();
+  const [tab, setTab] = useState<keyof typeof tabs>("all");
+  const body = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selectedAgents, setSelectedAgents] = useState<string[]>([]);
@@ -64,6 +90,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
   const inspect = async (next: Target, prior?: { nodeId: string; selected: string[] }) => {
     if (saving.current) return;
     const current = ++epoch.current;
+    body.current?.scrollTo(0, 0);
     setTarget(next); setPreview(null); setFailure({ code: "", message: "" }); setNotice(""); setSaved([]);
     confirmedService.current = null;
     confirmation.current = null;
@@ -120,6 +147,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
     }
     if (containsConnectionSecret(value) && recognize(value)) return;
     if (showPreview) close(false);
+    body.current?.scrollTo(0, 0);
     onQuery(value);
   };
   const submitInput = () => {
@@ -154,12 +182,14 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
     if (!preview || !target || preview.kind !== target.kind) return;
     if (preview.kind === "url" && target.kind === "url") {
       const item = confirmedService.current || preview.item;
+      // Only a parsed, credential-free URL may cross screens. A token entered
+      // for a protected preview stays here through its explicit confirmation.
+      if (item.type === "mcp" && (!target.token || item.connectionId)) {
+        onTools(item.connectionId ? "" : target.url);
+        return;
+      }
       if (item.connectionId) {
-        if (item.type === "a2a") await onOpenConnection(item.connectionId, current);
-        else {
-          setNotice(t("discovery.page.notice.toolAlreadyConnected"));
-          setSaved([]);
-        }
+        await onOpenConnection(item.connectionId, current);
         return;
       }
       if (item.requiresAuth && !target.token) return;
@@ -201,7 +231,8 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
   const search = query.trim().toLocaleLowerCase();
   const recent = new Map(threads.filter(thread => thread.kind === "direct").flatMap(thread =>
     (thread.memberIds || []).filter(id => id !== "self").map(id => [id, thread.updatedAt] as const)));
-  const agents = contacts.filter(person => person.kind === "agent" && !person.systemRole &&
+  const serviceCards = Boolean(data && desktopBridge()?.nativeIntegration);
+  const agents = contacts.filter(person => person.kind === "agent" && !person.systemRole && !(serviceCards && person.avatarService) &&
     (person.connectionType !== "mcp" || !!person.chatBackend) && !!person.binding);
   const eligible = agents.filter(person => !search || [person.name, person.description, person.handle, person.providerName,
     person.presence?.deviceName, ...(person.a2aCard?.skills.map(skill => skill.name) || [])]
@@ -210,14 +241,25 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
   const ready = eligible.filter(isReady).sort((a, b) =>
     (recent.get(b.id) || "").localeCompare(recent.get(a.id) || "") || a.name.localeCompare(b.name, "zh-CN"));
   const needsSetup = eligible.filter(person => !isReady(person) && (search || person.added || person.availability !== "not_installed"));
-  const matches = directoryMatches(query);
-  const cards = search ? matches : matches.slice(0, 2);
+  const category = (person: Contact) => person.binding?.type === "local" ? "nearby" :
+    person.agentOrigin === "remote-device" ? "remote" :
+    person.connectionType === "a2a" && !person.avatarService ? "a2a" : "connected";
+  const groups = (["nearby", "remote", "connected", "a2a"] as const)
+    .filter(id => tab === "all" || (tab === "a2a") === (id === "a2a"))
+    .map(id => ({ id, members: ready.filter(person => category(person) === id) }));
+  const setup = needsSetup.filter(person => tab === "all" || (tab === "a2a") === (category(person) === "a2a"));
+  const cards = directoryMatches(query, publicDirectory.map(entry => ({
+    ...entry, skills: entry.skills.map(skill => {
+      const id = capabilityNames[skill.label];
+      return id ? { label: t(id), keywords: [skill.label, ...skill.keywords] } : skill;
+    }),
+  })));
   const showPreview = target || preview || notice || failure.message || linkMode;
   const previewName = preview?.item.name ?? (target ? new URL(target.url).host : "");
   const payment = preview?.kind === "url" && (preview.item.paymentDeclared || (target?.kind === "url" && target.entry?.payment));
   const needsToken = target?.kind === "url" && (authError(failure.code) || (!target.token && preview?.kind === "url" && preview.item.requiresAuth && !preview.item.connectionId));
   const confirmLabel = preview?.kind === "device" ? (selectedAgents.length === 1 && preview.item.agents.length === 1 ? t("discovery.page.confirm.connectDeviceAgent") : t("discovery.page.confirm.addSelected")) :
-    preview?.item.type === "mcp" ? (preview.item.connectionId ? t("contacts.availability.ready") : t("discovery.page.confirm.saveTool")) :
+    preview?.item.type === "mcp" ? (target?.token && !preview.item.connectionId ? t("discovery.page.confirm.saveTool") : t("catalog.toTools")) :
     preview?.item.connectionId ? t("approvals.decision.openChat") : t("discovery.page.confirm.connectAndOpen");
 
   const row = (person: Contact) => {
@@ -235,11 +277,10 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
   };
 
   return <div className="discovery-page" data-testid="discovery-page">
-    <div className="discovery-content">
-      <header className="discovery-heading"><h1>{t("nav.discover")}</h1><button type="button" className="im-secondary" data-testid="discovery-add" disabled={saving.current}
-        onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Plus size={15} />{t("connections.connect")}</button></header>
-      <form onSubmit={event => { event.preventDefault(); submitInput(); }}>
-        <label className="discovery-search"><Search size={18} aria-hidden="true" />
+    <header className="plugin-head">
+      <div className="plugin-top"><h1>{t("nav.discover")}</h1></div>
+      <form className="catalog-search-row" onSubmit={event => { event.preventDefault(); submitInput(); }}>
+        <label className="plugin-search"><Search size={18} aria-hidden="true" />
           <input type={invitationInput === null ? "search" : "password"} ref={inputRef} value={invitationInput ?? query} data-testid="discovery-search"
             aria-label={invitationInput === null ? t("discovery.page.search.label") : t("discovery.page.search.invitationLabel")}
             placeholder={linkMode ? t("discovery.page.search.linkPlaceholder") : t("discovery.page.search.placeholder")}
@@ -259,8 +300,17 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
               }
             }} />
         </label>
+        <button type="button" className="plugin-add" data-testid="discovery-add" disabled={saving.current}
+          onClick={() => { setLinkMode(true); inputRef.current?.focus(); body.current?.scrollTo(0, 0); }}><Plus size={16} />{t("catalog.byLink")}</button>
       </form>
-
+      <div className="plugin-views" role="group" aria-label={t("nav.discover")}>
+        {(Object.keys(tabs) as (keyof typeof tabs)[]).map(id => <button type="button" key={id}
+          data-testid={`discovery-tab-${id}`} aria-pressed={tab === id} disabled={saving.current}
+          onClick={() => { close(false); setTab(id); body.current?.scrollTo(0, 0); }}>{t(tabs[id])}</button>)}
+      </div>
+    </header>
+    <div className="plugin-scroll" ref={body}>
+    <div className="discovery-content plugin-content">
       {showPreview && <section className="discovery-preview" aria-label={t("discovery.page.preview.label")} aria-busy={busy === "preview"} data-testid="discovery-preview">
         <div className="discovery-preview-heading">
           <div><h2>{previewName || (notice ? t("discovery.page.preview.resultTitle") : t("discovery.page.preview.label"))}</h2>
@@ -298,7 +348,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
         {notice && <p role="status" data-testid="discovery-notice">{notice}</p>}
         <div className="discovery-actions">
           {preview && !needsToken && !stalePreview(failure.code) && <button type="button" className="im-primary"
-            data-testid="discovery-preview-confirm" disabled={Boolean(busy) || (preview.kind === "device" ? !selectedAgents.length : preview.item.type === "mcp" && !!preview.item.connectionId)}
+            data-testid="discovery-preview-confirm" disabled={Boolean(busy) || (preview.kind === "device" && !selectedAgents.length)}
             onClick={confirm}>{busy === "confirm" ? t("nodes.connecting") : confirmLabel}</button>}
           {failure.message && target && (!preview || stalePreview(failure.code)) && !needsToken &&
             <button type="button" className="im-secondary" data-testid="discovery-preview-retry" disabled={Boolean(busy)}
@@ -312,28 +362,34 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
       </section>}
 
       {(!target || search) && <>
-        <section className="discovery-section" aria-label={t("discovery.page.section.available")}>
-          {ready.length > 0 && <><h2>{search ? t("discovery.page.section.readyMatches") : t("discovery.page.section.readyNow")}</h2><div className="discovery-list">{ready.slice(0, search ? 30 : 5).map(row)}</div></>}
-          {!ready.length && !search && <div className="discovery-empty"><p>{t("discovery.page.empty.local")}</p>
+        {groups.map(({ id, members }) => members.length > 0 && <section key={id} className="discovery-section">
+          <h2>{id === "a2a" ? t("catalog.connected") + " · A2A" : t(`catalog.${id}`)}</h2>
+          <div className="discovery-list">{members.map(row)}</div>
+        </section>)}
+        {tab !== "a2a" && !search && !ready.some(person => category(person) === "nearby") &&
+          <div className="discovery-empty"><p>{t("discovery.page.empty.local")}</p>
             <button type="button" className="im-secondary" onClick={onSetupLocal}>{t("discovery.page.action.checkLocal")}</button></div>}
-          {!!needsSetup.length && <details className="discovery-more"><summary>{t("discovery.page.section.needsSetup", { count: needsSetup.length })}</summary>
-            <div className="discovery-list">{needsSetup.slice(0, 15).map(row)}</div></details>}
-        </section>
+        {!!setup.length && <details className="discovery-more"><summary>{t("discovery.page.section.needsSetup", { count: setup.length })}</summary>
+          <div className="discovery-list">{setup.map(row)}</div></details>}
+        {tab !== "a2a" && data && <Connections data={data} onRefresh={onRefresh} onOpenAgentPicker={onSetupLocal}
+          assistants={{ query: search, showEmpty: !!search && !setup.length && !groups.some(group => group.members.length) &&
+            (tab === "personal" || !cards.length), open: id => void action(id, current => onOpenConnection(id, current)) }} />}
+        {tab !== "personal" && (!search || cards.length > 0 || tab === "a2a") &&
         <section className="discovery-section" aria-label={t("discovery.page.section.publicAgents")}>
-          <div className="discovery-section-heading"><h2>{t("discovery.page.section.publicAgents")}</h2><a href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
+          <div className="discovery-section-heading"><h2>{t("catalog.public")} <small>{cards.length}</small></h2><a href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
           {!search && <div className="discovery-actions discovery-shortcuts">
-            {([["discovery.page.shortcut.image", "图像生成"], ["discovery.page.shortcut.web", "网页研究"], ["discovery.page.shortcut.flights", "航班"]] as const).map(([id, query]) => <button key={id} type="button" className="im-secondary" onClick={() => onQuery(query)}>{t(id)}</button>)}
+            {(["catalog.image", "catalog.web", "catalog.flights"] as const).map(id => <button key={id} type="button" className="im-secondary" onClick={() => changeQuery(t(id))}>{t(id)}</button>)}
           </div>}
           <div className="discovery-cards">{cards.map(({ entry, skills }) => <button type="button" key={entry.id} data-testid={`discovery-result-${entry.id}`}
-            className="discovery-card" disabled={saving.current} aria-pressed={target?.kind === "url" && target.url === entry.url}
+            className="discovery-card" data-agent={entry.id} disabled={saving.current} aria-pressed={target?.kind === "url" && target.url === entry.url}
             onClick={() => { setToken(""); void inspect({ kind: "url", url: entry.url, entry }); }}>
             <div className="discovery-card-name"><span className="discovery-monogram" aria-hidden="true">{entry.name[0]}</span>
               <span><strong>{entry.name}</strong><small>{new URL(entry.url).hostname}</small></span></div>
             <div className="discovery-tags">{skills.map(skill => <span key={skill}>{skill}</span>)}</div>
-            <span className="discovery-card-foot">{entry.payment ? t("discovery.page.card.payment") : t("discovery.page.card.viewCard")}<ChevronRight size={15} /></span>
+            <span className="discovery-card-foot" data-payment={entry.payment}>{entry.payment ? t("discovery.page.card.payment") : t("discovery.page.card.viewCard")}<ChevronRight size={15} /></span>
           </button>)}</div>
           {search && !cards.length && <p className="discovery-muted">{t("discovery.page.empty.public")}</p>}
-        </section>
+        </section>}
       </>}
       <details className="discovery-more discovery-methods"><summary>{t("discovery.page.section.moreMethods")}</summary>
         <div className="discovery-actions">
@@ -342,6 +398,7 @@ export function Discovery({ contacts, threads, query, onQuery, inputRef, onOpenC
           <button type="button" className="im-secondary" onClick={onConnectionSettings}>{t("discovery.page.action.settings")}</button>
         </div>
       </details>
+    </div>
     </div>
   </div>;
 }

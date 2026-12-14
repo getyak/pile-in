@@ -259,6 +259,7 @@ function Messenger() {
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const discoveryInput = useRef<HTMLInputElement>(null);
   const [quickToolsThread, setQuickToolsThread] = useState<string>();
+  const [directoryAddress, setDirectoryAddress] = useState("");
   const [pendingMCPAddress, setPendingMCPAddress] = useState("");
   const [mentionIndex, setMentionIndex] = useState(0), [dismissedMention, setDismissedMention] = useState("");
   const [manualMention, setManualMention] = useState<string>();
@@ -1988,8 +1989,11 @@ function Messenger() {
         {approvalMode !== "history" && receiptItem?.mode === "history" && <button type="button" className="im-text-button" data-testid="im-approval-receipt-history" onClick={openApprovalHistory}>{translate("messenger.receipt.history")}<ChevronRight size={15} /></button>}
         <IconButton label={translate("messenger.receipt.close")} onClick={() => setApprovalNotice(undefined)}><X size={16} /></IconButton>
       </div>}
-      {screen === "plugins" ? data && <Connections data={data} onRefresh={refresh} onOpenAgentPicker={setLocalPicker} pluginSearch={discoveryInput} />
+      {screen === "plugins" ? data && <Connections data={data} onRefresh={refresh} onOpenAgentPicker={setLocalPicker}
+          directory={{ search: discoveryInput, contacts, onDiscover: () => { setDiscoveryQuery(""); switchScreen("discover"); } }}
+          pendingAddress={directoryAddress} onPendingAddressUsed={() => setDirectoryAddress("")} />
         : screen === "discover" ? <Discovery contacts={contacts} threads={data?.threads || []} query={discoveryQuery}
+        data={data} onTools={address => { setDirectoryAddress(address); setDiscoveryQuery(""); switchScreen("plugins"); }}
         onQuery={setDiscoveryQuery} inputRef={discoveryInput} onOpenContact={openDiscoveredContact} onOpenConnection={openDiscoveredConnection}
         onRefresh={refresh} onSetupLocal={() => setLocalPicker("local")} onConnectionSettings={() => setPreferences(true)} />
         : screen === "chats" && currentAgentActivity && desktop && matrixAccount ? <OwnerAgentActivity

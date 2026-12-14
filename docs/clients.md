@@ -99,9 +99,11 @@ Add Agent uses the advertised name when the optional name is blank. Contact prof
 
 In a private chat with an authorized Tormie contact, `im-draft-tormie-note` places the selected message in the composer as an editable create request. Send submits the draft for review. Use `im-tormie-note-review` to open the original Tormie review page, then reconcile the original task from its status row. Use `im-tormie-note-dismiss` to end the local wait and continue the conversation while leaving the original outcome unverified. A verified create or update shows `im-tormie-note-saved` with a versioned link in `im-tormie-note-open`.
 
-## Desktop plugins
+## Desktop integrations
 
-`im-nav-plugins` opens `im-plugins` in the personal workspace. Use `im-plugins-all`, `im-plugins-saved`, or `im-plugins-access`. The current view accepts `im-plugins-search` (Cmd/Ctrl+K). The directory uses `im-plugins-refresh`, `im-plugins-empty`, `im-plugins-scroll`, `im-plugins-group-<custom|mcp|services>` and `im-plugin-<custom|mcp|services>-<id>`. Each entry shares its connection actions with Settings, including `personal-add-mcp`, `personal-preset-token-toggle-<id>` (directory only), and `personal-preset-disconnect-<id>`. Saving a service does not grant chat access.
+`im-nav-plugins` opens `im-plugins` in the personal workspace. Use `im-plugins-all`, `im-plugins-saved`, `im-plugins-skills`, `im-plugins-packs`, or `im-plugins-access`. The current view accepts `im-plugins-search` (Cmd/Ctrl+K). The directory uses `im-plugins-refresh`, `im-plugins-empty`, `im-plugins-scroll`, `im-plugins-group-<custom|mcp>` and `im-plugin-<custom|mcp>-<id>`. Each entry shares its connection actions with Settings, including `personal-add-mcp`, `personal-preset-token-toggle-<id>` (directory only), and `personal-preset-disconnect-<id>`. Saving a service does not grant chat access.
+
+Use `catalog-skills` or `catalog-packs`, then `catalog-item-<id>` to open `catalog-preview`. Select `catalog-agent`, confirm `catalog-install`, and check `catalog-done`. With no eligible agent, `catalog-discover` opens Discover. Optional `catalog-tool-<id>` links filter the connector list without authorizing the service.
 
 ## Nango and MCP access (GET-538)
 
@@ -214,7 +216,8 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Messenger element | `data-testid` |
 | --- | --- |
 | App / navigation | `im-app`, `im-nav-chats`, `im-nav-contacts`, `im-nav-discover`, `im-nav-approvals` |
-| Discovery / search / connection entry | `discovery-page`, `discovery-search`, `discovery-add` |
+| Discovery / search / connection entry | `discovery-page`, `discovery-search`, `discovery-add`, `discovery-tab-<all|personal|a2a>` |
+| Existing personal assistants | `discovery-services`, `personal-service-connect-<id>`, `discovery-service-chat-<connectionId>` |
 | Discovery contacts and public catalog | `discovery-open-local-<contactId>`, `discovery-open-connection-<contactId>`, `discovery-result-<catalogId>` |
 | Discovery preview and device selection | `discovery-preview`, `discovery-preview-close`, `discovery-preview-confirm`, `discovery-preview-retry`, `discovery-device-agent-<agentId>`, `discovery-error`, `discovery-notice` |
 | New / settings / search / refresh | `im-new`, `im-settings`, `im-search`, `im-refresh` |

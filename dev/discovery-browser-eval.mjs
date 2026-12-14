@@ -238,6 +238,15 @@ try {
 
   step = 'filter the directory by Chinese capability';
   await openDiscovery(page);
+  await page.getByTestId('discovery-tab-personal').click();
+  await expect(page.getByTestId('personal-service-connect-muse')).toBeVisible();
+  await expect(page.getByTestId('discovery-result-vuelo')).toHaveCount(0);
+  await page.getByTestId('discovery-tab-a2a').click();
+  await expect(page.getByTestId('discovery-result-vuelo')).toBeVisible();
+  await expect(page.getByTestId('discovery-services')).toHaveCount(0);
+  await expect(localOpen).toHaveCount(0);
+  await page.getByTestId('discovery-tab-all').click();
+  check('personal assistants and the full A2A directory can be browsed separately');
   await search.fill('这个能力没有匹配条目');
   const hubVibe = page.getByTestId('discovery-result-hubvibe');
   const glyphCall = page.getByTestId('discovery-result-glyphcall');
@@ -324,6 +333,13 @@ try {
   step = 'attach a discovered MCP service to the current chat';
   await openDiscovery(page);
   await search.fill('');
+  await paste(search, providerOrigin + '/mcp');
+  await confirm.click();
+  await expect(page.getByTestId('personal-connection-url')).toHaveValue(providerOrigin + '/mcp');
+  assert.deepEqual(connectionIds(), savedIds);
+  await page.getByTestId('personal-connection-cancel').click();
+  await openDiscovery(page);
+  check('Discover hands the MCP address to Integrations without creating a connection');
   await localOpen.click();
   assert.equal(await openedChat(page, localContact.name), localChatId);
   const otherFriend = await api('/contacts', { kind: 'human', name: '对照成员', handle: 'discovery_control' });
@@ -396,6 +412,32 @@ try {
   await plugins.getByTestId('im-plugins-access').click();
   await expect(enabledAccess).not.toBeChecked();
   await plugins.getByTestId('im-plugins-all').click();
+  await expect(plugins.getByTestId('personal-service-connect-muse')).toHaveCount(0);
+  await expect(plugins.getByTestId(`im-plugin-custom-${a2a.id}`)).toHaveCount(0);
+  await plugins.getByTestId('im-plugins-skills').click();
+  await pluginSearch.fill('review');
+  await expect(plugins.getByTestId('catalog-item-tasks')).toHaveCount(0);
+  await plugins.getByTestId('catalog-item-review').click();
+  await page.getByTestId('catalog-agent').selectOption(localContact.id);
+  await page.getByTestId('catalog-install').click();
+  await expect(page.getByTestId('catalog-done')).toBeVisible();
+  await page.getByTestId('personal-modal-close').click();
+  await plugins.getByTestId('im-plugins-packs').click();
+  await plugins.getByTestId('catalog-item-shipping').click();
+  await page.getByTestId('catalog-install').click();
+  await expect(page.getByTestId('catalog-done')).toBeVisible();
+  await expect(page.getByTestId('catalog-install')).toBeDisabled();
+  await page.getByTestId('personal-modal-close').click();
+  const index = await api(`/contacts/${localContact.id}/workspace/index`);
+  for (const path of ['skills/pile-review/SKILL.md', 'skills/pile-release/SKILL.md']) {
+    assert.equal(index.files.find(file => file.path === path)?.revision, 1);
+  }
+  const existingConnections = connectionIds();
+  await plugins.getByTestId('catalog-item-research').click();
+  await page.getByTestId('catalog-tool-exa').click();
+  await expect(plugins.getByTestId('im-plugin-mcp-exa')).toBeVisible();
+  assert.deepEqual(connectionIds(), existingConnections);
+  check('Skills and Packs add only missing workspace files and optional tools remain unconnected');
   await pluginSearch.fill('EXA');
   await expect(plugins.getByTestId('im-plugin-mcp-exa')).toBeVisible();
   await expect(plugins.getByTestId('im-plugin-mcp-deepwiki')).toHaveCount(0);
@@ -471,6 +513,7 @@ try {
   await page.getByTestId('im-nav-plugins').click();
   await plugins.getByTestId('personal-preset-disconnect-exa').click();
   await expect.poll(presetConnection).toBeUndefined();
+  await plugins.getByTestId('im-plugins-all').click();
   await plugins.getByTestId('personal-preset-connect-exa').click();
   await expect(plugins.getByTestId('personal-preset-connected-exa')).toBeVisible();
   assert.ok(!app.store.get('mcp_access', presetConnection().id)?.enabled);
