@@ -31,11 +31,26 @@ const allocatePort = async () => {
   await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
   return port;
 };
+const welcomePath = '/api/friends/matrix-web/welcome-session';
+const leases = [];
 const relay = (req, res, target) => {
   const path = new URL(req.url, target);
   if (path.origin !== target) { res.writeHead(403).end(); return; }
   const upstream = request(path, { method: req.method, headers: req.headers }, response => {
     res.writeHead(response.statusCode, response.headers);
+    // Chromium may evict an out-of-process iframe's response body before Playwright can read it.
+    // Observe the same bytes at the loopback proxy and retain only the fields needed for assertions.
+    if (path.pathname === welcomePath && req.method === 'POST' && response.statusCode === 200) {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.once('end', () => {
+        let body;
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+        catch { throw new Error('Invalid welcome session JSON'); }
+        const { roomId, userId, deviceId, validForMs } = body;
+        leases.push({ roomId, userId, deviceId, validForMs, hasRefreshToken: Object.hasOwn(body, 'refresh_token') });
+      });
+    }
     response.pipe(res);
   });
   upstream.on('error', () => res.destroy());
@@ -110,15 +125,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
   const browserErrors = [];
   page.on('pageerror', error => browserErrors.push(error.message));
-  const isWelcomeSession = response => response.url() === friendsOrigin + '/api/friends/matrix-web/welcome-session' &&
+  const isWelcomeSession = response => response.url() === friendsOrigin + welcomePath &&
     response.request().method() === 'POST';
-  const leases = [];
-  page.on('response', async response => {
-    if (!isWelcomeSession(response) || !response.ok()) return;
-    try {
-      leases.push(await response.json());
-    } catch {}
-  });
   await page.goto(friendsOrigin + '/app');
   const email = 'community-web@example.test';
   const emailOption = page.getByTestId('friends-account-email-option');
@@ -134,12 +142,13 @@ try {
     page.getByTestId('friends-account-verify').click(),
   ]);
   assert.equal(sessionResponse.status(), 200, 'The embedded frame must acquire its welcome session');
-  const grant = await sessionResponse.json();
+  await expect.poll(() => leases.length).toBeGreaterThan(0);
+  const [grant] = leases;
   const community = page.getByTestId('web-official-welcome-link');
   await expect(community).toContainText('官方群聊', { timeout: 45_000 });
   assert.equal(grant.roomId, room.roomId);
   const localId = grant.userId, deviceId = grant.deviceId;
-  assert.equal(Object.hasOwn(grant, 'refresh_token'), false);
+  assert.equal(grant.hasRefreshToken, false);
   assert(grant.validForMs > 0 && grant.validForMs <= 120_000);
   await room.joined(localId, welcomeContactCaption);
   await expect(page).toHaveURL(/\/app\?community=official$/);
