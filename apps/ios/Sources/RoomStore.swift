@@ -877,13 +877,19 @@ final class RoomStore {
         friendDecisionRevision += 1
         if blocked {
             denyDirectHistory(code)
+            friendPreviews.removeValue(forKey: code)
             removeLocalTimeline("direct/" + code)
         }
         // A block changes every group history scope, including outstanding reads and cached prefixes.
         for id in Array(groupSummaries.keys) { discardGroup(id) }
-        if let current = account, await refreshFriendsState(current) == nil, sessionID == accountSessionID {
+        groupPreviews.removeAll()
+        inboxRevision = nil
+        rebuild()
+        guard let current = account else { return }
+        if await refreshFriendsState(current) == nil, sessionID == accountSessionID {
             _ = await refreshFriendsState(current)
         }
+        if sessionID == accountSessionID { scheduleFriendsMetadataRefresh(current) }
     }
 
     func reportMessage(_ message: RoomMessage, in chat: RoomChat, sessionID: UUID) async throws {
@@ -1208,12 +1214,14 @@ final class RoomStore {
             while !Task.isCancelled, self.accountSessionID == sessionID, self.friendsMetadataNeedsRefresh {
                 self.friendsMetadataNeedsRefresh = false
                 let revision = self.contactState?.revision
+                let decisionRevision = self.friendDecisionRevision
                 let numbers = self.contactState?.mobileInboxRevisions == true
                     ? self.inboxRevision.map { ["revision": $0] } ?? [:] : [:]
                 async let previews = service.action(FriendInbox.self, "mobile-inbox", token: current.token, numbers: numbers)
                 async let invitations: Void = self.refreshFriendsInvitations(current, using: service)
                 if let inbox = try? await previews, !Task.isCancelled, self.accountSessionID == sessionID,
-                   self.contactState?.revision == revision, inbox.revision == nil || inbox.revision == revision {
+                   self.friendDecisionRevision == decisionRevision, self.contactState?.revision == revision,
+                   inbox.revision == nil || inbox.revision == revision {
                     if let entries = inbox.entries {
                         self.friendPreviews = Dictionary(entries.map { ($0.code, $0) }, uniquingKeysWith: { newer, _ in newer })
                         self.groupPreviews = Dictionary((inbox.groupEntries ?? []).map { ($0.groupId, $0) },
