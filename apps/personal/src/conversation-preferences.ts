@@ -9,28 +9,40 @@ export type ConversationPreferenceField = "pinned" | "archived" | "muted";
 
 export function useConversationPreferences(actorCode: string | undefined) {
   const { t } = useI18n();
-  const { state, getSnapshot, refresh } = useFriendsAccount();
+  const { state, getSnapshot, refresh, browserAuthEpoch } = useFriendsAccount();
   const [pending, setPending] = useState<Set<string>>(new Set());
   const pendingKeys = useRef(new Set<string>());
   const [failure, setFailure] = useState<{ actor: string; message: string }>();
   const values = state?.profile?.code === actorCode && state?.auth?.signedIn ? state.conversationPreferences : undefined;
   const preferences = values && new Map(values.map(value => [value.key, value]));
+  const dialogs = values && state?.dialogList;
+  const positions = new Map(dialogs?.map(row => [row.key, row]));
+  const directory = new Map((values && state?.agentDirectoryPins)?.map((row, order) => [row.key, { ...row, order }]));
+  const ordered = Boolean(dialogs);
+  const compare = (left: string | undefined, right: string | undefined, leftTime = 0, rightTime = 0) => {
+    const a = positions.get(left ?? ""), b = positions.get(right ?? "");
+    return (b?.pinOrder ?? 0) - (a?.pinOrder ?? 0) ||
+      Number(Boolean(b?.hasDraft)) - Number(Boolean(a?.hasDraft)) ||
+      (b?.activityAt ?? rightTime) - (a?.activityAt ?? leftTime) ||
+      (left && right ? (left < right ? -1 : left > right ? 1 : 0) : 0);
+  };
   const workspaceIds = new Set(state?.conversationPreferenceSources);
   const available = (key?: string): key is string => Boolean(preferences && key &&
     (!key.startsWith("workspace/") || workspaceIds.has(key.split("/")[1]!)));
   const canMute = (key?: string) => state?.conversationMute === true && available(key) &&
     (key.startsWith("direct/") || key.startsWith("group/"));
 
-  const update = async (key: string, field: ConversationPreferenceField, value: boolean) => {
-    if (!actorCode || !preferences || pendingKeys.current.has(key) || (field === "muted" && !canMute(key))) return false;
-    const active = () => getSnapshot().state?.profile?.code === actorCode;
+  const write = async (key: string, action: string, fields: Record<string, unknown>, other?: string) => {
+    if (!actorCode || !preferences || pendingKeys.current.has(key) || (other && pendingKeys.current.has(other))) return false;
+    const active = () => getSnapshot().state?.profile?.code === actorCode && getSnapshot().browserAuthEpoch === browserAuthEpoch;
     if (!active()) return false;
     pendingKeys.current.add(key);
+    if (other) pendingKeys.current.add(other);
     setPending(new Set(pendingKeys.current));
     setFailure(undefined);
     try {
-      await friendAction("conversation-preferences-set", {
-        actorCode, key, field, value, version: preferences.get(key)?.version ?? 0,
+      await friendAction(action, {
+        actorCode, key, ...fields, version: preferences.get(key)?.version ?? directory.get(key)?.version ?? 0,
       });
       if (active()) await refresh({ fresh: true });
       return active();
@@ -43,11 +55,16 @@ export function useConversationPreferences(actorCode: string | undefined) {
       return false;
     } finally {
       pendingKeys.current.delete(key);
+      if (other) pendingKeys.current.delete(other);
       setPending(new Set(pendingKeys.current));
     }
   };
 
-  return { actorCode, preferences, available, canMute, pending, update, error: failure?.actor === actorCode ? failure?.message : undefined };
+  const update = (key: string, field: ConversationPreferenceField, value: boolean) =>
+    field === "muted" && !canMute(key) ? Promise.resolve(false) : write(key, "conversation-preferences-set", { field, value });
+  const swap = (key: string, other: string) =>
+    write(key, "conversation-pins-swap", { other, otherVersion: preferences?.get(other)?.version }, other);
+  return { actorCode, preferences, directory, available, canMute, pending, update, ordered, positions, compare, swap, error: failure?.actor === actorCode ? failure?.message : undefined };
 }
 
 export type ConversationOrganization = ReturnType<typeof useConversationPreferences>;

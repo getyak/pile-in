@@ -845,6 +845,12 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 ## 私人会话整理
 
+新版服务在已验证账号快照中返回 `dialogList: [{key,activityAt,pinOrder?,hasDraft?}]`。列表按置顶位置降序、草稿优先、活动毫秒数降序、会话键升序排列。归档按以下偏好单独筛选。客户端从原数据源读取标题、消息和路由。未加载的普通历史仍可续页，已置顶的自有线程与共享会话随首页返回，不占普通页的游标名额。自有线程的置顶集合变化时重新读取快照。
+
+`conversation-pins-swap` 接受 `{actorCode,key,version,other,otherVersion}`，两项都必须可读、已置顶且归档状态一致。事务交换位置、递增两项版本，返回 `{revision}`。过期返回 409。结果未知时先刷新列表。旧服务缺少 `dialogList` 时不提交交换。
+
+有消息的设备对从 `devicePeers[].preferenceKey` 得到 `device/<不透明标识>`，仅两个有效登录可置顶和归档。不得将其用作收发路由、草稿、静音或会话已读键。目录的 `agentDirectoryPins: [{key,version,pinned}]` 按已置顶优先、新置顶在前排列。已发布 Agent 使用 `directory/<来源ID>/<Agent ID>`，接收的 Agent 使用 `directory-shared/<接收会话ID>`。目录只接受下述操作中的 `pinned`，不影响原线程。详见[同步边界与回退](personal/dialog-sync.md)。
+
 签入后的 Friends 状态包含 `conversationPreferences` 和当前账号可用的 `conversationPreferenceSources`。`conversation-preferences-set` 接收 `{actorCode,key,version,field,value}`，`value` 为布尔值。新会话的版本为 0。返回 `{preference,revision}`，`preference` 含会话键、版本、`pinned`、`archived` 和 `muted`。同一个值的重复请求可读回当前回执。旧版本提交不同的值时返回 409。
 
 服务通过 `conversationMute: true` 声明 `muted` 写入能力。当前可静音范围是好友私信和已加入的好友群。设置按账号保存并仅修订本账号的快照。静音阻止该会话的后续通知入队，并移除等候投递的通知。已交给推送服务的通知继续由推送服务处理。消息与未读位置仍正常同步。取消静音后由新的消息触发通知。

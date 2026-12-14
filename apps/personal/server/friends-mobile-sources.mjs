@@ -340,16 +340,23 @@ export class FriendsMobileSources {
     const sourcesById = new Map(sources.filter(source => source.webChat).map(source => [source.id, source]));
     const active = new Map(this.db.prepare('SELECT source_id,active,history_revision FROM mobile_source_thread_indexes WHERE owner=?').all(owner)
       .map(row => [row.source_id, [row.active, row.history_revision]]));
-    const snapshot = digest(JSON.stringify([...sourcesById.values()].map(source =>
-      [source.id, source.name, active.get(source.id), source.agents.map(agent => [agent.id, agent.appearance])])));
+    const pins = this.db.prepare(`SELECT key FROM friend_conversation_preferences
+      WHERE owner=? AND pinned=1 AND key GLOB 'workspace/*' ORDER BY key`).all(owner);
+    const snapshot = digest(JSON.stringify([pins, [...sourcesById.values()].map(source =>
+      [source.id, source.name, active.get(source.id), source.agents.map(agent => [agent.id, agent.appearance])])]));
     if (!sourcesById.size) return { threads: [], snapshot };
     const position = before ? 'AND (thread.updated_at,thread.source_id,thread.thread_id)<(?,?,?)' : '';
-    const rows = this.db.prepare(`
+    // Pinned rows travel with page one and never consume a recent cursor slot.
+    const page = pinned => this.db.prepare(`
       ${visibleThreads}
       WHERE thread.owner=? AND thread.source_id IN (${[...sourcesById.keys()].map(() => '?').join(',')}) ${position}
-      ORDER BY thread.updated_at DESC,thread.source_id DESC,thread.thread_id DESC LIMIT 51
+        ${pins.length ? `AND ${pinned ? '' : 'NOT'} EXISTS (SELECT 1 FROM friend_conversation_preferences p
+          WHERE p.owner=thread.owner AND p.key='workspace/'||thread.source_id||'/'||thread.thread_id AND p.pinned=1)` : ''}
+      ORDER BY thread.updated_at DESC,thread.source_id DESC,thread.thread_id DESC LIMIT ${pinned ? -1 : 51}
     `).all(owner, ...sourcesById.keys(), ...(before ? [before.updatedAt, before.sourceId, before.threadId] : []));
-    const threads = rows.slice(0, 50).map(row => {
+    const rows = page(false);
+    const firstPins = pins.length && !before ? page(true) : [];
+    const threads = [...firstPins, ...rows.slice(0, 50)].map(row => {
       const source = sourcesById.get(row.source_id);
       const appearance = source.agents.find(agent => agent.id === row.agent_id)?.appearance;
       return { sourceId: source.id, sourceName: source.name, online: source.webChat.online,
@@ -359,7 +366,7 @@ export class FriendsMobileSources {
         ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }) };
     });
     const last = threads.at(-1);
-    return { threads, snapshot, ...(rows.length > threads.length && { nextCursor: { updatedAt: last.updatedAt, sourceId: last.sourceId, threadId: last.id } }) };
+    return { threads, snapshot, ...(rows.length > 50 && { nextCursor: { updatedAt: last.updatedAt, sourceId: last.sourceId, threadId: last.id } }) };
   }
 
   catalogRevision(owner) {

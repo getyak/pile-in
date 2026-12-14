@@ -227,6 +227,9 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
     Boolean(syncedKey(chat) && chat.preferenceReady === false && !preference(chat));
   const pinnedOnDevice = new Set(pins);
   const pinnedIds = new Set(allConversations.filter(chat => preference(chat)?.pinned ?? pinnedOnDevice.has(chat.id)).map(chat => chat.id));
+  const compare = (a: ConversationEntry, b: ConversationEntry) => organization?.ordered
+    ? organization.compare(a.preferenceKey, b.preferenceKey, a.updatedAt || 0, b.updatedAt || 0)
+    : (b.updatedAt || 0) - (a.updatedAt || 0);
   const archiveAvailable = allConversations.some(chat => preference(chat)?.archived) ||
     [...organization?.preferences?.values() ?? []].some(value => value.archived && value.key.startsWith("shared/"));
   const query = search.trim().toLowerCase();
@@ -244,11 +247,28 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
     }
   });
   const byId = new Map(chats.map(chat => [chat.id, chat]));
-  const pinned = [...pins.flatMap(id => { const chat = byId.get(id); return chat && pinnedIds.has(id) ? [chat] : []; }),
-    ...chats.filter(chat => pinnedIds.has(chat.id) && !pinnedOnDevice.has(chat.id))
-      .sort((first, second) => second.updatedAt - first.updatedAt)];
-  const recent = chats.filter(chat => filter === "attention" || !pinnedIds.has(chat.id)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const accountPins = chats.filter(chat => preference(chat)?.pinned).sort(compare);
+  const localPins = pins.flatMap(id => {
+    const chat = byId.get(id);
+    return chat && !preference(chat) ? [chat] : [];
+  });
+  const pinned = [...accountPins, ...localPins];
+  const recent = chats.filter(chat => filter === "attention" || !pinnedIds.has(chat.id)).sort(compare);
+  const neighbor = (id: string, direction: -1 | 1) => {
+    const chat = byId.get(id);
+    if (!chat) return;
+    const list = syncedKey(chat) ? accountPins : localPins.filter(item => !syncedKey(item));
+    const index = list.indexOf(chat);
+    return index < 0 ? undefined : list[index + direction];
+  };
   const move = (id: string, direction: -1 | 1) => {
+    const chat = byId.get(id), target = neighbor(id, direction);
+    if (!chat || !target) return;
+    const key = syncedKey(chat), other = syncedKey(target);
+    if (key && other && organization?.ordered) {
+      void organization.swap(key, other);
+      return;
+    }
     const visible = pinned.filter(chat => !syncedKey(chat)).map(chat => chat.id);
     const reordered = movePin(visible, id, direction);
     if (reordered === visible) return;
@@ -264,6 +284,34 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       setSaveError(false);
     } catch { setSaveError(true); }
   };
+  const removeDevicePin = (id: string) => {
+    const latest = readPins();
+    const ids = defaultPin && defaultPin !== id && !latest.defaults.includes(defaultPin)
+      ? [defaultPin, ...latest.ids.filter(item => item !== defaultPin)] : latest.ids;
+    save(ids.filter(item => item !== id), latest.defaults);
+  };
+  // Older builds could pin locally before the signed-in snapshot or source
+  // registration arrived. Import only a row that resolves in this account.
+  // A persisted false (including an unpin on another device) always wins.
+  const attempted = useRef(new Set<string>());
+  const importing = useRef(false);
+  useEffect(() => {
+    if (!organization?.ordered || !organization.actorCode || importing.current || organization.pending.size) return;
+    const eligible = new Map(allConversations.map(chat => [chat.id, chat]));
+    for (const id of [...storedPins.ids].reverse()) {
+      const chat = eligible.get(id);
+      if (!chat || chat.preferenceReady === false || !organization.available(chat.preferenceKey)) continue;
+      const key = chat.preferenceKey;
+      const claim = JSON.stringify([organization.actorCode, key]);
+      if (attempted.current.has(claim) || organization.preferences?.has(key)) continue;
+      attempted.current.add(claim);
+      importing.current = true;
+      void organization.update(key, "pinned", true).then(saved => {
+        if (saved) removeDevicePin(id);
+      }).finally(() => { importing.current = false; });
+      break;
+    }
+  });
   const changePin = async (chat: ConversationEntry) => {
     if (awaitingRegistration(chat)) return;
     const key = syncedKey(chat);
@@ -272,10 +320,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       return;
     }
     if (await organization.update(key, "pinned", !pinnedIds.has(chat.id)) && pinnedOnDevice.has(chat.id)) {
-      const latest = readPins();
-      const ids = defaultPin && defaultPin !== chat.id && !latest.defaults.includes(defaultPin)
-        ? [defaultPin, ...latest.ids.filter(id => id !== defaultPin)] : latest.ids;
-      save(ids.filter(id => id !== chat.id), latest.defaults);
+      removeDevicePin(chat.id);
     }
   };
   const restoreFocus = (id: string, trigger: HTMLElement) => requestAnimationFrame(() => {
@@ -336,7 +381,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
             if (localMarked) void localReading?.mark(chat.id, false);
           } : undefined);
         }} onKeyDown={e => {
-          if (pinnedRow && !syncedKey(chat) && e.altKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+          if (pinnedRow && (!syncedKey(chat) || organization?.ordered) && e.altKey && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
             e.preventDefault();
             move(chat.id, ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1);
             restoreFocus(chat.id, e.currentTarget);
@@ -421,7 +466,7 @@ export function ConversationList({ threads, contacts, otherConversations = [], s
       onClick={() => { void organization.update(menuKey, "muted", !preference(menuChat)?.muted); closeMenu(true); }}>
       {preference(menuChat)?.muted ? <><Bell size={16} />{t("chatlist.menu.unmute")}</> : <><BellOff size={16} />{t("chatlist.menu.mute")}</>}
     </button>}
-    {!menuKey && pinnedOnDevice.has(menu.id) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={pinned.find(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</button><button role="menuitem" data-testid="im-pin-later" disabled={pinned.findLast(chat => !syncedKey(chat))?.id === menu.id} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label={t("preferences.tabs.notifications")} className="im-notification-menu">
+    {pinnedIds.has(menu.id) && (!menuKey || organization?.ordered) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={!neighbor(menu.id, -1)} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</button><button role="menuitem" data-testid="im-pin-later" disabled={!neighbor(menu.id, 1)} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label={t("preferences.tabs.notifications")} className="im-notification-menu">
       {conversationNotificationModes.map(([mode, messageId]) => <button key={mode} type="button" role="menuitemradio"
         aria-checked={(notifications.modes[menu.id] || "default") === mode} data-testid={`im-notify-${mode}`}
         onClick={() => {

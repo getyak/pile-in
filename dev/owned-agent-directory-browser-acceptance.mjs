@@ -140,6 +140,14 @@ try {
   await expect(sourceRow).toContainText('我的 Mac mini');
   await expect(sourceRow.getByTestId('web-owned-agent')).toHaveAttribute('data-agent-id', agentId);
   await expect(sourceRow.getByTestId('web-owned-agent')).toContainText(source.agents[0].name);
+  const agentPin = sourceRow.getByTestId('web-owned-agent-pin');
+  await agentPin.click();
+  await expect(agentPin).toHaveAttribute('aria-pressed', 'true');
+  const pinnedState = await (await fetch(endpoint, { headers: { Authorization: 'Bearer ' + owner.sessionToken } })).json();
+  assert.ok(pinnedState.agentDirectoryPins.some(pin => pin.key === `directory/${source.id}/${agentId}` && pin.pinned));
+  assert.ok(!pinnedState.dialogList.some(row => row.key.startsWith('directory/')));
+  await agentPin.click();
+  await expect(agentPin).toHaveAttribute('aria-pressed', 'false');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await desktop('/contacts/' + agent.id, { version: agent.version, name: '研究 Agent', clientId: randomUUID(),
     ...(model && { configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } }),

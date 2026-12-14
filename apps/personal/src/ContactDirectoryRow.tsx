@@ -1,4 +1,5 @@
-import { ChevronRight } from "lucide-react";
+import type { ConversationOrganization } from "./conversation-preferences";
+import { ChevronRight, Pin } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "./use-i18n";
 import { contactPresenceBadge } from "./contact-presence";
@@ -6,20 +7,29 @@ import { agentDirectoryGroup } from "./contact-directory.mjs";
 import { Avatar } from "./ContactAvatar";
 import type { Contact } from "./types";
 
-export function ContactDirectoryRow({ contact, selected, distinguish, onOpen, onChat }: {
+export function ContactDirectoryRow({ contact, selected, distinguish, onOpen, onChat, pin, organization }: {
+  pin?: { key: string; pinned: boolean }; organization?: ConversationOrganization;
   contact: Contact; selected: boolean; distinguish?: boolean; onOpen(): void; onChat(): void;
 }) {
+  const { t } = useI18n();
   const badge = contactPresenceBadge(contact.presence?.state);
   const source = distinguish && (contact.presence?.deviceName || contact.providerName || `@${contact.handle}`);
   const description = [badge?.label, source].filter(Boolean).join(" · ");
-  return <button type="button" className={`im-chat-row ${selected ? "selected" : ""}`} aria-current={selected || undefined}
+  const row = <button type="button" className={`im-chat-row ${selected ? "selected" : ""}`} aria-current={selected || undefined}
     title={contact.sourceName || contact.name} data-testid={`im-contact-${contact.id}`} onClick={onOpen} onDoubleClick={onChat}>
     <Avatar contact={contact} />
     <span className="im-row-copy"><strong dir="auto">{contact.name}</strong>
       {description && <small data-status={badge?.state}>{description}</small>}
     </span>
-    <ChevronRight size={13} className="im-muted" aria-hidden="true" />
+    {!pin && <ChevronRight size={13} className="im-muted" aria-hidden="true" />}
   </button>;
+  if (!pin || !organization) return row;
+  return <div className="im-chat-item">{row}
+    <button type="button" className={`im-row-pin ${pin.pinned ? "is-pinned" : ""}`} data-testid={`im-agent-pin-${contact.id}`}
+      aria-label={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: contact.name })}
+      aria-pressed={pin.pinned} disabled={organization.pending.has(pin.key)}
+      onClick={() => void organization.update(pin.key, "pinned", !pin.pinned)}><Pin size={14} /></button>
+  </div>;
 }
 
 export function AgentDirectoryDisclosure({ title, count, open, testId, children }: {

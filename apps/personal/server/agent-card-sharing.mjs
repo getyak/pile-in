@@ -507,7 +507,7 @@ export class AgentCardSharing {
     }, false);
   }
 
-  receivedRows(account, { before, cardId = null, scope, ownerCode } = {}) {
+  receivedRows(account, { before, cardId = null, scope, ownerCode, pinned = false } = {}) {
     const recipient = this.db.prepare('SELECT email_key FROM friend_accounts WHERE code=?').get(account);
     if (!recipient || (ownerCode && !this.verifiedFriend(account, ownerCode))) return [];
     const position = cardId ? 'card.id=:cardId' : '(card.created_at,card.id)<(:createdAt,:beforeId)';
@@ -515,9 +515,12 @@ export class AgentCardSharing {
     const opened = 'EXISTS (SELECT 1 FROM agent_card_conversations opened WHERE opened.card_id=card.id AND opened.account=:account)';
     const notDeclined = `AND NOT EXISTS (SELECT 1 FROM agent_card_declines decision
       WHERE decision.card_id=card.id AND decision.account=:account)`;
+    const pinnedConversation = `EXISTS (SELECT 1 FROM agent_card_conversations c
+      JOIN inbox_preferences p ON p.owner=c.account AND p.key IN ('shared/'||c.id,'directory-shared/'||c.id) AND p.pinned=1
+      WHERE c.card_id=card.id AND c.account=:account)`;
     const visible = ownerCode ? `AND card.owner=:ownerCode ${notDeclined}`
       : scope === 'pending' ? `${notDeclined} AND NOT ${opened}`
-      : scope === 'conversations' ? `AND ${opened}` : '';
+      : scope === 'conversations' ? `AND ${opened} AND ${pinned ? '' : 'NOT'} ${pinnedConversation}` : '';
     const lifetime = `AND (card.share_open_until IS NULL OR card.share_open_until>:now${ownerCode ? '' : ` OR ${opened}`})`;
     return this.db.prepare(`WITH matching AS (
         SELECT card.* FROM agent_cards card
@@ -539,7 +542,7 @@ export class AgentCardSharing {
       LEFT JOIN agent_card_conversations conversation ON conversation.card_id=card.id AND conversation.account=:account
       ORDER BY card.created_at DESC,card.id DESC`)
       .all({ ...at, ...(ownerCode && { ':ownerCode': ownerCode }), ':email': recipient.email_key, ':account': account, ':now': this.clock(),
-        ':limit': cardId ? 1 : receivedPageSize + 1 });
+        ':limit': cardId ? 1 : pinned ? -1 : receivedPageSize + 1 });
   }
 
   receivedInvitation(card, origin) {
@@ -588,7 +591,9 @@ export class AgentCardSharing {
     const conversationIds = verify === undefined ? undefined : [...new Set(verify.map(id => validate(uuidPattern, id)))];
     return this.directory.transaction(() => {
       const rows = this.receivedRows(session.code, { before, scope: input.scope, ownerCode });
-      const page = rows.slice(0, receivedPageSize);
+      const pins = input.scope === 'conversations' && !before
+        ? this.receivedRows(session.code, { scope: input.scope, pinned: true }) : [];
+      const page = [...pins, ...rows.slice(0, receivedPageSize)];
       const last = page.at(-1);
       return {
         revision: this.directory.revision(session.code),

@@ -17,7 +17,7 @@ const verifiedActorActions = new Set([
   'media-start', 'media-append', 'media-abandon', 'media-read',
   'card-received', 'card-received-answer', 'card-received-handoff', 'contact-preferences-set', 'read-position', 'message-history',
   'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw', 'card-owned-shares',
-  'conversation-preferences-set', 'conversation-read', 'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt',
+  'conversation-preferences-set', 'conversation-pins-swap', 'conversation-read', 'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt',
   'owned-agent-sources', 'owned-agent-thread-index', 'owned-history-read', 'owned-workspace-submit', 'owned-workspace-result',
   'owned-workspace-send-enqueue', 'owned-workspace-send-status', 'owned-workspace-send-cancel',
   'owned-workspace-send-claim', 'owned-workspace-send-finish',

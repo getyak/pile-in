@@ -702,21 +702,13 @@ private struct RoomChatList: View {
             showsArchived == (store.organization(of: chat)?.archived == true) &&
                 filter.includes(chat) && (chat.matchesDirectorySearch(query, workspace: store.directoryWorkspace(for: chat))
                     || store.displayTitle(for: chat).localizedStandardContains(query))
-        }.sorted { first, second in
-            let firstTime = first.time ?? .distantPast
-            let secondTime = second.time ?? .distantPast
-            if firstTime != secondTime { return firstTime > secondTime }
-            return first.id < second.id
-        }
+        }.sorted { store.dialogPrecedes($0, $1) }
     }
 
     var body: some View {
         let chats = results(matching: query)
         let pinned = !showsArchived && query.isEmpty && filter == .all
-            ? chats.filter { store.organization(of: $0)?.pinned == true }.sorted {
-                let order = $0.title.localizedStandardCompare($1.title)
-                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
-            }
+            ? chats.filter { store.organization(of: $0)?.pinned == true }
             : []
         let pinnedIDs = Set(pinned.map(\.id))
         List {
@@ -745,7 +737,7 @@ private struct RoomChatList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
-                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat))
+                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned))
                     }
                 }
                 .accessibilityIdentifier("room-chat-pinned")
@@ -852,13 +844,23 @@ private struct RoomChatList: View {
         }
     }
 
-    private func chatActions(_ chat: RoomChat) -> [RoomRowAction] {
+    private func chatActions(_ chat: RoomChat, pins: [RoomChat] = []) -> [RoomRowAction] {
         let sessionID = store.accountSessionID
         var actions: [RoomRowAction] = []
         if let preference = store.organization(of: chat), !store.organizationPending(for: chat) {
             actions.append(.pin("room-chat-pin", pinned: preference.pinned) {
                 Task { await store.organize(chat, field: .pinned, value: !preference.pinned, sessionID: sessionID) }
             })
+            if store.canMovePins, let index = pins.firstIndex(where: { $0.id == chat.id }) {
+                for offset in [-1, 1] where pins.indices.contains(index + offset) {
+                    guard let other = store.organization(of: pins[index + offset]) else { continue }
+                    actions.append(.init(id: offset < 0 ? "room-pin-earlier" : "room-pin-later",
+                                         title: offset < 0 ? "Move earlier" : "Move later",
+                                         symbol: offset < 0 ? "arrow.up" : "arrow.down") {
+                        Task { await store.swapPins(preference, other, sessionID: sessionID) }
+                    })
+                }
+            }
             actions.append(.archive("room-chat-archive-action", title: preference.archived ? "Restore chat" : "Archive chat",
                                     archived: preference.archived) {
                 Task { await store.organize(chat, field: .archived, value: !preference.archived, sessionID: sessionID) }
@@ -1032,7 +1034,9 @@ private struct RoomAgentList: View {
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
         let pinned = query.isEmpty && filter == RoomAgentDirectoryFilter()
-            ? results.filter { organization($0).pinned } : []
+            ? results.filter { organization($0).pinned }.sorted {
+                store.directoryPinRank($0.id) < store.directoryPinRank($1.id)
+            } : []
         let pinnedIDs = Set(pinned.map(\.id))
         let listed = results.filter { !pinnedIDs.contains($0.id) }
         let mine = listed.filter { !$0.isShared }

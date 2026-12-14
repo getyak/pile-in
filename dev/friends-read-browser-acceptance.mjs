@@ -208,6 +208,25 @@ try {
   await organize(page, direct(page), 'pinned');
   await expect(page.getByTestId('web-chat-pinned-section').getByTestId('web-friend-conversation')).toBeVisible();
   await expect(rowOptions(page, direct(page)).getByTestId('web-chat-pinned')).toBeVisible();
+  await organize(page, group(page), 'pinned');
+  const pinnedRows = target => target.getByTestId('web-chat-pinned-section').getByTestId('web-conversation-row');
+  await expect(pinnedRows(page).first().filter({ has: group(page) })).toBeVisible();
+  await focus(readerPage);
+  await expect(pinnedRows(readerPage).first().filter({ has: group(readerPage) })).toBeVisible();
+  const searchPins = readerPage.getByTestId('web-conversation-search');
+  await searchPins.fill('Read position group');
+  await expect(pinnedRows(readerPage)).toHaveCount(1);
+  await expect(readerPage.getByTestId('web-pin-later')).toHaveCount(0);
+  await searchPins.clear();
+  await expect(pinnedRows(readerPage)).toHaveCount(2);
+  await pinnedRows(readerPage).first().getByTestId('web-chat-organization-menu').click();
+  await readerPage.getByTestId('web-pin-later').click();
+  await expect(pinnedRows(readerPage).first().filter({ has: direct(readerPage) })).toBeVisible();
+  await focus(page);
+  await expect(pinnedRows(page).first().filter({ has: direct(page) })).toBeVisible();
+  await organize(page, group(page), 'pinned');
+  await expect(pinnedRows(page)).toHaveCount(1);
+  console.log('PASS manual pin order converges across two browser sessions');
   await organize(page, group(page), 'archived');
   await expect(group(page)).toHaveCount(0);
   await focus(readerPage);
@@ -439,8 +458,8 @@ try {
   for (let index = 0; index < 105; index++) {
     const text = `Durable history ${index + 1}\nA second line for viewport anchoring`;
     const input = { clientId: randomUUID(), text };
-    // Use the verified native peer's request quota for its side of the history seed.
-    const sent = index % 2 ? await act(owner.context, 'send', { ...input, code: peer.code })
+    // Seed through both verified native sessions so browser traffic stays independent.
+    const sent = index % 2 ? await nativeOwner('send', { ...input, code: peer.code })
       : await nativePeer('send', { ...input, code: owner.code });
     currentWindow.push(sent.message);
   }

@@ -1,3 +1,4 @@
+import { dialogList } from './dialog-list.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -90,6 +91,10 @@ const directContacts = `WITH contacts(peer) AS (
     JOIN friend_follows reverse ON reverse.follower=following.followed AND reverse.followed=following.follower
     WHERE following.follower=:reader
 )`;
+// Older releases reject unfamiliar keys when loading the whole preferences
+// table. Keep new scopes separate so rolling back never breaks sign-in.
+const preferenceTable = key => /^(device|directory|directory-shared)\//.test(key)
+  ? 'friend_list_preferences' : 'friend_conversation_preferences';
 const actionFields = {
   register: ['name', 'clientId'], lookup: ['code'], request: ['code', 'version', 'actorCode'],
   respond: ['code', 'version', 'decision', 'actorCode'], invite: ['clientId', 'actorCode'], revoke: ['inviteId'],
@@ -97,6 +102,7 @@ const actionFields = {
   react: ['code', 'actorCode', 'messageId', 'emoji', 'clientId'],
   'read-position': ['actorCode', 'code', 'groupId', 'messageId'],
   'conversation-read': ['actorCode', 'key', 'operation', 'version', 'messageId', 'sequence'],
+  'conversation-pins-swap': ['actorCode', 'key', 'version', 'other', 'otherVersion'],
   'conversation-preferences-set': ['actorCode', 'key', 'version', 'field', 'value'],
   'conversation-draft': ['actorCode', 'key'],
   'conversation-draft-set': ['actorCode', 'key', 'version', 'text', 'editId'],
@@ -358,6 +364,12 @@ class FriendDirectory {
         muted INTEGER NOT NULL DEFAULT 0 CHECK(muted IN (0,1)),
         PRIMARY KEY(owner,key)
       );
+      CREATE TABLE IF NOT EXISTS friend_list_preferences (
+        owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
+        key TEXT NOT NULL, version INTEGER NOT NULL, pinned INTEGER NOT NULL,
+        archived INTEGER NOT NULL, muted INTEGER NOT NULL, pin_order INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(owner,key)
+      );
       CREATE TABLE IF NOT EXISTS friend_conversation_drafts (
         owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
         key TEXT NOT NULL, version INTEGER NOT NULL, text TEXT NOT NULL, edit_id TEXT,
@@ -378,6 +390,17 @@ class FriendDirectory {
     if (!this.db.prepare('PRAGMA table_info(friend_conversation_preferences)').all().some(column => column.name === 'muted')) {
       this.db.exec('ALTER TABLE friend_conversation_preferences ADD COLUMN muted INTEGER NOT NULL DEFAULT 0 CHECK(muted IN (0,1))');
     }
+    if (!this.db.prepare('PRAGMA table_info(friend_conversation_preferences)').all().some(column => column.name === 'pin_order')) {
+      this.db.exec('ALTER TABLE friend_conversation_preferences ADD COLUMN pin_order INTEGER NOT NULL DEFAULT 0');
+    }
+    // Also covers pins created by an older server during a rollback.
+    this.db.exec(`
+      CREATE TEMP VIEW IF NOT EXISTS inbox_preferences AS
+        SELECT owner,key,version,pinned,archived,muted,pin_order FROM friend_conversation_preferences
+        UNION ALL SELECT owner,key,version,pinned,archived,muted,pin_order FROM friend_list_preferences;
+      UPDATE friend_conversation_preferences SET pin_order=rowid+
+        (SELECT coalesce(max(pin_order),0) FROM inbox_preferences) WHERE pinned=1 AND pin_order=0;
+    `);
     if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === 'edit_id')) {
       this.db.exec('ALTER TABLE friend_conversation_drafts ADD COLUMN edit_id TEXT');
     }
@@ -975,6 +998,10 @@ class FriendDirectory {
     return identities;
   }
 
+  devicePreferenceKey(owner, current, peer) {
+    return 'device/' + digest(JSON.stringify([owner, ...[current, peer].sort()]));
+  }
+
   deviceDirectory(owner, current) {
     const sessions = this.deviceSessions(owner);
     const self = sessions.find(row => row.token_hash === current) ?? this.db.prepare(
@@ -996,7 +1023,7 @@ class FriendDirectory {
       const unreadCount = unread.get(peer, current).n;
       return { ...identities.get(peer), online: this.activeDevices.get(peer) > this.clock(),
         sourceIds: row.browser ? [] : source.all(owner, row.device_key, owner, row.device_key).map(r => r.source_id),
-        unread: unreadCount > 0, unreadCount, ...(last && { lastMessageAt: last.created_at, lastMessageId: last.id,
+        unread: unreadCount > 0, unreadCount, ...(last && { preferenceKey: this.devicePreferenceKey(owner, current, peer), lastMessageAt: last.created_at, lastMessageId: last.id,
           preview: { ...this.devicePreview(last), mine } }) };
     });
     return { currentDevice, devicePeers };
@@ -1278,11 +1305,44 @@ class FriendDirectory {
     throw forbidden();
   }
 
-  conversationPreferences(owner) {
-    const rows = this.db.prepare('SELECT key,version,pinned,archived,muted FROM friend_conversation_preferences WHERE owner=? ORDER BY key').all(owner);
-    return rows.flatMap(({ key, version, pinned, archived, muted }) => {
+  directoryKeys(owner) {
+    return new Set(this.mobileSources.list(owner).sources.flatMap(source =>
+      source.agents.map(agent => `directory/${source.id}/${agent.id}`)));
+  }
+
+  directoryPins(owner, invitations) {
+    const keys = this.directoryKeys(owner);
+    for (const row of invitations) if (row.conversationId) keys.add('directory-shared/' + row.conversationId);
+    const rows = this.db.prepare(`SELECT key,version,pinned FROM friend_list_preferences
+      WHERE owner=? AND key GLOB 'directory*' ORDER BY pin_order DESC,key`).all(owner);
+    const pins = [];
+    for (const row of rows) {
+      if (!keys.delete(row.key) && !(row.key.startsWith('directory-shared/') &&
+          this.agentCards.validReceivedConversations({ code: owner }, [row.key.split('/')[1]]).length)) continue;
+      pins.push({ ...row, pinned: Boolean(row.pinned) });
+    }
+    return [...pins, ...[...keys].map(key => ({ key, version: 0, pinned: false }))];
+  }
+
+  requirePreferenceAccess(owner, key, deviceKeys) {
+    if (typeof key === 'string' && key.startsWith('device/')) {
+      if (!deviceKeys.has(key)) throw forbidden();
+      return;
+    }
+    this.requireConversationAccess(owner, key);
+  }
+
+  preferenceDevices(owner, current, ...keys) {
+    if (!keys.some(key => typeof key === 'string' && key.startsWith('device/'))) return new Set();
+    return new Set(this.deviceDirectory(owner, current).devicePeers.map(peer => peer.preferenceKey).filter(Boolean));
+  }
+
+  conversationPreferences(owner, deviceKeys, positions) {
+    const rows = this.db.prepare('SELECT key,version,pinned,archived,muted,pin_order FROM inbox_preferences WHERE owner=? AND key NOT GLOB \'directory*\' ORDER BY key').all(owner);
+    return rows.flatMap(({ key, version, pinned, archived, muted, pin_order }) => {
       try {
-        this.requireConversationAccess(owner, key);
+        this.requirePreferenceAccess(owner, key, deviceKeys);
+        if (pinned) positions.set(key, pin_order);
       } catch (error) {
         if (error instanceof APIError && [403, 404].includes(error.status)) return [];
         throw error;
@@ -1296,13 +1356,36 @@ class FriendDirectory {
       .all(owner).map(row => row.source_id);
   }
 
-  setConversationPreference(owner, { key, version, field, value }) {
+  swapConversationPins(owner, { key, version, other, otherVersion }, current) {
+    if (key === other || ![version, otherVersion].every(n => Number.isSafeInteger(n) && n > 0)) throw invalid();
+    return this.transaction(() => {
+      const devices = this.preferenceDevices(owner, current, key, other);
+      for (const target of [key, other]) this.requirePreferenceAccess(owner, target, devices);
+      const get = this.db.prepare('SELECT pin_order,archived FROM inbox_preferences WHERE owner=? AND key=? AND version=? AND pinned=1');
+      const first = get.get(owner, key, version), second = get.get(owner, other, otherVersion);
+      if (!first || !second || first.archived !== second.archived) throw conflict();
+      for (const [target, rank] of [[key, second.pin_order], [other, first.pin_order]]) {
+        this.db.prepare(`UPDATE ${preferenceTable(target)} SET pin_order=?,version=version+1 WHERE owner=? AND key=?`)
+          .run(rank, owner, target);
+      }
+      this.bump(owner);
+      return { revision: this.revision(owner) };
+    });
+  }
+
+  setConversationPreference(owner, { key, version, field, value }, session) {
     if (!Number.isSafeInteger(version) || version < 0 || !['pinned', 'archived', 'muted'].includes(field) || typeof value !== 'boolean') throw invalid();
     return this.transaction(() => {
-      this.requireConversationAccess(owner, key);
+      if (typeof key !== 'string') throw invalid();
       const [scope, id] = key.split('/');
+      if (scope === 'directory' || scope === 'directory-shared') {
+        if (field !== 'pinned') throw invalid();
+        if (scope === 'directory' ? !this.directoryKeys(owner).has(key)
+            : !id || key !== 'directory-shared/' + id || !this.agentCards.validReceivedConversations({ code: owner }, [id]).length) throw forbidden();
+      } else this.requirePreferenceAccess(owner, key, this.preferenceDevices(owner, session, key));
       if (field === 'muted' && !['direct', 'group'].includes(scope)) throw invalid();
-      const current = this.db.prepare('SELECT version,pinned,archived,muted FROM friend_conversation_preferences WHERE owner=? AND key=?')
+      const table = preferenceTable(key);
+      const current = this.db.prepare(`SELECT version,pinned,archived,muted FROM ${table} WHERE owner=? AND key=?`)
         .get(owner, key);
       const preference = { key, version: current?.version ?? 0, pinned: Boolean(current?.pinned), archived: Boolean(current?.archived), muted: Boolean(current?.muted) };
       if (preference[field] === value) return { preference, revision: this.revision(owner) };
@@ -1310,9 +1393,13 @@ class FriendDirectory {
       preference[field] = value;
       preference.version += 1;
       this.db.prepare(`
-        INSERT INTO friend_conversation_preferences(owner,key,version,pinned,archived,muted) VALUES (?,?,?,?,?,?)
+        INSERT INTO ${table}(owner,key,version,pinned,archived,muted) VALUES (?,?,?,?,?,?)
         ON CONFLICT(owner,key) DO UPDATE SET version=excluded.version,pinned=excluded.pinned,archived=excluded.archived,muted=excluded.muted
       `).run(owner, key, preference.version, Number(preference.pinned), Number(preference.archived), Number(preference.muted));
+      if (field === 'pinned') {
+        const rank = value ? this.db.prepare('SELECT coalesce(max(pin_order),0)+1 AS n FROM inbox_preferences WHERE owner=?').get(owner).n : 0;
+        this.db.prepare(`UPDATE ${table} SET pin_order=? WHERE owner=? AND key=?`).run(rank, owner, key);
+      }
       if (field === 'muted' && value) this.mobilePush.discardConversation(owner, scope, id);
       this.bump(owner);
       return { preference, revision: this.revision(owner) };
@@ -2065,7 +2152,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
       }
       const identity = session || !accountIdentity.browser ? accountIdentity : readAccountToken(request, cookieKey(cookieName));
       const profile = accounts.required ? session && { code: session.code, name: session.name } : directory.account(identity.token);
-      const state = (person, currentSession, token = accountIdentity.token) => ({
+      const snapshot = (person, currentSession, token) => ({
         ...directory.state(person, Boolean(currentSession)),
         cloudAgents: true,
         cardProfiles: true,
@@ -2095,7 +2182,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
           friendInbox: directory.friendInbox(person.code),
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
-          conversationPreferences: directory.conversationPreferences(person.code), conversationMute: true, conversationDrafts: true,
+          conversationMute: true, conversationDrafts: true,
           conversationDraftPreviews: directory.conversationDraftPreviews(person.code),
           conversationPreferenceSources: directory.conversationPreferenceSources(person.code),
           ...(accountIdentity.browser && { boundSessionRevocation: true, receivedAgentResume: true, receivedAgentExcerpt: true }),
@@ -2120,6 +2207,16 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
         }),
         ...(person && { socialProfile: directory.socialProfile(person.code, person.code), socialContacts: directory.socialContacts(person.code) }),
       });
+      const state = (person, currentSession, token = accountIdentity.token) => {
+        const value = snapshot(person, currentSession, token);
+        if (!currentSession || !person) return value;
+        const devices = new Set(value.devicePeers.map(peer => peer.preferenceKey).filter(Boolean));
+        const positions = new Map();
+        value.conversationPreferences = directory.conversationPreferences(person.code, devices, positions);
+        value.dialogList = dialogList(value, positions);
+        value.agentDirectoryPins = directory.directoryPins(person.code, value.receivedConversations.invitations);
+        return value;
+      };
       if (!input) {
         if (session) {
           directory.touchProfile(session.code);
@@ -2138,7 +2235,7 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
         Array.isArray(input.content?.parts) && input.content.parts.some(part => part?.type === 'media');
       if ((mediaAction || mediaSend) && !session) throw mustLogin();
       const accountAction = input.action === 'device-rename' || Object.hasOwn(cloudActions, input.action) || emailDiscoveryAction || sessionAction || mediaAction || Object.hasOwn(diningActions, input.action) ||
-        ['contact-preferences-set', 'read-position', 'conversation-read', 'message-history', 'conversation-preferences-set',
+        ['contact-preferences-set', 'read-position', 'conversation-read', 'message-history', 'conversation-preferences-set', 'conversation-pins-swap',
           'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt'].includes(input.action);
       if (accountAction && !session) throw mustLogin();
       const actorPinned = accountAction || (mediaSend && input.action !== 'group-finish') ||
@@ -2290,7 +2387,8 @@ export async function openFriendsService({ dataDir, cloudOptions, port = 0, orig
       switch (input.action) {
         case 'device-rename': result = directory.renameDevice(code, digest(accountIdentity.token), input); break;
         case 'contact-preferences-set': result = directory.setContactPreferences(code, input); break;
-        case 'conversation-preferences-set': result = directory.setConversationPreference(code, input); break;
+        case 'conversation-preferences-set': result = directory.setConversationPreference(code, input, digest(accountIdentity.token)); break;
+        case 'conversation-pins-swap': result = directory.swapConversationPins(code, input, digest(accountIdentity.token)); break;
         case 'conversation-draft': result = { draft: directory.conversationDraft(code, input.key) }; break;
         case 'conversation-draft-set': result = directory.setConversationDraft(code, input); break;
         case 'conversation-draft-clear': result = directory.clearDeliveredDraft(code, input); break;

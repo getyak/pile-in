@@ -9,6 +9,7 @@ import "./device-chats.css";
 export type DeviceIdentity = { code: string; name: string; kind: string; alias?: string; baseName?: string; signedInAt?: number };
 export type DevicePeer = DeviceIdentity & {
   sourceIds: string[];
+  preferenceKey?: string;
   unread: boolean;
   online?: boolean;
   unreadCount?: number;

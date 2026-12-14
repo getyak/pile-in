@@ -37,8 +37,12 @@ final class RoomStore {
     static let signInCallbackScheme = "agentstudio"
     private static let signInToken = /^[A-Za-z0-9_-]{43}$/
     private(set) var chats: [RoomChat] = []
+    @ObservationIgnored private var migratedDirectoryPins = Set<String>()
+    private var directoryPins: [String: RoomAgentPin] = [:]
+    private var directoryPinRanks: [String: Int] = [:]
     private var directoryOrganization: [String: RoomDirectoryOrganization] = [:]
     private var conversationPreferences: [String: RoomConversationPreference]?
+    private var dialogPositions: [String: RoomDialogPosition]?
     private var supportsConversationMute = false
     private var pendingConversationPreferences: Set<String> = []
     private var conversationReads: [String: RoomConversationRead]?
@@ -4644,6 +4648,25 @@ final class RoomStore {
         conversationPreferences = state.conversationPreferences.map {
             Dictionary($0.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
         }
+        dialogPositions = state.dialogList.map {
+            Dictionary($0.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
+        }
+        let pins = state.agentDirectoryPins ?? []
+        directoryPins = Dictionary(pins.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
+        directoryPinRanks = Dictionary(pins.enumerated().compactMap { $0.element.pinned ? ($0.element.key, $0.offset) : nil },
+                                       uniquingKeysWith: min)
+        // Only the signed-in account's existing keychain records can be imported.
+        // A persisted unpin is a tombstone, including after reinstall on another device.
+        if !directoryOrganization.isEmpty {
+            for pin in pins where pin.version == 0 {
+                let id = String(pin.key.dropFirst("directory/".count))
+                let entry = DirectoryEntry.agent(id)
+                guard directoryOrganization[Self.fingerprint(entry.key)]?.pinned == true,
+                      migratedDirectoryPins.insert(pin.key).inserted else { continue }
+                let sessionID = accountSessionID
+                Task { await saveAgentPin(pin, value: true, sessionID: sessionID) }
+            }
+        }
         supportsConversationMute = state.conversationMute == true
         conversationPreferencesRevision = revision
     }
@@ -4866,7 +4889,8 @@ final class RoomStore {
     }
 
     func organization(of chat: RoomChat) -> RoomConversationPreference? {
-        guard !chat.id.hasPrefix("DV-"), let preferences = conversationPreferences else { return nil }
+        guard let preferences = conversationPreferences else { return nil }
+        if chat.id.hasPrefix("DV-"), chat.devicePreferenceKey == nil { return nil }
         let key = chat.preferenceKey
         if chat.kind == .agent, !chat.id.hasPrefix("shared/"), accountWorkspaceIndex[chat.id] == nil,
            !isInitialWorkspaceChat(chat.id) {
@@ -4891,8 +4915,45 @@ final class RoomStore {
         }
     }
 
+    private func directoryPin(for id: String) -> RoomAgentPin? {
+        let key = RoomAgentPin.key(for: id)
+        if let pin = directoryPins[key] { return pin }
+        // Only the first page supplies unmodified directory entries. A received
+        // Agent opened from a later page is still eligible for its first write.
+        guard contactState?.agentDirectoryPins != nil, id.hasPrefix("shared/"),
+              sharedCards[id]?.canRead == true else { return nil }
+        return RoomAgentPin(key: key, version: 0, pinned: false)
+    }
+
+    func directoryPinRank(_ id: String) -> Int {
+        directoryPinRanks[RoomAgentPin.key(for: id)] ?? Int.max
+    }
+
     func organization(of entry: DirectoryEntry) -> RoomDirectoryOrganization {
-        directoryOrganization[Self.fingerprint(entry.key)] ?? .init()
+        var value = directoryOrganization[Self.fingerprint(entry.key)] ?? .init()
+        if case .agent(let id) = entry, let pin = directoryPins[RoomAgentPin.key(for: id)], pin.version > 0 {
+            value.pinned = pin.pinned
+        }
+        return value
+    }
+
+    private func saveAgentPin(_ pin: RoomAgentPin, value: Bool, sessionID: UUID) async {
+        guard accountSessionID == sessionID, let current = account,
+              pendingConversationPreferences.insert(pin.key).inserted else { return }
+        defer { if accountSessionID == sessionID { pendingConversationPreferences.remove(pin.key) } }
+        let service = FriendsTransport(http: http, origin: current.origin)
+        do {
+            _ = try await service.action(ConversationPreferenceReply.self, "conversation-preferences-set", token: current.token,
+                fields: ["actorCode": current.profile.code, "key": pin.key, "field": "pinned"],
+                numbers: ["version": pin.version], flags: ["value": value])
+        } catch {
+            guard accountSessionID == sessionID, !Task.isCancelled else { return }
+            errorMessage = (error as? RoomServerError)?.status == 409
+                ? String(localized: "This chat changed on another device. Review the latest state and try again.")
+                : error.localizedDescription
+        }
+        guard accountSessionID == sessionID, !Task.isCancelled else { return }
+        _ = await refreshFriendsState(current)
     }
 
     func organize(_ entry: DirectoryEntry, action: RoomDirectoryOrganization.Action, sessionID: UUID) {
@@ -4903,6 +4964,12 @@ final class RoomStore {
         var updated = previous
         updated.apply(action)
         guard updated != previous else { return }
+        if case .agent(let id) = entry, let pin = directoryPin(for: id), previous.pinned != updated.pinned {
+            let desired = updated.pinned
+            Task { await saveAgentPin(pin, value: desired, sessionID: sessionID) }
+            if action == .pin && pin.version > 0 { return }
+            updated.pinned = false
+        }
         var next = directoryOrganization
         next[key] = updated == RoomDirectoryOrganization() ? nil : updated
         do {
@@ -4918,7 +4985,7 @@ final class RoomStore {
     }
 
     func draftAccess(in chat: RoomChat) -> RoomDraftAccess? {
-        guard contactState?.conversationDrafts == true, let account, organization(of: chat) != nil,
+        guard !chat.id.hasPrefix("DV-"), contactState?.conversationDrafts == true, let account, organization(of: chat) != nil,
               chats.contains(where: { $0.id == chat.id }) else { return nil }
         let localID = Self.fingerprint("\(account.origin.absoluteString)\n\(account.profile.code)\n\(chat.preferenceKey)")
         return .init(chatID: chat.id, key: chat.preferenceKey, sessionID: accountSessionID, localID: localID)
@@ -4957,7 +5024,35 @@ final class RoomStore {
     }
 
     func canMute(_ chat: RoomChat) -> Bool {
-        supportsConversationMute && (chat.kind == .friend || chat.kind == .group)
+        supportsConversationMute && !chat.id.hasPrefix("DV-") && (chat.kind == .friend || chat.kind == .group)
+    }
+
+    func dialogPrecedes(_ left: RoomChat, _ right: RoomChat) -> Bool {
+        RoomDialogPosition.precedes(left, right, in: dialogPositions ?? [:])
+    }
+
+    var canMovePins: Bool { dialogPositions != nil }
+
+    func swapPins(_ first: RoomConversationPreference, _ second: RoomConversationPreference, sessionID: UUID) async {
+        struct Reply: Decodable { let revision: Int }
+        let keys: Set<String> = [first.key, second.key]
+        guard accountSessionID == sessionID, let current = account,
+              keys.isDisjoint(with: pendingConversationPreferences) else { return }
+        pendingConversationPreferences.formUnion(keys)
+        defer { if accountSessionID == sessionID { pendingConversationPreferences.subtract(keys) } }
+        do {
+            let service = FriendsTransport(http: http, origin: current.origin)
+            _ = try await service.action(Reply.self, "conversation-pins-swap", token: current.token,
+                fields: ["actorCode": current.profile.code, "key": first.key, "other": second.key],
+                numbers: ["version": first.version, "otherVersion": second.version])
+        } catch {
+            guard accountSessionID == sessionID, !Task.isCancelled else { return }
+            errorMessage = (error as? RoomServerError)?.status == 409
+                ? String(localized: "This chat changed on another device. Review the latest state and try again.")
+                : error.localizedDescription
+        }
+        guard accountSessionID == sessionID, !Task.isCancelled else { return }
+        _ = await refreshFriendsState(current)
     }
 
     func organizationPending(for chat: RoomChat) -> Bool {
@@ -4985,6 +5080,7 @@ final class RoomStore {
                   result.revision >= conversationPreferencesRevision else { return }
             conversationPreferences?[previous.key] = result.preference
             conversationPreferencesRevision = result.revision
+            if field == .pinned && dialogPositions != nil { _ = await refreshFriendsState(current) }
         } catch {
             guard accountSessionID == sessionID, !Task.isCancelled else { return }
             _ = await refreshFriendsState(current)
@@ -5502,9 +5598,13 @@ final class RoomStore {
         supportsPrivateReadPositions = false
         supportsGroupReadPositions = false
         directoryOrganization = [:]
+        directoryPins = [:]
+        migratedDirectoryPins.removeAll()
+        directoryPinRanks = [:]
         contactPreferences = nil
         contactPreferencesRevision = 0
         conversationPreferences = nil
+        dialogPositions = nil
         supportsConversationMute = false
         conversationPreferencesRevision = 0
         pendingConversationPreferences.removeAll()
@@ -6118,7 +6218,8 @@ final class RoomStore {
         let devices = peers.map { peer in
             RoomChat(id: peer.code, title: peer.name,
                      summary: peer.preview?.summary ?? messages[peer.code]?.last?.chatPreview ?? String(localized: "My devices"),
-                     kind: .friend, time: peer.lastMessageAt, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0))
+                     kind: .friend, time: peer.lastMessageAt, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
+                     devicePreferenceKey: peer.preferenceKey)
         }
         if devices != deviceChats { deviceChats = devices }
         var contacts: [String: RoomAccount] = [:]

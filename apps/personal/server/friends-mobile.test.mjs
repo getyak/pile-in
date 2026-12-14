@@ -215,6 +215,11 @@ test('only the pinned verified account can read the owned Agent catalog', async 
   assert.equal((await call('mobile-source-publish', owner.token, { sourceId, sourceOrigin, sourceName: 'My Mac', agents })).status, 200);
 
   const actor = { actorCode: owner.code };
+  const pin = { ...actor, key: `directory/${sourceId}/roo`, version: 0, field: 'pinned', value: true };
+  assert.equal((await call('conversation-preferences-set', owner.token, pin)).status, 200);
+  assert.equal((await call('conversation-preferences-set', null, { ...pin, actorCode: stranger.code }, stranger)).status, 403);
+  assert.equal((await call('conversation-preferences-set', null, { ...pin, field: 'archived' }, browser)).status, 400);
+  assert.equal((await call('conversation-preferences-set', null, { ...pin, version: 1, value: false }, browser)).status, 200);
   const native = await call('owned-agent-sources', owner.token, actor, { origin: null });
   const web = await call('owned-agent-sources', null, actor, browser);
   const expected = [{ id: sourceId, name: 'My Mac', agents, updatedAt: new Date(now()).toISOString() }];
@@ -350,6 +355,14 @@ test('owned thread cursors keep every older chat even when timestamps are equal'
   assert.equal(second.nextCursor, undefined);
   assert.equal(second.snapshot, first.snapshot);
   assert.deepEqual([...first.threads, ...second.threads].map(thread => thread.id), threads.map(thread => thread.id).reverse());
+  const key = `workspace/${sourceId}/${threads[0].id}`;
+  assert.equal((await call('conversation-preferences-set', mac.token, { actorCode, key, version: 0, field: 'pinned', value: true })).status, 200);
+  const pinned = await call('owned-agent-thread-index', null, { actorCode }, browser);
+  assert.notEqual(pinned.snapshot, first.snapshot);
+  assert.equal(pinned.threads[0].id, threads[0].id);
+  const tail = await call('owned-agent-thread-index', null, { actorCode, before: pinned.nextCursor }, browser);
+  assert.equal(tail.snapshot, pinned.snapshot);
+  assert.deepEqual([...pinned.threads, ...tail.threads].map(row => row.id).sort(), threads.map(row => row.id));
   await call('owned-workspace-withdraw', mac.token, { actorCode, sourceId, epoch: 1 });
   assert.deepEqual((await call('owned-agent-thread-index', null, { actorCode }, browser)).threads, []);
 });

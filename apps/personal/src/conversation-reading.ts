@@ -19,7 +19,7 @@ export function useConversationReading(actorCode: string | undefined) {
   const records = new Map((enabled ? state?.conversationReads : undefined)?.map(read => [read.key, read]));
   const heads = new Map((enabled ? state?.conversationReadHeads : undefined)?.map(head => [head.key, head]));
   const workspaceIds = new Set(state?.conversationPreferenceSources);
-  const available = (key?: string): key is string => Boolean(enabled && key &&
+  const available = (key?: string): key is string => Boolean(enabled && key && !key.startsWith("device/") &&
     (!key.startsWith("workspace/") || workspaceIds.has(key.split("/")[1]!)));
   const read = (key?: string) => key ? records.get(key) : undefined;
   const unreadCount = (key?: string, sequence?: number, baseline = 0, fallback?: number) =>

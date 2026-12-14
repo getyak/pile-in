@@ -568,7 +568,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     { kind: "runner", title: "runner.title", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
-      id: item.id, name: item.title, description: item.online ? item.sourceName : `${item.sourceName} · ${t("contacts.presence.offline")}`,
+      id: item.id, name: item.title, lastAt: item.updatedAt, description: item.online ? item.sourceName : `${item.sourceName} · ${t("contacts.presence.offline")}`,
       preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline",
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
@@ -583,7 +583,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
     { kind: "person", title: "nav.contacts", rows: [
       ...(devicePeers ?? []).filter(peer => peer.lastMessageAt !== undefined || peer.unread).map(peer => ({
-        id: peer.code, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
+        id: peer.code, preferenceKey: peer.preferenceKey, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
         symbol: <DeviceIcon kind={peer.kind} />,
       })),
       ...people.map(person => ({ id: person.code, name: person.name,
@@ -597,7 +597,7 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       const { action } = receivedAgentAccess(item, Date.now());
       const href = receivedAgentResumeHref(item.conversationId, action, item.url, receivedAgentResume);
       if (!href) return [];
-      return [{ id: item.conversationId, name: item.agent.name, description: item.owner.name, href, readSequence: item.readSequence,
+      return [{ id: item.conversationId, name: item.agent.name, lastAt: item.conversationUpdatedAt ?? item.createdAt, description: item.owner.name, href, readSequence: item.readSequence,
         unread: (reading.unreadCount(`shared/${item.conversationId}`, item.readSequence, item.readBaseline) ?? 0) > 0,
         preferenceKey: `shared/${item.conversationId}`, symbol: <Avatar contact={sharedAgentPortrait(item.agent)} size="small" /> }];
     }) },
@@ -657,13 +657,19 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
     `${inboxTitle(row)} ${row.description ?? ""}`.toLocaleLowerCase().includes(term)),
   }));
   const pinned = matches.flatMap(({ kind, rows }) => rows.filter(row => preferenceFor(row)?.pinned).map(row => ({ kind, row })));
-  const recent = matches.map(section => ({ ...section, rows: section.rows.filter(row => !preferenceFor(row)?.pinned) }))
+  const compare = (a: { row: InboxRow }, b: { row: InboxRow }) =>
+    organization.compare(a.row.preferenceKey, b.row.preferenceKey, a.row.lastAt, b.row.lastAt);
+  if (organization.ordered) pinned.sort(compare);
+  const dialogs = organization.ordered ? matches.flatMap(({ kind, rows }) => rows.filter(row =>
+    row.preferenceKey && !preferenceFor(row)?.pinned).map(row => ({ kind, row }))).sort(compare) : [];
+  const recent = matches.map(section => ({ ...section, rows: section.rows.filter(row =>
+    (!organization.ordered || !row.preferenceKey) && !preferenceFor(row)?.pinned) }))
     .filter(section => section.rows.length > 0);
 
-  const noMatches = !showGuide && !showOfficialAgent && !showOfficialWelcome && pinned.length === 0 && recent.length === 0 &&
+  const noMatches = !showGuide && !showOfficialAgent && !showOfficialWelcome && pinned.length === 0 && dialogs.length === 0 && recent.length === 0 &&
     !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
   const filterActive = Boolean(term || unreadOnly || archived);
-  const renderRow = (kind: InboxKind, row: InboxRow) => {
+  const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
     const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
     const active = official ? officialSelection
@@ -728,6 +734,8 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
       {row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
         dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={label}
+      earlier={organization.ordered && pinIndex !== undefined ? pinned[pinIndex - 1]?.row.preferenceKey : undefined}
+      later={organization.ordered && pinIndex !== undefined ? pinned[pinIndex + 1]?.row.preferenceKey : undefined}
       reading={key ? { unread: hasUnread(kind, row), pending: reading.pending.has(key), toggle: () => {
         void reading.mark(key, !hasUnread(kind, row), row.readSequence).then(saved => {
           if (saved && kind === "agent") onRead();
@@ -807,7 +815,10 @@ function ConversationWorkspace({ route, profile, visible, welcomeOrigin, officia
             onClick={clearFilters}>{t("webworkspace.empty.showAll")}</button>}
         </div>}
         {pinned.length > 0 && <section aria-label={t("chatlist.pinned.group")} data-testid="web-chat-pinned-section"><h2>{t("webworkspace.section.pinned")}</h2>
-          <ul>{pinned.map(({ kind, row }) => renderRow(kind, row))}</ul>
+          <ul>{pinned.map(({ kind, row }, index) => renderRow(kind, row, index))}</ul>
+        </section>}
+        {dialogs.length > 0 && <section data-testid="web-chat-dialogs"><h2>{t("chatlist.section.recent")}</h2>
+          <ul>{dialogs.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
         {recent.map(({ kind, title, rows }) => <section key={kind}><h2>{t(title)}</h2>
           <ul>{rows.map(row => renderRow(kind, row))}</ul>
