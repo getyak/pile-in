@@ -31,7 +31,8 @@ const draftFor = (access: Access): Draft => ({ ...access, threadContactIds: acce
 const errorText = (error: unknown) => error instanceof Error ? error.message : t("mcp.error.save");
 const toggle = (values: string[], id: string) => values.includes(id) ? values.filter(value => value !== id) : [...values, id];
 
-function AccessEditor({ connection, catalog, threadId, onSaved }: {
+function AccessEditor({ connection, catalog, threadId, onSaved, targeted }: {
+  targeted?: boolean;
   connection: AccessConnection;
   catalog: Catalog;
   threadId?: string;
@@ -201,9 +202,11 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   // An empty list allows every tool the service offers, so removing the only
   // names in it would widen the scope with a single click.
   const removalWidens = unlistedNames.length > 0 && !toolNames().some(name => offeredNames.has(name));
-  return <details className="mcp-access-item" data-testid={prefix}>
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (targeted && details.current) details.current.open = true; }, [targeted]);
+  return <details ref={details} className="mcp-access-item" data-testid={prefix}>
     <summary data-testid={`${prefix}-toggle`}>
-      <strong>{connection.name}</strong>
+      <strong>{connection.name}{connection.quickAddress && <small className="tool-origin">{connection.quickAddress}</small>}</strong>
       <span>{dirty ? t("mcp.state.unsaved") : connection.access.enabled && (!threadId || connection.access.threadIds.includes(threadId)) ? t("mcp.state.enabled") : t("mcp.state.disabled")}{connection.authorization && t("mcp.state.needsReauthorization")}</span>
     </summary>
     <form className="mcp-access-form" data-testid={`${prefix}-form`} onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -300,7 +303,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   </details>;
 }
 
-export function MCPAccess({ threadId, refreshToken, query, history }: { history?: (catalog: Catalog) => ReactNode; query?: string; threadId?: string; refreshToken?: unknown }) {
+export function MCPAccess({ threadId, refreshToken, query, history, targetId }: { targetId?: string; history?: (catalog: Catalog) => ReactNode; query?: string; threadId?: string; refreshToken?: unknown }) {
   useI18n();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
@@ -325,7 +328,8 @@ export function MCPAccess({ threadId, refreshToken, query, history }: { history?
     window.addEventListener(ACCESS_CHANGED, reload);
     return () => window.removeEventListener(ACCESS_CHANGED, reload);
   }, [refresh]);
-  const matches = (connection: AccessConnection) => connection.name.toLowerCase().includes(query || "");
+  const matches = (connection: AccessConnection) => targetId ? connection.id === targetId :
+    [connection.name, connection.quickAddress].some(value => value?.toLowerCase().includes(query || ""));
   return <section className="integration-section mcp-access" data-testid={threadId ? "personal-chat-mcp-access" : "personal-mcp-access"}>
     {history && catalog && history(catalog)}
     <div hidden={Boolean(history)}>
@@ -339,7 +343,7 @@ export function MCPAccess({ threadId, refreshToken, query, history }: { history?
     {error && <p role="alert" className="error-text" data-testid="personal-mcp-access-error">{error}</p>}
     <div hidden={Boolean(history)}>
     {catalog?.connections.map(connection => {
-      const editor = <AccessEditor key={`${threadId || "all"}:${connection.id}`} connection={connection} catalog={catalog} threadId={threadId} onSaved={refresh} />;
+      const editor = <AccessEditor targeted={connection.id === targetId} key={`${threadId || "all"}:${connection.id}`} connection={connection} catalog={catalog} threadId={threadId} onSaved={refresh} />;
       return query !== undefined ? <div key={connection.id} hidden={!matches(connection)}>{editor}</div> : editor;
     })}
     {query && Boolean(catalog?.connections.length) && !catalog?.connections.some(matches) && <p role="status">{t("chatlist.empty.search")}</p>}

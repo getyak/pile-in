@@ -53,10 +53,10 @@ const aliases: Record<string, string> = {
   gdrive: "云盘 网盘 文件", gsheets: "表格 spreadsheet", gmail: "邮件 邮箱 email", slack: "群聊 消息", miro: "白板 画图",
   atlassian: "jira confluence 工单 文档", sentry: "报错 bug", todoist: "待办 提醒", gtasks: "待办 提醒", context7: "查文档",
 };
-type Service = Pick<Preset, "id" | "name" | "category" | "registry"> & { description?: string };
+type Service = Pick<Preset, "id" | "name" | "category" | "registry"> & { description?: string; connectionName?: string };
 export function matchesService(item: Service, query: string, category: Category = "any") {
   if (category !== "any" && item.category !== category) return false;
-  const text = [item.id, item.name, item.description, item.registry?.name, aliases[item.id],
+  const text = [item.id, item.name, item.connectionName, item.description, item.registry?.name, aliases[item.id],
     item.category && t(categories[item.category])].join(" ").toLowerCase();
   return query.trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
 }

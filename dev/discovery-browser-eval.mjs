@@ -384,6 +384,28 @@ try {
   await expect(tools.getByTestId('im-quick-chat-tool-preset-token')).toHaveCount(0);
   await expect(tools.getByTestId('im-quick-chat-tool-token')).toHaveValue('');
   check('quick search filters by source and task and keeps custom and preset credentials separate');
+
+  const startRoute = '**/api/integrations/oauth/start';
+  const cancelRoute = '**/api/integrations/oauth/flows/synthetic-delayed/cancel';
+  let releaseGrant;
+  const grantResponse = new Promise(resolve => { releaseGrant = resolve; });
+  await page.route(startRoute, async route => {
+    await grantResponse;
+    await route.fulfill({ status: 201, json: { id: 'synthetic-delayed', state: 'waiting' } });
+  });
+  await page.route(cancelRoute, route => route.fulfill({ json: { state: 'cancelled' } }));
+  const starting = page.waitForRequest(startRoute);
+  await tools.getByTestId('im-quick-chat-tool-preset-atlassian').click();
+  await starting;
+  await page.getByTestId('personal-modal-close').click();
+  await expect(tools).toHaveCount(0);
+  const cancelled = page.waitForResponse(cancelRoute);
+  releaseGrant();
+  await cancelled;
+  await page.unroute(startRoute);
+  await page.unroute(cancelRoute);
+  await page.getByTestId('im-open-quick-chat-tools').click();
+  check('closing chat tools before authorization starts releases the unclaimed flow');
   await paste(tools.getByTestId('im-quick-chat-tool-address'), `${providerOrigin}/mcp`);
   await expect(tools.getByTestId('im-quick-chat-tool-preview-result')).toContainText(toolName);
   const toolConfirm = tools.getByTestId('im-quick-chat-tool-confirm');
@@ -441,8 +463,9 @@ try {
   await page.unroute(recoveryRoute);
   await expect(plugins.getByTestId('personal-preset-connected-deepwiki')).toBeVisible();
   await expect(plugins.getByTestId('im-plugin-mcp-exa')).toHaveCount(0);
-  await plugins.getByTestId('im-plugins-access').click();
-  await plugins.getByTestId(`personal-mcp-access-${mcp.id}-toggle`).click();
+  await plugins.getByTestId('personal-preset-connected-deepwiki').click();
+  await expect(plugins.getByTestId(`personal-mcp-access-${mcp.id}-form`)).toBeVisible();
+  await expect(plugins.getByTestId(`personal-mcp-access-${mcp.id}-toggle`)).toContainText(providerOrigin + '/mcp');
   const enabledAccess = plugins.getByTestId(`personal-mcp-access-${mcp.id}-enabled`);
   await expect(enabledAccess).toBeChecked();
   await enabledAccess.uncheck();

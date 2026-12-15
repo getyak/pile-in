@@ -184,7 +184,11 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
 
   async function authorize(presetId: string) {
     const started = await api<{ id: string; authorizationUrl?: string }>("/integrations/oauth/start", { presetId });
-    if (!mounted.current) return;
+    if (!mounted.current) {
+      // No browser was opened. Release the server's per-endpoint pending flow.
+      await api(`/integrations/oauth/flows/${encodeURIComponent(started.id)}/cancel`, {});
+      return;
+    }
     const url = webLink(started.authorizationUrl, { allowLoopback: true });
     setGrant({ id: started.id, url });
     if (url) await desktopBridge()?.openExternal?.(url).catch(() => false);

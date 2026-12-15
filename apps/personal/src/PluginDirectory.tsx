@@ -7,7 +7,7 @@ import type { Contact } from "./types";
 import "./plugin-directory.css";
 
 type Entry = Pick<Preset, "id" | "name" | "category" | "registry"> & {
-  description?: string; saved: boolean; row: (manage: () => void) => ReactNode;
+  description?: string; connectionId?: string | null; connectionName?: string; saved: boolean; row: (manage: () => void) => ReactNode;
 };
 const views = { all: "nav.discover", saved: "nav.pluginSaved", history: "catalog.history", access: "nav.pluginAccess",
   skills: "catalog.skills", packs: "catalog.packs" } as const;
@@ -17,13 +17,14 @@ const sections = ["official", "community", "custom"] as const;
 export function PluginDirectory({ inputRef, presets, custom, loading, busy, adding, onAdd, form, nango, access, onRefresh, feedback, feedbackKey, contacts, onDiscover }: {
   inputRef: RefObject<HTMLInputElement | null>; presets: Entry[]; custom: Entry[];
   loading: boolean; busy: boolean; adding: boolean; onAdd: (trigger: HTMLElement) => void;
-  form: ReactNode; nango: (showAdd: boolean) => ReactNode; access: (query: string, history: boolean) => ReactNode;
+  form: ReactNode; nango: (showAdd: boolean) => ReactNode; access: (query: string, history: boolean, targetId?: string) => ReactNode;
   feedbackKey: string; onRefresh: () => void; feedback: ReactNode;
   contacts: Contact[]; onDiscover: () => void;
 }) {
   const { t } = useI18n();
   const [view, setView] = useState<View>("all");
   const [query, setQuery] = useState("");
+  const [targetId, setTargetId] = useState<string>();
   const [category, setCategory] = useState<Category>("any");
   const [source, setSource] = useState<Source>("all");
   const body = useRef<HTMLDivElement>(null);
@@ -32,6 +33,7 @@ export function PluginDirectory({ inputRef, presets, custom, loading, busy, addi
   const placeholder = t(({ all: "catalog.find", saved: "catalog.searchSaved", history: "catalog.find", skills: "catalog.searchSkill",
     packs: "catalog.searchPack", access: "catalog.searchAccess" } as const)[view]);
   const show = (next: View, search = "") => {
+    setTargetId(undefined);
     setView(next);
     setQuery(search);
     setCategory("any");
@@ -74,7 +76,7 @@ export function PluginDirectory({ inputRef, presets, custom, loading, busy, addi
       {!adding && <div className="catalog-search-row">
         <label className="plugin-search"><Search size={17} aria-hidden="true" />
           <input type="search" ref={inputRef} data-testid="im-plugins-search" placeholder={placeholder}
-            aria-label={placeholder} value={query} onChange={event => setQuery(event.target.value)} />
+            aria-label={placeholder} value={query} onChange={event => { setTargetId(undefined); setQuery(event.target.value); }} />
         </label>
         {browse && <SourcePicker value={source} onChange={pickSource} testId="im-plugins-source" />}
       </div>}
@@ -95,7 +97,7 @@ export function PluginDirectory({ inputRef, presets, custom, loading, busy, addi
             {nango(customSetup)}
           </div>
         </div>
-        <div hidden={view !== "access" && view !== "history"}>{access(needle, view === "history")}</div>
+        <div hidden={view !== "access" && view !== "history"}>{access(needle, view === "history", targetId)}</div>
         {view === "skills" || view === "packs" ? <SkillCatalog view={view} contacts={contacts} query={needle}
           tools={presets} onConnect={name => show("all", name)} onDiscover={onDiscover} />
         : browse && <>
@@ -124,7 +126,7 @@ export function PluginDirectory({ inputRef, presets, custom, loading, busy, addi
               {addCustom && <p className="plugin-hint">{t("catalog.customHint")}</p>}
               {!!count && <div className={`plugin-grid plugin-${kind}`}>
                 {entries.map(entry => <div key={entry.id} className="plugin-entry" data-testid={`im-plugin-${kind}-${entry.id}`}>
-                  {entry.row(() => show("access", entry.name))}
+                  {entry.row(() => { show("access", entry.connectionName || entry.name); setTargetId(entry.connectionId ?? undefined); })}
                 </div>)}
               </div>}
             </section>;
