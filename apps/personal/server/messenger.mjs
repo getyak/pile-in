@@ -117,6 +117,9 @@ export class Messenger {
         .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0];
       if (last ? last.status !== 'completed' : verified?.failed) presence.state = 'attention';
       else if (!verified && !last) presence.state = 'unknown';
+      if (!last && verified?.failed && verified.reason) {
+        publicContact.replyIssue = t('localagents.check.' + verified.reason);
+      }
       if (verified && !verified.failed && presence.state === 'online') publicContact.replyCheck = { testedAt: verified.testedAt, example: verified.example };
     }
     let remoteAvailability = null;

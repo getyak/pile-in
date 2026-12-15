@@ -200,3 +200,44 @@ test('a play job waiting for an earlier stop prevents a new probe', async t => {
   assert.equal(calls, 0);
   f.app.store.delete('play_job', 'hold');
 });
+
+test('failed candidates keep only an actionable category until the model changes or a real test passes', async t => {
+  let code = 'model_unavailable';
+  const f = await fixture(t, async input => {
+    if (code) throw Object.assign(new Error('SECRET_DO_NOT_RETURN'), { code });
+    return syntheticLocalProbe(input);
+  });
+  const current = async () => (await f.contacts()).find(c => c.id === 'agent_codex');
+  for (const [cause, reason] of [['model_unavailable','model'], ['provider_authentication_failed','credentials'],
+    ['provider_limit','limit'], ['provider_unreachable','network'], ['timeout','timeout']]) {
+    code = cause;
+    const result = await f.add({ agentIds: ['codex'], clientId: randomUUID() });
+    assert.equal(result.error.code, 'local_check_' + reason);
+    const saved = await current();
+    assert.equal(saved.added, false);
+    assert.equal(saved.presence.state, 'attention');
+    assert.equal(saved.replyIssue, result.error.message);
+    assert.doesNotMatch(JSON.stringify(saved), /SECRET_DO_NOT_RETURN/);
+  }
+  f.agents[0].profile.version = 'v2';
+  assert.equal((await current()).replyIssue, undefined);
+  code = undefined;
+  assert.equal((await f.add({ agentIds: ['codex'], clientId: randomUUID() })).status, 200);
+  assert.equal((await current()).replyIssue, undefined);
+});
+
+test('different assistants can finish checks independently', async t => {
+  const busy = Promise.withResolvers(), resume = Promise.withResolvers();
+  const f = await fixture(t, async input => {
+    if (input.id === 'codex') { busy.resolve(); await resume.promise; }
+    return syntheticLocalProbe(input);
+  });
+  const body = { agentIds: ['codex'], clientId: randomUUID() };
+  const first = f.add(body);
+  await busy.promise;
+  try {
+    const second = await f.add({ agentIds: ['pi'], clientId: randomUUID() });
+    assert.equal(second.contacts[0].replyCheck.example, 'code');
+  } finally { resume.resolve(); }
+  assert.equal((await first).status, 200);
+});

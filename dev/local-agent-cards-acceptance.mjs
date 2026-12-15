@@ -19,6 +19,17 @@ const detected = { checkedAt: new Date().toISOString(), agents: [
   { id: 'gemini', name: 'Gemini CLI', installed: true, version: '1.2.3', auth: { status: 'unknown' }, execution: { supported: false } },
 ] };
 let server, browser, application, page;
+const probing = Promise.withResolvers();
+let codexProbes = 0;
+async function simulateCheck(input) {
+  if (input.id === 'opencode') {
+    probing.resolve();
+    if (!input.signal.aborted) await new Promise(resolve => input.signal.addEventListener('abort', resolve, { once: true }));
+    throw Object.assign(new Error('test cancelled'), { code: 'cancelled' });
+  }
+  if (input.id === 'codex' && ++codexProbes === 1) throw Object.assign(new Error('SECRET_DO_NOT_RENDER'), { code: 'model_unavailable' });
+  return syntheticLocalProbe(input);
+}
 if (native) {
   const home = join(output, 'synthetic-home'); await mkdir(home, { recursive: true });
   await writeFile(join(home, 'config.toml'), 'model="synthetic-model"\nmodel_provider="synthetic"\nmodel_reasoning_effort="high"\n');
@@ -32,7 +43,7 @@ if (native) {
   page = await application.firstWindow();
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1280, height: 900 }));
 } else {
-  server = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir: join(output, 'data'), port: 0, discoverLocalAgents: async () => detected, staticDir: resolve('apps/personal/dist') });
+  server = await createPersonalServer({ executeLocalProbe: simulateCheck, dataDir: join(output, 'data'), port: 0, discoverLocalAgents: async () => detected, staticDir: resolve('apps/personal/dist') });
   await server.listen();
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -61,6 +72,44 @@ try {
   await page.screenshot({ path: join(output, 'selection.png') });
   const adoptionBodies = [];
   if (!native) {
+    const byId = id => page.getByTestId(id);
+    const codex = byId('im-local-candidate-codex');
+    const add = byId('im-local-action-codex');
+    detected.agents.push({ id: 'opencode', name: 'OpenCode', installed: true, auth: { status: 'configured' },
+      execution: { supported: true }, profile: { ...profile, agentId: 'opencode', agentManaged: true } });
+    profile.models = [{ provider: 'synthetic', id: 'synthetic-model', name: 'Synthetic' }];
+    profile.defaults.model = 'retired-model';
+    await byId('im-local-refresh').click();
+    await byId('im-local-action-opencode').click();
+    await expect(byId('im-local-cancel-opencode')).toBeVisible();
+    await probing.promise;
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(codex).toContainText('请换一个模型');
+    await expect(codex).not.toContainText('SECRET_DO_NOT_RENDER');
+    await byId('personal-modal-close').click();
+    await byId('im-new').click(); await byId('im-new-contact').click();
+    await expect(codex).toContainText('请换一个模型');
+    await expect(byId('im-local-cancel-opencode')).toBeEnabled();
+    await byId('im-local-cancel-opencode').click();
+    await expect(byId('im-local-action-opencode')).toBeEnabled();
+    await byId('im-local-model-codex').click();
+    await expect(codex).toContainText('本机模型列表里没有');
+    await expect(add).toBeDisabled();
+    await page.screenshot({ path: join(output, 'model-recovery.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(output, 'model-recovery-narrow.png') });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await codex.getByTestId('im-model-select').selectOption(JSON.stringify(['synthetic', 'synthetic-model']));
+    await codex.getByTestId('im-model-thinking').selectOption('high');
+    await byId('im-local-model-save').click();
+    await expect(codex).toContainText('设置已保存');
+    await expect(codex).not.toContainText('请换一个模型');
+    expect(codexProbes).toBe(1);
+    expect(server.store.get('contact', 'agent_codex').added).toBe(false);
+    expect(server.store.get('contact', 'agent_opencode').added).toBe(false);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    checks.push('a slow check stays cancellable after reopening while another agent can change its model before adoption');
     let rejectAdoption = true, rejectChat = true;
     await page.route('**/api/contacts/local', async route => {
       adoptionBodies.push(route.request().postDataJSON());
@@ -80,6 +129,7 @@ try {
     await page.getByTestId('im-local-action-codex').click();
     await expect(page.getByTestId('im-local-picker')).toContainText('合成聊天临时失败');
     expect(adoptionBodies).toHaveLength(2);
+    expect(codexProbes).toBe(2);
     expect(adoptionBodies[0]).toEqual(adoptionBodies[1]);
     await expect(page.getByTestId('im-local-action-codex')).toContainText('打开聊天');
     expect(server.store.get('contact', 'agent_codex').added).toBe(true);
@@ -230,9 +280,11 @@ try {
     await expect(page.getByTestId('im-local-connect-empty')).toBeEnabled();
     checks.push('empty discovery offers connection; keyboard open reuses the original chat and no model ran');
   }
-  const unexpectedErrors = errors.filter(error => !(!native && error.includes('503 (Service Unavailable)')));
+  const conflicts = errors.filter(error => error.includes('409 (Conflict)'));
+  if (!native) expect(conflicts.length).toBeLessThanOrEqual(3); // one declined model, cancel and its original poll
+  const unexpectedErrors = errors.filter(error => !(!native && (error.includes('503 (Service Unavailable)') || conflicts.includes(error))));
   expect(unexpectedErrors).toEqual([]);
-  await writeFile(join(output, 'checks.json'), JSON.stringify({ checks, errors, unexpectedErrors, expectedFailures: native ? [] : ['adoption receipt HTTP 503', 'chat HTTP 503', 'refresh HTTP 503'], url: page.url(), title: await page.title(), synthetic: true }, null, 2));
+  await writeFile(join(output, 'checks.json'), JSON.stringify({ checks, errors, unexpectedErrors, expectedFailures: native ? [] : ['model unavailable HTTP 409', 'cancel and original check HTTP 409', 'adoption receipt HTTP 503', 'chat HTTP 503', 'refresh HTTP 503'], url: page.url(), title: await page.title(), synthetic: true }, null, 2));
   console.log(JSON.stringify({ checks, errors, output }, null, 2));
 } catch (e) {
   await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});

@@ -2,20 +2,78 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Bot, ChevronRight, Clock3, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { api } from "./api";
-import { registerLocalAgent, cancelLocalCheck } from "./local-agent-registration";
+import { api, key } from "./api";
+import { AgentOptions } from "./AgentOptions";
+import type { LocalReplyChecks } from "./local-agent-registration";
 import { Avatar } from "./ContactAvatar";
 import { contactStatus } from "./contact-presence";
 import { contactDisplayName, canStartContactChat } from "./contact-directory.mjs";
 import { localAgentChoices, type LocalAgentChoice } from "./local-agent-choices.mjs";
 import { AssistantCatalogStatus, AssistantDetails, AssistantInstallStatus, AssistantManagement, useAssistantManagement } from "./AssistantManagement";
-import type { Contact, Integrations } from "./types";
+import type { AgentConfiguration, Contact, Integrations } from "./types";
 import "./local-agent-picker.css";
 
 export type AgentPickerTab = "local" | "discover";
 
-export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local" }: {
-  onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
+function Waiting({ started, model }: { started: number; model?: string | null }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - started) / 1000));
+  return <small>{[seconds ? t("localagents.check.elapsed", { seconds }) : t("localagents.check.pending"), model].filter(Boolean).join(" · ")}
+    {seconds >= 20 && <span className="im-local-slow">{t("localagents.check.slow")}</span>}</small>;
+}
+
+function LocalModelSettings({ contact, onSaved, onCancel }: {
+  contact: Contact; onSaved: (value: Contact) => void; onCancel: () => void;
+}) {
+  // Use the version the editor opened with, even if another row refreshes.
+  const [version] = useState(contact.version);
+  const [draft, setDraft] = useState<AgentConfiguration>(contact.configuration || { modelMode: "follow", thinking: "follow" });
+  const [profile, setProfile] = useState(contact.profile);
+  const [progress, setProgress] = useState<"save" | "refresh" | null>(null);
+  const [error, setError] = useState("");
+  const request = useRef<{ signature: string; clientId: string } | null>(null);
+  const save = async () => {
+    if (progress) return;
+    setProgress("save"); setError("");
+    try {
+      const signature = JSON.stringify(draft);
+      if (request.current?.signature !== signature) request.current = { signature, clientId: key() };
+      const saved = await api<Contact>("/contacts/" + contact.id, { version, configuration: draft, clientId: request.current.clientId });
+      onSaved(saved);
+    } catch (e) { setError(e instanceof Error ? e.message : t("localagents.error.setupChanged")); }
+    finally { setProgress(null); }
+  };
+  const refresh = async () => {
+    if (progress) return;
+    setProgress("refresh"); setError("");
+    try {
+      const fresh = await api<Contact>("/contacts/" + contact.id + "/info", {});
+      setProfile(fresh.profile);
+    } catch (e) { setError(e instanceof Error ? e.message : t("localagents.error.checkAssistants")); }
+    finally { setProgress(null); }
+  };
+  const missing = profile?.agentId === "codex" && draft.modelMode === "follow" && profile.defaults.model &&
+    profile.models.length > 0 && !profile.models.some(m => m.provider === profile.defaults.provider && m.id === profile.defaults.model);
+  return <form className="im-local-model-settings" onSubmit={event => { event.preventDefault(); void save(); }}>
+    <fieldset disabled={!!progress}>
+      <AgentOptions profile={profile} value={draft} onChange={setDraft} refreshing={progress === "refresh"} onRefresh={() => void refresh()} />
+      {missing && <p className="im-local-warning">{t("localagents.check.notListed")}</p>}
+      {error && <p role="alert" className="im-error">{error}</p>}
+      <div className="im-local-model-actions">
+        <small>{t("localagents.check.modelScope")}</small>
+        <button className="im-text-button" type="button" onClick={onCancel} data-testid="im-local-model-cancel">{t("common.cancel")}</button>
+        <button className="im-primary" type="submit" data-testid="im-local-model-save">{progress === "save" ? t("contacts.saving") : t("contacts.saveChanges")}</button>
+      </div>
+    </fieldset>
+  </form>;
+}
+
+export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local" }: {
+  checks: LocalReplyChecks; onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
   onConfigure?: (contact: Contact) => void; onCustomize?: (kind: "agent" | "human") => void; recentContactIds?: readonly string[];
   onFriends?: () => void;
   onSchedule?: (contact: Contact) => void;
@@ -23,16 +81,19 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   initialTab?: AgentPickerTab;
 }) {
   useI18n();
-  const [tab, setTab] = useState<AgentPickerTab>(initialTab);
-  const [search, setSearch] = useState("");
+  const [tab, changeTab] = useState<AgentPickerTab>(initialTab);
+  const [search, changeSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const [inventory, setInventory] = useState<Integrations | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState("");
-  const [checking, setChecking] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState(""), [savedId, setSavedId] = useState("");
+  const intent = useRef(0), contactsSequence = useRef(0);
+  const setTab = (value: AgentPickerTab) => { intent.current++; changeTab(value); };
+  const setSearch = (value: string) => { intent.current++; changeSearch(value); };
   const [loadError, setLoadError] = useState(""), [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
   const alive = useRef(true), action = useRef(false), sequence = useRef(0);
-  const pending = useRef(new Map<string, string>());
   const load = useCallback(async (force = false) => {
     if (action.current) return;
     const version = ++sequence.current;
@@ -49,37 +110,55 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   const management = useAssistantManagement(installed);
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; sequence.current++; }; }, [load]);
 
+  // A check can finish while this modal is closed or a different tab is open.
+  const observed = useRef(checks.revision);
+  useEffect(() => {
+    if (observed.current === checks.revision) return;
+    observed.current = checks.revision;
+    const version = ++contactsSequence.current;
+    void api<{ contacts: Contact[] }>("/contacts").then(result => {
+      if (alive.current && version === contactsSequence.current) setContacts(result.contacts);
+    }).catch(() => { /* Keep the rows until the next explicit refresh. */ });
+  }, [checks.revision]);
+  const replace = (contact: Contact) => {
+    setContacts(previous => previous.map(person => person.id === contact.id && person.version <= contact.version ? contact : person));
+  };
   const open = async (choice: LocalAgentChoice, recheck = false) => {
-    if (action.current || loading || loadError || choice.state !== "ready" || !choice.contact) return;
-    action.current = true; setBusy(choice.agent.id); setActionError(null);
+    const id = choice.agent.id;
+    if (action.current || loading || loadError || choice.state !== "ready" || !choice.contact ||
+        checks.active.has(id) || editing === id) return;
+    const current = ++intent.current;
+    setErrors(previous => ({ ...previous, [id]: "" })); setSavedId("");
+    setActionError(null);
+    let saved = choice.contact;
     try {
-      let saved = choice.contact;
-      if (!choice.added || recheck) {
-        setChecking(choice.agent.id);
-        const result = await registerLocalAgent(pending.current, choice.agent.id, recheck);
+      if (!choice.added || recheck || checks.unconfirmed(id)) {
+        const result = await checks.verify(id, recheck);
         const adopted = result.find(person => person.id === saved.id);
         if (!adopted) throw new Error(t("localagents.error.addUnconfirmed"));
         saved = adopted;
         if (!alive.current) return;
-        setContacts(previous => previous.map(person => person.id === saved.id ? saved : person));
+        replace(saved);
       }
       if (saved.availability !== "ready" || saved.configurationError) throw new Error(t("localagents.error.setupChanged"));
       await onAdded();
-      if (alive.current && !recheck) await onOpen(saved);
-    } catch (e) {
-      if (alive.current) {
-        setActionError({ id: choice.agent.id, message: e instanceof Error ? e.message : t("localagents.error.openChat") });
-        if (recheck) {
-          const people = await api<{ contacts: Contact[] }>("/contacts").catch(() => null);
-          if (people && alive.current) { setContacts(people.contacts); await onAdded().catch(() => {}); }
-        }
+      // Only the most recent explicit open may navigate. A slower check can
+      // still finish and save its contact without hijacking another chat.
+      if (alive.current && current === intent.current && !recheck && !action.current) {
+        action.current = true; setBusy(id);
+        try { await onOpen(saved); }
+        finally { action.current = false; if (alive.current) setBusy(""); }
       }
+    } catch (e) {
+      if (!alive.current) return;
+      const message = e instanceof Error ? e.message : t("localagents.error.openChat");
+      setErrors(previous => ({ ...previous, [id]: message }));
+      if (recheck) await onAdded().catch(() => {});
     }
-    finally { action.current = false; if (alive.current) { setChecking(""); setBusy(""); } }
   };
   const openRemote = async (contact: Contact) => {
     if (action.current || contact.binding?.type !== "connection") return;
-    action.current = true; setBusy(contact.id); setActionError(null);
+    intent.current++; action.current = true; setBusy(contact.id); setActionError(null);
     try { await onOpenRemote(contact.binding.connectionId, () => alive.current); }
     catch (error) { if (alive.current) setActionError({ id: contact.id, message: error instanceof Error ? error.message : t("localagents.error.openChatShort") }); }
     finally { action.current = false; if (alive.current) setBusy(""); }
@@ -111,28 +190,49 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
     const name = contact ? contactDisplayName(contact) : agent.name;
     const model = contact?.execution?.model || (contact?.configuration?.modelMode === "fixed" ? contact.configuration.model : contact?.profile?.defaults.model || agent.profile?.defaults.model);
     const entry = entryFor(agent.id);
-    const testing = checking === agent.id;
-    const checkStatus = contact?.replyCheck ? t("localagents.check.passed") : t("localagents.check.untested");
+    const testing = checks.active.get(agent.id);
+    const unconfirmed = checks.unconfirmed(agent.id);
+    const changing = editing === agent.id;
+    const configurable = !!contact?.profile?.thinkingLevels?.length && !contact.profile.agentManaged;
+    const issue = errors[agent.id] || contact?.replyIssue;
+    const checkStatus = contact?.replyCheck ? t("localagents.check.passed")
+      : contact?.presence?.state === "online" ? t("localagents.check.replySeen")
+      : contact?.replyIssue ? t("localagents.check.attention")
+      : contact?.presence?.state === "attention" ? t("localagents.check.needsReview") : t("localagents.check.untested");
     const actionLabel = state === "ready" ? added ? t("approvals.decision.openChat") : t("localagents.action.addAndChat")
       : statusId === "contacts.availability.login_required" ? t("localagents.action.goToSignIn") : t("localagents.action.checkSetup");
     return <article className="im-local-candidate" key={agent.id} data-testid={`im-local-candidate-${agent.id}`}>
       <div className="im-local-candidate-main">
         <Avatar contact={contact || { kind: "agent", name, color: "blue", avatarAgent: agent.id }} />
         <div className="im-local-copy"><div className="im-local-name"><strong>{name}</strong>{reason && <span>{reason}</span>}</div>
-          <small>{[testing ? t("localagents.check.pending") : state === "ready" ? checkStatus : status, model].filter(Boolean).join(" · ")}</small>
+          {testing ? <Waiting started={testing.started} model={model} /> : <div className="im-local-model-line">
+            <small>{[state === "ready" ? checkStatus : status, model].filter(Boolean).join(" · ")}</small>
+            {configurable && !changing && <button type="button" className="im-text-button" disabled={blocked || unconfirmed}
+              data-testid={`im-local-model-${agent.id}`} onClick={() => { intent.current++; setSavedId(""); setEditing(agent.id); }}>
+              {t("localagents.check.settings")}
+            </button>}
+          </div>}
         </div>
-        {added && state === "ready" && !testing && <button type="button" className="im-text-button" data-testid={`im-local-recheck-${agent.id}`} disabled={blocked} onClick={() => void open(choice, true)}>{t("localagents.check.retry")}</button>}
-        {contact && added && state === "ready" && onSchedule &&
-          <button type="button" className="im-icon" disabled={blocked} onClick={() => onSchedule(contact)} aria-label={t("localagents.aria.schedule", { name })} data-testid={`im-directory-schedule-${contact.id}`}><Clock3 size={15} /></button>}
-        {testing ? <button type="button" className="im-secondary" data-testid={`im-local-cancel-${agent.id}`} onClick={() => {
-          void cancelLocalCheck(pending.current, agent.id, added).catch(() => { /* Active request reports the outcome. */ });
-        }}><Loader2 size={14} className="working" />{t("localagents.check.stopAction")}</button> :
-        <button type="button" className={choice === ready[0] && !added ? "im-primary" : "im-secondary"} data-testid={`im-local-action-${agent.id}`} disabled={blocked} onClick={() => state === "ready" ? void open(choice) : contact?.configurationError && onConfigure ? onConfigure(contact) : onConnect()} aria-label={t("localagents.aria.action", { action: actionLabel, name })}>
+        {added && state === "ready" && !testing && <button type="button" className="im-text-button" data-testid={`im-local-recheck-${agent.id}`} disabled={blocked || changing} onClick={() => void open(choice, true)}>{t("localagents.check.retry")}</button>}
+        {contact && added && !testing && state === "ready" && onSchedule &&
+          <button type="button" className="im-icon" disabled={blocked || changing} onClick={() => onSchedule(contact)} aria-label={t("localagents.aria.schedule", { name })} data-testid={`im-directory-schedule-${contact.id}`}><Clock3 size={15} /></button>}
+        {testing ? <button type="button" className="im-secondary" data-testid={`im-local-cancel-${agent.id}`} disabled={testing.stopping}
+          onClick={() => void checks.cancel(agent.id)}><Loader2 size={14} className="working" />
+          {t(testing.stopping ? "localagents.check.stopping" : "localagents.check.stopAction")}</button> :
+        <button type="button" className={choice === ready[0] && !added ? "im-primary" : "im-secondary"} data-testid={`im-local-action-${agent.id}`} disabled={blocked || changing} onClick={() => state === "ready" ? void open(choice) : contact?.configurationError && onConfigure ? onConfigure(contact) : onConnect()} aria-label={t("localagents.aria.action", { action: actionLabel, name })}>
           {busy === agent.id ? <><Loader2 size={14} className="working" /><span>{t("connections.services.opening")}</span></> : <><span>{actionLabel}</span>{state === "ready" ? <ChevronRight size={14} /> : <ArrowUpRight size={14} />}</>}
         </button>}
       </div>
       {entry ? <div className="im-local-management"><AssistantInstallStatus entry={entry} management={management} compact /><AssistantDetails entry={entry} displayName={name} /></div> : agent.version && <p className="im-local-version">v{agent.version}</p>}
-      {actionError?.id === agent.id && <p className="im-error" role="alert">{actionError.message}</p>}
+      {testing?.cancelError && <p role="alert" className="im-error">{t("localagents.check.cancelError")}</p>}
+      {!testing && issue && <p className="im-error" role="alert">{issue}</p>}
+      {unconfirmed && <p className="im-local-warning">{t("localagents.check.unconfirmed")}</p>}
+      {contact && changing && <LocalModelSettings contact={contact} onCancel={() => setEditing("")} onSaved={saved => {
+        replace(saved); setEditing(""); setSavedId(agent.id);
+        setErrors(previous => ({ ...previous, [agent.id]: "" }));
+        void onAdded().catch(() => {});
+      }} />}
+      {!testing && savedId === agent.id && !issue && <p role="status" className="im-local-saved">{t("localagents.check.modelSaved")}</p>}
     </article>;
   };
   const renderUnsupported = ({ agent, contact, status }: LocalAgentChoice) => {
