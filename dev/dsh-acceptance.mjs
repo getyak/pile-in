@@ -67,6 +67,9 @@ try {
     return thread.runs.find(run => run.mode === 'codex')?.status;
   }, { timeout: 120000 }).toBe('completed');
   await item('dsh-trace').first().waitFor({ timeout: 15000 });
+  await expect(item('dsh-evidence')).toBeVisible();
+  await expect(item('im-continue-with-result')).toHaveCount(0);
+  await expect(item('dsh-evidence')).toHaveJSProperty('open', false);
   const result = await read();
   const parent = result.runs.find(r => r.localAgentId === 'dsh' && r.mode === 'codex');
   assert.equal(parent.status, 'completed');

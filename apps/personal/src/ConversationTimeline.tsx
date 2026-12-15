@@ -291,7 +291,14 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
     const chooseReaction = (emoji: string, active: boolean) => onReaction(message, emoji, active);
     const taskResult = !thread.kind || run?.groupTask || run?.mode === "local";
     // Only a settled outcome of that run, saved in this chat, can be handed back to the Agent that asked for it.
-    const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
+    // The native parent consumes the approved result in the same turn. Keep
+    // its full evidence accessible without asking the owner to send it again.
+    const automaticResult = !preview && run?.mode === "connection" && run.status === "completed" &&
+      run.localAgentId === "dsh" && message.runId === run.id && thread.runs.some(parent =>
+        parent.mode === "codex" && parent.localAgentId === "dsh" && parent.contactId === run.contactId &&
+        parent.messageId === run.messageId && ["running", "verifying", "completed"].includes(parent.status));
+    const resultName = automaticResult ? (run.remoteReceipt as { toolName?: unknown } | undefined)?.toolName : null;
+    const continueAction = !preview && !automaticResult && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
     const fileCards = (message.attachments || []).map((source, i) =>
       <MessageMedia key={source.media?.id ?? source.id ?? i} testId="im-message-attachment"
@@ -335,7 +342,12 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
-          : fileOnly ? fileCards[0] : preview ? body : <ChatWebLink text={message.text}>{body}</ChatWebLink>}
+          : fileOnly ? fileCards[0] : preview ? body : automaticResult ? (
+            <details className="dsh-evidence" data-testid="dsh-evidence">
+              <summary>{t("catalog.dshEvidence")}{typeof resultName === "string" && <code dir="auto">{resultName}</code>}</summary>
+              <ChatWebLink text={message.text}>{body}</ChatWebLink>
+            </details>
+          ) : <ChatWebLink text={message.text}>{body}</ChatWebLink>}
         {message.tormieNoteSaved && ownerControls && viewerId === "self" && thread.kind === "direct" &&
           <div className="im-note-statistics-meta" data-testid="im-tormie-note-saved">
             <a href={message.tormieNoteSaved.url} target="_blank" rel="noopener noreferrer" data-testid="im-tormie-note-open">{t("timeline.tormie.openVersion", { version: message.tormieNoteSaved.recordVersion })}</a>

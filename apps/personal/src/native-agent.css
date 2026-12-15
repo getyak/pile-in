@@ -40,7 +40,10 @@
 .im-app .dsh-switch { display: flex; gap: 3px; padding: 7px 9px; border-radius: 8px; color: var(--im-muted); font-size: 12px; background: transparent; }
 .dsh-switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14ch; }
 .dsh-trace { font-size: 12px; color: var(--im-muted); margin-bottom: 7px; text-align: start; }
-.dsh-trace summary { cursor: pointer; }
+.dsh-trace summary, .dsh-evidence summary { cursor: pointer; }
+.dsh-evidence summary { color: var(--im-muted); font-size: 13px; }
+.dsh-evidence summary code { margin-inline-start: 10px; font-size: 12px; overflow-wrap: anywhere; }
+.dsh-evidence[open] summary { margin-bottom: 10px; }
 .dsh-trace div { display: flex; gap: 16px; justify-content: space-between; padding-top: 4px; }
 .dsh-trace code { overflow-wrap: anywhere; }
 .dsh-trace span { white-space: nowrap; }
