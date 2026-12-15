@@ -95,7 +95,7 @@ export class ChatTools {
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     const binding = contact.chatBackend || contact.binding;
     if (run.mode === 'codex') {
-      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi'].includes(run.localAgentId) || acpChat(thread, run) && this.adopted(contact) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
+      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi', 'dsh'].includes(run.localAgentId) || acpChat(thread, run) && this.adopted(contact) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
     } else if (run.mode === 'connection') {
       const connection = this.store.get('connection', run.connectionId), accepted = this.store.get('message_identity', run.id);
       const { id: _id, ...identity } = accepted || {};
@@ -354,7 +354,7 @@ export class ChatTools {
     if (reads.has(name)) return this.read(context, name, args);
     if (typeof callId !== 'string' || !callId || callId.length > 200) fail('invalid_call_id', t('serverchat.chattools.callIdRequired'), 400);
     const result = this.store.idempotent(`chat-tools:${context.thread.id}:${context.run.id}`, digest(callId), { name, args }, () => {
-      if (context.thread.decisions.filter(d => d.kind === 'chat_action' && d.runId === context.run.id).length >= 8) fail('budget_exceeded', t('serverchat.chattools.actionBudget'), 429);
+      if (context.run.localAgentId !== 'dsh' && context.thread.decisions.filter(d => d.kind === 'chat_action' && d.runId === context.run.id).length >= 8) fail('budget_exceeded', t('serverchat.chattools.actionBudget'), 429);
       const action = this.prepare(context, name, args), decisionId = id('dec');
       this.store.put('chat_action', { id: decisionId, ...action, sourceRunId: context.run.id, sourceMessageId: context.run.messageId, createdAt: now() });
       const decision = { id: decisionId, kind: 'chat_action', runId: context.run.id, version: 1,

@@ -5,7 +5,7 @@ import { canonical, connectionBinding } from './decisions.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
-const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && (['codex', 'claude', 'pi'].includes(contact.binding.localAgentId) || isACPAgent(contact.binding.localAgentId) && contact.added !== false);
+const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && (['codex', 'claude', 'pi', 'dsh'].includes(contact.binding.localAgentId) || isACPAgent(contact.binding.localAgentId) && contact.added !== false);
 const federated = contact => local(contact) && !contact.systemRole && contact.added !== false && ['codex', 'pi'].includes(contact.binding.localAgentId);
 const chatKind = thread => ['group', 'direct'].includes(thread?.kind);
 const openPlayRoom = room => room.state === 'published' && !room.closedAt;
@@ -349,7 +349,7 @@ export class MCPAccess {
     const action = this.options.validateAction(input, catalog.tools);
     const result = this.store.idempotent(`mcp-request:${run.id}`, digest(callId), input, () => {
       const { thread, run: accepted } = this.context(context);
-      if (this.store.list('mcp_request').filter(item => item.parentRunId === run.id).length >= 10) fail('budget_exceeded', t('serveractions.mcpLimit'), 429);
+      if (run.localAgentId !== 'dsh' && this.store.list('mcp_request').filter(item => item.parentRunId === run.id).length >= 10) fail('budget_exceeded', t('serveractions.mcpLimit'), 429);
       if (context.federatedCallId) return this.#requestFederated(context, accepted, contact, connection, policy, catalog, action);
       const child = this.store.appendRun(thread, { mode: 'connection', connectionId: connection.id, action, reuseMessageId: run.messageId, preservePending: true,
         ...Object.fromEntries(['contactId', 'contactSnapshot', 'participantSnapshot', 'participantMemberships', 'conversationSnapshot', 'visibleAfterMessageId', 'responsePolicy', 'imPolicy', 'localAgentId', 'executionSnapshot', 'memoryIds'].map(key => [key, structuredClone(accepted[key])])) });

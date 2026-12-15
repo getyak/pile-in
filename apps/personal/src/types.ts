@@ -11,7 +11,7 @@ export type Status =
   | "cancelled"
   | "unknown";
 export type Mode = "codex" | "local" | "connection";
-export type LocalAgentId = "codex" | "claude" | "pi" | "gemini" | "opencode" | `acp_${string}`;
+export type LocalAgentId = "dsh" | "codex" | "claude" | "pi" | "gemini" | "opencode" | `acp_${string}`;
 export type AgentConfiguration = { modelMode: "follow" | "fixed"; provider?: string; model?: string; thinking: string };
 export type AssistantRuntime = { command: string; args: string[]; protocol: "cli" | "acp"; version: string | null; agentId: string };
 export type AgentProfile = {
@@ -101,6 +101,7 @@ export type Message = {
   skippedContacts?: { id: string; name: string; reason: string }[];
 };
 export type Run = {
+  toolReceipt?: { calls: Record<string, { count: number; last: string }> };
   directoryDispatch?: { at: string; revision: number; name: string };
   directoryBlocked?: string;
   executionUnverified?: boolean;
@@ -295,7 +296,7 @@ export type Contact = {
   replyCheck?: { testedAt: string; example: "code" | "planning" | "writing" | "explain" };
   federatedVisibility?: "shareable" | "private";
   federatedVisibilityVersion?: number;
-  binding: { type: "local"; localAgentId: LocalAgentId } | { type: "connection"; connectionId: string } | null;
+  binding: { type: "local"; localAgentId: LocalAgentId; modelProfileId?: string } | { type: "connection"; connectionId: string } | null;
   availability: "self" | "ready" | "unsupported" | "not_installed" | "login_required" | "disconnected" | "local_only" | "configuration_required";
   availabilityReason?: string;
 };

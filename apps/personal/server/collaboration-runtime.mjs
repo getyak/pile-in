@@ -274,6 +274,7 @@ export class CollaborationRuntime {
       if (mcp && name === 'mcp_request') return mcp.request(trusted, args, callId);
       return this.service.call({ ...trusted, signal: trusted.signal }, name, args, callId);
     }, {
+      native: context.localAgentId === 'dsh',
       retainResult: name => isReplyFile(name) || !CHAT_TOOLS.some(tool => tool.name === name && tool.annotations.readOnlyHint) && !['artifact_read', 'mcp_search', 'mcp_request', 'workspace_read', readMessageAttachmentTool.name].includes(name) && !name.startsWith('group_') && !name.startsWith('project_'),
       validate: (_trusted, name, args, callId) => chat && (isReplyFile(name) || name === 'workspace_read' || attachments.some(tool => tool.name === name) || CHAT_TOOLS.some(tool => tool.name === name)) ? chat.context({ threadId, runId }) : mcp && ['mcp_search', 'mcp_request'].includes(name) ? mcp.context({ threadId, runId }) : this.service.validateSessionCall(threadId, runId, name, args, callId),
     });

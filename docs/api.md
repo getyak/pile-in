@@ -1,5 +1,7 @@
 # Pile In API contracts
 
+[Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
+
 ## Agent-callable chat tools (GET-542)
 
 The private, per-run tool catalog includes `list_contacts`, `list_rooms`, `get_room_members`, `read_messages`, `search_messages`, `create_room`, `add_room_member`, `send_message` and `send_direct_message`. Their exact JSON schemas live in `apps/personal/server/chat-tools.mjs`. Local Codex/Claude/Pi and eligible local ACP Agents use the existing ToolSessions transport. Scheduled, onboarding, device-request and artifact-work runs cannot initiate chat tools; valid inherited read dependencies can still be used in scheduled replies.

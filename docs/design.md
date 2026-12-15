@@ -1,5 +1,7 @@
 # Pile In 交互与视觉设计
 
+[Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
+
 本文对应 `v0.2.0-alpha.1` 的个人桌面。实现位置是 `apps/personal/src` 和 Electron 宿主；对象与执行规则见[详细设计](detailed-design.md)。[旧设计快照](design-history.md)保留早期 Matrix/Hullo 研究，不再定义默认个人界面的外观。
 
 ## 一个房间里的工作

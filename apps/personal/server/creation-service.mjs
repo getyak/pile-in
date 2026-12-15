@@ -33,7 +33,7 @@ export class CreationService {
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     if (this.options.groupSharing && !this.options.groupSharing.canUseTools(thread, run)) fail(403, 'group_changed', t('serverrun.creation.group.changed'));
     const contact = this.store.require('contact', run.contactId);
-    if (contact.binding?.type !== 'local' || contact.binding.localAgentId !== run.localAgentId || !['codex', 'pi'].includes(run.localAgentId)) fail(403, 'binding_changed', t('serverrun.creation.binding.changed'));
+    if (contact.binding?.type !== 'local' || contact.binding.localAgentId !== run.localAgentId || !['codex', 'pi', 'dsh'].includes(run.localAgentId)) fail(403, 'binding_changed', t('serverrun.creation.binding.changed'));
     const message = thread.messages.find(item => item.id === run.messageId);
     if (run.artifactHandoff) this.assertArtifactHandoffRun(thread, run);
     const context = { threadId, runId, messageId: run.messageId, contactId: run.contactId, localAgentId: run.localAgentId,
