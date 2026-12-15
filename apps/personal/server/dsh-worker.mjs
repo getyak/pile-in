@@ -138,8 +138,7 @@ process.on('message', message => {
     waiting.delete(message.id);
     if (message.error) call?.reject(new Error(message.error));
     else call?.resolve(JSON.stringify(message.data ?? null));
-  } else if (message.type === 'steer') handle?.agent.steer(userMessage(message.text));
-  else if (message.type === 'start') {
+  } else if (message.type === 'start') {
     run(message).then(text => send({ type: 'done', text }), error => {
       // Never send raw provider errors, which can include headers and prompts.
       const status = /\b(401|403|404|429|5\d\d)\b/.exec(error.message)?.[1];

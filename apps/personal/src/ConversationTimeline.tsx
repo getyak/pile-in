@@ -69,10 +69,10 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+export function ConversationTimeline({ onChatTools, directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
   directTitles?: ReadonlyMap<string, string>;
   directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
-  viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
+  onChatTools?: () => void; viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
   onOpenAttachment?: (source: Attachment, messageId: string, index: number) => void;
@@ -332,7 +332,7 @@ export function ConversationTimeline({ directTitles, thread, directoryRecovery, 
         {group && incoming && <div className="group-message-sender">{sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
-        {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run}/>}
+        {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
           : fileOnly ? fileCards[0] : preview ? body : <ChatWebLink text={message.text}>{body}</ChatWebLink>}

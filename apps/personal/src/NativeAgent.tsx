@@ -4,7 +4,7 @@ import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import { AgentToolAccess } from "./AgentToolAccess";
 import { useI18n } from "./use-i18n";
-import type { Contact, Run } from "./types";
+import type { Contact, Decision, Run } from "./types";
 import "./native-agent.css";
 
 const services = {
@@ -143,13 +143,34 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   </Modal>;
 }
 
-export function DshActivity({ run }: { run: Run }) {
+export function DshActivity({ run, decisions, onChatTools }: { run: Run; decisions: Decision[]; onChatTools?: () => void }) {
   const { t } = useI18n();
   const entries = Object.entries(run.toolReceipt?.calls || {});
+  const actions = decisions.filter(d => d.runId === run.id && d.kind === "chat_action");
+  const label = (name: string, state: string) => {
+    if (state === "failed") return t("catalog.dshFailed");
+    if (state === "denied") return t("catalog.dshDenied");
+    if (state === "started") return t("catalog.dshRunning");
+    if (state === "pending_approval") {
+      if (["pile_handoff", "send_direct_message", "send_message"].includes(name) && actions.length === 1) {
+        const action = actions[0]!;
+        if (action.deliveryState === "delivered") return t("catalog.dshDelivered");
+        if (action.decision?.choice === "reject" || action.state === "cancelled") return t("catalog.dshDenied");
+      }
+      return t("catalog.dshWait");
+    }
+    return t(name === "skill" ? "catalog.dshLoaded" : "catalog.dshResult");
+  };
   if (!entries.length) return null;
-  return <details className="dsh-trace" data-testid="dsh-trace">
-    <summary>{t("catalog.dshTrace")} · {entries.length}</summary>
-    {entries.map(([name, item]) => <div key={name}><code>{name === "mcp_request" ? "pile_mcp_call" : name === "send_message" ? "pile_send_message" : name}</code>
-      <span>{item.count > 1 && `×${item.count}　`}{t(item.last === "failed" ? "catalog.dshFailed" : item.last === "pending_approval" ? "catalog.dshWait" : item.last === "started" ? "catalog.dshRunning" : item.last === "denied" ? "catalog.dshDenied" : name === "skill" ? "catalog.dshLoaded" : "catalog.dshResult")}</span></div>)}
-  </details>;
+  return <>
+    {onChatTools && run.toolReceipt?.calls?.pile_connect?.last === "returned" &&
+      <button data-testid="dsh-connect" className="dsh-switch" onClick={onChatTools}><Layers size={14}/>{t("catalog.dshConnect")}</button>}
+    <details className="dsh-trace" data-testid="dsh-trace">
+      <summary>{t("catalog.dshTrace")} · {entries.length}</summary>
+      {entries.map(([name, item]) => <div key={name}>
+        <code>{name === "mcp_request" ? "pile_mcp_call" : name === "send_message" ? "pile_send_message" : name}</code>
+        <span>{item.count > 1 && `×${item.count}　`}{label(name, item.last)}</span>
+      </div>)}
+    </details>
+  </>;
 }

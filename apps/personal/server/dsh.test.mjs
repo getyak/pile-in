@@ -6,8 +6,9 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createPersonalServer } from './index.mjs';
-import { profileInput } from './dsh.mjs';
+const moduleRoot = process.env.DSH_TEST_DESKTOP === '1' ? '../../desktop/out/main/personal/' : './';
+const { createPersonalServer } = await import(moduleRoot + 'index.mjs');
+const { profileInput, invokeWorker } = await import(moduleRoot + 'dsh.mjs');
 
 const trip = { name: 'read_trip', description: 'Read trip', inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
 const key = 'only-for-this-test-' + randomUUID();
@@ -59,6 +60,44 @@ async function fixture(t) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('COMPOSE_TEST')) {
+        const count = messages.filter(message => message.role === 'tool').length;
+        const result = count ? JSON.parse(last.content) : null;
+        if (!count) delta = call('pile_capabilities', {});
+        if (count === 1) {
+          assert.equal(result.services.length, 1);
+          assert(result.tools.includes('pile_mcp_call'));
+          delta = call('pile_mcp_describe', { connectionId: result.services[0].connectionId, toolName: trip.name });
+        }
+        if (count === 2) delta = call('pile_mcp_call', { connectionId: result.connectionId,
+          catalogFingerprint: result.catalogFingerprint, toolName: result.name, arguments: {} });
+        if (count === 3) delta = call('pile_operation_status', { operationId: result.operationId });
+        if (count === 4) delta = call('pile_read_result', { operationId: result.operationId });
+        if (count === 5) {
+          assert(result.text.includes('TRIP_OK'));
+          delta = call('pile_cite', { operationId: result.operationId, quote: 'TRIP_OK' });
+        }
+        if (count === 6) {
+          assert.equal(result.matched, true);
+          delta = call('pile_skill_draft', { name: 'trip', description: 'Trips', instructions: 'Check available data.' });
+        }
+        if (count === 7) {
+          assert.equal(result.status, 'staged');
+          delta = { content: 'draft ready' };
+        }
+      } else if (raw.includes('ARTIFACT_TEST')) {
+        const count = messages.filter(message => message.role === 'tool').length;
+        if (names.includes('creation_propose')) {
+          delta = count ? { content: 'proposed' } : call('creation_propose', { kind: 'document', title: 'ARTIFACT_TEST',
+            goal: 'ARTIFACT_TEST', task: 'Write brief', writePaths: ['**'], dependsOnContacts: [] });
+        } else {
+          assert(!names.includes('mcp_search'));
+          if (count === 0) delta = call('artifact_write', { path: 'main.md', text: 'Artifact', expectedHash: null });
+          if (count === 1) delta = call('artifact_submit', { summary: 'Ready', entryPath: 'main.md' });
+          if (count === 2) delta = call('task_complete', { summary: 'Written' });
+          if (count === 3) delta = { content: 'work complete' };
+        }
+        if (last.role === 'tool') assert.doesNotMatch(last.content, /^Error:/);
       } else if (raw.includes('TRIP_OK')) {
         delta = { content: 'confirmed trip' };
       } else if (raw.includes('DELEGATION_TEST')) {
@@ -139,7 +178,7 @@ async function fixture(t) {
     await send('check the trip');
     return (await wait(thread => thread.decisions.some(d => d.state === 'pending'))).decisions.find(d => d.state === 'pending');
   };
-  return { api, model, agent, profile, read, wait, send, pending, restart: async () => { await app.close(); await start(); },
+  return { api, model, agent, profile, read, wait, send, pending, list: type => app.store.list(type), restart: async () => { await app.close(); await start(); },
     calls: () => calls, requests: () => requests };
 }
 
@@ -181,4 +220,71 @@ test('a delegated result can wake the idle root before the worker is disposed', 
   await f.send('DELEGATION_TEST');
   const result = await f.wait(thread => thread.runs[0].status === 'completed');
   assert.equal(result.messages.at(-1).text, 'delegation completed');
+});
+
+test('native helpers discover, check sources and deliver a reviewable Skill draft', async t => {
+  const f = await fixture(t);
+  await f.send('COMPOSE_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).attachments[0].name, 'SKILL.md');
+  assert.equal(f.calls(), 1);
+});
+
+test('a native Agent completes its approved artifact step through the scoped work catalog', async t => {
+  const f = await fixture(t);
+  await f.send('ARTIFACT_TEST');
+  await f.wait(thread => thread.runs[0].status === 'completed' && f.list('creation_proposal')[0]?.state === 'ready');
+  const [proposal] = f.list('creation_proposal');
+  assert.equal(proposal.participants[0].contactSnapshot.modelProfileId, f.profile.id);
+  await f.api('/creation-proposals/' + proposal.id + '/decision', { choice: 'approve', version: proposal.version });
+  const result = await f.wait(thread => thread.runs.some(r => r.collaboration && !['running', 'queued', 'verifying'].includes(r.status)));
+  assert.equal(result.runs.find(r => r.collaboration).status, 'completed');
+  assert.equal(f.list('collaboration')[0].steps[0].status, 'completed');
+});
+
+test('Sol uses the Responses protocol, including a complete tool round trip on a loopback provider', async t => {
+  const profile = profileInput({ provider: 'openai', model: 'gpt-6.2-sol', key });
+  const nonce = randomUUID();
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const data = JSON.parse(raw);
+    const answer = data.input.find(message => message.type === 'function_call_output');
+    requests.push({ path: req.url, model: data.model, effort: data.reasoning?.effort, answer: answer?.output });
+    const response = { id: 'resp_' + requests.length, object: 'response', model: data.model, created_at: 1 };
+    const emit = (type, fields) => res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...fields }) + '\n\n');
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    emit('response.created', { response: { ...response, status: 'in_progress', output: [] } });
+    const part = { type: 'output_text', text: 'received', annotations: [] };
+    const item = answer
+      ? { type: 'message', role: 'assistant', content: [part], id: 'msg_1', status: 'completed' }
+      : { type: 'function_call', name: 'verify_connection', id: 'fc_1', call_id: 'call_1', arguments: '{}', status: 'completed' };
+    const index = { item_id: item.id, output_index: 0, content_index: 0 };
+    emit('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', ...(answer ? { content: [] } : { arguments: '' }) } });
+    if (answer) {
+      emit('response.content_part.added', { ...index, part: { ...part, text: '' } });
+      emit('response.output_text.delta', { ...index, delta: part.text });
+      emit('response.output_text.done', { ...index, text: part.text });
+      emit('response.content_part.done', { ...index, part });
+    } else {
+      emit('response.function_call_arguments.delta', { ...index, delta: '{}' });
+      emit('response.function_call_arguments.done', { ...index, arguments: '{}' });
+    }
+    emit('response.output_item.done', { output_index: 0, item });
+    emit('response.completed', { response: { ...response, output: [item], status: 'completed',
+      usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20, input_tokens_details: {}, output_tokens_details: {} } } });
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  profile.url = 'http://127.0.0.1:' + server.address().port + '/v1';
+  const text = await invokeWorker({ profile, key, verify: true, prompt: 'Verify a tool', call: () => nonce,
+    tools: [{ name: 'verify_connection', description: 'Get a nonce', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] });
+  assert.equal(text, 'received');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0], { path: '/v1/responses', model: profile.model, effort: 'medium', answer: undefined });
+  assert.ok(JSON.stringify(requests[1].answer).includes(nonce));
 });
