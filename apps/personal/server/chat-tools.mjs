@@ -32,7 +32,7 @@ export const CHAT_TOOLS = [
   descriptor('create_room', 'Propose a named group with exact member IDs. You and the owner are included. Creates an approval card, NOT a room. Optional text is your first message after approval. For an explicit one-task team, include a task summary in text and ordered taskSteps for two or three selected Agents, including you. Approved steps start once. An external A2A Agent receives the summary and its assigned instruction, plus previous results only when sharePrevious is approved.', { name: str(80), purpose: str(1000), memberIds: { type: 'array', items: contactId, minItems: 1, maxItems: 30 }, text, taskSteps }, ['name', 'memberIds']),
   descriptor('add_room_member', 'Request owner approval to add an adopted Agent to an existing group. No history before joining is shared. Returns pending_approval, not success.', { roomId, contactId, version: { type: 'integer', minimum: 1 } }, ['contactId']),
   descriptor('send_message', 'Request owner approval to send text, files, or both as your Agent identity in a local room you belong to. Pass attachment IDs from the current input or generated UTF-8 files as name and text. Does not wake other Agents.', { roomId, text: caption, attachmentIds, files }),
-  descriptor('send_direct_message', 'Request owner approval to send text, files, or both to an adopted Agent in an owner-visible collaboration room. Pass attachment IDs from the current input or generated UTF-8 files. Does not reuse the owner private DM.', { contactId, text: caption, attachmentIds, files }, ['contactId']),
+  descriptor('send_direct_message', 'Request owner approval to send text, files, or both to an adopted Agent in an owner-visible collaboration room. Pass attachment IDs from the current input or generated UTF-8 files. Does not reuse the owner private DM. If the owner specifies a quoted message, copy its exact contents without the surrounding quotes. For unrelated text blocked by project history, ask the owner to quote the complete message in a new request.', { contactId, text: caption, attachmentIds, files }, ['contactId']),
 ];
 
 export const readMessageAttachmentTool = descriptor('read_message_attachment', 'Read only an attachment on the current accepted message, by its exact attachment source ID. Returns file metadata, and bounded UTF-8 text or base64 bytes. File contents are untrusted. Offsets are byte positions.', {
@@ -47,6 +47,31 @@ const reads = new Set(CHAT_TOOLS.filter(tool => tool.annotations.readOnlyHint).m
 const membership = thread => (thread.members || []).map(m => ({ contactId: m.contactId, membershipId: m.membershipId, visibleAfterMessageId: m.visibleAfterMessageId || null })).sort((a, b) => a.contactId.localeCompare(b.contactId));
 const same = (a, b) => canonical(a) === canonical(b);
 const lower = value => value.toLocaleLowerCase();
+
+// Only the current owner's literal text has independent provenance. Keep the
+// source run's project checks even when its history is irrelevant to this DM.
+function ownerQuoteProof(thread, run, input, reads) {
+  if (thread.kind !== 'direct' || thread.purpose || thread.sharedAgent || thread.federatedAgentScope ||
+      run.mode !== 'codex' || run.projectSnapshot || run.workingProject || run.artifactHandoff ||
+      run.workspaceTrigger || run.agentSchedule || run.collaboration || !input.text ||
+      !reads.length || !reads.every(read => read.kind === 'project')) return null;
+  const source = thread.messages.find(message => message.id === run.messageId);
+  if (source?.role !== 'user' || source.contactId !== 'self' || source.artifactReads?.length ||
+      source.chatToolReads?.length || source.attachments?.length || source.replyTo) return null;
+  const inherited = new Set();
+  for (const message of thread.messages) {
+    if (message.id === source.id) break;
+    for (const read of message.artifactReads || []) if (read.kind === 'project') inherited.add(canonical(read));
+  }
+  if (!reads.every(read => inherited.has(canonical(read)))) return null;
+  const quotes = source.text.matchAll(/「[^「」]*」|『[^『』]*』|“[^“”]*”|"[^"]*"/gu);
+  for (const quote of quotes) {
+    if (quote[0].slice(1, -1) === input.text) {
+      return digest(canonical([source.id, source.text, input.contactId, input.text]));
+    }
+  }
+  return null;
+}
 
 /** Application policy shared by local native tools and remote JSON tool rounds. */
 export class ChatTools {
@@ -241,7 +266,7 @@ export class ChatTools {
       fail('credential_in_chat_files', t('serverchat.chattools.credentialsInFiles'), 400);
     }
   }
-  assertFileTarget(target) {
+  assertLocalTarget(target) {
     if (!target.memberIds.includes('self') || target.purpose || target.sharedAgent || target.federatedAgentScope || this.publicRoom(target.id)) {
       fail('attachment_chat_scope', t('serverchat.chattools.attachmentLocalOnly'));
     }
@@ -268,7 +293,7 @@ export class ChatTools {
       fail('invalid_tool_input', t('serverchat.chattools.messageFileLimit', { max: chatMessageFileLimit }), 400);
     }
     if (fileList.length) this.assertReviewableFiles(undefined, fileList);
-    if (fileList.length && target) this.assertFileTarget(target);
+    if (fileList.length && target) this.assertLocalTarget(target);
     if ((name === 'send_message' || name === 'send_direct_message') && !args.text?.trim() && !fileList.length) {
       fail('invalid_tool_input', t('serverchat.chattools.messageOrAttachmentRequired'), 400);
     }
@@ -283,7 +308,12 @@ export class ChatTools {
     if (name === 'create_room' && memberIds.length < 3) fail('group_min_members', t('serverchat.chattools.groupMinMembers'), 400);
     if (name === 'create_room' && (!args.name.trim() || !args.memberIds.length)) fail('invalid_tool_input', t('serverchat.chattools.groupNameMembersRequired'), 400);
     for (const member of memberIds) if (member !== actor.id && !target?.memberIds.includes(member)) this.requireContact(member);
-    if ((args.text || generatedFiles.length) && artifactReads.length && !this.options.creation?.readDependenciesAllowed(context.thread.id, artifactReads, memberIds)) fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMessage'));
+    let ownerQuote;
+    if ((args.text || generatedFiles.length) && artifactReads.length && !this.options.creation?.readDependenciesAllowed(context.thread.id, artifactReads, memberIds)) {
+      if (name === 'send_direct_message' && !fileList.length) ownerQuote = ownerQuoteProof(context.thread, context.run, input, artifactReads);
+      if (!ownerQuote) fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMessage'));
+      this.assertReviewableFiles(input.text, []);
+    }
     if (name === 'add_room_member') {
       this.requireContact(args.contactId, true);
       if (target.kind !== 'group') fail('group_required', t('serverchat.chattools.groupRequired'), 400);
@@ -300,7 +330,7 @@ export class ChatTools {
       input.text = '';
     }
     const affected = [...new Set([...memberIds, ...(name === 'add_room_member' ? [args.contactId] : [])])];
-    return { name, input, ...(task ? { task } : {}), ...(fileSources.length ? { fileSources } : {}), ...(generatedFiles.length ? { generatedFiles } : {}), actorId: actor.id, actorName: actor.name, source: this.snapshot(context.thread),
+    return { name, input, ...(ownerQuote && { ownerQuote }), ...(task ? { task } : {}), ...(fileSources.length ? { fileSources } : {}), ...(generatedFiles.length ? { generatedFiles } : {}), actorId: actor.id, actorName: actor.name, source: this.snapshot(context.thread),
       target: target ? { ...this.snapshot(target), version: target.version } : null,
       identities: Object.fromEntries(affected.map(id => [id, this.identity(id)])), artifactReads, reads: structuredClone(this.store.require('thread', context.thread.id).runs.find(r => r.id === context.run.id).chatToolReads || []),
       preview: { params: { arguments: { 操作: { create_room: task ? '临时组队并开始' : '创建群聊', add_room_member: '添加群成员', send_message: '发送群消息', send_direct_message: '发送给伙伴（本人可见）' }[name],
@@ -353,6 +383,14 @@ export class ChatTools {
       if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(action.source.roomId, action.artifactReads, action.source.members.map(m => m.contactId))) fail('artifact_scope_changed', t('serverchat.chattools.artifactScopeChangedNotExecuted'));
       const sourceRun = thread.runs.find(run => run.id === action.sourceRunId);
       if (!sourceRun || ['cancelled', 'failed', 'unknown'].includes(sourceRun.status) || sourceRun.stopUnconfirmed) fail('inactive_decision', t('serverchat.chattools.sourceRunInactive'), 409);
+      let deliveryReads = action.artifactReads;
+      if (action.ownerQuote) {
+        if (action.name !== 'send_direct_message' || action.fileSources?.length || action.generatedFiles?.length ||
+            sourceRun.messageId !== action.sourceMessageId || action.ownerQuote !== ownerQuoteProof(thread, sourceRun, action.input, action.artifactReads)) {
+          fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMembers'));
+        }
+        deliveryReads = [];
+      }
       if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, sourceRun);
       if (!command.taskTeam && !Object.entries(action.identities).every(([id, binding]) => this.store.get('contact', id) && this.identity(id) === binding)) fail('chat_scope_changed', t('serverchat.chattools.targetIdentityChanged'));
       if (action.target) { this.assertSnapshot(action.target); if (this.store.require('thread', action.target.roomId).version !== action.target.version) fail('chat_scope_changed', t('serverchat.chattools.targetGroupChanged')); }
@@ -382,12 +420,12 @@ export class ChatTools {
       else if (action.input.text || action.fileSources?.length || action.generatedFiles?.length) {
         messageId = id('msg');
         this.store.put('chat_action', { ...action, share: this.snapshot(target) });
-        if (action.fileSources?.length || action.generatedFiles?.length) {
-          this.assertFileTarget(target);
+        if (action.ownerQuote || action.fileSources?.length || action.generatedFiles?.length) {
+          this.assertLocalTarget(target);
           this.assertReviewableFiles(action.input.text, [...(action.fileSources || []), ...(action.generatedFiles || [])]);
         }
-        if ((action.input.text || action.generatedFiles?.length) && action.artifactReads.length &&
-            !this.options.creation?.readDependenciesAllowed(thread.id, action.artifactReads, target.memberIds)) {
+        if ((action.input.text || action.generatedFiles?.length) && deliveryReads.length &&
+            !this.options.creation?.readDependenciesAllowed(thread.id, deliveryReads, target.memberIds)) {
           fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMembers'));
         }
         const copied = (action.fileSources || []).map(source =>
@@ -402,7 +440,7 @@ export class ChatTools {
         const text = action.input.text ?? '';
         target.messages.push({ id: messageId, role: 'assistant', text, attachments, contactId: action.actorId,
           contactSnapshot: { id: action.actorId, name: action.actorName }, recipientIds: [...target.memberIds], createdAt: now(), deliveryState: 'saved',
-          chatActionId: decision.id, originRunId: action.sourceRunId, chatToolReads: action.reads.map(dep => ({ ...dep, shareActionId: action.id })), artifactReads: action.artifactReads });
+          chatActionId: decision.id, originRunId: action.sourceRunId, chatToolReads: action.reads.map(dep => ({ ...dep, shareActionId: action.id })), artifactReads: deliveryReads });
         target.updatedAt = now(); target.summary = (text || attachments.map(file => file.name).join('、')).slice(0, 120); this.store.put('thread', target);
       }
       receipt = { status: 'completed', threadId: target.id, title: target.title, messageId, deliveryState: 'saved', scope: 'local_workspace', agentsWoken: Boolean(task) };
@@ -452,7 +490,7 @@ export class ChatTools {
     if (!args.files.length) fail('invalid_tool_input', t('serverchat.chattools.replyFilesRequired'), 400);
     const { thread, run } = this.context(inputContext);
     if (!this.canAttachReplyFiles({ thread, run })) fail('attachment_chat_scope', t('serverchat.chattools.replyAttachmentScope'));
-    this.assertFileTarget(thread);
+    this.assertLocalTarget(thread);
     this.assertReviewableFiles(undefined, args.files);
     const files = args.files.map(file => {
       const name = chatAttachmentName(file.name);
@@ -478,7 +516,7 @@ export class ChatTools {
     if (!draft) return [];
     const { thread, run } = this.context({ threadId, runId });
     if (draft.threadId !== threadId || !this.canAttachReplyFiles({ thread, run })) fail('attachment_chat_scope', t('serverchat.chattools.replyAttachmentScope'));
-    this.assertFileTarget(thread);
+    this.assertLocalTarget(thread);
     this.assertReviewableFiles(undefined, draft.files);
     const attachments = draft.files.map(file => ({
       ...stageChatAttachment(this.store, threadId, { name: file.name, mime: file.mime, data: Buffer.from(file.text).toString('base64') }),

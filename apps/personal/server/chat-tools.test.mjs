@@ -10,6 +10,7 @@ import { ChatTools, CHAT_TOOLS } from './chat-tools.mjs';
 import { threadContext } from './runtime.mjs';
 import { Decisions } from './decisions.mjs';
 import { CreationService } from './creation-service.mjs';
+import { ProjectResources } from './project-resources.mjs';
 import { createOwnedRoomApprovals } from './owned-workspace-approval.mjs';
 
 function fixture(t, localAgentId = 'codex', actorId = 'planner') {
@@ -321,6 +322,93 @@ test('artifact scope is frozen and checked before proposing and again before app
   const pending = f.call('create_room', { name: '研究', memberIds: ['writer'], text: 'PRIVATE_ARTIFACT' });
   allowed = false;
   assert.throws(() => f.approve(pending), e => e.code === 'artifact_scope_changed');
+  assert.equal(f.store.list('thread').length, 1);
+});
+
+function projectHistory(t, request = '请给编辑私信「晚安。」') {
+  const f = fixture(t);
+  const projects = new ProjectResources(f.store);
+  f.tools.options.creation = new CreationService(f.store, { projects });
+  f.store.put('project_resource', { id: 'local-project', version: 1 });
+  const read = { kind: 'project', projectId: 'local-project', version: 1, audienceIds: f.thread.memberIds,
+    audienceBindings: Object.fromEntries(f.thread.memberIds.map(id => [id, JSON.stringify(f.store.require('contact', id).binding || null)])) };
+  f.store.updateThread(f.thread.id, thread => {
+    thread.messages[0].text = request;
+    thread.messages.unshift({ id: 'old', role: 'assistant', contactId: 'planner', text: '旧资料「历史消息」', artifactReads: [read] });
+  });
+  const thread = f.store.require('thread', f.thread.id);
+  f.tools.options.creation.captureContextReads(thread.id, 'run', thread.messages);
+  return f;
+}
+
+test('only a complete current owner quote can cross inherited project scope with one DM approval', t => {
+  const f = projectHistory(t, '请给「编辑」私信「晚安。」等我审批');
+  const args = { contactId: 'writer', text: '晚安。' };
+  const pending = f.call('send_direct_message', args, 'dm');
+  assert.equal(pending.status, 'pending_approval');
+  assert.deepEqual(f.call('send_direct_message', args, 'dm'), pending);
+  assert.equal(f.store.list('thread').length, 1);
+  assert.equal(f.store.require('chat_action', pending.decisionId).artifactReads.length, 1);
+  f.approve(pending);
+  const target = f.store.list('thread').find(thread => thread.agentDirect);
+  assert.equal(target.messages[0].text, args.text);
+  assert.deepEqual(target.messages[0].artifactReads, []);
+  assert.equal(target.runs.length, 0);
+  const source = f.store.require('thread', f.thread.id);
+  assert.equal(source.runs[0].artifactReads.length, 1);
+  assert.equal(f.tools.options.creation.canReadMessage(source.id, source.runs[0], source.messages[0]), true);
+  assert.equal(f.tools.options.creation.readDependenciesAllowed(source.id, source.runs[0].artifactReads, target.memberIds), false);
+});
+
+test('project scope still protects old quotes, substrings, generated content, files and groups', t => {
+  const f = projectHistory(t);
+  for (const text of ['历史消息', '晚安', '晚安。补充', '给编辑', ' 晚安。']) {
+    assert.throws(() => f.call('send_direct_message', { contactId: 'writer', text }), { code: 'artifact_not_shared' });
+  }
+  assert.throws(() => f.call('send_direct_message', { contactId: 'writer', text: '晚安。', files: [{ name: 'note.txt', text: 'private' }] }), { code: 'artifact_not_shared' });
+  assert.throws(() => f.call('create_room', { name: '讨论', memberIds: ['writer'], text: '晚安。' }), { code: 'artifact_not_shared' });
+  assert.equal(f.store.list('chat_action').length, 0);
+});
+
+test('an independent quote requires an ordinary owner message and a historical project read', t => {
+  const f = projectHistory(t, 'Please send "hello" to the editor');
+  const request = { contactId: 'writer', text: 'hello' };
+  const original = f.store.require('thread', f.thread.id);
+  for (const change of [
+    thread => { thread.messages[1].contactId = 'friend'; },
+    thread => { thread.messages[1].role = 'assistant'; },
+    thread => { thread.messages[1].replyTo = 'old'; },
+    thread => { thread.messages[1].artifactReads = thread.runs[0].artifactReads; },
+    thread => { thread.messages[1].attachments = [{ id: 'file' }]; },
+    thread => { thread.messages[0].artifactReads = []; },
+    thread => { thread.runs[0].workingProject = { id: 'current' }; },
+    thread => { thread.runs[0].projectSnapshot = { id: 'current' }; },
+  ]) {
+    const thread = structuredClone(original);
+    change(thread);
+    f.store.put('thread', thread);
+    assert.throws(() => f.call('send_direct_message', request), { code: 'artifact_not_shared' });
+  }
+  f.store.put('thread', original);
+  const pending = f.call('send_direct_message', request);
+  const action = f.store.require('chat_action', pending.decisionId);
+  action.input.text = 'changed';
+  f.store.put('chat_action', action);
+  assert.throws(() => f.approve(pending), { code: 'artifact_not_shared' });
+  assert.equal(f.store.list('thread').length, 1);
+});
+
+test('a quoted DM rechecks the source, saved credentials and project revocation at approval', t => {
+  const f = projectHistory(t, '发送给编辑 “测试内容”');
+  const args = { contactId: 'writer', text: '测试内容' };
+  const pending = f.call('send_direct_message', args);
+  f.store.vault.secrets.add(args.text);
+  assert.throws(() => f.approve(pending), { code: 'credential_in_chat_files' });
+  f.store.vault.secrets.delete(args.text);
+  f.store.updateThread(f.thread.id, thread => { thread.messages[1].text = '发送给编辑 “其他内容”'; });
+  assert.throws(() => f.approve(pending), { code: 'artifact_not_shared' });
+  f.store.put('project_resource', { id: 'local-project', version: 2 });
+  assert.throws(() => f.approve(pending), { code: 'artifact_scope_changed' });
   assert.equal(f.store.list('thread').length, 1);
 });
 
