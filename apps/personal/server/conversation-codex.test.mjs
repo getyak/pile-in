@@ -17,19 +17,20 @@ import { createPersonalServer } from './index.mjs';
 const threadId = '00000000-1111-4222-8333-000000000001';
 const turnId = '00000000-1111-4222-8333-000000000002';
 const file = '2026/11/28/rollout-2026-11-28T01-00-00-' + threadId + '.jsonl';
-function fixture(resume = false, ownedPath = false, serviceTier) {
+function fixture(resume = false, ownedPath = false, serviceTier, toolSession) {
   const sent = [], dispatched = [], workspace = '/fixture/work', home = '/fixture/home';
   const sessionsRoot = '/fixture/owned/sessions';
   const session = {workspace, ...(resume ? {receipt:{threadId,file}} : {})};
   const manifest = {id:'run-1',promptHash:digest('once')};
   const conversation = {session,manifest,beforeDispatch: data => dispatched.push(data)};
   const selection = {model:'model-a', provider:'openai', thinking:'low'};
-  const client = codexDialogue({conversation, selection, workspace, home, sessionsRoot, serviceTier, prompt:'once'});
+  const client = codexDialogue({conversation, selection, workspace, home, sessionsRoot, serviceTier, toolSession, prompt:'once'});
   const receive = message => client.receive(message, packet => sent.push(packet));
   const ready = () => {
     receive({id:1,result:{userAgent:'codex'}});
     receive({id:2,result:{thread:{id:threadId,cwd:workspace,ephemeral:false,path:ownedPath?join(sessionsRoot,file):join(home,'sessions',file)},cwd:workspace,
       approvalPolicy:'never',sandbox:{type:'readOnly',networkAccess:false},model:'model-a',modelProvider:'openai',reasoningEffort:'low',serviceTier:null}});
+    if (toolSession) return;
     receive({id:3,result:{turn:{id:turnId,status:'inProgress'}}});
   };
   return {client,ready,receive,sent,dispatched};
@@ -119,6 +120,12 @@ for await (const line of createInterface({input:process.stdin})) {
     output({id,result:{thread:{id:threadId,cwd:params.cwd,path,ephemeral:false},cwd:params.cwd,
       approvalPolicy:'never',sandbox:{type:'readOnly',networkAccess:false},model:params.model,modelProvider:params.modelProvider,reasoningEffort:'low'}});
   }
+  if (method === 'mcpServerStatus/list') {
+    if (params.threadId !== threadId || params.serverName !== 'agentroom') process.exit(3);
+    const response = await fetch(process.env.AGENTROOM_TOOL_ENDPOINT, {headers:{authorization:'Bearer '+process.env.AGENTROOM_TOOL_TOKEN}});
+    const {tools} = await response.json();
+    output({id,result:{data:[{name:'agentroom',tools:Object.fromEntries(tools.map(t=>[t.name,t]))}],nextCursor:null}});
+  }
   if (method === 'turn/start') {
     const input = params.input[0].text;
     const context = JSON.parse(input.split('<untrusted_thread_context>\\n')[1].split('\\n</untrusted_thread_context>')[0]);
@@ -204,6 +211,11 @@ workerTest('private Codex chat resumes one native thread after a worker restart'
   assert.equal(second.runs[1].contextDispatch?.mode,'delta');
   const calls = await fixture.calls();
   assert.deepEqual(calls.map(call=>[call.threadMethod,call.threadId,call.broker]),[['thread/start',threadId,true],['thread/resume',threadId,true]]);
+  for (const run of second.runs) {
+    assert.equal(run.toolReceipt.state, 'verified');
+    assert.ok(run.toolReceipt.loaded.includes('send_direct_message'));
+  }
+  for (const call of calls) assert.match(call.input, /ALL_TOOLS.*mcp__agentroom__list_contacts/);
   assert.ok(!calls[1].input.includes('Original synthetic note'));
   assert.ok(!JSON.stringify((await fixture.api(`/threads/${fixture.chat.id}`)).body).includes(threadId));
 });
@@ -337,4 +349,32 @@ workerTest('long Codex inputs keep legacy compatibility while native prompt echo
   assert.equal(second.runs[1].contextDispatch,undefined);
   assert.equal(fixture.app.store.get('conversation_input',second.runs[1].id),null);
   assert.deepEqual((await fixture.calls()).map(call=>call.threadMethod),['thread/start','exec']);
+});
+
+test('Codex checks only the active thread’s complete private catalog before dispatch', () => {
+  const toolNames = ['list_contacts', 'send_direct_message'];
+  const tools = Object.fromEntries(toolNames.map(name => [name, { name }]));
+  for (const resume of [false, true]) {
+    for (const [response, reason] of [
+      [{ result: {data:[{name:'agentroom', tools}]} }, undefined],
+      [{ result: {data:[{name:'agentroom', tools:{list_contacts:tools.list_contacts}}]} }, 'missing_tools'],
+      [{ result: {data:[{name:'other', tools}]} }, 'invalid_catalog'],
+      [{ result: {data:[{name:'agentroom', tools:{...tools, extra:{name:'extra'}}}]} }, 'unexpected_tools'],
+      [{ error: {message:'SENSITIVE_PROVIDER_DIAGNOSTIC'} }, 'inventory_failed'],
+      [{ method:'mcpServer/startupStatus/updated', params:{threadId,name:'agentroom',status:'failed',error:'SENSITIVE_PROVIDER_DIAGNOSTIC'} }, 'startup_failed'],
+    ]) {
+      const events = [];
+      const f = fixture(resume, false, undefined, {toolNames, catalog:(names, error) => events.push({names, error})});
+      f.ready();
+      assert.deepEqual(f.sent.at(-1), {id:4, method:'mcpServerStatus/list', params:{threadId,serverName:'agentroom',detail:'toolsAndAuthOnly'}});
+      assert.equal(f.dispatched.length, 0);
+      f.receive(response.method ? response : {id:4, ...response});
+      assert.equal(events.length, 1);
+      assert.equal(events[0].error, reason);
+      assert.equal(f.dispatched.length, reason ? 0 : 1);
+      assert.equal(f.sent.filter(m => m.method === 'turn/start').length, reason ? 0 : 1);
+      if (reason) assert.deepEqual(f.client.result(), {catalogFailure:true});
+      assert.doesNotMatch(JSON.stringify(events), /SENSITIVE|extra/);
+    }
+  }
 });

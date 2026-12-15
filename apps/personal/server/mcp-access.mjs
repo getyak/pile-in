@@ -1,10 +1,11 @@
+import { acpChat, isACPAgent } from './chat-tool-transport.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, now } from './store.mjs';
 import { canonical, connectionBinding } from './decisions.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
-const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && ['codex', 'claude', 'pi'].includes(contact.binding.localAgentId);
+const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && (['codex', 'claude', 'pi'].includes(contact.binding.localAgentId) || isACPAgent(contact.binding.localAgentId) && contact.added !== false);
 const federated = contact => local(contact) && !contact.systemRole && contact.added !== false && ['codex', 'pi'].includes(contact.binding.localAgentId);
 const chatKind = thread => ['group', 'direct'].includes(thread?.kind);
 const openPlayRoom = room => room.state === 'published' && !room.closedAt;
@@ -245,6 +246,7 @@ export class MCPAccess {
       if (job?.threadId !== threadId || job.runId !== runId || job.binding.contactId !== run.contactId || run.status !== 'running') fail('mcp_access_changed', t('serveractions.federatedBinding'), 403);
       return { thread, run, contact };
     }
+    if (isACPAgent(run?.localAgentId) && !acpChat(thread, run)) fail('mcp_access_changed', t('serveractions.noChatTools'), 403);
     if (run?.sharedGroup || this.store.list('play_room').some(room => room.threadId === threadId && room.state === 'published' && !room.closedAt) || !run || !['running', 'verifying'].includes(run.status) || run.mode !== 'codex' || run.agentSchedule || run.collaboration || (thread.purpose === 'device_request' && !thread.sharedAgent) || !local(contact) || contact.binding.localAgentId !== run.localAgentId || !thread.memberIds?.includes(run.contactId)) fail('mcp_access_changed', t('serveractions.noChatTools'), 403);
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     if (!run.participantMemberships?.length || memberships(run.participantMemberships) !== memberships(thread.members)) fail('mcp_access_changed', t('serveractions.memberChanged'));

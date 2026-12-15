@@ -12,7 +12,7 @@ const runtimeFiles = [
   'agentroom-pi-receipt.mjs', 'agentroom-pi-tools.mjs', 'agentroom-tool-proxy.mjs', 'artifact-store.mjs',
   'codex-isolation.mjs', 'conversation-codex.mjs', 'conversation-pi.mjs', 'conversation-order.mjs', 'decision-views.mjs', 'decisions.mjs',
   'chat-attachments.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'library-material-index.mjs', 'local-agents.mjs', 'mcp-access.mjs', entry,
-  'friends-message-media.mjs', 'paired-runner-worker.mjs', 'pi-isolation.mjs', 'play-executor.mjs', 'store.mjs', 'tool-sessions.mjs', 'vault.mjs',
+  'friends-message-media.mjs', 'paired-runner-worker.mjs', 'pi-isolation.mjs', 'play-executor.mjs', 'store.mjs', 'tool-sessions.mjs', 'chat-tool-transport.mjs', 'vault.mjs',
 ];
 const compress = promisify(gzip);
 const blockSize = 512;

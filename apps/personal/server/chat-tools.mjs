@@ -1,3 +1,4 @@
+import { acpChat } from './chat-tool-transport.mjs';
 import { isOpenTaskTeamFor } from './task-identity.mjs';
 import { APIError, id, now, digest, connectionIdentity } from './store.mjs';
 import { canonical } from './decisions.mjs';
@@ -68,7 +69,7 @@ export class ChatTools {
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     const binding = contact.chatBackend || contact.binding;
     if (run.mode === 'codex') {
-      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi'].includes(run.localAgentId) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
+      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi'].includes(run.localAgentId) || acpChat(thread, run) && this.adopted(contact) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
     } else if (run.mode === 'connection') {
       const connection = this.store.get('connection', run.connectionId), accepted = this.store.get('message_identity', run.id);
       const { id: _id, ...identity } = accepted || {};
@@ -103,7 +104,7 @@ export class ChatTools {
       joined: target.memberIds.includes(context.contact.id), canReadMessages: this.canReadRoom(context, target) };
   }
   directoryContext(thread, run) {
-    if (run.executionSnapshot?.runtime?.protocol !== 'acp' || thread.purpose || run.agentSchedule || run.collaboration) return;
+    if (run.chatToolsEnabled || run.executionSnapshot?.runtime?.protocol !== 'acp' || thread.purpose || run.agentSchedule || run.collaboration) return;
     let context; try { context = this.context({ threadId: thread.id, runId: run.id }, { publishOnly: true }); } catch { return; }
     if (!this.adopted(context.contact) || !this.ownerAgentAudience(context.audienceIds)) return;
     const groups = this.store.list('thread').filter(target => this.ownerGroup(context, target)), selected = [], rooms = [];

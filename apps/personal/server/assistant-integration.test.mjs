@@ -202,3 +202,26 @@ test('adopted ACP agents use the existing fixed schedule and execution ledger', 
  assert.equal(task().executionSnapshot.runtime.protocol, 'acp');
  assert.equal(task().agentSchedule.mode, 'daily');
 }));
+
+test('managed ACP refreshes the scoped MCP proxy on resume and only proposes DMs', () => host(async ({ server, manager, api, until }) => {
+  manager.mode = 'acpx-persistent-tools';
+  await api('/contacts');
+  await api('/contacts/local',{agentIds:['acp_synthetic'],clientId:'adopt-chat-agent'});
+  server.store.put('contact',{id:'recipient',kind:'agent',name:'Fixture Recipient',handle:'recipient',binding:{type:'local',localAgentId:'pi'},added:true,version:1});
+  const {body:chat} = await api('/chats',{kind:'direct',memberIds:['agent_acp_synthetic'],clientId:'acp-dm-test'});
+  const current = () => server.store.require('thread',chat.id);
+  for (let i=0; i<2; i++) {
+    const sent = await api('/threads/'+chat.id+'/messages',{text:'Synthetic request '+i,clientId:'fixture-acp-tools-'+i});
+    assert.equal(sent.status,200);
+    await until(()=>current().runs.length===i+1 && ['completed','blocked','failed','unknown'].includes(current().runs.at(-1).status));
+    const run = current().runs.at(-1);
+    assert.equal(run.status,'completed',run.error);
+    assert.equal(run.contextDispatch.mode,i===0?'bootstrap':'delta');
+    assert.equal(run.toolReceipt.state,'listed');
+    assert.deepEqual(run.toolReceipt.calls.send_direct_message,{count:1,last:'pending_approval'});
+    assert.equal(run.toolReceipt.calls.mcp_search.last,'returned');
+    assert.equal(current().decisions.filter(d=>d.kind==='chat_action').length,i+1);
+    assert.equal(server.store.list('thread').some(t=>t.agentDirect),false);
+    assert.doesNotMatch(JSON.stringify(current()), /AGENTROOM_TOOL_TOKEN|127\.0\.0\.1:\d+\/s\//);
+  }
+}));

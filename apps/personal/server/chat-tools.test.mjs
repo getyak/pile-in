@@ -567,3 +567,41 @@ test('approval checks the destination again when a copied file has an artifact-d
   assert.throws(() => f.approve(pending), { code: 'artifact_not_shared' });
   assert.ok(f.store.list('thread').every(thread => !thread.agentDirect));
 });
+
+for (const localAgentId of ['codex','pi','claude','opencode','gemini','acp_fixture']) {
+  test(localAgentId + ' uses the same approval, rejection and saved DM receipt', t => {
+    const f = fixture(t, localAgentId);
+    if (!['codex','pi','claude'].includes(localAgentId)) {
+      f.store.updateThread(f.thread.id, thread => {
+        thread.runs[0].executionSnapshot = {runtime:{agentId:localAgentId,protocol:'acp'}};
+      });
+    }
+    const {contacts} = f.call('list_contacts', {query:'writer'});
+    assert.deepEqual(contacts.map(c=>c.id), ['writer']);
+    const send = () => f.call('send_direct_message', {contactId:contacts[0].id,text:'Synthetic only'});
+    const declined = send();
+    assert.equal(declined.status, 'pending_approval');
+    f.decisions.respond(declined.decisionId, {clientId:'reject-fixture',version:1,choice:'reject'}, {type:'owner'});
+    assert.equal(f.store.list('thread').length,1);
+    const pending = send();
+    assert.equal(f.store.list('thread').length,1);
+    f.approve(pending);
+    const saved = f.store.require('thread', f.thread.id).decisions.find(d => d.id === pending.decisionId).result;
+    assert.equal(saved.deliveryState,'saved');
+    assert.equal(saved.agentsWoken,false);
+    assert.equal(f.store.require('thread',saved.threadId).messages[0].contactId,'planner');
+  });
+}
+
+test('ACP scopes never extend ordinary chat grants to other run types or bindings', async () => {
+  const {acpChat} = await import('./chat-tool-transport.mjs');
+  const thread = {kind:'group',memberIds:['self','actor']};
+  const run = {localAgentId:'acp_demo',executionSnapshot:{runtime:{agentId:'acp_demo',protocol:'acp'}}};
+  assert.ok(acpChat(thread,run));
+  for (const change of [{purpose:'device_request'}, {sharedAgent:{}}, {federatedAgentScope:{}}, {taskTeam:{}}, {memberIds:['actor']}]) {
+    assert.ok(!acpChat({...thread,...change},run));
+  }
+  for (const change of [{agentSchedule:{}}, {workspaceTrigger:{}}, {collaboration:{}}, {sharedGroup:true}, {projectSnapshot:{}}, {localAgentId:'acp_other'}]) {
+    assert.ok(!acpChat(thread,{...run,...change}));
+  }
+});

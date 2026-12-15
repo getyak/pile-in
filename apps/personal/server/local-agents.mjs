@@ -1,3 +1,4 @@
+import { acpServers } from './chat-tool-transport.mjs';
 import { localAttachmentContext } from './chat-attachments.mjs';
 import { randomUUID } from 'node:crypto';
 import { PI_CONVERSATION_VERSION, piBindingFingerprint, validatePiSession, inspectPiTurn } from './conversation-pi.mjs';
@@ -39,6 +40,7 @@ const MESSAGES = Object.freeze({
   execution_unsupported: '已识别这个助手，但本版本尚未支持可靠的受控执行；没有调用模型。',
   unsupported_cli_version: '当前 CLI 缺少受控执行所需选项，请更新官方 CLI 后重新检查；没有调用模型。',
   mcp_isolation_failed: '读取或隔离 MCP 配置失败。请在运行 Codex 的设备上检查 MCP 配置。本次未调用模型。',
+  mcp_catalog_unavailable: 'Codex 未能加载本轮 Pile In 工具清单，本次消息尚未发给模型。请重试。',
   mcp_inventory_timeout: '读取 Codex 的 MCP 清单超时。请稍后再试；若反复发生，请在运行 Codex 的设备上检查 MCP 配置。本次未调用模型。',
   guest_configuration_unsupported: '访客模式暂不支持这个 Codex 提供商配置；没有切换提供商。可选择兼容的本机 Agent。',
   cancelled: '本次本机助手执行已取消。',
@@ -714,7 +716,10 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
   const deps = options(injected);
   const runtime = executionSnapshot?.runtime || await deps.assistantManager?.launch(id);
   if (runtime?.protocol === 'acp') {
-    if (isolateUserContext || toolSession || deviceAccess === 'chat') throw new LocalAgentError('guest_configuration_unsupported');
+    if (isolateUserContext || deviceAccess === 'chat' || (toolSession && (deviceAccess || runtime.agentId !== id || !executionSnapshot?.runtime))) throw new LocalAgentError('guest_configuration_unsupported');
+    const mcpServers = acpServers(toolSession);
+    const allowCalls = toolSession?.deferCalls();
+    const scrub = value => toolSession ? value.replaceAll(toolSession.token, '[redacted]').replaceAll(toolSession.endpoint, '[redacted]') : value;
     const assertWorkspace = workingProject ? beforeDispatch : undefined;
     await assertWorkspace?.();
     const guard = commitDirectory?.();
@@ -722,13 +727,19 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
     if (conversationSession?.session.adapter.id === 'acp') {
       const { executeManagedACP } = await import('./acp-runtime.mjs');
       const { session, beforeDispatch, assertActive, requestPermission, redact, redactRecord } = conversationSession;
-      return executeManagedACP({ launch, workspace, directory: session.directory, sessionKey: session.id,
-        previous: session.receipt, prompt, mediaFiles, signal, onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, redact, redactRecord, env: deps.env,
+      return executeManagedACP({ launch, mcpServers, workspace, directory: session.directory, sessionKey: session.id,
+        previous: session.receipt, prompt, mediaFiles, signal, onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, allowCalls,
+        requestPermission: (request, stop) => {
+          const raw = JSON.stringify(request);
+          return scrub(raw) === raw ? requestPermission?.(request, stop) : undefined;
+        },
+        redact: value => redact(scrub(value)),
+        redactRecord: value => redactRecord(JSON.parse(scrub(JSON.stringify(value)))), env: deps.env,
         replyProbe: conversationSession.replyProbe === true,
         maxBytes: deps.maxOutputBytes, timeoutMs: deps.executionTimeoutMs,
       });
     }
-    return executeACP({ launch, prompt, mediaFiles, workspace, signal, onEvent, onProcess, env: deps.env, spawn: deps.spawn,
+    return executeACP({ launch, mcpServers, allowCalls, scrub, prompt, mediaFiles, workspace, signal, onEvent, onProcess, env: deps.env, spawn: deps.spawn,
       timeoutMs: deps.executionTimeoutMs, maxBytes: deps.maxOutputBytes, allowAgentTools: deviceAccess === 'tools', assertDeviceAccess, assertWorkspace });
   }
   const agent = definition(id);
@@ -877,7 +888,7 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
     for (const feature of disabled) args.push('--disable', feature);
     args.push('-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0');
     if (toolSession) {
-      brokerArgs.push('-c', 'mcp_servers.agentroom.enabled=true', '-c', 'mcp_servers.agentroom.default_tools_approval_mode="approve"', '-c', `mcp_servers.agentroom.command=${JSON.stringify(process.execPath)}`,
+      brokerArgs.push('-c', 'mcp_servers.agentroom.required=true', '-c', 'mcp_servers.agentroom.enabled=true', '-c', 'mcp_servers.agentroom.default_tools_approval_mode="approve"', '-c', `mcp_servers.agentroom.command=${JSON.stringify(process.execPath)}`,
         '-c', `mcp_servers.agentroom.args=${JSON.stringify([fileURLToPath(new URL('./agentroom-tool-proxy.mjs', import.meta.url))])}`,
         '-c', 'mcp_servers.agentroom.env_vars=["AGENTROOM_TOOL_ENDPOINT","AGENTROOM_TOOL_TOKEN","ELECTRON_RUN_AS_NODE"]');
       deps.env.ELECTRON_RUN_AS_NODE = '1';
@@ -912,12 +923,13 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
       if (capability.serviceTier) args.push('-c',`service_tier=${JSON.stringify(capability.serviceTier)}`);
       const env = toolSession ? { ...isolated.deps.env, AGENTROOM_TOOL_ENDPOINT:toolSession.endpoint, AGENTROOM_TOOL_TOKEN:toolSession.token, ELECTRON_RUN_AS_NODE:'1' } : isolated.deps.env;
       let text = '';
-      const dialogue = codexDialogue({conversation:conversationSession,selection,workspace:cwd,home:isolated.deps.home,sessionsRoot,serviceTier:capability.serviceTier,prompt,mediaFiles,
+      const dialogue = codexDialogue({conversation:conversationSession,selection,workspace:cwd,home:isolated.deps.home,sessionsRoot,serviceTier:capability.serviceTier,prompt,mediaFiles,toolSession,
         onProgress:delta => { text += delta; if (Buffer.byteLength(text) <= deps.maxOutputBytes) emit('progress',{phase:'writing',text}); }});
       emit('started'); emit('progress',{phase:'thinking',text});
       const outcome = await run(command,args,{...isolated.deps,env},{cwd,signal,dialogue,onSpawn:onProcess,inputEchoBytes:Buffer.byteLength(JSON.stringify(prompt + localAttachmentContext(mediaFiles)))});
       if (outcome.code !== 0) throw new LocalAgentError('execution_failed');
       const result = dialogue.result();
+      if (result.catalogFailure) throw new LocalAgentError('mcp_catalog_unavailable');
       if (result.terminalError !== undefined) {
         const error = new LocalAgentError(codexFailure(result.terminalError) || 'execution_failed');
         error.codexTurnFailed = true;

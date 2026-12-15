@@ -108,3 +108,26 @@ test('full read content is released after each response while simultaneous calle
   assert.equal(calls, 1); const entry = [...broker.sessions.values()][0]; assert.equal(entry.calls.get('read-snapshot').result, null);
   await call(); assert.equal(calls, 2, 'durable kernel, not a retained content promise, handles a later replay');
 });
+
+test('ACP setup permits discovery only, then counts a replay once and keeps secrets out of receipts', async t => {
+  const {session,call,calls} = await fixture(t);
+  const events = [];
+  session.observe(event => events.push(event));
+  const start = session.deferCalls();
+  const body = {name:'artifact_probe', arguments:{}, callId:'synthetic-call'};
+  const listed = await fetch(session.endpoint, {headers:{authorization:'Bearer ' + session.token}});
+  assert.equal(listed.status,200);
+  assert.equal((await call(body)).status,403);
+  start();
+  for (const secret of [session.token, session.endpoint]) {
+    assert.equal((await call({...body, arguments:{text:secret}})).status,400);
+  }
+  assert.equal(calls.length,0);
+  assert.equal((await call(body)).status,200);
+  assert.equal((await call(body)).status,200);
+  assert.deepEqual(events.map(e=>e.state),['offered','listed','listed']);
+  assert.deepEqual(events.at(-1).calls.artifact_probe,{count:1,last:'returned'});
+  for (const value of [session.endpoint,session.token,body.callId,'PROBE_OK']) assert.ok(!JSON.stringify(events).includes(value));
+  session.close();
+  assert.equal((await call(body)).status,401);
+});

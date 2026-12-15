@@ -16,11 +16,37 @@ const send = value => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...v
 let permission;
 let persistentFile, persistentSession;
 const persistent = mode.startsWith('acpx-persistent');
-let activePrompt;
+let activePrompt, mcp;
+async function checkChatTools() {
+  if (mcp?.name !== 'agentroom' || mcp.command !== process.execPath || !mcp.args[0].endsWith('agentroom-tool-proxy.mjs')) throw Error('missing private proxy');
+  const env = Object.fromEntries(mcp.env.map(v => [v.name, v.value]));
+  const child = spawn(mcp.command, mcp.args, {env:{...process.env,...env},stdio:['pipe','pipe','ignore']});
+  const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  const write = (method, id, params) => child.stdin.write(JSON.stringify({jsonrpc:'2.0',method,id,params})+'\n');
+  const read = async () => JSON.parse((await lines.next()).value).result;
+  try {
+    write('initialize', 1, {protocolVersion:'2025-06-18'});
+    await read();
+    write('notifications/initialized');
+    write('tools/list', 2);
+    const {tools} = await read();
+    if (!['list_contacts','send_direct_message','mcp_search','mcp_request'].every(name => tools.some(t=>t.name===name))) throw Error('incomplete catalog');
+    write('tools/call', 3, {name:'list_contacts',arguments:{query:'Fixture Recipient'}});
+    const result = await read();
+    const target = result.structuredContent.contacts[0];
+    write('tools/call', 4, {name:'mcp_search',arguments:{}});
+    if ((await read()).structuredContent.tools.length) throw Error('unexpected external tool');
+    write('tools/call', 5, {name:'send_direct_message',arguments:{contactId:target.id,text:'Synthetic only'}});
+    return (await read()).structuredContent.status;
+  } finally {
+    child.stdin.end();
+  }
+}
 createInterface({ input: process.stdin }).on('line', async line => {
   const request = JSON.parse(line);
   if (mode === 'stalled-init' && request.method === 'initialize') return;
   if (request.method === 'initialize') return send({ id: request.id, result: { protocolVersion: mode === 'version' ? 2 : 1, agentInfo: { name: 'synthetic', version: '1' }, agentCapabilities: persistent ? { loadSession: true } : {}, authMethods: [] } });
+  if (['session/new','session/load','session/resume'].includes(request.method)) mcp = request.params.mcpServers?.[0];
   if (persistent && ['session/new', 'session/load'].includes(request.method)) {
     persistentFile = join(request.params.cwd, 'fixture-session.json');
     if (request.method === 'session/new') {
@@ -51,10 +77,17 @@ createInterface({ input: process.stdin }).on('line', async line => {
       if (mode === 'retry-clear') update(null);
     }
     const challenge = request.params.prompt[0].text.match(/^Pile In text reply check\..*\nchallenge: ([a-f0-9-]+)$/)?.[1];
+    if (challenge && mcp) throw Error('unexpected probe tools');
     if (challenge) {
       send({ method: 'session/update', params: { sessionId: request.params.sessionId, update: { sessionUpdate: 'agent_message_chunk',
         content: { type: 'text', text: JSON.stringify({ challenge, example: 'code' }) } } } });
       return send({ id: request.id, result: { stopReason: 'end_turn' } });
+    }
+    if (mode === 'acpx-persistent-tools' || mode === 'tools') {
+      const sessionId = request.params.sessionId;
+      const status = await checkChatTools();
+      send({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:status}}}});
+      return send({id:request.id,result:{stopReason:'end_turn'}});
     }
     if (persistent) {
       if (request.params.prompt[0].text.includes('仅等待本机停止')) { activePrompt = request.id; return; }

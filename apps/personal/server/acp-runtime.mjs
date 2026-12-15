@@ -24,7 +24,7 @@ const failed = () => error('acp_execution_failed', 'ACP 助手未返回可确认
 const cancelled = () => error('cancelled', '已停止原 ACP 会话。');
 const stoppedUnknown = () => error('stop_unconfirmed', 'ACP 助手的停止尚未确认。');
 
-export async function executeManagedACP({ launch, workspace, directory, sessionKey, previous, prompt, mediaFiles = [], signal,
+export async function executeManagedACP({ launch, mcpServers = [], allowCalls, workspace, directory, sessionKey, previous, prompt, mediaFiles = [], signal,
   onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, replyProbe = false, redact = value => value, redactRecord = value => value, env = {}, maxBytes = 2_000_000, timeoutMs = 300_000 }) {
   if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 2_000_000) {
     throw error('acp_input_limit', '本轮 ACP 输入为空或超过上限。');
@@ -58,6 +58,7 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
   const runtime = createAcpRuntime({
     cwd: workspace,
     agentRegistry: registry,
+    mcpServers,
     sessionStore: {
       load: key => sessionStore.load(key),
       save: record => {
@@ -145,6 +146,7 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
     await assertWorkspace?.();
     if (signal?.aborted) throw cancelled();
     beforeDispatch?.({ agentSessionId });
+    allowCalls?.();
 
     if (replyProbe) probeSession = agentSessionId;
     const startedAt = Date.now();

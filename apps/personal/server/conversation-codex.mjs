@@ -69,13 +69,24 @@ export async function inspectCodexReceipt(session, manifest) {
 
 // Pinned to the generated v2 protocol. The app-server owns the native thread.
 // Only the completed turn is authoritative. Other RPC requests fail closed.
-export function codexDialogue({conversation, selection, workspace, home, sessionsRoot, serviceTier, prompt, mediaFiles = [], onProgress}) {
+export function codexDialogue({conversation, selection, workspace, home, sessionsRoot, serviceTier, prompt, mediaFiles = [], toolSession, onProgress}) {
   const previous = conversation.session.receipt;
   const settings = {cwd:workspace,model:selection.model,modelProvider:selection.provider,approvalPolicy:'never',sandbox:'read-only',...(serviceTier ? {serviceTier} : {})};
   let phase='initialize', threadId, turnId, file, result;
+  const unavailable = (reason, loaded = []) => {
+    toolSession.catalog(loaded, reason);
+    result = { catalogFailure: true };
+    phase = 'done';
+    return true;
+  };
+  const dispatch = send => {
+    conversation.beforeDispatch({provider:selection.provider,model:selection.model,threadId,file});
+    phase='start'; send({id:3,method:'turn/start',params:{threadId,input:[{type:'text',text:prompt + localAttachmentContext(mediaFiles)}, ...mediaFiles.filter(file => file.media.kind === 'image').map(file => ({ type: 'localImage', path: file.path }))]}});
+  };
   return {
     initial:{id:1,method:'initialize',params:{clientInfo:{name:'agentroom',version:'1'}}},
     receive(message, send) {
+      if (phase === 'done') return;
       if (message.method && message.id !== undefined) {
         send({id:message.id,error:{code:-32601,message:'Client action unavailable'}});
         return;
@@ -95,7 +106,14 @@ export function codexDialogue({conversation, selection, workspace, home, session
         phase='done';
         return true;
       }
+      if (toolSession && message.method === 'mcpServer/startupStatus/updated' && message.params?.name === 'agentroom' &&
+          (phase === 'thread' || phase === 'catalog' && message.params.threadId === threadId) &&
+          ['failed','cancelled'].includes(message.params.status)) {
+        return unavailable(message.params.failureReason === 'reauthenticationRequired' ? 'reauth_required' : 'startup_failed');
+      }
       if (message.method || message.id === undefined) return;
+      if (phase === 'catalog' && message.id === 4 && (!message.result || message.error)) return unavailable('inventory_failed');
+      if (toolSession && phase === 'thread' && message.id === 2 && message.error && /agentroom/i.test(message.error.message)) return unavailable('startup_failed');
       const value = message.result;
       if (!value || message.error) throw failure();
       if (phase === 'initialize' && message.id === 1) {
@@ -114,8 +132,18 @@ export function codexDialogue({conversation, selection, workspace, home, session
         // A cold resume resolves the fresh home's symlink to the owned storage path.
         file = [join(home,'sessions'),sessionsRoot].map(root => relative(root,thread.path).split(sep).join('/')).find(path => validFile(path,threadId));
         if (!validFile(file,threadId) || previous && (threadId !== previous.threadId || file !== previous.file)) throw failure();
-        conversation.beforeDispatch({provider:selection.provider,model:selection.model,threadId,file});
-        phase='start'; send({id:3,method:'turn/start',params:{threadId,input:[{type:'text',text:prompt + localAttachmentContext(mediaFiles)}, ...mediaFiles.filter(file => file.media.kind === 'image').map(file => ({ type: 'localImage', path: file.path }))]}});
+        if (!toolSession) return dispatch(send);
+        phase = 'catalog';
+        send({id:4, method:'mcpServerStatus/list', params:{threadId, serverName:'agentroom', detail:'toolsAndAuthOnly'}});
+      } else if (phase === 'catalog' && message.id === 4) {
+        const servers = value.data;
+        const tools = Array.isArray(servers) && servers.length === 1 && servers[0]?.name === 'agentroom' && servers[0].tools;
+        if (!tools || typeof tools !== 'object' || Array.isArray(tools) || value.nextCursor != null) return unavailable('invalid_catalog');
+        const loaded = toolSession.toolNames.filter(name => Object.hasOwn(tools, name) && tools[name]?.name === name);
+        if (loaded.length !== toolSession.toolNames.length) return unavailable('missing_tools', loaded);
+        if (Object.keys(tools).length !== toolSession.toolNames.length) return unavailable('unexpected_tools', loaded);
+        toolSession.catalog(loaded);
+        dispatch(send);
       } else if (phase === 'start' && message.id === 3 && uuid.test(value.turn?.id) && value.turn.status === 'inProgress') {
         turnId=value.turn.id; phase='turn';
       } else throw failure();
