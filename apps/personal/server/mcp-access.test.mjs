@@ -478,3 +478,25 @@ test('explicit parent cancellation cancels only unclaimed children', async t => 
   assert.equal(thread.runs.find(run => run.id === first.runId).status, 'cancelled');
   assert.equal(thread.runs.find(run => run.id === second.runId).status, 'queued');
 });
+
+test('ACP requires an explicit scoped MCP grant and rechecks it before execution', async t => {
+  const f = await fixture(t);
+  const actor = f.store.require('contact','planner');
+  actor.binding.localAgentId = 'acp_fixture';
+  f.store.put('contact',actor);
+  f.store.updateThread('chat', thread => {
+    const run = thread.runs[0];
+    run.localAgentId = actor.binding.localAgentId;
+    run.executionSnapshot = {runtime:{agentId:run.localAgentId,protocol:'acp'}};
+  });
+  assert.deepEqual((await f.search()).tools, []);
+  f.enable();
+  assert.equal((await f.search()).tools.length,1);
+  const pending = await f.request();
+  assert.equal(pending.executed,false);
+  assert.equal(pending.state,'approval_required');
+  const thread = f.store.require('thread','chat'), child = thread.runs.find(r=>r.id===pending.runId);
+  assert.ok(f.access.assertRequest(thread,child));
+  f.enable({enabled:false});
+  assert.throws(()=>f.access.assertRequest(thread,child),{code:'mcp_access_changed'});
+});

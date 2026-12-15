@@ -189,22 +189,23 @@ export async function executeACP(input) {
     if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string') {
       const id = update.messageId || lastMessage || `message-${anonymous++}`; lastMessage = id;
       parts.set(id, (parts.get(id) || '') + update.content.text);
-      emit({ phase: 'writing', text: [...parts.values()].join('\n\n') });
+      emit({ phase: 'writing', text: (input.scrub || String)([...parts.values()].join('\n\n')) });
     } else if (update?.sessionUpdate === 'agent_thought_chunk') emit({ phase: 'thinking' });
     else if (update?.sessionUpdate === 'permission_denied') { permissionsDenied++; emit({ phase: 'preparing', permissionDenied: true }); }
   } });
   try {
     emit({ phase: 'preparing' }); const info = await process.initialize();
-    const session = await process.request('session/new', { cwd: input.workspace, mcpServers: [] });
+    const session = await process.request('session/new', { cwd: input.workspace, mcpServers: input.mcpServers || [] });
     if (typeof session?.sessionId !== 'string' || !session.sessionId || session.sessionId.length > 2000) throw failure('acp_protocol_error');
     process.sessionId = session.sessionId;
     await input.assertWorkspace?.();
     input.assertDeviceAccess?.();
+    input.allowCalls?.();
     const pending = process.request('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: input.prompt + localAttachmentContext(input.mediaFiles || []) }, ...acpAttachmentBlocks(input.mediaFiles || [], info.agentCapabilities?.promptCapabilities)] });
     emit({ phase: 'waiting' }); const result = await pending;
     if (input.signal?.aborted || result?.stopReason === 'cancelled') throw failure('cancelled');
     if (result?.stopReason !== 'end_turn') throw failure(result?.stopReason === 'max_tokens' ? 'acp_output_limit' : 'acp_failed');
-    const markdown = [...parts.values()].join('\n\n').trim(); if (!markdown) throw failure('acp_empty_output');
+    const markdown = (input.scrub || String)([...parts.values()].join('\n\n').trim()); if (!markdown) throw failure('acp_empty_output');
     return { markdown, identity: { agentId: input.launch.agentId, version: input.launch.version || null, protocol: 'acp' }, verification: { scope: 'acp_text_output', externalEffectsVerified: false, permissionsDenied } };
   } finally { await process.close(); }
 }

@@ -56,3 +56,25 @@ test('ACP uses only one-time native permissions and checks trust again when the 
   assert.equal(revoked.markdown, '权限已拒绝');
   assert.equal(revoked.verification.permissionsDenied, 1);
 }));
+
+test('one-shot ACP passes the scoped stdio broker and never exposes external server credentials', () => work(async workspace => {
+  const { ToolSessions } = await import('./tool-sessions.mjs');
+  const { acpServers } = await import('./chat-tool-transport.mjs');
+  const broker = new ToolSessions();
+  await broker.listen();
+  try {
+    const calls = [];
+    const names = ['list_contacts','send_direct_message','mcp_search','mcp_request'];
+    const session = broker.open({}, names.map(name => ({name, inputSchema:{type:'object'}})), (_, name) => {
+      calls.push(name);
+      if (name === 'list_contacts') return {contacts:[{id:'fixture'}]};
+      if (name === 'mcp_search') return {tools:[]};
+      return {status:'pending_approval'};
+    });
+    const mcpServers = acpServers(session);
+    assert.deepEqual(mcpServers.map(s=>s.name), ['agentroom']);
+    const result = await executeACP({launch:launch('tools'),workspace,prompt:'Synthetic only',mcpServers,allowCalls:session.deferCalls()});
+    assert.equal(result.markdown,'pending_approval');
+    assert.deepEqual(calls,['list_contacts','mcp_search','send_direct_message']);
+  } finally { await broker.close(); }
+}));
