@@ -3,6 +3,7 @@ import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ArrowUpRight, Check, ChevronRight, Download, Loader2, Plus, RefreshCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
+import { antigravityId, googleAgentAliases, isGeminiCli } from "./google-agents";
 import { Avatar } from "./ContactAvatar";
 import { AgentDirectoryCard, CatalogAvatar } from "./AgentDirectoryCard";
 import { RemoteAgentSetup } from "./RemoteAgentSetup";
@@ -203,7 +204,7 @@ type DirectoryCard = {
   id: string; name: string; location: Exclude<DirectoryFilter, "all">; keywords: string[];
   order: number; collapsed?: boolean; recommended?: boolean; seenAt?: number; render: () => ReactNode;
 };
-const starterAgents = new Set(["gemini", "opencode"]);
+const starterAgents = new Set([antigravityId, "opencode"]);
 const sevenDays = 7 * 24 * 60 * 60 * 1000;
 
 function RemoteDetails({ entry }: { entry: RemoteAgentEntry }) {
@@ -229,29 +230,35 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
   const search = query.trim().toLocaleLowerCase();
   const now = Date.parse(catalog?.checkedAt || "");
   const choices = new Map<string, LocalAgentChoice>(localChoices.map(choice => [choice.agent.id, choice]));
-  const local: DirectoryCard[] = (catalog?.entries || []).map(entry => {
+  const local: DirectoryCard[] = (catalog?.entries || []).flatMap((entry): DirectoryCard[] => {
     const choice = choices.get(entry.localAgentId);
     const name = choice?.contact ? contactDisplayName(choice.contact) : entry.name;
     const group = catalogGroup(entry, choice);
     const operation = management.operationFor(entry.id);
     const inProgress = management.busyFor(entry.id) || management.uncertain.includes(entry.id) || Boolean(management.actionErrors[entry.id])
       || operation?.state === "failed" || operation?.state === "interrupted";
+    const legacy = isGeminiCli(entry.id);
+    // Preserve installed legacy bindings and pending operations. Offer one
+    // installation route on explicit search, even when ACP lists Gemini twice.
+    if (legacy && !entry.installed && !choice?.added && !inProgress &&
+        (!search || entry.id === "acp_gemini" && catalog?.entries.some(item => item.id === "gemini"))) return [];
+    const description = legacy ? t("localagents.gemini.legacy") : entry.description;
     const seenAt = Date.parse(entry.firstSeenAt || "");
     const recent = seenAt <= now && seenAt > now - sevenDays;
     const protocolLabel = entry.kind === "acp" ? t("assistants.kind.acp") : t("assistants.kind.native");
     const installedAction = entry.installed && <button type="button" className="im-text-button" disabled={blocked || inProgress} onClick={() => onOpen ? onOpen(entry.localAgentId) : onLocal()} data-testid={`im-assistant-open-${entry.id}`}>{group === "ready" ? choice?.added ? t("assistants.action.chat") : t("localagents.action.addAndChat") : t("assistants.action.viewAssistant")}<ChevronRight size={14} /></button>;
-    return {
+    return [{
       id: entry.id, name, location: "local", order: catalogRank[group], seenAt,
-      keywords: [name, entry.name, choice?.contact?.sourceName || "", entry.description, protocolLabel, ...(entry.authors || [])],
+      keywords: [name, entry.name, choice?.contact?.sourceName || "", description, googleAgentAliases(entry.id), protocolLabel, ...(entry.authors || [])],
       collapsed: group === "unavailable" && !choice?.added && !inProgress,
-      recommended: group === "install" && (recent || starterAgents.has(entry.id)),
+      recommended: !legacy && group === "install" && (recent || starterAgents.has(entry.id)),
       render: () => <AgentDirectoryCard id={entry.id} name={name}
         icon={<CatalogAvatar id={entry.id} name={name} hasIcon={entry.hasIcon} />}
         meta={<>{t("assistants.meta.local", { kind: protocolLabel })}{entry.installed && <> · <Check size={10} />{t("assistants.meta.installed")}</>}</>}
-        description={entry.description} action={installedAction} details={<AssistantDetails entry={entry} displayName={name} />}>
+        description={description} action={installedAction} details={<AssistantDetails entry={entry} displayName={name} />}>
         <AssistantInstallStatus entry={entry} management={management} />
       </AgentDirectoryCard>
-    };
+    }];
   });
   const remote: DirectoryCard[] = (catalog?.remote?.entries || []).map(entry => ({
     id: entry.id, name: entry.name, location: "remote", order: entry.unavailable ? 3 : 2,
@@ -287,6 +294,10 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
     <AssistantCatalogStatus management={management} />
     {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && !error && entries.length === 0 &&
       <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty"><strong>{search ? t("assistants.empty.noMatch") : filter === "remote" ? t("assistants.empty.noRemote") : t("assistants.empty.noInstallable")}</strong></div>}
+    {!loading && filter !== "remote" && ["antigravity", "agy", "反重力"].includes(search) && !local.some(item => item.id === antigravityId) &&
+      <a className="im-text-button" href="https://antigravity.google/docs/install/?tab=cli" target="_blank" rel="noopener noreferrer" data-testid="im-antigravity-setup">
+        Google Antigravity · {t("assistants.action.projectSetup")}<ArrowUpRight size={13} aria-hidden="true" />
+      </a>}
     {highlights.length > 0 && <section className="im-assistant-catalog-group" data-testid="im-directory-featured"><h4 className="im-local-group-heading">{t("assistants.group.recommended")}</h4>{cards(highlights)}</section>}
     {rest.length > 0 && <section className="im-assistant-catalog-group"><h4 className="im-local-group-heading">{search ? t("assistants.group.searchResults") : t("assistants.group.all")}</h4>{cards(rest)}</section>}
     {other.length > 0 && <details className="im-local-other" open={other.length === entries.length ? true : undefined}><summary>{t("contacts.directory.offline")}<span>{other.length}</span></summary>{cards(other)}</details>}

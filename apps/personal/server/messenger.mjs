@@ -715,7 +715,7 @@ export class Messenger {
       const federatedCallId = run && this.store.get('mcp_request', run.id)?.federatedCallId;
       const federatedJob = federatedCallId && this.store.get('federated_call_job', federatedCallId);
       const matrixOrigin = federatedJob && this.store.get('agent_call_request', federatedJob.requestKey)?.scope;
-      const localName = run?.localAgentId ? ({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi', gemini: 'Gemini CLI', opencode: 'OpenCode' }[run.localAgentId] || run.localAgentId) : null;
+      const localName = run?.localAgentId ? ({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi', gemini: 'Gemini CLI', acp_gemini: 'Gemini CLI', 'acp_antigravity-acp': 'Google Antigravity', opencode: 'OpenCode' }[run.localAgentId] || run.localAgentId) : null;
       // A label the client must not read as a name: this source could not be confirmed.
       const unverified = !native && !connection && (run?.mode === 'connection' || Boolean(decision.providerConnectionId) || !localName);
       const source = {

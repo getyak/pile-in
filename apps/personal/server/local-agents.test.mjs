@@ -530,16 +530,20 @@ test('a slow but bounded CLI help probe is not mistaken for an unsupported versi
   const result = await f.execute('claude'); assert.match(result.markdown, /Actual fixture result/);
 });
 
-test('Gemini discovery recognizes local login metadata without invoking a model or exposing credentials', async t => {
+test('Gemini OAuth files cannot establish a supported account, while an explicitly configured API key can', async t => {
  const f = await fixture(t); await mkdir(join(f.directory, '.gemini'));
  await writeFile(join(f.directory, '.gemini/settings.json'), JSON.stringify({ security: { auth: { selectedType: 'oauth-personal' } } }));
  await writeFile(join(f.directory, '.gemini/oauth_creds.json'), 'SYNTHETIC_PRIVATE_CREDENTIAL');
  const found = await discoverLocalAgents({ deps: f.deps, force: true });
- assert.equal(found.agents.find(a => a.id === 'gemini').auth.status, 'configured');
+ assert.equal(found.agents.find(a => a.id === 'gemini').auth.status, 'unknown');
  assert.equal(JSON.stringify(found).includes('SYNTHETIC_PRIVATE_CREDENTIAL'), false);
  assert.equal(f.calls.some(c => c.command.endsWith('/gemini') && !c.args.includes('--version')), false);
  await rm(join(f.directory, '.gemini/oauth_creds.json'));
  assert.equal((await discoverLocalAgents({ deps: f.deps, force: true })).agents.find(a => a.id === 'gemini').auth.status, 'required');
+ await writeFile(join(f.directory, '.gemini/settings.json'), JSON.stringify({ security: { auth: { selectedType: 'gemini-api-key' } } }));
+ const keyed = await discoverLocalAgents({ deps: { ...f.deps, env: { ...f.deps.env, GEMINI_API_KEY: 'SYNTHETIC_API_KEY' } }, force: true });
+ assert.equal(keyed.agents.find(a => a.id === 'gemini').auth.status, 'configured');
+ assert.equal(JSON.stringify(keyed).includes('SYNTHETIC_API_KEY'), false);
 });
 
 test('desktop requests only enable native shell when their grant allows tools', async t => {

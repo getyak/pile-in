@@ -6,6 +6,10 @@
 
 ## 发现和版本
 
+Google 个人账号使用 [Antigravity CLI](https://antigravity.google/docs/cli/acp/)。发现页可搜 Antigravity、反重力、agy 或 Gemini。旧版 Gemini CLI 的设置页也可以打开这个入口。查看不会安装程序、发送消息或迁移会话。首次添加仍须用户主动验证。Google 已[停止个人账号的 Gemini CLI 服务](https://github.com/google-gemini/gemini-cli/discussions/28017)，仍受支持的 API 密钥和企业账号可以继续使用原绑定。旧的 OAuth 文件只能说明存在登录记录，不能作为 Scout 自动选择助手的依据。
+
+系统安装的 `agy` 和应用管理的版本共用 `acp_antigravity-acp`。优先使用已管理的安装，系统版按 `AGENTSTUDIO_AGY_BIN` 或本机路径发现。即使尚无目录缓存也能检测本机版本和 ACP 命令支持。系统版固定启动 `agy acp --process-per-session`，沿用审批流程。其他目录条目不能借此指定本机命令或参数。
+
 本机检测 Codex、Claude Code、Pi、Gemini CLI、OpenCode 的可执行程序和版本。沿用环境中的显式程序覆盖名，程序缺失不擅自回退到另一个账号或命令。显示系统已有安装与 AgentRoom 管理的安装来源，详细路径按需展开。
 
 五个原生程序的最新版本来自固定官方 npm 包：`@openai/codex`、`@anthropic-ai/claude-code`、`@mariozechner/pi-coding-agent`、`@google/gemini-cli`、`opencode-ai`。更多 ACP 适配器来自 [ACP 官方稳定目录](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)。适配器的版本和原生程序版本分别显示，不能据适配器升级声称原生程序已升级。Minion Code 的 ACP 启动参数来自目录，并通过 PyPI 核对同一包的新稳定版。PyPI 暂不可用时保留目录或上次核实的版本。

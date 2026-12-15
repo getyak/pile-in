@@ -8,6 +8,8 @@ import { ContactStatusDetails } from "./ContactStatusDetails";
 import type { AgentControl, AgentGoal, AgentSchedule } from "./agent-control-types";
 import type { Contact } from "./types";
 import "./agent-profile.css";
+import antigravityIcon from "@agentstudio/brand/assets/antigravity.png";
+import { isGeminiCli } from "./google-agents";
 import { AgentCard } from "./AgentCard";
 import { ContactLabels, contactLabelTarget } from "./ContactLabels";
 import { AgentOriginTag } from "./AgentOriginTag";
@@ -34,7 +36,8 @@ const formatDate = (value: string, timeZone?: string) => {
   catch { return new Date(value).toLocaleString("zh-CN"); }
 };
 
-export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, initialRunsOpen = false }: {
+export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, onAntigravity, initialRunsOpen = false }: {
+  onAntigravity?: () => void;
   contact: Contact; onClose: () => void; onEdit: () => void; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; pendingApprovals: number; onApprovals: () => void; onShare?: () => void; onGroupShare?: () => void; onWorkingDirectoryChanged?: () => void; initialRunsOpen?: boolean;
 }) {
   useI18n();
@@ -161,6 +164,12 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
       {contact.kind === "agent" && (soulWorkspace || contact.binding) && <AgentSoul key={String(soulWorkspace)} contact={contact}
         workspace={soulWorkspace} editing={soulEditing} onEditing={setSoulEditing} onChanged={onChanged} workspaceRevision={workspaceRevision} onWorkspaceSaved={setUpdatedSoul} />}
       <div className="im-agent-profile-details" hidden={soulEditing}>
+      {onAntigravity && contact.binding?.type === "local" && isGeminiCli(contact.binding.localAgentId) &&
+        <button type="button" className="im-agent-basic" data-testid="im-agent-antigravity" disabled={dirty || Boolean(busy) || workspaceOpen} onClick={onAntigravity}>
+          <img src={antigravityIcon} alt="" width="17" height="17" />
+          <span>{t("localagents.antigravity.open")}<small>{t("localagents.antigravity.personal")}</small></span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>}
       {contact.kind === "agent" && <button ref={runsToggle} type="button" className="im-agent-basic im-agent-run-link" data-testid="im-agent-runs-open"
         aria-expanded={runsOpen} aria-controls="im-agent-runs" onClick={() => setRunsOpen(open => !open)}>
         <Clock3 size={17} aria-hidden="true" />

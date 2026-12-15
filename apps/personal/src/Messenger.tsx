@@ -31,7 +31,7 @@ import { WorkspaceWelcome } from "./WorkspaceTools";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from "./WorkspaceGuide";
 import { RoomieChat } from "./RoomieChat";
-import { LocalAgentPicker, type AgentPickerTab } from "./LocalAgentPicker";
+import { LocalAgentPicker, type AgentPickerTarget } from "./LocalAgentPicker";
 import { AgentCard } from "./AgentCard";
 import { AgentOriginTag } from "./AgentOriginTag";
 import { AgentDirectoryDisclosure, ContactDirectoryRow, StartChatContacts } from "./ContactDirectoryRow";
@@ -332,7 +332,7 @@ function Messenger() {
   useEffect(() => { if (data?.workspace?.onboardingCompleted === false && !selected) setMobileDetail(true); }, [data?.workspace?.onboardingCompleted, selected]);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
   const replyChecks = useLocalReplyChecks();
-  const [localPicker, setLocalPicker] = useState<AgentPickerTab | null>(null);
+  const [localPicker, setLocalPicker] = useState<AgentPickerTarget | null>(null);
   const [contactEditorKind, setContactEditorKind] = useState<"agent" | "human">("agent");
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(null);
   const [friendsOpen, setFriendsOpen] = useState<boolean | "add">(false);
@@ -2081,7 +2081,7 @@ function Messenger() {
         : screen === "discover" ? <Discovery contacts={contacts} threads={data?.threads || []} query={discoveryQuery}
         data={data} onTools={preview => { setDirectoryPreview(preview); setDiscoveryQuery(""); switchScreen("plugins"); }}
         onQuery={setDiscoveryQuery} inputRef={discoveryInput} onOpenContact={openDiscoveredContact} onOpenConnection={openDiscoveredConnection}
-        onRefresh={refresh} onSetupLocal={() => setLocalPicker("local")} onConnectionSettings={() => setPreferences(true)} />
+        onRefresh={refresh} onSetupLocal={(target = "local") => setLocalPicker(target)} onConnectionSettings={() => setPreferences(true)} />
         : screen === "chats" && currentAgentActivity && desktop && matrixAccount ? <OwnerAgentActivity
         key={JSON.stringify([matrixAccount.mxid, matrixAccount.deviceId, currentAgentActivity.conversationId])} bridge={desktop} account={matrixAccount}
         initialConversationId={currentAgentActivity.conversationId}
@@ -2388,7 +2388,8 @@ function Messenger() {
       onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? translate("profile.agents.add") : translate("chatlist.newContact")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker}
+      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker}
+        initialSearch={localPicker === "antigravity" ? "Antigravity" : ""}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         onFriends={() => { cancelNotificationRouting(); setLocalPicker(null); setPreferences(false); setFriendsContact(undefined); setFriendsOpen(true); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}
@@ -2469,6 +2470,7 @@ function Messenger() {
     </Modal>}
     {profileContact && <AgentProfile key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
       onWorkingDirectoryChanged={workingDirectory.reload}
+      onAntigravity={() => { setProfileId(null); setLocalPicker("antigravity"); }}
       onShare={canOpenAgentSharing(profileContact) ? () => openAgentSharing(profileContact.id) : undefined}
       onGroupShare={shareableFriendAgents.some(agent => agent.id === profileContact.id) ? () => shareAgent(profileContact.id) : undefined}
       pendingApprovals={actionableApprovals.filter(item => item.agentId === profileContact.id).length}

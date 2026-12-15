@@ -11,7 +11,7 @@ import { Friends } from "./Friends";
 import { activeLocale, dateTimeFormat, numberFormat, t as translate } from "@agentstudio/i18n";
 import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
-import type { AgentPickerTab } from "./LocalAgentPicker";
+import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
 import "./preferences.css";
 
@@ -292,7 +292,7 @@ export function Preferences({
   onClose: () => void;
   initialTab?: PreferenceTab;
   onWelcome?: () => void;
-  onOpenAgentPicker: (tab: AgentPickerTab) => void;
+  onOpenAgentPicker: (tab: AgentPickerTarget) => void;
   runs?: readonly Run[];
   matrixSettings?: ReactNode;
   notificationSettings?: ReactNode;

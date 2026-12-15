@@ -1,3 +1,4 @@
+import type { AgentPickerTarget } from "./LocalAgentPicker";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -55,7 +56,7 @@ type Props = {
   onOpenContact: (person: Contact, current: ActionCurrent) => Promise<void>;
   onOpenConnection: (id: string, current: ActionCurrent) => Promise<void>;
   onRefresh: () => Promise<void>;
-  onSetupLocal: () => void;
+  onSetupLocal: (target?: AgentPickerTarget) => void;
   onConnectionSettings: () => void;
 };
 
@@ -369,7 +370,7 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
         </section>)}
         {tab !== "a2a" && !search && !ready.some(person => category(person) === "nearby") &&
           <div className="discovery-empty"><p>{t("discovery.page.empty.local")}</p>
-            <button type="button" className="im-secondary" onClick={onSetupLocal}>{t("discovery.page.action.checkLocal")}</button></div>}
+            <button type="button" className="im-secondary" onClick={() => onSetupLocal()}>{t("discovery.page.action.checkLocal")}</button></div>}
         {!!setup.length && <details className="discovery-more"><summary>{t("discovery.page.section.needsSetup", { count: setup.length })}</summary>
           <div className="discovery-list">{setup.map(row)}</div></details>}
         {tab !== "a2a" && data && <Connections data={data} onRefresh={onRefresh} onOpenAgentPicker={onSetupLocal}
@@ -394,7 +395,7 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
       </>}
       <details className="discovery-more discovery-methods"><summary>{t("discovery.page.section.moreMethods")}</summary>
         <div className="discovery-actions">
-          <button type="button" className="im-secondary" onClick={onSetupLocal}>{t("discovery.page.action.localAssistants")}</button>
+          <button type="button" className="im-secondary" onClick={() => onSetupLocal()}>{t("discovery.page.action.localAssistants")}</button>
           <button type="button" className="im-secondary" onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Link size={14} />{t("discovery.page.action.pasteInvitation")}</button>
           <button type="button" className="im-secondary" onClick={onConnectionSettings}>{t("discovery.page.action.settings")}</button>
         </div>

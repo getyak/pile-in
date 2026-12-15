@@ -108,7 +108,7 @@ export class WorkspaceGuide {
     const agentId = contact.binding?.localAgentId || null;
     const providerName = agentId ? clean(detected.agents.find(a => a.id === agentId)?.name) || agentId : null;
     const reason = agentId ? `已选择 ${providerName}：本机已安装、已检测到登录配置，模型设置有效。首次发送时会核对实际运行；后续不会自动更换助手。`
-      : '还没有找到可用的本机聊天助手。先连接并登录 Codex、Claude Code、Gemini CLI 或 Pi；你现在也可以查看环境和添加联系人。';
+      : '还没有找到可用的本机聊天助手。可以先登录 Codex、Claude Code 或 Pi。Google 个人账号可在「发现」中添加 Antigravity。';
     if (!state) {
       // Save the onboarding flag so a restart keeps the first-launch state.
       const newWorkspace = !this.store.get('setting', 'workspace-onboarding');
