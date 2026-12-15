@@ -198,15 +198,22 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
   if (checkDirectory) for (const file of staged.files) file.displayPath = file.path;
   if (checkDirectory || run.workspaceTrigger || assertDeviceAccess || toolSession || (run.localAgentId && run.localAgentId !== 'codex') || run.executionSnapshot) {
     const deps = { commands: { codex: options.codexCommand || 'codex' }, ...(options.localAgentDeps || {}) };
-    const beforeDispatch = checkDirectory || (run.workspaceTrigger ? () => options.agentWorkspaces.assertLifecycleDispatch(thread.id, run.id) : undefined);
+    const beforeDispatch = checkDirectory ? () => options.executionProjects.directory(thread, run, workspace) : (run.workspaceTrigger ? () => options.agentWorkspaces.assertLifecycleDispatch(thread.id, run.id) : undefined);
     let isolated;
     try {
     if (beforeDispatch) await beforeDispatch();
     if (run.projectSnapshot?.executorFingerprints?.[run.localAgentId]) { const identity = await (options.roomieBindingIdentity || agentBindingIdentity)(run.localAgentId, deps); store.put('local_binding_identity', { id: run.localAgentId, fingerprint: identity }); if (identity !== run.projectSnapshot.executorFingerprints[run.localAgentId]) throw new APIError(409, 'binding_changed', t('serverrun.run.bindingChanged')); }
     if ((run.sharedGroup || run.projectSnapshot) && run.localAgentId === 'codex') isolated = await (options.guestSession || guestCodexSession)(workspace, deps);
-    return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId,
+    const commitDirectory = checkDirectory ? () => options.executionProjects.dispatch(thread, run, workspace) : undefined;
+    if (options.executeLocalAgent) commitDirectory?.();
+    return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId, commitDirectory: options.executeLocalAgent ? undefined : commitDirectory,
       prompt, mediaFiles: staged.files,
-      workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess, onEvent: event => { if (event.type === 'progress') onProgress?.(event); },
+      workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess || (checkDirectory ? ({ pid }) => {
+        store.updateThread(thread.id, item => {
+          const selected = item.runs.find(entry => entry.id === run.id);
+          if (selected?.directoryDispatch && Number.isSafeInteger(pid)) selected.directoryDispatch.pid = pid;
+        });
+      } : undefined), onEvent: event => { if (event.type === 'progress') onProgress?.(event); },
       ...(run.sharedGroup || run.projectSnapshot ? { isolateUserContext: true } : {}),
       deps: isolated?.deps || deps,
     }).then(result => {
@@ -229,6 +236,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
     }).catch(error => {
       const interrupted = ['aborted', 'output_limit', 'acp_output_limit', 'timeout', 'stop_unconfirmed'].includes(error.code);
       const failure = new APIError(503, interrupted ? 'codex_interrupted' : (error.code || 'local_agent_failed'), error.message || t('serverrun.run.localAgentNoResult'));
+      if (error.directoryStatus) failure.directoryStatus = error.directoryStatus;
       if (error.codexTurnFailed) failure.codexTurnFailed = true;
       failure.stopUnconfirmed = error.code === 'stop_unconfirmed';
       throw failure;
@@ -521,6 +529,7 @@ export class PersonalWorker {
   constructor(store, options, notify) {
     this.store = store; this.options = options; this.notify = notify; this.closed = false;
     this.conversations=new ConversationSessions(store);
+    this.recheckDirectoryProcesses = true;
     this.active = new Map(); this.limit = Math.max(1, Math.min(8, Math.trunc(options.maxConcurrentRuns || 3)));
     this.decisions = new Decisions(store, { notify, kick: () => this.kick(), clock: options.decisionClock });
   }
@@ -593,6 +602,75 @@ export class PersonalWorker {
 
   exclusive(thread, run) { return Boolean(run.collaboration) || (!run.contactId && thread.purpose !== 'agent_onboarding'); }
 
+  directoryBusy(run, threads) {
+    if (!run.workingProject || run.phase === 'conversation_reconcile') return false;
+    const overlaps = (id, project, writer) => id !== run.id && project &&
+      (writer || run.executionSnapshot?.runtime?.protocol === 'acp') &&
+      this.options.executionProjects.conflicts(project, run.workingProject);
+    if ([...this.active.values()].some(job => overlaps(job.runId, job.project, job.writer))) return true;
+    return (threads || this.store.list('thread')).some(thread => thread.runs.some(other =>
+      other.directoryDispatch && !other.directoryProcessExitedAt &&
+      (other.stopUnconfirmed || this.store.unresolved(other) || other.phase === 'conversation_reconcile' && other.status === 'queued') &&
+      overlaps(other.id, other.workingProject, other.executionSnapshot?.runtime?.protocol === 'acp')));
+  }
+
+  // A prepared ACP manifest proves that the prompt was never submitted. The
+  // adapter may nevertheless be alive. Retain its directory until it exits.
+  async reconcileDirectoryProcesses() {
+    this.recheckDirectoryProcesses = false;
+    let waiting = false;
+    for (const thread of this.store.list('thread')) for (const run of thread.runs) {
+      if (!run.directoryDispatch || run.directoryProcessExitedAt || this.active.has(run.id) ||
+          !(run.stopUnconfirmed || this.store.unresolved(run))) continue;
+      const input = this.store.get('conversation_input', run.id);
+      const session = input && this.store.get('conversation_session', input.sessionId);
+      const acp = session?.adapter.id === 'acp';
+      if (!acp && (input || !run.directoryDispatch.pid)) continue;
+      const alive = acp ? await ownedACPChildrenAlive(session.directory) ||
+        (await Promise.all((input.acpProcessIds || []).map(ownedACPProcessGroupAlive))).some(Boolean)
+        : await ownedACPProcessGroupAlive(run.directoryDispatch.pid);
+      if (this.closed) return;
+      if (alive) { waiting = true; continue; }
+      this.store.transaction(() => {
+        const current = this.store.require('thread', thread.id).runs.find(item => item.id === run.id);
+        if (!current || this.active.has(run.id) || !this.store.unresolved(current) ||
+            this.store.get('conversation_input', run.id)?.state !== input?.state) return;
+        const unsent = acp && ['prepared', 'not_sent'].includes(input.state);
+        if (unsent) this.conversations.fail(run.id);
+        this.store.updateThread(thread.id, item => {
+          const selected = item.runs.find(entry => entry.id === run.id);
+          selected.directoryProcessExitedAt = now();
+          delete selected.stopUnconfirmed;
+          if (!input) {
+            // The CLI process is gone, but an exit alone cannot prove what it did.
+            // Release the chat without making the original input retryable.
+            selected.status = 'blocked';
+            selected.requiresReconciliation = false;
+            selected.executionUnverified = true;
+            selected.error = '原助手进程已退出，未能核实结果。已保留执行记录，不会重新提交。';
+            selected.finishedAt = now();
+            this.store.event(item, 'recovery', selected.error, { runId: run.id });
+          } else if (unsent) {
+            selected.status = selected.directoryCancelled ? 'cancelled' : 'blocked';
+            selected.requiresReconciliation = false;
+            selected.error = '原助手已退出，这条消息尚未发送。';
+            selected.finishedAt = now();
+            this.store.event(item, 'recovery', selected.error, { runId: run.id });
+          }
+        });
+      });
+      this.notify({ threadId: thread.id });
+    }
+    if (waiting && !this.closed && !this.directoryTimer) {
+      this.directoryTimer = setTimeout(() => {
+        this.directoryTimer = undefined;
+        this.recheckDirectoryProcesses = true;
+        this.kick();
+      }, 2000);
+      this.directoryTimer.unref();
+    }
+  }
+
   canStart(thread, run, threads) {
     if (thread.purpose === matrixOwnAgentPurpose && !this.options.matrixOwnAgent) return false;
     if (thread.federatedAgentScope && !this.options.federatedAgentHost?.canDispatch(thread, run)) return false;
@@ -600,6 +678,7 @@ export class PersonalWorker {
     if (thread.friendAgentGrant && !this.options.friendsAgentCanDispatch(thread)) return false;
     const lane = this.lane(thread, run), exclusive = this.exclusive(thread, run);
     if ([...this.active.values()].some(job => job.exclusive || exclusive || job.lane === lane)) return false;
+    if (this.directoryBusy(run, threads)) return false;
     if (this.transportBlocked(thread, run, threads)) return false;
     return true;
   }
@@ -622,6 +701,7 @@ export class PersonalWorker {
 
   async drain() {
     while (!this.closed) {
+      if (this.recheckDirectoryProcesses) await this.reconcileDirectoryProcesses();
       while (this.active.size < this.limit && !this.closed) {
         const candidate = this.next();
         if (!candidate) break;
@@ -635,7 +715,8 @@ export class PersonalWorker {
           this.notify({ threadId: thread.id }); continue;
         }
         if (this.options.agentScheduler?.beforeRun(thread, run) === false) continue;
-        const job = { threadId: thread.id, runId: run.id, controller: new AbortController(), lane: this.lane(thread, run), exclusive: this.exclusive(thread, run) };
+        const job = { threadId: thread.id, runId: run.id, project: run.workingProject,
+          writer: run.executionSnapshot?.runtime?.protocol === 'acp', controller: new AbortController(), lane: this.lane(thread, run), exclusive: this.exclusive(thread, run) };
         this.active.set(run.id, job);
         job.promise = this.runOne(thread, run, job).finally(() => { this.active.delete(run.id); this.wake?.(); });
       }
@@ -674,6 +755,13 @@ export class PersonalWorker {
           });
           return;
         }
+        if (error.code === 'working_directory_busy' && !job.controller.signal.aborted) {
+          this.change(thread.id, run.id, (_item, selected) => {
+            selected.status = 'queued';
+            delete selected.startedAt;
+          });
+          return;
+        }
         if (error.code === 'cancelled' && this.conversations.confirmLocalStop(thread.id,run.id)) {
           this.notify({ threadId:thread.id });
           return;
@@ -689,6 +777,7 @@ export class PersonalWorker {
         if (error.stopUnconfirmed) {
           this.store.updateThread(thread.id, item => {
             const selected = item.runs.find(entry => entry.id === run.id);
+            if (selected.directoryDispatch && selected.cancelPending) selected.directoryCancelled = true;
             selected.status = 'unknown'; selected.stopUnconfirmed = true; selected.cancelPending = false; selected.requiresReconciliation = true;
             selected.error = '本机助手的停止状态尚未确认；已保留原任务，不会再次启动这个助手。请先核查。';
             selected.finishedAt = now(); item.status = 'unknown'; item.summary = selected.error;
@@ -699,6 +788,9 @@ export class PersonalWorker {
         this.change(thread.id, run.id, (item, selected) => {
           const uncertain = conversationUnknown || selected.deliveryState === 'sending' || selected.deliveryState === 'delivered' || error.code === 'codex_interrupted' || this.closed;
           selected.status = uncertain && selected.mode !== 'local' ? 'unknown' : 'blocked';
+          if (selected.workingProject && !selected.directoryDispatch && error.directoryStatus) {
+            selected.directoryBlocked = error.directoryStatus.reason;
+          }
           selected.error = uncertain && selected.mode === 'connection' ? '远端执行结果未知。已保留核查信息，不会自动重复提交。' : error.message || '任务被中断';
           selected.finishedAt = now();
           delete selected.remoteReconnecting;
@@ -711,6 +803,9 @@ export class PersonalWorker {
         });
       } finally {
         const current = this.store.require('thread', thread.id).runs.find(item => item.id === run.id);
+        if (current?.directoryDispatch && (current.stopUnconfirmed || this.store.unresolved(current))) {
+          this.recheckDirectoryProcesses = true;
+        }
         if (current?.cancelPending && !current.stopUnconfirmed && this.store.get('conversation_input',run.id)?.state!=='unknown') {
           this.store.updateThread(thread.id, item => {
             const selected = item.runs.find(entry => entry.id === run.id);
@@ -736,7 +831,7 @@ export class PersonalWorker {
 
   async prepareConversation(thread,run,nativeTools,signal) {
     const isACP = thread.kind === 'direct' && run.executionSnapshot?.runtime?.protocol === 'acp';
-    if((!isACP && !['pi','codex'].includes(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
+    if(run.managedOnce || (!isACP && !['pi','codex'].includes(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
     // Pi's pinned receipt binds the exact user text. A CLI media turn uses
     // file arguments and a turn-specific attachment context outside that format.
     if (!isACP && run.localAgentId === 'pi' && thread.messages.find(message => message.id === run.messageId)?.attachments?.some(attachment => attachment.media)) return null;
@@ -745,6 +840,11 @@ export class PersonalWorker {
     if(this.options.executeLocalAgent && !override){if(this.store.get('conversation_input',run.id))throw new APIError(409,'conversation_capability_changed',t('serverrun.run.conversationAdapterChanged'));return null;}
     const adapter=isACP ? {id:'acp',version:1} : await (override || (isCodex ? conversationCodexCapability : conversationPiCapability))({deps:this.options.localAgentDeps || {},executionSnapshot:run.executionSnapshot,signal});
     if(!adapter){if(this.store.get('conversation_input',run.id))throw new APIError(409,'conversation_capability_changed',t('serverrun.run.conversationCapabilityChanged'));return null;}
+    if (isACP && run.workingProject && !run.directorySessionRevision) {
+      await this.options.executionProjects.directory(thread, run);
+      run.directorySessionRevision = this.store.require('execution_location', run.workingProject.projectId).revision;
+      this.change(thread.id, run.id, (_item, selected) => { selected.directorySessionRevision = run.directorySessionRevision; });
+    }
     const context=threadContext(this.store,thread,run,this.options.creationService);
     const binding=this.store.get('conversation_binding',digest(`${thread.id}\n${run.contactId}`));
     const previous=binding && this.store.get('conversation_session',binding.sessionId);
@@ -1468,6 +1568,7 @@ export class PersonalWorker {
 
   async close() {
     this.closed = true;
+    clearTimeout(this.directoryTimer);
     for (const job of this.active.values()) job.controller.abort(new Error('服务关闭，结果尚未确认'));
     this.wake?.();
     await this.promise;

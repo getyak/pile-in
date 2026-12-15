@@ -643,21 +643,24 @@ async function restrictedCodexMcp(command, deps, disabled, signal, cwd, config =
   return `mcp_servers={${servers.map(server => `${JSON.stringify(server.name)}={enabled=false}`).join(',')}}`;
 }
 
-export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace, signal, onEvent, onProcess, executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject = false, isolateUserContext = false, deps: injected = {} } = {}) {
+export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace, signal, onEvent, onProcess, executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, commitDirectory, workingProject = false, isolateUserContext = false, deps: injected = {} } = {}) {
   const deps = options(injected);
   const runtime = executionSnapshot?.runtime || await deps.assistantManager?.launch(id);
   if (runtime?.protocol === 'acp') {
     if (isolateUserContext || toolSession || deviceAccess === 'chat') throw new LocalAgentError('guest_configuration_unsupported');
     const assertWorkspace = workingProject ? beforeDispatch : undefined;
+    await assertWorkspace?.();
+    const guard = commitDirectory?.();
+    const launch = guard ? { ...runtime, command: guard.command, args: [...guard.args, runtime.command, ...(runtime.args || [])] } : runtime;
     if (conversationSession?.session.adapter.id === 'acp') {
       const { executeManagedACP } = await import('./acp-runtime.mjs');
       const { session, beforeDispatch, assertActive, requestPermission, redact, redactRecord } = conversationSession;
-      return executeManagedACP({ launch: runtime, workspace, directory: session.directory, sessionKey: session.id,
+      return executeManagedACP({ launch, workspace, directory: session.directory, sessionKey: session.id,
         previous: session.receipt, prompt, mediaFiles, signal, onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, redact, redactRecord, env: deps.env,
         maxBytes: deps.maxOutputBytes, timeoutMs: deps.executionTimeoutMs,
       });
     }
-    return executeACP({ launch: runtime, prompt, mediaFiles, workspace, signal, onEvent, onProcess, env: deps.env, spawn: deps.spawn,
+    return executeACP({ launch, prompt, mediaFiles, workspace, signal, onEvent, onProcess, env: deps.env, spawn: deps.spawn,
       timeoutMs: deps.executionTimeoutMs, maxBytes: deps.maxOutputBytes, allowAgentTools: deviceAccess === 'tools', assertDeviceAccess, assertWorkspace });
   }
   const agent = definition(id);
@@ -850,7 +853,9 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
   emit('started');
   const stream = liveEvents(id, emit);
   const inputEchoBytes = id === 'pi' && images.length ? images.reduce((total, image) => total + Math.ceil(image.bytes.length / 3) * 4, 4096) : 0;
-  const result = await run(command, args, deps, { cwd: workspace, input, signal, onLine: stream, piCapture: id === 'pi', onSpawn: onProcess, inputEchoBytes });
+  const guard = commitDirectory?.();
+  if (guard && id === 'codex' && args.includes('-C')) args[args.indexOf('-C') + 1] = '.';
+  const result = await run(guard?.command || command, guard ? [...guard.args, command, ...args] : args, deps, { cwd: workspace, input, signal, onLine: stream, piCapture: id === 'pi', onSpawn: onProcess, inputEchoBytes });
   const markdown = finalMarkdown(id, result, selection);
   let conversationReceipt;
   if(conversationSession){const checked=await inspectPiTurn(conversationSession.session,conversationSession.manifest,conversationSession.session.receipt,{maxOutputBytes:deps.maxOutputBytes});if(checked.state!=='completed' || checked.markdown!==markdown)throw new LocalAgentError('execution_failed');conversationReceipt=checked.receipt;}

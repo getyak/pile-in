@@ -5,6 +5,7 @@ import { FederatedAgentUtility } from './federated-agent-utility.mjs';
 import { APIError } from './store.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
 let application, federated, ownerId, starting = false, closing = false;
@@ -189,6 +190,7 @@ process.parentPort.on('message', async ({ data }) => {
     application = await createPersonalServer({ dataDir: data.dataDir, port: 0, host: '127.0.0.1', staticDir: data.staticDir,
       ...(data.staticDir ? { staticAssetsDir: resolve(data.staticDir, '..', 'assets') } : {}),
       buildRef: data.buildRef, codexCommand: data.codexCommand, workspaceDiscovery: true, localExecutionProjects: true,
+      executionDirectoryHelper: process.platform === 'darwin' ? fileURLToPath(new URL('./working-directory-host', import.meta.url)) : undefined,
       prepareContactPortrait,
       federatedAgentCalls: federated.hostOptions(),
       onMobilePairingPrompt: (prompt) => { if (!closing) send({ type: 'mobile-pairing-prompt', prompt }); },

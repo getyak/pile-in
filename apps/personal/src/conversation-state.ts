@@ -33,9 +33,10 @@ export function rejectWorkingDirectory(current: ConversationDraft, clientId: unk
   return { ...current, pending: { ...current.pending, workingDirectoryRejected: true } };
 }
 
-export function retryWorkingDirectory(pending: NonNullable<ConversationDraft["pending"]>, projectId: string | null, clientId: string) {
+export function retryWorkingDirectory(pending: NonNullable<ConversationDraft["pending"]>, projectId: string | null, clientId: string, managedOnce = false) {
   if (!pending.workingDirectoryRejected) return pending;
-  return { ...pending, body: { ...pending.body, clientId, workingProjectId: projectId }, workingDirectoryRejected: undefined };
+  const { managedOnce: _once, ...body } = pending.body;
+  return { ...pending, body: { ...body, clientId, workingProjectId: projectId, ...(managedOnce && { managedOnce }) }, workingDirectoryRejected: undefined };
 }
 
 export function settleCreatedDraft(current: ConversationDraft, revision: number, destination: ConversationDraft, ownsView: boolean): { source: ConversationDraft; target: ConversationDraft | null } {

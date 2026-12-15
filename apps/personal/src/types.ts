@@ -96,6 +96,10 @@ export type Message = {
   skippedContacts?: { id: string; name: string; reason: string }[];
 };
 export type Run = {
+  directoryDispatch?: { at: string; revision: number; name: string };
+  directoryBlocked?: string;
+  executionUnverified?: boolean;
+  managedOnce?: boolean;
   phase?: string;
   deliveryState?: "not_sent" | "sending" | "delivered" | "unknown";
   actionState?: string;

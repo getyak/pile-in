@@ -1204,6 +1204,10 @@ export class FederatedAgentUtility {
         targetKey(item.card.publicationId, item.device) === command.targetKey);
       if (action === 'device-folder-offer') {
         if (!target || target.card.availability !== 'ready') throw changed();
+        if (this.application.executionProjects?.enabled) {
+          await this.application.executionProjects.resolve(command.projectId);
+          this.#deviceScope(owner, command.scope);
+        }
         return this.folders.offer(command.projectId, ownerMxid, scopeKey, command.targetKey);
       }
       const call = this.store.get(outgoingCalls, digest(canonical([scopeKey, command.requestId])));

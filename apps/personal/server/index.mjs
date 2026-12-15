@@ -318,12 +318,13 @@ export async function createPersonalServer(options = {}) {
   onboarding.recover();
   const roomie = new Roomie(store, messenger, { bindingIdentity: options.roomieBindingIdentity, execute: options.executeLocalAgent, deps: localAgentDeps, notify });
   const projects = new ProjectResources(store, { deps: localAgentDeps, bindingIdentity: options.roomieBindingIdentity });
-  const executionProjects = new AgentExecutionProjects(store, projects, options.localExecutionProjects === true);
+  const executionProjects = new AgentExecutionProjects(store, projects, options.localExecutionProjects === true, options.executionDirectoryHelper);
   projects.options.executionProjects = executionProjects;
   roomie.recover();
   const worker = new PersonalWorker(store, { ...options, localAgentDeps, executeOnboarding: (thread, run, signal) => thread.roomieJobId ? roomie.execute(thread, run, signal) : onboarding.execute(thread, run, signal) }, notify);
   worker.options.agentWorkspaces = messenger.workspaces;
   worker.options.executionProjects = executionProjects;
+  executionProjects.busy = run => worker.directoryBusy(run);
   const assertSharedAgentRun = (thread, run) => {
     if (worker.options.assertDeviceRun(thread, run) !== 'shared') throw new APIError(403, 'shared_agent_revoked', t('servercore.agent.sharedRevoked'));
   };
@@ -1125,14 +1126,14 @@ export async function createPersonalServer(options = {}) {
       if ((method === 'GET' || method === 'POST') &&
           (match = path.match(/^\/api\/(contacts|threads)\/([A-Za-z0-9_-]+)\/working-directory$/))) {
         const [, scope, id] = match;
-        if (method === 'GET') return json(response, 200, executionProjects.preference(scope, id));
+        if (method === 'GET') return json(response, 200, await executionProjects.describe(scope, id));
         const body = await readJSON(request);
         if (!Object.hasOwn(body, 'selection') || Object.keys(body).some(key => !['selection', 'clientId'].includes(key))) {
           invalid(t('servercore.workspace.projectSelection'));
         }
-        const result = store.idempotent(path, body.clientId, body, () => executionProjects.preference(scope, id, body));
+        store.idempotent(path, body.clientId, body, () => executionProjects.preference(scope, id, body));
         notify(scope === 'threads' ? { threadId: id } : {});
-        return json(response, 200, result);
+        return json(response, 200, await executionProjects.describe(scope, id));
       }
       if (method === 'GET' && path === '/api/roomie') return json(response, 200, roomie.snapshot(await localAgents()));
       if (method === 'POST' && ['/api/roomie/projects', '/api/roomie/links'].includes(path)) {
@@ -1489,12 +1490,22 @@ export async function createPersonalServer(options = {}) {
         if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', t('servercore.agent.onboardingEntry'));
         const detected = await localAgents();
         if (store.require('thread', threadId).kind) messenger.sync(detected);
-        const result = store.idempotent(`threads:${threadId}:messages`, body.clientId, body, () => {
+        const route = `threads:${threadId}:messages`;
+        const current = store.require('thread', threadId);
+        const managedOnce = body.managedOnce === true;
+        if (Object.hasOwn(body, 'managedOnce') && (!managedOnce || !current.kind || !body.workingProjectId || body.artifactHandoff)) {
+          invalid(t('servercore.workspace.projectSelection'));
+        }
+        if (current.kind && body.workingProjectId && !managedOnce &&
+            !requestedTurn(current, body, key => store.get('contact', key))) {
+          await executionProjects.preflight(current, body.workingProjectId, route, body);
+        }
+        const result = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const originalLength = thread.messages.length;
           if (thread.kind) {
             const workingProject = Object.hasOwn(body, 'workingProjectId') ? executionProjects.accept(thread, body.workingProjectId) : null;
-            return recordChatSend(appendChatMessage(thread, body, { workingProject, ownerArtifactHandoff: true }), originalLength, body.clientId);
+            return recordChatSend(appendChatMessage(thread, body, { workingProject: managedOnce ? null : workingProject, managedOnce, ownerArtifactHandoff: true }), originalLength, body.clientId);
           }
           const input = acceptedLocalInput(body, detected);
           store.appendRun(thread, input);
@@ -1528,12 +1539,19 @@ export async function createPersonalServer(options = {}) {
         const threadId = match[1], action = match[2], body = await readJSON(request);
         if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', t('servercore.run.federatedCallRun'));
         if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', t('servercore.agent.onboardingEntry'));
-        const record = store.idempotent(`threads:${threadId}:${action}`, body.clientId, body, () => {
+        const route = `threads:${threadId}:${action}`;
+        const redirect = Object.hasOwn(body, 'retryWorkingProjectId');
+        if (redirect && (action !== 'retry' || !body.runId)) invalid(t('servercore.workspace.projectSelection'));
+        if (redirect) {
+          await executionProjects.preflight(store.require('thread', threadId), body.retryWorkingProjectId, route, body);
+        }
+        const record = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const run = body.runId ? thread.runs.find((item) => item.id === body.runId) : action === 'cancel'
             ? thread.runs.find((item) => ['running', 'verifying'].includes(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
             : thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1);
           if (!run) invalid(t('servercore.run.noRunRecord'));
+          const destination = redirect ? executionProjects.retryTarget(thread, run, body.retryWorkingProjectId) : undefined;
           if (action !== 'cancel' && run.status === 'completed' &&
               thread.messages.some(message => message.runId === run.id && message.tormieNoteSaved)) {
             return { thread, runId: run.id };
@@ -1586,9 +1604,10 @@ export async function createPersonalServer(options = {}) {
               store.event(thread, 'queued', thread.summary, { runId: run.id });
             } else {
               if (action === 'reconcile') throw new APIError(409, 'no_remote_task', t('servercore.run.noRemoteTask'));
-              if (run.status === 'unknown' || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', t('servercore.run.unknownExecution'));
+              if (run.status === 'unknown' || (run.directoryDispatch && run.executionUnverified) || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', t('servercore.run.unknownExecution'));
               if (run.artifactHandoff) creation.assertArtifactHandoffRun(thread, run);
-              messenger.retryMessageRun(thread, run);
+              const retry = messenger.retryMessageRun(thread, run, destination);
+              if (redirect) retry.directoryRetryOf = run.id;
             }
           }
           store.refreshThread(thread);
@@ -1725,7 +1744,7 @@ export async function createPersonalServer(options = {}) {
   agentCardHost.start();
   scheduler.start(options.schedulerTickMs ?? 30_000);
   return {
-    server, store, worker, scheduler, creation, providerApprovals, sharing, playrooms, playNetwork, federatedAgentHost, matrixOwnAgent, mobileCompanion: configuredMobileCompanion, agentWorkspaces: messenger.workspaces,
+    server, store, worker, scheduler, executionProjects, creation, providerApprovals, sharing, playrooms, playNetwork, federatedAgentHost, matrixOwnAgent, mobileCompanion: configuredMobileCompanion, agentWorkspaces: messenger.workspaces,
     updateWorkspaceMatrixConnection(value) {
       const connection = value?.origin && value?.userId ? { origin: value.origin, userId: value.userId } : undefined;
       if (connection?.origin === discoveryMatrix?.origin && connection?.userId === discoveryMatrix?.userId) return;

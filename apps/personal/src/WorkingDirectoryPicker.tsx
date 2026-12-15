@@ -8,9 +8,9 @@ import { api, key } from "./api";
 import { desktopBridge } from "./native";
 import type { Contact, Thread } from "./types";
 import { Modal } from "./ConversationPanels";
-import { WorkingDirectories, directoriesChanged, type Project } from "./WorkingDirectories";
+import { WorkingDirectories, directoriesChanged, directoryHint, type Project } from "./WorkingDirectories";
 
-type Directory = { selection: string | null; effectiveProject: Project | null; defaultProject: Project | null; projects: Project[] };
+type Directory = { retryRunId?: string; selection: string | null; effectiveProject: Project | null; defaultProject: Project | null; projects: Project[] };
 type DirectoryState = { status: "loading" | "saving" } | { status: "ready"; value: Directory } | { status: "error"; message: string };
 type DirectoryAction = { kind: "load" } | { kind: "choose" } | { kind: "select"; selection: string | null };
 
@@ -76,16 +76,61 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
   }, [onSelectionSettled]);
   const reload = useCallback(() => { void perform({ kind: "load" }); }, [perform]);
 
+  const check = useCallback(async () => {
+    const current = scope.current;
+    const prior = current?.directory;
+    if (!current || current.busy || !prior || document.hidden) return;
+    try {
+      const value = await api<Directory>(current.path);
+      if (scope.current !== current || current.busy || current.directory !== prior) return;
+      current.directory = value;
+      setResult({ path: current.path, binding: current.binding, state: { status: "ready", value } });
+    } catch { /* Keep the draft and last known choice. Sending always validates on the host. */ }
+  }, []);
+
   useLayoutEffect(() => {
     if (!path) return;
     scope.current = { path, binding: executionBinding, busy: false };
     reload();
     window.addEventListener(directoriesChanged, reload);
-    return () => { window.removeEventListener(directoriesChanged, reload); scope.current = undefined; };
-  }, [executionBinding, path, reload]);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    const timer = window.setInterval(() => {
+      if (scope.current?.directory?.effectiveProject?.state === "offline") void check();
+    }, 5000);
+    return () => {
+      window.removeEventListener(directoriesChanged, reload);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      window.clearInterval(timer);
+      scope.current = undefined;
+    };
+  }, [executionBinding, path, reload, check]);
 
   const state = path && result?.path === path && result.binding === executionBinding ? result.state : loading;
-  return { state, perform, reload, canSend: !path || (state.status === "ready" && !scope.current?.busy) };
+  return { state, perform, reload, check, canSend: !path || (state.status === "ready" && !scope.current?.busy) };
+}
+
+export function DirectoryRecovery({ directory, disabled, onOnce, onRetry }: {
+  directory: ReturnType<typeof useWorkingDirectory>; disabled: boolean; onOnce?: () => void; onRetry?: () => void;
+}) {
+  useI18n();
+  if (directory.state.status !== "ready") return null;
+  const project = directory.state.value.effectiveProject;
+  const blocked = project?.available === false;
+  if (!blocked && !onRetry) return null;
+  return <div className="im-directory-recovery" data-testid="im-directory-recovery">
+    <span role="status">{blocked ? directoryHint(project) : t("workdirs.recovery.pending")}</span>
+    {blocked ? <>
+      <button type="button" disabled={disabled} data-testid="im-directory-choose"
+        onClick={() => void directory.perform({ kind: "choose" })}>{t("workdirs.recovery.choose")}</button>
+      <button type="button" disabled={disabled} data-testid="im-directory-check"
+        onClick={directory.reload}>{t("workdirs.recovery.again")}</button>
+      {onOnce && <button type="button" disabled={disabled} data-testid="im-directory-once"
+        onClick={onOnce}>{t("workdirs.recovery.once")}</button>}
+    </> : <button type="button" disabled={disabled} data-testid="im-directory-resend"
+      onClick={onRetry}>{t("workdirs.recovery.retry", { name: project?.name ?? managedDirectory() })}</button>}
+  </div>;
 }
 
 export function WorkingDirectoryPicker({ directory, thread, disabled }: {
@@ -151,7 +196,7 @@ export function WorkingDirectoryPicker({ directory, thread, disabled }: {
             {option(null, managedDirectory())}
           </>}
           {!!active.projects.length && !search && <hr />}
-          {filtered?.map(item => option(item.id, item.name, item.root))}
+          {filtered?.map(item => option(item.id, item.locationRevision === 0 ? item.name + " · " + t("workdirs.entry.needsReselect") : item.name, item.root))}
           {search && !filtered?.length && <p>{t("workdirs.list.noMatch")}</p>}
           <hr />
           <button type="button" className="im-directory-action" data-testid={`${id}-add`} disabled={disabled} onClick={() => void select({ kind: "choose" })}>

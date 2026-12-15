@@ -47,7 +47,10 @@ test('a rejected directory can be confirmed again without losing a newer draft o
   assert.equal(rejected.revision, 7);
   assert.equal(rejected.pending.workingDirectoryRejected, true);
   assert.deepEqual(rejected.pending.body, draft.pending.body);
-  const retried = retryWorkingDirectory(rejected.pending, null, 'new-send');
+  const once = retryWorkingDirectory(rejected.pending, 'old-project', 'once', true);
+  assert.equal(once.body.managedOnce, true);
+  assert.equal(retryWorkingDirectory(once, 'changed', 'other'), once);
+  const retried = retryWorkingDirectory({ ...once, workingDirectoryRejected: true }, null, 'new-send');
   assert.deepEqual(retried.body, { ...draft.pending.body, clientId: 'new-send', workingProjectId: null });
   assert.equal(retried.workingDirectoryRejected, undefined);
   assert.equal(retryWorkingDirectory(draft.pending, null, 'different-send'), draft.pending);

@@ -26,6 +26,7 @@ flowchart LR
 | Thread / membership | 成员、加入位置、响应策略、版本 | 私聊复用原会话；群成员普通上下文不越过加入时的可见起点。 |
 | Message | 正文、附件、来源、受众、引用与因果位置 | 群消息可产生多个运行，但用户输入只保存一次。 |
 | Run | 原 messageId、contactSnapshot、executionSnapshot、独立状态字段 | 接受后的配置不随随后编辑漂移；流式进度不代替最终结果。 |
+| 工作目录 | 工作区、注册代次、目录身份、位置版本 | 先持久化注册与偏好，接受消息时固定目标，启动前保存派发记录。旧授权不随目录替换转移。 |
 | Decision | 原运行/来源、版本、目标、payload 与选择 | 旧决定不能作用到新请求；用户选择不证明外部作用完成。 |
 | WorkspaceArtifact / revision | head/current/delivered/accepted 指针、内容哈希 | 保存、物化、预览、交付和用户接受分别记账。 |
 | grant / link | 固定参与者、版本、路径与受众 | 从已接受记录恢复工具身份，模型不能自行扩大权限。 |
