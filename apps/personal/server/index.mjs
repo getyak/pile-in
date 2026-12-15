@@ -1551,6 +1551,9 @@ export async function createPersonalServer(options = {}) {
             ? thread.runs.find((item) => ['running', 'verifying'].includes(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
             : thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1);
           if (!run) invalid(t('servercore.run.noRunRecord'));
+          if (action === 'retry' && !redirect && run !== thread.runs.at(-1) && executionProjects.directoryFailure(run)) {
+            throw new APIError(409, 'directory_conflict', t('servererrors.directoryConflict'));
+          }
           const destination = redirect ? executionProjects.retryTarget(thread, run, body.retryWorkingProjectId) : undefined;
           if (action !== 'cancel' && run.status === 'completed' &&
               thread.messages.some(message => message.runId === run.id && message.tormieNoteSaved)) {

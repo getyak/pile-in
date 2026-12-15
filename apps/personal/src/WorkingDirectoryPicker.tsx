@@ -1,17 +1,17 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, FolderOpen, Plus, Settings2 } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { api, key } from "./api";
 import { desktopBridge } from "./native";
 import type { Contact, Thread } from "./types";
 import { Modal } from "./ConversationPanels";
 import { WorkingDirectories, directoriesChanged, directoryHint, type Project } from "./WorkingDirectories";
 
-type Directory = { retryRunId?: string; selection: string | null; effectiveProject: Project | null; defaultProject: Project | null; projects: Project[] };
-type DirectoryState = { status: "loading" | "saving" } | { status: "ready"; value: Directory } | { status: "error"; message: string };
+type Directory = { retryRunId?: string; directoryFailureIds?: string[]; selection: string | null; effectiveProject: Project | null; defaultProject: Project | null; projects: Project[] };
+type DirectoryState = { status: "loading" | "saving"; value?: Directory } | { status: "ready"; value: Directory } | { status: "error"; message: string; value?: Directory };
 type DirectoryAction = { kind: "load" } | { kind: "choose" } | { kind: "select"; selection: string | null };
 
 export function supportsWorkingDirectory(contact: Contact | undefined) {
@@ -39,9 +39,10 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
       if (scope.current === current) setResult({ path: current.path, binding: current.binding, state });
     };
     current.busy = true;
-    apply({ status: action.kind === "load" ? "loading" : "saving" });
+    apply({ status: action.kind === "load" ? "loading" : "saving", value: current.directory });
     try {
       let directory: Directory;
+      let chosenId: string | undefined;
       if (action.kind === "load") {
         directory = await api<Directory>(current.path);
       } else {
@@ -54,7 +55,8 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
             return false;
           }
           if (!chosen?.projectId) throw new Error(t("workdirs.picker.addFailed"));
-          selection = chosen.projectId;
+          chosenId = chosen.projectId;
+          selection = chosenId;
         } else {
           selection = action.selection;
         }
@@ -66,9 +68,10 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
       }
       current.directory = directory;
       apply({ status: "ready", value: directory });
-      return scope.current === current;
+      if (scope.current !== current || (chosenId && directory.effectiveProject?.id !== chosenId)) return false;
+      return directory;
     } catch (error) {
-      apply({ status: "error", message: error instanceof Error ? error.message : t("workdirs.picker.readFailed") });
+      apply({ status: "error", value: current.directory, message: error instanceof Error ? error.message : t("workdirs.picker.readFailed") });
       return false;
     } finally {
       current.busy = false;
@@ -111,25 +114,38 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
   return { state, perform, reload, check, canSend: !path || (state.status === "ready" && !scope.current?.busy) };
 }
 
-export function DirectoryRecovery({ directory, disabled, onOnce, onRetry }: {
-  directory: ReturnType<typeof useWorkingDirectory>; disabled: boolean; onOnce?: () => void; onRetry?: () => void;
+export function DirectoryRecovery({ directory, disabled, agent, onContinue, children }: {
+  directory: ReturnType<typeof useWorkingDirectory>; disabled: boolean; agent?: string;
+  onContinue?: (projectId: string | null) => void; children?: ReactNode;
 }) {
   useI18n();
-  if (directory.state.status !== "ready") return null;
-  const project = directory.state.value.effectiveProject;
+  const { state, perform, reload } = directory;
+  const project = state.value?.effectiveProject;
   const blocked = project?.available === false;
-  if (!blocked && !onRetry) return null;
-  return <div className="im-directory-recovery" data-testid="im-directory-recovery">
-    <span role="status">{blocked ? directoryHint(project) : t("workdirs.recovery.pending")}</span>
-    {blocked ? <>
-      <button type="button" disabled={disabled} data-testid="im-directory-choose"
-        onClick={() => void directory.perform({ kind: "choose" })}>{t("workdirs.recovery.choose")}</button>
-      <button type="button" disabled={disabled} data-testid="im-directory-check"
-        onClick={directory.reload}>{t("workdirs.recovery.again")}</button>
-      {onOnce && <button type="button" disabled={disabled} data-testid="im-directory-once"
-        onClick={onOnce}>{t("workdirs.recovery.once")}</button>}
-    </> : <button type="button" disabled={disabled} data-testid="im-directory-resend"
-      onClick={onRetry}>{t("workdirs.recovery.retry", { name: project?.name ?? managedDirectory() })}</button>}
+  if (!state.value || (!blocked && !onContinue)) return null;
+  const busy = disabled || state.status === "loading" || state.status === "saving";
+  const choose = async () => {
+    const saved = await perform({ kind: "choose" });
+    if (saved && saved.effectiveProject?.available && saved.retryRunId === state.value?.retryRunId) {
+      onContinue?.(saved.effectiveProject.id);
+    }
+  };
+  const hint = state.status === "error" ? state.message :
+    onContinue && agent ? t("workdirs.recovery.continue", { agent }) : blocked ? directoryHint(project) : null;
+  return <div className="im-directory-recovery" data-testid="im-directory-recovery" aria-busy={busy}>
+    {!blocked && onContinue && <button className="im-directory-primary" type="button" disabled={busy || state.status !== "ready"}
+      data-testid="im-directory-resend" onClick={() => onContinue(project?.id ?? null)}>
+      {t("workdirs.recovery.retry", { name: project?.name ?? managedDirectory() })}
+    </button>}
+    <button className={blocked ? "im-directory-primary" : undefined} type="button" disabled={busy}
+      data-testid="im-directory-choose" onClick={() => void choose()}>
+      <FolderOpen size={16} aria-hidden="true" />{t("workdirs.recovery.choose")}
+    </button>
+    {hint && <span role="status">{hint}</span>}
+    {blocked && (project.state === "offline" || project.state === "denied") &&
+      <button type="button" disabled={busy} data-testid="im-directory-check" onClick={reload}
+        title={directoryHint(project)}><RefreshCw size={14} aria-hidden="true" />{t("workdirs.recovery.again")}</button>}
+    {children}
   </div>;
 }
 

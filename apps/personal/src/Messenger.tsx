@@ -433,12 +433,14 @@ function Messenger() {
   const currentLocalChat = useRef(localChatId); currentLocalChat.current = localChatId;
   const ownerDirectChat = Boolean(selected && thread?.id === selected && isOwnerDirectChat(thread));
   const handoffDraftActive = Boolean(draft.artifactHandoff || draft.pending?.body.artifactHandoff);
-  const workingDirectoryPath = !handoffDraftActive && desktop?.chooseExecutionProject && localChatId && ownerDirectChat && supportsWorkingDirectory(directContact)
+  // Opening a Friends chat or group keeps the previous local thread selected in the background.
+  const workingDirectoryPath = !friendsChat && !friendsOpen && !roomieOpen && !handoffDraftActive &&
+    desktop?.chooseExecutionProject && localChatId && ownerDirectChat && supportsWorkingDirectory(directContact)
     ? `/threads/${selected}/working-directory` : undefined;
   const workingDirectory = useWorkingDirectory(workingDirectoryPath,
     directContact?.binding?.type === "local" ? `${directContact.id}/${directContact.binding.localAgentId}` : undefined);
   const workingProjectId = workingDirectory.state.status === "ready" ? workingDirectory.state.value.effectiveProject?.id ?? null : undefined;
-  const directoryData = workingDirectory.state.status === "ready" ? workingDirectory.state.value : undefined;
+  const directoryData = workingDirectory.state.value;
   const latestRun = thread?.runs.at(-1);
   const directoryRetry = latestRun?.status === "blocked" && latestRun.id === directoryData?.retryRunId ? latestRun : undefined;
   const checkDirectory = workingDirectory.check;
@@ -1031,13 +1033,17 @@ function Messenger() {
   }, appendTarget?.threadId === selected));
   const needsDirectory = directoryData?.effectiveProject?.available === false &&
     (!draft.pending || draft.pending.workingDirectoryRejected) && !/^(@\S+\s+)?\/stop$/.test(composerText.trim());
-  const send = async (managedOnce = false) => {
-    if (needsDirectory && !managedOnce) return;
+  const send = async (managedOnce = false, replacement?: { clientId: string; projectId: string | null }) => {
+    if (needsDirectory && !managedOnce && !replacement) return;
     const id = currentId.current;
-    if (!id || attachmentUploads.current.has(id) || sendingRef.current || !connected || workingDirectoryPending || controlDraft || (id !== "new" && thread?.id !== id)) return;
+    if (!id || attachmentUploads.current.has(id) || sendingRef.current || !connected ||
+      (!replacement && (workingDirectoryPending || controlDraft)) || (id !== "new" && thread?.id !== id)) return;
     const snapshot = draftRef.current;
     const pending = snapshot.pending;
-    if (pending?.workingDirectoryRejected && workingProjectId === undefined) {
+    // The native picker may have stayed open while the draft or conversation changed.
+    if (replacement && (!pending?.workingDirectoryRejected || pending.body.clientId !== replacement.clientId)) return;
+    const destination = replacement ? replacement.projectId : workingProjectId;
+    if (pending?.workingDirectoryRejected && destination === undefined) {
       setError(translate("messenger.error.workingDirectory.confirm"));
       return;
     }
@@ -1061,8 +1067,8 @@ function Messenger() {
     const task = id === "new" || !thread?.kind;
     const delivery = !snapshot.pending && accountDraft.enabled && text ? accountDraft.captureDelivery() : undefined;
     const timelinePosition = () => ({ at: new Date().toISOString(), afterSequence: newestTimelineSequence(thread?.timelineOrder) });
-    const retried = pending?.workingDirectoryRejected && workingProjectId !== undefined
-      ? { ...retryWorkingDirectory(pending, workingProjectId, key(), managedOnce), timeline: timelinePosition() } : undefined;
+    const retried = pending?.workingDirectoryRejected && destination !== undefined
+      ? { ...retryWorkingDirectory(pending, destination, key(), managedOnce), timeline: timelinePosition() } : undefined;
     const handoff = snapshot.artifactHandoff;
     const request: NonNullable<Draft["pending"]> = retried || pending || { body: task
       ? { text, clientId: key(), attachments: snapshot.attachments.map(({ name, text }) => ({ name, text })), mode: snapshot.mode ?? (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode) ?? "local", connectionId: (snapshot.connectionId ?? thread?.runs.at(-1)?.connectionId) || undefined, memoryIds: data?.memories.map(m => m.id) || [] }
@@ -1129,8 +1135,10 @@ function Messenger() {
         }
       }
       if (currentId.current === id && viewEpoch.current === sendingView) {
-        if (currentLocalChat.current === id && directoryRejected) workingDirectory.reload();
-        setError(errorText(e));
+        if (currentLocalChat.current === id && directoryRejected && workingDirectoryPath) {
+          workingDirectory.reload();
+          setError("");
+        } else setError(errorText(e));
       }
     }
     finally { sendingRef.current = false; setSendingScope(undefined); }
@@ -1197,18 +1205,18 @@ function Messenger() {
       })(),
     };
   };
-  const mutateRun = async (run: Run, action: string) => {
+  const mutateRun = async (run: Run, action: string, destination = workingProjectId) => {
     if (action === "connection") { setPreferences(true); return; }
     if (action === "details") { setDetails(true); return; }
     if (!thread) return;
     const id = thread.id; setBusy(run.id); setError("");
     const redirect = action === "retry-directory";
-    const signature = JSON.stringify([id, run.id, action, run.status, redirect && workingProjectId]);
+    const signature = JSON.stringify([id, run.id, action, run.status, redirect && destination]);
     const clientId = actionRequests.current.get(signature) || key(); actionRequests.current.set(signature, clientId);
     try {
       const continuing = action === "continue-chat";
       await api<Thread>(`/threads/${id}/${continuing ? "reconcile" : redirect ? "retry" : action}`, {
-        clientId, runId: run.id, ...(redirect && { retryWorkingProjectId: workingProjectId }), ...(continuing ? { continueWithoutReply: true } : {}),
+        clientId, runId: run.id, ...(redirect && { retryWorkingProjectId: destination }), ...(continuing ? { continueWithoutReply: true } : {}),
       });
       if (actionRequests.current.get(signature) === clientId) actionRequests.current.delete(signature);
       await refresh();
@@ -1890,16 +1898,28 @@ function Messenger() {
     if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void submitComposer(); }
   };
 
+  const rejectedSend = workingDirectoryPath && draft.pending?.workingDirectoryRejected && visiblePendingText;
+  const retryRun = !draft.pending && directoryRetry;
+  const directoryBusy = !connected || sending || Boolean(busy) || Boolean(draft.pending && !draft.pending.workingDirectoryRejected);
+  const sendOnce = needsDirectory && (!appendTarget || appendMode === "reply") && !controlDraft && !draft.recoveryError &&
+    Boolean(draft.pending || composerText.trim() || draft.attachments.length) && <button type="button" data-testid="im-directory-once"
+      disabled={directoryBusy || workingDirectoryPending} onClick={() => void send(true)}>{translate("workdirs.recovery.once")}</button>;
+  const directoryRecovery = workingDirectoryPath && <DirectoryRecovery directory={workingDirectory} disabled={directoryBusy}
+    agent={directContact?.name}
+    onContinue={rejectedSend ? projectId => void send(false, { clientId: rejectedSend.clientId, projectId }) :
+      retryRun ? projectId => void mutateRun(retryRun, "retry-directory", projectId) : undefined}>
+    {!retryRun && sendOnce}
+  </DirectoryRecovery>;
   const pendingPreview = pendingFiles.current?.thread === selected && pendingFiles.current?.clientId === visiblePendingText?.clientId
     ? pendingFiles.current : null;
-  const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label={translate("card.pending.label")} testId="im-message"
+  const pendingTimelineContent = selected && visiblePendingText && <><ChatBubble incoming={false} label={translate("card.pending.label")} testId="im-message"
     group={thread?.kind === "group"} avatar={thread?.kind === "group" && <span className="im-self-avatar"><Avatar contact={ownerContact} size="small" /></span>}>
     <div className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto">
       {pendingPreview?.files.map(({ media, name }) => media && media.threadId === selected &&
         <MessageMedia key={media.id} file={{ name, bytes: media.size, mime: media.mime }} load={signal => readChatMedia(media, signal)} />)}
       {(!pendingPreview || pendingPreview.caption || pendingPreview.files.some(file => !file.media)) && visiblePendingText.text}
     </div>
-    {!(sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId) &&
+    {!(rejectedSend && directoryData) && !(sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId) &&
       <p className="im-message-notice" role="status" data-testid="im-pending-chat-error">
         {draft.pending?.workingDirectoryRejected ? translate("messenger.pending.directoryChanged") : translate("card.pending.unconfirmed")}
       </p>}
@@ -1907,7 +1927,7 @@ function Messenger() {
       persistDraft(selected, { ...draftRef.current, pending: undefined });
       setError("");
     }}>{translate("matrixagents.chat.removePending")}</button>}
-  </ChatBubble>;
+  </ChatBubble>{rejectedSend && directoryRecovery}</>;
 
   return <ForwardProvider scope={JSON.stringify([friendsActorCode, friendsState?.origin, matrixAccount?.mxid, matrixAccount?.deviceId])}
     current={screen !== "chats" ? undefined : friendsOpen && browsedGroup ? "group/" + browsedGroup :
@@ -2221,7 +2241,8 @@ function Messenger() {
         {notificationNotice && <p className="im-notification-notice" data-testid="im-notification-notice" role="status">{notificationNotice}</p>}
         <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2><p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p></div>}
-          {thread && orderedThread && <ConversationTimeline directoryRetryId={directoryRetry?.id} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
+          {thread && orderedThread && <ConversationTimeline directoryFailureIds={directoryData?.directoryFailureIds}
+            directoryRecovery={retryRun ? { runId: retryRun.id, content: directoryRecovery } : undefined} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}
             onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}
             onTormieDraft={canDraftTormieNote ? draftTormieNote : undefined}
@@ -2273,16 +2294,13 @@ function Messenger() {
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
-          {draft.pending && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
+          {draft.pending && !rejectedSend && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
           {mentionCandidates.length > 0 && <AgentMentionPicker id="im-mention-list" label={translate("messenger.composer.mentionLabel")} candidates={mentionCandidates}
             activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
             optionDetail={contact => mentionDetail(contact, mentionSameName.get(contact.name) ?? [])}
             hint={translate("messenger.composer.mentionHint")} />}
-          {workingDirectoryPath && <DirectoryRecovery directory={workingDirectory}
-            disabled={!connected || sending || Boolean(busy) || Boolean(draft.pending && !draft.pending.workingDirectoryRejected)}
-            onOnce={needsDirectory && (!appendTarget || appendMode === "reply") && !controlDraft && !draft.recoveryError &&
-              (draft.pending || composerText.trim() || draft.attachments.length) ? () => void send(true) : undefined}
-            onRetry={directoryRetry ? () => void mutateRun(directoryRetry, "retry-directory") : undefined} />}
+          {!retryRun && !rejectedSend && directoryRecovery}
+          {retryRun && sendOnce && <div className="im-directory-recovery">{sendOnce}</div>}
           <form onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
             onSubmit={e => { e.preventDefault(); void submitComposer(); }} data-testid="im-composer">
             <ChatComposer tools={<>
@@ -2443,7 +2461,7 @@ function Messenger() {
       onApprovals={() => { setProfileId(null); setGroupEditor(null); setMeOpen(false); switchScreen("approvals"); setApprovalAgentId(profileContact.id); }}
       onOpenThread={id => { setProfileId(null); setGroupEditor(null); setMeOpen(false); openThread(id); }} />}
     {contactEditor && <ContactEditor contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen("contacts"); setMobileDetail(true); }} />}
-    {details && thread && <ConversationDetails directoryRetryId={directoryRetry?.id} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
+    {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
       inviteFriend={groupEditor !== "new" && groupEditor?.id === thread.id ? groupInviteFriend : undefined}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setGroupInviteFriend(undefined); }} />}

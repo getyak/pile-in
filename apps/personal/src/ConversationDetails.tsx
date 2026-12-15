@@ -82,8 +82,8 @@ function receiptSummary(receipt: unknown): ReceiptSummary | null {
     readback: readback === true ? t("runs.receipt.readbackMatch") : readback === false ? t("runs.receipt.readbackMismatch") : undefined,
   };
 }
-export function ConversationDetails({ thread, directoryRetryId, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
-  directoryRetryId?: string; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
+export function ConversationDetails({ thread, directoryFailureIds, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
+  directoryFailureIds?: string[]; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
@@ -100,7 +100,7 @@ export function ConversationDetails({ thread, directoryRetryId, contacts, connec
       <section><h3><History size={17} />{t("runs.details.runs")}<span>{thread.runs.length}</span></h3>
         {thread.runs.map(run => {
           const state = workspaceMessages.has(run.messageId) ? localWorkspaceRunActivity(run) : undefined;
-          const action = run.id !== directoryRetryId && ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
+          const action = !directoryFailureIds?.includes(run.id) && ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
           const recovery = state === "needs-check" && action?.action === "retry" ? null : action;
           const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || t("runs.details.agentFallback")).label : runLabel(run);
           return <div key={run.id} className="im-execution-record" data-testid="im-execution-record">

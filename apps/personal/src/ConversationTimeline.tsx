@@ -67,8 +67,9 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, directoryRetryId, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
-  directoryRetryId?: string; viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
+export function ConversationTimeline({ thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+  directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
+  viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
   onOpenAttachment?: (source: Attachment, messageId: string, index: number) => void;
@@ -173,15 +174,27 @@ export function ConversationTimeline({ thread, directoryRetryId, contacts, servi
     if (message.ownedWorkspaceExecution === "failed") return "failed";
     return workspaceAgent.availability === "login_required" ? "waiting-login" : "waiting-agent";
   };
-  const recovery = (run: Run) => run.id === directoryRetryId ? null : run.mode === "connection" && !run.externalTaskId && contacts.some(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run.connectionId && contact.availability !== "ready")
+  const recovery = (run: Run) => run.mode === "connection" && !run.externalTaskId && contacts.some(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run.connectionId && contact.availability !== "ready")
     ? { action: "connection", label: t("timeline.recovery.checkConnection") } : runRecovery(run);
   const originalAvatar = (run: Run | undefined) => {
     const original = contacts.find(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run?.connectionId);
     return { avatarService: (run?.connectionId && serviceAvatars[run.connectionId]) || original?.avatarService,
       avatarDataUrl: (run?.connectionId && serviceImages[run.connectionId]) || original?.avatarDataUrl };
   };
+  const directoryFailures = useMemo(() => new Set(directoryFailureIds), [directoryFailureIds]);
+  const lastAttempt = useMemo(() => directoryFailures.size
+    ? new Map(thread.runs.map(run => [run.messageId, run.id])) : undefined, [thread.runs, directoryFailures]);
   const runState = (run: Run, hasMessage: boolean) => {
     if (run.status === "completed" && (!run.groupTask || hasMessage)) return null;
+    if (ownerControls && viewerId === "self" && thread.kind === "direct" && run.status === "blocked") {
+      if (directoryRecovery?.runId === run.id) return <div data-testid="im-run-status" data-run-id={run.id}>
+        {directoryRecovery.content}
+      </div>;
+      if (directoryFailures.has(run.id)) {
+        if (lastAttempt?.get(run.messageId) !== run.id) return null;
+        return <p className="im-message-notice" data-testid="im-directory-history">{t("workdirs.recovery.history")}</p>;
+      }
+    }
     const contact = run.contactSnapshot || (run.groupTask ? contacts.find(item => item.id === run.contactId) : undefined);
     const running = runningStatuses.includes(run.status);
     const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;

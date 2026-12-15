@@ -118,16 +118,21 @@ export class AgentExecutionProjects {
     }
   }
 
-  recoverable(thread, run) {
+  directoryFailure(run) {
     if (!run?.workingProject || run.workingProject.remoteKey || run.directoryDispatch || run.status !== 'blocked' ||
-        run.deliveryState !== 'not_sent' || run.requiresReconciliation || run.stopUnconfirmed || run.cancelPending ||
-        run !== thread.runs.at(-1) || run.mode !== 'codex' || run.sharedGroup || run.workspaceTrigger || run.agentSchedule) return false;
-    const receipt = this.store.get('conversation_input', run.id);
-    if (receipt && !['prepared', 'not_sent'].includes(receipt.state)) return false;
+        run.deliveryState !== 'not_sent' || run.requiresReconciliation || run.stopUnconfirmed || run.cancelPending) return false;
     // Older clients persisted this specific pre-launch failure without a code.
-    const legacy = run.workingProject.locationRevision === undefined && run.error === withRequestLocale({}, () => t('servererrors.directoryMoved'));
+    const legacy = run.workingProject.locationRevision === undefined &&
+      run.error === withRequestLocale({}, () => t('servererrors.directoryMoved'));
+    if (!run.directoryBlocked && !legacy) return false;
+    const receipt = this.store.get('conversation_input', run.id);
+    return !receipt || ['prepared', 'not_sent'].includes(receipt.state);
+  }
+
+  recoverable(thread, run) {
+    if (!this.directoryFailure(run) || run !== thread.runs.at(-1) || run.mode !== 'codex' || run.sharedGroup || run.workspaceTrigger || run.agentSchedule) return false;
     const contact = this.peer(thread);
-    return Boolean((run.directoryBlocked || legacy) && run.contactId === contact.id &&
+    return Boolean(run.contactId === contact.id &&
       bindingOf(contact) === run.workingProject.binding && contact.binding.localAgentId === run.localAgentId);
   }
 
@@ -143,7 +148,11 @@ export class AgentExecutionProjects {
     if (result.effectiveProject?.id !== selected?.id) throw changed();
     const thread = scope === 'threads' && this.store.require('thread', key);
     const latest = thread && thread.runs.at(-1);
-    if (thread && this.recoverable(thread, latest)) result.retryRunId = latest.id;
+    if (thread) {
+      // History is display-only. Only retryRunId can authorize an explicit continuation.
+      result.directoryFailureIds = thread.runs.filter(run => this.directoryFailure(run)).map(run => run.id);
+      if (this.recoverable(thread, latest)) result.retryRunId = latest.id;
+    }
     if (selected) Object.assign(result.effectiveProject, status);
     return result;
   }
