@@ -15,7 +15,7 @@ import type { AgentConfiguration, Contact, Integrations } from "./types";
 import "./local-agent-picker.css";
 
 export type AgentPickerTab = "local" | "discover";
-export type AgentPickerTarget = AgentPickerTab | "antigravity";
+export type AgentPickerTarget = AgentPickerTab | "antigravity" | "gemini";
 
 function Waiting({ started, model }: { started: number; model?: string | null }) {
   const [now, setNow] = useState(Date.now);

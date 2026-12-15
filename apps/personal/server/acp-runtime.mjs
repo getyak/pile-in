@@ -122,8 +122,13 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
     } catch (cause) {
       if (signal?.aborted) throw cancelled();
       if (workspaceFailure) throw workspaceFailure;
-      if (['gemini', 'acp_gemini'].includes(launch.agentId) && /no longer supported for Gemini Code Assist for individuals/i.test(cause?.message)) {
-        throw error('gemini_consumer_access_ended', t('localagents.check.gemini'));
+      if (['gemini', 'acp_gemini'].includes(launch.agentId)) {
+        if (/no longer supported for Gemini Code Assist for individuals/i.test(cause?.message)) {
+          throw error('gemini_consumer_access_ended', t('localagents.check.gemini'));
+        }
+        if (/do not have a valid licen[cs]e (of|for) this product/i.test(cause?.message)) {
+          throw error('gemini_license_required', t('localagents.check.geminiLicense'));
+        }
       }
       if (cause?.cause?.name === 'TimeoutError') throw error('acp_setup_timeout', t('localagents.check.timeout'));
       if (cause?.code === -32000 || /AUTH/i.test(String(cause?.code))) throw error('authentication_required', t('localagents.check.login'));

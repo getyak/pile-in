@@ -2388,8 +2388,8 @@ function Messenger() {
       onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? translate("profile.agents.add") : translate("chatlist.newContact")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker}
-        initialSearch={localPicker === "antigravity" ? "Antigravity" : ""}
+      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker === "gemini" ? "local" : localPicker}
+        initialSearch={localPicker === "antigravity" ? "Antigravity" : localPicker === "gemini" ? "Gemini CLI" : ""}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         onFriends={() => { cancelNotificationRouting(); setLocalPicker(null); setPreferences(false); setFriendsContact(undefined); setFriendsOpen(true); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}

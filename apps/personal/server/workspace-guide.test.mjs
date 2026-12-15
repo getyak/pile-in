@@ -56,6 +56,7 @@ test('missing backend still offers a guide, binds when configured, and never sil
   const s = await setup(t);
   const guide = (await s.get('/bootstrap')).workspace.guide;
   assert.equal(guide.agentId, null); assert.match(guide.reason, /连接/);
+  assert.match(guide.reason, /Antigravity/);
   s.agents.push(agent('claude'));
   assert.equal((await s.get('/bootstrap')).workspace.guide.agentId, 'claude');
   s.agents[0].auth.status = 'required'; s.agents.push(agent('codex'));

@@ -56,9 +56,15 @@ test('ambiguous native option ids cannot turn a denial into an approval', async 
 });
 
 test('Gemini consumer deprecation and login errors are distinct and never leak protocol messages', async t => {
-  for (const [mode, code] of [['gemini-retired', 'gemini_consumer_access_ended'], ['auth', 'authentication_required']]) {
+  for (const [id, mode, code] of [
+    ['gemini', 'gemini-retired', 'gemini_consumer_access_ended'],
+    ['gemini', 'gemini-license', 'gemini_license_required'],
+    ['acp_gemini', 'gemini-license', 'gemini_license_required'],
+    ['acp_antigravity-acp', 'gemini-license', 'authentication_required'],
+    ['gemini', 'auth', 'authentication_required'],
+  ]) {
     const scope = await workspace(t);
-    await assert.rejects(executeManagedACP({ ...scope, launch: launch('gemini', mode), prompt: 'never sent',
+    await assert.rejects(executeManagedACP({ ...scope, launch: launch(id, mode), prompt: 'never sent',
       beforeDispatch: () => assert.fail('unauthenticated') }), error => {
       assert.equal(error.code, code);
       assert.doesNotMatch(error.message, /SECRET_MUST/);

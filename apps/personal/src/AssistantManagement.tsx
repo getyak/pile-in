@@ -280,6 +280,8 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
     : recommended.slice(0, 4);
   const rest = entries.filter(item => !highlights.includes(item) && (search || !item.collapsed));
   const other = entries.filter(item => !search && item.collapsed && !highlights.includes(item));
+  const showSetup = !loading && !catalog?.source.refreshing && filter !== "remote" &&
+    ["antigravity", "agy", "反重力"].includes(search) && !local.some(item => item.id === antigravityId);
   const cards = (items: DirectoryCard[]) => <div className="im-assistant-catalog-list">{items.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}</div>;
 
   return <div className="im-assistant-discovery" data-testid="im-assistant-discovery">
@@ -292,9 +294,9 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
     </div>
     {connect && <RemoteAgentSetup key={connect === "manual" ? "manual" : connect.id} entry={connect === "manual" ? undefined : connect} onClose={() => setConnect(null)} onOpen={onOpenRemote} />}
     <AssistantCatalogStatus management={management} />
-    {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && !error && entries.length === 0 &&
+    {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && !error && !showSetup && entries.length === 0 &&
       <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty"><strong>{search ? t("assistants.empty.noMatch") : filter === "remote" ? t("assistants.empty.noRemote") : t("assistants.empty.noInstallable")}</strong></div>}
-    {!loading && filter !== "remote" && ["antigravity", "agy", "反重力"].includes(search) && !local.some(item => item.id === antigravityId) &&
+    {showSetup &&
       <a className="im-text-button" href="https://antigravity.google/docs/install/?tab=cli" target="_blank" rel="noopener noreferrer" data-testid="im-antigravity-setup">
         Google Antigravity · {t("assistants.action.projectSetup")}<ArrowUpRight size={13} aria-hidden="true" />
       </a>}

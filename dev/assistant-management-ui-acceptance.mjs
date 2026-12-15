@@ -237,6 +237,18 @@ try {
   await expect(antigravityChat).toHaveAttribute('data-avatar-source', antigravityId);
   await expect(antigravityChat.getByTestId('im-avatar-image')).toHaveAttribute('src', antigravityImage);
   check('Antigravity uses the same official avatar in discovery, the local picker, and the adopted chat');
+  cachedInventory.agents.find(item => item.id === 'gemini').auth = { status: 'configured' };
+  await page.getByTestId('im-settings').click();
+  await page.getByTestId('personal-tab-connections').click();
+  await expect(page.getByTestId('personal-local-view-gemini')).toBeVisible();
+  await expect(page.getByTestId('personal-local-use-gemini')).toHaveCount(0);
+  await page.getByTestId('personal-local-view-gemini').click();
+  await expect(page.getByTestId('im-local-search')).toHaveValue('Gemini CLI');
+  await expect(page.getByTestId('im-local-action-gemini')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('im-local-picker')).toHaveCount(0);
+  await page.getByTestId('personal-modal-close').click();
+  check('supported Gemini users open their existing assistant instead of an unsupported default switch');
   await open();
   await page.getByTestId('im-local-tab-discover').click();
   await page.getByTestId('im-directory-add-address').click();

@@ -33,6 +33,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     return send({ id: request.id, result: {} });
   }
   if (request.method === 'session/new') {
+    if (mode === 'gemini-license') return send({ id: request.id, error: { code: -32000, message: 'You do not have a valid license of this product. SECRET_MUST_NOT_LEAK' } });
     if (mode === 'gemini-retired') return send({ id: request.id, error: { code: -32000, message: 'This client is no longer supported for Gemini Code Assist for individuals. SECRET_MUST_NOT_LEAK' } });
     if (mode === 'auth') return send({ id: request.id, error: { code: -32000, message: 'Authentication required: SECRET_MUST_NOT_LEAK' } });
     return send({ id: request.id, result: { sessionId: 'isolated-' + process.pid } });

@@ -6,7 +6,7 @@
 
 ## 发现和版本
 
-Google 个人账号使用 [Antigravity CLI](https://antigravity.google/docs/cli/acp/)。发现页可搜 Antigravity、反重力、agy 或 Gemini。旧版 Gemini CLI 的设置页也可以打开这个入口。查看不会安装程序、发送消息或迁移会话。首次添加仍须用户主动验证。Google 已[停止个人账号的 Gemini CLI 服务](https://github.com/google-gemini/gemini-cli/discussions/28017)，仍受支持的 API 密钥和企业账号可以继续使用原绑定。旧的 OAuth 文件只能说明存在登录记录，不能作为 Scout 自动选择助手的依据。
+Google 个人账号使用 [Antigravity CLI](https://antigravity.google/docs/cli/acp/)。发现页可搜 Antigravity、反重力、agy 或 Gemini。旧版 Gemini CLI 的设置页也可以打开这个入口。查看不会安装程序、发送消息或迁移会话。首次添加仍须用户主动验证。Google 已[停止个人账号的 Gemini CLI 服务](https://github.com/google-gemini/gemini-cli/discussions/28017)，仍受支持的 API 密钥和企业账号可以继续使用原绑定。旧的 OAuth 文件只能说明存在登录记录，不能作为 Scout 自动选择助手的依据。Gemini 明确返回许可无效时，个人用户可转到 Antigravity，企业用户可联系管理员核对许可。已配置的 Gemini 通过「查看助手」进入原聊天。
 
 系统安装的 `agy` 和应用管理的版本共用 `acp_antigravity-acp`。优先使用已管理的安装，系统版按 `AGENTSTUDIO_AGY_BIN` 或本机路径发现。即使尚无目录缓存也能检测本机版本和 ACP 命令支持。系统版固定启动 `agy acp --process-per-session`，沿用审批流程。其他目录条目不能借此指定本机命令或参数。
 
@@ -80,6 +80,6 @@ ACP v1 使用换行 JSON-RPC stdio。个人私聊内嵌 `acpx/runtime`，复用 
 
 单元入口：`assistant-manager.test.mjs`、`assistant-inventory.test.mjs`、`acp-client.test.mjs`、`assistant-integration.test.mjs`。浏览器入口：`AGENTROOM_ASSISTANT_UI_EVIDENCE_DIR=<guarded-dir> node dev/assistant-management-ui-acceptance.mjs`。测试使用隔离目录、假元数据、假安装器与合成 ACP 子进程；真实账号执行与合成协议通过分开记录。
 
-原生验收入口：`AGENTROOM_ASSISTANT_NATIVE_EVIDENCE_DIR=<guarded-dir> node dev/assistant-management-native-acceptance.mjs`；指定 `AGENTSTUDIO_PACKAGED_APP` 可验收已构建的实际包。通过共享锁和构建指纹检查，以后台测试窗口、隔离工作区与合成 Gemini ACP 程序验证 IPC、目录、联系人采用、文字回复和旧聊天/配置保留，不触碰日常工作区。
+原生验收入口：`AGENTROOM_ASSISTANT_NATIVE_EVIDENCE_DIR=<guarded-dir> node dev/assistant-management-native-acceptance.mjs`；指定 `AGENTSTUDIO_PACKAGED_APP` 可验收已构建的实际包。通过共享锁和构建指纹检查，以后台测试窗口、隔离工作区与合成的 Gemini 与 Antigravity ACP 程序验证 IPC、目录、联系人采用、文字回复和旧聊天/配置保留，不触碰日常工作区。
 
 参考 [CC Switch 的安装管理](https://github.com/farion1231/cc-switch/blob/main/docs/release-notes/v4.0.12-en.md)与 [Codeman 的 CLI 探测](https://github.com/Ark0N/Codeman/blob/master/src/utils/cli-installed-probes.ts)，实现没有移植它们的账号存储或会话数据库。

@@ -17,6 +17,15 @@ const config = join(home, 'settings.json'), originalConfig = '{"syntheticOnly":t
 await writeFile(config, originalConfig, { mode: 0o600 });
 const cli = join(output, 'synthetic-gemini'), otherCLI = join(output, 'synthetic-opencode');
 const fixture = resolve('dev/fixtures/acp-agent.mjs');
+const agy = join(output, 'synthetic-agy');
+await writeFile(agy, `#!${process.execPath}
+const args = process.argv.slice(2).join(' ');
+if (args === '--version') { console.log('1.5.30'); process.exit(0); }
+if (args === 'acp --help') { console.error('Usage: agy acp [flags] --process-per-session'); process.exit(0); }
+if (args !== 'acp --process-per-session') process.exit(1);
+process.argv[2] = 'acpx-persistent-chat';
+await import(${JSON.stringify(fixture)});
+`, { mode: 0o700 });
 await writeFile(cli, `#!${process.execPath}\nif(process.argv.includes('--version')){console.log('gemini 1.2.3');process.exit(0)}\nprocess.argv[2]='acpx-persistent-chat';await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 await writeFile(otherCLI, `#!${process.execPath}\nif(process.argv.includes('--version')){console.log('opencode 2.0.0');process.exit(0)}\nprocess.argv[2]='chat-permissions';await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 
@@ -43,6 +52,7 @@ try {
   const env = cleanDesktopTestEnv({ ...process.env, HOME: home, CODEX_HOME: home, GEMINI_CLI_HOME: home, GEMINI_API_KEY: 'native-synthetic-gemini-key',
     AGENTSTUDIO_USER_DATA_DIR: profile, AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_MOCK_KEYCHAIN: '1' });
   for (const id of ['CODEX', 'CLAUDE', 'PI', 'GEMINI', 'OPENCODE']) env[`AGENTSTUDIO_${id}_BIN`] = id === 'GEMINI' ? cli : id === 'OPENCODE' ? otherCLI : '/missing-synthetic-assistant';
+  env.AGENTSTUDIO_AGY_BIN = agy;
   const packaged = process.env.AGENTSTUDIO_PACKAGED_APP;
   const open = async () => {
     application = await launchDesktopTest(_electron, { executablePath: packaged ? join(packaged, 'Contents/MacOS/AgentRoom') : require('electron'), args: packaged ? [] : [resolve('apps/desktop')], env, timeout: 30000 });
@@ -86,8 +96,22 @@ try {
   check('a cold desktop restart resumes the original provider session and sends only pending context');
 
   await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click();
+  await page.getByTestId('im-local-action-acp_antigravity-acp').click();
+  await expect(page.getByTestId('im-chat-info')).toContainText('Google Antigravity', { timeout: 20000 });
+  const agyThreadId = new URL(page.url()).searchParams.get('thread');
+  assert.ok(agyThreadId && agyThreadId !== threadId);
+  await api(`/threads/${agyThreadId}/messages`, { text: '独立的合成会话', clientId: 'native-agy' });
+  let agyThread;
+  await expect.poll(async () => { agyThread = await api(`/threads/${agyThreadId}`); return agyThread.runs.at(-1)?.status; }, { timeout: 20000 }).toBe('completed');
+  assert.equal(agyThread.runs.at(-1).localAgentId, 'acp_antigravity-acp');
+  assert.equal(agyThread.messages.at(-1).text, 'ACP 合成回复 · 第 1 轮');
+  assert.deepEqual((await api(`/threads/${threadId}`)).messages, thread.messages);
+  check('system Antigravity starts a separate ACP chat and leaves the original Gemini conversation intact');
+
+  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click();
   await page.getByTestId('im-local-action-opencode').click();
-  await expect(page.getByTestId('im-message-input')).toBeVisible();
+  await expect(page.getByTestId('im-chat-info')).toContainText('OpenCode', { timeout: 20000 });
+  await expect(page.getByTestId('im-message-input')).toBeEditable();
   const otherThreadId = new URL(page.url()).searchParams.get('thread'); assert.ok(otherThreadId);
   await page.getByTestId('im-message-input').fill('触发合成权限请求');
   await page.getByTestId('im-send').click();
