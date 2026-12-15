@@ -1,9 +1,11 @@
-import { t } from './i18n.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join, relative, sep, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { APIError, digest, terminal } from './store.mjs';
+import { APIError, digest, id, now, terminal } from './store.mjs';
+import { ExecutionDirectoryHost, directoryError } from './execution-directory-host.mjs';
 
+const locations = 'execution_location';
 const ownerId = 'self';
 const inherit = 'inherit';
 const cliAgents = new Set(['codex', 'claude', 'pi']);
@@ -24,11 +26,13 @@ async function exists(path) {
 }
 
 export class AgentExecutionProjects {
-  constructor(store, projects, enabled) {
+  constructor(store, projects, enabled, helper) {
+    this.host = new ExecutionDirectoryHost(helper);
     this.store = store;
     this.projects = projects;
     this.enabled = enabled;
     this.ownerScope = () => undefined;
+    this.busy = () => false;
   }
 
   assertEnabled() {
@@ -61,19 +65,111 @@ export class AgentExecutionProjects {
 
   async register(path, assertCurrent) {
     this.assertEnabled();
-    const checked = await this.projects.inspect(path);
+    const inspected = await this.projects.inspect(path);
+    const { root } = inspected;
+    const { current, identity } = await this.host.probe(root);
+    if (current.device !== inspected.device || current.inode !== inspected.inode) throw directoryError('changed');
     assertCurrent();
     return this.store.transaction(() => {
-      const project = this.projects.save(checked);
-      // Re-choosing the same folder must preserve its alias and grants.
-      if (!this.store.get(registry, project.id)) this.store.put(registry, { id: project.id, registration: randomUUID() });
-      return this.view(project);
+      const existing = this.store.list(locations).find(item => this.host.same(item.identity, identity) &&
+        this.store.get(registry, item.id));
+      if (existing) return this.view(this.recordLocation(this.project(existing.id), current, existing));
+      // Never attach a newly selected folder to a legacy ID or another
+      // independent project grant, even if every component of its path matches.
+      const project = this.store.put('project_resource', { id: id('project'), root,
+        device: current.device, inode: current.inode, name: basename(root), version: 1,
+        executionOnly: true, createdAt: now(), mode: 'read_only' });
+      this.store.put(registry, { id: project.id, registration: randomUUID() });
+      return this.view(this.recordLocation(project, current, { id: project.id, identity, revision: 0 }));
     });
+  }
+
+  recordLocation(project, current, previous) {
+    if (previous.revision && current.root === project.root && current.device === project.device) return project;
+    const revision = previous.revision + 1;
+    const at = now();
+    this.store.put(locations, { ...previous, revision, at });
+    this.store.put('execution_location_history', { id: project.id + ':' + revision, root: current.root, at });
+    return this.store.put('project_resource', { ...project, root: current.root, device: current.device });
+  }
+
+  async resolve(projectId) {
+    const project = this.project(projectId);
+    const saved = this.store.get(locations, projectId);
+    if (!saved || !project.executionOnly) throw directoryError('legacy');
+    const { current } = await this.host.probe(project.root, saved.identity);
+    return this.store.transaction(() => {
+      const latest = this.project(projectId);
+      const location = this.store.get(locations, projectId);
+      if (location?.revision !== saved.revision && (latest.root !== current.root || latest.device !== current.device)) {
+        throw directoryError('changed');
+      }
+      return this.recordLocation(latest, current, location);
+    });
+  }
+
+  async status(projectId) {
+    try {
+      await this.resolve(projectId);
+      return { available: true, state: 'ready', checkedAt: now() };
+    } catch (error) {
+      if (!error.directoryStatus && error.code !== 'working_directory_unavailable') throw error;
+      return { ...(error.directoryStatus || directoryError('changed').directoryStatus), checkedAt: now() };
+    }
+  }
+
+  recoverable(thread, run) {
+    if (!run?.workingProject || run.workingProject.remoteKey || run.directoryDispatch || run.status !== 'blocked' ||
+        run.deliveryState !== 'not_sent' || run.requiresReconciliation || run.stopUnconfirmed || run.cancelPending ||
+        run !== thread.runs.at(-1) || run.mode !== 'codex' || run.sharedGroup || run.workspaceTrigger || run.agentSchedule) return false;
+    const receipt = this.store.get('conversation_input', run.id);
+    if (receipt && !['prepared', 'not_sent'].includes(receipt.state)) return false;
+    // Older clients persisted this specific pre-launch failure without a code.
+    const legacy = run.workingProject.locationRevision === undefined && run.error === withRequestLocale({}, () => t('servererrors.directoryMoved'));
+    const contact = this.peer(thread);
+    return Boolean((run.directoryBlocked || legacy) && run.contactId === contact.id &&
+      bindingOf(contact) === run.workingProject.binding && contact.binding.localAgentId === run.localAgentId);
+  }
+
+  retryTarget(thread, run, projectId) {
+    if (!this.recoverable(thread, run)) throw changed();
+    return this.accept(thread, projectId);
+  }
+
+  async describe(scope, key) {
+    const selected = this.preference(scope, key).effectiveProject;
+    const status = selected && await this.status(selected.id);
+    const result = this.preference(scope, key);
+    if (result.effectiveProject?.id !== selected?.id) throw changed();
+    const thread = scope === 'threads' && this.store.require('thread', key);
+    const latest = thread && thread.runs.at(-1);
+    if (thread && this.recoverable(thread, latest)) result.retryRunId = latest.id;
+    if (selected) Object.assign(result.effectiveProject, status);
+    return result;
+  }
+
+  // Probe before acceptance, then compare the original choice again inside
+  // the message transaction. The worker independently rechecks at dispatch.
+  async preflight(thread, projectId) {
+    const selection = this.accept(thread, projectId);
+    if (selection) await this.resolve(projectId);
+  }
+
+  conflicts(left, right) {
+    if (!left || !right) return false;
+    if (left.projectId === right.projectId) return true;
+    const a = this.store.get('project_resource', left.projectId)?.root;
+    const b = this.store.get('project_resource', right.projectId)?.root;
+    if (!a || !b) return false;
+    const inside = path => !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+    return inside(relative(a, b)) || inside(relative(b, a));
   }
 
   view({ id, name, root }) {
     const record = this.store.get(registry, id);
-    return { id, name: record?.alias || name, root };
+    const location = this.store.get(locations, id);
+    return { id, name: record?.alias || name, root, locationRevision: location?.revision || 0,
+      locatedAt: location?.at };
   }
 
   // Only the active owner/host pair may use an explicitly enabled folder.
@@ -82,7 +178,7 @@ export class AgentExecutionProjects {
     const scope = this.ownerScope();
     if (!this.enabled || !scope) return [];
     return this.store.list(registry).flatMap(record => {
-      if (!record.grant || record.grant.scope !== scope) return [];
+      if (!record.grant || record.grant.scope !== scope || !this.store.get(locations, record.id)) return [];
       const project = this.store.get('project_resource', record.id);
       if (!project) return [];
       const name = this.view(project).name;
@@ -132,17 +228,18 @@ export class AgentExecutionProjects {
     return [...records.values()].flatMap(({ record, uses, busy }) => {
       const project = this.store.get('project_resource', record.id);
       if (!project) return [];
-      const revision = digest(JSON.stringify([record, uses, busy, scope]));
-      return [{ ...this.view(project), revision, busy, livePreferences: uses.map(use => use.id), shared: !!record.grant && record.grant.scope === scope,
+      const revision = digest(JSON.stringify([record, uses, busy, scope, this.store.get(locations, record.id)?.revision]));
+      return [{ ...this.view(project), revision, busy, livePreferences: uses.map(use => use.id), shared: !!record.grant && record.grant.scope === scope && !!this.store.get(locations, record.id),
         canShare: !!scope, uses: uses.map(({ id, name }) => (id.startsWith('contacts:') ? name + ' 默认' : name + ' 私聊')) }];
     });
   }
 
   async catalog() {
-    const entries = this.inventory();
-    return { projects: await Promise.all(entries.map(async ({ livePreferences: _local, ...entry }) => {
-      const available = await this.projects.target(entry.id, '', true).then(() => true, () => false);
-      return { ...entry, available };
+    this.assertEnabled();
+    const checks = new Map();
+    for (const record of this.store.list(registry)) checks.set(record.id, await this.status(record.id));
+    return { projects: this.inventory().map(({ livePreferences: _local, ...entry }) => ({
+      ...entry, ...checks.get(entry.id),
     })) };
   }
 
@@ -173,7 +270,7 @@ export class AgentExecutionProjects {
     } else if (action === 'enable' || action === 'disable') {
       const scope = this.ownerScope();
       if (action === 'enable') {
-        if (!scope || entry.shared) throw changed();
+        if (!scope || entry.shared || !this.store.get(locations, projectId)) throw changed();
         this.checkSharedName(projectId, entry.name);
       }
       this.store.put(registry, { ...record, grant: action === 'enable' ? { scope, nonce: randomUUID() } : null });
@@ -189,6 +286,7 @@ export class AgentExecutionProjects {
       }
       // Leave files, historical runs and other independent project grants alone.
       this.store.delete(registry, projectId);
+      this.store.delete(locations, projectId);
     } else throw invalid();
     return { ok: true };
   }
@@ -220,12 +318,10 @@ export class AgentExecutionProjects {
   }
 
   choices() {
-    const projects = new Map();
-    for (const { id } of this.store.list(registry)) {
+    return this.store.list(registry).flatMap(({ id }) => {
       const project = this.store.get('project_resource', id);
-      if (project && !projects.has(project.root)) projects.set(project.root, this.view(project));
-    }
-    return [...projects.values()];
+      return project ? [this.view(project)] : [];
+    }).sort((a, b) => Number(!a.locationRevision) - Number(!b.locationRevision));
   }
 
   accept(thread, projectId) {
@@ -233,11 +329,12 @@ export class AgentExecutionProjects {
     if (projectId !== this.effective(thread.id, contact)) {
       throw new APIError(409, 'working_directory_changed', t('servererrors.workingDirectoryChanged'));
     }
-    return projectId === null ? null : this.snapshot(contact, projectId);
+    return projectId === null ? null : { ...this.snapshot(contact, projectId),
+      source: this.selection('threads', thread.id, contact) === inherit ? 'agent' : 'thread' };
   }
 
   snapshot(contact, projectId) {
-    return { projectId: this.project(projectId).id, binding: bindingOf(contact), registration: this.store.get(registry, projectId).registration };
+    return { projectId: this.project(projectId).id, locationRevision: this.store.get(locations, projectId)?.revision || 0, binding: bindingOf(contact), registration: this.store.get(registry, projectId).registration };
   }
 
   authorize(thread, run) {
@@ -252,12 +349,14 @@ export class AgentExecutionProjects {
     return { project, contact };
   }
 
-  async directory(thread, run) {
+  async directory(thread, run, expected) {
     const { project } = this.authorize(thread, run);
-    const directory = await this.projects.target(project.id, '', true).catch(() => null);
-    if (!directory || String(directory.info.dev) !== project.device || String(directory.info.ino) !== project.inode) {
-      throw unavailable(t('servererrors.directoryMoved'));
+    const current = await this.resolve(project.id);
+    const directory = { path: current.root };
+    if (run.directorySessionRevision && this.store.require(locations, project.id).revision !== run.directorySessionRevision) {
+      throw directoryError('changed');
     }
+    if (expected && expected !== current.root) throw directoryError('changed');
     if (run.localAgentId === 'pi' && run.executionSnapshot?.runtime?.protocol !== 'acp') {
       // Pi migrates legacy project commands before it checks project trust.
       const [commands, prompts] = await Promise.all([
@@ -270,8 +369,26 @@ export class AgentExecutionProjects {
     return directory.path;
   }
 
+  dispatch(thread, run, workspace) {
+    return this.store.transaction(() => {
+      const { project } = this.authorize(thread, run);
+      const location = this.store.require(locations, project.id);
+      if (project.root !== workspace) throw directoryError('changed');
+      // A queued folder may have moved under another active root since scheduling.
+      if (this.busy(run)) throw new APIError(409, 'working_directory_busy', t('servererrors.directoryBusy'));
+      const launcher = this.host.launcher(workspace, location.identity);
+      this.store.updateThread(thread.id, item => {
+        const selected = item.runs.find(entry => entry.id === run.id);
+        if (selected?.status !== 'running' || selected.cancelPending || selected.directoryDispatch) throw changed();
+        selected.directoryDispatch = { at: now(), revision: location.revision, name: this.view(project).name };
+      });
+      return launcher;
+    });
+  }
+
   toolScope(thread, run) {
     const { project, contact } = this.authorize(thread, run);
+    if (run.directoryDispatch?.revision !== this.store.get(locations, project.id)?.revision) throw changed();
     return { projectId: project.id, version: project.version, audienceIds: [ownerId, contact.id],
       audienceBindings: { [ownerId]: bindingOf(null), [contact.id]: bindingOf(contact) } };
   }

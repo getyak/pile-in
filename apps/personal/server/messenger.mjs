@@ -456,12 +456,12 @@ export class Messenger {
     return this.store.transaction(() => this.appendAcceptedMessage(thread, body, validateInput, actorId, acceptedOptions));
   }
 
-  retryMessageRun(thread, run) {
+  retryMessageRun(thread, run, workingProject = run.workingProject) {
     const message = thread.messages.find(item => item.id === run.messageId);
     if (!message) fail(t('serverchat.message.sourceMissing'), 404, 'not_found');
     const retry = this.store.appendRun(thread, { ...message, mode: run.mode, localAgentId: run.localAgentId || 'codex',
       connectionId: run.connectionId, action: run.action, memoryIds: run.memoryIds, reuseMessageId: message.id, executionSnapshot: run.executionSnapshot,
-      workingProject: run.workingProject, contactId: run.contactId, contactSnapshot: run.contactSnapshot, participantSnapshot: run.participantSnapshot,
+      workingProject, managedOnce: run.managedOnce || (run.workingProject && workingProject === null), contactId: run.contactId, contactSnapshot: run.contactSnapshot, participantSnapshot: run.participantSnapshot,
       conversationSnapshot: run.conversationSnapshot, visibleAfterMessageId: run.visibleAfterMessageId, responsePolicy: run.responsePolicy,
       imPolicy: run.imPolicy, participantMemberships: run.participantMemberships, connectionIdentityId: run.id });
     if (run.artifactHandoff) retry.artifactHandoff = run.artifactHandoff;
@@ -480,7 +480,7 @@ export class Messenger {
     return { threadId: accepted.id, runId: accepted.runs.at(-1).id };
   }
 
-  appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, taskPlan, workingProject, ownerArtifactHandoff,
+  appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, taskPlan, workingProject, managedOnce, ownerArtifactHandoff,
     deferredExecutionKey, resumeMessageId }) {
     if (thread.taskTeam?.finishedAt) fail(t('serverchat.task.finished'), 409, 'task_team_finished');
     if (thread.purpose === 'roomie') fail(t('serverchat.config.openFromGuide'), 409, 'roomie_route');
@@ -576,7 +576,8 @@ export class Messenger {
       }
       const prepared = { ...input, resourceLinksSnapshot: deviceRequest ? [] : (thread.resourceLinkIds || (thread.kind === 'direct' ? contact.resourceLinkIds : []) || []).slice(0,20).map(id => this.store.get('workspace_link', id)).filter(Boolean).map(({ id, label, url }) => ({ id, label, url })), ...(contact.execution ? { executionSnapshot: structuredClone(contact.execution) } : {}), contactId: contact.id, contactSnapshot,
         ...(workingProject ? { workingProject } : {}),
-        ...((!workingProject && ['codex', 'pi'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
+        ...(managedOnce && { managedOnce: true }),
+        ...((!managedOnce && !workingProject && ['codex', 'pi'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
         imPolicy: { allowSilence: !artifactHandoff && !plan && (thread.responsePolicies[contact.id] !== 'always') && (thread.allowSilence ?? imSettings(this.store).allowSilence), allowReactions: !artifactHandoff && !plan },
         ...(plan ? { groupStage: stage, groupTask: { instruction, step: index + 1, total: plan.total,
           ...(taskPlan ? { sharePrevious, shareAttachments } : {}) }, preservePending: true } : {}),

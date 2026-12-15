@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { copyFileSync, mkdirSync } from "node:fs";
 import react from "@vitejs/plugin-react";
@@ -36,6 +37,7 @@ export default defineConfig({
     plugins: [{
       name: "agentstudio-personal-runtime",
       buildStart() {
+        this.addWatchFile(resolve(__dirname, "src/native/working-directory.c"));
         this.addWatchFile(resolve(__dirname, "resources/icon.png"));
         for (const file of federatedRuntimeFiles) this.addWatchFile(resolve(__dirname, "../personal/server", file));
         for (const file of friendsRuntimeFiles) this.addWatchFile(resolve(__dirname, "../personal/server", file));
@@ -43,6 +45,7 @@ export default defineConfig({
         this.addWatchFile(resolve(__dirname, "../personal/server/guide-name.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/agent-workspaces.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/agent-execution-projects.mjs"));
+        this.addWatchFile(resolve(__dirname, "../personal/server/execution-directory-host.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/cc-switch.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/contact-labels.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/contact-label-name.mjs"));
@@ -56,12 +59,17 @@ export default defineConfig({
         copyFileSync(resolve(__dirname, "resources/icon.png"), resolve(mainOutput, "app-icon.png"));
         const output = resolve(mainOutput, "personal");
         mkdirSync(output, { recursive: true });
+        if (process.platform === "darwin") {
+          execFileSync("/usr/bin/xcrun", ["clang", "-O2", "-Wall", "-Werror",
+            resolve(__dirname, "src/native/working-directory.c"), "-o", resolve(output, "working-directory-host")]);
+        }
         for (const file of federatedRuntimeFiles) copyFileSync(resolve(__dirname, "../personal/server", file), resolve(output, file));
         for (const file of friendsRuntimeFiles) copyFileSync(resolve(__dirname, "../personal/server", file), resolve(output, file));
         copyFileSync(resolve(__dirname, "../personal/server/workspace-guide.mjs"), resolve(output, "workspace-guide.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/guide-name.mjs"), resolve(output, "guide-name.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/agent-workspaces.mjs"), resolve(output, "agent-workspaces.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/agent-execution-projects.mjs"), resolve(output, "agent-execution-projects.mjs"));
+        copyFileSync(resolve(__dirname, "../personal/server/execution-directory-host.mjs"), resolve(output, "execution-directory-host.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/cc-switch.mjs"), resolve(output, "cc-switch.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/contact-labels.mjs"), resolve(output, "contact-labels.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/contact-label-name.mjs"), resolve(output, "contact-label-name.mjs"));

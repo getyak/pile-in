@@ -20,7 +20,7 @@ export function callerProjectReceipt(store, callId) {
 
 export async function selectedCallerProject(store, directory) {
   const checked = await new ProjectResources(store).inspect(directory);
-  const project = store.list('project_resource').find(project => sameProject(project, checked));
+  const project = store.list('project_resource').find(project => !project.executionOnly && sameProject(project, checked));
   if (!project) throw denied();
   return project;
 }

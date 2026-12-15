@@ -135,3 +135,24 @@
 .caller-folder-review summary { color: var(--im-ink); cursor: pointer; font-weight: 550; }
 .caller-folder-review details[open] summary { margin-bottom: 12px; }
 .caller-folder-review pre { margin: 4px 0 10px; padding: 9px; border-radius: 6px; background: var(--im-well); color: var(--im-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+
+.im-directory-recovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 0;
+  color: var(--im-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.im-directory-recovery button {
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: var(--im-blue);
+  font: inherit;
+  cursor: pointer;
+}
+.im-directory-recovery button:disabled { opacity: .55; cursor: default; }
+.im-directory-recovery button:hover:not(:disabled) { text-decoration: underline; }

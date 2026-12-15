@@ -198,13 +198,15 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
   if (checkDirectory) for (const file of staged.files) file.displayPath = file.path;
   if (checkDirectory || run.workspaceTrigger || assertDeviceAccess || toolSession || (run.localAgentId && run.localAgentId !== 'codex') || run.executionSnapshot) {
     const deps = { commands: { codex: options.codexCommand || 'codex' }, ...(options.localAgentDeps || {}) };
-    const beforeDispatch = checkDirectory || (run.workspaceTrigger ? () => options.agentWorkspaces.assertLifecycleDispatch(thread.id, run.id) : undefined);
+    const beforeDispatch = checkDirectory ? () => options.executionProjects.directory(thread, run, workspace) : (run.workspaceTrigger ? () => options.agentWorkspaces.assertLifecycleDispatch(thread.id, run.id) : undefined);
     let isolated;
     try {
     if (beforeDispatch) await beforeDispatch();
     if (run.projectSnapshot?.executorFingerprints?.[run.localAgentId]) { const identity = await (options.roomieBindingIdentity || agentBindingIdentity)(run.localAgentId, deps); store.put('local_binding_identity', { id: run.localAgentId, fingerprint: identity }); if (identity !== run.projectSnapshot.executorFingerprints[run.localAgentId]) throw new APIError(409, 'binding_changed', t('serverrun.run.bindingChanged')); }
     if ((run.sharedGroup || run.projectSnapshot) && run.localAgentId === 'codex') isolated = await (options.guestSession || guestCodexSession)(workspace, deps);
-    return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId,
+    const commitDirectory = checkDirectory ? () => options.executionProjects.dispatch(thread, run, workspace) : undefined;
+    if (options.executeLocalAgent) commitDirectory?.();
+    return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId, commitDirectory: options.executeLocalAgent ? undefined : commitDirectory,
       prompt, mediaFiles: staged.files,
       workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess, onEvent: event => { if (event.type === 'progress') onProgress?.(event); },
       ...(run.sharedGroup || run.projectSnapshot ? { isolateUserContext: true } : {}),
@@ -229,6 +231,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
     }).catch(error => {
       const interrupted = ['aborted', 'output_limit', 'acp_output_limit', 'timeout', 'stop_unconfirmed'].includes(error.code);
       const failure = new APIError(503, interrupted ? 'codex_interrupted' : (error.code || 'local_agent_failed'), error.message || t('serverrun.run.localAgentNoResult'));
+      if (error.directoryStatus) failure.directoryStatus = error.directoryStatus;
       if (error.codexTurnFailed) failure.codexTurnFailed = true;
       failure.stopUnconfirmed = error.code === 'stop_unconfirmed';
       throw failure;
@@ -593,6 +596,12 @@ export class PersonalWorker {
 
   exclusive(thread, run) { return Boolean(run.collaboration) || (!run.contactId && thread.purpose !== 'agent_onboarding'); }
 
+  directoryBusy(run) {
+    return run.workingProject && [...this.active.values()].some(job =>
+      job.runId !== run.id && job.project && (job.writer || run.executionSnapshot?.runtime?.protocol === 'acp') &&
+      this.options.executionProjects.conflicts(job.project, run.workingProject));
+  }
+
   canStart(thread, run, threads) {
     if (thread.purpose === matrixOwnAgentPurpose && !this.options.matrixOwnAgent) return false;
     if (thread.federatedAgentScope && !this.options.federatedAgentHost?.canDispatch(thread, run)) return false;
@@ -600,6 +609,7 @@ export class PersonalWorker {
     if (thread.friendAgentGrant && !this.options.friendsAgentCanDispatch(thread)) return false;
     const lane = this.lane(thread, run), exclusive = this.exclusive(thread, run);
     if ([...this.active.values()].some(job => job.exclusive || exclusive || job.lane === lane)) return false;
+    if (this.directoryBusy(run)) return false;
     if (this.transportBlocked(thread, run, threads)) return false;
     return true;
   }
@@ -635,7 +645,8 @@ export class PersonalWorker {
           this.notify({ threadId: thread.id }); continue;
         }
         if (this.options.agentScheduler?.beforeRun(thread, run) === false) continue;
-        const job = { threadId: thread.id, runId: run.id, controller: new AbortController(), lane: this.lane(thread, run), exclusive: this.exclusive(thread, run) };
+        const job = { threadId: thread.id, runId: run.id, project: run.workingProject,
+          writer: run.executionSnapshot?.runtime?.protocol === 'acp', controller: new AbortController(), lane: this.lane(thread, run), exclusive: this.exclusive(thread, run) };
         this.active.set(run.id, job);
         job.promise = this.runOne(thread, run, job).finally(() => { this.active.delete(run.id); this.wake?.(); });
       }
@@ -674,6 +685,13 @@ export class PersonalWorker {
           });
           return;
         }
+        if (error.code === 'working_directory_busy' && !job.controller.signal.aborted) {
+          this.change(thread.id, run.id, (_item, selected) => {
+            selected.status = 'queued';
+            delete selected.startedAt;
+          });
+          return;
+        }
         if (error.code === 'cancelled' && this.conversations.confirmLocalStop(thread.id,run.id)) {
           this.notify({ threadId:thread.id });
           return;
@@ -699,6 +717,9 @@ export class PersonalWorker {
         this.change(thread.id, run.id, (item, selected) => {
           const uncertain = conversationUnknown || selected.deliveryState === 'sending' || selected.deliveryState === 'delivered' || error.code === 'codex_interrupted' || this.closed;
           selected.status = uncertain && selected.mode !== 'local' ? 'unknown' : 'blocked';
+          if (selected.workingProject && !selected.directoryDispatch && error.directoryStatus) {
+            selected.directoryBlocked = error.directoryStatus.reason;
+          }
           selected.error = uncertain && selected.mode === 'connection' ? '远端执行结果未知。已保留核查信息，不会自动重复提交。' : error.message || '任务被中断';
           selected.finishedAt = now();
           delete selected.remoteReconnecting;
@@ -736,7 +757,7 @@ export class PersonalWorker {
 
   async prepareConversation(thread,run,nativeTools,signal) {
     const isACP = thread.kind === 'direct' && run.executionSnapshot?.runtime?.protocol === 'acp';
-    if((!isACP && !['pi','codex'].includes(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
+    if(run.managedOnce || (!isACP && !['pi','codex'].includes(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
     // Pi's pinned receipt binds the exact user text. A CLI media turn uses
     // file arguments and a turn-specific attachment context outside that format.
     if (!isACP && run.localAgentId === 'pi' && thread.messages.find(message => message.id === run.messageId)?.attachments?.some(attachment => attachment.media)) return null;
@@ -745,6 +766,11 @@ export class PersonalWorker {
     if(this.options.executeLocalAgent && !override){if(this.store.get('conversation_input',run.id))throw new APIError(409,'conversation_capability_changed',t('serverrun.run.conversationAdapterChanged'));return null;}
     const adapter=isACP ? {id:'acp',version:1} : await (override || (isCodex ? conversationCodexCapability : conversationPiCapability))({deps:this.options.localAgentDeps || {},executionSnapshot:run.executionSnapshot,signal});
     if(!adapter){if(this.store.get('conversation_input',run.id))throw new APIError(409,'conversation_capability_changed',t('serverrun.run.conversationCapabilityChanged'));return null;}
+    if (isACP && run.workingProject && !run.directorySessionRevision) {
+      await this.options.executionProjects.directory(thread, run);
+      run.directorySessionRevision = this.store.require('execution_location', run.workingProject.projectId).revision;
+      this.change(thread.id, run.id, (_item, selected) => { selected.directorySessionRevision = run.directorySessionRevision; });
+    }
     const context=threadContext(this.store,thread,run,this.options.creationService);
     const binding=this.store.get('conversation_binding',digest(`${thread.id}\n${run.contactId}`));
     const previous=binding && this.store.get('conversation_session',binding.sessionId);

@@ -7,7 +7,13 @@ import { desktopBridge } from "./native";
 import { OtherWorkspaceDirectories } from "./OtherWorkspaceDirectories";
 import "./working-directory.css";
 
-export type Project = { id: string; name: string; root: string };
+export type Project = { id: string; name: string; root: string; available?: boolean;
+  state?: "ready" | "offline" | "denied" | "needs_confirmation"; locationRevision?: number; locatedAt?: string };
+export function directoryHint(project: Project) {
+  const key = project.state === "offline" ? "workdirs.recovery.offline" :
+    project.state === "denied" ? "workdirs.recovery.denied" : "workdirs.recovery.confirm";
+  return t(key, { name: project.name });
+}
 type Entry = Project & {
   revision: string; busy: boolean; available: boolean; canShare: boolean; shared: boolean; uses: string[];
 };
@@ -119,6 +125,9 @@ export function WorkingDirectories() {
           <small>{!item.available ? t("workdirs.entry.needsReselect") : item.busy ? t("workdirs.entry.inUse") : item.shared ? t("workdirs.entry.crossDevice") : ""}</small><ChevronDown size={14} />
         </button>
         {open && <div className="im-dir-detail">
+          {!item.available && <small>{directoryHint(item)}</small>}
+          {item.locatedAt && <small>{t("workdirs.recovery.located", {
+            time: new Date(item.locatedAt).toLocaleString(), revision: item.locationRevision ?? 0 })}</small>}
           {item.uses.length > 0 && <small>{t("workdirs.entry.usedBy", { uses: item.uses.join(t("creation.listSeparator")) })}</small>}
           {confirm?.source.id === item.id && confirm.source.revision === item.revision ? <>
             <p>{confirm.target ? <>{t("workdirs.entry.moveTo")}<strong>{confirm.target.name}</strong><small className="im-dir-path">{confirm.target.root}</small></> :

@@ -334,6 +334,7 @@ export class PersonalStore {
       ...(input.resourceLinksSnapshot ? { resourceLinksSnapshot: structuredClone(input.resourceLinksSnapshot) } : {}),
       ...(input.projectSnapshot ? { projectSnapshot: structuredClone(input.projectSnapshot) } : {}),
       ...(input.workingProject ? { workingProject: structuredClone(input.workingProject) } : {}),
+      ...(input.managedOnce && { managedOnce: true }),
       ...(input.sharedGroup ? { sharedGroup: structuredClone(input.sharedGroup) } : {}),
       ...(input.groupOrigin ? { groupOrigin: structuredClone(input.groupOrigin) } : {}),
       ...(input.groupTask ? { groupTask: structuredClone(input.groupTask) } : {}),
@@ -403,7 +404,14 @@ export class PersonalStore {
           run.requiresReconciliation = true;
         }
         const input=this.get('conversation_input',run.id);
-        if(input && !run.cancelPending && !run.stopUnconfirmed){run.status='queued';run.phase=input.state==='prepared'?'prepare':'conversation_reconcile';delete run.finishedAt;delete run.error;this.event(thread,'recovery','核对原会话回执；已发送的输入不会重发',{runId:run.id});changed=true;continue;}
+        const dispatchedWithoutReceipt = run.directoryDispatch && ['prepared', 'not_sent'].includes(input?.state);
+        if(input && !dispatchedWithoutReceipt && !run.cancelPending && !run.stopUnconfirmed){run.status='queued';run.phase=input.state==='prepared'?'prepare':'conversation_reconcile';delete run.finishedAt;delete run.error;this.event(thread,'recovery','核对原会话回执；已发送的输入不会重发',{runId:run.id});changed=true;continue;}
+        if (run.workingProject?.locationRevision > 0 && run.status === 'running' && !run.directoryDispatch &&
+            run.deliveryState === 'not_sent' && !run.cancelPending && !run.stopUnconfirmed && !run.requiresReconciliation) {
+          run.status = 'queued'; run.phase = 'prepare'; delete run.startedAt; delete run.error;
+          this.event(thread, 'recovery', '恢复尚未派发的目录任务，重新核实原目录', { runId: run.id });
+          changed = true; continue;
+        }
         const unclaimed = thread.decisions.find(item => item.runId === run.id && !['provider_approval', 'chat_action', 'acp_permission'].includes(item.kind) && item.state === 'decided' && item.decision?.choice === 'approve');
         if (run.mode === 'connection' && run.remoteToolRound > 0 && run.remoteToolResults?.length === run.remoteToolRound
           && run.remoteRounds?.length === run.remoteToolRound && run.phase === 'prepare' && run.deliveryState === 'not_sent'

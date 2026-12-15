@@ -50,6 +50,7 @@ export function canContinueCodexChat(thread: Thread, run: Run) {
 }
 
 export function runRecovery(run: Run) {
+  if (run.directoryBlocked && run.status === "blocked") return null;
   if (run.contextDispatch?.receiptState === "closed_without_reply") return null;
   if (confirmedRemoteFailure(run)) return run.groupTask ? null : { action: "details", label: t("runs.recovery.viewRecords") };
   const hasReceipt = run.externalTaskId || run.contextDispatch && ["unknown", "result_received"].includes(run.contextDispatch.receiptState);
@@ -81,8 +82,8 @@ function receiptSummary(receipt: unknown): ReceiptSummary | null {
     readback: readback === true ? t("runs.receipt.readbackMatch") : readback === false ? t("runs.receipt.readbackMismatch") : undefined,
   };
 }
-export function ConversationDetails({ thread, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
-  thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
+export function ConversationDetails({ thread, directoryRetryId, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
+  directoryRetryId?: string; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
@@ -99,12 +100,14 @@ export function ConversationDetails({ thread, contacts, connections, busy, onClo
       <section><h3><History size={17} />{t("runs.details.runs")}<span>{thread.runs.length}</span></h3>
         {thread.runs.map(run => {
           const state = workspaceMessages.has(run.messageId) ? localWorkspaceRunActivity(run) : undefined;
-          const action = ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
+          const action = run.id !== directoryRetryId && ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
           const recovery = state === "needs-check" && action?.action === "retry" ? null : action;
           const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || t("runs.details.agentFallback")).label : runLabel(run);
           return <div key={run.id} className="im-execution-record" data-testid="im-execution-record">
           <div className="im-execution-heading"><strong>{run.contactSnapshot?.name || (run.mode === "local" ? t("runs.details.localName") : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || t("runs.details.connectionFallback") : t("runs.details.assistantName"))}</strong><span>{label}</span></div>
           <time>{dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(run.createdAt))}</time>
+          {run.directoryDispatch && <p>{t("workdirs.recovery.dispatch", run.directoryDispatch)}</p>}
+          {run.managedOnce && <p>{t("workdirs.picker.managedDirectory")}</p>}
           {run.error && <p className="im-error">{run.error}</p>}
           {recovery && recovery.action !== "details" && <button className="im-text-button" disabled={busy === run.id} onClick={() => onRun(run, recovery.action)}>{recovery.label}</button>}
           {canContinueCodexChat(thread, run) && <button className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
