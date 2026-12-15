@@ -433,7 +433,9 @@ function Messenger() {
   const currentLocalChat = useRef(localChatId); currentLocalChat.current = localChatId;
   const ownerDirectChat = Boolean(selected && thread?.id === selected && isOwnerDirectChat(thread));
   const handoffDraftActive = Boolean(draft.artifactHandoff || draft.pending?.body.artifactHandoff);
-  const workingDirectoryPath = !handoffDraftActive && desktop?.chooseExecutionProject && localChatId && ownerDirectChat && supportsWorkingDirectory(directContact)
+  // Opening a Friends chat or group keeps the previous local thread selected in the background.
+  const workingDirectoryPath = !friendsChat && !friendsOpen && !roomieOpen && !handoffDraftActive &&
+    desktop?.chooseExecutionProject && localChatId && ownerDirectChat && supportsWorkingDirectory(directContact)
     ? `/threads/${selected}/working-directory` : undefined;
   const workingDirectory = useWorkingDirectory(workingDirectoryPath,
     directContact?.binding?.type === "local" ? `${directContact.id}/${directContact.binding.localAgentId}` : undefined);
@@ -2459,7 +2461,7 @@ function Messenger() {
       onApprovals={() => { setProfileId(null); setGroupEditor(null); setMeOpen(false); switchScreen("approvals"); setApprovalAgentId(profileContact.id); }}
       onOpenThread={id => { setProfileId(null); setGroupEditor(null); setMeOpen(false); openThread(id); }} />}
     {contactEditor && <ContactEditor contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen("contacts"); setMobileDetail(true); }} />}
-    {details && thread && <ConversationDetails directoryRetryId={directoryRetry?.id} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
+    {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
       inviteFriend={groupEditor !== "new" && groupEditor?.id === thread.id ? groupInviteFriend : undefined}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setGroupInviteFriend(undefined); }} />}

@@ -85,6 +85,33 @@ try {
   assert.equal((await api(path + '/working-directory')).selection, first.id);
   assert.deepEqual(calls, []);
 
+  // Opening Friends covers the local chat but leaves its thread selected. Delay the save response
+  // until then, so a stale click cannot submit the message in the background.
+  const saved = Promise.withResolvers(), release = Promise.withResolvers();
+  const directoryUrl = origin + '/api' + path + '/working-directory';
+  await page.route(directoryUrl, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    saved.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  choose = () => ({ projectId: second.id });
+  await button.click();
+  await saved.promise;
+  await ui('new').click();
+  await ui('new-contact').click();
+  await ui('local-add-friend').click();
+  await expect(button).toHaveCount(0);
+  const delivered = page.waitForResponse(directoryUrl);
+  release.resolve();
+  await delivered;
+  await page.unroute(directoryUrl);
+  await page.keyboard.press('Escape');
+  await expect(ui('directory-resend')).toBeEnabled();
+  assert.equal(latest().runs.length, 1);
+  assert.deepEqual(calls, []);
+
   // A double click must open one chooser. Continuing must not send the newer draft.
   const selection = Promise.withResolvers();
   let opens = 0;

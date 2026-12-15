@@ -366,6 +366,10 @@ test('reselection can redirect a legacy pre-launch failure, never an uncertain o
   assert.deepEqual(history.directoryFailureIds, [accepted.id]);
   assert.equal(history.retryRunId, undefined);
   assert.equal((await f.request(path + '/retry', retry)).status, 409);
+  const stale = await f.request(path + '/retry', { runId: accepted.id });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.error.code, 'directory_conflict');
+  assert.equal(store.require('thread', f.thread.id).runs.length, 2);
   assert.equal(f.executions.length, 1);
 });
 
