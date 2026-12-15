@@ -282,6 +282,7 @@ try {
   const { id } = desktopAttachment.content.parts[0];
   const original = await peerAction('media-read', { code: owner.code, actorCode: peer.code, messageId: desktopAttachment.id, id });
   assert.deepEqual(Buffer.from(original.base64, 'base64'), photo);
+  await expect.poll(() => fileCard.getByTestId('chat-inline-image').evaluate(element => element.naturalWidth), timeout).toBeGreaterThan(0);
   await fileCard.click();
   const image = mac.getByRole('dialog', { name: 'Mac original.png' }).getByRole('img', { name: 'Mac original.png' });
   await expect.poll(() => image.evaluate(element => element.naturalWidth), timeout).toBeGreaterThan(0);

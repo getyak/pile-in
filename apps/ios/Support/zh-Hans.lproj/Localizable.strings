@@ -962,3 +962,5 @@
 "Deletion requested" = "已受理注销申请";
 "Pile In will delete your account and associated data within 7 days. This cannot be undone. Copies saved by others or on independent Matrix servers may remain." = "Pile In 会在 7 天内删除你的账号及相关数据，操作无法撤销。其他人或独立 Matrix 服务器保存的副本可能仍会保留。";
 "You will be signed out. This request permanently deletes your account within 7 days." = "提交申请后你将退出登录。账号将在 7 天内永久删除。";
+"Play audio" = "播放音频";
+"Pause audio" = "暂停音频";

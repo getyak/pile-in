@@ -43,12 +43,11 @@ struct RoomChatView: View {
     @State private var quickPhoto: PhotosPickerItem?
     @State private var directFile: RoomDirectFile?
     @State private var directFileURL: URL?
-    @State private var directAttempt: UUID?
     @State private var fileError: String?
     @State private var pickingScope: RoomFriendsHistoryContext.Scope?
 
     private var directScope: RoomFriendsHistoryContext.Scope? {
-        chat.kind == .friend ? store.friendMediaScope(in: chat) : nil
+        store.friendMediaScope(in: chat)
     }
     @State private var visibleTailID: String?
     @State private var visibleAgentReplies: Set<String> = []
@@ -68,7 +67,6 @@ struct RoomChatView: View {
     @State private var photoDraft: RoomFriendPhoto?
     @State private var photoDraftScope: RoomFriendImageScope?
     @State private var photoCaption = ""
-    @State private var photoSend = RoomChatPhotoSend()
     @State private var photoViewer = RoomChatPhotoViewer()
     @State private var photoError: String?
     @State private var mediaPreviewURL: URL?
@@ -100,6 +98,7 @@ struct RoomChatView: View {
         let previousTime: Date?
         var next: RoomMessage? = nil
         var pending: RoomStore.PendingFriendsText? = nil
+        var media: RoomStore.PendingMedia? = nil
         var waitingForAgentReceipt = false
 
         var id: String { message.timelineID }
@@ -349,7 +348,6 @@ struct RoomChatView: View {
                 .background(chat.kind == .friend ? Color(uiColor: .systemBackground) : RoomTheme.page)
             }
         }
-        .task(id: RoomChatPhotoTaskKey(scope: photoScope, attempt: photoSend.attempt)) { await sendPhoto(scroll: scroll) }
         .task(id: textAttachmentSendAttempt) { await sendTextAttachments(scroll: scroll) }
         .task(id: excerptAttempt) {
             guard let attempt = excerptAttempt else { return }
@@ -684,12 +682,6 @@ struct RoomChatView: View {
                 clearTextAttachmentDraft()
             }
         }
-        .task(id: photoScope) {
-            guard let scope = photoScope, photoDraft == nil, let request = store.pendingPhoto(in: chat, scope: scope) else { return }
-            photoDraft = request.photo
-            photoDraftScope = scope
-            photoSend.request = request
-        }
         .task(id: textAttachmentScope) {
             guard let scope = textAttachmentScope, textAttachmentDraft.files.isEmpty,
                   let pending = store.pendingTextAttachmentDraft(in: chat, scope: scope) else { return }
@@ -713,14 +705,6 @@ struct RoomChatView: View {
         } onCancellation: {
             if textFilePickerID == pickerID { textFilePickerID = nil }
         }
-        .task(id: directScope) {
-            if let retry = store.directRetry(in: chat), directFile == nil {
-                directFile = retry
-                draft = retry.caption ?? draft
-                replyTarget = store.messages[chat.id]?.first { $0.id == retry.replyID }
-                fileError = String(localized: "Couldn’t confirm the upload. Retry to resume.")
-            }
-        }
         .onChange(of: quickPhoto) { _, item in
             guard let item, canPickPhoto, isActiveChat else { return }
             quickPhoto = nil
@@ -728,12 +712,9 @@ struct RoomChatView: View {
             photoSelection = .picker(item)
         }
         .task(id: directFileURL) { await prepareDirectFile() }
-        .task(id: directAttempt) { await uploadDirectFile() }
         .onChange(of: directScope) { _, _ in
-            if directAttempt != nil { sending = false }
             directFile = nil
             directFileURL = nil
-            directAttempt = nil
             fileError = nil
         }
         .task(id: textFileImport?.id) { await importTextFiles() }
@@ -935,7 +916,7 @@ struct RoomChatView: View {
 
     private func timeline(scroll: ScrollViewProxy, tailID: String?, loadingOlder: Bool,
                           rows: [TimelineRow]) -> some View {
-        let firstPending = rows.first { $0.pending != nil }?.pending
+        let firstPending = rows.first { $0.pending != nil || $0.media != nil }?.pending
         let offersExcerpt = canOfferAgentExcerpt
         return LazyVStack(spacing: 9) {
             if let context = historyContext { olderHistoryControl(context, loading: loadingOlder) }
@@ -958,7 +939,10 @@ struct RoomChatView: View {
                     }
                     RoomChatTimestampRow(date: entry.message.time, reveal: timestampReveal) {
                         VStack(spacing: 5) {
-                            if let send = entry.pending {
+                            if let media = entry.media {
+                                RoomPendingMediaRow(item: media, retry: { store.startFriendsText(in: chat, retryID: media.id) },
+                                                    discard: { store.discardMedia(media, in: chat) })
+                            } else if let send = entry.pending {
                                 pendingTextBubble(send, entry: entry, isFirst: send.id == firstPending?.id, scroll: scroll)
                                 if send.id == firstPending?.id, send.id != rows.last?.pending?.id,
                                    !send.isSending, send.requiresReview || send.submission.attempted || send.submission.rejection != nil {
@@ -1059,16 +1043,6 @@ struct RoomChatView: View {
 
     @ViewBuilder
     private var pendingAttachmentAndExcerptRows: some View {
-        if let scope = photoScope, photoDraftScope == scope, let request = photoSend.request,
-           !messages.contains(where: { $0.outgoingClientID == request.clientID }) {
-            localSendPreview {
-                if let preview = UIImage(data: request.photo.jpeg) {
-                    Image(uiImage: preview).resizable().scaledToFit().frame(maxWidth: 180, maxHeight: 180)
-                        .accessibilityLabel("Pending photo")
-                }
-                if !request.caption.isEmpty { Text(request.caption) }
-            }
-        }
         if let scope = textAttachmentScope, textAttachmentDraftScope == scope, let request = textAttachmentDraft.pending {
             localSendPreview {
                 Text(request.text)
@@ -1116,6 +1090,7 @@ struct RoomChatView: View {
             rows.append(TimelineRow(message: preview, previous: previous, previousTime: previousTime,
                                     waitingForAgentReceipt: true))
         }
+        let firstLocal = rows.count
         if !pendingText.isEmpty {
             let confirmed = Set(rows.map(\.id))
             for pending in pendingText {
@@ -1132,9 +1107,25 @@ struct RoomChatView: View {
                 previousTime = item.createdAt
             }
         }
+        let transfers = store.pendingMedia(in: chat)
+        for item in transfers {
+            let message = RoomMessage(id: item.id, text: item.file.caption ?? "", sender: store.session?.name ?? "",
+                                      isMine: true, time: item.createdAt, outgoingClientID: item.id, replyTo: item.file.replyID)
+            guard !rows.contains(where: { $0.id == message.timelineID }) else { continue }
+            rows.append(TimelineRow(message: message, previous: nil, previousTime: nil, media: item))
+        }
+        if !transfers.isEmpty {
+            let local = rows[firstLocal...].sorted { ($0.message.time ?? .distantPast) < ($1.message.time ?? .distantPast) }
+            rows.removeSubrange(firstLocal...)
+            for item in local {
+                let before = rows.last?.message
+                rows.append(TimelineRow(message: item.message, previous: before, previousTime: before?.time,
+                                        pending: item.pending, media: item.media))
+            }
+        }
         for index in rows.indices.dropLast() {
             let next = rows[index + 1]
-            if next.pending == nil, !next.waitingForAgentReceipt {
+            if next.pending == nil, next.media == nil, !next.waitingForAgentReceipt {
                 rows[index].next = next.message
             }
         }
@@ -1482,7 +1473,7 @@ struct RoomChatView: View {
     }
 
     private func canQuote(_ message: RoomMessage) -> Bool {
-        guard isActiveChat, !sending, directFile?.caption == nil, photoSend.request == nil, store.sharedReadOnlyNotice(chat) == nil else { return false }
+        guard isActiveChat, !sending, store.sharedReadOnlyNotice(chat) == nil else { return false }
         if chat.kind != .agent { return store.supportsFriendReplies }
         return excerpt == nil && textAttachmentDraft.pending == nil && !message.text.isEmpty
     }
@@ -1538,7 +1529,7 @@ struct RoomChatView: View {
                         Image(systemName: "xmark").frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
-                    .disabled(sending || photoSend.request != nil || directFile?.caption != nil)
+                    .disabled(sending)
                     .accessibilityLabel("Remove quote")
                     .accessibilityIdentifier("room-cancel-reply")
                 }
@@ -1625,13 +1616,16 @@ struct RoomChatView: View {
 
     private var photoDraftRow: some View {
         HStack(spacing: 8) {
+            if let photoDraft, let preview = UIImage(data: photoDraft.jpeg) {
+                Image(uiImage: preview).resizable().scaledToFit().frame(maxWidth: 68, maxHeight: 52)
+                    .clipShape(.rect(cornerRadius: 9))
+            }
             Label("Photo attached", systemImage: "photo")
                 .font(.subheadline)
             Spacer(minLength: 4)
             Button {
                 // An explicit removal restores the caption to the ordinary draft.
-                draft = photoSend.request?.caption ?? photoCaption
-                if let id = photoSend.request?.clientID { store.finishPendingPhoto(id, in: chat) }
+                draft = photoCaption
                 discardPhotoDraft()
                 composerFocused = true
             } label: {
@@ -1672,7 +1666,7 @@ struct RoomChatView: View {
         let sessionID = store.accountSessionID
         let excerptSending = excerptAttempt != nil || excerptSubmission != nil
         let text = excerptSending ? Binding.constant("") : photoDraft == nil ? $draft : $photoCaption
-        let editable = directFile?.caption == nil && photoSend.request == nil && textAttachmentDraft.pending == nil && excerptSubmission == nil && excerptAttempt == nil
+        let editable = textAttachmentDraft.pending == nil && excerptSubmission == nil && excerptAttempt == nil
         let showSend = sending || directFile != nil || photoDraft != nil || !textAttachmentDraft.files.isEmpty || !text.wrappedValue.isEmpty || !editable || isComposing
         return HStack(alignment: .bottom, spacing: 0) {
             if showsAttachmentOffers {
@@ -1763,7 +1757,7 @@ struct RoomChatView: View {
     }
 
     private var canPickPhoto: Bool {
-        (photoWriteEligible || directScope == .device) && photoDraft == nil && photoSelection == nil && directFile == nil && directFileURL == nil
+        (photoWriteEligible || directScope != nil) && photoDraft == nil && photoSelection == nil && directFile == nil && directFileURL == nil
     }
 
     private var canPickFiles: Bool {
@@ -1828,7 +1822,6 @@ struct RoomChatView: View {
         if !sending {
             if excerptSubmission != nil { return String(localized: "Retry sending Agent excerpt") }
             if textAttachmentDraft.pending != nil { return String(localized: "Retry message with attachments") }
-            if photoSend.request != nil { return String(localized: "Retry photo") }
         }
         return String(localized: "Send")
     }
@@ -1866,14 +1859,15 @@ struct RoomChatView: View {
     private func send() {
         guard canSend, !isComposing else { return }
         if var file = directFile {
-            if file.caption == nil {
-                file.caption = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                file.replyID = replyTarget?.id
-                directFile = file
-            }
-            sending = true
+            file.caption = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            file.replyID = replyTarget?.id
+            guard store.queueMedia(file, in: chat, scope: directScope, target: groupTarget) else { return }
             fileError = nil
-            directAttempt = UUID()
+            directFile = nil
+            draft = ""
+            replyTarget = nil
+            groupTarget = nil
+            sendFeedback += 1
             return
         }
         if let excerpt {
@@ -1885,17 +1879,11 @@ struct RoomChatView: View {
             return
         }
         if let photoDraft, let scope = photoScope {
-            sending = true
-            photoError = nil
-            if photoSend.request == nil {
-                let request = RoomFriendImageSend(photo: photoDraft,
-                    caption: photoCaption.trimmingCharacters(in: .whitespacesAndNewlines), replyTo: replyTarget?.id)
-                store.retainPendingPhoto(request, in: chat, scope: scope)
-                photoSend.request = request
-                photoCaption = ""
-                replyTarget = nil
-            }
-            photoSend.attempt = UUID()
+            let file = RoomDirectFile(name: "Photo.jpg", mime: "image/jpeg", data: photoDraft.jpeg,
+                                      caption: photoCaption.trimmingCharacters(in: .whitespacesAndNewlines), replyID: replyTarget?.id)
+            guard store.queueMedia(file, in: chat, photoScope: scope) else { return }
+            discardPhotoDraft()
+            replyTarget = nil
             sendFeedback += 1
             return
         }
@@ -2020,7 +2008,7 @@ struct RoomChatView: View {
     private func fileRow(_ file: RoomDirectFile) -> some View {
         HStack {
             if file.mime == "image/jpeg", file.name == "Photo.jpg", let image = UIImage(data: file.data) {
-                Image(uiImage: image).resizable().scaledToFill().frame(width: 52, height: 52)
+                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 68, maxHeight: 52)
                     .clipShape(.rect(cornerRadius: 10))
             } else { Image(systemName: "doc.fill").foregroundStyle(RoomTheme.accent) }
             VStack(alignment: .leading) {
@@ -2031,7 +2019,6 @@ struct RoomChatView: View {
             if sending { ProgressView() }
             else {
                 Button {
-                    store.discardDirectFile(file, chat: chat)
                     directFile = nil
                     fileError = nil
                 } label: {
@@ -2052,23 +2039,8 @@ struct RoomChatView: View {
         } catch { if !Task.isCancelled { fileError = error.localizedDescription } }
     }
 
-    private func uploadDirectFile() async {
-        guard let attempt = directAttempt, let file = directFile, let scope = directScope else { return }
-        defer { if directAttempt == attempt { sending = false; directAttempt = nil } }
-        do {
-            try await store.sendDirectFile(file, chat: chat, scope: scope)
-            guard directAttempt == attempt, directScope == scope else { return }
-            directFile = nil
-            draft = ""
-            replyTarget = nil
-            sendFeedback += 1
-        } catch {
-            if directAttempt == attempt { fileError = String(localized: "Couldn’t confirm the upload. Retry to resume.") }
-        }
-    }
-
     private func preparePhoto(_ selected: RoomChatPhotoSelection?) async {
-        guard let selected, photoSelectionScope == photoScope, photoScope != nil || directScope == .device else { return }
+        guard let selected, photoSelectionScope == photoScope, photoScope != nil || directScope != nil else { return }
         let scope = photoScope
         photoError = nil
         defer {
@@ -2087,7 +2059,7 @@ struct RoomChatView: View {
                 photo = try await RoomFriendPhoto.loadRecent(assetID: assetID)
             }
             guard !Task.isCancelled, photoScope == scope, photoSelection == selected else { return }
-            if directScope == .device {
+            if directScope != nil && !photoWriteEligible {
                 directFile = RoomDirectFile(name: "Photo.jpg", mime: "image/jpeg", data: photo.jpeg)
                 fileError = nil
                 return
@@ -2100,29 +2072,6 @@ struct RoomChatView: View {
         } catch {
             guard !Task.isCancelled, photoScope == scope, photoSelection == selected else { return }
             photoError = (error as? RoomServerError)?.message ?? RoomFriendPhoto.unreadable.message
-        }
-    }
-
-    private func sendPhoto(scroll: ScrollViewProxy) async {
-        guard let scope = photoScope, photoDraftScope == scope,
-              let request = photoSend.request, let attempt = photoSend.attempt else { return }
-        defer {
-            if photoSend.attempt == attempt {
-                photoSend.attempt = nil
-                sending = false
-            }
-        }
-        do {
-            try await store.sendFriendImage(request, chat: chat, scope: scope)
-            store.finishPendingPhoto(request.clientID, in: chat)
-            guard !Task.isCancelled, photoScope == scope, photoSend.attempt == attempt else { return }
-            discardPhotoDraft()
-            replyTarget = nil
-            sending = false
-            withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
-        } catch {
-            guard !Task.isCancelled, photoScope == scope, photoSend.attempt == attempt else { return }
-            photoError = error.localizedDescription
         }
     }
 
@@ -2142,7 +2091,6 @@ struct RoomChatView: View {
 
     private func clearPhotoAccess() {
         if photoDraft != nil { replyTarget = nil }
-        if photoSend.attempt != nil { sending = false }
         photoSelection = nil
         photoSelectionScope = nil
         photoViewer = RoomChatPhotoViewer()
@@ -2153,7 +2101,6 @@ struct RoomChatView: View {
         photoDraft = nil
         photoDraftScope = nil
         photoCaption = ""
-        photoSend = RoomChatPhotoSend()
         photoError = nil
     }
 }
@@ -2360,11 +2307,6 @@ private extension RoomFriendReactionEmoji {
     }
 }
 
-private struct RoomChatPhotoSend {
-    var request: RoomFriendImageSend?
-    var attempt: UUID?
-}
-
 private struct RoomChatPhotoViewer {
     var scope: RoomFriendImageScope?
     var messageID: String?
@@ -2435,7 +2377,7 @@ private struct RoomMessageBubble: View {
     }
 
     var body: some View {
-        let blocks = usesMarkdownBlocks ? RoomAgentMarkdownBlock.parse(message.text) : nil
+        let blocks = usesMarkdownBlocks && !inlineMedia ? RoomAgentMarkdownBlock.parse(message.text) : nil
         let combinesAccessibilityChildren = introduction == nil && message.replyTo == nil && onOpenPhoto == nil && message.friendWebLink == nil && message.friendMedia == nil && blocks == nil
         HStack(alignment: .bottom, spacing: RoomBubbleMetrics.avatarSpacing) {
             if message.isMine {
@@ -2611,7 +2553,7 @@ private struct RoomMessageBubble: View {
     }
 
     private var inlineMedia: Bool {
-        direct && (onOpenPhoto != nil || (onOpenMedia != nil && message.friendMedia?.isEmpty == false))
+        onOpenPhoto != nil || (onOpenMedia != nil && message.friendMedia?.isEmpty == false)
     }
 
     @ViewBuilder
@@ -2628,7 +2570,7 @@ private struct RoomMessageBubble: View {
     private func bubbleContent(blocks: [RoomAgentMarkdownBlock]?) -> some View {
         VStack(alignment: inlineMedia && message.isMine ? .trailing : .leading, spacing: 5) {
             if let quote {
-                Button(action: onJump) { RoomReplyExcerpt(sender: quote.sender, text: quote.text) }
+                Button(action: onJump) { RoomReplyExcerpt(sender: quote.sender, text: quote.chatPreview) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Go to the quoted message")
                     .accessibilityValue(timestampAccessibilityValue, isEnabled: onOpenPhoto == nil && message.time != nil)
@@ -2692,8 +2634,7 @@ private struct RoomMessageBubble: View {
                 .accessibilityIdentifier("room-message-agent-card-\(message.id)")
             } else if let url = message.friendWebLink {
                 Link(destination: url) {
-                    Label(url.host() ?? message.text, systemImage: "globe")
-                        .frame(minHeight: 44)
+                    RoomChatLinkLabel(url: url)
                 }
                 .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
                 .accessibilityIdentifier("room-friend-link-open-\(message.id)")
@@ -2707,18 +2648,22 @@ private struct RoomMessageBubble: View {
                                 index == timestampBlock && message.replyTo == nil && message.time != nil)
                     }
                 }
-            } else if !inlineMedia && (message.friendMedia == nil || message.text != "[附件]") {
+            } else if !inlineMedia {
                 rendered(message.text)
             }
             if let onOpenMedia, let files = message.friendMedia {
                 ForEach(files) { file in
-                    Button { onOpenMedia(file) } label: {
-                        RoomDirectFileLabel(file: file, preview: imagePreview)
+                    if file.type == "audio", let imagePreview {
+                        RoomAudioMessage(file: file, load: imagePreview) { onOpenMedia(file) }
+                    } else {
+                        Button { onOpenMedia(file) } label: {
+                            RoomDirectFileLabel(file: file, preview: imagePreview)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("room-friend-media-open-\(file.id)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("room-friend-media-open-\(file.id)")
                 }
-                if inlineMedia && !message.text.isEmpty && message.text != "[附件]" {
+                if inlineMedia && !message.text.isEmpty {
                     rendered(message.text).roomMessageBubble(isMine: message.isMine)
                 }
             }

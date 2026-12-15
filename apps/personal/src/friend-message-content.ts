@@ -2,7 +2,7 @@ import { t } from "@agentstudio/i18n";
 import { matchesFriendReceipt, type FriendSendReceipt } from "./chat-outbox";
 import { chatWebLink } from "./chat-web-link";
 export type { FriendSendReceipt } from "./chat-outbox";
-import type { FriendMediaRef } from "./friend-media";
+import { friendMediaFile, type FriendMediaRef } from "./friend-media";
 
 // Whitespace, control characters, zero-width and bidi format characters all render as nothing, so a draft made
 // only of them would reach the reader as an empty bubble. The server refuses the same text.
@@ -45,6 +45,10 @@ export function friendMessageDisplay(message: FriendMessageBody, hasImage = fals
   const parts = message.content?.version === 1 && message.content.parts;
   if (Array.isArray(parts)) {
     const first = parts[0];
+    if (parts.some(friendMediaFile)) {
+      const caption = parts.find(part => part.type === "text" && typeof part.text === "string");
+      return caption?.text ?? (message.text === "[附件]" ? "" : message.text);
+    }
     if (parts.length === 1 && first?.type === "link" && typeof first.url === "string" && chatWebLink(first.url)) return first.url;
     if (parts.length === 1 && first?.type === "text" && typeof first.text === "string") return first.text;
     if (hasImage && parts.length === 2 && first?.type === "text" && typeof first.text === "string" &&

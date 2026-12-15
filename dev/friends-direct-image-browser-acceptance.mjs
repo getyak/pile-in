@@ -23,10 +23,6 @@ const imageRequest = request => request.method() === 'POST' && new URL(request.u
 const imageAction = (request, action) => imageRequest(request) && request.postDataJSON()?.action === action;
 const imageReads = requests => requests.filter(body => body.action === 'read-direct-image');
 const row = (page, id) => page.getByTestId('friends-message').and(page.locator(`[data-friend-message-id="${id}"]`));
-const paint = page => page.evaluate(() => new Promise(resolve => {
-  requestAnimationFrame(() => requestAnimationFrame(resolve));
-}));
-
 try {
   const start = options => openFriendsService({
     dataDir,
@@ -132,6 +128,7 @@ try {
   await expect(pending.getByTestId('friends-pending-image')).toBeVisible();
   await expect(pending.getByTestId('friends-reply-quote')).toContainText(original.text);
   assert.equal((await transcript(recipient, sender)).length, 1);
+  const read = receiving.page.waitForResponse(response => imageAction(response.request(), 'read-direct-image'));
   const [uploaded] = await Promise.all([
     page.waitForResponse(response => imageAction(response.request(), 'send-direct-image')),
     pending.getByTestId('friends-pending-retry').click(),
@@ -170,17 +167,14 @@ try {
   await expect(peerRow).toContainText(caption);
   await expect(peerRow.getByTestId('friends-reply-quote')).toContainText(original.text);
   await expect(open).toBeVisible();
-  await expect(preview).toBeHidden();
-  await paint(peerPage);
-  assert.equal(imageReads(receiving.imageRequests).length, 0, 'Delivery must never preload image bytes');
-  assert.equal(imageReads(sending.imageRequests).length, 0, 'Sender timeline must never preload image bytes');
-
+  await expect(preview).toBeVisible();
+  await expect(row(page, message.id).getByTestId('friends-image-preview')).toBeVisible();
+  assert.equal(imageReads(receiving.imageRequests).length, 1);
+  assert.equal(imageReads(sending.imageRequests).length, 1);
   await open.focus();
   await expect(open).toBeFocused();
-  const [opened] = await Promise.all([
-    peerPage.waitForResponse(response => imageAction(response.request(), 'read-direct-image')),
-    open.press('Enter'),
-  ]);
+  await open.press('Enter');
+  const opened = await read;
   assert.equal(opened.status(), 200);
   assert.deepEqual(opened.request().postDataJSON(), {
     action: 'read-direct-image', actorCode: recipient.code, code: sender.code, messageId: message.id,
@@ -212,6 +206,18 @@ try {
   const enteredImageRead = Promise.withResolvers();
   const finishImageRead = Promise.withResolvers();
   const { page: delayedPage } = await openChat(recipient, sender, async page => {
+    await page.route('**' + imagePath, async route => {
+      try {
+        const response = await route.fetch({ timeout: 8000 });
+        enteredImageRead.resolve(response);
+        await finishImageRead.promise;
+        await route.fulfill({ response });
+      } catch (error) {
+        enteredImageRead.reject(error);
+        await route.abort().catch(() => {});
+      }
+    }, { times: 1 });
+
     await page.addInitScript(() => {
       const timeout = AbortSignal.timeout.bind(AbortSignal);
       // Keep parked background requests alive until the assertions finish.
@@ -246,20 +252,8 @@ try {
       }
     }).observe(document.body, { subtree: true, childList: true });
   });
-  await delayedPage.route('**' + imagePath, async route => {
-    try {
-      const response = await route.fetch({ timeout: 8000 });
-      enteredImageRead.resolve(response);
-      await finishImageRead.promise;
-      await route.fulfill({ response });
-    } catch (error) {
-      enteredImageRead.reject(error);
-      await route.abort().catch(() => {});
-    }
-  }, { times: 1 });
-
   try {
-    const [upstream] = await Promise.all([enteredImageRead.promise, imageOpen.click()]);
+    const upstream = await enteredImageRead.promise;
     assert.equal(upstream.status(), 200, 'Server already authorized the exact read under the original cookie');
     assert.equal((await upstream.json()).image.bytes, canonical.image.bytes);
     await recipient.context.addCookies(replacementCookies);
@@ -312,10 +306,12 @@ try {
   assert.equal(legacyState.auth.signedIn, true);
   assert.equal(legacyState.profile.code, recipient.code);
   assert.notEqual(legacyState.directImageWrites, true);
+  const historyRead = recipient.context.waitForEvent('response', response => imageAction(response.request(), 'read-direct-image'));
   const legacy = await openChat(recipient, sender);
   await expect(row(legacy.page, message.id)).toContainText(caption);
   await expect(legacy.page.getByTestId('friends-image-input')).toHaveCount(0);
-  assert.equal(legacy.imageRequests.length, 0);
+  const historical = await historyRead;
+  assert.equal(legacy.imageRequests.length, 1);
 
   const plain = 'Plain text with image writes disabled';
   await legacy.page.getByTestId('friends-message-input').fill(plain);
@@ -325,11 +321,7 @@ try {
   assert.deepEqual(delivered.map(item => ({ from: item.from, image: item.image })), [
     { from: recipient.code, image: undefined },
   ]);
-  assert.equal(legacy.imageRequests.length, 0, 'Plain text must use the ordinary Friends endpoint');
-  const [historical] = await Promise.all([
-    legacy.page.waitForResponse(response => imageAction(response.request(), 'read-direct-image')),
-    legacy.page.getByTestId('friends-image-open-' + message.id).click(),
-  ]);
+  assert.equal(legacy.imageRequests.length, 1, 'Plain text must use the ordinary Friends endpoint');
   assert.equal(historical.status(), 200);
   assert.equal((await historical.json()).base64, openedImage.base64);
   await expect(legacy.page.getByTestId('friends-image-preview')).toBeVisible();

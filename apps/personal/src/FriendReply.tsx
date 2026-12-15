@@ -1,11 +1,15 @@
+import { friendMediaFile } from "./friend-media";
+import { friendMessageDisplay, type FriendMessageBody } from "./friend-message-content";
 import { Reply, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 
-export type FriendReplyTarget = { id: string; text: string };
+export type FriendReplyTarget = Pick<FriendMessageBody, "id" | "text" | "content"> & { image?: unknown };
 
-function preview(text: string) {
-  return text.trim().replace(/\s+/g, " ");
+function preview(target: FriendReplyTarget) {
+  const text = friendMessageDisplay({ ...target, from: "" }, !!target.image);
+  const file = target.content?.parts.find(friendMediaFile);
+  return text.trim().replace(/\s+/g, " ") || (friendMediaFile(file) ? file.name : t("webworkspace.preview.image"));
 }
 
 export function FriendReplyButton({ disabled, onReply }: { disabled: boolean; onReply: () => void }) {
@@ -19,7 +23,7 @@ export function FriendReplyQuote({ target, author, onJump }: { target?: FriendRe
   if (!target) return <small className="friends-reply-context" data-testid="friends-reply-quote">{t("friendmedia.reply.older")}</small>;
   return <button type="button" className="friends-reply-context friends-reply-jump" data-testid="friends-reply-quote"
     title={t("friendmedia.reply.viewQuoted")} onClick={() => onJump(target.id)}>
-    <span className="friends-quote-copy">{author && <bdi>{author} </bdi>}{preview(target.text)}</span>
+    <span className="friends-quote-copy">{author && <bdi>{author} </bdi>}{preview(target)}</span>
   </button>;
 }
 
@@ -28,7 +32,7 @@ export function FriendReplyPreview({ target, disabled, onCancel }: {
 }) {
   useI18n();
   return <div className="friends-reply-preview" data-testid="friends-reply-preview">
-    <div className="friends-reply-context"><small>{t("timeline.run.replying")}</small><span>{preview(target.text)}</span></div>
+    <div className="friends-reply-context"><small>{t("timeline.run.replying")}</small><span>{preview(target)}</span></div>
     <button type="button" className="friends-reply-action" disabled={disabled} aria-label={t("matrixchat.reply.cancel")}
       data-testid="friends-cancel-reply" onClick={onCancel}><X size={16} /></button>
   </div>;

@@ -1,59 +1,42 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FileText, Film, Image, Music2, Paperclip, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Paperclip, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
-import { friendAction } from "./friend-api";
-import { friendMediaFile, newFriendMediaID, readFriendMedia, uploadFriendMedia, type FriendMediaFile, type FriendMediaTarget } from "./friend-media";
+import { FileLabel, MessageMedia, mediaKind } from "./MessageMedia";
+import { friendMediaFile, maxBytes, newFriendMediaID, readFriendMedia, uploadedFile, type FriendMediaFile, type FriendMediaTarget } from "./friend-media";
 import type { FriendMessageBody } from "./friend-message-content";
 import { useI18n } from "./use-i18n";
 
-type DraftFile = { file: File; id: string; progress: number };
+export type DraftFile = { file: File; id: string };
 
-export function useFriendMediaDraft(actorCode: string, target: FriendMediaTarget) {
+export function useFriendMediaDraft() {
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [error, setError] = useState("");
-  const upload = useRef<AbortController | null>(null);
-  const live = useRef(true);
-
-  useEffect(() => {
-    live.current = true;
-    return () => { live.current = false; upload.current?.abort(); };
-  }, []);
-
   const select = (selected: FileList) => {
-    if (upload.current || files.length >= 10) return;
-    const additions = Array.from(selected, file => ({ file, id: newFriendMediaID(), progress: 0 }));
+    const additions = Array.from(selected, file => ({ file, id: newFriendMediaID() }));
+    if (additions.some(({ file }) => file.size < 1 || file.size > maxBytes)) {
+      setError(t("friendmedia.media.tooLarge"));
+      return;
+    }
+    setError("");
     setFiles(previous => [...previous, ...additions.slice(0, 10 - previous.length)]);
   };
+  const remove = (id: string) => setFiles(previous => previous.filter(item => item.id !== id));
+  const clear = () => { setFiles([]); setError(""); };
+  return { files, error, select, remove, clear };
+}
 
-  const remove = (id: string) => {
-    if (upload.current) return;
-    setFiles(previous => previous.filter(item => item.id !== id));
-    void friendAction("media-abandon", { actorCode, id }).catch(() => {});
-  };
+export function localMedia(files: DraftFile[]) {
+  return files.length ? { media: files.map(({ id, file }) => ({ id, name: file.name })), localFiles: files, uploading: true as const } : {};
+}
 
-  async function stage() {
-    if (upload.current) throw new Error(t("friendmedia.media.uploading"));
-    const task = new AbortController();
-    upload.current = task;
-    setError("");
-    try {
-      const staged = [];
-      for (const entry of files) {
-        staged.push(await uploadFriendMedia(entry.file, entry.id, actorCode, target, task.signal, progress => {
-            if (live.current) setFiles(items => items.map(item => item.id === entry.id ? { ...item, progress } : item));
-          }));
-      }
-      return staged;
-    } catch (failure) {
-      if (live.current) setError(failure instanceof Error ? failure.message : t("friendmedia.media.uploadFailed"));
-      throw failure;
-    } finally {
-      if (upload.current === task) upload.current = null;
-    }
-  }
+export function LocalMedia({ files }: { files: DraftFile[] }) {
+  return <div className={albumClass(files.map(({ file }) => mediaKind(file.type)))}>
+    {files.map(({ file, id }) => <MessageMedia key={id} file={{ name: file.name, bytes: file.size, mime: file.type }} load={async () => file} />)}
+  </div>;
+}
 
-  const clear = () => setFiles([]);
-  return { files, error, select, remove, stage, clear };
+function albumClass(kinds: string[]) {
+  return "friends-media-cards" + (kinds.length > 1 && kinds.every(kind => kind === "image") ? " friends-media-album" : "");
 }
 
 export function FriendMediaPicker({ draft, disabled }: { draft: ReturnType<typeof useFriendMediaDraft>; disabled?: boolean }) {
@@ -73,28 +56,45 @@ export function FriendMediaPicker({ draft, disabled }: { draft: ReturnType<typeo
 
 export function FriendMediaDraftList({ draft, disabled }: { draft: ReturnType<typeof useFriendMediaDraft>; disabled?: boolean }) {
   useI18n();
-  if (!draft.files.length) return null;
+  if (!draft.files.length && !draft.error) return null;
   return <div className="friends-media-draft">
     {draft.files.map(item => <div className="friends-media-draft-file" key={item.id}>
+      {mediaKind(item.file.type) === "image" && <MessageMedia compact file={{ name: item.file.name, mime: item.file.type, bytes: item.file.size }}
+        load={async () => item.file} />}
       <span>{item.file.name}</span>
-      {item.progress > 0 && item.progress < 1 && <progress value={item.progress} max={1} aria-label={item.file.name} />}
+
       <button type="button" disabled={disabled} onClick={() => draft.remove(item.id)} aria-label={t("friendmedia.media.ariaRemove", { name: item.file.name })}><X size={15} /></button>
     </div>)}
     {draft.error && <p role="alert">{draft.error}</p>}
   </div>;
 }
 
-const icons = { image: Image, video: Film, audio: Music2, file: FileText };
+
 export function friendMediaParts(message: FriendMessageBody) {
   return message.content?.version === 1 && Array.isArray(message.content.parts)
     ? message.content.parts.filter(friendMediaFile) : [];
 }
 
-export function FriendMediaCards({ files, messageId, actorCode, target }: {
+export function useSentMedia() {
+  const last = useRef<{ id: string; files: DraftFile[] } | null>(null);
+  useEffect(() => {
+    const clear = () => { if (document.hidden) last.current = null; };
+    document.addEventListener("visibilitychange", clear);
+    return () => document.removeEventListener("visibilitychange", clear);
+  }, []);
+  return {
+    remember(id: string, files?: DraftFile[]) { if (files && !document.hidden) last.current = { id, files }; },
+    forMessage(id: string) { return last.current?.id === id ? last.current.files : undefined; },
+  };
+}
+
+export function FriendMediaCards({ files, messageId, actorCode, target, local }: {
+  local?: DraftFile[];
   files: FriendMediaFile[]; messageId: string; actorCode: string; target: FriendMediaTarget;
 }) {
-  const [index, setIndex] = useState<number | null>(null);
-  const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
+  const [selection, setSelection] = useState<{ index: number; blob?: Blob }>();
+  const index = selection?.index ?? null;
+  const [preview, setPreview] = useState<{ id: string; url: string; text?: string } | null>(null);
   const [error, setError] = useState("");
   useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -108,36 +108,45 @@ export function FriendMediaCards({ files, messageId, actorCode, target }: {
     let url: string | undefined;
     setError("");
     setPreview(null);
-    void readFriendMedia(selected, messageId, actorCode, direct ? { code: scope } : { groupId: scope }, controller.signal).then(blob => {
+    const closeOnHide = () => { if (document.hidden) dialog.current?.close(); };
+    document.addEventListener("visibilitychange", closeOnHide);
+    const cached = selection?.blob ?? uploadedFile(local, selected);
+    const bytes = cached ? Promise.resolve(cached)
+      : readFriendMedia(selected, messageId, actorCode, direct ? { code: scope } : { groupId: scope }, controller.signal);
+    void bytes.then(async blob => {
+      let text: string | undefined;
+      if (selected.type === "file" && blob.size <= 500_000 && /\.(txt|md|csv|json|log|jsx?|tsx?|swift|go|py|css|xml|html)$/i.test(selected.name)) {
+        try {
+          const decoded = new TextDecoder("utf-8", { fatal: true }).decode(await blob.arrayBuffer());
+          if (!decoded.includes("\0")) text = decoded;
+        } catch { /* Keep the original available for other encodings. */ }
+      }
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
-      setPreview({ id: selected.id, url });
+      setPreview({ id: selected.id, url, text });
     }).catch(failure => {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t("friendmedia.media.openFailed"));
     });
     return () => {
+      document.removeEventListener("visibilitychange", closeOnHide);
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [selected?.id, messageId, actorCode, direct, scope]);
+  }, [selection, selected?.id, messageId, actorCode, direct, scope]);
 
-  const open = (next: number) => {
-    setIndex(next);
+  const open = (next: number, blob?: Blob) => {
+    setSelection({ index: next, blob });
     if (!dialog.current?.open) dialog.current?.showModal();
   };
   const url = preview && preview.id === selected?.id ? preview.url : undefined;
 
   return <>
-    <div className={`friends-media-cards ${files.length > 1 ? "friends-media-album" : ""}`}>
-      {files.map((file, position) => {
-        const Icon = icons[file.type];
-        return <button type="button" key={file.id} className="friends-media-card" onClick={() => open(position)}
-          data-testid="friends-media-open">
-          <Icon size={18} aria-hidden="true" /><span>{file.name}</span><small>{Math.ceil(file.bytes / 1024)} KB</small>
-        </button>;
-      })}
+    <div className={albumClass(files.map(file => file.type))}>
+      {files.map((file, position) => <MessageMedia key={JSON.stringify([actorCode, direct, scope, messageId, file.id, file.sha256])}
+        file={mediaKind(file.mime) === file.type ? file : { ...file, mime: "" }} testId="friends-media-open"
+        load={async signal => uploadedFile(local, file) ?? readFriendMedia(file, messageId, actorCode, target, signal)} open={blob => open(position, blob)} />)}
     </div>
-    <dialog ref={dialog} className="friends-media-viewer" onClose={() => setIndex(null)}
+    <dialog ref={dialog} data-testid="friends-media-viewer" className="friends-media-viewer" onClose={() => setSelection(undefined)}
       aria-label={selected?.name ?? t("webworkspace.preview.attachment")} onKeyDown={event => {
         if (event.key === "ArrowLeft" && index !== null && index > 0) open(index - 1);
         if (event.key === "ArrowRight" && index !== null && index + 1 < files.length) open(index + 1);
@@ -150,6 +159,9 @@ export function FriendMediaCards({ files, messageId, actorCode, target }: {
         {selected?.type === "image" && <img src={url} alt={selected.name} />}
         {selected?.type === "video" && <video src={url} controls />}
         {selected?.type === "audio" && <audio src={url} controls />}
+        {selected?.type === "file" && (preview?.text
+          ? <pre dir="auto" data-testid="friends-file-text">{preview.text}</pre>
+          : <FileLabel {...selected} />)}
         <a href={url} download={selected?.name}><Download size={16} />{t("friendmedia.media.saveOriginal")}</a>
       </>}
       {files.length > 1 && <footer>

@@ -1,3 +1,4 @@
+import { standaloneEmoji } from "./MessageMedia";
 import { ChatHistory } from "./ChatHistory";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
@@ -14,8 +15,8 @@ import { FriendReplyButton, FriendReplyPreview, FriendReplyQuote, jumpToFriendMe
 import { groupHints } from "./group-hints";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { ConversationIdentity } from "./MessengerIdentity";
-import { abandonFriendMedia, friendMediaNeedsReselection } from "./friend-media";
-import { FriendMediaCards, FriendMediaDraftList, FriendMediaPicker, friendMediaParts, useFriendMediaDraft } from "./FriendMedia";
+import { abandonFriendMedia, friendMediaNeedsReselection, stageLocalMedia } from "./friend-media";
+import { FriendMediaCards, FriendMediaDraftList, FriendMediaPicker, friendMediaParts, localMedia, useFriendMediaDraft, useSentMedia } from "./FriendMedia";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
@@ -280,9 +281,8 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const [imageError, setImageError] = useState("");
   const [preparingImage, setPreparingImage] = useState(false);
   const fileTarget = { code: friend.code };
-  const fileDraft = useFriendMediaDraft(profile.code, fileTarget);
-  const [stagingFiles, setStagingFiles] = useState(false);
-  const canAttachFiles = friendMediaVersion === 1 && Boolean(media) && !handoff;
+  const fileDraft = useFriendMediaDraft();
+  const canAttachFiles = messageReceiptVersion === 1 && friendMediaVersion === 1 && Boolean(media) && !handoff;
   const actorCode = social || handoff || messageReplies ? profile.code : undefined;
   const tooLong = draft.trim().length > (image ? 3990 : 4000);
   const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
@@ -294,6 +294,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const [error, setError] = useState("");
   const outboxScope = JSON.stringify([profile.code, "direct", friend.code, handoff?.clientId ?? null]);
   const outbox = useFriendSendQueue(outboxScope);
+  const sentMedia = useSentMedia();
   const { queued, current: pending, remove: removePending } = outbox;
   const sending = useRef(false);
   const handoffDelivered = useRef(false);
@@ -376,7 +377,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   }, [contact?.hidden, last?.id, outgoing.at(-1)?.clientId]);
 
   const selectImage = async (file: File) => {
-    if (preparingImage || busy || fileDraft.files.length || !canSendImage || !media?.isCurrent()) return;
+    if (preparingImage || fileDraft.files.length || !canSendImage || !media?.isCurrent()) return;
     setPreparingImage(true);
     setImageError("");
     try {
@@ -391,9 +392,9 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   // a reader who retries needs to know what the service said and how long to wait.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
-    if (submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || !active.current || (handoff && !handoff.canSend())) return;
+    if (pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || !active.current || (handoff && !handoff.canSend())) return;
     const { clientId, text, replyTo, image, media: files } = submission;
-    if (files?.length && (!canAttachFiles || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion) ||
+    if (files?.length && (messageReceiptVersion !== 1 || !canAttachFiles || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion) ||
         replyTo && !messageReplies || image && (!canSendImage || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion)) {
       setError(t("friends.chat.contactPermissionFailed"));
       return;
@@ -404,7 +405,15 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     setError("");
     setImageError("");
     setSendFailure(undefined);
+    outbox.setTransfer({ id: clientId });
     try {
+      if (submission.uploading && submission.localFiles) {
+        const controller = new AbortController();
+        await stageLocalMedia(submission.localFiles, profile.code, fileTarget, controller.signal, progress =>
+          outbox.setTransfer({ id: clientId, progress }));
+        if (pending.current[0]?.clientId !== clientId || !media?.isCurrent()) return;
+        if (!outbox.markStaged(clientId)) throw new Error(t("friends.group.outboxFailed"));
+      }
       const target = { code: friend.code, clientId, ...(replyTo && { replyTo }),
         ...(messageReceiptVersion === 1 && { receiptVersion: 1 }) };
       let result: { message: FriendMessage; receipt?: FriendSendReceipt };
@@ -423,6 +432,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       }
       if (pending.current[0]?.clientId !== submission.clientId) return;
       const message = confirmedFriendMessage(result, clientId, profile.code, requiresReceipt);
+      sentMedia.remember(message.id, submission.localFiles);
       removePending(clientId);
       setSendFailure(undefined);
       if (!active.current || (handoff && !handoff.canSend())) return;
@@ -442,6 +452,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         setSendFailure({ clientId, message: errorText(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
     } finally {
+      outbox.setTransfer();
       upload.current = null;
       sending.current = false;
       if (active.current) setBusy(false);
@@ -451,7 +462,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const send = async (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (stagingFiles || blankDraft || controlDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
+    if (blankDraft || controlDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
     if (handoff && !handoff.canSend()) {
       setError(t("friends.chat.relationshipChanged"));
       return;
@@ -464,18 +475,9 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     }
     const delivery = draftSync.captureDelivery();
     const expectedVersion = media?.relationshipVersion;
-    let staged: Awaited<ReturnType<typeof fileDraft.stage>> | undefined;
-    if (fileDraft.files.length) {
-      if (!canAttachFiles || image || !media?.isCurrent()) return;
-      setStagingFiles(true);
-      try {
-        staged = await fileDraft.stage();
-        if (!active.current || !media.isCurrent()) return;
-      } catch { return; }
-      finally { if (active.current) setStagingFiles(false); }
-    }
-    const submission = { text, image, media: staged, clientId: handoffId ?? key(), replyTo: messageReplies ? replyTarget?.id : undefined,
-      createdAt: new Date().toISOString(), ...((image || staged?.length) && { relationshipVersion: expectedVersion }) };
+    if (fileDraft.files.length && (messageReceiptVersion !== 1 || !canAttachFiles || image || !media?.isCurrent())) return;
+    const submission = { text, image, ...localMedia(fileDraft.files), clientId: handoffId ?? key(), replyTo: messageReplies ? replyTarget?.id : undefined,
+      createdAt: new Date().toISOString(), ...((image || fileDraft.files.length) && { relationshipVersion: expectedVersion }) };
     if (!outbox.enqueue(submission)) {
       setError(t("friends.group.draftSaveFailed"));
       return;
@@ -521,20 +523,25 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
         const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.from === profile.code ? t("timeline.sender.you") : friend.name}
           onJump={id => jumpToFriendMessage(list.current, id)} />;
+        const display = friendMessageDisplay(message, Boolean(message.image && media));
+        const files = friendMediaParts(message);
+        const emoji = !files.length && !message.replyTo && standaloneEmoji(display);
         const body = <>
-          <span dir="auto" data-friend-message-body>{message.image ? friendMessageDisplay(message, Boolean(media)) : <ChatWebLink text={friendMessageDisplay(message)}><GroupInvitationMessage text={message.text} ownMessage={mine} /></ChatWebLink>}</span>
           {message.image && media && <FriendMessageImage key={media.relationshipVersion} image={message.image} messageId={message.id} actorCode={profile.code}
             code={friend.code} isCurrent={media.isCurrent} verifyAccess={media.verifyAccess} />}
-          {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
-            actorCode={profile.code} messageId={message.id} target={fileTarget} />}
+          {files.length > 0 && (media && accessVerified ? <FriendMediaCards key={media.relationshipVersion} files={files} local={mine ? sentMedia.forMessage(message.id) : undefined}
+            actorCode={profile.code} messageId={message.id} target={fileTarget} /> : <span>{files[0]?.name}</span>)}
+          {display && <span dir="auto" data-friend-message-body className={emoji ? "chat-emoji" : undefined}>
+            <ChatWebLink text={display}><GroupInvitationMessage text={display} ownMessage={mine} /></ChatWebLink>
+          </span>}
         </>;
         const reply = <>{messageReplies && <>
-          {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code}
-            sources={device.sourceIds} draft={message.text} messageId={message.id} />}
+          {display && !!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code}
+            sources={device.sourceIds} draft={display} messageId={message.id} />}
           <FriendReplyButton disabled={busy || lockedDraft} onReply={() => {
           setReplyTarget(message);
           composerInput.current?.focus();
-        }} /></>}{message.text && <CopyMessageButton messageId={message.id} text={message.text} onError={setError} />}</>;
+        }} /></>}{display && <CopyMessageButton messageId={message.id} text={display} onError={setError} />}</>;
         const layout = (picker?: ReactNode, details?: ReactNode) => <div className="im-peer-message-body">
           {quote}
           <div className="im-peer-message-line">
@@ -581,7 +588,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       })}
       {welcomeBefore === -1 && welcome}
       {messages.length === 0 && !welcomeInView && !outgoing.length && <p className="friends-muted">{t("friends.chat.noMessages")}</p>}
-      {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={busy && item === head} portrait={ownPortrait}
+      {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={outbox.transfer?.id === item.clientId} progress={outbox.transfer?.id === item.clientId ? outbox.transfer.progress : undefined} portrait={ownPortrait}
         reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(list.current, id)}
         retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
         failure={sendFailure?.clientId === item.clientId ? sendFailure : undefined}
@@ -605,7 +612,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   </MessageActions>;
 
   const paste = useComposerPaste(composerInput, lockedDraft && head ? "" : draft, setDraft);
-  const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
+  const attachments = <FriendMediaDraftList draft={fileDraft} />;
   const feedback = <>
     {error && <p role="alert" className="friends-error">{error}</p>}
     {imageError && <p role="alert" className="friends-error">{imageError}</p>}
@@ -633,22 +640,22 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   </>;
   const form = <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
       {!webThread && attachments}
-      <ForwardDraft destination={"direct/" + friend.code} draft={draft} change={setDraft} locked={busy || stagingFiles || lockedDraft || !!handoff} limit={4000} />
+      <ForwardDraft destination={"direct/" + friend.code} draft={draft} change={setDraft} locked={busy || lockedDraft || !!handoff} limit={4000} />
         <ChatComposer tools={<>
         {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code} sources={device.sourceIds} draft={draft} />}
-        {canAttachFiles && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles || Boolean(image)} />}
+        {canAttachFiles && <FriendMediaPicker draft={fileDraft} disabled={Boolean(image)} />}
         {canSendImage && <label className="im-icon im-file-button" title={t("friends.chat.chooseFriendImage")}>
           <ImagePlus size={18} aria-hidden="true" />
-          <input type="file" aria-label={t("friends.chat.chooseFriendImage")} accept="image/jpeg,image/png" data-testid="friends-image-input" disabled={busy || preparingImage}
+          <input type="file" aria-label={t("friends.chat.chooseFriendImage")} accept="image/jpeg,image/png" data-testid="friends-image-input" disabled={preparingImage || !!fileDraft.files.length}
             onChange={event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
               if (file) void selectImage(file);
             }} />
         </label>}
-        <ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={stagingFiles || lockedDraft} />
-      </>} send={<ChatSendButton testId="friends-send" sending={busy || stagingFiles}
-        disabled={stagingFiles || Boolean(handoff && head) || preparingImage || tooLong || blankDraft || controlDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
+        <ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={lockedDraft} />
+      </>} send={<ChatSendButton testId="friends-send" sending={busy}
+        disabled={Boolean(handoff && head) || preparingImage || tooLong || blankDraft || controlDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
         <textarea ref={composerInput} aria-label={t("friends.chat.messageToFriend")} onKeyDown={submitComposerOnEnter} data-testid="friends-message-input"
           placeholder={t("friends.chat.composerPlaceholder")} rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} onPaste={paste.onPaste} readOnly={lockedDraft} />
       </ChatComposer>
@@ -681,7 +688,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     </header>}
     {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">{t("friends.chat.sendingTo", { name: friend.name, code: friend.code })}</p>}
     {webThread ? <WebFriendTimeline label={t("friends.chat.friendMessages")} list={list} follow={follow}>{timelineContent}</WebFriendTimeline>
-      : <div className={workspace ? "im-timeline friends-workspace-timeline" : "friends-messages"} role="log" aria-label={t("friends.chat.friendMessages")} ref={list} onScroll={event => {
+      : <div className={workspace ? "im-timeline friends-workspace-timeline" : "friends-messages"} role="log" aria-label={t("friends.chat.friendMessages")} ref={list} onLoadCapture={() => { if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight; }} onScroll={event => {
         const node = event.currentTarget;
         follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60;
       }}>{timelineContent}</div>}

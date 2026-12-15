@@ -1,3 +1,5 @@
+import { MessageMedia, standaloneEmoji } from "./MessageMedia";
+import { readChatMedia } from "./ChatAttachmentContent";
 import { ReplyAction, ReplyQuote } from "./MessageReply";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions } from "./MessageActions";
@@ -258,12 +260,15 @@ export function ConversationTimeline({ thread, contacts, serviceAvatars, service
     // Only a settled outcome of that run, saved in this chat, can be handed back to the Agent that asked for it.
     const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
-    const fileCards = (message.attachments || []).map((source, i) => <button type="button" className="im-attachment" key={source.id || i}
-      data-testid="im-message-attachment" onClick={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{source.name}</strong></button>);
+    const fileCards = (message.attachments || []).map((source, i) =>
+      <MessageMedia key={source.media?.id ?? source.id ?? i} testId="im-message-attachment"
+        file={{ name: source.name, bytes: source.media?.size ?? source.size ?? new TextEncoder().encode(source.text).length, mime: source.media?.mime }}
+        load={signal => readChatMedia(source.media!, signal)}
+        open={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)} />);
     if (artifact && onReadArtifact) fileCards.push(<button type="button" className="im-attachment" key={artifact.id} data-testid="im-message-artifact"
       onClick={() => onReadArtifact(artifact)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{artifact.title}.md</strong></button>);
     const fileOnly = !message.text.trim() && fileCards.length > 0;
-    const body = <RichText text={message.text} onSource={sourceId => {
+    const body = !fileCards.length && !reply && standaloneEmoji(message.text) ? <span className="chat-emoji">{message.text}</span> : <RichText text={message.text} onSource={sourceId => {
       const found = thread.messages.flatMap(item => item.attachments || []).find(source => source.id === sourceId);
       if (found) onSource(found);
       else onError(t("timeline.source.notFound"));

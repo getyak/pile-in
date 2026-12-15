@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer, request as forwardHTTP } from 'node:http';
 import { createServer as reservePort } from 'node:net';
 import { basename, dirname, join } from 'node:path';
@@ -716,6 +716,19 @@ control = createServer(async (request, response) => {
       const { message } = await friend({ action: 'send', code: phone.profile.code, clientId: randomUUID(),
         content: { version: 1, parts: [{ type: 'text', text: target }] } }, peerAuth);
       return responseJSON(response, { id: message.id });
+    }
+    if (command === 'send-friend-photo') {
+      const id = randomUUID(), bytes = await readFile(new URL('../docs/media/hero.jpg', import.meta.url));
+      const actorCode = peer.profile.code, code = phone.profile.code, name = 'Photo.jpg';
+      await friend({ action: 'media-start', actorCode, code, id, name, mime: 'image/jpeg',
+        bytes: bytes.length, sha256: digest(bytes) }, peerAuth);
+      for (let offset = 0; offset < bytes.length; offset += 49152) {
+        await friend({ action: 'media-append', actorCode, id, offset,
+          base64: bytes.subarray(offset, offset + 49152).toString('base64') }, peerAuth);
+      }
+      await friend({ action: 'send', actorCode, code, clientId: randomUUID(), receiptVersion: 1,
+        content: { version: 1, parts: [{ type: 'media', id }] } }, peerAuth);
+      return responseJSON(response, { id, name });
     }
     if (command === 'send-friend-file') {
       const id = randomUUID(), bytes = Buffer.from('The original file arrived from the desktop account.');

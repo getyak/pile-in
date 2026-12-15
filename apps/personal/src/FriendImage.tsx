@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Image as ImageIcon } from "lucide-react";
+import { useMediaVisible } from "./MessageMedia";
+import { Download, Image as ImageIcon, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { api } from "./api";
 import { friendError } from "./friend-api";
@@ -57,6 +58,16 @@ export function FriendImageDraft({ base64, disabled, onRemove }: { base64: strin
   </div>;
 }
 
+// The legacy image endpoint shares its 24/minute account quota with uploads and manual opens.
+const automaticReads = new Map<string, number[]>();
+function admitPreview(actorCode: string) {
+  const now = Date.now();
+  const recent = (automaticReads.get(actorCode) ?? []).filter(at => now - at < 60_000);
+  if (recent.length >= 12) return false;
+  automaticReads.set(actorCode, [...recent, now]);
+  return true;
+}
+
 export function FriendMessageImage({ image, messageId, actorCode, code, isCurrent, verifyAccess }: {
   image: FriendImageDescriptor; messageId: string; actorCode: string; code: string;
   isCurrent: () => boolean; verifyAccess: (signal: AbortSignal) => Promise<boolean>;
@@ -67,7 +78,8 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
   useI18n();
   const pending = useRef<AbortController | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
-  const download = useRef<HTMLAnchorElement>(null);
+  const viewer = useRef<HTMLDialogElement>(null);
+  const { node, visible } = useMediaVisible<HTMLDivElement>();
   const focusOnChange = useRef(false);
   useEffect(() => {
     const clearHiddenImage = () => {
@@ -87,10 +99,10 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
   useEffect(() => {
     if (!focusOnChange.current) return;
     focusOnChange.current = false;
-    (base64 ? download.current : openButton.current)?.focus({ preventScroll: true });
+    openButton.current?.focus({ preventScroll: true });
   }, [base64]);
 
-  if (image.contentType !== "image/jpeg" || !Number.isSafeInteger(image.bytes) || image.bytes < 1 || image.bytes > friendImageLimit) return null;
+  const valid = image.contentType === "image/jpeg" && Number.isSafeInteger(image.bytes) && image.bytes > 0 && image.bytes <= friendImageLimit;
   const open = async () => {
     if (document.hidden || !isCurrent() || pending.current) return;
     const controller = new AbortController();
@@ -118,18 +130,27 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
     }
   };
 
-  return <div className="friends-image-message">
-    {base64 ? <>
-      <img className="friends-image-preview" data-testid="friends-image-preview" src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
-      <div className="friends-actions">
-        <a ref={download} className="friends-button" data-testid="friends-image-download" href={friendImagePreviewSource(base64)} download={`Pile In-${messageId}.jpg`}>
-          <Download size={14} />{t("friendmedia.image.save")}
+  useEffect(() => {
+    if (visible && valid && !base64 && isCurrent() && admitPreview(actorCode)) void open();
+  }, [visible, valid, actorCode, messageId]);
+  if (!valid) return null;
+  return <div className="friends-image-message" ref={node}>
+    <button ref={openButton} type="button" className={base64 ? "chat-media-open" : "friends-button"}
+      data-testid={`friends-image-open-${messageId}`} aria-disabled={busy}
+      onClick={() => base64 ? viewer.current?.showModal() : void open()}>
+      {base64 ? <img className="friends-image-preview" data-testid="friends-image-preview"
+        src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
+        : <><ImageIcon size={15} />{busy ? t("friendmedia.image.opening") : t("friendmedia.image.open")}</>}
+    </button>
+    {base64 && <dialog className="friends-media-viewer" ref={viewer} aria-label={t("friendmedia.image.altFriend")}>
+      <header>
+        <a data-testid="friends-image-download" href={friendImagePreviewSource(base64)} download={`Pile In-${messageId}.jpg`}>
+          <Download size={16} />{t("friendmedia.image.save")}
         </a>
-        <button type="button" className="friends-text" onClick={() => { focusOnChange.current = true; setBase64(undefined); }}>{t("friendmedia.image.collapse")}</button>
-      </div>
-    </> : <button ref={openButton} type="button" className="friends-button" data-testid={`friends-image-open-${messageId}`} aria-disabled={busy} onClick={() => void open()}>
-      <ImageIcon size={15} />{busy ? t("friendmedia.image.opening") : t("friendmedia.image.open")}
-    </button>}
+        <button type="button" aria-label={t("friendmedia.media.ariaClose")} onClick={() => viewer.current?.close()}><X size={18}/></button>
+      </header>
+      <img src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
+    </dialog>}
     {error && <small role="alert" className="friends-error">{error}</small>}
   </div>;
 }
