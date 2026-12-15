@@ -152,6 +152,11 @@
   .im-nav-item, .im-rail-bottom .im-icon { flex: none; height: 36px; }
   .im-rail-bottom { flex: none; gap: 4px; padding-top: 4px; }
 }
+@media (max-height: 420px) {
+  .im-rail { padding-bottom: 4px; }
+  .im-rail-pages { gap: 1px; }
+  .im-nav-item, .im-rail-bottom .im-icon { height: 30px; }
+}
 @media (width: 760px) {
   .im-app.im-native.im-show-detail { grid-template-columns: 60px minmax(0, 1fr); }
   .im-app.im-native.im-show-detail > .im-rail { display: flex; }

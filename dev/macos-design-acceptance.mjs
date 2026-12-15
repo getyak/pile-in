@@ -332,7 +332,9 @@ try {
   if (!native) {
     await page.setViewportSize({ width: 860, height: 360 });
     await expect(page.getByTestId('im-settings')).toBeInViewport({ ratio: 1 });
-    await expect(page.getByTestId('im-nav-library')).toBeInViewport({ ratio: 1 });
+    for (const id of ['im-nav-contacts', 'im-nav-agents', 'im-nav-library', 'im-nav-plugins']) {
+      await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+    }
     await expect(page.getByTestId('im-message-input')).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => (await timeline.boundingBox())?.height ?? 0).toBeGreaterThan(120);
     await shot('short-conversation');
