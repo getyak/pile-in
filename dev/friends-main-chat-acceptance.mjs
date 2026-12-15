@@ -186,7 +186,12 @@ try {
     await online();
     await expect.poll(() => reads).toBeGreaterThan(0);
     blockAccount = true;
-    await online();
+    // A refresh may still be completing. Trigger one blocked read before
+    // checking that the built-in retry runs without another online event.
+    await expect.poll(async () => {
+      if (!accountFailures) await online();
+      return accountFailures;
+    }).toBeGreaterThan(0);
     await expect.poll(() => accountFailures).toBeGreaterThanOrEqual(2);
     await expect(sync).toHaveCount(1);
     await expect(sync).toContainText('正在重连');
@@ -220,6 +225,7 @@ try {
       if (!['profile-view', 'profile-agents'].includes(request.postDataJSON()?.action)) return route.fallback();
       cardReads++;
     }
+    if (await page.evaluate(() => window.cardRetryClicked)) return route.fallback();
     return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', message: 'Slow down' } } });
   };
   await page.route(endpoint, cardFailure);
@@ -231,10 +237,16 @@ try {
     await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
     await expect(main.getByTestId('friends-retry')).toHaveCount(1);
     await expect(main.getByTestId('friends-sync')).toHaveCount(0);
+    // Keep the 429 active until the click. A heartbeat could otherwise
+    // clear the error and remove the button while Playwright targets it.
+    const retry = main.getByTestId('friends-retry');
+    await retry.evaluate(button => button.addEventListener('click', () => {
+      window.cardRetryClicked = true;
+    }, { capture: true, once: true }));
+    await retry.click();
   } finally {
     await page.unroute(endpoint, cardFailure);
   }
-  await main.getByTestId('friends-retry').click();
   await expect(main.getByTestId('friends-error')).toHaveCount(0);
   await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
   await main.getByTestId('friends-peer-profile-back').click();
