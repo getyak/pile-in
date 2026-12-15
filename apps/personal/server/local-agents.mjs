@@ -2,7 +2,7 @@ import { localAttachmentContext } from './chat-attachments.mjs';
 import { randomUUID } from 'node:crypto';
 import { PI_CONVERSATION_VERSION, piBindingFingerprint, validatePiSession, inspectPiTurn } from './conversation-pi.mjs';
 import { CODEX_CONVERSATION_INPUT_LIMIT, CODEX_CONVERSATION_VERSION, codexConversationHome, codexDialogue, codexFileReceipt, validCodexHistory } from './conversation-codex.mjs';
-import { codexAuthSource, codexConversationTransport } from './codex-isolation.mjs';
+import { codexAuthSource, codexConversationTransport, guestCodexSession } from './codex-isolation.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { digest } from './store.mjs';
 import { executeACP } from './acp-client.mjs';
@@ -13,7 +13,7 @@ import { spawn as nativeSpawn, spawnSync, execFile } from 'node:child_process';
 import { access, stat, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Server-only adapters. Never pass renderer input into deps, commands or env.
@@ -458,7 +458,7 @@ async function codexModelProfile(profile, command, deps, credential, refresh) {
   return entry.value;
 }
 
-async function accountQuota(agent, command, profile, auth, deps, credential, force) {
+async function accountQuota(agent, command, profile, auth, deps, credential, force, cachedOnly = false) {
   if (auth.status !== 'configured') return { status: 'unavailable', reason: 'login_required' };
   if (agent.id !== 'codex') return { status: 'unavailable', reason: 'not_supported' };
   if (profile.defaults.provider !== 'openai') return { status: 'unavailable', reason: 'provider_managed' };
@@ -467,6 +467,10 @@ async function accountQuota(agent, command, profile, auth, deps, credential, for
   const key = JSON.stringify([command, deps.home, deps.env.CODEX_HOME || '']);
   const previous = cache.get(key);
   const sameCredential = previous && previous.credential === credential;
+  if (cachedOnly) {
+    if (!credential || !sameCredential || !previous.value) return { status: 'unavailable', reason: 'not_provided' };
+    return previous.expires > deps.now() ? previous.value : { ...previous.value, stale: true };
+  }
   if (sameCredential && previous.pending) return previous.pending;
   if (!force && sameCredential && previous.expires > deps.now()) return previous.value;
   const entry = { credential };
@@ -488,48 +492,108 @@ async function accountQuota(agent, command, profile, auth, deps, credential, for
   entry.expires = deps.now() + 60_000;
   return entry.value;
 }
-export async function discoverLocalAgents({ force = false, forceQuota = false, deps: injected = {} } = {}) {
+// Cache the work of a single adapter. A model change in one profile must
+// never trigger login or version commands in unrelated executables.
+async function fileStamp(path) {
+  try {
+    const info = await stat(path);
+    return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs];
+  } catch { return null; }
+}
+
+async function configurationStamp(id, deps) {
+  const { env, home } = deps;
+  switch (id) {
+    case 'codex': return codexCredential(deps);
+    case 'pi': return fileStamp(join(env.PI_CODING_AGENT_DIR || join(home, '.pi/agent'), 'auth.json'));
+    case 'claude': return fileStamp(join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), '.credentials.json'));
+    case 'gemini': return Promise.all(['settings.json', 'oauth_creds.json'].map(file => fileStamp(join(home, '.gemini', file))));
+    default: return null;
+  }
+}
+
+// Private only. Never attach an account fingerprint to a renderer response.
+// Check both ends of a slow adapter call, including changes to config overlays.
+export async function localAgentScope(id, injected) {
+  const deps = options(injected);
+  const [profile, stamp, binding] = await Promise.all([
+    readAgentProfile(id, deps), configurationStamp(id, deps),
+    ['codex', 'pi'].includes(id) ? agentBindingIdentity(id, deps, { accountOnly: true }).catch(() => null) : null,
+  ]);
+  const account = binding || (stamp ? digest(JSON.stringify(stamp)) : null);
+  return { account, key: digest(JSON.stringify([profile.version, stamp, account])) };
+}
+
+async function discoverOne(agent, deps, cache, { force, forceQuota, includeQuota, versions, unchanged }) {
+  const { id } = agent;
+  const [profile, command, identity] = await Promise.all([
+    readAgentProfile(id, deps), executableFor(agent, deps), configurationStamp(id, deps),
+  ]);
+  const credential = id === 'codex' ? identity : null;
+  const authStamp = id === 'codex' && !credential
+    ? await fileStamp(join(deps.env.CODEX_HOME || join(deps.home, '.codex'), 'auth.json')) : null;
+  const supplied = versions?.get(id);
+  const stamp = command && await fileStamp(command);
+  const key = digest(JSON.stringify([id, deps.home, command, stamp, profile.version, identity, authStamp, supplied,
+    id === 'codex' && deps.env.CODEX_HOME, id === 'pi' && deps.env.PI_CODING_AGENT_DIR,
+    id === 'claude' && deps.env.CLAUDE_CONFIG_DIR]));
+  const previous = cache.get(key);
+  let row;
+  if (!force && !forceQuota && previous?.value && ((unchanged && previous.value.auth.status !== 'unknown') || previous.expires > deps.now())) {
+    row = previous.value;
+  } else if (previous?.pending && (!forceQuota || previous.forceQuota)) {
+    row = await previous.pending;
+  } else {
+    const entry = { value: previous?.value, expires: previous?.expires, forceQuota };
+    cache.set(key, entry);
+    entry.pending = (async () => {
+      const version = command && supplied === undefined ? await probe(command, ['--version'], deps) : null;
+      // A known local file login lets the native picker overlap two metadata
+      // reads. Discard the catalog unless login is confirmed for this scope.
+      const [auth, catalog] = await Promise.all([
+        command ? authentication(agent, command, deps) : { status: 'required' },
+        command && credential && versions?.has(id) ? codexModelProfile(profile, command, deps, credential, forceQuota) : null,
+      ]);
+      if (id === 'pi' && command) {
+        profile.models = deps.piModels || [];
+        profile.providers = [...new Set(profile.models.map(model => model.provider))];
+      }
+      const resolved = id === 'codex' && command && auth.status === 'configured'
+        ? catalog || await codexModelProfile(profile, command, deps, credential, forceQuota) : profile;
+      return { ...agent, profile: resolved, installed: Boolean(command),
+        version: supplied ?? (version?.code === 0 ? versionOf(version.stdout + version.stderr) : null) ?? previous?.value?.version ?? null,
+        auth, execution: { supported: supported(id), ...(!supported(id) ? { reason: MESSAGES.execution_unsupported } : {}) } };
+    })();
+    try {
+      row = entry.value = await entry.pending;
+      entry.expires = deps.now() + deps.cacheTtlMs;
+    } finally {
+      delete entry.pending;
+      if (!entry.value && cache.get(key) === entry) cache.delete(key);
+      if (cache.size > 80) for (const [k, item] of cache) if (!item.pending && k !== key) { cache.delete(k); break; }
+    }
+  }
+  // Only an account request may initiate a quota lookup. Reuse a compatible
+  // result on the other paths, without reviving a previous account's data.
+  const quota = !command ? { status: 'unavailable', reason: 'login_required' }
+    : await accountQuota(agent, command, row.profile, row.auth, deps, credential, forceQuota, !includeQuota);
+  return structuredClone({ ...row, quota });
+}
+
+export async function discoverLocalAgents({ force = false, forceQuota = false, includeQuota = true,
+  ids, versions, unchanged = false, deps: injected = {} } = {}) {
   const deps = options(injected);
   let cache = caches.get(deps.spawn);
   if (!cache) { cache = new Map(); caches.set(deps.spawn, cache); }
-  const [profiles, credential] = await Promise.all([
-    Promise.all(CATALOG.map(agent => readAgentProfile(agent.id, deps))),
-    codexCredential(deps),
-  ]);
-  const key = JSON.stringify([profiles.map(profile => profile.version), credential, deps.home, deps.env.CODEX_HOME || '', deps.env.PATH || '', LOCAL_AGENT_IDS.map((id) => deps.commands?.[id] ?? null)]);
-  const previous = cache.get(key);
-  // An explicit refresh should not hold up chats with a still-fresh inventory.
-  if (!force && previous?.value && previous.expires > deps.now()) return structuredClone(previous.value);
-  if (!force && previous?.pending) return structuredClone(await previous.pending);
-  const entry = { value: previous?.value, expires: previous?.expires };
-  cache.set(key, entry);
-  const pending = (async () => {
-    const agents = Array(CATALOG.length); let cursor = 0;
-    await Promise.all(Array.from({ length: 2 }, async () => {
-      while (cursor < CATALOG.length) {
-        const index = cursor++, agent = CATALOG[index], command = await executableFor(agent, deps);
-        const version = command ? await probe(command, ['--version'], deps) : null;
-        const auth = command ? await authentication(agent, command, deps) : { status: 'required' };
-        let profile = profiles[index];
-        if (agent.id === 'pi' && command) { profile.models = deps.piModels || []; profile.providers = [...new Set(profile.models.map(model => model.provider))]; }
-        if (agent.id === 'codex' && command && auth.status === 'configured') profile = await codexModelProfile(profile, command, deps, credential, forceQuota);
-        const quota = command ? await accountQuota(agent, command, profile, auth, deps, credential, forceQuota) : { status: 'unavailable', reason: 'login_required' };
-        agents[index] = { ...agent, profile, quota, installed: Boolean(command), version: version?.code === 0 ? versionOf(version.stdout + version.stderr) : null,
-          auth,
-          execution: { supported: supported(agent.id), ...(!supported(agent.id) ? { reason: MESSAGES.execution_unsupported } : {}) } };
-      }
-    }));
-    const value = { checkedAt: new Date(deps.now()).toISOString(), agents };
-    entry.value = value; entry.expires = deps.now() + deps.cacheTtlMs;
-    return value;
-  })();
-  entry.pending = pending;
-  try { return structuredClone(await pending); }
-  finally {
-    delete entry.pending;
-    if (!entry.value) cache.delete(key);
-    if (cache.size > 16) for (const [oldKey, item] of cache) if (oldKey !== key && !item.pending) { cache.delete(oldKey); break; }
-  }
+  const selected = ids ? CATALOG.filter(agent => ids.includes(agent.id)) : CATALOG;
+  const agents = Array(selected.length); let cursor = 0;
+  await Promise.all(Array.from({ length: Math.min(2, selected.length) }, async () => {
+    while (cursor < selected.length) {
+      const index = cursor++;
+      agents[index] = await discoverOne(selected[index], { ...deps }, cache, { force, forceQuota, includeQuota, versions, unchanged });
+    }
+  }));
+  return { checkedAt: new Date(deps.now()).toISOString(), agents };
 }
 
 function codexMarkdown({ code, stdout, stderr }) {
@@ -643,7 +707,7 @@ async function restrictedCodexMcp(command, deps, disabled, signal, cwd, config =
   return `mcp_servers={${servers.map(server => `${JSON.stringify(server.name)}={enabled=false}`).join(',')}}`;
 }
 
-export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace, signal, onEvent, onProcess, executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, commitDirectory, workingProject = false, isolateUserContext = false, deps: injected = {} } = {}) {
+export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace, signal, onEvent, onProcess, executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, commitDirectory, workingProject = false, isolateUserContext = false, replyInstructions, deps: injected = {} } = {}) {
   const deps = options(injected);
   const runtime = executionSnapshot?.runtime || await deps.assistantManager?.launch(id);
   if (runtime?.protocol === 'acp') {
@@ -781,6 +845,28 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
     const features = await probe(command, ['features', 'list'], { ...deps, maxProbeBytes: 65_536 }, signal);
     const names = new Set(features?.stdout.split(/\s+/) || []);
     if (!features || features.code !== 0 || disabled.some(name => !names.has(name)) || (restrictProjectContext && !names.has('skip_host_skill_discovery'))) throw new LocalAgentError('unsupported_cli_version');
+    // Server-generated registration challenge only. Keep the actual CLI
+    // account, provider, model, reasoning level and all tool restrictions.
+    if (replyInstructions && deviceAccess === 'chat' && !toolSession && !nativeCodex && !workingProject && !isolateUserContext) {
+      // Reuse the native conversation's transport checks. Only a known file
+      // login with the same built-in route can use an empty, disposable home.
+      // The caller owns the parent directory through process reconciliation.
+      if (selection?.provider === 'openai' && version?.code === 0 && versionOf(version.stdout + version.stderr) === CODEX_CONVERSATION_VERSION) {
+        const transport = await codexConversationTransport(deps).catch(() => null);
+        if (transport && await codexAuthSource(deps).catch(() => null)) {
+          const isolated = await guestCodexSession(dirname(replyInstructions), deps);
+          Object.assign(deps, isolated.deps);
+          args.push('-c', 'cli_auth_credentials_store="file"');
+          if (transport.serviceTier) args.push('-c', 'service_tier=' + JSON.stringify(transport.serviceTier));
+        }
+      }
+      for (const name of ['code_mode_host', 'image_generation', 'goals', 'chronicle', 'tool_suggest', 'sleep_tool']) {
+        if (names.has(name)) disabled.push(name);
+      }
+      if (names.has('skip_host_skill_discovery')) args.push('--enable', 'skip_host_skill_discovery');
+      args.push('-c', 'skills.include_instructions=false', '-c', 'skills.bundled.enabled=false',
+        '-c', 'model_instructions_file=' + JSON.stringify(replyInstructions));
+    }
     // Inventory the effective restricted configuration. Empty tables merge
     // with inherited servers, so each existing server must be disabled.
     if (nativeCodex) nativeDisabled=disabled;

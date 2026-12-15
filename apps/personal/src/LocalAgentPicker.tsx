@@ -98,18 +98,26 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
   const setSearch = (value: string) => { intent.current++; changeSearch(value); };
   const [loadError, setLoadError] = useState(""), [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
   const alive = useRef(true), action = useRef(false), sequence = useRef(0);
-  const load = useCallback(async (force = false) => {
+  const load = useCallback(async (force = false, silent = false) => {
     if (action.current) return;
     const version = ++sequence.current;
-    setLoading(true); setLoadError("");
+    if (!silent) setLoading(true);
+    setLoadError("");
     try {
-      const next = await api<Integrations>(force ? "/integrations/refresh" : "/integrations", force ? {} : undefined);
+      const next = await api<Integrations>(force ? "/integrations/refresh" : "/integrations", force ? { background: true } : undefined);
       const people = await api<{ contacts: Contact[] }>("/contacts");
       if (!alive.current || version !== sequence.current) return;
       setInventory(next); setContacts(people.contacts);
+      if (next.refreshFailed) setLoadError(t("localagents.error.checkAssistants"));
     } catch (e) { if (alive.current && version === sequence.current) setLoadError(e instanceof Error ? e.message : t("localagents.error.checkAssistants")); }
     finally { if (alive.current && version === sequence.current) setLoading(false); }
   }, []);
+  // Read only while a local check is running. No background model calls.
+  useEffect(() => {
+    if (!inventory?.refreshing || loading || busy || loadError) return;
+    const timer = window.setTimeout(() => void load(false, true), 200);
+    return () => window.clearTimeout(timer);
+  }, [inventory, load, loading, busy, loadError]);
   const installed = useCallback(() => load(true), [load]);
   const management = useAssistantManagement(installed);
   useEffect(() => {
@@ -217,8 +225,8 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
     const configurable = !!contact?.profile?.thinkingLevels?.length && !contact.profile.agentManaged;
     const issue = errors[agent.id] || contact?.replyIssue;
     const lastReply = lastLocalReply(contact);
-    const checkStatus = contact?.replyCheck ? t("localagents.check.passed")
-      : contact?.presence?.state === "online" ? t("localagents.check.replySeen")
+    const checkStatus = contact?.replyCheck && contact.presence?.state === "online" ? t("localagents.check.passed")
+      : (contact?.presence?.state === "online" || (lastReply && contact?.presence?.state === "unknown")) ? t("localagents.check.replySeen")
       : contact?.replyIssue ? t("localagents.check.attention")
       : contact?.presence?.state === "attention" ? t("localagents.check.needsReview") : t("localagents.check.untested");
     const actionLabel = state === "ready" ? added ? t("approvals.decision.openChat") : t("localagents.action.addAndChat")
@@ -275,14 +283,14 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
         const next = event.key === "Home" ? "local" : event.key === "End" ? "discover" : tab === "local" ? "discover" : "local";
         setTab(next); document.getElementById(`im-local-tab-${next}`)?.focus();
       }}><button type="button" role="tab" id="im-local-tab-local" aria-controls="im-local-panel" aria-selected={tab === "local"} tabIndex={tab === "local" ? 0 : -1} data-testid="im-local-tab-local" onClick={() => setTab("local")}>{t("matrixconversations.agent.myAgent")}<span>{choices.length + remotes.length}</span></button><button type="button" role="tab" id="im-local-tab-discover" aria-controls="im-local-panel" aria-selected={tab === "discover"} tabIndex={tab === "discover" ? 0 : -1} data-testid="im-local-tab-discover" onClick={() => setTab("discover")}>{t("localagents.tab.discover")}{management.catalog && <span>{management.catalog.entries.length + (management.catalog.remote?.entries.length || 0)}</span>}</button></div>
-        <button type="button" className="im-icon" data-testid="im-local-refresh" aria-label={t("localagents.aria.updateDirectory")} disabled={loading || Boolean(busy)} onClick={() => { void load(true); void management.reload(true); }}><RefreshCw size={16} className={loading ? "working" : ""} /></button>
+        <button type="button" className="im-icon" data-testid="im-local-refresh" aria-label={t("localagents.aria.updateDirectory")} disabled={loading || Boolean(busy)} onClick={() => { void load(true); void management.reload(true); }}><RefreshCw size={16} className={loading || inventory?.refreshing ? "working" : ""} /></button>
       </div>
       <label className="im-local-search"><Search size={17} aria-hidden="true" /><input type="search" ref={searchInput} aria-label={tab === "local" ? t("localagents.search.ariaMyAgents") : t("localagents.search.ariaMore")} placeholder={tab === "local" ? t("localagents.search.placeholderMine") : t("localagents.search.placeholderMore")} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} data-testid="im-local-search" />{search && <button type="button" aria-label={t("localagents.aria.clearSearch")} data-testid="im-local-search-clear" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X size={15} /></button>}</label>
     </div>
     <div className="im-local-content" role="tabpanel" id="im-local-panel" aria-labelledby={`im-local-tab-${tab}`} data-testid="im-local-panel">
       {ready.length > 0 && <p>{t("localagents.check.note")}</p>}
       {tab === "discover" ? <AssistantManagement management={management} localChoices={choices} query={search} blocked={blocked} onLocal={() => { setTab("local"); setSearch(""); }} onOpen={selectLocal} onOpenRemote={onOpenRemote} /> : <>
-        {loading && <p role="status" className="im-local-loading"><Loader2 size={15} className="working" />{inventory ? t("localagents.status.updating") : t("localagents.status.finding")}</p>}
+        {(loading || inventory?.refreshing) && <p role="status" className="im-local-loading"><Loader2 size={15} className="working" />{inventory ? t("localagents.status.updating") : t("localagents.status.finding")}</p>}
         {ready.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">{t("localagents.check.title")}</h4>{ready.map(renderChoice)}</section>}
         {setup.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">{t("contacts.directory.setup")}</h4>{setup.map(renderChoice)}</section>}
         {matchingRemotes.length > 0 && <section className="im-local-choices" data-testid="im-directory-connected"><h4 className="im-local-group-heading">{t("assistants.filter.remote")}</h4>
@@ -302,7 +310,7 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
             </article>;
           })}
         </section>}
-        {!loading && !matchingRemotes.length && inventory && (query ? !matching.length : !ready.length && !setup.length) && <div className="im-local-empty" data-testid="im-local-empty"><p>{query ? t("localagents.empty.noMatch") : unsupported.length ? t("localagents.empty.unsupported") : t("localagents.empty.none")}</p>{query ? <button type="button" className="im-text-button" data-testid="im-local-reset-search" onClick={() => { setSearch(""); searchInput.current?.focus(); }}>{t("owneractivity.action.viewAllAgents")}</button> : <div><button type="button" className="im-primary" disabled={Boolean(busy)} data-testid="im-local-discover-empty" onClick={() => setTab("discover")}>{t("localagents.action.discoverMore")}<ChevronRight size={14} /></button><button type="button" className="im-text-button" disabled={Boolean(busy)} data-testid="im-local-connect-empty" onClick={onConnect}>{t("localagents.action.connectOther")}</button></div>}</div>}
+        {!loading && !matchingRemotes.length && inventory && !inventory.refreshing && (query ? !matching.length : !ready.length && !setup.length) && <div className="im-local-empty" data-testid="im-local-empty"><p>{query ? t("localagents.empty.noMatch") : unsupported.length ? t("localagents.empty.unsupported") : t("localagents.empty.none")}</p>{query ? <button type="button" className="im-text-button" data-testid="im-local-reset-search" onClick={() => { setSearch(""); searchInput.current?.focus(); }}>{t("owneractivity.action.viewAllAgents")}</button> : <div><button type="button" className="im-primary" disabled={Boolean(busy)} data-testid="im-local-discover-empty" onClick={() => setTab("discover")}>{t("localagents.action.discoverMore")}<ChevronRight size={14} /></button><button type="button" className="im-text-button" disabled={Boolean(busy)} data-testid="im-local-connect-empty" onClick={onConnect}>{t("localagents.action.connectOther")}</button></div>}</div>}
         {visibleUnsupported.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">{t("contacts.directory.offline")}</h4>{visibleUnsupported.map(renderUnsupported)}</section>}
         {other.length > 0 && <details className="im-local-other"><summary data-testid="im-local-other">{t("localagents.details.otherUnavailable")}<span>{other.length}</span></summary>{other.map(renderUnsupported)}</details>}
         {loadError && <div className="im-local-load-error"><p className="im-error" role="alert">{loadError}</p><button type="button" className="im-text-button" data-testid="im-local-retry" disabled={loading || Boolean(busy)} onClick={() => void load(true)}>{t("sharing.connection.retry")}</button></div>}

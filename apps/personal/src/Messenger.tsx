@@ -908,7 +908,11 @@ function Messenger() {
       events.onerror = () => setConnected(false);
     }
     const interval = desktop ? setInterval(invalidate, 10000) : undefined;
-    const visible = () => { if (!document.hidden) invalidate(); };
+    const visible = () => {
+      if (document.hidden) return;
+      if (desktop) void api("/integrations/refresh", { background: true, changedOnly: true }).catch(() => {});
+      invalidate();
+    };
     document.addEventListener("visibilitychange", visible); window.addEventListener("focus", visible); window.addEventListener("online", invalidate);
     const offline = () => setConnected(false);
     if (!desktop) window.addEventListener("offline", offline);

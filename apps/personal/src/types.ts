@@ -33,6 +33,8 @@ export type LocalAgent = {
   loginCommandId: string | null;
 };
 export type Integrations = {
+  refreshing?: boolean;
+  refreshFailed?: boolean;
   checkedAt: string;
   hostPlatform?: string;
   runnerSetupUrl?: string | null;

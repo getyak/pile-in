@@ -33,6 +33,8 @@ test('installed ACP joins contacts, chats and persisted executable snapshots wit
  const inventory = await api('/integrations');assert.equal(inventory.body.agents[0].auth.status,'unknown');
  const contacts = await api('/contacts');const discovered=contacts.body.contacts.find(c=>c.id==='agent_acp_synthetic');assert.equal(discovered.added,false);assert.equal(discovered.availability,'ready');assert.equal(discovered.presence.state,'unknown');
  const adopted=await api('/contacts/local',{agentIds:['acp_synthetic'],clientId:'synthetic-adopt'});assert.equal(adopted.status,200);assert.equal(adopted.body.contacts[0].replyCheck.example,'code');
+ assert.equal(adopted.body.contacts[0].presence.state,'unknown');
+ assert.ok(adopted.body.contacts[0].lastReplyAt);
  const created=await api('/chats',{kind:'direct',memberIds:['agent_acp_synthetic'],clientId:'synthetic-chat'});assert.equal(created.status,201);
  const sent=await api(`/threads/${created.body.id}/messages`,{text:'合成消息，只回复文字',clientId:'synthetic-send'});assert.equal(sent.status,200);
  manager.version='2.0.0';
