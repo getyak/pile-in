@@ -1,3 +1,4 @@
+import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -45,7 +46,7 @@ try {
   const actorCode = enrolled.profile.code;
   clock += 61_000;
   source = await createPersonalServer({ dataDir: join(directory, 'source'), port: 0, friendsOrigin: friends.origin,
-    discoverLocalAgents: async () => ({ agents: ['pi', 'codex'].map(id => ({ id, name: id === 'pi' ? 'Pi' : 'Codex', installed: true,
+    executeLocalProbe: syntheticLocalProbe, discoverLocalAgents: async () => ({ agents: ['pi', 'codex'].map(id => ({ id, name: id === 'pi' ? 'Pi' : 'Codex', installed: true,
       auth: { status: 'configured' }, execution: { supported: true } })) }),
     executeLocalAgent: async () => { calls++; return { markdown: 'Isolated Agent reply' }; },
     mobileCompanion: { port: 0, publicOrigin: 'https://local-room-source.example.test', sourceId, ownerCode: actorCode,

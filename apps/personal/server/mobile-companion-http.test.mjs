@@ -9,6 +9,7 @@ import { createServer as createHTTPServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { openFriendsService } from './friends-service.mjs';
+import { syntheticLocalProbe } from '../../../dev/fixtures/local-reply.mjs';
 import { createPersonalServer } from './index.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { ChatTools } from './chat-tools.mjs';
@@ -142,7 +143,7 @@ test('iPhone and desktop share a work thread through the opt-in Mac listener wit
       { id: 'fixture', type: 'mcp', name: 'Fixture MCP', description: 'Isolated', url: mcpEndpoint, auth: 'oauth' },
       { id: 'fixture-public', type: 'mcp', name: 'Public fixture', url: mcpEndpoint.replace(/mcp$/, 'public-mcp'), auth: 'none' },
     ],
-    executeLocalAgent: execute, onChange: () => workspaceEvents.emit('update'),
+    executeLocalProbe: syntheticLocalProbe, executeLocalAgent: execute, onChange: () => workspaceEvents.emit('update'),
     onMobilePairingPrompt: prompt => { pairingPrompt = prompt; },
     agentCardBinding: async () => ({ backend: 'pi', execution: { agentId: 'pi', provider: 'fixture', model: 'fixture' }, fingerprint: 'fixture' }),
     agentCardExecutor: { execute, close: async () => {} },
@@ -651,7 +652,7 @@ test('an opted-in Mac reopens its original thread through the Web relay', async 
     },
     discoverLocalAgents: async () => ({ agents: ['pi', 'codex'].map(id => ({ id, name: id === 'pi' ? 'Pi' : 'Codex', installed: true,
       auth: { status: 'configured' }, execution: { supported: true } })) }),
-    executeLocalAgent: async () => { localInvocations++; return { markdown: 'Reply in the original workspace' }; },
+    executeLocalProbe: syntheticLocalProbe, executeLocalAgent: async () => { localInvocations++; return { markdown: 'Reply in the original workspace' }; },
     mobileCompanion: { port: 0, publicOrigin: 'https://web-workspace.example.test', ownerCode: source.profile.code,
       pairingCodeHash: digest(token()), sourceName: 'Mac workspace', agentIds: ['agent_pi', 'agent_codex'], allowApprovals: true,
       allowWebChats: true, allowWebApprovalPreview: true, allowWebApprovalDecisions: true },
@@ -829,7 +830,7 @@ test('one desktop send reaches a restarted Mac and waits for Claude login before
   const directory = await mkdtemp(join(tmpdir(), 'agentroom-two-desktop-mailbox-'));
   const email = 'desktop-mailbox-fixture@example.test';
   let code, destination, sender, friends;
-  let clock = Date.now(), claudeAuth = 'required', sendRequests = 0, deliveryReceipts = 0, claudeInvocations = 0;
+  let clock = Date.now(), claudeAuth = 'configured', sendRequests = 0, deliveryReceipts = 0, claudeInvocations = 0;
   t.after(async () => {
     try { await Promise.all([destination?.close(), sender?.close()]); }
     finally {
@@ -858,7 +859,7 @@ test('one desktop send reaches a restarted Mac and waits for Claude login before
       auth: { status: claudeAuth }, execution: { supported: true } }] }),
     mobileCompanion: { port: 0, publicOrigin: 'https://mailbox-mac.example.test', ownerCode: actorCode,
       pairingCodeHash: digest(token()), sourceName: 'Fixture MacBook', agentIds: ['agent_claude'], allowWebChats: true },
-    executeLocalAgent: async ({ id, workspace }) => {
+    executeLocalProbe: syntheticLocalProbe, executeLocalAgent: async ({ id, workspace }) => {
       executedIn = workspace;
       assert.equal(id, 'claude');
       claudeInvocations++;
@@ -879,6 +880,7 @@ test('one desktop send reaches a restarted Mac and waits for Claude login before
   clock += 61_000;
   assert.equal((await signIn(destinationBase)).profile.code, actorCode);
   await ok(request(destinationBase + '/contacts/local', { agentIds: ['claude'], clientId: randomUUID() }));
+  claudeAuth = 'required';
   const agentId = 'agent_claude';
   const { id: threadId } = await ok(request(destinationBase + '/chats', { kind: 'direct', memberIds: [agentId], clientId: randomUUID() }));
   const act = (action, fields = {}) => request(senderBase + '/friends', { action, actorCode, expectedProfileCode: actorCode, ...fields });
@@ -1060,7 +1062,7 @@ test('signed-in iPhone and Web use an unconfigured Mac Agent on its original thr
     workspaceDiscovery: true, assistantManager: false,
     discoverLocalAgents: async () => ({ agents: [{ id: 'pi', name: 'Pi', installed: true,
       auth: { status: 'configured' }, execution: { supported: true } }] }),
-    executeLocalAgent: async () => { invocations++; return { markdown: 'Reply from the source Mac' }; },
+    executeLocalProbe: syntheticLocalProbe, executeLocalAgent: async () => { invocations++; return { markdown: 'Reply from the source Mac' }; },
   });
   const local = await mac.listen();
   const desktop = (path, body) => request('http://127.0.0.1:' + local.port + '/api' + path, body);

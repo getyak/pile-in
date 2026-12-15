@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { createPersonalServer } from './index.mjs';
+import { syntheticLocalProbe } from '../../../dev/fixtures/local-reply.mjs';
 import { AgentScheduler } from './agent-scheduler.mjs';
 import { Messenger } from './messenger.mjs';
 import { conversationPrompt, threadContext } from './runtime.mjs';
@@ -293,7 +294,7 @@ test('the worker receives approved workspace content only through its run-scoped
   const changed = new EventEmitter(), prompts = [];
   let clock = new Date('2026-11-29T00:00:00Z');
   const app = await createPersonalServer({ dataDir: dir, port: 0, schedulerTickMs: 0, autoGroupNetwork: false,
-    schedulerNow: () => clock, onChange: () => changed.emit('thread'),
+    executeLocalProbe: syntheticLocalProbe, schedulerNow: () => clock, onChange: () => changed.emit('thread'),
     roomieBindingIdentity: async agentId => `fixture-credential:${agentId}`,
     discoverLocalAgents: async () => ({ agents: [{ id: 'codex', name: 'Codex', installed: true, execution: { supported: true }, auth: { status: 'configured' } }] }),
     executeLocalAgent: async ({ prompt, toolSession, deviceAccess }) => {
@@ -327,6 +328,7 @@ test('the worker receives approved workspace content only through its run-scoped
     changed.on('thread', finish); finish();
   });
   await fetch(endpoint + '/contacts');
+  await post('/contacts/local', { agentIds: ['codex'], clientId: 'workspace-worker-add' });
   const thread = await post('/chats', { kind: 'direct', memberIds: ['agent_codex'], clientId: 'workspace-worker-chat' });
   const workspace = '/contacts/agent_codex/workspace';
   const edit = (path, text) => post(workspace, { clientId: `workspace-edit-${path}`, path, expectedRevision: 0, text });

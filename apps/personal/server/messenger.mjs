@@ -107,6 +107,18 @@ export class Messenger {
       : native ? { state: native.status === 'ready' ? 'online' : native.status === 'reconnecting' ? 'reconnecting' : native.status === 'starting' ? 'unknown' : 'attention',
         deviceName: currentDevice, reason: native.status === 'starting' ? t('serverchat.presence.connectingService') : native.status === 'ready' ? '' : t('serverchat.presence.serviceUnrestored'), lastSeenAt: null }
       : { state: connection ? this.options.a2aPresence?.(connection) || 'unknown' : 'offline', deviceName: '', lastSeenAt: null };
+    const { localReplyCheck, quota: _storedQuota, ...publicContact } = contact;
+    if (contact.discovered && chatBinding?.type === 'local' && presence?.state === 'online') {
+      const fingerprint = digest(JSON.stringify(execution));
+      const verified = localReplyCheck?.fingerprint === fingerprint ? localReplyCheck : null;
+      const last = runs.filter(run => run.finishedAt && ['completed', 'blocked', 'failed', 'unknown'].includes(run.status)
+        && run.finishedAt > (verified?.testedAt || '') && run.localAgentId === chatBinding.localAgentId
+        && digest(JSON.stringify(run.executionSnapshot ?? null)) === fingerprint)
+        .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0];
+      if (last ? last.status !== 'completed' : verified?.failed) presence.state = 'attention';
+      else if (!verified && !last) presence.state = 'unknown';
+      if (verified && !verified.failed && presence.state === 'online') publicContact.replyCheck = { testedAt: verified.testedAt, example: verified.example };
+    }
     let remoteAvailability = null;
     if (node) {
       if (!observed) remoteAvailability = 'disconnected';
@@ -128,7 +140,6 @@ export class Messenger {
       appearance = { ...(localStyle ? {} : visual), followsDeviceAvatar: !localStyle,
         ...(cached ? { avatarDataUrl: cached.avatarDataUrl } : {}) };
     }
-    const { quota: _storedQuota, ...publicContact } = contact;
     const localCodexAccount = agentOrigin === 'local' && chatBinding?.localAgentId === 'codex' && agentInfo.provider === 'openai'
       && localQuota?.source === 'Codex 账户用量' ? { plan: localQuota.plan || null, historyAvailable: Boolean(localQuota.binding) } : null;
     const a2aCard = connection?.type === 'a2a' && connection.a2aCard;
@@ -147,18 +158,29 @@ export class Messenger {
   }
   contacts() { return this.store.list('contact').map(c => this.publicContact(c)).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')); }
 
-  addLocalAgents(body, detected) {
+  localAgentIds(body) {
     if (!Array.isArray(body.agentIds) || !body.agentIds.length || body.agentIds.length > 5
       || body.agentIds.some(value => typeof value !== 'string' || !/^[a-z][a-z0-9_-]{0,159}$/.test(value))) fail(t('serverchat.agents.selectChatCapable'));
-    const agentIds = [...new Set(body.agentIds)];
+    return [...new Set(body.agentIds)];
+  }
+
+  validateLocalAgents(agentIds, detected) {
     // Validate the entire fresh inventory before changing any relationship.
     for (const agentId of agentIds) {
       const agent = detected.agents.find(item => item.id === agentId);
       if (!agent?.installed || agent.execution?.supported !== true) fail(t('serverchat.agents.notInstalled'), 409, 'local_agent_unavailable');
     }
+  }
+
+  addLocalAgents(body, detected, checks = new Map()) {
+    const agentIds = this.localAgentIds(body);
+    this.validateLocalAgents(agentIds, detected);
     return agentIds.map(agentId => {
       const contact = this.store.require('contact', `agent_${agentId}`);
-      if (contact.added === false) this.store.put('contact', { ...contact, added: true, addedAt: now() });
+      const check = checks.get(agentId);
+      if (contact.added === false && !check?.testedAt) fail(t('localagents.check.untested'), 409, 'local_check_required');
+      if (contact.added === false || check) this.store.put('contact', { ...contact, added: true,
+        addedAt: contact.addedAt || now(), ...(check && { localReplyCheck: check }) });
       return this.publicContact(this.store.require('contact', contact.id));
     });
   }
@@ -253,7 +275,8 @@ export class Messenger {
         const original = this.store.list('thread').find(t => t.purpose === 'roomie');
         if (original) return original;
       }
-      if (peer.added === false) this.store.put('contact', { ...peer, added: true, addedAt: now() });
+      // Opening an empty DM does not prove the local assistant can answer.
+      if (peer.added === false && peer.binding?.type !== 'local') this.store.put('contact', { ...peer, added: true, addedAt: now() });
       const existing = this.store.list('thread').find(t => !t.purpose && t.kind === 'direct' && t.memberIds.includes(memberIds.find(x => x !== SELF)));
       if (existing) return existing;
     }

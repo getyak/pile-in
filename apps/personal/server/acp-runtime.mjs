@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 import { localAttachmentContext } from './chat-attachments.mjs';
 import { isAbsolute, join } from 'node:path';
 import { readFile, unlink } from 'node:fs/promises';
@@ -43,6 +44,13 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
   let resumable = false;
   let promptCapabilities;
   const owned = new Set();
+  const starting = new Set();
+  const stopStartup = () => {
+    for (const pid of starting) {
+      // The launcher forwards termination to its own assistant process group.
+      try { process.kill(pid, 'SIGTERM'); } catch { /* May already have exited. */ }
+    }
+  };
   let workspaceFailure;
   const sessionStore = createFileSessionStore({ stateDir: join(directory, 'acpx') });
   const runtime = createAcpRuntime({
@@ -63,7 +71,7 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
     terminal: false,
     permissionMode: 'deny-all',
     agentProcessEnv: { ...env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
-    timeoutMs: Math.min(timeoutMs, 15_000),
+    timeoutMs,
     processLifecycle: {
       async onBeforeSpawn() {
         if (signal?.aborted) throw cancelled();
@@ -72,8 +80,13 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
       },
       onSpawned(started) {
         owned.add(started.pid);
+        starting.add(started.pid);
+        // Cancellation can race the spawn. Report ownership even on this path
+        // so an unconfirmed shutdown can be reconciled after a restart.
         if (started.scope.kind === 'runtime-session') onProcess?.(started);
+        if (signal?.aborted) throw cancelled();
       },
+      onExit({ pid }) { starting.delete(pid); },
     },
     onAcpMessage(direction, message) {
       const capabilities = direction === 'inbound' && message.result?.protocolVersion && message.result.agentCapabilities;
@@ -88,6 +101,7 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
   try {
     emit('preparing');
     let handle;
+    signal?.addEventListener('abort', stopStartup, { once: true });
     try {
       handle = await runtime.ensureSession({
         agent: adapterName, sessionKey, cwd: workspace, mode: 'persistent',
@@ -96,9 +110,16 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
     } catch (cause) {
       if (signal?.aborted) throw cancelled();
       if (workspaceFailure) throw workspaceFailure;
+      if (['gemini', 'acp_gemini'].includes(launch.agentId) && /no longer supported for Gemini Code Assist for individuals/i.test(cause?.message)) {
+        throw error('gemini_consumer_access_ended', t('localagents.check.gemini'));
+      }
+      if (cause?.cause?.name === 'TimeoutError') throw error('acp_setup_timeout', t('localagents.check.timeout'));
+      if (cause?.code === -32000 || /AUTH/i.test(String(cause?.code))) throw error('authentication_required', t('localagents.check.login'));
       if (previous) throw error('acp_resume_failed', '原 ACP 会话暂时无法恢复。请检查助手，或从新聊天开始。');
-      if (/AUTH/i.test(String(cause?.code))) throw error('authentication_required', '请先通过原助手完成登录。');
       throw failed();
+    } finally {
+      signal?.removeEventListener('abort', stopStartup);
+      starting.clear();
     }
     const agentSessionId = handle.backendSessionId;
     if (!agentSessionId || (previous && previous.agentSessionId !== agentSessionId)) {

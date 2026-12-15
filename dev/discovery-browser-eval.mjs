@@ -1,4 +1,5 @@
 // Exercises the built workspace and real local persistence against synthetic loopback services.
+import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -204,7 +205,7 @@ try {
       { id: 'atlassian', name: 'Atlassian', description: 'Synthetic tasks', type: 'mcp', category: 'work', auth: 'oauth',
         registry: { name: 'test.example/atlassian', version: '1' }, url: `${providerOrigin}/mcp/community` },
     ],
-    discoverLocalAgents: async () => ({ agents: [{
+    executeLocalProbe: syntheticLocalProbe, discoverLocalAgents: async () => ({ agents: [{
       id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true },
     }] }),
     integrationFetch: (url, init) => {

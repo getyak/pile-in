@@ -1,3 +1,4 @@
+import { syntheticCodex } from './fixtures/local-reply.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -20,10 +21,9 @@ const evidence = process.env.AGENTROOM_EVIDENCE_DIR || process.env.DEV_ARTIFACT_
 assert.ok(evidence && isAbsolute(evidence), 'Set an absolute evidence directory');
 await mkdir(evidence, { recursive: true });
 const profile = await mkdtemp(join(evidence, 'oauth-native-profile-'));
-// The chat tools panel only opens for a chat with a local Agent. This stub
-// answers the same discovery probes as the real CLI; no turn is ever run.
+// A synthetic CLI answers only the local registration challenge.
 const codexStub = join(profile, 'codex');
-await writeFile(codexStub, '#!/bin/sh\ncase "$1" in\n  --version) echo "codex-cli 0.163.0"; exit 0;;\n  login) exit 0;;\n  *) exit 1;;\nesac\n');
+await writeFile(codexStub, syntheticCodex);
 await chmod(codexStub, 0o755);
 const desktopRoot = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
 const base64url = value => createHash('sha256').update(value).digest('base64url');

@@ -180,7 +180,10 @@ export class Roomie {
    }
    this.store.transaction(()=>{
     const current=this.store.require('contact',this.contactId);if(!current.binding)this.store.put('contact',{...current,binding:{type:'local',localAgentId:job.agentId},configuration:configurationFromTestedExecution(job.executionSnapshot),version:current.version+1,availability:'ready'});
-    if(job.autoAdd){this.messenger.addLocalAgents({agentIds:[job.agentId]},{agents:[{id:job.agentId,installed:true,execution:{supported:true},auth:{status:'configured'}}]});const peer=this.store.require('contact',`agent_${job.agentId}`);this.store.put('contact',{...peer,...this.projectGrant(['self',peer.id],job),resourceLinkIds:this.settings().linkIds||[]});}
+    if(job.autoAdd){
+      const checks=new Map([[job.agentId,{testedAt:job.probe.testedAt,fingerprint:digest(JSON.stringify(job.executionSnapshot)),example:'planning'}]]);
+      this.messenger.addLocalAgents({agentIds:[job.agentId]},{agents:[{id:job.agentId,installed:true,execution:{supported:true},auth:{status:'configured'}}]},checks);
+      const peer=this.store.require('contact',`agent_${job.agentId}`);this.store.put('contact',{...peer,...this.projectGrant(['self',peer.id],job),resourceLinkIds:this.settings().linkIds||[]});}
     this.update(job.id,{status:'completed',...parsed,source:'model',completedAt:now()});
     this.say(`${job.autoAdd?'助手已经添加，连接测试通过。':'连接测试通过。'}${parsed.reply}`);
     const currentThread=this.store.require('thread',thread.id),r=currentThread.runs.find(r=>r.id===run.id);r.status='completed';r.finishedAt=now();this.store.put('thread',currentThread);

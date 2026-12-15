@@ -1,3 +1,4 @@
+import { registerLocalAgent } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
@@ -978,10 +979,7 @@ function Messenger() {
   };
   const openDiscoveredContact = async (person: Contact, current: () => boolean) => {
     if (person.binding?.type !== "local" || person.added !== false) return startChat(person, true, current);
-    const request = `discovery-local:${person.id}`;
-    let clientId = actionRequests.current.get(request);
-    if (!clientId) { clientId = key(); actionRequests.current.set(request, clientId); }
-    const { contacts: added } = await api<{ contacts: Contact[] }>("/contacts/local", { agentIds: [person.binding.localAgentId], clientId });
+    const added = await registerLocalAgent(actionRequests.current, person.binding.localAgentId);
     const adopted = added.find(contact => contact.id === person.id);
     if (!adopted || adopted.availability !== "ready" || adopted.configurationError) throw new Error(translate("messenger.error.agent.configurationChanged"));
     if (current()) await startChat(adopted, true, current);
@@ -2240,7 +2238,8 @@ function Messenger() {
         </button>}
         {notificationNotice && <p className="im-notification-notice" data-testid="im-notification-notice" role="status">{notificationNotice}</p>}
         <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
-          {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2><p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p></div>}
+          {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2>{directContact?.replyCheck && thread.kind === "direct" ? <p data-testid="im-local-check-example">{translate("localagents.check.passed")} · {translate(`localagents.example.${directContact.replyCheck.example}`)}</p>
+            : <p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
           {thread && orderedThread && <ConversationTimeline directoryFailureIds={directoryData?.directoryFailureIds}
             directoryRecovery={retryRun ? { runId: retryRun.id, content: directoryRecovery } : undefined} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}

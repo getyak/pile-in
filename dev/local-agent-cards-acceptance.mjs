@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { syntheticCodex, syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
 import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 const requireDesktop = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
@@ -22,7 +23,7 @@ if (native) {
   const home = join(output, 'synthetic-home'); await mkdir(home, { recursive: true });
   await writeFile(join(home, 'config.toml'), 'model="synthetic-model"\nmodel_provider="synthetic"\nmodel_reasoning_effort="high"\n');
   const cli = join(output, 'synthetic-codex');
-  await writeFile(cli, `#!${process.execPath}\nif(process.argv.includes('--version'))console.log('codex 1.2.3');else if(process.argv.includes('login'))console.log('Logged in');else process.exitCode=1;\n`, { mode: 0o700 });
+  await writeFile(cli, syntheticCodex, { mode: 0o700 });
   const env = { ...process.env, CODEX_HOME: home, AGENTSTUDIO_USER_DATA_DIR: join(output, 'native-profile'), AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_MOCK_KEYCHAIN: '1' };
   cleanDesktopTestEnv(env);
   for (const name of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'AGENTSTUDIO_PERSONAL_DATA_DIR', 'PERSONAL_DATA_DIR', 'AGENTROOM_TEST_MODE', 'AGENTROOM_USER_DATA_DIR', 'AGENTROOM_PERSONAL_DATA_DIR']) delete env[name];
@@ -31,7 +32,7 @@ if (native) {
   page = await application.firstWindow();
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1280, height: 900 }));
 } else {
-  server = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, discoverLocalAgents: async () => detected, staticDir: resolve('apps/personal/dist') });
+  server = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir: join(output, 'data'), port: 0, discoverLocalAgents: async () => detected, staticDir: resolve('apps/personal/dist') });
   await server.listen();
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -45,7 +46,7 @@ try {
   await expect(page.getByTestId('workspace-guide-pin')).toBeVisible();
   await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-local').click();
   await expect(page.getByTestId('im-local-picker')).toBeVisible();
-  await expect(page.getByTestId('im-local-action-codex')).toContainText('添加并聊天');
+  await expect(page.getByTestId('im-local-action-codex')).toContainText('验证并添加');
   await expect(page.getByTestId('im-contact-editor')).toHaveCount(0);
   await expect(page.getByTestId('im-local-search')).toHaveAttribute('type', 'search');
   await expect(page.getByTestId('im-local-picker').locator('input[type="password"]')).toHaveCount(0);
@@ -88,7 +89,9 @@ try {
   await page.getByTestId('im-local-action-codex').click();
   await expect(page.getByTestId('im-message-input')).toBeVisible();
   await expect(page.getByTestId('im-message')).toHaveCount(0);
-  checks.push('one click adds the stable local contact and opens chat without sending a message');
+  await expect(page.getByTestId('im-local-check-example')).toContainText('文字回复已验证');
+  await page.screenshot({ path: join(output, 'verified-chat.png') });
+  checks.push('one verified reply, one stable contact, no test message in the chat');
   await page.getByTestId('im-chat-info').click();
   const card = page.getByTestId('im-agent-card');
   await expect(card).toContainText('synthetic-model');

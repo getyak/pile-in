@@ -236,7 +236,7 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
     const seenAt = Date.parse(entry.firstSeenAt || "");
     const recent = seenAt <= now && seenAt > now - sevenDays;
     const protocolLabel = entry.kind === "acp" ? t("assistants.kind.acp") : t("assistants.kind.native");
-    const installedAction = entry.installed && <button type="button" className="im-text-button" disabled={blocked || inProgress} onClick={() => onOpen ? onOpen(entry.localAgentId) : onLocal()} data-testid={`im-assistant-open-${entry.id}`}>{group === "ready" ? t("assistants.action.chat") : t("assistants.action.viewAssistant")}<ChevronRight size={14} /></button>;
+    const installedAction = entry.installed && <button type="button" className="im-text-button" disabled={blocked || inProgress} onClick={() => onOpen ? onOpen(entry.localAgentId) : onLocal()} data-testid={`im-assistant-open-${entry.id}`}>{group === "ready" ? choice?.added ? t("assistants.action.chat") : t("localagents.action.addAndChat") : t("assistants.action.viewAssistant")}<ChevronRight size={14} /></button>;
     return {
       id: entry.id, name, location: "local", order: catalogRank[group], seenAt,
       keywords: [name, entry.name, choice?.contact?.sourceName || "", entry.description, protocolLabel, ...(entry.authors || [])],

@@ -18,7 +18,12 @@ async function host(run) {
   server = await createPersonalServer({ dataDir, localExecutionProjects: true, autoGroupNetwork: false, sharingAddresses: () => ['127.0.0.1'], sharingPort: 0,
    discoverLocalAgents: async () => ({ agents: [] }), assistantManager: manager, onChange: () => events.emit('change') });
   await server.listen();
-  const api = async (path, body) => { const response = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: response.status, body: await response.json() }; };
+  const request = async (path, body) => { const response = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: response.status, body: await response.json() }; };
+  const api = async (path, body) => {
+    let result = await request(path, body);
+    while (path === '/contacts/local' && result.body.pending) result = await request(path, body);
+    return result;
+  };
   const until = condition => new Promise((done, reject) => { const timer = setTimeout(() => { events.off('change', check); reject(new Error('fixture did not complete: '+JSON.stringify(server.store.list('thread').map(thread=>({runs:thread.runs.map(run=>({status:run.status,error:run.error,denials:run.acpPermissionsDenied})),decisionStates:thread.decisions.map(item=>[item.kind,item.state])}))))); }, 20000); const check = () => { if(condition()){clearTimeout(timer);events.off('change',check);done();} }; events.on('change',check);check(); });
   await run({ server, manager, api, until });
  } finally { await server?.close(); await rm(dataDir, { recursive: true, force: true }); }
@@ -26,8 +31,8 @@ async function host(run) {
 test('installed ACP joins contacts, chats and persisted executable snapshots without changing accounts', () => host(async ({ server, manager, api, until }) => {
  const catalog = await api('/assistants');assert.equal(catalog.status,200);assert.equal(catalog.body.entries[0].latestVersion,'2.0.0');
  const inventory = await api('/integrations');assert.equal(inventory.body.agents[0].auth.status,'unknown');
- const contacts = await api('/contacts');const discovered=contacts.body.contacts.find(c=>c.id==='agent_acp_synthetic');assert.equal(discovered.added,false);assert.equal(discovered.availability,'ready');
- const adopted=await api('/contacts/local',{agentIds:['acp_synthetic'],clientId:'synthetic-adopt'});assert.equal(adopted.status,200);
+ const contacts = await api('/contacts');const discovered=contacts.body.contacts.find(c=>c.id==='agent_acp_synthetic');assert.equal(discovered.added,false);assert.equal(discovered.availability,'ready');assert.equal(discovered.presence.state,'unknown');
+ const adopted=await api('/contacts/local',{agentIds:['acp_synthetic'],clientId:'synthetic-adopt'});assert.equal(adopted.status,200);assert.equal(adopted.body.contacts[0].replyCheck.example,'code');
  const created=await api('/chats',{kind:'direct',memberIds:['agent_acp_synthetic'],clientId:'synthetic-chat'});assert.equal(created.status,201);
  const sent=await api(`/threads/${created.body.id}/messages`,{text:'合成消息，只回复文字',clientId:'synthetic-send'});assert.equal(sent.status,200);
  manager.version='2.0.0';

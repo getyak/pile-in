@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Bot, ChevronRight, Clock3, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { api, key } from "./api";
+import { api } from "./api";
+import { registerLocalAgent, cancelLocalCheck } from "./local-agent-registration";
 import { Avatar } from "./ContactAvatar";
 import { contactStatus } from "./contact-presence";
 import { contactDisplayName, canStartContactChat } from "./contact-directory.mjs";
@@ -28,6 +29,7 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   const [inventory, setInventory] = useState<Integrations | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState("");
+  const [checking, setChecking] = useState("");
   const [loadError, setLoadError] = useState(""), [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
   const alive = useRef(true), action = useRef(false), sequence = useRef(0);
   const pending = useRef(new Map<string, string>());
@@ -47,16 +49,15 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   const management = useAssistantManagement(installed);
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; sequence.current++; }; }, [load]);
 
-  const open = async (choice: LocalAgentChoice) => {
+  const open = async (choice: LocalAgentChoice, recheck = false) => {
     if (action.current || loading || loadError || choice.state !== "ready" || !choice.contact) return;
     action.current = true; setBusy(choice.agent.id); setActionError(null);
     try {
       let saved = choice.contact;
-      if (!choice.added) {
-        let clientId = pending.current.get(choice.agent.id);
-        if (!clientId) { clientId = key(); pending.current.set(choice.agent.id, clientId); }
-        const result = await api<{ contacts: Contact[] }>("/contacts/local", { agentIds: [choice.agent.id], clientId });
-        const adopted = result.contacts.find(person => person.id === saved.id);
+      if (!choice.added || recheck) {
+        setChecking(choice.agent.id);
+        const result = await registerLocalAgent(pending.current, choice.agent.id, recheck);
+        const adopted = result.find(person => person.id === saved.id);
         if (!adopted) throw new Error(t("localagents.error.addUnconfirmed"));
         saved = adopted;
         if (!alive.current) return;
@@ -64,9 +65,17 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
       }
       if (saved.availability !== "ready" || saved.configurationError) throw new Error(t("localagents.error.setupChanged"));
       await onAdded();
-      if (alive.current) await onOpen(saved);
-    } catch (e) { if (alive.current) setActionError({ id: choice.agent.id, message: e instanceof Error ? e.message : t("localagents.error.openChat") }); }
-    finally { action.current = false; if (alive.current) setBusy(""); }
+      if (alive.current && !recheck) await onOpen(saved);
+    } catch (e) {
+      if (alive.current) {
+        setActionError({ id: choice.agent.id, message: e instanceof Error ? e.message : t("localagents.error.openChat") });
+        if (recheck) {
+          const people = await api<{ contacts: Contact[] }>("/contacts").catch(() => null);
+          if (people && alive.current) { setContacts(people.contacts); await onAdded().catch(() => {}); }
+        }
+      }
+    }
+    finally { action.current = false; if (alive.current) { setChecking(""); setBusy(""); } }
   };
   const openRemote = async (contact: Contact) => {
     if (action.current || contact.binding?.type !== "connection") return;
@@ -94,7 +103,7 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
   const blocked = loading || Boolean(loadError) || Boolean(busy);
   const selectLocal = (localAgentId?: string) => {
     const choice = choices.find(item => item.agent.id === localAgentId);
-    if (choice?.state === "ready") { void open(choice); return; }
+    if (choice?.state === "ready") { setTab("local"); setSearch(""); void open(choice); return; }
     setTab("local"); setSearch(""); void load(true);
   };
   const renderChoice = (choice: LocalAgentChoice) => {
@@ -102,19 +111,25 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
     const name = contact ? contactDisplayName(contact) : agent.name;
     const model = contact?.execution?.model || (contact?.configuration?.modelMode === "fixed" ? contact.configuration.model : contact?.profile?.defaults.model || agent.profile?.defaults.model);
     const entry = entryFor(agent.id);
+    const testing = checking === agent.id;
+    const checkStatus = contact?.replyCheck ? t("localagents.check.passed") : t("localagents.check.untested");
     const actionLabel = state === "ready" ? added ? t("approvals.decision.openChat") : t("localagents.action.addAndChat")
       : statusId === "contacts.availability.login_required" ? t("localagents.action.goToSignIn") : t("localagents.action.checkSetup");
     return <article className="im-local-candidate" key={agent.id} data-testid={`im-local-candidate-${agent.id}`}>
       <div className="im-local-candidate-main">
         <Avatar contact={contact || { kind: "agent", name, color: "blue", avatarAgent: agent.id }} />
         <div className="im-local-copy"><div className="im-local-name"><strong>{name}</strong>{reason && <span>{reason}</span>}</div>
-          <small>{[status, model].filter(Boolean).join(" · ")}</small>
+          <small>{[testing ? t("localagents.check.pending") : state === "ready" ? checkStatus : status, model].filter(Boolean).join(" · ")}</small>
         </div>
+        {added && state === "ready" && !testing && <button type="button" className="im-text-button" data-testid={`im-local-recheck-${agent.id}`} disabled={blocked} onClick={() => void open(choice, true)}>{t("localagents.check.retry")}</button>}
         {contact && added && state === "ready" && onSchedule &&
           <button type="button" className="im-icon" disabled={blocked} onClick={() => onSchedule(contact)} aria-label={t("localagents.aria.schedule", { name })} data-testid={`im-directory-schedule-${contact.id}`}><Clock3 size={15} /></button>}
+        {testing ? <button type="button" className="im-secondary" data-testid={`im-local-cancel-${agent.id}`} onClick={() => {
+          void cancelLocalCheck(pending.current, agent.id, added).catch(() => { /* Active request reports the outcome. */ });
+        }}><Loader2 size={14} className="working" />{t("localagents.check.stopAction")}</button> :
         <button type="button" className={choice === ready[0] && !added ? "im-primary" : "im-secondary"} data-testid={`im-local-action-${agent.id}`} disabled={blocked} onClick={() => state === "ready" ? void open(choice) : contact?.configurationError && onConfigure ? onConfigure(contact) : onConnect()} aria-label={t("localagents.aria.action", { action: actionLabel, name })}>
           {busy === agent.id ? <><Loader2 size={14} className="working" /><span>{t("connections.services.opening")}</span></> : <><span>{actionLabel}</span>{state === "ready" ? <ChevronRight size={14} /> : <ArrowUpRight size={14} />}</>}
-        </button>
+        </button>}
       </div>
       {entry ? <div className="im-local-management"><AssistantInstallStatus entry={entry} management={management} compact /><AssistantDetails entry={entry} displayName={name} /></div> : agent.version && <p className="im-local-version">v{agent.version}</p>}
       {actionError?.id === agent.id && <p className="im-error" role="alert">{actionError.message}</p>}
@@ -142,9 +157,10 @@ export function LocalAgentPicker({ onAdded, onOpen, onConnect, onConfigure, onCu
       <label className="im-local-search"><Search size={17} aria-hidden="true" /><input type="search" ref={searchInput} aria-label={tab === "local" ? t("localagents.search.ariaMyAgents") : t("localagents.search.ariaMore")} placeholder={tab === "local" ? t("localagents.search.placeholderMine") : t("localagents.search.placeholderMore")} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} data-testid="im-local-search" />{search && <button type="button" aria-label={t("localagents.aria.clearSearch")} data-testid="im-local-search-clear" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X size={15} /></button>}</label>
     </div>
     <div className="im-local-content" role="tabpanel" id="im-local-panel" aria-labelledby={`im-local-tab-${tab}`} data-testid="im-local-panel">
+      {ready.length > 0 && <p>{t("localagents.check.note")}</p>}
       {tab === "discover" ? <AssistantManagement management={management} localChoices={choices} query={search} blocked={blocked} onLocal={() => { setTab("local"); setSearch(""); }} onOpen={selectLocal} onOpenRemote={onOpenRemote} /> : <>
         {loading && <p role="status" className="im-local-loading"><Loader2 size={15} className="working" />{inventory ? t("localagents.status.updating") : t("localagents.status.finding")}</p>}
-        {ready.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">{t("contacts.directory.ready")}</h4>{ready.map(renderChoice)}</section>}
+        {ready.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">{t("localagents.check.title")}</h4>{ready.map(renderChoice)}</section>}
         {setup.length > 0 && <section className="im-local-choices"><h4 className="im-local-group-heading">{t("contacts.directory.setup")}</h4>{setup.map(renderChoice)}</section>}
         {matchingRemotes.length > 0 && <section className="im-local-choices" data-testid="im-directory-connected"><h4 className="im-local-group-heading">{t("assistants.filter.remote")}</h4>
           {matchingRemotes.map(contact => {

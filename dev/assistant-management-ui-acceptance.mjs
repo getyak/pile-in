@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
@@ -38,7 +39,7 @@ const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: 
   entry('acp_unsupported', '需要其他运行环境的伙伴', { kind: 'acp', installSupported: false, reason: '当前系统暂不支持这种安装方式。' }),
 ], operations: [{ id: 'historical-result', agentId: 'acp_fixture', action: 'install', version: '2.0.0', state: 'succeeded', progress: '旧版本安装记录', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }] };
 const remoteReads = [];
-const host = await createPersonalServer({ dataDir: join(output, `data-${Date.now()}`), port: 0,
+const host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir: join(output, `data-${Date.now()}`), port: 0,
   staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
   integrationFetch: async (href, init) => {
     if (href !== remoteCard) throw new Error('Unexpected fixture route');
@@ -87,7 +88,7 @@ try {
   const contactsBeforeInstall = addedContactIds();
   const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
   await open();
-  await expect(page.getByTestId('im-local-action-codex')).toContainText('添加并聊天');
+  await expect(page.getByTestId('im-local-action-codex')).toContainText('验证并添加');
   const antigravityAvatar = page.getByTestId(`im-local-candidate-${antigravityId}`).getByTestId('im-avatar');
   await expect(antigravityAvatar).toHaveAttribute('data-avatar-source', antigravityId);
   const antigravityImage = await antigravityAvatar.getByTestId('im-avatar-image').getAttribute('src');
