@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
@@ -287,6 +287,26 @@ try {
   const image = mac.getByRole('dialog', { name: 'Mac original.png' }).getByRole('img', { name: 'Mac original.png' });
   await expect.poll(() => image.evaluate(element => element.naturalWidth), timeout).toBeGreaterThan(0);
   check('The Mac composer sends a file, the other account reads its exact bytes, and the Mac viewer decodes it');
+  await mac.keyboard.press('Escape');
+  const receive = async (name, mime, bytes) => {
+    const actorCode = peer.code, code = owner.code, id = randomUUID();
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await peerAction('media-start', { code, actorCode, id, name, mime, bytes: bytes.length, sha256 });
+    const chunk = 48 * 1024;
+    for (let offset = 0; offset < bytes.length; offset += chunk) {
+      await peerAction('media-append', { actorCode, id, offset, base64: bytes.subarray(offset, offset + chunk).toString('base64') });
+    }
+    await peerAction('send', { actorCode, code, clientId: randomUUID(), receiptVersion: 1,
+      content: { version: 1, parts: [{ type: 'media', id }] } });
+    const card = mac.getByTestId('friends-media-open').filter({ hasText: name });
+    await expect(card).toBeVisible(timeout);
+    return card;
+  };
+  const received = await receive('Photo.jpg', 'image/jpeg', await readFile(process.env.PILE_TEST_PHOTO || 'docs/media/hero.jpg'));
+  await expect.poll(() => received.getByTestId('chat-inline-image').evaluate(element => element.naturalWidth), timeout).toBeGreaterThan(0);
+  await receive('index-legacy-DXXg_ACN.js', 'text/javascript', Buffer.from('// sample\n'.repeat(700)));
+  await mac.screenshot({ path: join(evidence, 'native-receiver.png') });
+  check('The native Mac renders a received photo before opening it and names a code attachment');
   assert.deepEqual(pageErrors, []);
 } finally {
   await app?.close();

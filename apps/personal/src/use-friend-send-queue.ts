@@ -35,5 +35,11 @@ export function useFriendSendQueue(scope: string) {
     update(queue.current.map(item => item.clientId === clientId ? { ...item, uploading: undefined } : item));
   const markMediaExpired = (clientId: string) =>
     update(queue.current.map(item => item.clientId === clientId ? { ...item, mediaExpired: true } : item));
-  return { queued, transfer, setTransfer, current: queue, enqueue, remove, markAttempted, markStaged, markMediaExpired };
+  // A completed send owns the next queued row when its chat is no longer mounted.
+  // Mounted subscribers still reconcile history against receipts before advancing.
+  const continueIfAway = (transmit: (next: ChatSend) => Promise<void>) => {
+    const next = queue.current[0];
+    if (!queue.listeners.size && next && !next.attempted && !queue.transfer) void transmit(next);
+  };
+  return { queued, continueIfAway, transfer, setTransfer, current: queue, enqueue, remove, markAttempted, markStaged, markMediaExpired };
 }

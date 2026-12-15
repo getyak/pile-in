@@ -36,7 +36,9 @@ export function FileLabel({ name, bytes, mime }: Media) {
 }
 
 // Wait for the actual conversation to enter the viewport. Never fetch an offscreen history on mount.
-export function useMediaVisible<T extends HTMLElement>() {
+export function useMediaVisible<T extends HTMLElement>(loaded = false) {
+  const keep = useRef(loaded);
+  keep.current = loaded;
   const node = useRef<T>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -47,7 +49,7 @@ export function useMediaVisible<T extends HTMLElement>() {
     // Keep a loaded image stable while scrolling, but resume only the current viewport on tab return.
     const observer = new IntersectionObserver(([entry]) => {
       intersecting = !!entry?.isIntersecting;
-      if (intersecting) update();
+      if (intersecting || !keep.current) update();
     });
     observer.observe(target);
     document.addEventListener("visibilitychange", update);
@@ -61,8 +63,8 @@ export function useMediaVisible<T extends HTMLElement>() {
 export function MessageMedia({ file, load, open, testId, compact = false }: {
   file: Media; load: (signal: AbortSignal) => Promise<Blob>; open?: (blob?: Blob) => void; testId?: string; compact?: boolean;
 }) {
-  const { node, visible } = useMediaVisible<HTMLDivElement>();
   const [preview, setPreview] = useState<{ url: string; blob: Blob }>();
+  const { node, visible } = useMediaVisible<HTMLDivElement>(!!preview);
   const [failed, setFailed] = useState(false);
   const kind = mediaKind(file.mime);
   const loader = useRef(load);

@@ -335,7 +335,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
 
   useEffect(() => {
     active.current = true;
-    return () => { active.current = false; upload.current?.abort(); };
+    return () => { active.current = false; };
   }, []);
 
   useEffect(() => {
@@ -392,7 +392,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   // a reader who retries needs to know what the service said and how long to wait.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
-    if (pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || !active.current || (handoff && !handoff.canSend())) return;
+    if (pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || (handoff && !handoff.canSend())) return;
     const { clientId, text, replyTo, image, media: files } = submission;
     if (files?.length && (messageReceiptVersion !== 1 || !canAttachFiles || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion) ||
         replyTo && !messageReplies || image && (!canSendImage || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion)) {
@@ -426,7 +426,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         if (controller.signal.aborted || !media?.isCurrent()) return;
       } else {
         result = await act<typeof result>("send", {
-          ...target, ...friendTextPayload(text, messageReceiptVersion, files), ...(files?.length ? { actorCode: profile.code } : actorCode && { actorCode }),
+          ...target, ...friendTextPayload(text, messageReceiptVersion, files), ...(files?.length || !active.current ? { actorCode: profile.code } : actorCode && { actorCode }),
           ...((handoff || desktopBridge()) && { expectedProfileCode: profile.code }),
         });
       }
@@ -456,6 +456,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       upload.current = null;
       sending.current = false;
       if (active.current) setBusy(false);
+      else if (!handoff) outbox.continueIfAway(transmit);
     }
   };
 
@@ -529,7 +530,8 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         const body = <>
           {message.image && media && <FriendMessageImage key={media.relationshipVersion} image={message.image} messageId={message.id} actorCode={profile.code}
             code={friend.code} isCurrent={media.isCurrent} verifyAccess={media.verifyAccess} />}
-          {files.length > 0 && (media && accessVerified ? <FriendMediaCards key={media.relationshipVersion} files={files} local={mine ? sentMedia.forMessage(message.id) : undefined}
+          {files.length > 0 && (media && accessVerified ? <FriendMediaCards key={media.relationshipVersion} files={files}
+            verifyAccess={async signal => await media.verifyAccess(signal) && media.isCurrent()} local={mine ? sentMedia.forMessage(message.id) : undefined}
             actorCode={profile.code} messageId={message.id} target={fileTarget} /> : <span>{files[0]?.name}</span>)}
           {display && <span dir="auto" data-friend-message-body className={emoji ? "chat-emoji" : undefined}>
             <ChatWebLink text={display}><GroupInvitationMessage text={display} ownMessage={mine} /></ChatWebLink>
@@ -538,7 +540,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         const reply = <>{messageReplies && <>
           {display && !!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code}
             sources={device.sourceIds} draft={display} messageId={message.id} />}
-          <FriendReplyButton disabled={busy || lockedDraft} onReply={() => {
+          <FriendReplyButton disabled={lockedDraft} onReply={() => {
           setReplyTarget(message);
           composerInput.current?.focus();
         }} /></>}{display && <CopyMessageButton messageId={message.id} text={display} onError={setError} />}</>;
@@ -624,12 +626,12 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         setDraft(stripControlCharacters(draft));
         composerInput.current?.focus();
       }}>{t("friends.chat.cleanControl")}</button></p>}
-    {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
+    {replyTarget && <FriendReplyPreview target={replyTarget} disabled={lockedDraft} onCancel={() => {
       setReplyTarget(null);
       composerInput.current?.focus();
     }} />}
     {replyUnavailable && <p role="status" className="friends-muted">{t("friends.chat.replyUnavailable")}</p>}
-    {image && media && <FriendImageDraft base64={image} disabled={busy || preparingImage} onRemove={() => {
+    {image && media && <FriendImageDraft base64={image} disabled={preparingImage} onRemove={() => {
       setImage(undefined);
       setImageError("");
       composerInput.current?.focus();
@@ -679,10 +681,10 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
         : <>{portrait}<div className="im-header-copy"><strong dir="auto">{friend.name}</strong><small>{t(device ? "devices.chats.title" : "friends.chat.direct")}</small></div></>}
       {searchHistory}
     </header> : webThread
-      ? <WebFriendHeader headerAction={searchHistory} name={friend.name} avatar={portrait} detail={t(device ? "devices.chats.title" : "friends.chat.directWithFriend")} backId="friends-chat-back" busy={busy} onBack={onBack}
+      ? <WebFriendHeader headerAction={searchHistory} name={friend.name} avatar={portrait} detail={t(device ? "devices.chats.title" : "friends.chat.directWithFriend")} backId="friends-chat-back" busy={false} onBack={onBack}
           contactRef={contact?.buttonRef} onOpenContact={contact && openContact} />
       : <header className="friends-row">
-      <button type="button" className="friends-button" onClick={onBack} disabled={busy} data-testid="friends-chat-back"><ArrowLeft size={16} />{t("contacts.group.sectionFriends")}</button>
+      <button type="button" className="friends-button" onClick={onBack} data-testid="friends-chat-back"><ArrowLeft size={16} />{t("contacts.group.sectionFriends")}</button>
       <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
       {searchHistory}
     </header>}

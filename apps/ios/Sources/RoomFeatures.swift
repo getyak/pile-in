@@ -1401,7 +1401,7 @@ struct RoomChatView: View {
                 }, onOpenMedia: store.friendMediaScope(in: chat) != nil ? { file in
                     openMedia(file, for: message)
                 } : nil, imagePreview: { file in
-                    try await store.previewFriendMedia(file, messageID: message.id, chat: chat)
+                    try await store.previewFriendMedia(file, messageID: message.id, chat: chat, automatic: file.type != "audio")
                 }, deviceAgents: store.deviceAgents(chat.id), sendToDeviceAgent: { agent in
                     guard let text = shareableText(for: request) else { return }
                     openDeviceAgent(agent, text)

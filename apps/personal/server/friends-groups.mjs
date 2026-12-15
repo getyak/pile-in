@@ -501,7 +501,7 @@ export class FriendGroups {
         shareRecipients: verified ? this.shareRecipients(group.id, code) : null,
         ...this.messagePage(group, verified, undefined, receiptsFor),
         messagePins: this.messagePins(group), canManageMessagePins: group.owner === code,
-        ...(verified && { shareAudience: shareAudience(group.id, members), dining: this.dining.group(group, code),
+        ...(verified && { mediaAudienceVersion: 1, shareAudience: shareAudience(group.id, members), dining: this.dining.group(group, code),
           ...(group.owner === code && { diningAreas: this.dining.areas() }) }) };
     }, false);
   }

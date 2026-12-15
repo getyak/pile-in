@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Paperclip, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { FileLabel, MessageMedia, mediaKind } from "./MessageMedia";
-import { friendMediaFile, maxBytes, newFriendMediaID, readFriendMedia, uploadedFile, type FriendMediaFile, type FriendMediaTarget } from "./friend-media";
+import { admitMediaPreview, friendMediaFile, maxBytes, newFriendMediaID, readFriendMedia, uploadedFile, type FriendMediaFile, type FriendMediaTarget } from "./friend-media";
 import type { FriendMessageBody } from "./friend-message-content";
 import { useI18n } from "./use-i18n";
 
@@ -88,7 +88,8 @@ export function useSentMedia() {
   };
 }
 
-export function FriendMediaCards({ files, messageId, actorCode, target, local }: {
+export function FriendMediaCards({ files, messageId, actorCode, target, local, verifyAccess }: {
+  verifyAccess: (signal: AbortSignal) => Promise<boolean>;
   local?: DraftFile[];
   files: FriendMediaFile[]; messageId: string; actorCode: string; target: FriendMediaTarget;
 }) {
@@ -101,6 +102,23 @@ export function FriendMediaCards({ files, messageId, actorCode, target, local }:
   const selected = index === null ? undefined : files[index];
   const scope = "code" in target ? target.code : target.groupId;
   const direct = "code" in target;
+  const [revoked, setRevoked] = useState(false);
+  const authorize = async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const allowed = await verifyAccess(signal);
+    signal.throwIfAborted();
+    if (!allowed || document.hidden) {
+      if (!allowed) setRevoked(true);
+      throw new Error(t("friendmedia.image.accessChanged"));
+    }
+  };
+  const inline = async (file: FriendMediaFile, signal: AbortSignal) => {
+    const own = uploadedFile(local, file);
+    if (!own && !admitMediaPreview(actorCode, file.bytes)) throw new Error(t("friendmedia.media.openFailed"));
+    const blob = own ?? await readFriendMedia(file, messageId, actorCode, target, signal);
+    await authorize(signal);
+    return blob;
+  };
 
   useEffect(() => {
     if (!selected) return;
@@ -121,7 +139,7 @@ export function FriendMediaCards({ files, messageId, actorCode, target, local }:
           if (!decoded.includes("\0")) text = decoded;
         } catch { /* Keep the original available for other encodings. */ }
       }
-      if (controller.signal.aborted) return;
+      await authorize(controller.signal);
       url = URL.createObjectURL(blob);
       setPreview({ id: selected.id, url, text });
     }).catch(failure => {
@@ -138,13 +156,14 @@ export function FriendMediaCards({ files, messageId, actorCode, target, local }:
     setSelection({ index: next, blob });
     if (!dialog.current?.open) dialog.current?.showModal();
   };
+  if (revoked) return <small role="alert">{t("friendmedia.image.accessChanged")}</small>;
   const url = preview && preview.id === selected?.id ? preview.url : undefined;
 
   return <>
     <div className={albumClass(files.map(file => file.type))}>
       {files.map((file, position) => <MessageMedia key={JSON.stringify([actorCode, direct, scope, messageId, file.id, file.sha256])}
         file={mediaKind(file.mime) === file.type ? file : { ...file, mime: "" }} testId="friends-media-open"
-        load={async signal => uploadedFile(local, file) ?? readFriendMedia(file, messageId, actorCode, target, signal)} open={blob => open(position, blob)} />)}
+        load={signal => inline(file, signal)} open={blob => open(position, blob)} />)}
     </div>
     <dialog ref={dialog} data-testid="friends-media-viewer" className="friends-media-viewer" onClose={() => setSelection(undefined)}
       aria-label={selected?.name ?? t("webworkspace.preview.attachment")} onKeyDown={event => {

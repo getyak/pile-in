@@ -1309,6 +1309,7 @@ struct FriendGroupDetail: Decodable, Sendable {
     let messages: [FriendGroupMessage]
     let historyCursor: String?
     let shareAudience: String?
+    let mediaAudienceVersion: Int?
     let shareRecipients: [String]?
     let messagePins: [RoomFriendGroupPin]?
     let canManageMessagePins: Bool?

@@ -89,12 +89,19 @@ try {
   const blocked = Promise.withResolvers();
   const resume = Promise.withResolvers();
   const handlesChunk = request => request.method() === 'POST' && request.postDataJSON()?.action === 'media-append';
-  let held = false, failNextChunk = false;
+  let held = false, failNextChunk = false, holdWhileNavigating = false;
+  const away = Promise.withResolvers();
+  const continueAway = Promise.withResolvers();
   const retried = [];
   let senderReads = 0;
   await phone.route('**/api/friends', async route => {
     const request = route.request();
     if (request.method() === 'POST' && request.postDataJSON()?.action === 'media-read') senderReads++;
+    if (holdWhileNavigating && handlesChunk(request)) {
+      holdWhileNavigating = false;
+      away.resolve();
+      await continueAway.promise;
+    }
     if (failNextChunk && handlesChunk(request)) {
       retried.push(request.postDataJSON().id);
       failNextChunk = false;
@@ -169,6 +176,45 @@ try {
   assert.equal(retried[0], retried[1]);
   console.log('PASS interrupted upload retries the same file before the queued place, without duplicating the photo');
   console.log('PASS blocked upload gives a local image, preserves the next draft and reconciles both timelines');
+  const readStarted = Promise.withResolvers(), releaseRead = Promise.withResolvers();
+  let lateRead = false;
+  await desktop.route('**/api/friends', async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON()?.action === 'media-read') {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      readStarted.resolve();
+      await releaseRead.promise;
+      lateRead = true;
+      return route.fulfill({ response });
+    }
+    return route.continue();
+  });
+  holdWhileNavigating = true;
+  const smallPhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS5kAAAAASUVORK5CYII=', 'base64');
+  await phone.getByTestId('friends-media-input').setInputFiles({ name: 'delayed.png', mimeType: 'image/png', buffer: smallPhoto });
+  await phone.getByTestId('friends-send').click();
+  try {
+    await away.promise;
+    await input.fill('Sent while away');
+    await phone.getByTestId('friends-send').click();
+    await expect(pending).toHaveCount(2);
+    await phone.getByTestId('friends-chat-back').click();
+    await expect(phone.getByTestId('friends-chat')).toHaveCount(0);
+  } finally { continueAway.resolve(); }
+  await expect(desktop.getByTestId('friends-chat')).toContainText('Sent while away', { timeout: 15000 });
+  console.log('PASS the queued text follows the photo even after navigating away');
+  await readStarted.promise;
+  const prev = await one.context.cookies(service.origin);
+  const access = desktop.waitForResponse(r => lateRead && r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/friends');
+  try {
+    await one.context.addCookies(await two.context.cookies(service.origin));
+    releaseRead.resolve();
+    assert.equal((await access).status(), 200);
+    await expect(desktop.getByTestId('friends-media-open').filter({ hasText: 'delayed.png' })).toHaveCount(0);
+    await expect(image(desktop)).toHaveCount(2);
+  } finally { await one.context.addCookies(prev); }
+  console.log('PASS a late authenticated media chunk never becomes an image after switching device sessions');
   console.log('PASS two independent sign-ins exchange device messages in the normal friend composer');
 } finally {
   await browser?.close();

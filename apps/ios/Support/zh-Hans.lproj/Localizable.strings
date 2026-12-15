@@ -964,3 +964,5 @@
 "You will be signed out. This request permanently deletes your account within 7 days." = "提交申请后你将退出登录。账号将在 7 天内永久删除。";
 "Play audio" = "播放音频";
 "Pause audio" = "暂停音频";
+
+"Group members changed. Select the file again." = "群成员已变化，请重新选择文件。";

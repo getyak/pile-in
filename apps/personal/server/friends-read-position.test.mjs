@@ -765,8 +765,14 @@ test('media commits to the exact conversation and survives receipt loss for huma
   assert.equal(reply.agentId, agent);
   const agentRead = { ...groupTarget, actorCode: peer.code, messageId: reply.id, id: agentFile.id };
   assert.equal(Buffer.from((await peer.act('media-read', agentRead)).base64, 'base64').toString(), 'agent.txt');
-  const stale = await upload(groupTarget, 'selected before membership change.txt');
+  const { shareAudience: expectedAudience } = await owner.act('group-view', groupTarget);
+  assert.ok(expectedAudience);
+  const stale = await upload({ ...groupTarget, expectedAudience }, 'selected before membership change.txt');
   await stranger.act('group-answer', { ...groupTarget, decision: 'join' });
+  const queued = await owner.call('media-start', { ...groupTarget, expectedAudience, actorCode: owner.code,
+    id: randomUUID(), name: 'queued.txt', mime: 'text/plain', bytes: 1, sha256: createHash('sha256').update('x').digest('hex') });
+  assert.equal(queued.status, 409);
+  assert.equal(queued.body.error.code, 'friend_media_audience_changed');
   const denied = await owner.call('group-send', { ...groupFields, clientId: randomUUID(),
     content: { version: 1, parts: [stale] } });
   assert.equal(denied.status, 409);

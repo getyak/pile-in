@@ -643,6 +643,7 @@ final class RoomStore {
         let scope: RoomFriendsHistoryContext.Scope
         let sessionID: UUID
         let photoScope: RoomFriendImageScope?
+        let expectedAudience: String?
         let target: String?
         let createdAt = Date()
         var progress: Double?
@@ -650,6 +651,9 @@ final class RoomStore {
         var id: String { file.clientID }
     }
     private var mediaOutbox: [String: [PendingMedia]] = [:]
+    private var confirmedMedia: (session: UUID, scope: RoomFriendsHistoryContext.Scope, messageID: String,
+                                 fileID: String, hash: String, bytes: Data)?
+    private var automaticMediaReads: [(at: Date, chunks: Int)] = []
     private var friendsTextOutbox: [String: FriendsTextSubmission] = [:]
     private var sendingFriendsText: [String: UUID] = [:]
     @ObservationIgnored private var friendReactionWrites: Set<String> = []
@@ -3298,7 +3302,10 @@ final class RoomStore {
             guard scope == current, friendMediaScope(in: chat) == current, contactState?.messageReceiptVersion == 1 else { return false }
         }
         if let target, !canTargetGroupAgent(target, in: chat.id) { return false }
-        let item = PendingMedia(file: file, scope: current, sessionID: accountSessionID, photoScope: photoScope, target: target)
+        let expectedAudience = chat.kind == .group ? groupDetails[chat.id]?.shareAudience : nil
+        if chat.kind == .group && expectedAudience == nil { return false }
+        let item = PendingMedia(file: file, scope: current, sessionID: accountSessionID, photoScope: photoScope,
+                                expectedAudience: expectedAudience, target: target)
         mediaOutbox[chat.preferenceKey, default: []].append(item)
         startFriendsText(in: chat)
         return true
@@ -3372,6 +3379,18 @@ final class RoomStore {
         fields["name"] = file.name
         fields["mime"] = file.mime
         fields["sha256"] = hash
+        let bindsAudience = groupDetails[chat.id]?.mediaAudienceVersion == 1
+        func checkLegacyAudience() async throws {
+            guard chat.kind == .group && !bindsAudience else { return }
+            let detail = try await api.action(FriendGroupDetail.self, "group-view", token: current.token,
+                                              fields: ["groupId": chat.id, "actorCode": current.profile.code])
+            try checkAccess()
+            guard let expected = item.expectedAudience, detail.shareAudience == expected else {
+                throw RoomServerError(status: 409, message: String(localized: "Group members changed. Select the file again."))
+            }
+        }
+        if bindsAudience { fields["expectedAudience"] = item.expectedAudience }
+        try await checkLegacyAudience()
         var cursor = try await api.action(Offset.self, "media-start", token: current.token, fields: fields,
                                           numbers: ["bytes": file.data.count])
         let size = RoomFriendMediaFile.chunkBytes
@@ -3387,6 +3406,7 @@ final class RoomStore {
             guard cursor.id == file.id, cursor.offset == end else { throw error }
             updateMedia(item, in: chat, progress: Double(end) / Double(file.data.count))
         }
+        try await checkLegacyAudience()
         try checkAccess()
         var send = ["actorCode": current.profile.code, key: chat.id, "clientId": file.clientID]
         send["replyTo"] = file.replyID
@@ -3414,6 +3434,7 @@ final class RoomStore {
             needsReadback = friendLoads.removeValue(forKey: chat.id) != nil
             message = friendMessage(result.message, chat: chat, account: current)
         }
+        confirmedMedia = (sessionID, scope, message.id, file.id, hash, file.data)
         message.outgoingClientID = file.clientID
         if messages[chat.id]?.contains(where: { $0.id == message.id }) != true {
             messages[chat.id, default: []].append(message)
@@ -3423,7 +3444,7 @@ final class RoomStore {
         if needsReadback { Task { await loadMessages(chat: chat) } }
     }
 
-    func previewFriendMedia(_ file: RoomFriendMediaFile, messageID: String, chat: RoomChat) async throws -> URL {
+    func previewFriendMedia(_ file: RoomFriendMediaFile, messageID: String, chat: RoomChat, automatic: Bool = false) async throws -> URL {
         struct Chunk: Decodable, Sendable {
             let file: RoomFriendMediaFile
             let offset: Int
@@ -3451,6 +3472,21 @@ final class RoomStore {
         }
         let output = try FileHandle(forWritingTo: destination)
         defer { try? output.close() }
+        try requireAccess()
+        if automatic, let cached = confirmedMedia, cached.session == sessionID, cached.scope == scope,
+           cached.messageID == messageID, cached.fileID == file.id, cached.hash == file.sha256, cached.bytes.count == file.bytes {
+            try output.write(contentsOf: cached.bytes)
+            opened = true
+            return destination
+        }
+        if automatic {
+            let now = Date()
+            let chunks = (file.bytes + RoomFriendMediaFile.chunkBytes - 1) / RoomFriendMediaFile.chunkBytes
+            automaticMediaReads.removeAll { now.timeIntervalSince($0.at) >= 60 }
+            // The service also charges uploads and explicit opens against the 900 request limit.
+            guard automaticMediaReads.reduce(0, { $0 + $1.chunks }) + chunks <= 450 else { throw CocoaError(.fileReadUnknown) }
+            automaticMediaReads.append((now, chunks))
+        }
         var hash = SHA256()
         for offset in stride(from: 0, to: file.bytes, by: RoomFriendMediaFile.chunkBytes) {
             try requireAccess()
@@ -5980,6 +6016,8 @@ final class RoomStore {
         receipts = [:]
         pendingTextAttachments = [:]
         mediaOutbox = [:]
+        confirmedMedia = nil
+        automaticMediaReads = []
         friendsTextOutbox = [:]
         sendingFriendsText = [:]
         friendReactionWrites.removeAll()

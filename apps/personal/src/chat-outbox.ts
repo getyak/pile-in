@@ -27,6 +27,7 @@ export type ChatSend = {
   attempted?: true;
   abandoned?: true;
   relationshipVersion?: number;
+  expectedAudience?: string;
 };
 
 type SendStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -42,6 +43,7 @@ function isChatSend(value: unknown): value is ChatSend {
     (item.image === undefined || typeof item.image === "string") &&
     (item.attempted === undefined || item.attempted === true) &&
     (item.abandoned === undefined || item.abandoned === true) &&
+    (item.expectedAudience === undefined || typeof item.expectedAudience === "string") &&
     (item.relationshipVersion === undefined || Number.isSafeInteger(item.relationshipVersion)) &&
     (item.mediaExpired === undefined || item.mediaExpired === true) &&
     (item.media === undefined || Array.isArray(item.media) && item.media.length <= 10 &&

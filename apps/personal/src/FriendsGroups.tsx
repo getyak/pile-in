@@ -46,7 +46,7 @@ export type FriendRoomSummary = { id: string; historyScope?: string; title: stri
 type RoomAgent = { id: string; name: string; owner: string; access?: "source"; canCall?: boolean; appearance?: SyncedAgentAppearance };
 export type FriendReaction = { from: string; emoji: string };
 type RoomMessage = FriendMessageBody & { name: string; createdAt: string; agentId?: string; jobState?: "queued" | "running" | "finished" | "failed"; reactions?: FriendReaction[]; replyTo?: string };
-type RoomDetail = { joins?: { id: number; name: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
+type RoomDetail = { mediaAudienceVersion?: number; shareAudience?: string; joins?: { id: number; name: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
   dining?: DiningPlan | null; diningAreas?: DiningArea[];
   messagePins?: Pick<RoomMessage, "id" | "name" | "text" | "createdAt">[]; canManageMessagePins?: boolean };
 export type SourceAgent = { id: string; name: string };
@@ -158,6 +158,12 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const [copyNotice, setCopyNotice] = useState("");
   const [bindings, setBindings] = useState<{ contactId: string; agentId: string; pendingRemove: boolean }[]>([]);
   const fileTarget = { groupId };
+  const currentRoom = (signal: AbortSignal) =>
+    api<RoomDetail>("/friends", { action: "group-view", groupId, actorCode: profile.code }, "POST", signal);
+  const verifyMediaAccess = async (signal: AbortSignal) => {
+    const fresh = await currentRoom(signal);
+    return fresh.room.id === groupId && fresh.room.historyScope === view?.room.historyScope;
+  };
   const fileDraft = useFriendMediaDraft();
   const draftSync = useAccountConversationDraft(profile.code, `group/${groupId}`);
   const { text: draft, edit: setDraft } = draftSync;
@@ -334,15 +340,26 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     try {
       if (submission.uploading && submission.localFiles) {
         const controller = new AbortController();
-        await stageLocalMedia(submission.localFiles, profile.code, fileTarget, controller.signal, progress =>
-          outbox.setTransfer({ id: clientId, progress }));
+        const expectedAudience = submission.expectedAudience;
+        const checkAudience = async () => {
+          if (!expectedAudience || (await currentRoom(controller.signal)).shareAudience !== expectedAudience) {
+            outbox.markMediaExpired(clientId);
+            throw new Error(t("friendmedia.pending.reselectAttachment"));
+          }
+        };
+        // Earlier services reject unknown fields. Check both sides of staging on those services.
+        const bound = view?.mediaAudienceVersion === 1 && !!expectedAudience;
+        if (!bound) await checkAudience();
+        await stageLocalMedia(submission.localFiles, profile.code, { groupId, ...(bound && { expectedAudience }) },
+          controller.signal, progress => outbox.setTransfer({ id: clientId, progress }));
+        if (!bound) await checkAudience();
         if (pending.current[0]?.clientId !== clientId) return;
         if (!outbox.markStaged(clientId)) throw new Error(t("friends.group.outboxFailed"));
       }
       const result = await friendAction<{ message: RoomMessage; receipt?: FriendSendReceipt }>("group-send", { groupId, ...friendTextPayload(text, messageReceiptVersion, files), clientId,
         ...(messageReceiptVersion === 1 && { receiptVersion: 1 }),
         ...(destination && { targetAgentId: destination }), ...(replyTo && { replyTo }),
-        ...((requestActors || replyTo || files?.length) && { actorCode: profile.code }),
+        ...((requestActors || replyTo || files?.length || !pending.listeners.size) && { actorCode: profile.code }),
         ...(!browser && { expectedProfileCode: profile.code }),
       });
       if (pending.current[0]?.clientId !== submission.clientId) return;
@@ -363,6 +380,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       outbox.setTransfer();
       transmitting.current = false;
       setSending(false);
+      outbox.continueIfAway(transmit);
     }
   };
   const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
@@ -373,7 +391,9 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     if (blankDraft || controlDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
     const delivery = draftSync.captureDelivery();
     if (fileDraft.files.length && (messageReceiptVersion !== 1 || friendMediaVersion !== 1)) return;
-    const submission = { text, target, ...localMedia(fileDraft.files), clientId: key(), replyTo: messageReplies ? replyTarget?.id : undefined,
+    if (fileDraft.files.length && !view?.shareAudience) { setError(t("friends.group.sendFailed")); return; }
+    const submission = { text, target, ...localMedia(fileDraft.files),
+      ...(fileDraft.files.length && { expectedAudience: view?.shareAudience }), clientId: key(), replyTo: messageReplies ? replyTarget?.id : undefined,
       createdAt: new Date().toISOString() };
     if (!outbox.enqueue(submission)) {
       setError(t("friends.group.draftSaveFailed"));
@@ -484,7 +504,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const files = friendMediaParts(message);
           const emoji = !files.length && !message.replyTo && standaloneEmoji(display);
           const body = <>
-            {files.length > 0 && <FriendMediaCards files={files} local={mine ? sentMedia.forMessage(message.id) : undefined}
+            {files.length > 0 && <FriendMediaCards files={files} verifyAccess={verifyMediaAccess} local={mine ? sentMedia.forMessage(message.id) : undefined}
               actorCode={profile.code} messageId={message.id} target={fileTarget} />}
             {display && <span dir="auto" data-friend-message-body className={emoji ? "chat-emoji" : undefined}>
               <ChatWebLink text={display}>{display}</ChatWebLink>

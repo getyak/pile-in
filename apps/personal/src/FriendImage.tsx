@@ -79,7 +79,7 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
   const pending = useRef<AbortController | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const viewer = useRef<HTMLDialogElement>(null);
-  const { node, visible } = useMediaVisible<HTMLDivElement>();
+  const { node, visible } = useMediaVisible<HTMLDivElement>(true);
   const focusOnChange = useRef(false);
   useEffect(() => {
     const clearHiddenImage = () => {
@@ -110,6 +110,14 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
     setBusy(true);
     setError("");
     try {
+      if (base64) {
+        if (!await verifyAccess(controller.signal) || !isCurrent()) {
+          setBase64(undefined);
+          throw new Error(t("friendmedia.image.accessChanged"));
+        }
+        if (!controller.signal.aborted && !document.hidden) viewer.current?.showModal();
+        return;
+      }
       const result = await api<{ base64: string; image: FriendImageDescriptor }>("/friends/direct-image",
         { action: "read-direct-image", actorCode, code, messageId }, "POST", controller.signal);
       if (controller.signal.aborted || !isCurrent()) return;
@@ -137,7 +145,7 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
   return <div className="friends-image-message" ref={node}>
     <button ref={openButton} type="button" className={base64 ? "chat-media-open" : "friends-button"}
       data-testid={`friends-image-open-${messageId}`} aria-disabled={busy}
-      onClick={() => base64 ? viewer.current?.showModal() : void open()}>
+      onClick={() => void open()}>
       {base64 ? <img className="friends-image-preview" data-testid="friends-image-preview"
         src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
         : <><ImageIcon size={15} />{busy ? t("friendmedia.image.opening") : t("friendmedia.image.open")}</>}

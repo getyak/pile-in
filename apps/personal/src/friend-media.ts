@@ -2,7 +2,7 @@ import { t } from "@agentstudio/i18n";
 import { key, RequestError } from "./api";
 import { friendAction } from "./friend-api";
 
-export type FriendMediaTarget = { code: string } | { groupId: string };
+export type FriendMediaTarget = { code: string } | { groupId: string; expectedAudience?: string };
 export type FriendMediaRef = { id: string; name: string };
 export type FriendMediaFile = FriendMediaRef & {
   type: "image" | "video" | "audio" | "file";
@@ -79,6 +79,18 @@ async function uploadOnce(
   }
   signal.throwIfAborted();
   return { id, name };
+}
+
+// Automatic reads share the 900 chunk/minute account limit with sends and manual opens.
+// Reserve at least half on this client. Manual opens still work after a long scroll.
+const automaticChunks = new Map<string, number[]>();
+export function admitMediaPreview(actor: string, bytes: number) {
+  const now = Date.now();
+  const recent = (automaticChunks.get(actor) ?? []).filter(at => now - at < 60_000);
+  const count = Math.ceil(bytes / chunkBytes);
+  if (recent.length + count > 450) return false;
+  automaticChunks.set(actor, recent.concat(Array<number>(count).fill(now)));
+  return true;
 }
 
 export async function readFriendMedia(
