@@ -71,7 +71,20 @@ try {
   }
   await page.screenshot({ path: join(output, 'selection.png') });
   const adoptionBodies = [];
-  if (!native) {
+  if (native) {
+    // Codex starts at the fast Pile In default, even when the CLI prefers high.
+    // Exercise a real user override before adoption, then check the card below.
+    const codex = page.getByTestId('im-local-candidate-codex');
+    await page.getByTestId('im-local-model-codex').click();
+    const thinking = codex.getByTestId('im-model-thinking');
+    await expect(thinking).toHaveValue('follow');
+    await expect(thinking.locator('option:checked')).toContainText('默认 · 浅');
+    await thinking.selectOption('high');
+    await page.getByTestId('im-local-model-save').click();
+    await expect(codex).toContainText('设置已保存');
+    await expect(page.getByTestId('im-local-action-codex')).toContainText('验证并添加');
+    checks.push('explicit reasoning override survives native setup without adopting the contact');
+  } else {
     const byId = id => page.getByTestId(id);
     const codex = byId('im-local-candidate-codex');
     const add = byId('im-local-action-codex');
@@ -256,12 +269,13 @@ try {
   await expect(page.getByTestId('im-contact-editor')).toBeVisible();
   await page.getByTestId('im-contact-handle').fill('synthetic-partner');
   await page.getByTestId('im-contact-description').fill('合成简介');
-  await page.getByTestId('im-model-select').selectOption('fixed');
-  await page.getByTestId('im-model-name').fill('');
+  const role = page.getByTestId('im-contact-editor');
+  await role.getByTestId('im-model-select').selectOption('fixed');
+  await role.getByTestId('im-model-name').fill('');
   await page.getByTestId('im-contact-advanced').click();
   await page.getByTestId('im-contact-save').click();
-  await expect(page.getByTestId('im-model-name')).toBeVisible();
-  await page.getByTestId('im-model-name').fill('synthetic-model');
+  await expect(role.getByTestId('im-model-name')).toBeVisible();
+  await role.getByTestId('im-model-name').fill('synthetic-model');
   await page.getByTestId('im-contact-advanced').click();
   await page.getByTestId('im-contact-save').click();
   await expect(page.getByTestId('im-contact-detail')).toContainText('合成研究伙伴');

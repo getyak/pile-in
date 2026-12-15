@@ -145,6 +145,14 @@ try {
   assert.deepEqual(addedContactIds(), contactsBeforeInstall, 'Installing a catalog item must not adopt a contact automatically');
   check('ambiguous install reuses its original version/clientId despite refresh; success refreshes local discovery');
 
+  const freshSource = catalog.source;
+  catalog.source = { status: 'unavailable', error: '暂时无法更新官方目录，已保留本机助手和缓存' };
+  await page.getByTestId('im-assistant-catalog-refresh').click();
+  await expect(page.getByTestId('im-assistant-catalog-status')).toContainText('仍可验证本机助手');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toHaveCount(0);
+  await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();
+  check('offline catalog shows one notice and does not block local verification');
+  catalog.source = freshSource;
   refreshFailure = true;
   await page.getByTestId('im-assistant-catalog-refresh').click();
   await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
