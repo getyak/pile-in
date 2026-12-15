@@ -30,7 +30,7 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
   contact: Contact; onSaved: (value: Contact) => void; onCancel: () => void;
 }) {
   // Use the version the editor opened with, even if another row refreshes.
-  const [version] = useState(contact.version);
+  const [version, setVersion] = useState(contact.version);
   const [draft, setDraft] = useState<AgentConfiguration>(contact.configuration || { modelMode: "follow", thinking: "follow" });
   const [profile, setProfile] = useState(contact.profile);
   const [progress, setProgress] = useState<"save" | "refresh" | null>(null);
@@ -43,6 +43,10 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
       const signature = JSON.stringify(draft);
       if (request.current?.signature !== signature) request.current = { signature, clientId: key() };
       const saved = await api<Contact>("/contacts/" + contact.id, { version, configuration: draft, clientId: request.current.clientId });
+      if (saved.configurationError) {
+        setVersion(saved.version); setProfile(saved.profile); setError(saved.configurationError); request.current = null;
+        return;
+      }
       onSaved(saved);
     } catch (e) { setError(e instanceof Error ? e.message : t("localagents.error.setupChanged")); }
     finally { setProgress(null); }

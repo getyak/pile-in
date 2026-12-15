@@ -128,7 +128,13 @@ export class LocalAgentRegistration {
     let task = this.active.get(key);
     if (reserved.found && !task) throw problem('interrupted');
     if (cancel) {
-      if (!task) throw problem('cancelled');
+      if (!task) {
+        // Cancellation can overtake the initial POST. Settle this key before a
+        // delayed request can launch an assistant or consume model quota.
+        this.messenger.localAgentIds(input);
+        const { code, message, status } = problem('cancelled');
+        return this.read(this.store.idempotent(route, key, input, () => ({ failure: { code, message, status } })));
+      }
       task.controller.abort();
     }
     if (!task) {

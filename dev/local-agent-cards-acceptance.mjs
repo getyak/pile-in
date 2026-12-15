@@ -101,6 +101,18 @@ try {
     await page.screenshot({ path: join(output, 'model-recovery-narrow.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await codex.getByTestId('im-model-select').selectOption(JSON.stringify(['synthetic', 'synthetic-model']));
+    // Another discovery has removed a supported depth while the editor was open.
+    await codex.getByTestId('im-model-thinking').selectOption('low');
+    const original = server.store.require('contact', 'agent_codex');
+    const restricted = { ...profile, models: [{ ...profile.models[0], thinkingLevels: ['high'] }] };
+    server.store.put('contact', { ...original, profile: restricted });
+    await byId('im-local-model-save').click();
+    await expect(codex).toContainText('不支持所选思考等级');
+    await expect(codex).not.toContainText('设置已保存');
+    await expect(codex.getByTestId('im-model-thinking')).toHaveValue('low');
+    expect(server.store.require('contact', 'agent_codex').version).toBe(original.version);
+    expect(codexProbes).toBe(1);
+    checks.push('stale reasoning options keep the editor open and leave the saved configuration unchanged');
     await codex.getByTestId('im-model-thinking').selectOption('high');
     await byId('im-local-model-save').click();
     await expect(codex).toContainText('设置已保存');
@@ -282,9 +294,11 @@ try {
   }
   const conflicts = errors.filter(error => error.includes('409 (Conflict)'));
   if (!native) expect(conflicts.length).toBeLessThanOrEqual(3); // one declined model, cancel and its original poll
-  const unexpectedErrors = errors.filter(error => !(!native && (error.includes('503 (Service Unavailable)') || conflicts.includes(error))));
+  const staleChoices = errors.filter(error => error.includes('400 (Bad Request)'));
+  if (!native) expect(staleChoices.length).toBeLessThanOrEqual(1);
+  const unexpectedErrors = errors.filter(error => !(!native && (error.includes('503 (Service Unavailable)') || conflicts.includes(error) || staleChoices.includes(error))));
   expect(unexpectedErrors).toEqual([]);
-  await writeFile(join(output, 'checks.json'), JSON.stringify({ checks, errors, unexpectedErrors, expectedFailures: native ? [] : ['model unavailable HTTP 409', 'cancel and original check HTTP 409', 'adoption receipt HTTP 503', 'chat HTTP 503', 'refresh HTTP 503'], url: page.url(), title: await page.title(), synthetic: true }, null, 2));
+  await writeFile(join(output, 'checks.json'), JSON.stringify({ checks, errors, unexpectedErrors, expectedFailures: native ? [] : ['unsupported reasoning level HTTP 400', 'model unavailable HTTP 409', 'cancel and original check HTTP 409', 'adoption receipt HTTP 503', 'chat HTTP 503', 'refresh HTTP 503'], url: page.url(), title: await page.title(), synthetic: true }, null, 2));
   console.log(JSON.stringify({ checks, errors, output }, null, 2));
 } catch (e) {
   await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});

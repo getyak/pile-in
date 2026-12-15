@@ -215,6 +215,12 @@ export class Messenger {
     let configuration, previousConfiguration;
     try { configuration = validateConfiguration(body.configuration ?? previous?.configuration ?? {}); } catch (error) { fail(error.message); }
     try { previousConfiguration = validateConfiguration(previous?.configuration ?? {}); } catch { previousConfiguration = previous.configuration; }
+    // A model may disappear between opening the picker and saving. Leave the
+    // previous settings and version intact so the same editor can recover.
+    if (previous?.discovered && binding?.type === 'local' && body.configuration !== undefined && previous.profile) {
+      try { resolveExecution(previous.profile, configuration); }
+      catch (error) { fail(error.message, 400, 'invalid_local_configuration'); }
+    }
     const bindingChanged = previous?.kind === 'agent' && (!isDeepStrictEqual(previous.binding, binding) ||
       !isDeepStrictEqual(previousConfiguration, configuration));
     const toolConnection = binding?.type === 'connection' && this.store.require('connection', binding.connectionId).type === 'mcp';
