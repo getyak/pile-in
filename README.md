@@ -43,9 +43,9 @@ On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an
 
 ## Connect tools to a conversation
 
-On Mac, open Settings → Connections. Connect Notion, Linear, GitLab, Sentry or Supabase in your browser, or use a GitHub access token. DeepWiki and Exa are also available. In a supported chat with a local agent, open the tool picker and choose what it can use there. You still review individual calls before they run.
+On Mac, open **Integrations** to browse 38 services by task or source. Try Exa or DeepWiki without signing in, authorize Notion in a browser, or supply a GitHub token. You can also add your own MCP address or Nango connection. In a supported chat, choose which local agents may use the tool. Review each request before it runs.
 
-On a compatible iPhone build, open **Settings → Workspaces → paired Mac → MCP connections**. The Mac must enable this feature. Credentials and tool permissions stay with that workspace. [Mac setup](apps/desktop/README.md) · [iPhone setup](apps/ios/README.md) · [Mac release notes](docs/releases/0.2.0-alpha.24.md)
+On a compatible iPhone build, open **Settings → Workspaces → paired Mac → MCP connections**. The Mac must enable this feature. Credentials and tool permissions stay with that workspace. [Mac setup](apps/desktop/README.md) · [iPhone setup](apps/ios/README.md) · [Mac release notes](docs/releases/0.2.0-alpha.25.md)
 
 ## Design choices
 
