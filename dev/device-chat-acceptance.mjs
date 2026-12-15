@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
@@ -84,7 +84,137 @@ try {
   await pages[1].getByTestId('friends-media-input').setInputFiles(file, { timeout: 8000 });
   await pages[1].getByTestId('friends-send').click();
   await expect(pages[0].getByTestId('friends-media-open')).toBeVisible({ timeout: 15000 });
-  await pages[0].screenshot({ path: join(evidence, 'devices-web.png') });
+  const [desktop, phone] = pages;
+  const photo = { name: 'Photo.jpg', mimeType: 'image/jpeg', buffer: await readFile(process.env.PILE_TEST_PHOTO || 'docs/media/hero.jpg') };
+  const blocked = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const handlesChunk = request => request.method() === 'POST' && request.postDataJSON()?.action === 'media-append';
+  let held = false, failNextChunk = false, holdWhileNavigating = false;
+  const away = Promise.withResolvers();
+  const continueAway = Promise.withResolvers();
+  const retried = [];
+  let senderReads = 0;
+  await phone.route('**/api/friends', async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON()?.action === 'media-read') senderReads++;
+    if (holdWhileNavigating && handlesChunk(request)) {
+      holdWhileNavigating = false;
+      away.resolve();
+      await continueAway.promise;
+    }
+    if (failNextChunk && handlesChunk(request)) {
+      retried.push(request.postDataJSON().id);
+      failNextChunk = false;
+      await route.fulfill({ status: 503, json: { error: 'unavailable' } });
+      return;
+    }
+    if (retried.length === 1 && handlesChunk(request)) retried.push(request.postDataJSON().id);
+    if (!held && handlesChunk(request)) {
+      held = true;
+      blocked.resolve();
+      await resume.promise;
+    }
+    await route.continue();
+  });
+  const input = phone.getByTestId('friends-message-input');
+  const pending = phone.getByTestId('friends-pending-message');
+  const image = page => page.getByTestId('friends-message').getByTestId('chat-inline-image');
+  const decoded = async locator => {
+    await expect(locator).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => locator.evaluate(el => el.naturalWidth)).toBeGreaterThan(0);
+    const ratio = await locator.evaluate(el => el.clientWidth * el.naturalHeight / el.clientHeight / el.naturalWidth);
+    assert.ok(Math.abs(ratio - 1) < 0.025, 'Full image is shown without cropping or distortion');
+  };
+  await phone.getByTestId('friends-media-input').setInputFiles(photo);
+  await input.fill('留一张给你');
+  await phone.getByTestId('friends-send').click();
+  try {
+    await expect(pending.getByTestId('friends-upload-progress')).toBeVisible();
+    await blocked.promise;
+    await expect(input).toHaveValue('');
+    await decoded(pending.getByTestId('chat-inline-image'));
+    await expect(image(desktop)).toHaveCount(0);
+    await input.fill('下一条还在写');
+    await phone.screenshot({ path: join(evidence, 'phone-upload.png') });
+  } finally { resume.resolve(); }
+  await decoded(image(desktop));
+  await decoded(image(phone));
+  await expect(pending).toHaveCount(0);
+  assert.equal(senderReads, 0, 'Use original bytes on confirmation');
+  await expect(input).toHaveValue('下一条还在写');
+  await input.fill('');
+  await phone.getByTestId('friends-media-input').setInputFiles({
+    name: 'index-legacy-DXXg_ACN.js', mimeType: 'text/javascript', buffer: Buffer.from('// sample\n'.repeat(700)),
+  });
+  await phone.getByTestId('friends-send').click();
+  await expect(desktop.getByTestId('friends-media-open')).toHaveCount(3, { timeout: 15_000 });
+  await expect(desktop.getByTestId('friends-chat')).not.toContainText('[附件]');
+  await expect(desktop.getByTestId('friends-chat')).toContainText('留一张给你');
+  await expect(phone.getByTestId('friends-media-open')).toHaveCount(3);
+  await phone.screenshot({ path: join(evidence, 'phone-sent.png') });
+  await desktop.screenshot({ path: join(evidence, 'devices-web.png') });
+  await desktop.getByTestId('friends-media-open').nth(1).click();
+  await expect(desktop.getByTestId('friends-media-viewer').nth(1)).toBeVisible();
+  await desktop.keyboard.press('Escape');
+  await expect(desktop.getByTestId('friends-media-viewer').nth(1)).toBeHidden();
+  await desktop.getByTestId('friends-media-open').nth(2).click();
+  await expect(desktop.getByTestId('friends-file-text')).toContainText('// sample');
+  await desktop.keyboard.press('Escape');
+  failNextChunk = true;
+  await phone.getByTestId('friends-media-input').setInputFiles(photo);
+  await phone.getByTestId('friends-send').click();
+  await expect(pending.getByTestId('friends-pending-retry')).toBeVisible();
+  await decoded(pending.getByTestId('chat-inline-image'));
+  await input.fill('https://maps.apple.com/?q=Marina+Bay');
+  await phone.getByTestId('friends-send').click();
+  await expect(pending).toHaveCount(2);
+  await pending.getByTestId('friends-pending-retry').first().click();
+  await expect(pending).toHaveCount(0, { timeout: 15000 });
+  await expect(desktop.getByTestId('im-web-link-card')).toContainText('Marina Bay', { timeout: 15000 });
+  await expect(image(desktop)).toHaveCount(2);
+  assert.equal(retried.length, 2);
+  assert.equal(retried[0], retried[1]);
+  console.log('PASS interrupted upload retries the same file before the queued place, without duplicating the photo');
+  console.log('PASS blocked upload gives a local image, preserves the next draft and reconciles both timelines');
+  const readStarted = Promise.withResolvers(), releaseRead = Promise.withResolvers();
+  let lateRead = false;
+  await desktop.route('**/api/friends', async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON()?.action === 'media-read') {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      readStarted.resolve();
+      await releaseRead.promise;
+      lateRead = true;
+      return route.fulfill({ response });
+    }
+    return route.continue();
+  });
+  holdWhileNavigating = true;
+  const smallPhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS5kAAAAASUVORK5CYII=', 'base64');
+  await phone.getByTestId('friends-media-input').setInputFiles({ name: 'delayed.png', mimeType: 'image/png', buffer: smallPhoto });
+  await phone.getByTestId('friends-send').click();
+  try {
+    await away.promise;
+    await input.fill('Sent while away');
+    await phone.getByTestId('friends-send').click();
+    await expect(pending).toHaveCount(2);
+    await phone.getByTestId('friends-chat-back').click();
+    await expect(phone.getByTestId('friends-chat')).toHaveCount(0);
+  } finally { continueAway.resolve(); }
+  await expect(desktop.getByTestId('friends-chat')).toContainText('Sent while away', { timeout: 15000 });
+  console.log('PASS the queued text follows the photo even after navigating away');
+  await readStarted.promise;
+  const prev = await one.context.cookies(service.origin);
+  const access = desktop.waitForResponse(r => lateRead && r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/friends');
+  try {
+    await one.context.addCookies(await two.context.cookies(service.origin));
+    releaseRead.resolve();
+    assert.equal((await access).status(), 200);
+    await expect(desktop.getByTestId('friends-media-open').filter({ hasText: 'delayed.png' })).toHaveCount(0);
+    await expect(image(desktop)).toHaveCount(2);
+  } finally { await one.context.addCookies(prev); }
+  console.log('PASS a late authenticated media chunk never becomes an image after switching device sessions');
   console.log('PASS two independent sign-ins exchange device messages in the normal friend composer');
 } finally {
   await browser?.close();

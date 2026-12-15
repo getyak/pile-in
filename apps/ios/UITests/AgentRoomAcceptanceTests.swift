@@ -556,7 +556,14 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let (app, endpoint) = try await openIMFixture()
         defer { app.terminate() }
 
+        let photo: FileReceipt = try await read("send-friend-photo", at: endpoint)
+        let preview = identified("room-friend-media-open-" + photo.id, in: app)
+        wait(preview)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Photo"), object: preview)
+        await fulfillment(of: [loaded], timeout: 16)
         let incoming: FileReceipt = try await read("send-friend-file", at: endpoint)
+        wait(identified("room-friend-media-open-" + incoming.id, in: app))
+        capture("Inline photo and document", in: app)
         tap(identified("room-friend-media-open-" + incoming.id, in: app))
         wait(app.textViews["The original file arrived from the desktop account."], timeout: 18)
         capture("Original Friends attachment", in: app)

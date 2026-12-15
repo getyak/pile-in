@@ -583,6 +583,7 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
         if sharedRequestWithdrawn { return String(localized: "Message withdrawn") }
         if text.contains(where: { !$0.isWhitespace }) { return text }
         if friendImage != nil { return String(localized: "Photo") }
+        if let file = friendMedia?.first { return file.type == "image" ? String(localized: "Photo") : file.name }
         return textAttachments.first?.name ?? ""
     }
 
@@ -616,9 +617,13 @@ struct RoomPhotoPreviewBudget {
 extension RoomMessage {
     var standaloneEmoji: Bool {
         guard replyTo == nil, friendImage == nil, friendMedia == nil, textAttachments.isEmpty,
-              text.count == 1, let first = text.unicodeScalars.first else { return false }
-        return first.properties.isEmojiPresentation ||
-            (first.properties.isEmoji && text.unicodeScalars.contains { $0.value == 0xFE0F || $0.value == 0x20E3 })
+              text.utf8.count <= 128 else { return false }
+        let glyphs = text.filter { !$0.isWhitespace }
+        return (1...3).contains(glyphs.count) && glyphs.allSatisfy { glyph in
+            guard let first = glyph.unicodeScalars.first else { return false }
+            return first.properties.isEmojiPresentation ||
+                (first.properties.isEmoji && glyph.unicodeScalars.contains { $0.value == 0xFE0F || $0.value == 0x20E3 })
+        }
     }
 
     var separatesDirectRun: Bool { standaloneEmoji || friendImage != nil || friendMedia != nil }
@@ -1304,6 +1309,7 @@ struct FriendGroupDetail: Decodable, Sendable {
     let messages: [FriendGroupMessage]
     let historyCursor: String?
     let shareAudience: String?
+    let mediaAudienceVersion: Int?
     let shareRecipients: [String]?
     let messagePins: [RoomFriendGroupPin]?
     let canManageMessagePins: Bool?
@@ -1366,16 +1372,22 @@ struct RoomFriendMessageContent: Decodable, Sendable {
     private struct Part: Decodable {
         let type: String?
         let url: String?
+        let text: String?
         let file: RoomFriendMediaFile?
 
-        private enum CodingKeys: String, CodingKey { case type, url }
+        private enum CodingKeys: String, CodingKey { case type, url, text }
 
         init(from decoder: Decoder) throws {
             let values = try? decoder.container(keyedBy: CodingKeys.self)
             type = try? values?.decode(String.self, forKey: .type)
+            text = try? values?.decode(String.self, forKey: .text)
             url = try? values?.decode(String.self, forKey: .url)
             file = try? RoomFriendMediaFile(from: decoder)
         }
+    }
+    private let hasCaption: Bool
+    func displayText(_ fallback: String) -> String {
+        files != nil && !hasCaption && fallback == "[附件]" ? "" : fallback
     }
     let link: URL?
     let files: [RoomFriendMediaFile]?
@@ -1387,9 +1399,11 @@ struct RoomFriendMessageContent: Decodable, Sendable {
         }
         guard let envelope = try? decoder.singleValueContainer().decode(Envelope.self), envelope.version == 1 else {
             link = nil
+            hasCaption = false
             files = nil
             return
         }
+        hasCaption = envelope.parts.contains { $0.type == "text" && $0.text != nil }
         if envelope.parts.count == 1, let part = envelope.parts.first, part.type == "link", let url = part.url {
             link = Self.webURL(url)
         } else {

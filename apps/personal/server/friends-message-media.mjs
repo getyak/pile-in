@@ -27,7 +27,7 @@ const corrupt = () => new APIError(409, 'friend_media_corrupt', t('serverfriends
 const incomplete = () => new APIError(409, 'friend_media_incomplete', t('serverfriends.media.incomplete'));
 
 export const friendMediaActions = {
-  'media-start': ['actorCode', 'code', 'groupId', 'id', 'name', 'mime', 'bytes', 'sha256'],
+  'media-start': ['actorCode', 'code', 'groupId', 'id', 'name', 'mime', 'bytes', 'sha256', 'expectedAudience'],
   'media-append': ['actorCode', 'id', 'offset', 'base64'],
   'media-abandon': ['actorCode', 'id'],
   'media-read': ['actorCode', 'code', 'groupId', 'id', 'messageId', 'offset'],
@@ -115,6 +115,7 @@ export class FriendMessageMedia {
     const mime = mimeTypes.has(input.mime) ? input.mime : 'application/octet-stream';
     return this.directory.transaction(() => {
       const destination = this.destination(owner, input, current), now = this.directory.clock();
+      if (input.expectedAudience !== undefined && destination.audience !== input.expectedAudience) throw audienceChanged();
       this.db.prepare('DELETE FROM friend_message_media WHERE message_id IS NULL AND expires<=?').run(now);
       const old = this.db.prepare('SELECT * FROM friend_message_media WHERE id=?').get(id);
       if (old) {

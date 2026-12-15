@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreTransferable
 import Foundation
 import ImageIO
@@ -13,7 +14,7 @@ struct RoomFriendImageScope: Hashable, Sendable {
 }
 
 struct RoomFriendImageSend: Sendable {
-    let clientID = UUID().uuidString.lowercased()
+    let clientID: String
     let photo: RoomFriendPhoto
     let caption: String
     let replyTo: String?
@@ -86,7 +87,6 @@ struct RoomFriendPhoto: Transferable, Sendable {
     }
 
     private static func normalize(_ source: CGImageSource) throws -> Self {
-        let noCache = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let type = CGImageSourceGetType(source) as String?,
               [UTType.jpeg, .png, .heic, .heif, .tiff, .webP, .gif].contains(where: { $0.identifier == type }),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -210,63 +210,248 @@ struct RoomDirectFile: Sendable {
     }
 }
 
-/// Render a bounded preview only for small images. Other files open on demand.
+private struct RoomFileDetails: View {
+    let name: String
+    let bytes: Int
+    let icon: String
+    var download = true
+
+    private var ext: String { (name as NSString).pathExtension.uppercased() }
+    private var style: (String, Color) {
+        switch ext {
+        case "PDF": ("doc.richtext", .red)
+        case "ZIP", "7Z", "GZ", "TAR": ("doc.zipper", .orange)
+        case "CSV", "XLS", "XLSX": ("tablecells", .green)
+        case "JS", "TS", "SWIFT", "JSON", "HTML", "PY", "CSS": ("chevron.left.forwardslash.chevron.right", .indigo)
+        default: (icon, .blue)
+        }
+    }
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: style.0).font(.title3)
+                .foregroundStyle(style.1).frame(width: 40, height: 44)
+                .background(style.1.opacity(0.11), in: .rect(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.subheadline.weight(.semibold)).lineLimit(2).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    if !ext.isEmpty && ext.count <= 10 { Text(verbatim: ext + " ·") }
+                    Text(Int64(bytes), format: .byteCount(style: .file))
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+            if download { Image(systemName: "arrow.down.to.line").foregroundStyle(.secondary) }
+        }
+        .padding(11)
+        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
+    }
+}
+
+private func roomThumbnail(_ source: CGImageSource?) -> CGImage? {
+    guard let source else { return nil }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 1024
+    ] as CFDictionary)
+}
+
+struct RoomPendingMediaRow: View {
+    let item: RoomStore.PendingMedia
+    let retry: () -> Void
+    let discard: () -> Void
+    @State private var image: UIImage?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            if let image {
+                RoomInlinePhoto(image: image).accessibilityLabel("Pending photo")
+            } else {
+                RoomFileDetails(name: item.file.name, bytes: item.file.data.count, icon: "doc", download: false)
+            }
+            if let caption = item.file.caption, !caption.isEmpty { Text(caption).roomMessageBubble(isMine: true) }
+            if let progress = item.progress {
+                ProgressView(value: progress > 0 && progress < 1 ? progress : nil)
+                    .frame(maxWidth: 190, alignment: .trailing).controlSize(.small)
+            } else {
+                if let failure = item.failure { Text(failure).font(.footnote).foregroundStyle(.secondary) }
+                HStack {
+                    if item.failure != nil {
+                        Button("Retry sending", action: retry).accessibilityIdentifier("room-media-retry")
+                    } else {
+                        Text("Queued").foregroundStyle(.secondary)
+                    }
+                    Button("Remove attachment", role: .destructive, action: discard).accessibilityIdentifier("room-media-discard")
+                }.font(.footnote).frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("room-media-pending")
+        .task(id: item.id) {
+            guard item.file.mime.hasPrefix("image/") else { return }
+            let bytes = item.file.data
+            let cg = await Task.detached { roomThumbnail(CGImageSourceCreateWithData(bytes as CFData, nil)) }.value
+            if !Task.isCancelled, let cg { image = UIImage(cgImage: cg) }
+        }
+    }
+}
+
 struct RoomDirectFileLabel: View {
     let file: RoomFriendMediaFile
     let preview: ((RoomFriendMediaFile) async throws -> URL)?
     @State private var thumbnail: UIImage?
+    @State private var failed = false
 
     var body: some View {
         Group {
             if let thumbnail {
                 RoomInlinePhoto(image: thumbnail)
+                    .overlay {
+                        if file.type == "video" {
+                            Image(systemName: "play.fill").foregroundStyle(.white).padding(13).background(.black.opacity(0.55), in: .circle)
+                        }
+                    }
+                    .accessibilityLabel(file.name)
+                    .accessibilityValue(file.type == "image" ? Text("Photo") : Text(verbatim: file.name))
+            } else if file.type == "image" && !failed && preview != nil {
+                ProgressView().frame(width: 184, height: 138)
+                    .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 17))
                     .accessibilityLabel(file.name)
             } else {
-                HStack(spacing: 10) {
-                    Image(systemName: file.icon).font(.title3)
-                        .foregroundStyle(.indigo).frame(width: 40, height: 40)
-                        .background(.indigo.opacity(0.11), in: .circle)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(file.name).font(.subheadline.weight(.semibold)).lineLimit(2).truncationMode(.middle)
-                        Text(Int64(file.bytes), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(.secondary)
-                }
-                .padding(12)
-                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 20))
+                RoomFileDetails(name: file.name, bytes: file.bytes, icon: file.icon)
             }
         }
-        .task(id: file.id) {
-            guard file.type == "image", file.bytes <= 2 * 1024 * 1024, thumbnail == nil,
-                  let url = try? await preview?(file) else { return }
-            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-            let image = await Task.detached {
-                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return Optional<CGImage>.none }
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 660
-                ] as CFDictionary)
-            }.value
-            if !Task.isCancelled, let image { thumbnail = UIImage(cgImage: image) }
+        .task(id: file) {
+            guard file.type == "image" || (file.type == "video" && file.bytes <= 4 * 1024 * 1024),
+                  thumbnail == nil, let preview else { return }
+            do {
+                let url = try await preview(file)
+                defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                try Task.checkCancellation()
+                let image: CGImage?
+                if file.type == "image" {
+                    image = await Task.detached { roomThumbnail(CGImageSourceCreateWithURL(url as CFURL, nil)) }.value
+                } else {
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                    generator.appliesPreferredTrackTransform = true
+                    generator.maximumSize = CGSize(width: 1024, height: 1024)
+                    image = try await generator.image(at: .zero).image
+                }
+                if !Task.isCancelled, let image { thumbnail = UIImage(cgImage: image) }
+                else if !Task.isCancelled { failed = true }
+            } catch { if !Task.isCancelled { failed = true } }
         }
     }
 }
 
-/// Bounds the crop for very tall screenshots and panoramas. Tapping opens the full image.
+/// Start the verified local audio only after a play gesture. Quick Look remains available for export.
+struct RoomAudioMessage: View {
+    let file: RoomFriendMediaFile
+    let load: (RoomFriendMediaFile) async throws -> URL
+    let open: () -> Void
+    @State private var player: AVAudioPlayer?
+    @State private var playing = false
+    @State private var loading = false
+    @State private var failed = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                if let player {
+                    if player.isPlaying { player.pause(); playing = false }
+                    else { playing = player.play() }
+                } else { loading = true }
+            } label: {
+                Group {
+                    if loading { ProgressView() }
+                    else { Image(systemName: playing ? "pause.fill" : "play.fill") }
+                }
+                .frame(width: 44, height: 44)
+                .background(RoomTheme.accent.opacity(0.12), in: .circle)
+            }
+            .disabled(loading)
+            .accessibilityLabel(playing ? "Pause audio" : "Play audio")
+            .accessibilityIdentifier("room-media-audio-play")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(file.name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                if let player {
+                    TimelineView(.animation(minimumInterval: 0.25, paused: !playing)) { _ in
+                        HStack {
+                            ProgressView(value: player.currentTime, total: max(0.1, player.duration))
+                            Text(Duration.seconds(player.duration).formatted(.time(pattern: .minuteSecond(padMinuteToLength: 1))))
+                                .font(.caption.monospacedDigit())
+                        }
+                        .onChange(of: player.isPlaying) { _, active in playing = active }
+                    }
+                } else if failed {
+                    Text("Couldn’t open attachment").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(Int64(file.bytes), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Button {
+                player?.pause()
+                playing = false
+                open()
+            } label: {
+                Image(systemName: "arrow.down.to.line").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(file.name)
+            .accessibilityIdentifier("room-friend-media-open-\(file.id)")
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .frame(maxWidth: 290)
+        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 17))
+        .task(id: loading) {
+            guard loading else { return }
+            defer { loading = false }
+            do {
+                let url = try await load(file)
+                defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                let bytes = try await Task.detached { try Data(contentsOf: url) }.value
+                try Task.checkCancellation()
+                let audio = try AVAudioPlayer(data: bytes)
+                guard audio.play() else { throw CocoaError(.fileReadUnknown) }
+                player = audio
+                playing = true
+                failed = false
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+        .onDisappear { player?.stop(); playing = false; player = nil }
+    }
+}
+
+struct RoomChatLinkLabel: View {
+    let url: URL
+
+    var body: some View {
+        let host = url.host() ?? url.absoluteString
+        let map = ["maps.apple.com", "maps.google.com", "maps.app.goo.gl", "www.openstreetmap.org",
+                   "uri.amap.com", "map.baidu.com"].contains(host) ||
+            (["www.google.com", "google.com"].contains(host) && (url.path == "/maps" || url.path.hasPrefix("/maps/")))
+        let place = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first {
+            ["q", "query", "address", "ll"].contains($0.name)
+        }?.value
+        HStack {
+            Image(systemName: map ? "mappin.and.ellipse" : "globe")
+            VStack(alignment: .leading, spacing: 3) {
+                if map, let place, !place.isEmpty {
+                    Text(verbatim: place).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(verbatim: host).font(.caption).opacity(0.8)
+                } else { Text(verbatim: host) }
+            }
+        }.frame(minHeight: 44)
+    }
+}
+
 struct RoomInlinePhoto: View {
     let image: UIImage
 
     var body: some View {
-        let aspect = min(1.65, max(0.64, image.size.width / max(1, image.size.height)))
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        Color(uiColor: .secondarySystemBackground)
-            .aspectRatio(aspect, contentMode: .fit)
-            .frame(maxWidth: min(242, 260 * aspect))
-            .overlay { Image(uiImage: image).resizable().scaledToFill() }
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5) }
-            .contentShape(shape)
+        Image(uiImage: image).resizable().scaledToFit()
+            .frame(maxWidth: 310, maxHeight: 410)
+            .clipShape(.rect(cornerRadius: 17, style: .continuous))
+            .contentShape(.rect(cornerRadius: 17))
     }
 }
 

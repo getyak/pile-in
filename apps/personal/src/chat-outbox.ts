@@ -20,10 +20,14 @@ export type ChatSend = {
   image?: string;
   media?: FriendMediaRef[];
   mediaExpired?: true;
+  // The browser's File is session-local. A reload before staging must offer recovery, never send a partial message.
+  localFiles?: { file: File; id: string }[];
+  uploading?: true;
   target?: string;
   attempted?: true;
   abandoned?: true;
   relationshipVersion?: number;
+  expectedAudience?: string;
 };
 
 type SendStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -32,13 +36,14 @@ const storageKey = (scope: string) => `agentroom.chat-send.${scope}`;
 function isChatSend(value: unknown): value is ChatSend {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<ChatSend>;
-  return typeof item.clientId === "string" && typeof item.text === "string" &&
+  return item.localFiles === undefined && (item.uploading === undefined || item.uploading === true) && typeof item.clientId === "string" && typeof item.text === "string" &&
     typeof item.createdAt === "string" && Number.isFinite(Date.parse(item.createdAt)) &&
     (item.replyTo === undefined || typeof item.replyTo === "string") &&
     (item.target === undefined || typeof item.target === "string") &&
     (item.image === undefined || typeof item.image === "string") &&
     (item.attempted === undefined || item.attempted === true) &&
     (item.abandoned === undefined || item.abandoned === true) &&
+    (item.expectedAudience === undefined || typeof item.expectedAudience === "string") &&
     (item.relationshipVersion === undefined || Number.isSafeInteger(item.relationshipVersion)) &&
     (item.mediaExpired === undefined || item.mediaExpired === true) &&
     (item.media === undefined || Array.isArray(item.media) && item.media.length <= 10 &&
@@ -49,7 +54,7 @@ function isChatSend(value: unknown): value is ChatSend {
 export function readChatQueue(scope: string, storage?: SendStorage): ChatSend[] {
   try {
     const value: unknown = JSON.parse((storage ?? sessionStorage).getItem(storageKey(scope)) ?? "null");
-    return (Array.isArray(value) ? value : [value]).filter(isChatSend);
+    return (Array.isArray(value) ? value : [value]).filter(isChatSend).map(item => item.uploading ? { ...item, mediaExpired: true as const, attempted: true as const } : item);
   } catch { return []; }
 }
 
@@ -60,7 +65,7 @@ export function readChatSend(scope: string, storage?: SendStorage) {
 export function saveChatQueue(scope: string, queue: ChatSend[], storage?: SendStorage): boolean {
   try {
     const tab = storage ?? sessionStorage;
-    if (queue.length) tab.setItem(storageKey(scope), JSON.stringify(queue));
+    if (queue.length) tab.setItem(storageKey(scope), JSON.stringify(queue, (field, value) => field === "localFiles" ? undefined : value));
     else tab.removeItem(storageKey(scope));
     return true;
   } catch { return false; }

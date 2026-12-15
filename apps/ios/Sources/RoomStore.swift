@@ -638,8 +638,22 @@ final class RoomStore {
     @ObservationIgnored private var noticeApprovalAuthority: RoomApprovalNoticeAuthority?
     private var receipts: [String: Receipt] = [:]
     private var pendingTextAttachments: [String: (scope: RoomOwnedTextAttachmentScope, draft: RoomOwnedTextAttachmentDraft)] = [:]
-    private var directRetries: [String: (scope: RoomFriendsHistoryContext.Scope, file: RoomDirectFile)] = [:]
-    private var pendingPhotos: [String: (scope: RoomFriendImageScope, request: RoomFriendImageSend)] = [:]
+    struct PendingMedia: Identifiable {
+        let file: RoomDirectFile
+        let scope: RoomFriendsHistoryContext.Scope
+        let sessionID: UUID
+        let photoScope: RoomFriendImageScope?
+        let expectedAudience: String?
+        let target: String?
+        let createdAt = Date()
+        var progress: Double?
+        var failure: String?
+        var id: String { file.clientID }
+    }
+    private var mediaOutbox: [String: [PendingMedia]] = [:]
+    private var confirmedMedia: (session: UUID, scope: RoomFriendsHistoryContext.Scope, messageID: String,
+                                 fileID: String, hash: String, bytes: Data)?
+    private var automaticMediaReads: [(at: Date, chunks: Int)] = []
     private var friendsTextOutbox: [String: FriendsTextSubmission] = [:]
     private var sendingFriendsText: [String: UUID] = [:]
     @ObservationIgnored private var friendReactionWrites: Set<String> = []
@@ -3271,42 +3285,112 @@ final class RoomStore {
         return chat.kind == .group ? scope : nil
     }
 
-    func directRetry(in chat: RoomChat) -> RoomDirectFile? {
-        guard let item = directRetries[chat.id], friendMediaScope(in: chat) == item.scope else { return nil }
-        return item.file
+    func pendingMedia(in chat: RoomChat) -> [PendingMedia] {
+        guard let scope = friendsConversationScope(in: chat) else { return [] }
+        return (mediaOutbox[chat.preferenceKey] ?? []).filter {
+            $0.sessionID == accountSessionID && $0.scope == scope &&
+            ($0.photoScope == nil ? friendMediaScope(in: chat) == scope : $0.photoScope == friendImageScope(in: chat))
+        }
     }
 
-    func discardDirectFile(_ file: RoomDirectFile, chat: RoomChat) {
-        guard directRetries[chat.id]?.file.id == file.id, let current = account else { return }
-        directRetries.removeValue(forKey: chat.id)
+    func queueMedia(_ file: RoomDirectFile, in chat: RoomChat, scope: RoomFriendsHistoryContext.Scope? = nil,
+                    photoScope: RoomFriendImageScope? = nil, target: String? = nil) -> Bool {
+        guard let current = friendsConversationScope(in: chat), messages[chat.id] != nil, file.caption != nil else { return false }
+        if let photoScope {
+            guard canSendFriendImage(in: chat, scope: photoScope) else { return false }
+        } else {
+            guard scope == current, friendMediaScope(in: chat) == current, contactState?.messageReceiptVersion == 1 else { return false }
+        }
+        if let target, !canTargetGroupAgent(target, in: chat.id) { return false }
+        let expectedAudience = chat.kind == .group ? groupDetails[chat.id]?.shareAudience : nil
+        if chat.kind == .group && expectedAudience == nil { return false }
+        let item = PendingMedia(file: file, scope: current, sessionID: accountSessionID, photoScope: photoScope,
+                                expectedAudience: expectedAudience, target: target)
+        mediaOutbox[chat.preferenceKey, default: []].append(item)
+        startFriendsText(in: chat)
+        return true
+    }
+
+    func discardMedia(_ item: PendingMedia, in chat: RoomChat) {
+        guard let queued = pendingMedia(in: chat).first(where: { $0.id == item.id }), queued.progress == nil,
+              let current = account else { return }
+        mediaOutbox[chat.preferenceKey]?.removeAll { $0.id == item.id }
+        startFriendsText(in: chat)
+        guard item.photoScope == nil else { return }
         let api = FriendsTransport(http: http, origin: current.origin)
         Task {
             struct Reply: Decodable, Sendable { let ok: Bool }
             _ = try? await api.action(Reply.self, "media-abandon", token: current.token,
-                                      fields: ["id": file.id, "actorCode": current.profile.code])
+                                      fields: ["id": item.file.id, "actorCode": current.profile.code])
         }
     }
 
-    func sendDirectFile(_ file: RoomDirectFile, chat: RoomChat, scope: RoomFriendsHistoryContext.Scope) async throws {
+    private func updateMedia(_ item: PendingMedia, in chat: RoomChat, progress: Double?, failure: String? = nil) {
+        let key = chat.preferenceKey
+        guard let index = mediaOutbox[key]?.firstIndex(where: { $0.id == item.id }) else { return }
+        mediaOutbox[key]?[index].progress = progress
+        mediaOutbox[key]?[index].failure = failure
+    }
+
+    // Work belongs to this sign-in and conversation. Leaving the screen must not cancel a send.
+    private func transmitMedia(_ item: PendingMedia, in chat: RoomChat) {
+        updateMedia(item, in: chat, progress: 0)
+        Task {
+            do {
+                guard pendingMedia(in: chat).first?.id == item.id else { throw CancellationError() }
+                if let photoScope = item.photoScope {
+                    let photo = RoomFriendImageSend(clientID: item.id, photo: RoomFriendPhoto(jpeg: item.file.data),
+                                                    caption: item.file.caption ?? "", replyTo: item.file.replyID)
+                    try await sendFriendImage(photo, chat: chat, scope: photoScope)
+                } else {
+                    try await sendDirectFile(item, chat: chat)
+                }
+                guard accountSessionID == item.sessionID else { return }
+                mediaOutbox[chat.preferenceKey]?.removeAll { $0.id == item.id }
+                startFriendsText(in: chat)
+            } catch {
+                guard accountSessionID == item.sessionID else { return }
+                updateMedia(item, in: chat, progress: nil, failure: (error as? RoomServerError)?.message ??
+                    String(localized: "Couldn’t confirm the upload. Retry to resume."))
+            }
+        }
+    }
+
+    private func sendDirectFile(_ item: PendingMedia, chat: RoomChat) async throws {
+        let file = item.file, scope = item.scope
         struct Offset: Decodable, Sendable { let id: String; let offset: Int }
-        guard let current = account, chat.kind == .friend, let caption = file.caption else { throw CancellationError() }
+        guard let current = account, let caption = file.caption else { throw CancellationError() }
         let sessionID = accountSessionID
         func checkAccess() throws {
             try Task.checkCancellation()
-            guard accountSessionID == sessionID, friendMediaScope(in: chat) == scope else { throw CancellationError() }
+            guard accountSessionID == sessionID, account?.token == current.token, friendMediaScope(in: chat) == scope,
+                  contactState?.messageReceiptVersion == 1, pendingMedia(in: chat).first?.id == item.id,
+                  item.target.map({ canTargetGroupAgent($0, in: chat.id) }) ?? true else { throw CancellationError() }
         }
         let error = RoomServerError(status: 409, message: String(localized: "Couldn’t confirm the upload. Retry to resume."))
         let api = FriendsTransport(http: http, origin: current.origin)
         let base = ["actorCode": current.profile.code, "id": file.id]
         try checkAccess()
-        directRetries[chat.id] = (scope, file)
         let hash = await Task.detached { SHA256.hash(data: file.data).map { String(format: "%02x", $0) }.joined() }.value
         try checkAccess()
         var fields = base
-        fields["code"] = chat.id
+        let key = chat.kind == .group ? "groupId" : "code"
+        fields[key] = chat.id
         fields["name"] = file.name
         fields["mime"] = file.mime
         fields["sha256"] = hash
+        let bindsAudience = groupDetails[chat.id]?.mediaAudienceVersion == 1
+        func checkLegacyAudience() async throws {
+            guard chat.kind == .group && !bindsAudience else { return }
+            let detail = try await api.action(FriendGroupDetail.self, "group-view", token: current.token,
+                                              fields: ["groupId": chat.id, "actorCode": current.profile.code])
+            try checkAccess()
+            guard let expected = item.expectedAudience, detail.shareAudience == expected else {
+                throw RoomServerError(status: 409, message: String(localized: "Group members changed. Select the file again."))
+            }
+        }
+        if bindsAudience { fields["expectedAudience"] = item.expectedAudience }
+        try await checkLegacyAudience()
         var cursor = try await api.action(Offset.self, "media-start", token: current.token, fields: fields,
                                           numbers: ["bytes": file.data.count])
         let size = RoomFriendMediaFile.chunkBytes
@@ -3320,22 +3404,47 @@ final class RoomStore {
             cursor = try await api.action(Offset.self, "media-append", token: current.token, fields: chunk,
                                           numbers: ["offset": cursor.offset])
             guard cursor.id == file.id, cursor.offset == end else { throw error }
+            updateMedia(item, in: chat, progress: Double(end) / Double(file.data.count))
         }
+        try await checkLegacyAudience()
         try checkAccess()
-        var send = ["actorCode": current.profile.code, "code": chat.id, "clientId": file.clientID]
+        var send = ["actorCode": current.profile.code, key: chat.id, "clientId": file.clientID]
         send["replyTo"] = file.replyID
         var parts = [["type": "media", "id": file.id]]
         if !caption.isEmpty { parts.insert(["type": "text", "text": caption], at: 0) }
-        let result = try await api.action(SentMessage.self, "send", token: current.token, fields: send,
-                                           numbers: ["receiptVersion": 1], objects: ["content": ["version": 1, "parts": parts]])
-        try checkAccess()
-        guard result.confirms(file.clientID, messageID: result.message.id, required: true),
-              result.message.from == current.profile.code, result.message.content?.files?.first?.sha256 == hash else { throw error }
-        if directRetries[chat.id]?.file.id == file.id { directRetries.removeValue(forKey: chat.id) }
-        _ = await loadMessages(chat: chat)
+        let content: [String: [String: any Sendable]] = ["content": ["version": 1, "parts": parts]]
+        var message: RoomMessage
+        let needsReadback: Bool
+        if chat.kind == .group {
+            send["targetAgentId"] = item.target
+            let result = try await api.action(SentGroupMessage.self, "group-send", token: current.token, fields: send,
+                                              numbers: ["receiptVersion": 1], objects: content)
+            try checkAccess()
+            guard result.confirms(file.clientID, messageID: result.message.id, required: true),
+                  result.message.from == current.profile.code, result.message.agentId == nil,
+                  result.message.content?.files?.first?.sha256 == hash else { throw error }
+            needsReadback = groupLoads.removeValue(forKey: chat.id) != nil
+            message = groupMessage(result.message, agents: groupDetails[chat.id]?.agents ?? [], account: current)
+        } else {
+            let result = try await api.action(SentMessage.self, "send", token: current.token, fields: send,
+                                              numbers: ["receiptVersion": 1], objects: content)
+            try checkAccess()
+            guard result.confirms(file.clientID, messageID: result.message.id, required: true),
+                  result.message.from == current.profile.code, result.message.content?.files?.first?.sha256 == hash else { throw error }
+            needsReadback = friendLoads.removeValue(forKey: chat.id) != nil
+            message = friendMessage(result.message, chat: chat, account: current)
+        }
+        confirmedMedia = (sessionID, scope, message.id, file.id, hash, file.data)
+        message.outgoingClientID = file.clientID
+        if messages[chat.id]?.contains(where: { $0.id == message.id }) != true {
+            messages[chat.id, default: []].append(message)
+        }
+        persistLocalTimeline(chat, account: current)
+        rebuild()
+        if needsReadback { Task { await loadMessages(chat: chat) } }
     }
 
-    func previewFriendMedia(_ file: RoomFriendMediaFile, messageID: String, chat: RoomChat) async throws -> URL {
+    func previewFriendMedia(_ file: RoomFriendMediaFile, messageID: String, chat: RoomChat, automatic: Bool = false) async throws -> URL {
         struct Chunk: Decodable, Sendable {
             let file: RoomFriendMediaFile
             let offset: Int
@@ -3363,6 +3472,21 @@ final class RoomStore {
         }
         let output = try FileHandle(forWritingTo: destination)
         defer { try? output.close() }
+        try requireAccess()
+        if automatic, let cached = confirmedMedia, cached.session == sessionID, cached.scope == scope,
+           cached.messageID == messageID, cached.fileID == file.id, cached.hash == file.sha256, cached.bytes.count == file.bytes {
+            try output.write(contentsOf: cached.bytes)
+            opened = true
+            return destination
+        }
+        if automatic {
+            let now = Date()
+            let chunks = (file.bytes + RoomFriendMediaFile.chunkBytes - 1) / RoomFriendMediaFile.chunkBytes
+            automaticMediaReads.removeAll { now.timeIntervalSince($0.at) >= 60 }
+            // The service also charges uploads and explicit opens against the 900 request limit.
+            guard automaticMediaReads.reduce(0, { $0 + $1.chunks }) + chunks <= 450 else { throw CocoaError(.fileReadUnknown) }
+            automaticMediaReads.append((now, chunks))
+        }
         var hash = SHA256()
         for offset in stride(from: 0, to: file.bytes, by: RoomFriendMediaFile.chunkBytes) {
             try requireAccess()
@@ -3385,20 +3509,6 @@ final class RoomStore {
 
     func canSendFriendImage(in chat: RoomChat, scope: RoomFriendImageScope) -> Bool {
         supportsFriendImageWrites && friendImageScope(in: chat) == scope && friendImageEligibility[chat.id] == scope
-    }
-
-    func pendingPhoto(in chat: RoomChat, scope: RoomFriendImageScope) -> RoomFriendImageSend? {
-        guard let item = pendingPhotos[chat.id], item.scope == scope, friendImageScope(in: chat) == scope else { return nil }
-        return item.request
-    }
-
-    func retainPendingPhoto(_ request: RoomFriendImageSend, in chat: RoomChat, scope: RoomFriendImageScope) {
-        guard friendImageScope(in: chat) == scope else { return }
-        pendingPhotos[chat.id] = (scope, request)
-    }
-
-    func finishPendingPhoto(_ id: String, in chat: RoomChat) {
-        if pendingPhotos[chat.id]?.request.clientID == id { pendingPhotos.removeValue(forKey: chat.id) }
     }
 
     func sendFriendImage(_ upload: RoomFriendImageSend, chat: RoomChat, scope: RoomFriendImageScope) async throws {
@@ -3707,6 +3817,10 @@ final class RoomStore {
 
     private func confirmFriendsText(_ requestIDs: [String], chatKey: String, account: AccountCredentials) {
         let binding = friendsTextAccountBinding(account)
+        let confirmed = Set(requestIDs.map { $0.lowercased() })
+        if mediaOutbox[chatKey] != nil {
+            mediaOutbox[chatKey]?.removeAll { confirmed.contains($0.id) && $0.sessionID == accountSessionID }
+        }
         var next = friendsTextOutbox
         for id in requestIDs {
             let key = chatKey.hasPrefix("group/") ? UUID(uuidString: id)?.uuidString : id
@@ -3766,7 +3880,13 @@ final class RoomStore {
     }
 
     func startFriendsText(in chat: RoomChat, retryID: String? = nil) {
-        guard let pending = pendingFriendsText(in: chat).first, !pending.isSending, pending.submission.rejection == nil,
+        let text = pendingFriendsText(in: chat).first
+        if let media = pendingMedia(in: chat).first, media.createdAt <= (text?.submission.createdAt ?? .distantFuture) {
+            guard media.progress == nil, media.failure == nil || retryID == media.id else { return }
+            transmitMedia(media, in: chat)
+            return
+        }
+        guard let pending = text, !pending.isSending, pending.submission.rejection == nil,
               (!pending.requiresReview && !pending.submission.attempted) || pending.id == retryID,
               let current = account, let scope = friendsConversationScope(in: chat) else { return }
         var next = friendsTextOutbox
@@ -5895,8 +6015,9 @@ final class RoomStore {
         messages = [:]
         receipts = [:]
         pendingTextAttachments = [:]
-        pendingPhotos = [:]
-        directRetries = [:]
+        mediaOutbox = [:]
+        confirmedMedia = nil
+        automaticMediaReads = []
         friendsTextOutbox = [:]
         sendingFriendsText = [:]
         friendReactionWrites.removeAll()
@@ -5949,6 +6070,7 @@ final class RoomStore {
 
     private func discardGroup(_ id: String) {
         groupLoads.removeValue(forKey: id)
+        mediaOutbox.removeValue(forKey: "group/" + id)
         groupDetails.removeValue(forKey: id)
         discardGroupHistory(id)
         removeLocalTimeline("group/" + id)
@@ -6001,6 +6123,7 @@ final class RoomStore {
         removeLocalTimeline("direct/" + id)
         friendLoads.removeValue(forKey: id)
         friendImageEligibility.removeValue(forKey: id)
+        mediaOutbox.removeValue(forKey: "direct/" + id)
         friendsMessageHistory.removeValue(forKey: id)
         messages.removeValue(forKey: id)
         confirmedFriendsRead.removeValue(forKey: id)
@@ -6025,7 +6148,7 @@ final class RoomStore {
     private func groupMessage(_ message: FriendGroupMessage, agents: [FriendGroupDetail.Agent], account: AccountCredentials) -> RoomMessage {
         let isAgent = message.agentId != nil
         let target = message.targetAgentId.map { id in agents.first { $0.id == id }?.name ?? String(localized: "Group Agent") }
-        return RoomMessage(id: message.id, text: message.text, sender: message.name, isMine: !isAgent && message.from == account.profile.code,
+        return RoomMessage(id: message.id, text: message.content?.displayText(message.text) ?? message.text, sender: message.name, isMine: !isAgent && message.from == account.profile.code,
                            time: message.createdAt, outgoingClientID: isAgent || message.from != account.profile.code ? nil :
                                RoomFriendSendReceipt.outgoingID(receipt: message.receipt, legacyID: message.outgoingClientId,
                                                                 messageID: message.id, required: contactState?.messageReceiptVersion == 1),
@@ -6036,7 +6159,7 @@ final class RoomStore {
 
     private func friendMessage(_ message: FriendMessage, chat: RoomChat, account: AccountCredentials) -> RoomMessage {
         let mine = message.from == account.profile.code
-        return RoomMessage(id: message.id, text: message.text, sender: mine ? account.profile.name : chat.title,
+        return RoomMessage(id: message.id, text: message.content?.displayText(message.text) ?? message.text, sender: mine ? account.profile.name : chat.title,
                            isMine: mine, time: message.createdAt, outgoingClientID: mine ?
                                RoomFriendSendReceipt.outgoingID(receipt: message.receipt, legacyID: message.outgoingClientId,
                                                                 messageID: message.id, required: contactState?.messageReceiptVersion == 1) : nil,

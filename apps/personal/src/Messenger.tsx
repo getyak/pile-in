@@ -84,7 +84,8 @@ import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorksp
 import { useI18n } from "./use-i18n";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
 import { VoiceRecording } from "./VoiceRecording";
-import { attachmentData, attachmentPath, ChatAttachmentContent } from "./ChatAttachmentContent";
+import { MessageMedia } from "./MessageMedia";
+import { attachmentData, attachmentPath, ChatAttachmentContent, readChatMedia } from "./ChatAttachmentContent";
 import { matrixMediaLimit, readMatrixContactCard } from "./matrix-contract";
 import { DraftAttachments } from "./DraftAttachments";
 import { WorkspaceFilePicker } from "./WorkspaceFilePicker";
@@ -371,6 +372,7 @@ function Messenger() {
   const setSource = (attachment: Attachment | null, materialId?: string) => setSourcePreview(attachment ? { attachment, materialId } : null);
   const [sendingScope, setSendingScope] = useState<{ threadId: string; clientId: unknown }>(), [busy, setBusy] = useState("");
   const sending = Boolean(sendingScope);
+  const pendingFiles = useRef<{ thread: string; clientId: unknown; files: Attachment[]; caption: boolean } | null>(null);
   const sendingRef = useRef(false), syncing = useRef(0), threadFetch = useRef(0), mounted = useRef(true);
   const viewEpoch = useRef(0);
   const lastFullRefresh = useRef(0);
@@ -1069,6 +1071,9 @@ function Messenger() {
       const queued = { ...snapshot, text: "", replyTo: undefined, attachments: [], workspaceFiles: undefined, artifactHandoff: undefined,
         pending: isLocalText ? { ...request, localTextPreview: true as const, timeline: timelinePosition() } : request };
       if (!persistDraft(id, queued, true)) return;
+      pendingFiles.current = !task && snapshot.attachments.length ? {
+        thread: id, clientId: request.body.clientId, files: snapshot.attachments, caption: !!text.trim(),
+      } : null;
       if (accountDraft.enabled) {
         if (delivery) accountDraft.clearSent(delivery);
         else accountDraft.edit("");
@@ -1874,9 +1879,15 @@ function Messenger() {
     if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void submitComposer(); }
   };
 
+  const pendingPreview = pendingFiles.current?.thread === selected && pendingFiles.current?.clientId === visiblePendingText?.clientId
+    ? pendingFiles.current : null;
   const pendingTimelineContent = selected && visiblePendingText && <ChatBubble incoming={false} label={translate("card.pending.label")} testId="im-message"
     group={thread?.kind === "group"} avatar={thread?.kind === "group" && <span className="im-self-avatar"><Avatar contact={ownerContact} size="small" /></span>}>
-    <p className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto">{visiblePendingText.text}</p>
+    <div className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto">
+      {pendingPreview?.files.map(({ media, name }) => media && media.threadId === selected &&
+        <MessageMedia key={media.id} file={{ name, bytes: media.size, mime: media.mime }} load={signal => readChatMedia(media, signal)} />)}
+      {(!pendingPreview || pendingPreview.caption || pendingPreview.files.some(file => !file.media)) && visiblePendingText.text}
+    </div>
     {!(sendingScope?.threadId === selected && sendingScope?.clientId === visiblePendingText.clientId) &&
       <p className="im-message-notice" role="status" data-testid="im-pending-chat-error">
         {draft.pending?.workingDirectoryRejected ? translate("messenger.pending.directoryChanged") : translate("card.pending.unconfirmed")}

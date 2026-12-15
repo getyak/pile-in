@@ -53,3 +53,13 @@ test('a rejected directory can be confirmed again without losing a newer draft o
   assert.equal(retryWorkingDirectory(draft.pending, null, 'different-send'), draft.pending);
   assert.equal(rejectWorkingDirectory(draft, 'another-send'), draft);
 });
+
+test("a reload during upload never sends a caption alone or persists local file bytes", () => {
+  const tab = storage();
+  const media = [{ id: "file-1", name: "photo.jpg" }];
+  const localFiles = [{ id: "file-1", file: new File(["example"], "photo.jpg") }];
+  assert.ok(saveChatSend("me/direct/phone", { ...send, media, localFiles, uploading: true }, tab));
+  assert.deepEqual(readChatSend("me/direct/phone", tab), { ...send, media, uploading: true, attempted: true, mediaExpired: true });
+  assert.ok(saveChatSend("me/direct/phone", { ...send, media, localFiles, attempted: true }, tab));
+  assert.deepEqual(readChatSend("me/direct/phone", tab), { ...send, media, attempted: true });
+});

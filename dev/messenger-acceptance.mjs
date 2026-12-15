@@ -121,6 +121,7 @@ try {
   await waitThread(directId, t => t.runs[0]?.status === 'completed');
   await expect(page.getByTestId('im-message')).toHaveCount(2);
   check('direct message invokes the bound agent and attributes its real returned reply');
+  await expect.poll(() => page.getByTestId('im-message-attachment').getByTestId('chat-inline-image').evaluate(image => image.naturalWidth)).toBe(1);
   await page.getByTestId('im-message-attachment').click();
   await expect.poll(async () => page.getByTestId('im-attachment-image').evaluate(image => image.naturalWidth)).toBe(1);
   await expect(page.getByTestId('im-attachment-save')).toBeVisible();

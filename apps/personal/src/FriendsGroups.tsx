@@ -1,3 +1,4 @@
+import { standaloneEmoji } from "./MessageMedia";
 import { GroupPeople } from "./GroupPeople";
 import { ChatHistory } from "./ChatHistory";
 import { useConversationPages } from "./FriendsAccount";
@@ -14,8 +15,8 @@ import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { groupHints } from "./group-hints";
 import { Avatar, friendPersonPortrait, type SyncedAgentAppearance } from "./ContactAvatar";
 import { ChatWebLink } from "./ChatWebLink";
-import { abandonFriendMedia, friendMediaNeedsReselection } from "./friend-media";
-import { FriendMediaCards, FriendMediaDraftList, FriendMediaPicker, friendMediaParts, useFriendMediaDraft } from "./FriendMedia";
+import { abandonFriendMedia, friendMediaNeedsReselection, stageLocalMedia } from "./friend-media";
+import { FriendMediaCards, FriendMediaDraftList, FriendMediaPicker, friendMediaParts, localMedia, useFriendMediaDraft, useSentMedia } from "./FriendMedia";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ChatPinButton, ChatPins } from "./ChatPins";
@@ -45,7 +46,7 @@ export type FriendRoomSummary = { id: string; historyScope?: string; title: stri
 type RoomAgent = { id: string; name: string; owner: string; access?: "source"; canCall?: boolean; appearance?: SyncedAgentAppearance };
 export type FriendReaction = { from: string; emoji: string };
 type RoomMessage = FriendMessageBody & { name: string; createdAt: string; agentId?: string; jobState?: "queued" | "running" | "finished" | "failed"; reactions?: FriendReaction[]; replyTo?: string };
-type RoomDetail = { joins?: { id: number; name: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
+type RoomDetail = { mediaAudienceVersion?: number; shareAudience?: string; joins?: { id: number; name: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
   dining?: DiningPlan | null; diningAreas?: DiningArea[];
   messagePins?: Pick<RoomMessage, "id" | "name" | "text" | "createdAt">[]; canManageMessagePins?: boolean };
 export type SourceAgent = { id: string; name: string };
@@ -157,8 +158,13 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const [copyNotice, setCopyNotice] = useState("");
   const [bindings, setBindings] = useState<{ contactId: string; agentId: string; pendingRemove: boolean }[]>([]);
   const fileTarget = { groupId };
-  const fileDraft = useFriendMediaDraft(profile.code, fileTarget);
-  const [stagingFiles, setStagingFiles] = useState(false);
+  const currentRoom = (signal: AbortSignal) =>
+    api<RoomDetail>("/friends", { action: "group-view", groupId, actorCode: profile.code }, "POST", signal);
+  const verifyMediaAccess = async (signal: AbortSignal) => {
+    const fresh = await currentRoom(signal);
+    return fresh.room.id === groupId && fresh.room.historyScope === view?.room.historyScope;
+  };
+  const fileDraft = useFriendMediaDraft();
   const draftSync = useAccountConversationDraft(profile.code, `group/${groupId}`);
   const { text: draft, edit: setDraft } = draftSync;
   const [replyTarget, setReplyTarget] = useState<FriendReplyTarget | null>(null);
@@ -169,6 +175,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const epoch = useRef(0);
   const outboxScope = JSON.stringify([profile.code, "group", groupId]);
   const outbox = useFriendSendQueue(outboxScope);
+  const sentMedia = useSentMedia();
   const { queued, current: pending, remove: removePending } = outbox;
   const [sending, setSending] = useState(false);
   const transmitting = useRef(false);
@@ -318,9 +325,9 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   // a reader who retries needs to know what the service said and how long to wait.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
-    if (submission.mediaExpired || !verified || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
+    if (pending.transfer || submission.mediaExpired || !verified || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
     const { clientId, text, target: destination, replyTo, media: files } = submission;
-    if (files?.length && friendMediaVersion !== 1 || destination && !targets.some(agent => agent.id === destination) || replyTo && !messageReplies) {
+    if (files?.length && (messageReceiptVersion !== 1 || friendMediaVersion !== 1) || destination && !targets.some(agent => agent.id === destination) || replyTo && !messageReplies) {
       setError(t("friends.group.sendFailed"));
       return;
     }
@@ -329,15 +336,35 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     setSending(true);
     setError("");
     setSendFailure(undefined);
+    outbox.setTransfer({ id: clientId });
     try {
+      if (submission.uploading && submission.localFiles) {
+        const controller = new AbortController();
+        const expectedAudience = submission.expectedAudience;
+        const checkAudience = async () => {
+          if (!expectedAudience || (await currentRoom(controller.signal)).shareAudience !== expectedAudience) {
+            outbox.markMediaExpired(clientId);
+            throw new Error(t("friendmedia.pending.reselectAttachment"));
+          }
+        };
+        // Earlier services reject unknown fields. Check both sides of staging on those services.
+        const bound = view?.mediaAudienceVersion === 1 && !!expectedAudience;
+        if (!bound) await checkAudience();
+        await stageLocalMedia(submission.localFiles, profile.code, { groupId, ...(bound && { expectedAudience }) },
+          controller.signal, progress => outbox.setTransfer({ id: clientId, progress }));
+        if (!bound) await checkAudience();
+        if (pending.current[0]?.clientId !== clientId) return;
+        if (!outbox.markStaged(clientId)) throw new Error(t("friends.group.outboxFailed"));
+      }
       const result = await friendAction<{ message: RoomMessage; receipt?: FriendSendReceipt }>("group-send", { groupId, ...friendTextPayload(text, messageReceiptVersion, files), clientId,
         ...(messageReceiptVersion === 1 && { receiptVersion: 1 }),
         ...(destination && { targetAgentId: destination }), ...(replyTo && { replyTo }),
-        ...((requestActors || replyTo || files?.length) && { actorCode: profile.code }),
+        ...((requestActors || replyTo || files?.length || !pending.listeners.size) && { actorCode: profile.code }),
         ...(!browser && { expectedProfileCode: profile.code }),
       });
       if (pending.current[0]?.clientId !== submission.clientId) return;
       const message = confirmedFriendMessage(result, clientId, profile.code, requiresReceipt);
+      sentMedia.remember(message.id, submission.localFiles);
       epoch.current++;
       removePending(clientId);
       history.append(message);
@@ -350,8 +377,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         setSendFailure({ clientId, message: friendError(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
     } finally {
+      outbox.setTransfer();
       transmitting.current = false;
       setSending(false);
+      outbox.continueIfAway(transmit);
     }
   };
   const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
@@ -359,17 +388,12 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (stagingFiles || blankDraft || controlDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
+    if (blankDraft || controlDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
     const delivery = draftSync.captureDelivery();
-    let staged: Awaited<ReturnType<typeof fileDraft.stage>> | undefined;
-    if (fileDraft.files.length) {
-      if (friendMediaVersion !== 1) return;
-      setStagingFiles(true);
-      try { staged = await fileDraft.stage(); }
-      catch { return; }
-      finally { setStagingFiles(false); }
-    }
-    const submission = { text, target, media: staged, clientId: key(), replyTo: messageReplies ? replyTarget?.id : undefined,
+    if (fileDraft.files.length && (messageReceiptVersion !== 1 || friendMediaVersion !== 1)) return;
+    if (fileDraft.files.length && !view?.shareAudience) { setError(t("friends.group.sendFailed")); return; }
+    const submission = { text, target, ...localMedia(fileDraft.files),
+      ...(fileDraft.files.length && { expectedAudience: view?.shareAudience }), clientId: key(), replyTo: messageReplies ? replyTarget?.id : undefined,
       createdAt: new Date().toISOString() };
     if (!outbox.enqueue(submission)) {
       setError(t("friends.group.draftSaveFailed"));
@@ -476,16 +500,21 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
           const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.name}
             onJump={id => jumpToFriendMessage(timeline.current, id)} />;
+          const display = friendMessageDisplay(message);
+          const files = friendMediaParts(message);
+          const emoji = !files.length && !message.replyTo && standaloneEmoji(display);
           const body = <>
-            <span dir="auto" data-friend-message-body={message.text ? true : undefined}><ChatWebLink text={friendMessageDisplay(message)}>{friendMessageDisplay(message)}</ChatWebLink></span>
-            {friendMediaParts(message).length > 0 && <FriendMediaCards files={friendMediaParts(message)}
+            {files.length > 0 && <FriendMediaCards files={files} verifyAccess={verifyMediaAccess} local={mine ? sentMedia.forMessage(message.id) : undefined}
               actorCode={profile.code} messageId={message.id} target={fileTarget} />}
+            {display && <span dir="auto" data-friend-message-body className={emoji ? "chat-emoji" : undefined}>
+              <ChatWebLink text={display}>{display}</ChatWebLink>
+            </span>}
             {message.jobState && message.jobState !== "finished" && <small data-friend-message-body={message.text ? undefined : true}>{({ queued: t("friends.chat.jobQueued"), running: t("friends.chat.jobRunning"), failed: t("friends.chat.jobFailed") })[message.jobState]}</small>}
           </>;
           const reply = <>{!activeContext && messageReplies && <FriendReplyButton disabled={busy} onReply={() => {
             setReplyTarget(message);
             composerInput.current?.focus();
-          }} />}{message.text && <CopyMessageButton messageId={message.id} text={message.text} onError={setError} />}</>;
+          }} />}{display && <CopyMessageButton messageId={message.id} text={display} onError={setError} />}</>;
           const pin = !activeContext && view.canManageMessagePins && <ChatPinButton pinned={pinIds.has(message.id)} disabled={busy}
             onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
@@ -511,7 +540,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             {reactions || webLayout()}{notices}
           </Fragment>;
         }) : !view.joins?.length && !outgoing.length && <p className="friends-muted">{t("friends.chat.noMessages")}</p>}
-        {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={sending && item === head}
+        {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={outbox.transfer?.id === item.clientId} progress={outbox.transfer?.id === item.clientId ? outbox.transfer.progress : undefined}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
           failure={sendFailure?.clientId === item.clientId ? sendFailure : undefined}
@@ -536,7 +565,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   </MessageActions>;
   const paste = useComposerPaste(composerInput, draft, setDraft);
   const draftConflict = <AccountDraftConflict draft={draftSync} />;
-  const attachments = <FriendMediaDraftList draft={fileDraft} disabled={stagingFiles} />;
+  const attachments = <FriendMediaDraftList draft={fileDraft} />;
   const feedback = view && showRoom && <>
         {linkedAgent && <small>{t("friends.chat.linkedAgentHint", { title: view.room.title })}</small>}
         {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
@@ -554,9 +583,9 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
-        <ForwardDraft destination={"group/" + groupId} draft={draft} change={value => { setTarget(""); setDraft(value); }} locked={stagingFiles} limit={4000} />
+        <ForwardDraft destination={"group/" + groupId} draft={draft} change={value => { setTarget(""); setDraft(value); }} locked={false} limit={4000} />
         <ChatComposer tools={<>
-          {friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} disabled={stagingFiles} />}
+          {messageReceiptVersion === 1 && friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">
             <AtSign size={16} aria-hidden="true" />
             <select aria-label={t("friends.chat.sendTo")} value={target} onChange={e => setTarget(e.target.value)} data-testid="friends-group-target">
@@ -566,7 +595,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             </select>
           </label>}
           <ComposerEmojiButton input={composerInput} onChange={setDraft} />
-        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || stagingFiles || targetUnavailable || replyUnavailable || blankDraft || controlDraft || (!draft.trim() && !fileDraft.files.length)} />}>
+        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || targetUnavailable || replyUnavailable || blankDraft || controlDraft || (!draft.trim() && !fileDraft.files.length)} />}>
           <textarea ref={composerInput} aria-label={t("friends.chat.composerLabel")} onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
             placeholder={t("friends.chat.composerPlaceholder")} value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} />
         </ChatComposer>
@@ -600,7 +629,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         onClick={closeContext}>{t("friends.chat.backToLatest")}</button>}
       {webThread ? <WebFriendTimeline label={t("friends.chat.timelineLabel")} list={timeline} follow={follow} onLatest={activeContext ? closeContext : undefined}>{timelineContent}</WebFriendTimeline>
         : <div role="log" aria-label={t("friends.chat.timelineLabel")} className={`friends-messages${linkedAgent && !messages.length ? " friends-share-empty-chat" : ""}`}
-            ref={timeline} onScroll={event => {
+            ref={timeline} onLoadCapture={() => { if (timeline.current && follow.current) timeline.current.scrollTop = timeline.current.scrollHeight; }} onScroll={event => {
               const list = event.currentTarget;
               follow.current = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
             }}>{timelineContent}</div>}

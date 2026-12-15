@@ -92,7 +92,8 @@ try {
   const replyFile = page.getByTestId('im-file-message').getByTestId('im-message-attachment');
   await expect(caption).toBeVisible();
   await expect(caption.getByTestId('im-message-attachment')).toHaveCount(0);
-  await expect(replyFile).toHaveText('路线.md');
+  await expect(replyFile).toHaveAccessibleName('路线.md');
+  await expect(replyFile).toContainText('MD · ');
   await replyFile.click();
   await expect(page.getByTestId('im-attachment-save')).toHaveAttribute('download', '路线.md');
   await page.getByTestId('personal-modal-close').click();
@@ -143,13 +144,20 @@ try {
   await fileApproval.getByTestId('personal-chat-action-open').click();
   await expect(page.getByTestId('im-timeline')).toContainText('路线图与说明');
   const files = page.getByTestId('im-message-attachment');
-  await expect(files).toHaveText(['route.png', 'details.bin', 'route-notes.md']);
+  const checkFiles = async () => {
+    await expect(files).toHaveCount(3);
+    for (const [index, name] of ['route.png', 'details.bin', 'route-notes.md'].entries()) {
+      await expect(files.nth(index)).toHaveAccessibleName(name);
+    }
+    await expect(files.first().getByTestId('chat-inline-image')).toBeVisible();
+  };
+  await checkFiles();
   await expect(page.getByTestId('im-file-message')).toHaveCount(3);
   await files.first().click();
   await expect(page.getByTestId('im-attachment-image')).toBeVisible();
   await page.getByTestId('personal-modal-close').click();
   await page.reload();
-  await expect(files).toHaveText(['route.png', 'details.bin', 'route-notes.md']);
+  await checkFiles();
   await page.screenshot({ path: join(output, 'agent-file-message.png') });
   checks.push('Agent sends approved files next to the caption as separate cards and the normal viewer opens its image');
   await page.setViewportSize({ width: 390, height: 844 });

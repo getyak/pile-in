@@ -1,3 +1,4 @@
+import { mediaKind } from "./MessageMedia";
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { api } from "./api";
@@ -8,6 +9,14 @@ import type { Attachment } from "./types";
 
 export function attachmentPath(media: Pick<NonNullable<Attachment["media"]>, "id" | "threadId">) {
   return `/threads/${encodeURIComponent(media.threadId)}/attachments/${encodeURIComponent(media.id)}`;
+}
+
+export async function readChatMedia(media: NonNullable<Attachment["media"]>, signal: AbortSignal) {
+  const result = await api<{ data: string }>(attachmentPath(media), undefined, "GET", signal);
+  signal.throwIfAborted();
+  const bytes = Uint8Array.from(atob(result.data), char => char.charCodeAt(0));
+  if (bytes.length !== media.size) throw new Error(t("friendmedia.media.sizeMismatch"));
+  return new Blob([bytes], { type: mediaKind(media.mime) === "file" ? "application/octet-stream" : media.mime });
 }
 
 export function attachmentData(file: File): Promise<string> {
@@ -46,7 +55,7 @@ export function ChatAttachmentContent({ attachment }: { attachment: Attachment &
             if (!decoded.includes("\0")) setText(decoded);
           } catch { /* Byte-for-byte download remains available for other encodings. */ }
         }
-        activeUrl = URL.createObjectURL(new Blob([bytes], { type: kind === "file" ? "application/octet-stream" : mime }));
+        activeUrl = URL.createObjectURL(new Blob([bytes], { type: mediaKind(mime) === "file" ? "application/octet-stream" : mime }));
         setUrl(activeUrl);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t("chatmedia.media.error.read"));
@@ -60,6 +69,7 @@ export function ChatAttachmentContent({ attachment }: { attachment: Attachment &
   if (!url) return <p role="status">{t("chatmedia.attachment.status.reading")}</p>;
   return <div className="im-attachment-content">
     {media.kind === "image" && <img data-testid="im-attachment-image" src={url} alt={attachment.name} />}
+    {mediaKind(media.mime) === "video" && <video src={url} controls playsInline aria-label={attachment.name} />}
     {media.kind === "audio" && <audio data-testid="im-attachment-audio" src={url} controls preload="metadata" aria-label={attachment.name} />}
     {text !== undefined && <div className="library-attachment-text" data-testid="im-attachment-text">
       {markdown ? <RichText text={text} reading /> : <pre>{text}</pre>}

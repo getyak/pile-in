@@ -1,4 +1,4 @@
-import { ChevronRight, Globe } from "lucide-react";
+import { ChevronRight, Globe, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "./use-i18n";
 import { chatWebLink } from "./chat-web-link";
@@ -11,9 +11,13 @@ export function ChatWebLink({ text, children, addressOnly, testId = "im-web-link
   const { t } = useI18n();
   const url = chatWebLink(text);
   if (!url || groupInvitationUrl(url.href)) return children;
+  const map = ["maps.apple.com", "maps.google.com", "maps.app.goo.gl", "www.openstreetmap.org", "uri.amap.com", "map.baidu.com"].includes(url.hostname)
+    || (["www.google.com", "google.com"].includes(url.hostname) && /^\/maps(?:\/|$)/.test(url.pathname));
+  const place = map && (url.searchParams.get("q") || url.searchParams.get("query") || url.searchParams.get("address") || url.searchParams.get("ll"));
+  const Icon = map ? MapPin : Globe;
   const content = <>
-    <Globe size={19} aria-hidden="true" />
-    <span className="chat-web-link-address"><strong dir="ltr">{url.host}</strong><small dir="ltr">{url.pathname}</small></span>
+    <Icon size={19} aria-hidden="true" />
+    <span className="chat-web-link-address"><strong dir="auto">{place || url.host}</strong><small dir="ltr">{place ? url.host : url.pathname}</small></span>
     <ChevronRight size={16} aria-hidden="true" />
   </>;
   if (addressOnly) return <details className="chat-web-link-details">

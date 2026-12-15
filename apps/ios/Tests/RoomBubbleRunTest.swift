@@ -37,10 +37,10 @@ struct RoomBubbleRunTest {
         func sample(_ text: String) -> RoomMessage {
             RoomMessage(id: "one", text: text, sender: "Test", isMine: true, time: base)
         }
-        for text in ["🌅", "👩🏽‍💻", "🇸🇬", "❤️", "1️⃣"] {
+        for text in ["🌅", "👩🏽‍💻", "🇸🇬", "❤️", "1️⃣", "🌅🌅", "❤️ 👋 🌅"] {
             precondition(sample(text).standaloneEmoji && sample(text).separatesDirectRun)
         }
-        for text in ["", "1", "#", "好", "🌅🌅", "OK 👋"] {
+        for text in ["", "1", "#", "好", "🌅🌅🌅🌅", "OK 👋"] {
             precondition(!sample(text).standaloneEmoji)
         }
         var reply = sample("🌅")

@@ -1,7 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { readChatQueue, saveChatQueue, type ChatSend } from "./chat-outbox";
 
-const queues = new Map<string, { current: ChatSend[]; listeners: Set<() => void> }>();
+type Transfer = { id: string; progress?: number };
+const queues = new Map<string, { current: ChatSend[]; transfer?: Transfer; listeners: Set<() => void> }>();
 
 export function useFriendSendQueue(scope: string) {
   let current = queues.get(scope);
@@ -15,6 +16,11 @@ export function useFriendSendQueue(scope: string) {
     return () => { queue.listeners.delete(listener); };
   }, [queue]);
   const queued = useSyncExternalStore(subscribe, () => queue.current);
+  const transfer = useSyncExternalStore(subscribe, () => queue.transfer);
+  const setTransfer = (next?: Transfer) => {
+    queue.transfer = next;
+    for (const listener of queue.listeners) listener();
+  };
   const update = useCallback((next: ChatSend[]) => {
     if (!saveChatQueue(scope, next)) return false;
     queue.current = next;
@@ -25,7 +31,15 @@ export function useFriendSendQueue(scope: string) {
   const remove = useCallback((id: string) => update(queue.current.filter(send => send.clientId !== id)), [queue, update]);
   const markAttempted = (send: ChatSend) =>
     send.attempted || update(queue.current.map(item => item === send ? { ...item, attempted: true } : item));
+  const markStaged = (clientId: string) =>
+    update(queue.current.map(item => item.clientId === clientId ? { ...item, uploading: undefined } : item));
   const markMediaExpired = (clientId: string) =>
     update(queue.current.map(item => item.clientId === clientId ? { ...item, mediaExpired: true } : item));
-  return { queued, current: queue, enqueue, remove, markAttempted, markMediaExpired };
+  // A completed send owns the next queued row when its chat is no longer mounted.
+  // Mounted subscribers still reconcile history against receipts before advancing.
+  const continueIfAway = (transmit: (next: ChatSend) => Promise<void>) => {
+    const next = queue.current[0];
+    if (!queue.listeners.size && next && !next.attempted && !queue.transfer) void transmit(next);
+  };
+  return { queued, continueIfAway, transfer, setTransfer, current: queue, enqueue, remove, markAttempted, markStaged, markMediaExpired };
 }

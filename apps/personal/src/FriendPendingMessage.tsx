@@ -1,3 +1,5 @@
+import { LocalMedia } from "./FriendMedia";
+import { standaloneEmoji } from "./MessageMedia";
 import { useEffect, useState, type ReactNode } from "react";
 import { t } from "@agentstudio/i18n";
 import type { ChatSend } from "./chat-outbox";
@@ -27,8 +29,8 @@ function useWaitSeconds(retryAt?: number) {
   return retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
 }
 
-export function FriendPendingMessage({ send, sending, reply, jump, retry, recoverMedia, discard, portrait, failure }: {
-  send: ChatSend; sending: boolean; reply?: FriendReplyTarget; jump: (id: string) => void;
+export function FriendPendingMessage({ send, sending, progress, reply, jump, retry, recoverMedia, discard, portrait, failure }: {
+  send: ChatSend; sending: boolean; progress?: number; reply?: FriendReplyTarget; jump: (id: string) => void;
   retry?: () => void; recoverMedia?: () => void; discard: () => void;
   portrait?: ReactNode; failure?: PendingFailure;
 }) {
@@ -36,9 +38,11 @@ export function FriendPendingMessage({ send, sending, reply, jump, retry, recove
   useI18n();
   const content = <>
     {send.replyTo && <FriendReplyQuote target={reply} onJump={jump} />}
-    {send.text && <span dir="auto">{send.text}</span>}
-    {send.media?.map(file => <small key={file.id}>{file.name}</small>)}
+    {send.localFiles ? <LocalMedia files={send.localFiles} /> : send.media?.map(file => <small key={file.id}>{file.name}</small>)}
     {send.image && <img data-testid="friends-pending-image" className="friends-image-preview" src={friendImagePreviewSource(send.image)} alt={t("friendmedia.pending.altImage")} />}
+    {send.text && <span dir="auto" data-friend-message-body className={!send.media && !send.image && standaloneEmoji(send.text) ? "chat-emoji" : undefined}>{send.text}</span>}
+    {sending && send.media && <progress className="friends-upload-progress" data-testid="friends-upload-progress"
+      aria-label={t("friendmedia.media.uploading")} value={progress} max={1} />}
     {!sending && (send.mediaExpired || failure || send.attempted) && <small role="status">
       {send.mediaExpired ? t("friendmedia.pending.reselectAttachment") : failure?.message ?? t("card.pending.unconfirmed")}
     </small>}

@@ -997,6 +997,8 @@ On desktop and Web, `my-device-current` opens the current login’s name editor.
 
 iPhone uses `room-device-current`, `room-device-rename-<device code>`, `room-device-name`, `room-device-save`, `room-device-reset` and, when needed, `room-device-notifications`. A device with history appears in `room-chat-<device code>`. iPhone shows a dot and the confirmed online count beside My devices. Its sheet keeps offline devices selectable and displays status, unread markers and available Agent names. With older servers the app uses linked workspace connectivity or shows Unknown when unavailable. iPhone uses `room-my-devices`, `room-device-<device code>`, the normal RoomChatView and `room-device-agents`. The normal text forwarding picker includes devices.
 
+Inline media uses `chat-inline-image`, `chat-inline-video` and `chat-inline-audio`. For transfer and viewer checks use `friends-upload-progress`, `friends-media-viewer` and `friends-file-text`. iPhone exposes `room-media-pending`, `room-media-retry`, `room-media-discard`, `room-media-audio-play` and `room-friend-media-open-<messageId>`.
+
 Device attachments use friends-media-input and friends-media-open on desktop and Web. On iPhone use room-quick-photo or room-quick-file from the empty composer or open room-chat-add, select a photo or room-owned-text-attachment-picker for Files, inspect room-direct-file-draft and use room-direct-file-remove or room-message-send. Direct chats accept one file up to 16 MiB per send. Hold room-message-composer to dictate without sending.
 
 ### Cloud Agents

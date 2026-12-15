@@ -2,7 +2,7 @@ import { t } from "@agentstudio/i18n";
 import { key, RequestError } from "./api";
 import { friendAction } from "./friend-api";
 
-export type FriendMediaTarget = { code: string } | { groupId: string };
+export type FriendMediaTarget = { code: string } | { groupId: string; expectedAudience?: string };
 export type FriendMediaRef = { id: string; name: string };
 export type FriendMediaFile = FriendMediaRef & {
   type: "image" | "video" | "audio" | "file";
@@ -12,7 +12,14 @@ export type FriendMediaFile = FriendMediaRef & {
 };
 
 const chunkBytes = 48 * 1024;
-const maxBytes = 16 * 1024 * 1024;
+export const maxBytes = 16 * 1024 * 1024;
+
+const uploadedDigests = new WeakMap<File, string>();
+export function uploadedFile(files: { file: File; id: string }[] | undefined, part: FriendMediaFile) {
+  const local = files?.find(item => item.id === part.id)?.file;
+  return local && local.size === part.bytes && uploadedDigests.get(local) === part.sha256
+    ? local.slice(0, local.size, part.mime) : undefined;
+}
 
 async function hash(bytes: ArrayBuffer) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -44,7 +51,9 @@ export async function uploadFriendMedia(
   // instead of leaving the reader to pick the file again.
   for (let attempt = 0; ; attempt++) {
     try {
-      return await uploadOnce(bytes, file.name, file.type, id, sha256, actorCode, target, signal, progress);
+      const result = await uploadOnce(bytes, file.name, file.type, id, sha256, actorCode, target, signal, progress);
+      uploadedDigests.set(file, sha256);
+      return result;
     } catch (error) {
       if (attempt > 0 || !(error instanceof RequestError) || error.code !== "friend_media_corrupt") throw error;
       progress(0);
@@ -72,11 +81,23 @@ async function uploadOnce(
   return { id, name };
 }
 
+// Automatic reads share the 900 chunk/minute account limit with sends and manual opens.
+// Reserve at least half on this client. Manual opens still work after a long scroll.
+const automaticChunks = new Map<string, number[]>();
+export function admitMediaPreview(actor: string, bytes: number) {
+  const now = Date.now();
+  const recent = (automaticChunks.get(actor) ?? []).filter(at => now - at < 60_000);
+  const count = Math.ceil(bytes / chunkBytes);
+  if (recent.length + count > 450) return false;
+  automaticChunks.set(actor, recent.concat(Array<number>(count).fill(now)));
+  return true;
+}
+
 export async function readFriendMedia(
   file: FriendMediaFile, messageId: string, actorCode: string, target: FriendMediaTarget, signal: AbortSignal,
 ) {
   const data = new Uint8Array(file.bytes);
-  for (let offset = 0; offset < data.byteLength; offset += chunkBytes) {
+  const read = async (offset: number) => {
     signal.throwIfAborted();
     const response = await friendAction<{ file: FriendMediaFile; offset: number; base64: string }>("media-read", {
       actorCode, ...target, id: file.id, messageId, offset,
@@ -87,6 +108,11 @@ export async function readFriendMedia(
     const decoded = atob(response.base64);
     if (decoded.length !== Math.min(chunkBytes, data.byteLength - offset)) throw new Error(t("friendmedia.media.sizeMismatch"));
     data.set(Uint8Array.from(decoded, value => value.charCodeAt(0)), offset);
+  }
+  // Each read is independently authorized and checked. Overlap round trips within a small window.
+  for (let start = 0; start < data.byteLength; start += chunkBytes * 4) {
+    const count = Math.min(4, Math.ceil((data.byteLength - start) / chunkBytes));
+    await Promise.all(Array.from({ length: count }, (_, i) => read(start + i * chunkBytes)));
   }
   if (await hash(data.buffer) !== file.sha256) throw new Error(t("friendmedia.media.verifyFailed"));
   signal.throwIfAborted();
@@ -102,4 +128,15 @@ export function abandonFriendMedia(actorCode: string, files: FriendMediaRef[] | 
 export function friendMediaNeedsReselection(error: unknown) {
   return error instanceof RequestError &&
     ["friend_media_expired", "friend_media_audience_changed", "friend_media_corrupt", "friend_media_incomplete"].includes(error.code);
+}
+
+
+export async function stageLocalMedia(files: { file: File; id: string }[], actorCode: string, target: FriendMediaTarget,
+  signal: AbortSignal, report: (progress: number) => void) {
+  const total = files.reduce((sum, { file }) => sum + file.size, 0);
+  let done = 0;
+  for (const { file, id } of files) {
+    await uploadFriendMedia(file, id, actorCode, target, signal, ratio => report((done + ratio * file.size) / total));
+    done += file.size;
+  }
 }
