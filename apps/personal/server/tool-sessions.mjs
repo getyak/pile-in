@@ -26,7 +26,7 @@ export class ToolSessions {
     }).finally(() => { this.listenPromise = null; });
     return this.listenPromise;
   }
-  open(context, tools, handler, { validate = () => {}, retainResult = () => true } = {}) {
+  open(context, tools, handler, { validate = () => {}, retainResult = () => true, native = false } = {}) {
     if (this.closed || !this.server.listening) throw new Error('Tool broker is not listening');
     const key = randomBytes(24).toString('hex'), token = randomBytes(32).toString('base64url');
     const controller = new AbortController();
@@ -52,7 +52,15 @@ export class ToolSessions {
       notify();
     };
     this.sessions.set(key, entry);
-    return { endpoint: `http://127.0.0.1:${this.server.address().port}/s/${key}`, token, toolNames: names,
+    const direct = native ? { native: {
+      list() { entry.listed(); return structuredClone(entry.tools); },
+      record: entry.record,
+      update(name, outcome) {
+        if (receipt.calls[name]) { receipt.calls[name].last = outcome; notify(); }
+      },
+      call: (name, args, callId) => this.invoke(entry, { name, arguments: args, callId }, true),
+    } } : {};
+    return { ...direct, endpoint: `http://127.0.0.1:${this.server.address().port}/s/${key}`, token, toolNames: names,
       // Discovery is allowed at ACP session setup. No calls until the
       // original agent session and working directory checks have passed.
       deferCalls() {
@@ -67,6 +75,29 @@ export class ToolSessions {
         notify();
       },
       close: () => { this.sessions.delete(key); controller.abort(); } };
+  }
+  async invoke(entry, input, native = false) {
+    if (entry.controller.signal.aborted) fail(401, 'invalid_session', t('serveractions.toolExpired'));
+    if (!entry.tools.some(tool => tool.name === input.name)) fail(403, 'tool_unavailable', t('serveractions.sessionTool'));
+    entry.validate(entry.context, input.name, input.arguments, input.callId);
+    const hash = fingerprint(JSON.stringify({ name: input.name, arguments: input.arguments })).toString('hex');
+    const previous = entry.calls.get(input.callId);
+    if (previous && previous.hash !== hash) fail(409, 'idempotency_conflict', t('serveractions.callChanged'));
+    if (!native && !previous && entry.calls.size >= 200) fail(429, 'budget_exceeded', t('serveractions.callBudget'));
+    const record = previous || { hash, result: null }; if (!previous) entry.calls.set(input.callId, record);
+    if (!record.result) {
+      record.result = Promise.resolve().then(() => {
+        if (entry.controller.signal.aborted) fail(401, 'invalid_session', t('serveractions.toolExpired'));
+        return entry.handler({ ...entry.context, signal: entry.controller.signal }, input.name, input.arguments, input.callId);
+      }).then(result => {
+        entry.record(input.name, result?.status === 'pending_approval' || result?.state === 'approval_required' ? 'pending_approval' : 'returned');
+        if (!entry.retainResult(input.name)) record.result = null;
+        return result;
+      }, error => { entry.record(input.name, 'failed'); throw error; });
+    }
+    const result = await record.result;
+    entry.validate(entry.context, input.name, input.arguments, input.callId);
+    return result;
   }
   async handle(request, response) {
     const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); response.end(JSON.stringify(body)); };
@@ -84,27 +115,9 @@ export class ToolSessions {
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail(400, 'invalid_json', t('serveractions.invalidJson')); }
       if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['name', 'arguments', 'callId'].includes(k)) || typeof input.callId !== 'string' || !input.callId || input.callId.length > 200 || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) fail(400, 'invalid_request', t('serveractions.callFields'));
-      if (!entry.tools.some(tool => tool.name === input.name)) fail(403, 'tool_unavailable', t('serveractions.sessionTool'));
       const serialized = JSON.stringify(input);
       if (serialized.includes(match[1]) || serialized.includes(authorization.slice(7))) fail(400, 'invalid_request', t('serveractions.toolJson'));
-      entry.validate(entry.context, input.name, input.arguments, input.callId);
-      const hash = fingerprint(JSON.stringify({ name: input.name, arguments: input.arguments })).toString('hex');
-      const previous = entry.calls.get(input.callId);
-      if (previous && previous.hash !== hash) fail(409, 'idempotency_conflict', t('serveractions.callChanged'));
-      if (!previous && entry.calls.size >= 200) fail(429, 'budget_exceeded', t('serveractions.callBudget'));
-      const record = previous || { hash, result: null }; if (!previous) entry.calls.set(input.callId, record);
-      if (!record.result) {
-        record.result = Promise.resolve().then(() => {
-          if (entry.controller.signal.aborted) fail(401, 'invalid_session', t('serveractions.toolExpired'));
-          return entry.handler({ ...entry.context, signal: entry.controller.signal }, input.name, input.arguments, input.callId);
-        }).then(result => {
-          entry.record(input.name, result?.status === 'pending_approval' || result?.state === 'approval_required' ? 'pending_approval' : 'returned');
-          if (!entry.retainResult(input.name)) record.result = null;
-          return result;
-        }, error => { entry.record(input.name, 'failed'); throw error; });
-      }
-      const result = await record.result;
-      entry.validate(entry.context, input.name, input.arguments, input.callId);
+      const result = await this.invoke(entry, input);
       send(200, { result });
     } catch (error) { send(error.status || 500, { error: { code: error.code || 'tool_failed', message: error.status ? error.message : '工具执行未完成，请查看运行记录' } }); }
   }

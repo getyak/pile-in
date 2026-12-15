@@ -32,7 +32,7 @@ export function SkillCatalog({ view, query, contacts, tools, onConnect, onDiscov
 }) {
   const { t } = useI18n();
   const agents = contacts.filter(person => person.kind === "agent" && !person.systemRole && person.added !== false &&
-    person.binding?.type === "local" && ["codex", "claude", "pi"].includes(person.binding.localAgentId) && person.execution?.runtime?.protocol !== "acp");
+    person.binding?.type === "local" && ["codex", "claude", "pi", "dsh"].includes(person.binding.localAgentId) && person.execution?.runtime?.protocol !== "acp");
   const [selected, setSelected] = useState("");
   const agent = agents.find(person => person.id === selected) ?? (!selected && agents.length === 1 ? agents[0] : undefined);
   const [current, setCurrent] = useState<Item>();

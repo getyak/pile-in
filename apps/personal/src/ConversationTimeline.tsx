@@ -1,3 +1,4 @@
+import { DshActivity } from "./NativeAgent";
 import { MessageMedia, standaloneEmoji } from "./MessageMedia";
 import { readChatMedia } from "./ChatAttachmentContent";
 import { ReplyAction, ReplyQuote } from "./MessageReply";
@@ -68,10 +69,10 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+export function ConversationTimeline({ onChatTools, directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
   directTitles?: ReadonlyMap<string, string>;
   directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
-  viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
+  onChatTools?: () => void; viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
   onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
   onOpenAttachment?: (source: Attachment, messageId: string, index: number) => void;
@@ -290,7 +291,14 @@ export function ConversationTimeline({ directTitles, thread, directoryRecovery, 
     const chooseReaction = (emoji: string, active: boolean) => onReaction(message, emoji, active);
     const taskResult = !thread.kind || run?.groupTask || run?.mode === "local";
     // Only a settled outcome of that run, saved in this chat, can be handed back to the Agent that asked for it.
-    const continueAction = !preview && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
+    // The native parent consumes the approved result in the same turn. Keep
+    // its full evidence accessible without asking the owner to send it again.
+    const automaticResult = !preview && run?.mode === "connection" && run.status === "completed" &&
+      run.localAgentId === "dsh" && message.runId === run.id && thread.runs.some(parent =>
+        parent.mode === "codex" && parent.localAgentId === "dsh" && parent.contactId === run.contactId &&
+        parent.messageId === run.messageId && ["running", "verifying", "completed"].includes(parent.status));
+    const resultName = automaticResult ? (run.remoteReceipt as { toolName?: unknown } | undefined)?.toolName : null;
+    const continueAction = !preview && !automaticResult && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
     const fileCards = (message.attachments || []).map((source, i) =>
       <MessageMedia key={source.media?.id ?? source.id ?? i} testId="im-message-attachment"
@@ -331,9 +339,15 @@ export function ConversationTimeline({ directTitles, thread, directoryRecovery, 
         {group && incoming && <div className="group-message-sender">{sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
+        {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
-          : fileOnly ? fileCards[0] : preview ? body : <ChatWebLink text={message.text}>{body}</ChatWebLink>}
+          : fileOnly ? fileCards[0] : preview ? body : automaticResult ? (
+            <details className="dsh-evidence" data-testid="dsh-evidence">
+              <summary>{t("catalog.dshEvidence")}{typeof resultName === "string" && <code dir="auto">{resultName}</code>}</summary>
+              <ChatWebLink text={message.text}>{body}</ChatWebLink>
+            </details>
+          ) : <ChatWebLink text={message.text}>{body}</ChatWebLink>}
         {message.tormieNoteSaved && ownerControls && viewerId === "self" && thread.kind === "direct" &&
           <div className="im-note-statistics-meta" data-testid="im-tormie-note-saved">
             <a href={message.tormieNoteSaved.url} target="_blank" rel="noopener noreferrer" data-testid="im-tormie-note-open">{t("timeline.tormie.openVersion", { version: message.tormieNoteSaved.recordVersion })}</a>

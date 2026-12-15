@@ -1,5 +1,7 @@
 # Pile In 详细设计
 
+[Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
+
 状态基线：`v0.2.0-alpha.1`。本文解释当前实现；「后续设计」尚未编码。进程与部署见[架构](architecture.md)，交互见[设计](design.md)，具体字段以 [API](api.md) 为准。
 
 ## 对象与所有权

@@ -88,14 +88,16 @@ export class Messenger {
     const connection = binding?.type === 'connection' ? this.store.get('connection', binding.connectionId) : null;
     const native = connection && nativeSource(this.store, connection);
     const chatBinding = connection?.type === 'mcp' ? contact.chatBackend : binding;
-    const base = chatBinding?.type === 'local' ? this.store.get('contact', `agent_${chatBinding.localAgentId}`) : null;
+    const modelProfile = chatBinding?.type === 'local' && chatBinding.localAgentId === 'dsh' && chatBinding.modelProfileId
+      ? this.store.get('dsh_profile', chatBinding.modelProfileId) : null;
+    const base = modelProfile ? { availability: 'ready', providerName: modelProfile.model } : chatBinding?.type === 'local' ? this.store.get('contact', `agent_${chatBinding.localAgentId}`) : null;
     let execution = null, configurationError = '';
     const profile = base?.profile || (contact.discovered ? contact.profile : null);
     if (connection?.type === 'mcp' && !chatBinding) configurationError = t('serverchat.contact.mcpChatAssistantRequired');
     if (contact.kind === 'agent' && chatBinding?.type === 'local' && profile) { try { execution = resolveExecution(profile, contact.configuration || {}); } catch (error) { configurationError = error.message; } }
     const node = connection?.node ? this.store.get('remote_node', connection.node.id) : null;
     const observed = node?.agents.find(agent => agent.id === connection.node.agentId);
-    const displayConfiguration = execution || { ...profile?.defaults,
+    const displayConfiguration = modelProfile ? { model: modelProfile.model, provider: modelProfile.provider } : execution || { ...profile?.defaults,
       ...(contact.configuration?.modelMode === 'fixed' ? { provider: contact.configuration.provider, model: contact.configuration.model } : {}),
       ...(contact.configuration?.thinking && contact.configuration.thinking !== 'follow' ? { thinking: contact.configuration.thinking } : {}) };
     const registry = this.options.registry;
@@ -223,7 +225,10 @@ export class Messenger {
     if (this.store.list('contact').some(c => c.id !== contactId && c.handle === handle)) fail(t('serverchat.contacts.handleTaken'), 409, 'handle_taken');
     let binding = body.binding ?? previous?.binding ?? null;
     if (kind === 'agent') {
-      if (binding?.type === 'local') {
+      if (binding?.type === 'local' && binding.localAgentId === 'dsh') {
+        if (typeof binding.modelProfileId !== 'string' || !this.store.get('dsh_profile', binding.modelProfileId)) fail('请选择已验证的模型连接');
+        binding = { type: 'local', localAgentId: 'dsh', modelProfileId: binding.modelProfileId };
+      } else if (binding?.type === 'local') {
         if (!this.store.get('contact', `agent_${binding.localAgentId}`)) fail(t('serverchat.contacts.localAgentNotFound'));
         binding = { type: 'local', localAgentId: binding.localAgentId };
       } else if (binding?.type === 'connection') {
@@ -245,6 +250,13 @@ export class Messenger {
     }
     const bindingChanged = previous?.kind === 'agent' && (!isDeepStrictEqual(previous.binding, binding) ||
       !isDeepStrictEqual(previousConfiguration, configuration));
+    // A running turn may have handed control to a tool or be waiting for consent.
+    // Keep its provider identity stable until both sides have settled.
+    if (bindingChanged && previous.binding?.localAgentId === 'dsh' &&
+        this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === contactId &&
+          (['running', 'queued', 'verifying', 'needs_input'].includes(run.status) || run.cancelPending)))) {
+      fail('这个 Agent 还有进行中的任务，请在完成或停止后更换模型。', 409, 'model_busy');
+    }
     const toolConnection = binding?.type === 'connection' && this.store.require('connection', binding.connectionId).type === 'mcp';
     let chatBackend = body.chatBackend === undefined ? previous?.chatBackend || null : body.chatBackend;
     if (chatBackend) {
@@ -633,6 +645,7 @@ export class Messenger {
         localAgentId: binding.localAgentId || contact.chatBackend?.localAgentId || 'codex', connectionId: binding.connectionId, action: undefined });
       const deviceRequest = thread.purpose === 'device_request';
       const contactSnapshot = identity(contact);
+      if (binding.localAgentId === 'dsh') contactSnapshot.modelProfileId = binding.modelProfileId;
       if (thread.kind === 'direct' && !thread.purpose && !thread.sharedAgent && !publication && actorId === SELF &&
           binding.type === 'local' && !contact.systemRole) {
         const soul = this.workspaces.soulForRun(contact.id);
@@ -642,7 +655,7 @@ export class Messenger {
       const prepared = { ...input, resourceLinksSnapshot: deviceRequest ? [] : (thread.resourceLinkIds || (thread.kind === 'direct' ? contact.resourceLinkIds : []) || []).slice(0,20).map(id => this.store.get('workspace_link', id)).filter(Boolean).map(({ id, label, url }) => ({ id, label, url })), ...(contact.execution ? { executionSnapshot: structuredClone(contact.execution) } : {}), contactId: contact.id, contactSnapshot,
         ...(workingProject ? { workingProject } : {}),
         ...(managedOnce && { managedOnce: true }),
-        ...((!managedOnce && !workingProject && ['codex', 'pi'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
+        ...((!managedOnce && !workingProject && ['codex', 'pi', 'dsh'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
         imPolicy: { allowSilence: !artifactHandoff && !plan && (thread.responsePolicies[contact.id] !== 'always') && (thread.allowSilence ?? imSettings(this.store).allowSilence), allowReactions: !artifactHandoff && !plan },
         ...(plan ? { groupStage: stage, groupTask: { instruction, step: index + 1, total: plan.total,
           ...(taskPlan ? { sharePrevious, shareAttachments } : {}) }, preservePending: true } : {}),

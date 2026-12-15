@@ -1,5 +1,7 @@
 # Clients: screens, behaviour and test ids
 
+[Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
+
 ## Personal desktop Agent DMs
 
 The conversation list and header share `im-agent-pair`. Use `im-agent-dm-history` to switch between preserved legacy directions. Completed approvals expand under `im-agent-dm-review`. The source status `im-agent-dm-receipt` offers `im-agent-dm-open` to open the destination. The destination has no group invite or membership editor. Run `pnpm --filter @agentstudio/personal build && node dev/agent-direct-acceptance.mjs` for an isolated browser check with synthetic records at two viewport sizes.

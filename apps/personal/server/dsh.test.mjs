@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+const moduleRoot = process.env.DSH_TEST_DESKTOP === '1' ? '../../desktop/out/main/personal/' : './';
+const { createPersonalServer } = await import(moduleRoot + 'index.mjs');
+const { profileInput, invokeWorker } = await import(moduleRoot + 'dsh.mjs');
+
+const trip = { name: 'read_trip', description: 'Read trip', inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
+const key = 'only-for-this-test-' + randomUUID();
+const binding = modelProfileId => ({ type: 'local', localAgentId: 'dsh', modelProfileId });
+
+test('model routes reject insecure remote URLs, embedded credentials and unknown protocols', () => {
+  const input = { provider: 'custom', protocol: 'openai-completions', model: 'test', key };
+  for (const url of ['http://example.com', 'https://token@example.com', 'https://example.com/?key=value']) {
+    assert.throws(() => profileInput({ ...input, url }), { code: 'invalid_endpoint' });
+  }
+  assert.throws(() => profileInput({ ...input, url: 'https://example.com', protocol: 'unknown' }), { code: 'invalid_endpoint' });
+  assert.equal(profileInput({ ...input, provider: 'deepseek', url: 'https://example.com' }).url, 'https://api.deepseek.com/v1');
+});
+
+// Real DSH and pi-ai, with a deterministic local streaming provider and MCP peer.
+async function fixture(t) {
+  const dataDir = await mkdtemp(join(tmpdir(), 'pile-native-test-'));
+  let app, calls = 0, requests = 0, error;
+  const events = new EventEmitter();
+  const childGate = Promise.withResolvers();
+  const remote = createServer(async (req, res) => {
+    try {
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      const data = JSON.parse(raw);
+      if (req.url === '/mcp') {
+        if (data.method === 'notifications/initialized') return res.writeHead(202).end();
+        let result;
+        if (data.method === 'initialize') result = { protocolVersion: '2025-11-25', capabilities: { tools: {} } };
+        else if (data.method === 'tools/list') result = { tools: [trip] };
+        else if (data.method === 'tools/call') {
+          calls++;
+          result = { content: [{ type: 'text', text: 'TRIP_OK' }] };
+        } else throw Error('unexpected rpc');
+        res.setHeader('content-type', 'application/json');
+        return res.end(JSON.stringify({ jsonrpc: '2.0', id: data.id, result }));
+      }
+      assert.equal(req.url, '/v1/chat/completions');
+      assert.equal(req.headers.authorization, 'Bearer ' + key);
+      assert(!raw.includes(key));
+      requests++;
+      const { messages, tools } = data;
+      const names = tools.map(tool => tool.function.name);
+      const last = messages.at(-1);
+      const id = 'call_' + requests;
+      const call = (name, args) => {
+        assert(names.includes(name), 'missing tool ' + name);
+        return { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] };
+      };
+      let delta;
+      if (names.includes('verify_connection')) {
+        delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('COMPOSE_TEST')) {
+        const count = messages.filter(message => message.role === 'tool').length;
+        const result = count ? JSON.parse(last.content) : null;
+        if (!count) delta = call('pile_capabilities', {});
+        if (count === 1) {
+          assert.equal(result.services.length, 1);
+          assert(result.tools.includes('pile_mcp_call'));
+          delta = call('pile_mcp_describe', { connectionId: result.services[0].connectionId, toolName: trip.name });
+        }
+        if (count === 2) delta = call('pile_mcp_call', { connectionId: result.connectionId,
+          catalogFingerprint: result.catalogFingerprint, toolName: result.name, arguments: {} });
+        if (count === 3) delta = call('pile_operation_status', { operationId: result.operationId });
+        if (count === 4) delta = call('pile_read_result', { operationId: result.operationId });
+        if (count === 5) {
+          assert(result.text.includes('TRIP_OK'));
+          delta = call('pile_cite', { operationId: result.operationId, quote: 'TRIP_OK' });
+        }
+        if (count === 6) {
+          assert.equal(result.matched, true);
+          delta = call('pile_skill_draft', { name: 'trip', description: 'Trips', instructions: 'Check available data.' });
+        }
+        if (count === 7) {
+          assert.equal(result.status, 'staged');
+          delta = { content: 'draft ready' };
+        }
+      } else if (raw.includes('ARTIFACT_TEST')) {
+        const count = messages.filter(message => message.role === 'tool').length;
+        if (names.includes('creation_propose')) {
+          delta = count ? { content: 'proposed' } : call('creation_propose', { kind: 'document', title: 'ARTIFACT_TEST',
+            goal: 'ARTIFACT_TEST', task: 'Write brief', writePaths: ['**'], dependsOnContacts: [] });
+        } else {
+          assert(!names.includes('mcp_search'));
+          if (count === 0) delta = call('artifact_write', { path: 'main.md', text: 'Artifact', expectedHash: null });
+          if (count === 1) delta = call('artifact_submit', { summary: 'Ready', entryPath: 'main.md' });
+          if (count === 2) delta = call('task_complete', { summary: 'Written' });
+          if (count === 3) delta = { content: 'work complete' };
+        }
+        if (last.role === 'tool') assert.doesNotMatch(last.content, /^Error:/);
+      } else if (raw.includes('TRIP_OK')) {
+        delta = { content: 'confirmed trip' };
+      } else if (raw.includes('DELEGATION_TEST')) {
+        if (raw.includes('CHILD_PROOF')) delta = { content: 'delegation completed' };
+        else if (raw.includes('SLOW_CHILD') && !messages.some(m => m.tool_calls)) {
+          await childGate.promise;
+          delta = { content: 'CHILD_PROOF' };
+        } else if (last.role === 'tool') {
+          delta = { content: 'working' };
+          childGate.resolve();
+        } else delta = call('subagent', { description: 'test delegated task', prompt: 'DELEGATION_TEST SLOW_CHILD' });
+      } else if (last.role !== 'tool') {
+        assert(names.includes('list_contacts') && names.includes('skill'));
+        delta = call('mcp_search', { query: 'trip' });
+      } else {
+        const info = JSON.parse(last.content).tools[0];
+        delta = call('pile_mcp_call', { connectionId: info.connectionId, catalogFingerprint: info.catalogFingerprint, toolName: trip.name, arguments: {} });
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      for (const [content, finish] of [[{ role: 'assistant', ...delta }, null], [{}, delta.tool_calls ? 'tool_calls' : 'stop']]) {
+        res.write('data: ' + JSON.stringify({ id, object: 'chat.completion.chunk', model: data.model, created: 1,
+          choices: [{ index: 0, delta: content, finish_reason: finish }] }) + '\n\n');
+      }
+      res.end('data: [DONE]\n\n');
+    } catch (cause) { error = cause; res.writeHead(400).end(); events.emit('change'); }
+  });
+  await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + remote.address().port;
+  const start = async () => {
+    app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1,
+      discoverLocalAgents: async () => ({ agents: [] }), onChange: () => events.emit('change') });
+    await app.listen();
+  };
+  t.after(async () => {
+    await app?.close();
+    remote.closeAllConnections();
+    remote.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  await start();
+  const api = async (path, body, method = body ? 'POST' : 'GET') => {
+    const response = await fetch('http://127.0.0.1:' + app.address().port + '/api' + path, {
+      method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify({ ...body, clientId: randomUUID() }),
+    });
+    const value = await response.json();
+    if (error) throw error;
+    assert(!JSON.stringify(value).includes(key));
+    if (!response.ok) throw Object.assign(Error(value.error?.message || value.error), { status: response.status, code: value.error?.code || value.code });
+    return value;
+  };
+  const model = model => api('/model-profiles', { provider: 'custom', protocol: 'openai-completions', key, url: url + '/v1', model });
+  const profile = await model('first');
+  assert(!JSON.stringify(app.store.list('dsh_profile')).includes(key));
+  await api('/contacts');
+  const agent = await api('/contacts', { name: 'Agent', kind: 'agent', handle: 'native', binding: binding(profile.id) });
+  const chat = await api('/chats', { kind: 'direct', memberIds: [agent.id] });
+  const connection = await api('/connections', { name: 'Trip', type: 'mcp', url: url + '/mcp' });
+  await api('/mcp/access/' + connection.id, { enabled: true, version: 0, contactIds: [agent.id], threadIds: [chat.id], toolNames: [trip.name] });
+  const read = () => app.store.require('thread', chat.id);
+  const wait = predicate => new Promise((resolve, reject) => {
+    const check = () => {
+      const thread = read();
+      if (!error && !predicate(thread) && !['blocked', 'unknown'].includes(thread.runs[0]?.status)) return;
+      events.off('change', check);
+      clearTimeout(timer);
+      if (error) reject(error);
+      else if (!predicate(thread)) reject(Error(thread.runs[0].error));
+      else resolve(thread);
+    };
+    const timer = setTimeout(() => {
+      events.off('change', check);
+      reject(Error('No transition ' + JSON.stringify(read().runs.map(r => [r.status, r.error, r.dshWaitingFor, r.toolReceipt?.calls]))));
+    }, 30000);
+    events.on('change', check); check();
+  });
+  const send = text => api('/threads/' + chat.id + '/messages', { text });
+  const pending = async () => {
+    await send('check the trip');
+    return (await wait(thread => thread.decisions.some(d => d.state === 'pending'))).decisions.find(d => d.state === 'pending');
+  };
+  return { api, model, agent, profile, read, wait, send, pending, list: type => app.store.list(type), restart: async afterClose => { await app.close(); await afterClose?.(); await start(); },
+    calls: () => calls, requests: () => requests };
+}
+
+test('native tool challenge rejects a wrong reply and exposes no key. Stop cancels the exact child and protects a busy binding', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.model('broken'), { status: 422 });
+  assert.equal((await f.api('/model-profiles')).profiles.length, 1);
+  await assert.rejects(f.api('/model-profiles/' + f.profile.id, {}, 'DELETE'), { status: 409 });
+  const second = await f.model('second');
+  const switchModel = () => f.api('/contacts/' + f.agent.id, { version: f.agent.version, binding: binding(second.id) });
+  const decision = await f.pending();
+  assert.equal(f.read().runs[0].dshWaitingFor, decision.runId);
+  await assert.rejects(switchModel(), { status: 409 });
+  const before = f.requests();
+  await f.send('/stop');
+  const stopped = await f.wait(thread => thread.runs.every(run => run.status === 'cancelled' && !run.cancelPending));
+  assert.equal(stopped.runs.length, 2);
+  assert.equal(stopped.decisions[0].state, 'cancelled');
+  assert.equal(f.calls(), 0);
+  assert.equal(f.requests(), before);
+  assert.equal((await switchModel()).binding.modelProfileId, second.id);
+});
+
+test('one execution slot, one approval across restart, one real MCP result returned to the model', async t => {
+  const f = await fixture(t);
+  const temporary = await mkdtemp(join(tmpdir(), 'turn-cleanup-'));
+  const variable = process.platform === 'win32' ? 'TEMP' : 'TMPDIR';
+  const previous = process.env[variable];
+  process.env[variable] = temporary;
+  const logs = async () => (await readdir(temporary)).filter(name => name.startsWith('pile-dsh-'));
+  try {
+    const d = await f.pending();
+    assert.equal((await logs()).length, 1);
+    await f.restart(async () => assert.deepEqual(await logs(), []));
+    await f.wait(thread => thread.runs[0].status === 'running');
+    assert.equal(f.calls(), 0);
+    await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+    const result = await f.wait(thread => thread.runs[0].status === 'completed');
+    assert.equal(f.calls(), 1);
+    assert.equal(result.runs.length, 2);
+    assert.equal(result.messages.at(-1).text, 'confirmed trip');
+    assert.deepEqual(await logs(), []);
+  } finally {
+    if (previous === undefined) delete process.env[variable];
+    else process.env[variable] = previous;
+    await rm(temporary, { force: true, recursive: true });
+  }
+});
+
+test('a delegated result can wake the idle root before the worker is disposed', async t => {
+  const f = await fixture(t);
+  await f.send('DELEGATION_TEST');
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'delegation completed');
+});
+
+test('native helpers discover, check sources and deliver a reviewable Skill draft', async t => {
+  const f = await fixture(t);
+  await f.send('COMPOSE_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).attachments[0].name, 'SKILL.md');
+  assert.equal(f.calls(), 1);
+});
+
+test('a native Agent completes its approved artifact step through the scoped work catalog', async t => {
+  const f = await fixture(t);
+  await f.send('ARTIFACT_TEST');
+  await f.wait(thread => thread.runs[0].status === 'completed' && f.list('creation_proposal')[0]?.state === 'ready');
+  const [proposal] = f.list('creation_proposal');
+  assert.equal(proposal.participants[0].contactSnapshot.modelProfileId, f.profile.id);
+  await f.api('/creation-proposals/' + proposal.id + '/decision', { choice: 'approve', version: proposal.version });
+  const result = await f.wait(thread => thread.runs.some(r => r.collaboration && !['running', 'queued', 'verifying'].includes(r.status)));
+  assert.equal(result.runs.find(r => r.collaboration).status, 'completed');
+  assert.equal(f.list('collaboration')[0].steps[0].status, 'completed');
+});
+
+test('Sol uses the Responses protocol, including a complete tool round trip on a loopback provider', async t => {
+  const profile = profileInput({ provider: 'openai', model: 'gpt-6.2-sol', key });
+  const nonce = randomUUID();
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const data = JSON.parse(raw);
+    const answer = data.input.find(message => message.type === 'function_call_output');
+    requests.push({ path: req.url, model: data.model, effort: data.reasoning?.effort, answer: answer?.output });
+    const response = { id: 'resp_' + requests.length, object: 'response', model: data.model, created_at: 1 };
+    const emit = (type, fields) => res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...fields }) + '\n\n');
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    emit('response.created', { response: { ...response, status: 'in_progress', output: [] } });
+    const part = { type: 'output_text', text: 'received', annotations: [] };
+    const item = answer
+      ? { type: 'message', role: 'assistant', content: [part], id: 'msg_1', status: 'completed' }
+      : { type: 'function_call', name: 'verify_connection', id: 'fc_1', call_id: 'call_1', arguments: '{}', status: 'completed' };
+    const index = { item_id: item.id, output_index: 0, content_index: 0 };
+    emit('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', ...(answer ? { content: [] } : { arguments: '' }) } });
+    if (answer) {
+      emit('response.content_part.added', { ...index, part: { ...part, text: '' } });
+      emit('response.output_text.delta', { ...index, delta: part.text });
+      emit('response.output_text.done', { ...index, text: part.text });
+      emit('response.content_part.done', { ...index, part });
+    } else {
+      emit('response.function_call_arguments.delta', { ...index, delta: '{}' });
+      emit('response.function_call_arguments.done', { ...index, arguments: '{}' });
+    }
+    emit('response.output_item.done', { output_index: 0, item });
+    emit('response.completed', { response: { ...response, output: [item], status: 'completed',
+      usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20, input_tokens_details: {}, output_tokens_details: {} } } });
+    res.end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  profile.url = 'http://127.0.0.1:' + server.address().port + '/v1';
+  const text = await invokeWorker({ profile, key, verify: true, prompt: 'Verify a tool', call: () => nonce,
+    tools: [{ name: 'verify_connection', description: 'Get a nonce', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] });
+  assert.equal(text, 'received');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0], { path: '/v1/responses', model: profile.model, effort: 'medium', answer: undefined });
+  assert.ok(JSON.stringify(requests[1].answer).includes(nonce));
+});

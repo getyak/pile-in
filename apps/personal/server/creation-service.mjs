@@ -20,6 +20,12 @@ export function creationPaths(paths = ['**']) {
 }
 
 /** Owner decisions and the single artifact-tool policy kernel. */
+function matchesParticipant(contact, participant) {
+  if (!participant || contact?.binding?.type !== 'local' || contact.binding.localAgentId !== participant.localAgentId) return false;
+  return participant.localAgentId !== 'dsh' ||
+    contact.binding.modelProfileId === (participant.contactSnapshot?.modelProfileId ?? participant.modelProfileId);
+}
+
 export class CreationService {
   constructor(store, options = {}) {
     this.store = store; this.options = options; this.clock = options.clock || Date.now; this.notify = options.notify || (() => {});
@@ -33,7 +39,7 @@ export class CreationService {
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     if (this.options.groupSharing && !this.options.groupSharing.canUseTools(thread, run)) fail(403, 'group_changed', t('serverrun.creation.group.changed'));
     const contact = this.store.require('contact', run.contactId);
-    if (contact.binding?.type !== 'local' || contact.binding.localAgentId !== run.localAgentId || !['codex', 'pi'].includes(run.localAgentId)) fail(403, 'binding_changed', t('serverrun.creation.binding.changed'));
+    if (!matchesParticipant(contact, run) || !['codex', 'pi', 'dsh'].includes(run.localAgentId)) fail(403, 'binding_changed', t('serverrun.creation.binding.changed'));
     const message = thread.messages.find(item => item.id === run.messageId);
     if (run.artifactHandoff) this.assertArtifactHandoffRun(thread, run);
     const context = { threadId, runId, messageId: run.messageId, contactId: run.contactId, localAgentId: run.localAgentId,
@@ -52,7 +58,7 @@ export class CreationService {
     if (work?.chatToolReads?.length && !this.options.chatTools?.canReadMessage({ chatToolReads: work.chatToolReads }, grant.audienceIds)) fail(403, 'grant_revoked', t('serverrun.creation.chatSource.withdrawn'));
     if (grant.state !== 'active' || grant.expiresAt <= this.clock() || grant.revokedContacts.includes(context.contactId) || !thread.memberIds.includes(context.contactId)) fail(403, 'grant_revoked', t('serverrun.creation.grant.expired'));
     const participant = grant.participants.find(item => item.contactId === context.contactId), contact = this.store.require('contact', context.contactId);
-    if (!participant || contact.binding?.type !== 'local' || contact.binding.localAgentId !== participant.localAgentId) fail(403, 'binding_changed', t('serverrun.creation.participant.bindingChanged'));
+    if (!matchesParticipant(contact, participant)) fail(403, 'binding_changed', t('serverrun.creation.participant.bindingChanged'));
     return grant;
   }
   audienceBindings(ids) { return Object.fromEntries(ids.map(contactId => [contactId, JSON.stringify(this.store.require('contact', contactId).binding || null)])); }
@@ -247,7 +253,7 @@ export class CreationService {
     return { artifactId: args.artifactId, revisionId, files: read.files };
   }
   sourceParticipants(thread, messageId) {
-    return thread.runs.filter(run => !run.collaboration && run.messageId === messageId && run.contactId && ['codex', 'pi'].includes(run.localAgentId)).map(run => ({ contactId: run.contactId, localAgentId: run.localAgentId, contactSnapshot: run.contactSnapshot, executionSnapshot: run.executionSnapshot }));
+    return thread.runs.filter(run => !run.collaboration && run.mode !== 'connection' && run.messageId === messageId && run.contactId && ['codex', 'pi', 'dsh'].includes(run.localAgentId)).map(run => ({ contactId: run.contactId, localAgentId: run.localAgentId, contactSnapshot: run.contactSnapshot, executionSnapshot: run.executionSnapshot }));
   }
   propose(context, input) {
     const thread = this.store.require('thread', context.threadId), proposalId = `creation_${digest(`${thread.id}:${context.messageId}`).slice(0, 32)}`;
@@ -317,7 +323,7 @@ export class CreationService {
       if (!proposal.contributors.every(item => this.cardAllowed(thread.id, this.contributorRun(proposal, item), thread.memberIds))) fail(403, 'permission_required', t('serverrun.creation.proposal.sourceWithdrawn'));
       for (const contribution of proposal.contributors) {
         const participant = proposal.participants.find(item => item.contactId === contribution.contactId), contact = this.store.require('contact', contribution.contactId);
-        if (!participant || !thread.memberIds.includes(contact.id) || contact.binding?.localAgentId !== participant.localAgentId) fail(409, 'binding_changed', t('serverrun.creation.proposal.participantChanged'));
+        if (!thread.memberIds.includes(contact.id) || !matchesParticipant(contact, participant)) fail(409, 'binding_changed', t('serverrun.creation.proposal.participantChanged'));
       }
       if (proposal.artifactId && this.store.require('workspace_artifact', proposal.artifactId).headRevisionId !== proposal.baseRevisionId) fail(409, 'version_conflict', t('serverrun.creation.proposal.artifactUpdated'));
       const collaboration = this.runtime.create(proposal);
@@ -351,10 +357,10 @@ export class CreationService {
     const contact = this.store.get('contact', expected.id), binding = contact?.binding;
     if (!thread.memberIds.includes(expected.id) || contact?.kind !== 'agent' || contact.version !== expected.version ||
         contact.externalGuest || contact.systemRole || contact.groupLegacy || contact.added === false ||
-        binding?.type !== 'local' || !['codex', 'pi'].includes(binding.localAgentId)) {
+        binding?.type !== 'local' || !['codex', 'pi', 'dsh'].includes(binding.localAgentId)) {
       fail(409, 'handoff_agent_changed', t('serverrun.creation.agent.identityChanged'));
     }
-    const base = this.store.get('contact', `agent_${binding.localAgentId}`);
+    const base = binding.localAgentId === 'dsh' ? contact : this.store.get('contact', `agent_${binding.localAgentId}`);
     if (base?.availability !== 'ready' || base.profile?.runtime?.protocol === 'acp' || this.options.codexArgs ||
         (thread.kind === 'group' && thread.responsePolicies?.[expected.id] === 'manual')) {
       fail(409, 'handoff_agent_changed', t('serverrun.creation.agent.unavailable'));
@@ -524,11 +530,12 @@ export class CreationService {
           if (grant.extraReads.length || work.inputs?.sources?.length) fail(409, 'source_review_required', t('serverrun.creation.permission.extraSourcesUsed'));
           const contact = this.store.require('contact', request.contactId), thread = this.store.require('thread', work.threadId);
           this.assertParticipantScope(thread, contact.id);
-          if (contact.kind !== 'agent' || !['codex', 'pi'].includes(contact.binding?.localAgentId) || contact.version !== request.targetBinding?.version || contact.binding.localAgentId !== request.targetBinding?.localAgentId) fail(409, 'binding_changed', t('serverrun.creation.permission.bindingChanged'));
-          const base = this.store.require('contact', `agent_${contact.binding.localAgentId}`);
-          const participant = { contactId: contact.id, localAgentId: contact.binding.localAgentId, contactSnapshot: { id: contact.id, name: contact.name, handle: contact.handle, description: contact.description, instructions: contact.instructions, version: contact.version }, executionSnapshot: resolveExecution(base.profile, contact.configuration || {}), writePaths: request.paths };
+          if (contact.kind !== 'agent' || !['codex', 'pi', 'dsh'].includes(contact.binding?.localAgentId) || contact.version !== request.targetBinding?.version || contact.binding.localAgentId !== request.targetBinding?.localAgentId) fail(409, 'binding_changed', t('serverrun.creation.permission.bindingChanged'));
+          const base = contact.binding.localAgentId === 'dsh' ? contact : this.store.require('contact', `agent_${contact.binding.localAgentId}`);
+          const participant = { contactId: contact.id, localAgentId: contact.binding.localAgentId, contactSnapshot: { id: contact.id, name: contact.name, handle: contact.handle, description: contact.description, instructions: contact.instructions, version: contact.version, modelProfileId: contact.binding.modelProfileId },
+            executionSnapshot: contact.binding.localAgentId === 'dsh' ? undefined : resolveExecution(base.profile, contact.configuration || {}), writePaths: request.paths };
           if (!thread.memberIds.includes(contact.id)) { thread.memberIds.push(contact.id); thread.members.push({ contactId: contact.id, visibleAfterMessageId: thread.messages.at(-1)?.id || null }); thread.version++; this.store.put('thread', thread); }
-          if (!grant.participants.some(item => item.contactId === contact.id)) grant.participants.push({ contactId: contact.id, localAgentId: participant.localAgentId, writePaths: request.paths });
+          if (!grant.participants.some(item => item.contactId === contact.id)) grant.participants.push({ contactId: contact.id, localAgentId: participant.localAgentId, modelProfileId: contact.binding.modelProfileId, writePaths: request.paths });
           if (!work.participants.some(item => item.contactId === contact.id)) work.participants.push(participant);
           grant.audienceIds = [...new Set([...grant.audienceIds, contact.id])]; work.audienceIds = grant.audienceIds;
           work.audienceBindings = { ...work.audienceBindings, [contact.id]: JSON.stringify(contact.binding) };
@@ -589,7 +596,7 @@ export class CreationService {
       work.audienceIds = work.audienceIds.filter(contactId => thread.memberIds.includes(contactId) && work.audienceBindings?.[contactId] === JSON.stringify(this.store.get('contact', contactId)?.binding || null)); grant.audienceIds = work.audienceIds;
       for (const participant of grant.participants) {
         const contact = this.store.get('contact', participant.contactId);
-        if (thread.memberIds.includes(participant.contactId) && contact?.binding?.localAgentId === participant.localAgentId) continue;
+        if (thread.memberIds.includes(participant.contactId) && matchesParticipant(contact, participant)) continue;
         if (!grant.revokedContacts.includes(participant.contactId)) grant.revokedContacts.push(participant.contactId);
         for (const step of work.steps.filter(item => item.contactId === participant.contactId && item.status !== 'completed')) {
           step.status = 'cancelled'; step.error = '参与者已移除或绑定改变';

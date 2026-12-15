@@ -9,7 +9,7 @@ const MAX_FILE_BYTES = 64 * 1024;
 const MAX_CONTEXT_FILE_BYTES = 12 * 1024;
 const LIFECYCLE_FILES = { bootstrap: 'BOOTSTRAP.md', heartbeat: 'HEARTBEAT.md' };
 const nextHeartbeat = (date, minutes) => new Date(+date + minutes * 60_000).toISOString();
-const scopedAdapters = ['codex', 'claude', 'pi'];
+const scopedAdapters = ['codex', 'claude', 'pi', 'dsh'];
 const lifecycleAdapters = ['codex', 'pi'];
 
 export const WORKSPACE_READ_TOOL = {

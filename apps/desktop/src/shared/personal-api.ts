@@ -45,6 +45,7 @@ const chatAttachmentItem = new RegExp(`^/api/threads/${opaqueId}/attachments/[A-
 const executionProjectPreference = new RegExp(`^/api/(contacts|threads)/${opaqueId}/working-directory$`);
 const routes: Record<PersonalRequest["method"], RegExp[]> = {
   GET: [
+    /^\/api\/model-profiles$/,
     chatAttachmentItem,
     executionProjectPreference,
     /^\/api\/working-directories$/,
@@ -85,6 +86,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/connections/${opaqueId}/tools$`),
   ],
   POST: [
+    /^\/api\/model-profiles$/,
     chatAttachmentUpload,
     executionProjectPreference,
     /^\/api\/working-directories$/,
@@ -133,7 +135,8 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/threads/${opaqueId}/(messages|read|retry|reconcile|cancel|withdraw)$`),
     new RegExp(`^/api/decisions/${opaqueId}$`),
   ],
-  DELETE: [chatAttachmentItem, new RegExp(`^/api/(connections|memories)/${opaqueId}$`)],
+  DELETE: [
+    new RegExp(`^/api/model-profiles/${opaqueId}$`),chatAttachmentItem, new RegExp(`^/api/(connections|memories)/${opaqueId}$`)],
 };
 
 export function readNativeIntegration(value: unknown): NativeIntegrationRequest {

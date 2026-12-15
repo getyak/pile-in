@@ -1,5 +1,7 @@
 # Pile In 文档
 
+[Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
+
 [上手、部署、Agent 注册与收发验收](getting-started.zh-CN.md) · [English setup guide](getting-started.md) · [繁體中文上手指南](getting-started.zh-TW.md) · [日本語セットアップガイド](getting-started.ja.md)
 
 主仓库为 [getyak/pile-in](https://github.com/getyak/pile-in)。当前说明、接口契约和历史研究分别阅读。

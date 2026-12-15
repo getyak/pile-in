@@ -383,6 +383,15 @@ export class PersonalStore {
         const stoppedBeforePrompt = thread.purpose === matrixOwnAgentPurpose && run.stopUnconfirmed && !Number.isSafeInteger(run.matrixOwnAgentPid);
         if (!['running', 'verifying'].includes(run.status) && !run.cancelPending && !stoppedBeforePrompt) continue;
         delete run.remoteReconnecting;
+        if (run.mode === 'codex' && run.localAgentId === 'dsh' && run.status === 'running' &&
+            !run.cancelPending && run.dshWaitingFor && !run.requiresReconciliation &&
+            this.get('mcp_request', run.dshWaitingFor)?.parentRunId === run.id &&
+            thread.runs.some(child => child.id === run.dshWaitingFor && child.mode === 'connection')) {
+          // Wait on the original operation, never redispatch it after a restart.
+          run.status = 'queued';
+          this.event(thread, 'recovery', '继续等待原工具请求', { runId: run.id });
+          changed = true; continue;
+        }
         if (thread.purpose === matrixOwnAgentPurpose) {
           const uncertain = Number.isSafeInteger(run.matrixOwnAgentPid) && !matrixAgentProcessAbsent(run.matrixOwnAgentPid);
           run.status = uncertain ? 'unknown' : 'blocked';
