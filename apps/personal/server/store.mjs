@@ -142,7 +142,8 @@ export class PersonalStore {
   assertExecutorReady(agentId) {
     const threads = this.list('thread');
     this.reconcileMatrixOwnAgentStops(threads);
-    if (threads.some(thread => thread.runs.some(run => run.stopUnconfirmed && (run.localAgentId || 'codex') === agentId)) || this.list('play_job').some(job => job.backend === agentId && ['unknown', 'stopping'].includes(job.status)) || this.list('agent_card_execution_fence').some(job => job.backend === agentId)) throw new APIError(409, 'local_agent_stop_unconfirmed', t('servererrors.localAgentStopUnconfirmed'));
+    if (this.list('local_reply_process').some(record => record.agentId === agentId && record.uncertain)
+      || threads.some(thread => thread.runs.some(run => run.stopUnconfirmed && (run.localAgentId || 'codex') === agentId)) || this.list('play_job').some(job => job.backend === agentId && ['unknown', 'stopping'].includes(job.status)) || this.list('agent_card_execution_fence').some(job => job.backend === agentId)) throw new APIError(409, 'local_agent_stop_unconfirmed', t('servererrors.localAgentStopUnconfirmed'));
   }
 
   reconcileMatrixOwnAgentStops(threads = this.list('thread')) {

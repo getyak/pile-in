@@ -1,13 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { ownedACPProcessGroupAlive } from './acp-client.mjs';
+import { ownedACPChildrenAlive } from './acp-runtime.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
 import { APIError, digest, now } from './store.mjs';
 import { t } from './i18n.mjs';
 
+const processRecord = 'local_reply_process';
 const route = 'contacts:local:add';
 const started = 'contacts:local:started';
 const problem = reason => new APIError(409, 'local_check_' + reason, t('localagents.check.' + reason));
+
+function assertReady(store, agentId) {
+  try { store.assertExecutorReady(agentId); }
+  catch (error) {
+    if (error.code === 'local_agent_stop_unconfirmed') throw problem('stop');
+    throw error;
+  }
+}
 
 function probeError(error) {
   switch (error?.code) {
@@ -30,13 +41,20 @@ export async function probeLocalReply({ store, deps, execute = executeLocalAgent
   const prompt = 'Pile In text reply check. Use no tools, files or prior conversations. ' +
     'Return only a JSON object. Copy the challenge into "challenge". In "example", choose one task you can help with in text: code, writing, planning or explain.\nchallenge: ' + challenge;
   const directory = await mkdtemp(join(store.dataDir, 'reply-check-'));
+  const evidence = { id: basename(directory), agentId, pids: [] };
+  let uncertain = false;
   try {
     const workspace = join(directory, 'work');
     await mkdir(workspace, { mode: 0o700 });
     signal.throwIfAborted();
+    assertReady(store, agentId);
     const acp = execution?.runtime?.protocol === 'acp';
     const result = await execute({
       id: agentId, prompt, workspace, executionSnapshot: execution, signal, deps,
+      onProcess({ pid }) {
+        evidence.pids.push(pid);
+        store.put(processRecord, evidence);
+      },
       ...(agentId === 'codex' && !acp ? { deviceAccess: 'chat' } : {}),
       ...(acp ? { conversationSession: {
         session: { id: randomUUID(), directory, adapter: { id: 'acp' } },
@@ -51,8 +69,18 @@ export async function probeLocalReply({ store, deps, execute = executeLocalAgent
         (result.identity?.agentId && result.identity.agentId !== agentId)) throw problem('invalid');
     const example = ['code', 'writing', 'planning', 'explain'].includes(proof.example) ? proof.example : 'explain';
     return { testedAt: now(), example };
+  } catch (error) {
+    uncertain = error?.code === 'stop_unconfirmed' || error?.stopUnconfirmed === true;
+    if (uncertain) {
+      store.put(processRecord, { ...evidence, uncertain: true });
+      throw problem('stop');
+    }
+    throw error;
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    if (!uncertain) {
+      await rm(directory, { recursive: true, force: true });
+      if (evidence.pids.length) store.delete(processRecord, evidence.id);
+    }
   }
 }
 
@@ -62,6 +90,26 @@ export class LocalAgentRegistration {
   active = new Map();
   constructor({ store, messenger, inventory, execute, deps, changed }) {
     Object.assign(this, { store, messenger, inventory, execute, deps, changed });
+    for (const record of store.list(processRecord)) store.put(processRecord, { ...record, uncertain: true });
+  }
+
+  // Interrupted launches retain the launcher and the ACP child's separate
+  // process group. Never signal a PID recovered from a previous session.
+  async reconcile() {
+    for (const record of this.store.list(processRecord)) {
+      if ([...this.active.values()].some(task => task.running === record.agentId)) continue;
+      if (!/^reply-check-[a-z0-9]+$/i.test(record.id) || !record.pids?.length) continue;
+      const directory = join(this.store.dataDir, record.id);
+      if ((await Promise.all(record.pids.map(ownedACPProcessGroupAlive))).some(Boolean)
+        || await ownedACPChildrenAlive(directory)) continue;
+      await rm(directory, { recursive: true, force: true });
+      this.store.delete(processRecord, record.id);
+    }
+  }
+
+  get blockers() {
+    return this.active.size + this.store.list(processRecord).filter(record =>
+      ![...this.active.values()].some(task => task.running === record.agentId)).length;
   }
 
   async request(body) {
@@ -114,19 +162,23 @@ export class LocalAgentRegistration {
         const contact = messenger.publicContact(store.require('contact', 'agent_' + agentId));
         if (contact.availability === 'login_required') throw problem('login');
         if (contact.availability !== 'ready' || contact.configurationError) throw problem('setup');
-        if (store.list('thread').some(thread => thread.runs.some(run => run.localAgentId === agentId && run.stopUnconfirmed))) throw problem('stop');
+        assertReady(store, agentId);
         return { agentId, execution: contact.execution, check: contact.added === false || input.recheck === true };
       });
       return { detected, candidates };
     };
+    await this.reconcile();
+    if (this.store.list(processRecord).some(record => ids.includes(record.agentId))) throw problem('stop');
     const { detected, candidates } = await snapshot();
     const checks = new Map();
     for (const candidate of candidates.filter(item => item.check)) {
       const { agentId, execution } = candidate;
+      this.active.get(input.clientId).running = agentId;
       try {
         const proof = await probeLocalReply({ store, deps: this.deps, execute: this.execute, agentId, execution, signal });
         checks.set(agentId, { ...proof, fingerprint: digest(JSON.stringify(execution)) });
       } catch (error) {
+        if (error?.code === 'local_check_stop') throw error;
         if (signal.aborted) throw problem('cancelled');
         const contact = store.require('contact', 'agent_' + agentId);
         if (contact.added !== false) {

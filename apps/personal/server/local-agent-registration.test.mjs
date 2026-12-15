@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -125,8 +127,57 @@ test('a failed recheck removes the green badge and preserves the contact, withou
   const saved = (await f.contacts()).find(c => c.id === 'agent_codex');
   assert.ok(saved.added && !saved.replyCheck);
   assert.equal(saved.presence.state, 'attention');
+  const run = { contactId: saved.id, localAgentId: 'codex', status: 'completed', finishedAt: '2099-01-01T00:00:00.000Z' };
+  const thread = { id: 'late-reply', decisions: [], messages: [], runs: [{ ...run, executionSnapshot: { version: 'outdated' } }] };
+  f.app.store.put('thread', thread);
+  const presence = async () => (await f.contacts()).find(c => c.id === saved.id).presence.state;
+  assert.equal(await presence(), 'attention', 'an old configuration completing late cannot clear a failure');
+  thread.runs.push({ ...run, executionSnapshot: saved.execution });
+  f.app.store.put('thread', thread);
+  assert.equal(await presence(), 'online', 'a real reply from the current configuration clears the warning');
+  f.app.store.delete('thread', thread.id);
   mode = 'empty';
   assert.equal((await add()).error.code, 'local_check_invalid');
   mode = 'success';
   assert.equal((await add()).contacts[0].presence.state, 'online');
+});
+
+test('unconfirmed cancellation preserves the process record and blocks reuse and switching until exit', async t => {
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  t.after(() => child.stdin.end());
+  await once(child, 'spawn');
+  const ready = Promise.withResolvers();
+  let calls = 0;
+  const f = await fixture(t, async input => {
+    if (++calls > 1) return syntheticLocalProbe(input);
+    input.onProcess({ pid: child.pid });
+    ready.resolve();
+    await new Promise(resolve => input.signal.addEventListener('abort', resolve, { once: true }));
+    throw Object.assign(new Error('unconfirmed'), { code: 'stop_unconfirmed' });
+  });
+  const body = { agentIds: ['codex'], clientId: randomUUID() };
+  const run = f.add(body);
+  await ready.promise;
+  await f.add({ ...body, cancel: true });
+  assert.equal((await run).error.code, 'local_check_stop');
+  assert.throws(() => f.app.store.assertExecutorReady('codex'), { code: 'local_agent_stop_unconfirmed' });
+  assert.ok((await f.app.prepareWorkspaceSwitch()).blockingRuns > 0);
+  assert.equal((await f.add({ ...body, clientId: randomUUID() })).error.code, 'local_check_stop');
+  assert.equal(calls, 1);
+  assert.ok((await readdir(f.dataDir)).some(name => name.startsWith('reply-check-')));
+  const stopped = once(child, 'exit');
+  child.stdin.end();
+  await stopped;
+  assert.equal((await f.add({ ...body, clientId: randomUUID() })).status, 200);
+  assert.equal(f.app.store.list('local_reply_process').length, 0);
+  assert.doesNotThrow(() => f.app.store.assertExecutorReady('codex'));
+});
+
+test('a play job waiting for an earlier stop prevents a new probe', async t => {
+  let calls = 0;
+  const f = await fixture(t, async () => { calls++; });
+  f.app.store.put('play_job', { id: 'hold', backend: 'codex', status: 'unknown' });
+  assert.equal((await f.add({ agentIds: ['codex'], clientId: randomUUID() })).error.code, 'local_check_stop');
+  assert.equal(calls, 0);
+  f.app.store.delete('play_job', 'hold');
 });

@@ -112,10 +112,11 @@ export class Messenger {
       const fingerprint = digest(JSON.stringify(execution));
       const verified = localReplyCheck?.fingerprint === fingerprint ? localReplyCheck : null;
       const last = runs.filter(run => run.finishedAt && ['completed', 'blocked', 'failed', 'unknown'].includes(run.status)
-        && run.finishedAt > (verified?.testedAt || '') && run.localAgentId === chatBinding.localAgentId)
+        && run.finishedAt > (verified?.testedAt || '') && run.localAgentId === chatBinding.localAgentId
+        && digest(JSON.stringify(run.executionSnapshot ?? null)) === fingerprint)
         .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0];
       if (last ? last.status !== 'completed' : verified?.failed) presence.state = 'attention';
-      else if (!verified && (!last || digest(JSON.stringify(last.executionSnapshot ?? null)) !== fingerprint)) presence.state = 'unknown';
+      else if (!verified && !last) presence.state = 'unknown';
       if (verified && !verified.failed && presence.state === 'online') publicContact.replyCheck = { testedAt: verified.testedAt, example: verified.example };
     }
     let remoteAvailability = null;

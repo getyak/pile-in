@@ -590,6 +590,7 @@ export async function createPersonalServer(options = {}) {
     execute: options.executeLocalProbe || options.executeLocalAgent,
     changed: () => { mobileCompanion?.publish(); notify(); },
   });
+  await localRegistration.reconcile();
   const matrixOwnAgent = federatedAgentHost && new MatrixOwnAgentRuns(store, worker, {
     isSuspended: () => switchPrepared || shuttingDown, deps: localAgentDeps, execute: options.executeLocalAgent,
   });
@@ -600,7 +601,7 @@ export async function createPersonalServer(options = {}) {
     return (assistants?.hasPendingOperations?.() ? 1 : 0) + threads.flatMap(thread => thread.runs || []).filter(run =>
       ['queued', 'running', 'verifying', 'needs_input', 'unknown'].includes(run.status) || run.cancelPending || run.stopUnconfirmed || run.requiresReconciliation).length + artifactAPI.blockers() + threads.flatMap(thread => thread.decisions || []).filter(decision => decision.kind === 'provider_approval' && ['pending','sending','unknown'].includes(decision.state)).length + store.list('play_job').filter(j => ['queued', 'running', 'stopping', 'unknown'].includes(j.status)).length;
   };
-  const workspaceBlockers = () => localRegistration.active.size + blockingRuns() + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
+  const workspaceBlockers = () => localRegistration.blockers + blockingRuns() + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
   const cancelWorkspaceSwitch = () => {
     if (!switchPrepared || shuttingDown) return;
     sharing.suspended = false; playrooms.suspended = false; friendsAgentHost.suspended = false; agentCardHost.suspended = false;
@@ -979,6 +980,7 @@ export async function createPersonalServer(options = {}) {
       const artifactResult = await artifactAPI.route(method, path, () => readJSON(request));
       if (artifactResult !== undefined) return json(response, 200, artifactResult);
       if (method === 'GET' && path === '/api/workspace/status') {
+        await localRegistration.reconcile();
         return json(response, 200, { mobileCompanion: mobileStatus, blockingRuns: workspaceBlockers() });
       }
       if (method === 'POST' && path === '/api/workspace/onboarding') {
@@ -1781,6 +1783,7 @@ export async function createPersonalServer(options = {}) {
     syncNativeServices: (snapshot) => { const catalog = syncNativeServices(store, snapshot, notify); worker.kick(); return catalog; },
     cancelWorkspaceSwitch,
     async prepareWorkspaceSwitch() {
+      await localRegistration.reconcile();
       if (switchPrepared || shuttingDown) throw new Error('Workspace is already switching');
       const currentBlockers = workspaceBlockers();
       if (currentBlockers) return { blockingRuns: currentBlockers };
