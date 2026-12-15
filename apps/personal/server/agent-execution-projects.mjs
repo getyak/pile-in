@@ -150,9 +150,17 @@ export class AgentExecutionProjects {
 
   // Probe before acceptance, then compare the original choice again inside
   // the message transaction. The worker independently rechecks at dispatch.
-  async preflight(thread, projectId) {
-    const selection = this.accept(thread, projectId);
-    if (selection) await this.resolve(projectId);
+  async preflight(thread, projectId, route, body) {
+    const replayed = () => this.store.replay(route, body.clientId, body).found;
+    if (replayed()) return;
+    try {
+      const selection = this.accept(thread, projectId);
+      if (selection) await this.resolve(projectId);
+    } catch (error) {
+      // Another copy of this exact request may have committed during the probe.
+      // Never report a definite rejection for a durable receipt.
+      if (!replayed()) throw error;
+    }
   }
 
   conflicts(left, right) {
@@ -174,11 +182,15 @@ export class AgentExecutionProjects {
 
   // Only the active owner/host pair may use an explicitly enabled folder.
   // The relay never receives its absolute path or the local project ID.
+  currentRegistration(id) {
+    return this.host.currentRegistration(this.store.get(locations, id)?.identity);
+  }
+
   sharedDirectories() {
     const scope = this.ownerScope();
     if (!this.enabled || !scope) return [];
     return this.store.list(registry).flatMap(record => {
-      if (!record.grant || record.grant.scope !== scope || !this.store.get(locations, record.id)) return [];
+      if (!record.grant || record.grant.scope !== scope || !this.currentRegistration(record.id)) return [];
       const project = this.store.get('project_resource', record.id);
       if (!project) return [];
       const name = this.view(project).name;
@@ -229,7 +241,7 @@ export class AgentExecutionProjects {
       const project = this.store.get('project_resource', record.id);
       if (!project) return [];
       const revision = digest(JSON.stringify([record, uses, busy, scope, this.store.get(locations, record.id)?.revision]));
-      return [{ ...this.view(project), revision, busy, livePreferences: uses.map(use => use.id), shared: !!record.grant && record.grant.scope === scope && !!this.store.get(locations, record.id),
+      return [{ ...this.view(project), revision, busy, livePreferences: uses.map(use => use.id), shared: !!record.grant && record.grant.scope === scope && this.currentRegistration(record.id),
         canShare: !!scope, uses: uses.map(({ id, name }) => (id.startsWith('contacts:') ? name + ' 默认' : name + ' 私聊')) }];
     });
   }
@@ -270,7 +282,7 @@ export class AgentExecutionProjects {
     } else if (action === 'enable' || action === 'disable') {
       const scope = this.ownerScope();
       if (action === 'enable') {
-        if (!scope || entry.shared || !this.store.get(locations, projectId)) throw changed();
+        if (!scope || entry.shared || !this.currentRegistration(projectId)) throw changed();
         this.checkSharedName(projectId, entry.name);
       }
       this.store.put(registry, { ...record, grant: action === 'enable' ? { scope, nonce: randomUUID() } : null });

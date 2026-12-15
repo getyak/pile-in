@@ -66,6 +66,12 @@ export class ExecutionDirectoryHost {
     }
   }
 
+  currentRegistration(identity) {
+    if (!identity) return false;
+    if (identity.kind === 'session') return !!this.helper && identity.session === session;
+    return this.helper ? identity.kind === 'apfs' : identity.kind === 'path';
+  }
+
   same(left, right) {
     if (!left || !right || left.kind !== right.kind || left.inode !== right.inode || left.birth !== right.birth) return false;
     return left.kind === 'apfs' ? left.volume === right.volume :

@@ -208,7 +208,12 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
     if (options.executeLocalAgent) commitDirectory?.();
     return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId, commitDirectory: options.executeLocalAgent ? undefined : commitDirectory,
       prompt, mediaFiles: staged.files,
-      workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess, onEvent: event => { if (event.type === 'progress') onProgress?.(event); },
+      workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess || (checkDirectory ? ({ pid }) => {
+        store.updateThread(thread.id, item => {
+          const selected = item.runs.find(entry => entry.id === run.id);
+          if (selected?.directoryDispatch && Number.isSafeInteger(pid)) selected.directoryDispatch.pid = pid;
+        });
+      } : undefined), onEvent: event => { if (event.type === 'progress') onProgress?.(event); },
       ...(run.sharedGroup || run.projectSnapshot ? { isolateUserContext: true } : {}),
       deps: isolated?.deps || deps,
     }).then(result => {
@@ -524,6 +529,7 @@ export class PersonalWorker {
   constructor(store, options, notify) {
     this.store = store; this.options = options; this.notify = notify; this.closed = false;
     this.conversations=new ConversationSessions(store);
+    this.recheckDirectoryProcesses = true;
     this.active = new Map(); this.limit = Math.max(1, Math.min(8, Math.trunc(options.maxConcurrentRuns || 3)));
     this.decisions = new Decisions(store, { notify, kick: () => this.kick(), clock: options.decisionClock });
   }
@@ -596,10 +602,73 @@ export class PersonalWorker {
 
   exclusive(thread, run) { return Boolean(run.collaboration) || (!run.contactId && thread.purpose !== 'agent_onboarding'); }
 
-  directoryBusy(run) {
-    return run.workingProject && [...this.active.values()].some(job =>
-      job.runId !== run.id && job.project && (job.writer || run.executionSnapshot?.runtime?.protocol === 'acp') &&
-      this.options.executionProjects.conflicts(job.project, run.workingProject));
+  directoryBusy(run, threads) {
+    if (!run.workingProject || run.phase === 'conversation_reconcile') return false;
+    const overlaps = (id, project, writer) => id !== run.id && project &&
+      (writer || run.executionSnapshot?.runtime?.protocol === 'acp') &&
+      this.options.executionProjects.conflicts(project, run.workingProject);
+    if ([...this.active.values()].some(job => overlaps(job.runId, job.project, job.writer))) return true;
+    return (threads || this.store.list('thread')).some(thread => thread.runs.some(other =>
+      other.directoryDispatch && !other.directoryProcessExitedAt &&
+      (other.stopUnconfirmed || this.store.unresolved(other) || other.phase === 'conversation_reconcile' && other.status === 'queued') &&
+      overlaps(other.id, other.workingProject, other.executionSnapshot?.runtime?.protocol === 'acp')));
+  }
+
+  // A prepared ACP manifest proves that the prompt was never submitted. The
+  // adapter may nevertheless be alive. Retain its directory until it exits.
+  async reconcileDirectoryProcesses() {
+    this.recheckDirectoryProcesses = false;
+    let waiting = false;
+    for (const thread of this.store.list('thread')) for (const run of thread.runs) {
+      if (!run.directoryDispatch || run.directoryProcessExitedAt || this.active.has(run.id) ||
+          !(run.stopUnconfirmed || this.store.unresolved(run))) continue;
+      const input = this.store.get('conversation_input', run.id);
+      const session = input && this.store.get('conversation_session', input.sessionId);
+      const acp = session?.adapter.id === 'acp';
+      if (!acp && (input || !run.directoryDispatch.pid)) continue;
+      const alive = acp ? await ownedACPChildrenAlive(session.directory) ||
+        (await Promise.all((input.acpProcessIds || []).map(ownedACPProcessGroupAlive))).some(Boolean)
+        : await ownedACPProcessGroupAlive(run.directoryDispatch.pid);
+      if (this.closed) return;
+      if (alive) { waiting = true; continue; }
+      this.store.transaction(() => {
+        const current = this.store.require('thread', thread.id).runs.find(item => item.id === run.id);
+        if (!current || this.active.has(run.id) || !this.store.unresolved(current) ||
+            this.store.get('conversation_input', run.id)?.state !== input?.state) return;
+        const unsent = acp && ['prepared', 'not_sent'].includes(input.state);
+        if (unsent) this.conversations.fail(run.id);
+        this.store.updateThread(thread.id, item => {
+          const selected = item.runs.find(entry => entry.id === run.id);
+          selected.directoryProcessExitedAt = now();
+          delete selected.stopUnconfirmed;
+          if (!input) {
+            // The CLI process is gone, but an exit alone cannot prove what it did.
+            // Release the chat without making the original input retryable.
+            selected.status = 'blocked';
+            selected.requiresReconciliation = false;
+            selected.executionUnverified = true;
+            selected.error = '原助手进程已退出，未能核实结果。已保留执行记录，不会重新提交。';
+            selected.finishedAt = now();
+            this.store.event(item, 'recovery', selected.error, { runId: run.id });
+          } else if (unsent) {
+            selected.status = selected.directoryCancelled ? 'cancelled' : 'blocked';
+            selected.requiresReconciliation = false;
+            selected.error = '原助手已退出，这条消息尚未发送。';
+            selected.finishedAt = now();
+            this.store.event(item, 'recovery', selected.error, { runId: run.id });
+          }
+        });
+      });
+      this.notify({ threadId: thread.id });
+    }
+    if (waiting && !this.closed && !this.directoryTimer) {
+      this.directoryTimer = setTimeout(() => {
+        this.directoryTimer = undefined;
+        this.recheckDirectoryProcesses = true;
+        this.kick();
+      }, 2000);
+      this.directoryTimer.unref();
+    }
   }
 
   canStart(thread, run, threads) {
@@ -609,7 +678,7 @@ export class PersonalWorker {
     if (thread.friendAgentGrant && !this.options.friendsAgentCanDispatch(thread)) return false;
     const lane = this.lane(thread, run), exclusive = this.exclusive(thread, run);
     if ([...this.active.values()].some(job => job.exclusive || exclusive || job.lane === lane)) return false;
-    if (this.directoryBusy(run)) return false;
+    if (this.directoryBusy(run, threads)) return false;
     if (this.transportBlocked(thread, run, threads)) return false;
     return true;
   }
@@ -632,6 +701,7 @@ export class PersonalWorker {
 
   async drain() {
     while (!this.closed) {
+      if (this.recheckDirectoryProcesses) await this.reconcileDirectoryProcesses();
       while (this.active.size < this.limit && !this.closed) {
         const candidate = this.next();
         if (!candidate) break;
@@ -707,6 +777,7 @@ export class PersonalWorker {
         if (error.stopUnconfirmed) {
           this.store.updateThread(thread.id, item => {
             const selected = item.runs.find(entry => entry.id === run.id);
+            if (selected.directoryDispatch && selected.cancelPending) selected.directoryCancelled = true;
             selected.status = 'unknown'; selected.stopUnconfirmed = true; selected.cancelPending = false; selected.requiresReconciliation = true;
             selected.error = '本机助手的停止状态尚未确认；已保留原任务，不会再次启动这个助手。请先核查。';
             selected.finishedAt = now(); item.status = 'unknown'; item.summary = selected.error;
@@ -732,6 +803,9 @@ export class PersonalWorker {
         });
       } finally {
         const current = this.store.require('thread', thread.id).runs.find(item => item.id === run.id);
+        if (current?.directoryDispatch && (current.stopUnconfirmed || this.store.unresolved(current))) {
+          this.recheckDirectoryProcesses = true;
+        }
         if (current?.cancelPending && !current.stopUnconfirmed && this.store.get('conversation_input',run.id)?.state!=='unknown') {
           this.store.updateThread(thread.id, item => {
             const selected = item.runs.find(entry => entry.id === run.id);
@@ -1494,6 +1568,7 @@ export class PersonalWorker {
 
   async close() {
     this.closed = true;
+    clearTimeout(this.directoryTimer);
     for (const job of this.active.values()) job.controller.abort(new Error('服务关闭，结果尚未确认'));
     this.wake?.();
     await this.promise;

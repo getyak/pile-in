@@ -94,7 +94,8 @@ int main(int argc, char **argv) {
         volume(".", actual) || uuid_compare(uuid, actual)) return MISSING;
     if (launch) {
         // The child inherits the verified cwd, without a shell or another chdir.
-        execvp(argv[5], argv + 5);
+        if (argv[5][0] != '/') return 126;
+        execv(argv[5], argv + 5);
         return 126;
     }
     char key[37];

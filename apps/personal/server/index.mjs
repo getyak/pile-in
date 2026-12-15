@@ -1496,9 +1496,9 @@ export async function createPersonalServer(options = {}) {
         if (Object.hasOwn(body, 'managedOnce') && (!managedOnce || !current.kind || !body.workingProjectId || body.artifactHandoff)) {
           invalid(t('servercore.workspace.projectSelection'));
         }
-        if (current.kind && body.workingProjectId && !managedOnce && !store.replay(route, body.clientId, body).found &&
+        if (current.kind && body.workingProjectId && !managedOnce &&
             !requestedTurn(current, body, key => store.get('contact', key))) {
-          await executionProjects.preflight(current, body.workingProjectId);
+          await executionProjects.preflight(current, body.workingProjectId, route, body);
         }
         const result = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
@@ -1542,8 +1542,8 @@ export async function createPersonalServer(options = {}) {
         const route = `threads:${threadId}:${action}`;
         const redirect = Object.hasOwn(body, 'retryWorkingProjectId');
         if (redirect && (action !== 'retry' || !body.runId)) invalid(t('servercore.workspace.projectSelection'));
-        if (redirect && !store.replay(route, body.clientId, body).found) {
-          await executionProjects.preflight(store.require('thread', threadId), body.retryWorkingProjectId);
+        if (redirect) {
+          await executionProjects.preflight(store.require('thread', threadId), body.retryWorkingProjectId, route, body);
         }
         const record = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
@@ -1604,7 +1604,7 @@ export async function createPersonalServer(options = {}) {
               store.event(thread, 'queued', thread.summary, { runId: run.id });
             } else {
               if (action === 'reconcile') throw new APIError(409, 'no_remote_task', t('servercore.run.noRemoteTask'));
-              if (run.status === 'unknown' || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', t('servercore.run.unknownExecution'));
+              if (run.status === 'unknown' || (run.directoryDispatch && run.executionUnverified) || ['sending', 'delivered', 'unknown'].includes(run.deliveryState)) throw new APIError(409, 'unknown_execution', t('servercore.run.unknownExecution'));
               if (run.artifactHandoff) creation.assertArtifactHandoffRun(thread, run);
               const retry = messenger.retryMessageRun(thread, run, destination);
               if (redirect) retry.directoryRetryOf = run.id;

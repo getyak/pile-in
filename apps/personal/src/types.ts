@@ -98,6 +98,7 @@ export type Message = {
 export type Run = {
   directoryDispatch?: { at: string; revision: number; name: string };
   directoryBlocked?: string;
+  executionUnverified?: boolean;
   managedOnce?: boolean;
   phase?: string;
   deliveryState?: "not_sent" | "sending" | "delivered" | "unknown";

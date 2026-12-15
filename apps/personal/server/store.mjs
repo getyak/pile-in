@@ -404,6 +404,7 @@ export class PersonalStore {
           run.requiresReconciliation = true;
         }
         const input=this.get('conversation_input',run.id);
+        if (run.directoryDispatch && run.cancelPending) run.directoryCancelled = true;
         const dispatchedWithoutReceipt = run.directoryDispatch && ['prepared', 'not_sent'].includes(input?.state);
         if(input && !dispatchedWithoutReceipt && !run.cancelPending && !run.stopUnconfirmed){run.status='queued';run.phase=input.state==='prepared'?'prepare':'conversation_reconcile';delete run.finishedAt;delete run.error;this.event(thread,'recovery','核对原会话回执；已发送的输入不会重发',{runId:run.id});changed=true;continue;}
         if (run.workingProject?.locationRevision > 0 && run.status === 'running' && !run.directoryDispatch &&

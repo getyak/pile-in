@@ -50,7 +50,7 @@ export function canContinueCodexChat(thread: Thread, run: Run) {
 }
 
 export function runRecovery(run: Run) {
-  if (run.directoryBlocked && run.status === "blocked") return null;
+  if ((run.directoryDispatch && run.executionUnverified) || (run.directoryBlocked && run.status === "blocked")) return null;
   if (run.contextDispatch?.receiptState === "closed_without_reply") return null;
   if (confirmedRemoteFailure(run)) return run.groupTask ? null : { action: "details", label: t("runs.recovery.viewRecords") };
   const hasReceipt = run.externalTaskId || run.contextDispatch && ["unknown", "result_received"].includes(run.contextDispatch.receiptState);

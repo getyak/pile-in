@@ -357,3 +357,83 @@ test('reselection can redirect a legacy pre-launch failure, never an uncertain o
   assert.equal((await f.wait(result.runs.at(-1).id)).status, 'completed');
   assert.equal(f.executions.length, 1);
 });
+
+test('after restart a dispatched ACP holds overlapping directories until its unsent process exits', async t => {
+  const f = await fixture(t);
+  const { store, worker } = f.app;
+  const child = join(f.projects.first, 'nested');
+  await mkdir(child);
+  const project = await f.app.registerExecutionProject(f.projects.first);
+  const other = await f.app.registerExecutionProject(child);
+  const sessionId = 'interrupted-session';
+  store.put('conversation_session', { id: sessionId, adapter: { id: 'acp' }, directory: f.projects.second, state: 'ready' });
+  store.put('conversation_input', { id: 'writer', threadId: f.thread.id, state: 'prepared', sessionId });
+  store.updateThread(f.thread.id, thread => {
+    thread.runs.push({ id: 'writer', mode: 'codex', status: 'running', contactId: f.contact.id,
+      deliveryState: 'not_sent', executionSnapshot: { runtime: { protocol: 'acp' } },
+      workingProject: { projectId: project.id, locationRevision: 1 }, directoryDispatch: { revision: 1 } },
+    { id: 'later', mode: 'codex', status: 'queued' });
+  });
+  store.recover();
+  const second = { id: 'other', mode: 'codex', status: 'queued', localAgentId: 'pi', contactId: 'other-agent',
+    workingProject: { projectId: other.id } };
+  const allowed = () => worker.canStart({ id: 'different-chat' }, second, store.list('thread'));
+  const current = () => store.require('thread', f.thread.id);
+  assert.equal(allowed(), false);
+  const receipt = join(f.projects.second, 'acpx-processes');
+  await writeFile(receipt, process.pid + '\n');
+  await worker.reconcileDirectoryProcesses();
+  assert.equal(allowed(), false);
+  assert.equal(store.nextQueuedRun(current()), null);
+  await rm(receipt);
+  await worker.reconcileDirectoryProcesses();
+  assert.equal(allowed(), true);
+  assert.equal(current().runs[0].status, 'blocked');
+  assert.equal(current().runs[0].directoryDispatch.revision, 1);
+  assert.equal(store.require('conversation_input', 'writer').state, 'not_sent');
+  assert.equal(store.nextQueuedRun(current()).id, 'later');
+  assert.equal(f.executions.length, 0);
+});
+
+test('a concurrent receipt supersedes a failed preflight and stale session registrations are not published', async t => {
+  const f = await fixture(t);
+  const { store, executionProjects } = f.app;
+  const project = await f.app.registerExecutionProject(f.projects.first);
+  const path = `/threads/${f.thread.id}`;
+  await f.api(path + '/working-directory', { selection: project.id });
+  const route = 'threads:' + f.thread.id + ':messages';
+  const body = { clientId: 'concurrent-replay', text: 'fixture', workingProjectId: project.id };
+  const before = executionProjects.resolve;
+  executionProjects.resolve = async () => {
+    store.idempotent(route, body.clientId, body, () => ({ applied: true }));
+    throw new Error('disk gone');
+  };
+  await executionProjects.preflight(store.require('thread', f.thread.id), project.id, route, body);
+  executionProjects.resolve = before;
+  executionProjects.ownerScope = () => 'my-host';
+  const record = store.require('agent_execution_project', project.id);
+  store.put('agent_execution_project', { ...record, grant: { scope: 'my-host', nonce: 'fixture' } });
+  assert.equal(executionProjects.sharedDirectories().length, 1);
+  store.put('execution_location', { id: project.id, identity: { kind: 'session', session: 'previous-utility' } });
+  assert.equal(executionProjects.sharedDirectories().length, 0);
+});
+
+test('a confirmed CLI exit releases the chat without retrying an unverified effect', async t => {
+  const f = await fixture(t);
+  const { store, worker } = f.app;
+  const project = await f.app.registerExecutionProject(f.projects.first);
+  const child = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+  assert.equal(child.status, 0);
+  store.updateThread(f.thread.id, thread => {
+    thread.runs.push({ id: 'uncertain', mode: 'codex', status: 'running', contactId: f.contact.id,
+      deliveryState: 'not_sent', workingProject: { projectId: project.id, locationRevision: 1 },
+      directoryDispatch: { revision: 1, pid: child.pid } }, { id: 'next', mode: 'codex', status: 'queued' });
+  });
+  store.recover();
+  await worker.reconcileDirectoryProcesses();
+  const current = store.require('thread', f.thread.id);
+  assert.equal(current.runs[0].executionUnverified, true);
+  assert.equal(store.nextQueuedRun(current).id, 'next');
+  const result = await f.request(`/threads/${f.thread.id}/retry`, { runId: 'uncertain' });
+  assert.equal(result.body.error.code, 'unknown_execution');
+});
