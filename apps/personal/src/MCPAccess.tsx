@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { RefreshCw } from "lucide-react";
@@ -6,7 +6,7 @@ import { api, key, RequestError } from "./api";
 import { ACCESS_CHANGED, announceAccessChanged } from "./access-events";
 import { desktopBridge } from "./native";
 import { webLink } from "./web-links";
-import type { Integrations } from "./types";
+import type { Integrations, Run } from "./types";
 
 export type Access = {
   id: string;
@@ -20,6 +20,7 @@ export type Access = {
 };
 export type AccessConnection = { id: string; name: string; quickAddress: string; quickBinding: string; access: Access; authorization?: string };
 export type Catalog = {
+  activity?: { id: string; connectionId: string; threadId: string; contactId?: string; status: Run["status"]; at: string }[];
   connections: AccessConnection[];
   presets: Integrations["presets"];
   contacts: { id: string; name: string; localAgentId: string }[];
@@ -299,7 +300,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved }: {
   </details>;
 }
 
-export function MCPAccess({ threadId, refreshToken, query }: { query?: string; threadId?: string; refreshToken?: unknown }) {
+export function MCPAccess({ threadId, refreshToken, query, history }: { history?: (catalog: Catalog) => ReactNode; query?: string; threadId?: string; refreshToken?: unknown }) {
   useI18n();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
@@ -317,7 +318,7 @@ export function MCPAccess({ threadId, refreshToken, query }: { query?: string; t
   useEffect(() => {
     void refresh();
     return () => { epoch.current++; };
-  }, [refresh, refreshToken]);
+  }, [refresh, refreshToken, Boolean(history)]);
   // Another editor or the chat tool panel saved a scope while this one was open.
   useEffect(() => {
     const reload = () => { void refresh(); };
@@ -326,13 +327,17 @@ export function MCPAccess({ threadId, refreshToken, query }: { query?: string; t
   }, [refresh]);
   const matches = (connection: AccessConnection) => connection.name.toLowerCase().includes(query || "");
   return <section className="integration-section mcp-access" data-testid={threadId ? "personal-chat-mcp-access" : "personal-mcp-access"}>
+    {history && catalog && history(catalog)}
+    <div hidden={Boolean(history)}>
     <div className="integration-section-heading">
       <h3>{t("mcp.title")}</h3>
       <button className="text-button" type="button" data-testid="personal-mcp-access-refresh" disabled={loading} onClick={() => void refresh()}><RefreshCw size={14} />{t("mcp.refresh")}</button>
     </div>
     <p className="integration-intro">{t("mcp.intro")}</p>
+    </div>
     {loading && <p role="status" className="integration-loading">{t("mcp.loading")}</p>}
     {error && <p role="alert" className="error-text" data-testid="personal-mcp-access-error">{error}</p>}
+    <div hidden={Boolean(history)}>
     {catalog?.connections.map(connection => {
       const editor = <AccessEditor key={`${threadId || "all"}:${connection.id}`} connection={connection} catalog={catalog} threadId={threadId} onSaved={refresh} />;
       return query !== undefined ? <div key={connection.id} hidden={!matches(connection)}>{editor}</div> : editor;
@@ -340,5 +345,6 @@ export function MCPAccess({ threadId, refreshToken, query }: { query?: string; t
     {query && Boolean(catalog?.connections.length) && !catalog?.connections.some(matches) && <p role="status">{t("chatlist.empty.search")}</p>}
     {catalog && !catalog.connections.length && <p className="field-help">{t("mcp.empty")}</p>}
     {catalog && <p className="field-help">{t("mcp.refreshHint")}</p>}
+    </div>
   </section>;
 }

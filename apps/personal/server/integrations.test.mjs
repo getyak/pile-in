@@ -5,14 +5,37 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPersonalServer } from './index.mjs';
+import { candidates, reviewed } from '../../../dev/mcp-registry.mjs';
 import { TOOL_PRESETS, integrationURL, presetConnection } from './integrations.mjs';
+
+test('Registry snapshots require a reviewed publisher, version, transport, address and supported headers', () => {
+  const preset = TOOL_PRESETS.find(item => item.id === 'context7');
+  const listing = (remote = {}, meta = {}, server = {}) => ({
+    server: { ...preset.registry, remotes: [{ type: 'streamable-http', url: preset.url, ...remote }], ...server },
+    _meta: { 'io.modelcontextprotocol.registry/official': { status: 'active', isLatest: true, ...meta } },
+  });
+  assert.ok(reviewed(candidates([listing({ headers: [{ name: 'Authorization' }] })]), preset));
+  for (const row of [
+    listing({ url: 'https://different.example/mcp' }), listing({ type: 'sse' }), listing({}, { status: 'deleted' }),
+    listing({}, { isLatest: false }), listing({}, {}, { name: 'io.github.other/context7' }), listing({}, {}, { version: '9' }),
+    listing({ headers: [{ name: 'Authorization', isRequired: true }] }), listing({ headers: [{ name: 'X-API-Key', isRequired: true }] }),
+    listing({ url: 'https://user@host.example/mcp' }), listing({ url: 'https://host.example/mcp?token=example' }),
+    listing({ url: 'http://host.example/mcp' }), listing({ url: 'https://host.example/{id}' }), listing({}, {}, { remotes: [] }),
+  ]) assert.equal(reviewed(candidates([row]), preset), false);
+});
 
 const agents = ['codex', 'claude'].map(id => ({ id, name: id, installed: true, version: '1.2.3', auth: { status: 'configured' }, execution: { supported: true },
   profile: { agentId: id, defaults: { provider: 'synthetic', model: 'synthetic-model', thinking: 'high' }, models: [], providers: ['synthetic'], thinkingLevels: ['high'], version: 'synthetic-profile' } }));
 test('the shipped catalog is a pinned list of credential-free HTTPS entries the connection form accepts', () => {
-  assert.deepEqual(TOOL_PRESETS.map(({ id }) => id), ['deepwiki', 'exa', 'notion', 'linear', 'gitlab', 'sentry', 'supabase', 'github']);
+  const ids = new Set(TOOL_PRESETS.map(item => item.id));
+  for (const id of ['deepwiki', 'exa', 'notion', 'linear', 'gitlab', 'sentry', 'supabase', 'github', 'gmail', 'gdrive', 'context7']) assert.ok(ids.has(id));
+  assert.equal(ids.size, TOOL_PRESETS.length);
+  assert.equal(new Set(TOOL_PRESETS.map(item => item.url)).size, ids.size);
+  assert.ok(TOOL_PRESETS.some(item => item.registry));
   for (const preset of TOOL_PRESETS) {
     assert.equal(preset.type, 'mcp');
+    assert.ok(preset.category && preset.url.startsWith('https://'));
+    if (preset.registry) assert.ok(preset.registry.name.includes('/') && preset.registry.version);
     assert.equal(integrationURL(preset.url), preset.url, `${preset.id} must be an address the connection form accepts as written`);
     assert.ok(['none', 'oauth', 'token'].includes(preset.auth), `${preset.id} declares a supported way in`);
     assert.ok(preset.name && preset.description && preset.account, `${preset.id} explains itself in the catalog`);

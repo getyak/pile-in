@@ -5,16 +5,57 @@ import { APIError } from './store.mjs';
 import { validateGroupAvatar } from './group-avatar.mjs';
 import { t } from './i18n.mjs';
 
-// Fixed first-party documented endpoints; adding one performs discovery only.
+// The renderer only submits a preset ID. Endpoints stay pinned even when
+// upstream Registry listings change.
+function preset(id, name, category, auth, url, website, account = id, registry) {
+  return Object.freeze({
+    id, name, category, type: 'mcp', auth, url, website, ...(registry && { registry }),
+    get description() { return t(`serverconnect.preset.${id}Description`); },
+    get account() { return t(`serverconnect.preset.${account}Account`); },
+  });
+}
+
+const workspaceSetup = 'https://developers.google.com/workspace/guides/configure-mcp-servers/';
 export const TOOL_PRESETS = Object.freeze([
-  { id: 'deepwiki', name: 'DeepWiki', get description() { return t('serverconnect.preset.deepwikiDescription'); }, type: 'mcp', url: 'https://mcp.deepwiki.com/mcp', get account() { return t('serverconnect.preset.deepwikiAccount'); }, auth: 'none', website: 'https://docs.devin.ai/work-with-devin/deepwiki-mcp' },
-  { id: 'exa', name: 'Exa 搜索', get description() { return t('serverconnect.preset.exaDescription'); }, type: 'mcp', url: 'https://mcp.exa.ai/mcp', get account() { return t('serverconnect.preset.exaAccount'); }, auth: 'none', website: 'https://exa.ai/mcp' },
-  { id: 'notion', name: 'Notion', get description() { return t('serverconnect.preset.notionDescription'); }, type: 'mcp', url: 'https://mcp.notion.com/mcp', get account() { return t('serverconnect.preset.notionAccount'); }, auth: 'oauth', website: 'https://developers.notion.com/guides/mcp/get-started-with-mcp' },
-  { id: 'linear', name: 'Linear', get description() { return t('serverconnect.preset.linearDescription'); }, type: 'mcp', url: 'https://mcp.linear.app/mcp', get account() { return t('serverconnect.preset.linearAccount'); }, auth: 'oauth', website: 'https://linear.app/docs/mcp' },
-  { id: 'gitlab', name: 'GitLab', get description() { return t('serverconnect.preset.gitlabDescription'); }, type: 'mcp', url: 'https://gitlab.com/api/v4/mcp', get account() { return t('serverconnect.preset.gitlabAccount'); }, auth: 'oauth', website: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/' },
-  { id: 'sentry', name: 'Sentry', get description() { return t('serverconnect.preset.sentryDescription'); }, type: 'mcp', url: 'https://mcp.sentry.dev/mcp', get account() { return t('serverconnect.preset.sentryAccount'); }, auth: 'oauth', website: 'https://docs.sentry.io/product/sentry-mcp/' },
-  { id: 'supabase', name: 'Supabase', get description() { return t('serverconnect.preset.supabaseDescription'); }, type: 'mcp', url: 'https://mcp.supabase.com/mcp', get account() { return t('serverconnect.preset.supabaseAccount'); }, auth: 'oauth', website: 'https://supabase.com/docs/guides/ai-tools/mcp' },
-  { id: 'github', name: 'GitHub', get description() { return t('serverconnect.preset.githubDescription'); }, type: 'mcp', url: 'https://api.githubcopilot.com/mcp/', get account() { return t('serverconnect.preset.githubAccount'); }, auth: 'token', website: 'https://github.com/github/github-mcp-server' },
+  preset('notion', 'Notion', 'work', 'oauth', 'https://mcp.notion.com/mcp', 'https://developers.notion.com/guides/mcp/get-started-with-mcp'),
+  preset('linear', 'Linear', 'work', 'oauth', 'https://mcp.linear.app/mcp', 'https://linear.app/docs/mcp'),
+  preset('exa', 'Exa 搜索', 'research', 'none', 'https://mcp.exa.ai/mcp', 'https://exa.ai/mcp'),
+  preset('github', 'GitHub', 'development', 'token', 'https://api.githubcopilot.com/mcp/', 'https://github.com/github/github-mcp-server'),
+  preset('miro', 'Miro', 'design', 'oauth', 'https://mcp.miro.com/', 'https://developers.miro.com/docs/connecting-to-miro-mcp', 'browser'),
+  preset('todoist', 'Todoist', 'work', 'oauth', 'https://ai.todoist.net/mcp', 'https://developer.todoist.com/', 'browser'),
+  preset('deepwiki', 'DeepWiki', 'development', 'none', 'https://mcp.deepwiki.com/mcp', 'https://docs.devin.ai/work-with-devin/deepwiki-mcp'),
+  preset('gitlab', 'GitLab', 'development', 'oauth', 'https://gitlab.com/api/v4/mcp', 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/'),
+  preset('sentry', 'Sentry', 'development', 'oauth', 'https://mcp.sentry.dev/mcp', 'https://docs.sentry.io/product/sentry-mcp/'),
+  preset('supabase', 'Supabase', 'cloud', 'oauth', 'https://mcp.supabase.com/mcp', 'https://supabase.com/docs/guides/ai-tools/mcp'),
+  preset('openai-docs', 'OpenAI Docs', 'research', 'none', 'https://developers.openai.com/mcp', 'https://developers.openai.com/learn/docs-mcp', 'deepwiki'),
+  preset('ms-learn', 'Microsoft Learn', 'research', 'none', 'https://learn.microsoft.com/api/mcp', 'https://learn.microsoft.com/en-us/training/support/mcp', 'deepwiki'),
+  preset('clickup', 'ClickUp', 'work', 'oauth', 'https://mcp.clickup.com/mcp', 'https://help.clickup.com/hc/en-us/articles/33335772678423-What-is-ClickUp-MCP', 'browser'),
+  preset('tavily', 'Tavily', 'research', 'oauth', 'https://mcp.tavily.com/mcp', 'https://docs.tavily.com/', 'browser'),
+  preset('heroku', 'Heroku', 'cloud', 'oauth', 'https://mcp.heroku.com/mcp', 'https://devcenter.heroku.com/', 'browser'),
+  preset('gmail', 'Gmail', 'mail', 'token', 'https://gmailmcp.googleapis.com/mcp/v1self', workspaceSetup, 'google'),
+  preset('gcalendar', 'Google Calendar', 'mail', 'token', 'https://calendarmcp.googleapis.com/mcp/v1self', workspaceSetup, 'google'),
+  preset('gdrive', 'Google Drive', 'work', 'token', 'https://drivemcp.googleapis.com/mcp/v1self', workspaceSetup, 'google'),
+  preset('gdocs', 'Google Docs', 'work', 'token', 'https://docsmcp.googleapis.com/mcp/v1self', workspaceSetup, 'google'),
+  preset('gsheets', 'Google Sheets', 'work', 'token', 'https://sheetsmcp.googleapis.com/mcp/v1self', workspaceSetup, 'google'),
+  preset('gtasks', 'Google Tasks', 'work', 'token', 'https://tasksmcp.googleapis.com/mcp/v1self', workspaceSetup, 'google'),
+  preset('slack', 'Slack', 'mail', 'token', 'https://mcp.slack.com/mcp', 'https://docs.slack.dev/ai/slack-mcp-server/', 'slack'),
+  // Reviewed Registry snapshot. Recheck with node dev/mcp-registry.mjs.
+  preset('context7', 'Context7', 'development', 'none', 'https://mcp.context7.com/mcp', 'https://registry.modelcontextprotocol.io/?q=io.github.upstash/context7', 'deepwiki', { name: 'io.github.upstash/context7', version: '4.9.9' }),
+  preset('huggingface', 'Hugging Face', 'research', 'none', 'https://huggingface.co/mcp', 'https://registry.modelcontextprotocol.io/?q=co.huggingface/hf-mcp-server', 'deepwiki', { name: 'co.huggingface/hf-mcp-server', version: '0.2.33' }),
+  preset('cf-docs', 'Cloudflare Docs', 'research', 'none', 'https://docs.mcp.cloudflare.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.cloudflare.mcp/mcp', 'deepwiki', { name: 'com.cloudflare.mcp/mcp', version: '1.0.0' }),
+  preset('atlassian', 'Atlassian', 'work', 'oauth', 'https://mcp.atlassian.com/v2/mcp', 'https://registry.modelcontextprotocol.io/?q=com.atlassian/atlassian-mcp-server', 'browser', { name: 'com.atlassian/atlassian-mcp-server', version: '2.0.0' }),
+  preset('airtable', 'Airtable', 'work', 'oauth', 'https://mcp.airtable.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.airtable/mcp', 'browser', { name: 'com.airtable/mcp', version: '0.1.0' }),
+  preset('monday', 'monday.com', 'work', 'oauth', 'https://mcp.monday.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.monday/monday.com', 'browser', { name: 'com.monday/monday.com', version: '0.0.1' }),
+  preset('zapier', 'Zapier', 'work', 'oauth', 'https://mcp.zapier.com/api/v1/connect', 'https://registry.modelcontextprotocol.io/?q=com.zapier/mcp', 'browser', { name: 'com.zapier/mcp', version: '1.0.2' }),
+  preset('resend', 'Resend', 'mail', 'oauth', 'https://mcp.resend.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.resend/mcp', 'browser', { name: 'com.resend/mcp', version: '1.2.4' }),
+  preset('postman', 'Postman', 'development', 'oauth', 'https://mcp.postman.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.postman/postman-mcp-server', 'browser', { name: 'com.postman/postman-mcp-server', version: '2.15.0' }),
+  preset('stripe', 'Stripe', 'cloud', 'oauth', 'https://mcp.stripe.com/', 'https://registry.modelcontextprotocol.io/?q=com.stripe/mcp', 'browser', { name: 'com.stripe/mcp', version: '0.2.4' }),
+  preset('neon', 'Neon', 'cloud', 'oauth', 'https://mcp.neon.tech/mcp', 'https://registry.modelcontextprotocol.io/?q=com.neon/mcp', 'browser', { name: 'com.neon/mcp', version: '2.0.0' }),
+  preset('amplitude', 'Amplitude', 'cloud', 'oauth', 'https://mcp.amplitude.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.amplitude/mcp-server', 'browser', { name: 'com.amplitude/mcp-server', version: '1.0.0' }),
+  preset('posthog', 'PostHog', 'cloud', 'oauth', 'https://mcp.posthog.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.posthog/mcp', 'browser', { name: 'com.posthog/mcp', version: '1.0.0' }),
+  preset('cf-observe', 'Cloudflare Observability', 'cloud', 'oauth', 'https://observability.mcp.cloudflare.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.cloudflare.mcp/mcp', 'browser', { name: 'com.cloudflare.mcp/mcp', version: '1.0.0' }),
+  preset('cloudinary', 'Cloudinary', 'design', 'oauth', 'https://asset-management.mcp.cloudinary.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.cloudinary/asset-management-mcp', 'browser', { name: 'com.cloudinary/asset-management-mcp', version: '0.11.13' }),
+  preset('wix', 'Wix', 'design', 'oauth', 'https://mcp.wix.com/mcp', 'https://registry.modelcontextprotocol.io/?q=com.wix/mcp', 'browser', { name: 'com.wix/mcp', version: '1.0.2' }),
 ]);
 
 export function integrationURL(value) {

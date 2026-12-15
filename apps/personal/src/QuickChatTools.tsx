@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { Check, Plug, RefreshCw } from "lucide-react";
+import { Check, Plug, RefreshCw, Search } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { Access, AccessConnection, Catalog } from "./MCPAccess";
 import { containsConnectionSecret, parseDiscoveryInput } from "./quick-discovery";
 import { announceAccessChanged } from "./access-events";
 import { offersBrowserAuthorization } from "./integration-errors";
+import { desktopBridge } from "./native";
+import { webLink } from "./web-links";
+import { matchesService, SourcePicker, ToolIcon, type Preset, type Source } from "./ToolDirectory";
 import type { Connection } from "./types";
 import "./quick-chat-tools.css";
 
@@ -26,8 +29,9 @@ type Preview = AddressPreview | { type: "preset"; presetId: string; connectionId
 
 const describeError = (error: unknown) => error instanceof Error ? error.message : t("quicktools.error.unavailable");
 
-function ChatToolRow({ connection, agents, threadId, busy, saving, onAttach }: {
+function ChatToolRow({ connection, preset, agents, threadId, busy, saving, onAttach }: {
   connection: AccessConnection;
+  preset?: Preset;
   agents: Agent[];
   threadId: string;
   busy: boolean;
@@ -38,16 +42,16 @@ function ChatToolRow({ connection, agents, threadId, busy, saving, onAttach }: {
   const [selected, setSelected] = useState<string[]>([]);
   const { id, name, access } = connection;
   const allowed = access.threadContactIds?.[threadId] ?? access.contactIds;
-  const active = access.enabled && access.threadIds.includes(threadId) ? agents.filter(agent => allowed.includes(agent.id)) : [];
+  const active = !connection.authorization && access.enabled && access.threadIds.includes(threadId) ? agents.filter(agent => allowed.includes(agent.id)) : [];
   const locked = !access.enabled && (access.threadIds.some(id => id !== threadId) || Boolean(access.federatedContactIds?.length));
   const contactIds = agents.filter(agent => agents.length === 1 || selected.includes(agent.id)).map(agent => agent.id);
   const activeNames = active.map(agent => agent.name).join(t("approvals.decision.listSeparator"));
   return <li className="im-quick-tool-row" data-testid={`im-quick-chat-tool-${id}`}>
     <div className="integration-row">
-      <span className="integration-symbol" aria-hidden="true"><Plug size={17} /></span>
+      <span className="integration-symbol" aria-hidden="true">{preset ? <ToolIcon id={preset.id} /> : <Plug size={17} />}</span>
       <div className="integration-copy">
         <strong>{name}</strong>
-        {!!connection.quickAddress && <small className="field-help">{connection.quickAddress}</small>}
+        {!preset && !!connection.quickAddress && <small className="field-help">{connection.quickAddress}</small>}
         {activeNames ? <p>{activeNames}</p> : connection.authorization ? <p>{t("quicktools.row.stale")}</p> : locked ? <p>{t("quicktools.row.locked")}</p> : agents.length === 1 && <p>{agents[0]?.name}</p>}
       </div>
       {active.length > 0
@@ -56,7 +60,7 @@ function ChatToolRow({ connection, agents, threadId, busy, saving, onAttach }: {
         : !locked && <button type="button" className="integration-button" data-testid={`im-quick-chat-tool-attach-${id}`}
           disabled={busy || !contactIds.length} onClick={() => onAttach(contactIds)}>{saving ? t("mcp.saving") : t("quicktools.row.attach")}</button>}
     </div>
-    {!active.length && !locked && agents.length > 1 && <fieldset className="im-quick-tool-agents" disabled={busy}>
+    {!connection.authorization && !active.length && !locked && agents.length > 1 && <fieldset className="im-quick-tool-agents" disabled={busy}>
       <legend>{t("quicktools.row.agentsLegend")}</legend>
       {agents.map(agent => <label className="mcp-access-check" key={agent.id}>
         <input type="checkbox" checked={selected.includes(agent.id)} data-testid={`im-quick-chat-tool-agent-${id}-${agent.id}`}
@@ -78,6 +82,12 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [address, setAddress] = useState("");
   const [token, setToken] = useState("");
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState<Source>("all");
+  const [presetToken, setPresetToken] = useState("");
+  const [grant, setGrant] = useState<{ id: string; url: string | null } | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const confirmPanel = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewAgentIds, setPreviewAgentIds] = useState<string[]>([]);
   const [recent, setRecent] = useState("");
@@ -112,14 +122,26 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   const agents = thread?.quickAttach ? catalog?.contacts.filter(agent => thread.memberIds.includes(agent.id)) ?? [] : [];
   const connections = catalog?.connections ?? [];
   const selectedPreset = preview?.type === "preset" ? preview.presetId : null;
-  // Browser-authorized and token services are connected in Settings; only
-  // public presets and already connected services can be attached here.
-  const hidden = (catalog?.presets ?? []).filter(item => item.authorization || (!item.connectionId && item.auth !== "none"));
-  const presets = (catalog?.presets ?? []).filter(item => !item.authorization && (item.connectionId || item.auth === "none") && (!item.connectionId || item.id === selectedPreset));
+  const all = catalog?.presets ?? [];
+  useEffect(() => {
+    if (selectedPreset) confirmPanel.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedPreset]);
+  const selected = all.find(preset => preset.id === selectedPreset);
+  const byConnection = (connection: AccessConnection) => all.find(item => item.connectionId === connection.id);
+  const matchesSource = (preset?: Preset) => source === "all" || source === (!preset ? "custom" : preset.registry ? "community" : "official");
+  const presets = all.filter(item => (!item.connectionId || item.id === selectedPreset) && matchesSource(item) && matchesService(item, query));
   const stale = connections.filter(connection => connection.authorization);
-  const preferred = connections.find(connection => connection.id === recent && !connection.authorization);
-  const orderedConnections = preferred ? [preferred, ...connections.filter(connection => connection !== preferred)] : connections;
-  const locked = Boolean(busy);
+  const priority = (item: AccessConnection) => item.id === recent ? 2 : Number(!item.authorization && item.access.enabled && item.access.threadIds.includes(threadId));
+  const orderedConnections = connections.filter(connection => {
+    const preset = byConnection(connection);
+    return matchesSource(preset) && (matchesService(preset || connection, query) || connection.name.toLowerCase().includes(query.trim().toLowerCase()));
+  }).sort((a, b) => priority(b) - priority(a));
+  const locked = Boolean(busy || grant);
+  const filter = (value: string, group: Source) => {
+    setQuery(value); setSource(group); setPresetToken("");
+    setPreview(current => current?.type === "preset" ? null : current);
+    list.current?.scrollTo(0, 0);
+  };
   const requestedAgents = agents.filter(agent => agents.length === 1 || previewAgentIds.includes(agent.id)).map(agent => agent.id);
 
   async function perform(operation: string, task: () => Promise<void>) {
@@ -153,12 +175,52 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     connectClientId.current = key();
   }
 
-  async function inspectAddress(value = address) {
+  async function inspectAddress(value = address, credential = token) {
     const input = parseDiscoveryInput(value);
     if (input.kind !== "url") throw new Error(t("quicktools.error.addressRequired"));
-    const result = await api<AddressPreview>("/integrations/preview", { url: input.url, ...(token ? { token } : {}) });
+    const result = await api<AddressPreview>("/integrations/preview", { url: input.url, ...(credential ? { token: credential } : {}) });
     if (mounted.current) review(result);
   }
+
+  async function authorize(presetId: string) {
+    const started = await api<{ id: string; authorizationUrl?: string }>("/integrations/oauth/start", { presetId });
+    if (!mounted.current) return;
+    const url = webLink(started.authorizationUrl, { allowLoopback: true });
+    setGrant({ id: started.id, url });
+    if (url) await desktopBridge()?.openExternal?.(url).catch(() => false);
+  }
+
+  useEffect(() => {
+    if (!grant) return;
+    const controller = new AbortController();
+    let timer: number;
+    const poll = async () => {
+      try {
+        const state = await api<{ state: string; message?: string; connectionId?: string }>(
+          `/integrations/oauth/flows/${encodeURIComponent(grant.id)}`, undefined, "GET", controller.signal);
+        if (controller.signal.aborted) return;
+        if (state.state === "ready") {
+          await reload(controller.signal);
+          if (controller.signal.aborted) return;
+          setGrant(null); setError(""); setRecent(state.connectionId || "");
+          setQuery(""); setSource("all"); setNotice(t("catalog.readyHere"));
+          list.current?.scrollTo(0, 0);
+          announceAccessChanged(); onSaved?.();
+          return;
+        }
+        if (!["waiting", "exchanging"].includes(state.state)) {
+          setGrant(null); setError(state.message || t("connections.oauth.failed"));
+          return;
+        }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setError(describeError(cause));
+      }
+      timer = window.setTimeout(poll, 1500);
+    };
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [grant, reload, onSaved]);
 
   async function confirmConnection() {
     if (!preview || preview.type === "a2a" || !requestedAgents.length) return;
@@ -167,7 +229,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     if (!connectionId) {
       const input = preview.type === "mcp" ? parseDiscoveryInput(address) : null;
       if (input && input.kind !== "url") return;
-      const connectInput = preview.type === "preset" ? { presetId: preview.presetId }
+      const connectInput = preview.type === "preset" ? { presetId: preview.presetId, ...(selected?.auth === "token" ? { token: presetToken.trim() } : {}) }
         : { url: input?.url, ...(token ? { token } : {}), previewKey: preview.previewKey };
       const saved = await api<Connection & { quickBinding: string }>("/integrations/connect", {
         ...connectInput, clientId: connectClientId.current,
@@ -176,6 +238,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
       reviewedBinding = saved.quickBinding;
       if (!mounted.current) return;
       setPreview({ ...preview, connectionId, quickBinding: reviewedBinding });
+      setPresetToken("");
       if (preview.type === "mcp") setToken("");
       setNotice(t("quicktools.notice.connectedSaving", { name: saved.name }));
       onSaved?.();
@@ -201,6 +264,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
       setToken("");
     }
     setPreview(null);
+    filter("", "all");
   }
 
   async function attach(connection: AccessConnection, contactIds: string[], reviewedBinding = connection.quickBinding) {
@@ -216,6 +280,8 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
       ...current,
       connections: current.connections.map(item => item.id === connection.id && item.access.version <= access.version ? { ...item, access } : item),
     }));
+    list.current?.scrollTo(0, 0);
+    setRecent(connection.id);
     setNotice(t("quicktools.notice.attached", { name: connection.name }));
     onSaved?.();
     announceAccessChanged();
@@ -223,6 +289,9 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
 
   const updateAddress = (value: string) => {
     const sensitive = containsConnectionSecret(value);
+    setPresetToken("");
+    if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
+    if (address && address !== value) setToken("");
     setAddress(sensitive ? "" : value);
     setPreview(null);
     setErrorCode(""); setErrorHint("");
@@ -232,13 +301,13 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
     const input = parseDiscoveryInput(value);
     if (input.kind === "search") return false;
     updateAddress(input.kind === "url" ? input.url : value);
-    if (input.kind === "url") void perform("preview", () => inspectAddress(input.url));
+    if (input.kind === "url") void perform("preview", () => inspectAddress(input.url, !address || address === input.url ? token : ""));
     return true;
   };
   // A preview is bound to the token it was made with, so it cannot be kept.
   // Re-inspecting after a pause keeps the address the user already pasted.
   const updateToken = (value: string) => {
-    setToken(value); setPreview(null); setError(""); setErrorCode(""); setErrorHint("");
+    setPresetToken(""); setToken(value); setPreview(null); setError(""); setErrorCode(""); setErrorHint("");
     if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
     if (!value.trim() || !address.trim()) return;
     tokenTimer.current = window.setTimeout(() => {
@@ -247,13 +316,20 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
   };
   const pastedAddress = () => { const input = parseDiscoveryInput(address); return input.kind === "url" ? input.url : undefined; };
   const openSettings = onOpenConnections && <button type="button" className="secondary-button" data-testid="im-quick-chat-tool-open-connections" onClick={() => onOpenConnections()}>{t("quicktools.action.openSettings")}</button>;
-  const confirmation = preview && preview.type !== "a2a" && <div className="im-quick-tool-preview" data-testid="im-quick-chat-tool-preview-result">
+  const confirmation = preview && preview.type !== "a2a" && <div ref={confirmPanel} className="im-quick-tool-preview" data-testid="im-quick-chat-tool-preview-result">
     {preview.type === "mcp" && <>
       <strong>{preview.name}</strong>
       <p className="field-help">MCP · {preview.url}</p>
       {preview.skills.length > 0 && <p className="field-help">{t("quicktools.preview.tools", { names: preview.skills.slice(0, 3).map(skill => skill.name).join(t("approvals.decision.listSeparator")) })}</p>}
       {preview.paymentDeclared && <p className="field-help">{t("quicktools.preview.payment")}</p>}
     </>}
+    {selected?.auth === "token" && !preview.connectionId && <>
+      <p className="field-help">{selected.account} {webLink(selected.website) && <a className="plugin-site" target="_blank" rel="noreferrer noopener" href={webLink(selected.website)!}>{t("catalog.setup")}</a>}</p>
+      <label>{t("nodes.connect.token")}<input type="password" autoComplete="new-password" spellCheck={false} maxLength={8000}
+        disabled={locked} value={presetToken} data-testid="im-quick-chat-tool-preset-token"
+        onChange={event => { setPresetToken(event.target.value); connectClientId.current = key(); }} /></label>
+    </>}
+    {agents.length === 1 && <p className="field-help">{t("catalog.scope", { name: agents[0]!.name })}</p>}
     {agents.length > 1 && <fieldset className="im-quick-tool-agents" disabled={locked}>
       <legend>{t("quicktools.row.agentsLegend")}</legend>
       {agents.map(agent => <label className="mcp-access-check" key={agent.id}>
@@ -262,7 +338,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
         <span>{agent.name}</span>
       </label>)}
     </fieldset>}
-    <button type="button" className="integration-button" data-testid="im-quick-chat-tool-confirm" disabled={locked || !requestedAgents.length}
+    <button type="button" className="integration-button" data-testid="im-quick-chat-tool-confirm" disabled={locked || !requestedAgents.length || (selected?.auth === "token" && !preview.connectionId && !presetToken.trim())}
       onClick={() => void perform("connect", confirmConnection)}>{busy === "connect" ? t("mcp.saving") : preview.connectionId ? t("quicktools.row.attach") : t("quicktools.action.connectAndUse")}</button>
   </div>;
 
@@ -279,41 +355,64 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
         ? t("quicktools.unavailable.noAgent")
         : t("quicktools.unavailable.chatKind")}</p>}
       {catalog && agents.length > 0 && <>
-        <div className="im-quick-tool-heading integration-section-heading">
-          <h3>{presets.length ? t("quicktools.section.builtIn") : t("quicktools.section.connected")}</h3>
-          <button type="button" className="text-button" disabled={locked} data-testid="im-quick-chat-tool-refresh"
-            onClick={() => void perform("refresh", reload)}><RefreshCw size={14} />{t("quicktools.action.refresh")}</button>
+        <div className="tool-search-bar">
+          <label><Search size={15} aria-hidden="true" />
+            <input type="search" value={query} disabled={locked} placeholder={t("catalog.find")} aria-label={t("catalog.find")}
+              data-testid="im-quick-chat-tool-search" onChange={event => filter(event.target.value, source)} />
+          </label>
+          <SourcePicker value={source} disabled={locked} onChange={value => filter(query, value)} testId="im-quick-chat-tool-source" />
+          <button type="button" className="im-icon" disabled={locked} data-testid="im-quick-chat-tool-refresh"
+            aria-label={t("quicktools.action.refresh")} onClick={() => void perform("refresh", reload)}><RefreshCw size={15} /></button>
         </div>
-        <p className="field-help">{t("quicktools.scopeHint")}</p>
-        {presets.length > 0 && <>
-          <ul className="im-quick-tool-list im-quick-tool-presets">{presets.map(preset => {
-            const selected = preset.id === selectedPreset;
-            return <li key={preset.id} className="im-quick-tool-row">
-              <div className="integration-row">
-                <span className="integration-symbol" aria-hidden="true"><Plug size={17} /></span>
-                <div className="integration-copy"><strong>{preset.name}</strong><p>{preset.description}</p></div>
-                <button type="button" className="integration-button" data-testid={`im-quick-chat-tool-preset-${preset.id}`}
-                  aria-expanded={selected} aria-label={selected ? t("quicktools.preset.deselectLabel", { name: preset.name }) : t("quicktools.preset.selectLabel", { name: preset.name })} disabled={locked} onClick={() => {
-                    setError("");
-                    setNotice("");
-                    if (selected) setPreview(null);
-                    else review({ type: "preset", presetId: preset.id });
-                  }}>{selected ? t("quicktools.preset.deselect") : t("quicktools.preset.select")}</button>
-              </div>
-              {selected && confirmation}
-            </li>;
-          })}</ul>
-          <div className="im-quick-tool-heading integration-section-heading"><h3>{t("quicktools.section.connected")}</h3></div>
-        </>}
-        {hidden.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-authorize-hint">{t("quicktools.hint.needsAuthorization", { names: hidden.map(item => item.name).join(t("approvals.decision.listSeparator")) })}</p>}
+        {grant && <div className="im-quick-tool-preview" data-testid="im-quick-chat-tool-oauth">
+          <p role="status">{t("connections.oauth.waiting")}</p>
+          {grant.url && <label>{t("connections.oauth.link")}<input readOnly value={grant.url} onFocus={event => event.target.select()} /></label>}
+          <button type="button" className="text-button" disabled={Boolean(busy)} data-testid="im-quick-chat-tool-oauth-cancel"
+            onClick={() => void perform("cancel", async () => {
+              await api(`/integrations/oauth/flows/${encodeURIComponent(grant.id)}/cancel`, {});
+              setGrant(null); await reload();
+            })}>{t("connections.oauth.cancel")}</button>
+        </div>}
         {stale.length > 0 && <p className="field-help" data-testid="im-quick-chat-tool-stale-hint">{t("quicktools.hint.stale", { names: stale.map(item => item.name).join(t("approvals.decision.listSeparator")) })}</p>}
-        {/* One way out is enough, however many reasons there are to leave. */}
-        {(hidden.length > 0 || stale.length > 0) && <p className="field-help">{openSettings}</p>}
-        {orderedConnections.length
-          ? <ul className="im-quick-tool-list">{orderedConnections.map(connection => <ChatToolRow connection={connection} agents={agents}
-            threadId={threadId} key={connection.id} busy={locked} saving={busy === connection.id}
-            onAttach={contactIds => void perform(connection.id, () => attach(connection, contactIds))} />)}</ul>
-          : <p className="field-help">{t("quicktools.empty.connected")}</p>}
+        <div ref={list} className="quick-tools-scroll" data-testid="im-quick-chat-tool-list">
+          {!!orderedConnections.length && <>
+            <h3>{t("quicktools.section.connected")}</h3>
+            <ul className="im-quick-tool-list">{orderedConnections.map(connection =>
+              <ChatToolRow connection={connection} preset={byConnection(connection)} agents={agents}
+                threadId={threadId} key={connection.id} busy={locked} saving={busy === connection.id}
+                onAttach={contactIds => void perform(connection.id, () => attach(connection, contactIds))} />)}</ul>
+          </>}
+          {(["official", "community"] as const).map(group => {
+            const options = presets.filter(preset => Boolean(preset.registry) === (group === "community"));
+            if (!options.length) return null;
+            return <section key={group}>
+              <h3>{t(group === "official" ? "catalog.official" : "catalog.community")}</h3>
+              <ul className="im-quick-tool-list im-quick-tool-presets">{options.map(preset => {
+                const open = preset.id === selectedPreset;
+                return <li key={preset.id} className="im-quick-tool-row">
+                  <div className="integration-row">
+                    <span className="integration-symbol" aria-hidden="true"><ToolIcon id={preset.id} /></span>
+                    <div className="integration-copy"><strong>{preset.name}</strong><p>{preset.description}</p>
+                      {preset.registry && <small className="tool-origin">{preset.registry.name}</small>}
+                    </div>
+                    <button type="button" className="integration-button" data-testid={`im-quick-chat-tool-preset-${preset.id}`}
+                      aria-expanded={open} disabled={locked} onClick={() => {
+                        if (tokenTimer.current) window.clearTimeout(tokenTimer.current);
+                        setError(""); setNotice(""); setErrorHint(""); setErrorCode(""); setPresetToken("");
+                        if (open || preset.auth === "oauth") setPreview(null);
+                        else review({ type: "preset", presetId: preset.id });
+                        if (preset.auth === "oauth") void perform("authorize", () => authorize(preset.id));
+                      }}>{open ? t("quicktools.preset.deselect") : preset.auth === "oauth" ? t("catalog.authorizeHere")
+                        : preset.auth === "token" ? t("catalog.byToken") : t("quicktools.preset.select")}</button>
+                  </div>
+                  {open && confirmation}
+                </li>;
+              })}</ul>
+            </section>;
+          })}
+          {!orderedConnections.length && !presets.length && source !== "custom" && <p className="field-help">{t("chatlist.empty.search")}</p>}
+        </div>
+        <div className="quick-tools-footer"><p className="field-help">{t("quicktools.scopeHint")}</p>{openSettings}</div>
         <form className="im-quick-tool-address integration-flow-input" onSubmit={event => {
           event.preventDefault();
           if (!preview || preview.type === "preset") void perform("preview", inspectAddress);

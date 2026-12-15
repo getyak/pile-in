@@ -89,6 +89,12 @@ for (const agentId of ['codex', 'claude', 'pi']) test(`${agentId}: group broker 
   assert.equal(message.contactId, f.contact.id); assert.match(message.text, /SYNTHETIC_TRIP_OK/);
   assert.equal(f.writes(), 1); assert.equal(f.requestCount(), 1);
   assert.deepEqual(f.writeIds, [f.receipt().runId]);
+  const { activity } = (await f.api('/mcp/access')).body;
+  assert.equal(activity.length, 1);
+  const run = completed.runs.find(item => item.id === f.receipt().runId);
+  assert.deepEqual(activity[0], { id: run.id, connectionId: f.connection.id, threadId: f.chat.id,
+    contactId: run.contactId, status: 'completed', at: run.finishedAt || run.startedAt || run.createdAt });
+  assert.ok(!JSON.stringify(activity).includes('SYNTHETIC_TRIP_OK'));
   await f.api(`/decisions/${decision.id}`, approve); assert.equal(f.writes(), 1);
   await f.restart(); assert.equal(f.writes(), 1);
 });

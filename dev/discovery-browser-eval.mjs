@@ -198,7 +198,11 @@ try {
     codexCommand: process.execPath,
     toolPresets: [
       { id: 'deepwiki', name: 'DeepWiki', description: '合成公开文档', type: 'mcp', url: `${providerOrigin}/mcp` },
-      { id: 'exa', name: 'Exa 搜索', description: '合成公开搜索', type: 'mcp', url: `${providerOrigin}/mcp/search` },
+      { id: 'exa', name: 'Exa 搜索', category: 'research', description: '合成公开搜索', type: 'mcp', url: `${providerOrigin}/mcp/search` },
+      { id: 'github', name: 'GitHub', description: 'Synthetic repository', type: 'mcp', category: 'development',
+        auth: 'token', url: `${providerOrigin}/mcp/private` },
+      { id: 'atlassian', name: 'Atlassian', description: 'Synthetic tasks', type: 'mcp', category: 'work', auth: 'oauth',
+        registry: { name: 'test.example/atlassian', version: '1' }, url: `${providerOrigin}/mcp/community` },
     ],
     discoverLocalAgents: async () => ({ agents: [{
       id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true },
@@ -363,6 +367,23 @@ try {
   await expect(tools.getByTestId('im-quick-chat-tool-preset-deepwiki')).toBeVisible();
   await expect(tools.getByTestId('im-quick-chat-tool-preset-exa')).toBeVisible();
   await screenshot('desktop-chat-tool-presets');
+  const chatSource = tools.getByTestId('im-quick-chat-tool-source');
+  const toolSearch = tools.getByTestId('im-quick-chat-tool-search');
+  await chatSource.selectOption('community');
+  await toolSearch.fill('Jira');
+  await expect(tools.getByTestId('im-quick-chat-tool-preset-atlassian')).toBeVisible();
+  await expect(tools.getByTestId('im-quick-chat-tool-preset-exa')).toHaveCount(0);
+  await chatSource.selectOption('official');
+  await toolSearch.fill('GitHub');
+  await tools.getByTestId('im-quick-chat-tool-preset-github').click();
+  await expect(tools.getByTestId('im-quick-chat-tool-confirm')).toBeDisabled();
+  await tools.getByTestId('im-quick-chat-tool-preset-token').fill('only-for-synthetic-preset');
+  await expect(tools.getByTestId('im-quick-chat-tool-confirm')).toBeEnabled();
+  await toolSearch.clear();
+  await chatSource.selectOption('all');
+  await expect(tools.getByTestId('im-quick-chat-tool-preset-token')).toHaveCount(0);
+  await expect(tools.getByTestId('im-quick-chat-tool-token')).toHaveValue('');
+  check('quick search filters by source and task and keeps custom and preset credentials separate');
   await paste(tools.getByTestId('im-quick-chat-tool-address'), `${providerOrigin}/mcp`);
   await expect(tools.getByTestId('im-quick-chat-tool-preview-result')).toContainText(toolName);
   const toolConfirm = tools.getByTestId('im-quick-chat-tool-confirm');
@@ -402,6 +423,18 @@ try {
   }] } }));
   await page.getByTestId('im-nav-plugins').click();
   const plugins = page.getByTestId('im-plugins');
+  await expect(plugins.getByTestId('im-plugins-all')).toHaveAttribute('aria-pressed', 'true');
+  await plugins.getByTestId('im-plugins-category-research').click();
+  await expect(plugins.getByTestId('im-plugin-mcp-exa')).toBeVisible();
+  await expect(plugins.getByTestId('im-plugin-mcp-github')).toHaveCount(0);
+  await plugins.getByTestId('im-plugins-category-any').click();
+  await plugins.getByTestId('im-plugins-source').selectOption('community');
+  await expect(plugins.getByTestId('im-plugin-mcp-atlassian')).toContainText('test.example/atlassian');
+  await plugins.getByTestId('im-plugins-source').selectOption('custom');
+  await expect(plugins.getByTestId('personal-nango-toggle')).toBeVisible();
+  await expect(plugins.getByTestId('im-plugins-add-address')).toBeVisible();
+  await plugins.getByTestId('im-plugins-history').click();
+  await expect(plugins.getByTestId('im-tool-activity')).toBeVisible();
   await plugins.getByTestId('im-plugins-saved').click();
   await expect(plugins.getByTestId('personal-nango-recovery-record-pending')).toBeVisible();
   await expect(plugins.getByTestId('personal-nango-toggle')).toBeHidden();

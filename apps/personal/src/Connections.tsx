@@ -13,8 +13,9 @@ import { localIntegrationGroup } from "./local-agent-choices.mjs";
 import { DeviceSharing } from "./DeviceSharing";
 import { RemoteNodes } from "./RemoteNodes";
 import type { ToolPreview } from "./Discovery";
-import { PluginDirectory, ToolIcon } from "./PluginDirectory";
-import { MCPAccess } from "./MCPAccess";
+import { PluginDirectory } from "./PluginDirectory";
+import { ToolIcon } from "./ToolDirectory";
+import { MCPAccess, type Catalog } from "./MCPAccess";
 import { NangoConnect, NangoSession } from "./NangoConnect";
 import { CcSwitchInventory } from "./CcSwitchInventory";
 import { containsConnectionSecret } from "./quick-discovery";
@@ -52,6 +53,25 @@ const RUN_STATES: Record<Run["status"], MessageId> = {
   completed: "timeline.run.completed", failed: "connections.run.failed", cancelled: "runs.status.cancelled", unknown: "connections.run.unknown",
 };
 const runTime = () => dateTimeFormat(activeLocale(), { month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+
+function ToolActivity({ catalog, query }: { catalog: Catalog; query: string }) {
+  useI18n();
+  const entries = (catalog.activity || []).map(item => {
+    const name = catalog.connections.find(connection => connection.id === item.connectionId)?.name;
+    const thread = catalog.threads.find(thread => thread.id === item.threadId)?.title;
+    const agent = catalog.contacts.find(contact => contact.id === item.contactId)?.name;
+    return { ...item, name, context: [thread, agent].filter(Boolean).join(" · ") };
+  }).filter(item => [item.name, item.context, t(RUN_STATES[item.status])].join(" ").toLowerCase().includes(query));
+  return <section data-testid="im-tool-activity">
+    <h2>{t("catalog.recent")}</h2>
+    {!entries.length && <p className="plugin-empty" role="status">{query ? t("chatlist.empty.search") : t("catalog.noHistory")}</p>}
+    {entries.map(item => <div key={item.id} className="tool-history-row">
+      <div><strong>{item.name}</strong><p>{item.context}</p></div>
+      <span>{t(RUN_STATES[item.status])}</span>
+      {Number.isFinite(Date.parse(item.at)) && <time dateTime={item.at}>{runTime().format(new Date(item.at))}</time>}
+    </div>)}
+  </section>;
+}
 
 function RunFact({ run }: { run?: Run }) {
   useI18n();
@@ -441,15 +461,18 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       data-testid={`personal-preset-website-${preset.id}`} title={linkLabel} aria-label={`${preset.name} · ${linkLabel}`}>
       {preset.name}<ArrowUpRight size={14} aria-hidden="true" />
     </a> : preset.name;
-    const row = <Row key={preset.id} icon={pluginSearch ? <ToolIcon id={preset.id} /> : authorized || tokenPreset ? <KeyRound size={19} /> : <Search size={19} />} name={title}
-      description={<>{preset.description}{(!directory || tokenPreset || preset.id === "gitlab") && <span className="integration-account">{preset.account}</span>}{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>{t("connections.staleAuthorization")}</span>}</>}
-      action={<>{connected ? <span className="integration-state" data-testid={`personal-preset-connected-${preset.id}`}><Check size={14} />{t("contacts.availability.ready")}</span>
-        : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? t("connections.oauth.reauthorize") : busy === "oauth" ? t("connections.oauth.preparing") : t("connections.preset.authorize")}</button>
+    const row = (manage?: () => void) => <Row key={preset.id} icon={pluginSearch ? <ToolIcon id={preset.id} /> : authorized || tokenPreset ? <KeyRound size={19} /> : <Search size={19} />} name={title}
+      description={<>{preset.description}{(!directory || preset.id === "gitlab") && <span className="integration-account">{preset.account}</span>}{preset.registry && <small className="tool-origin">{preset.registry.name} · {preset.registry.version}</small>}{stale && <span className="integration-account" data-testid={`personal-preset-stale-${preset.id}`}>{t("connections.staleAuthorization")}</span>}</>}
+      action={<>{connected ? manage ? <button type="button" className="integration-state tool-permission" data-testid={`personal-preset-connected-${preset.id}`}
+          title={t("catalog.changeScope")} aria-label={t("catalog.changeScope") + " · " + preset.name} onClick={manage}>
+          {tokenPreset ? <KeyRound size={14} /> : <Check size={14} />}{tokenPreset ? t("catalog.savedToken") : t("contacts.availability.ready")}
+        </button> : <span className="integration-state" data-testid={`personal-preset-connected-${preset.id}`}>{tokenPreset ? t("catalog.savedToken") : t("contacts.availability.ready")}</span>
+        : authorized ? <button className="integration-button" data-testid={`personal-preset-authorize-${preset.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth(preset.connectionId ? { connectionId: preset.connectionId, name: preset.name } : { presetId: preset.id }, preset.name)}>{stale ? t("connections.oauth.reauthorize") : busy === "oauth" ? t("connections.oauth.preparing") : t(directory ? "catalog.authorizeHere" : "connections.preset.authorize")}</button>
         : tokenPreset ? pluginSearch && <button className="integration-button" data-testid={`personal-preset-token-toggle-${preset.id}`}
           disabled={Boolean(busy)} aria-expanded={tokenForm === preset.id} onClick={() => {
             setTokenForm(tokenForm === preset.id ? "" : preset.id);
             setPresetTokens({});
-          }}>{tokenForm === preset.id ? t("common.cancel") : t("connections.connect")}</button>
+          }}>{tokenForm === preset.id ? t("common.cancel") : t("catalog.byToken")}</button>
         : <button className="integration-button" data-testid={`personal-preset-connect-${preset.id}`} disabled={Boolean(busy)} onClick={() => void perform(`preset-${preset.id}`, async () => { await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id })); requestBodies.current.delete(`preset-${preset.id}`); })}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button>}
         {preset.connectionId && <button className="icon-button" data-testid={`personal-preset-disconnect-${preset.id}`} aria-label={t("connections.disconnect", { name: preset.name })} disabled={Boolean(busy)} onClick={() => void perform(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))}><Unplug size={15} /></button>}</>}>
       {tokenPreset && !preset.connectionId && (!pluginSearch || tokenForm === preset.id) && <form className="connection-form integration-address-form" onSubmit={event => {
@@ -460,6 +483,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
           if (mounted.current) { setTokenForm(""); setPresetTokens(current => ({ ...current, [preset.id]: "" })); }
         });
       }}>
+        {directory && <p className="field-help">{preset.account} {website && <a className="plugin-site" href={website} target="_blank" rel="noreferrer noopener">{t("catalog.setup")}<ArrowUpRight size={12} /></a>}</p>}
         <label>{t("nodes.connect.token")}<input type="password" required autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={presetTokens[preset.id] || ""} onChange={event => setPresetTokens(current => ({ ...current, [preset.id]: event.target.value }))} data-testid={`personal-preset-token-${preset.id}`} /></label>
         <p className="field-help">{t("connections.preset.tokenHelp")}</p>
         <div className="form-actions"><button className="integration-button" data-testid={`personal-preset-token-save-${preset.id}`} disabled={Boolean(busy)}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button></div>
@@ -467,7 +491,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {!pluginSearch && website && <a className="text-button integration-entry-link" href={website} target="_blank" rel="noreferrer noopener" data-testid={`personal-preset-website-${preset.id}`}>{linkLabel}<ArrowUpRight size={13} /></a>}
       {preset.connectionId && connectionRunFact(preset.connectionId)}
     </Row>;
-    return { id: preset.id, name: preset.name, description: preset.description, saved: Boolean(preset.connectionId), row };
+    return { ...preset, saved: Boolean(preset.connectionId), row };
   });
   const missing = (catalog?.instances || []).filter(instance => !instance.service).map(instance => <div className="integration-instance" data-testid="personal-service-missing" key={instance.id}>
     <div><strong>{instance.name}</strong><p>{t("connections.instance.missing")}</p></div>
@@ -528,12 +552,13 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   }
 
   if (directory) return <PluginDirectory inputRef={directory.search} presets={presets} contacts={directory.contacts}
-    onDiscover={directory.onDiscover} hasConnections={data.connections.some(item => item.type === "mcp" && !item.nativeService)}
-    custom={custom.filter(item => item.type === "mcp" && !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, row: customRow(item) }))}
+    onDiscover={directory.onDiscover}
+    custom={custom.filter(item => item.type === "mcp" && !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, row: () => customRow(item) }))}
     loading={loading} busy={Boolean(busy)} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
     form={manual === "mcp" && <>{addressForm}{authorizeAddress}</>}
     nango={showAdd => <NangoConnect showAdd={showAdd} onConnected={() => refresh()} refreshToken={data.connections} />}
-    access={query => <MCPAccess refreshToken={data.connections} query={query} />}
+    access={(query, history) => <MCPAccess refreshToken={data.connections} query={query}
+      history={history ? catalog => <ToolActivity catalog={catalog} query={query} /> : undefined} />}
     onRefresh={() => void perform("refresh", () => refresh(true), false)}
     feedbackKey={JSON.stringify([notice, error, flow?.progress.state, oauth?.progress.state, removalWarnings.length])}
     feedback={<>{feedback}{warnings}{authorization}</>} />;
@@ -590,7 +615,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {manual === "mcp" && addressForm}
       {authorizeAddress}
       <NangoConnect onConnected={() => refresh()} refreshToken={data.connections} />
-      {presets.map(item => item.row)}
+      {presets.map(item => item.row())}
       {authorization}
       {customRows("mcp")}
       {warnings}

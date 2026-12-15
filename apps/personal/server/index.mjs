@@ -478,14 +478,15 @@ export async function createPersonalServer(options = {}) {
   };
   const readToolPresets = () => {
     const connections = store.list('connection').filter(item => item.type === 'mcp');
-    return presets.map(({ id, name, description, account, url, auth = 'none', website }) => {
+    return presets.map(({ id, name, description, account, url, auth = 'none', website, category, registry }) => {
       // A hand-added connection stores the normalized address, which may differ
       // from the preset's literal one by a trailing slash.
       let endpoint = url;
       try { endpoint = integrationURL(url); } catch { /* an unusable preset address never matches */ }
-      const connected = connections.find(item => item.url === endpoint);
+      const connected = connections.find(item => item.url === endpoint && (auth !== 'token' || item.credentialRef));
       const authorization = authorizationState(connected);
       return { id, name, description, account, auth, ...(website ? { website } : {}),
+        ...(category && { category }), ...(registry && { registry: { name: registry.name, version: registry.version } }),
         connectionId: connected?.id ?? null,
         ...(authorization ? { authorization } : {}) };
     });
