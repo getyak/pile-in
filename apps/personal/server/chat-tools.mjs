@@ -117,7 +117,7 @@ export class ChatTools {
     return target;
   }
   ownerGroup(context, target) {
-    return !context.thread.sharedAgent && this.adopted(context.contact) && this.ownerAgentAudience(context.audienceIds) && target?.kind === 'group' && !agentPair(target) && !target.purpose && !target.taskTeam && target.memberIds.includes('self');
+    return !context.thread.sharedAgent && this.adopted(context.contact) && this.ownerAgentAudience(context.audienceIds) && target?.kind === 'group' && !agentPair(target, this.store) && !target.purpose && !target.taskTeam && target.memberIds.includes('self');
   }
   directoryRoom(context, targetId) {
     const target = this.store.get('thread', targetId || context.thread.id);
@@ -208,7 +208,7 @@ export class ChatTools {
     if (name === 'list_contacts') return { contacts: this.store.list('contact').filter(c => (!context.thread.sharedAgent || context.audienceIds.includes(c.id)) && this.adopted(c) && (!args.query || lower(`${c.name} ${c.handle}`).includes(lower(args.query)))).slice(0, 100).map(c => this.publicContact(c)) };
     if (name === 'list_rooms') {
       let rooms = this.store.list('thread').filter(t => {
-        if (agentPair(t)) return false;
+        if (agentPair(t, this.store)) return false;
         try { this.directoryRoom(context, t.id); return !args.query || lower(t.title).includes(lower(args.query)); } catch { return false; }
       });
       if (args.after) { const index = rooms.findIndex(t => t.id === args.after); if (index < 0) fail('invalid_cursor', t('serverchat.chattools.roomCursorOutOfRange'), 400); rooms = rooms.slice(index + 1); }
@@ -318,7 +318,7 @@ export class ChatTools {
     }
     if (name === 'add_room_member') {
       this.requireContact(args.contactId, true);
-      if (target.kind !== 'group' || agentPair(target)) fail('group_required', t('serverchat.chattools.groupRequired'), 400);
+      if (target.kind !== 'group' || agentPair(target, this.store)) fail('group_required', t('serverchat.chattools.groupRequired'), 400);
       if (target.memberIds.includes(args.contactId)) fail('already_member', t('serverchat.chattools.alreadyMember'), 409);
       if (args.version !== undefined && target.version !== args.version) fail('version_conflict', t('serverchat.chattools.groupChanged'), 409);
     }
@@ -333,6 +333,7 @@ export class ChatTools {
     }
     const affected = [...new Set([...memberIds, ...(name === 'add_room_member' ? [args.contactId] : [])])];
     return { name, input, ...(ownerQuote && { ownerQuote }), ...(task ? { task } : {}), ...(fileSources.length ? { fileSources } : {}), ...(generatedFiles.length ? { generatedFiles } : {}), actorId: actor.id, actorName: actor.name, source: this.snapshot(context.thread),
+      ...(name === 'send_direct_message' && { directThreadId: findAgentDirect(this.store, actor.id, args.contactId, context.thread.id)?.id }),
       target: target ? { ...this.snapshot(target), version: target.version } : null,
       identities: Object.fromEntries(affected.map(id => [id, this.identity(id)])), artifactReads, reads: structuredClone(this.store.require('thread', context.thread.id).runs.find(r => r.id === context.run.id).chatToolReads || []),
       preview: { params: { arguments: { 操作: { create_room: task ? '临时组队并开始' : '创建群聊', add_room_member: '添加群成员', send_message: '发送群消息', send_direct_message: '发送给伙伴（本人可见）' }[name],
@@ -413,8 +414,12 @@ export class ChatTools {
       else if (action.name === 'create_room') target = this.messenger.createChat({ kind: 'group', title: action.input.name, memberIds: Object.keys(action.identities) });
       else if (action.name === 'send_direct_message') {
         const peerId = action.input.contactId;
-        target = findAgentDirect(this.store, action.actorId, peerId, thread.id) ||
-          this.messenger.createAgentDirect(action.actorId, peerId);
+        target = findAgentDirect(this.store, action.actorId, peerId, thread.id, action.directThreadId);
+        if (!target && action.directThreadId) {
+          if (action.fileSources?.length || action.generatedFiles?.length) fail('attachment_chat_scope', t('serverchat.chattools.attachmentLocalOnly'));
+          fail('chat_scope_changed', t('serverchat.chattools.targetGroupChanged'));
+        }
+        target ??= this.messenger.createAgentDirect(action.actorId, peerId);
         this.assertLocalTarget(target);
       } else target = this.store.require('thread', action.target.roomId);
       if (action.name === 'add_room_member') target = this.messenger.updateChat(target.id, { version: target.version, memberIds: [...target.memberIds, action.input.contactId] });

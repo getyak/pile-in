@@ -484,7 +484,7 @@ export class Messenger {
 
   updateChat(threadId, body) {
     const thread = this.store.require('thread', threadId);
-    if (thread.kind !== 'group' || agentPair(thread)) fail(t('serverchat.group.membersOnly'));
+    if (thread.kind !== 'group' || agentPair(thread, this.store)) fail(t('serverchat.group.membersOnly'));
     if (thread.taskTeam?.finishedAt || (thread.taskTeam && body.memberIds && !isDeepStrictEqual(this.members(body.memberIds, threadId).sort(), [...thread.memberIds].sort()))) {
       fail(t('serverchat.team.membersLocked'), 409, 'task_team_scope');
     }
@@ -649,6 +649,7 @@ export class Messenger {
         participantMemberships: structuredClone(thread.members),
         participantSnapshot: thread.memberIds.map(x => { const { instructions: _instructions, ...peer } = identity(this.store.require('contact', x)); return peer; }),
         conversationSnapshot: { kind: thread.kind, title: thread.title, version: thread.version,
+          ...(agentPair(thread, this.store) && { agentDirect: { ownerVisible: true, fixedMembership: true } }),
           ...(!deviceRequest && thread.kind === 'direct' && contact.systemRole === 'guide' ? { guide: this.options.guideContext?.() } : {}),
           attention: { addressedContactIds: thread.memberIds.filter(contactId => {
             const member = this.store.require('contact', contactId);

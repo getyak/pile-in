@@ -489,6 +489,8 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   const menuChat = menu && byId.get(menu.id);
   const menuKey = menuChat ? syncedKey(menuChat) : undefined;
   const menuReadKey = menuChat ? readKey(menuChat) : undefined;
+  const readTargets = menuChat && (chatHasUnread(menuChat) && menuChat.pairKey
+    ? pairs.get(menuChat.pairKey)?.filter(chatHasUnread) : undefined) || (menuChat ? [menuChat] : []);
   const readError = reading?.error || localReading?.error;
   return <>
     {saveError && <p className="im-list-note" role="status">{t("chatlist.note.pinSaveFailed")}</p>}
@@ -511,13 +513,16 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
     }}><button role="menuitem" data-testid="im-menu-pin" disabled={awaitingRegistration(menuChat) || organization?.pending.has(menuKey ?? "")}
       onClick={() => { void changePin(menuChat); closeMenu(true); }}>{pinnedIds.has(menu.id) ? <PinOff size={16} /> : <Pin size={16} />}{pinnedIds.has(menu.id) ? t("chatlist.menu.unpin") : t("chatlist.menu.pin")}</button>
     {(menuReadKey || menuChat.localRead && localReading) && <button role="menuitem" data-testid={chatHasUnread(menuChat) ? "im-menu-mark-read" : "im-menu-mark-unread"}
-      disabled={reading?.pending.has(menuReadKey ?? "")} onClick={() => {
+      disabled={readTargets.some(chat => reading?.pending.has(readKey(chat) ?? ""))} onClick={() => {
         const unread = !chatHasUnread(menuChat);
-        if (menuReadKey && reading) {
-          void reading.mark(menuReadKey, unread, menuChat.readSequence).then(saved => {
-            if (saved && !unread && menuChat.localRead) void localReading?.mark(menuChat.id, false, menuChat.readHeadMessageId);
-          });
-        } else void localReading?.mark(menuChat.id, unread, menuChat.readHeadMessageId);
+        for (const chat of readTargets) {
+          const key = readKey(chat);
+          if (key && reading) {
+            void reading.mark(key, unread, chat.readSequence).then(saved => {
+              if (saved && !unread && chat.localRead) void localReading?.mark(chat.id, false, chat.readHeadMessageId);
+            });
+          } else void localReading?.mark(chat.id, unread, chat.readHeadMessageId);
+        }
         closeMenu(true);
       }}>{chatHasUnread(menuChat) ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
     {menuKey && organization && <button role="menuitem" data-testid="im-menu-archive" disabled={awaitingRegistration(menuChat) || organization.pending.has(menuKey)}

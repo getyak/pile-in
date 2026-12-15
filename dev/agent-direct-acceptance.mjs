@@ -58,6 +58,11 @@ try {
   await expect(images).toHaveCount(2);
   expect(await images.first().getAttribute('src')).toBe(await images.last().getAttribute('src'));
   await expect(test('im-chat-' + source.id)).toContainText('已保存到 Codex ↔ Pi');
+  await expect(test('im-unread-' + chat.id)).toHaveCount(1);
+  await test('im-chat-' + chat.id).click({ button: 'right' });
+  await test('im-menu-mark-read').click();
+  await expect(test('im-unread-' + chat.id)).toHaveCount(0);
+  await expect(test('im-unread-' + old.id)).toHaveCount(0);
   await page.screenshot({ path: join(output, 'pair.png') });
   await test('im-agent-dm-history').click();
   await expect(test('im-chat-' + old.id)).toContainText('Earlier conversation');
@@ -68,6 +73,14 @@ try {
   await page.setViewportSize({ width: 375, height: 690 });
   await expect(test('im-chat-info')).toBeInViewport();
   await page.screenshot({ path: join(output, 'narrow.png') });
+  // Simulate a legacy v1 room that issued an invite before anyone joined.
+  store.put('play_room', { id: 'old-share', threadId: old.id, state: 'published',
+    participants: [], agents: [], expiresAt: '2099-01-01T00:00:00Z' });
+  await page.goto(base + '/?thread=' + old.id);
+  await expect(test('im-chat-' + old.id)).toContainText('Pi → Codex');
+  await expect(test('im-chat-' + chat.id)).toContainText('Codex ↔ Pi');
+  await expect(test('group-sharing-open')).toHaveCount(1);
+  await expect(test('im-chat-info').getByTestId('im-agent-pair')).toHaveCount(0);
   expect(errors).toEqual([]);
 } finally {
   await browser?.close();

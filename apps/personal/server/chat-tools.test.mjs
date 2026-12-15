@@ -314,6 +314,35 @@ test('opposite Agent DM directions reuse a private pair, keep sender portraits a
   assert.equal(saved.decisions[0].result.agentsWoken, false);
 });
 
+test('legacy sharing excludes even an unchanged pair from private delivery and leaves invitation management available', t => {
+  const f = fixture(t);
+  const legacy = f.messenger.createAgentDirect('planner', 'writer');
+  const pending = f.call('send_direct_message', { contactId: 'writer', text: 'before sharing' });
+  const room = { id: 'shared', threadId: legacy.id, state: 'published', scopeVersion: 1, participants: [], expiresAt: '2099-01-01T00:00:00Z' };
+  f.store.put('play_room', room);
+  assert.throws(() => f.approve(pending), { code: 'chat_scope_changed' });
+  f.approve(f.call('send_direct_message', { contactId: 'writer', text: 'private' }));
+  f.store.put('play_room', { ...room, closedAt: new Date().toISOString() });
+  f.store.put('thread', { ...legacy, updatedAt: '2099-01-01T00:00:00Z' });
+  f.approve(f.call('send_direct_message', { contactId: 'writer', text: 'still private' }));
+  assert.ok(f.call('list_rooms').rooms.some(item => item.id === legacy.id));
+  assert.equal(f.store.require('thread', legacy.id).messages.length, 0);
+  const pair = f.store.list('thread').find(item => item.agentDirect && item.id !== legacy.id);
+  assert.deepEqual(pair.messages.map(item => item.text), ['private', 'still private']);
+});
+
+test('collaboration participants cannot expand a private pair even through an older pending request', t => {
+  const f = fixture(t), creation = new CreationService(f.store, { chatTools: f.tools });
+  const thread = f.messenger.createAgentDirect('planner', 'writer');
+  const input = { capability: 'participant', contactId: 'hidden', paths: ['test.md'] };
+  assert.throws(() => creation.requestPermission({ threadId: thread.id }, input), { code: 'agent_direct_private' });
+  f.store.put('capability_grant', { id: 'grant', state: 'active', expiresAt: Date.now() + 60000, extraReads: [] });
+  f.store.put('collaboration', { id: 'work', threadId: thread.id, grantId: 'grant' });
+  f.store.put('capability_request', { ...input, id: 'request', threadId: thread.id, workId: 'work', version: 1, state: 'pending' });
+  assert.throws(() => creation.decidePermission('request', { version: 1, choice: 'approve', clientId: 'approve-request' }), { code: 'agent_direct_private' });
+  assert.deepEqual(f.store.require('thread', thread.id).memberIds, thread.memberIds);
+});
+
 test('earlier directional records remain intact and normal three-person groups are never selected for DMs', t => {
   const f = fixture(t);
   const pair = f.messenger.createAgentDirect('planner', 'writer');

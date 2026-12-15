@@ -679,7 +679,8 @@ export async function createPersonalServer(options = {}) {
   };
   const projectTimeline = thread => {
     const cards = creation.forThread(thread.id);
-    return { creation: cards, timelineOrder: store.conversationOrder.project(thread, cards) };
+    return { ...(thread.agentDirect && !agentPair(thread, store) && { agentDirect: undefined }),
+      creation: cards, timelineOrder: store.conversationOrder.project(thread, cards) };
   };
   const localTextSendReceipt = 'local_text_send_receipt';
   const recordChatSend = (result, originalLength, clientId) => {
@@ -1449,7 +1450,7 @@ export async function createPersonalServer(options = {}) {
           workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
             guideThreadId: store.get('setting', 'roomie')?.threadId ?? guideState?.threadId },
           threads: store.list('thread').filter(visibleThread).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(thread => { const { id: threadId, title, status, summary, updatedAt, kind, memberIds, version, groupAvatar, messages, decisions } = thread;
-            const pair = agentPair(thread);
+            const pair = agentPair(thread, store);
             const last = pair ? messages.findLast(message => message.chatActionReceipt?.threadId !== threadId) : messages.at(-1);
             return { ...(pair && { agentDirect: thread.agentDirect }), id: threadId, title, status, summary, updatedAt,
             conversationPreferenceKey: mobileCompanion?.conversationPreferenceKey(thread),
