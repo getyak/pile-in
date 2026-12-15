@@ -12,6 +12,7 @@ import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStat
 import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { Avatar } from "./ContactAvatar";
+import { agentPair, messageSender, pairTitle } from "./AgentDirect";
 import { canContinueCodexChat, runLabel, runRecovery } from "./ConversationDetails";
 import { conversationRows, type ConversationRow, type PendingConversationMessage } from "./conversation-rows";
 import { CreationTimelineCard } from "./CreationCard";
@@ -67,7 +68,8 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+export function ConversationTimeline({ directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+  directTitles?: ReadonlyMap<string, string>;
   directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
   viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
@@ -246,20 +248,37 @@ export function ConversationTimeline({ thread, directoryRecovery, directoryFailu
   </>;
   // Only a temporary task team renders a card, so only its decision may hide the matching completion receipt.
   const cardTeamIds = new Set(thread.decisions.filter(decision => decision.taskTeamDraft).map(decision => decision.result?.threadId).filter((id): id is string => Boolean(id)));
+  const pair = agentPair(thread);
   const request = (decision: Decision) => {
     const run = thread.runs.find(item => item.id === decision.runId);
     const approval = { ...decision, contact: (decision as Approval).contact || run?.contactSnapshot || null } as Approval;
     const person = approvalContact(approval, contacts), sender = approvalSender(approval, person);
-    return <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{isUnknownSender(sender.name) ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
+    const card = <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{isUnknownSender(sender.name) ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
+    const result = decision.kind === "chat_action" && decision.result;
+    if (!result || !result.messageId || !(result.directTo || directTitles?.has(result.threadId) || (pair && result.threadId === thread.id))) return card;
+    return <details key={decision.id} className="im-agent-review" data-testid="im-agent-dm-review">
+      <summary>{t("timeline.agentDM.details")} · {pair && result.threadId === thread.id ? pairTitle(pair, contacts) : directTitles?.get(result.threadId) ?? result.title}</summary>
+      {card}
+    </details>;
   };
   const resultArtifacts = onReadArtifact ? new Map(thread.artifacts.map(artifact => [artifact.id, artifact])) : undefined;
   const bubble = (message: Message, run?: Run, preview = false, sourceMessageId?: string) => {
+    const receipt = message.chatActionReceipt;
+    if (ownerControls && viewerId === "self" && receipt?.messageId && (receipt.directTo || directTitles?.has(receipt.threadId) || (pair && receipt.threadId === thread.id))) {
+      if (receipt.threadId === thread.id) return null;
+      return <div className="im-agent-receipt" data-testid="im-agent-dm-receipt">
+        <span>{t("timeline.agentDM.saved", { title: directTitles?.get(receipt.threadId) ?? receipt.title })}</span>
+        {onOpenChat && <button className="im-text-button" type="button" onClick={() => onOpenChat(receipt.threadId)}
+          data-testid="im-agent-dm-open">{t("timeline.agentDM.open")}</button>}
+      </div>;
+    }
     if (message.taskTeamReceipt) return <TaskCard receipt={message.taskTeamReceipt} contacts={contacts} refreshToken={thread.updatedAt}
       onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />;
     if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? t("timeline.groupCard.pending") : message.groupCard.state === "published" ? t("timeline.groupCard.published") : t("timeline.groupCard.joined")}</span><small>{t("timeline.groupCard.open")}</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
     const current = contacts.find(contact => contact.id === message.contactId);
-    const sender = message.contactSnapshot ? { ...message.contactSnapshot, avatar: message.contactSnapshot.avatar ?? null, ...(run?.connectionId ? originalAvatar(run) : {}) } : current;
+    const portrait = messageSender(message, current);
+    const sender = portrait && run?.connectionId ? { ...portrait, ...originalAvatar(run) } : portrait;
     const replyId = message.replyTo || sourceMessageId;
     const reply = replyId ? messagesById.get(replyId) : undefined;
     const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";

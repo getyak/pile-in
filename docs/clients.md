@@ -1,5 +1,9 @@
 # Clients: screens, behaviour and test ids
 
+## Personal desktop Agent DMs
+
+The conversation list and header share `im-agent-pair`. Use `im-agent-dm-history` to switch between preserved legacy directions. Completed approvals expand under `im-agent-dm-review`. The source status `im-agent-dm-receipt` offers `im-agent-dm-open` to open the destination. The destination has no group invite or membership editor. Run `pnpm --filter @agentstudio/personal build && node dev/agent-direct-acceptance.mjs` for an isolated browser check with synthetic records at two viewport sizes.
+
 ## Native iPhone client
 
 Long-press a text message and use `room-message-select-text` to select a range locally, or `room-message-copy` to copy the whole message. Friend and Agent replies both show a removable quote. Agent quotes are serialized as Markdown only when preparing the outgoing message. Text bubbles use the same shape and background across chat kinds.

@@ -1,3 +1,4 @@
+import { agentPair } from './agent-direct.mjs';
 import { t } from './i18n.mjs';
 import { randomBytes } from 'node:crypto';
 import { Playrooms } from './playrooms.mjs';
@@ -48,6 +49,7 @@ export class GroupSharing extends Playrooms {
   prepare(threadId, body, inTransaction = false) {
     groupFields(body, ['clientId', 'brief', 'hostName', 'agents', 'maxGuests', 'maxTurns', 'ttlHours', 'template']);
     const thread = this.member(threadId, 'self');
+    if (agentPair(thread, this.store)) groupError(403, 'agent_direct_private', t('serveractions.membership'));
     if (thread.taskTeam) groupError(409, 'task_team_private', t('serveractions.privateTeam'));
     if (!Array.isArray(body.agents) || body.agents.length > 10) groupError(400, 'invalid_agents', t('serveractions.publicLimit'));
     const agents = body.agents.map(item => {
@@ -88,6 +90,7 @@ export class GroupSharing extends Playrooms {
     let published = false;
     const effect = () => {
       const current = this.store.require('play_room', room.id), thread = this.member(threadId, 'self');
+      if (agentPair(thread, this.store)) groupError(403, 'agent_direct_private', t('serveractions.membership'));
       if (current.version !== body.version) groupError(409, 'version_conflict', t('serveractions.groupRefresh'));
       if (current.state !== 'draft') groupError(409, 'already_published', t('serveractions.inviteOpen'));
       for (const agent of current.agents) this.validateAgent(thread, agent);

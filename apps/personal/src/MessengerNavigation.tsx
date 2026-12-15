@@ -5,6 +5,7 @@ import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, Check,
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { contactPresenceBadge } from "./contact-presence";
+import { AgentPairAvatar, agentPair, pairTitle } from "./AgentDirect";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
@@ -178,6 +179,7 @@ export type ConversationEntry = {
   readHeadMessageId?: string;
   localRead?: boolean;
   manualUnread?: boolean;
+  pairKey?: string;
   kind?: "group" | "agent" | "human"; participantKinds?: Contact["kind"][]; updatedAt: number;
   contact?: AvatarContact; members?: AvatarContact[]; portrait?: ReactNode; online?: boolean; preview?: string; fallback?: string;
   status?: ThreadSummary["status"]; attentionKind?: ThreadSummary["attentionKind"]; unreadCount?: number; unread?: boolean; pendingApprovals?: number; encrypted?: boolean;
@@ -195,8 +197,8 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-export function ConversationList({ showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
-  showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
+export function ConversationList({ directTitles, showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
+  directTitles?: ReadonlyMap<string, string>; showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   search: string; filter: string; selected: string | null; loading: boolean;
   onOpen: (id: string) => Promise<boolean> | void; onNew: () => void; notifications?: ConversationNotifications;
   organization?: ConversationOrganization;
@@ -228,15 +230,19 @@ export function ConversationList({ showArchive = false, threads, contacts, other
       return person ? [person] : [];
     });
     const contact = chat.kind === "direct" ? participants[0] : undefined;
+    const pair = agentPair(chat);
+    const savedTo = chat.lastMessage?.actionTargetId && directTitles?.get(chat.lastMessage.actionTargetId);
+    const sender = pair && chat.lastMessage?.contactId && contactById.get(chat.lastMessage.contactId);
     return {
-      id: chat.id, testId: `im-chat-${chat.id}`, title: contact?.name || chat.title,
+      id: chat.id, testId: `im-chat-${chat.id}`, title: pair ? pairTitle(pair, contacts) : contact?.name || chat.title,
+      ...(pair && { pairKey: JSON.stringify(pair), portrait: <AgentPairAvatar ids={pair} contacts={contacts} /> }),
       preferenceKey: chat.conversationPreferenceKey,
       preferenceReady: chat.conversationPreferenceReady,
       searchTerms: `${contact?.sourceName || ""} ${chat.title} ${chat.lastMessage?.text || chat.summary}`,
-      kind: chat.kind === "group" ? "group" : contact?.kind, updatedAt: Date.parse(chat.updatedAt),
+      kind: pair ? "agent" : chat.kind === "group" ? "group" : contact?.kind, updatedAt: Date.parse(chat.updatedAt),
       contact, participantKinds: participants.map(person => person.kind),
       members: chat.kind === "group" ? groupAvatarMembers(chat.memberIds, contacts) : undefined,
-      preview: chat.lastMessage?.text, fallback: t("chatlist.fallback.start"), status: chat.status,
+      preview: savedTo ? t("timeline.agentDM.saved", { title: savedTo }) : sender && chat.lastMessage?.text ? `${sender.name}: ${chat.lastMessage.text}` : chat.lastMessage?.text, fallback: t("chatlist.fallback.start"), status: chat.status,
       unreadCount: reading?.unreadCount(chat.conversationPreferenceKey, chat.readSequence, chat.readBaseline, chat.unreadCount) ?? chat.unreadCount,
       readSequence: chat.readSequence, readHeadMessageId: chat.readHeadMessageId, localRead: true,
       pendingApprovals: chat.pendingApprovals, attentionKind: chat.attentionKind,
@@ -264,7 +270,7 @@ export function ConversationList({ showArchive = false, threads, contacts, other
     : (b.updatedAt || 0) - (a.updatedAt || 0);
   const query = search.trim().toLowerCase();
   const grid = !query && !showArchive && filter === "all";
-  const chats = allConversations.filter(chat => {
+  const filtered = allConversations.filter(chat => {
     if (showArchive !== Boolean(preference(chat)?.archived)) return false;
     if (!`${chat.title} ${chat.searchTerms || ""}`.toLowerCase().includes(query)) return false;
     switch (filter) {
@@ -277,6 +283,25 @@ export function ConversationList({ showArchive = false, threads, contacts, other
       default: return true;
     }
   });
+  // Old clients created one room per direction. Keep preference keys and
+  // read cursors per record. Combine counts only for the visible preview.
+  const pairs = new Map<string, ConversationEntry[]>();
+  const chats: ConversationEntry[] = [];
+  for (const chat of filtered) {
+    if (!chat.pairKey) chats.push(chat);
+    else {
+      const entries = pairs.get(chat.pairKey) || [];
+      entries.push(chat);
+      pairs.set(chat.pairKey, entries);
+    }
+  }
+  for (const entries of pairs.values()) {
+    const primary = entries.find(chat => attentionLabel(chat)) || entries.find(chat => pinnedIds.has(chat.id)) ||
+      entries.find(chat => chat.selected) || entries.find(chatHasUnread) || entries[0]!;
+    chats.push({ ...primary, selected: entries.some(chat => chat.selected),
+      unreadCount: entries.reduce((n, chat) => n + (chat.unreadCount || 0), 0),
+      manualUnread: entries.some(chat => chat.manualUnread) });
+  }
   const byId = new Map(chats.map(chat => [chat.id, chat]));
   const accountPins = chats.filter(chat => preference(chat)?.pinned).sort(compare);
   const localPins = pins.flatMap(id => {
@@ -464,6 +489,8 @@ export function ConversationList({ showArchive = false, threads, contacts, other
   const menuChat = menu && byId.get(menu.id);
   const menuKey = menuChat ? syncedKey(menuChat) : undefined;
   const menuReadKey = menuChat ? readKey(menuChat) : undefined;
+  const readTargets = menuChat && (chatHasUnread(menuChat) && menuChat.pairKey
+    ? pairs.get(menuChat.pairKey)?.filter(chatHasUnread) : undefined) || (menuChat ? [menuChat] : []);
   const readError = reading?.error || localReading?.error;
   return <>
     {saveError && <p className="im-list-note" role="status">{t("chatlist.note.pinSaveFailed")}</p>}
@@ -486,13 +513,16 @@ export function ConversationList({ showArchive = false, threads, contacts, other
     }}><button role="menuitem" data-testid="im-menu-pin" disabled={awaitingRegistration(menuChat) || organization?.pending.has(menuKey ?? "")}
       onClick={() => { void changePin(menuChat); closeMenu(true); }}>{pinnedIds.has(menu.id) ? <PinOff size={16} /> : <Pin size={16} />}{pinnedIds.has(menu.id) ? t("chatlist.menu.unpin") : t("chatlist.menu.pin")}</button>
     {(menuReadKey || menuChat.localRead && localReading) && <button role="menuitem" data-testid={chatHasUnread(menuChat) ? "im-menu-mark-read" : "im-menu-mark-unread"}
-      disabled={reading?.pending.has(menuReadKey ?? "")} onClick={() => {
+      disabled={readTargets.some(chat => reading?.pending.has(readKey(chat) ?? ""))} onClick={() => {
         const unread = !chatHasUnread(menuChat);
-        if (menuReadKey && reading) {
-          void reading.mark(menuReadKey, unread, menuChat.readSequence).then(saved => {
-            if (saved && !unread && menuChat.localRead) void localReading?.mark(menuChat.id, false, menuChat.readHeadMessageId);
-          });
-        } else void localReading?.mark(menuChat.id, unread, menuChat.readHeadMessageId);
+        for (const chat of readTargets) {
+          const key = readKey(chat);
+          if (key && reading) {
+            void reading.mark(key, unread, chat.readSequence).then(saved => {
+              if (saved && !unread && chat.localRead) void localReading?.mark(chat.id, false, chat.readHeadMessageId);
+            });
+          } else void localReading?.mark(chat.id, unread, chat.readHeadMessageId);
+        }
         closeMenu(true);
       }}>{chatHasUnread(menuChat) ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
     {menuKey && organization && <button role="menuitem" data-testid="im-menu-archive" disabled={awaitingRegistration(menuChat) || organization.pending.has(menuKey)}

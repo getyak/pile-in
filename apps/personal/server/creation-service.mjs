@@ -1,3 +1,4 @@
+import { agentPair } from './agent-direct.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { APIError, id, now, digest } from './store.mjs';
 import { ArtifactStore } from './artifact-store.mjs';
@@ -468,9 +469,15 @@ export class CreationService {
     for (const entry of work) this.store.put('collaboration', { ...entry, publishRevoked: true });
     this.notify({ threadId }); return link;
   }
+  assertParticipantScope(thread, contactId) {
+    if (agentPair(thread, this.store) && !thread.memberIds.includes(contactId)) {
+      fail(409, 'agent_direct_private', t('serveractions.membership'));
+    }
+  }
   requestPermission(context, input) {
     if (input.capability !== 'artifact_read' && !input.paths?.length) fail(400, 'invalid_request', t('serverrun.creation.permission.pathRequired'));
     if (input.capability === 'participant' && !input.contactId) fail(400, 'invalid_request', t('serverrun.creation.permission.peerRequired'));
+    if (input.capability === 'participant') this.assertParticipantScope(this.store.require('thread', context.threadId), input.contactId);
     const artifactId = input.artifactId || (context.grantId ? this.grant(context).artifactId : null);
     const target = this.store.get('contact', input.contactId || context.contactId);
     const request = { id: id('permission'), threadId: context.threadId, runId: context.runId, workId: context.workId || null, requestedBy: context.contactId,
@@ -516,6 +523,7 @@ export class CreationService {
           if (!grant || !work) fail(400, 'invalid_request', t('serverrun.creation.permission.planRequired'));
           if (grant.extraReads.length || work.inputs?.sources?.length) fail(409, 'source_review_required', t('serverrun.creation.permission.extraSourcesUsed'));
           const contact = this.store.require('contact', request.contactId), thread = this.store.require('thread', work.threadId);
+          this.assertParticipantScope(thread, contact.id);
           if (contact.kind !== 'agent' || !['codex', 'pi'].includes(contact.binding?.localAgentId) || contact.version !== request.targetBinding?.version || contact.binding.localAgentId !== request.targetBinding?.localAgentId) fail(409, 'binding_changed', t('serverrun.creation.permission.bindingChanged'));
           const base = this.store.require('contact', `agent_${contact.binding.localAgentId}`);
           const participant = { contactId: contact.id, localAgentId: contact.binding.localAgentId, contactSnapshot: { id: contact.id, name: contact.name, handle: contact.handle, description: contact.description, instructions: contact.instructions, version: contact.version }, executionSnapshot: resolveExecution(base.profile, contact.configuration || {}), writePaths: request.paths };
