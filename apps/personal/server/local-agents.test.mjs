@@ -797,10 +797,14 @@ test('desktop snapshots withhold the old account balance and proof during a slow
       assert.ok(res.ok, path + ' returned ' + res.status);
       return res.json();
     };
-    await api('contacts/local', { agentIds: ['codex'], clientId: 'private-abc-test' });
+    const body = { agentIds: ['codex'], clientId: 'private-abc-test' };
+    await api('contacts/local', body);
+    assert.deepEqual(server.store.replay('contacts:local:add', body.clientId, body).value, { contactIds: ['agent_codex'] });
     const a = await api('contacts/agent_codex/info', {});
     assert.equal(a.agentInfo.quota.credits.balance, '12.50');
     assert.equal(a.presence.state, 'online');
+    const legacy = { ...body, clientId: 'private-legacy-test' };
+    server.store.idempotent('contacts:local:add', legacy.clientId, legacy, () => ({ contacts: [a] }));
     assert.equal(server.store.require('contact', 'agent_codex').quota, null);
     await login('B');
     f.deps.env.LOCAL_AGENT_FIXTURE = JSON.stringify({ probeDelayMs: 800 });
@@ -816,6 +820,11 @@ test('desktop snapshots withhold the old account balance and proof during a slow
     assert.notEqual(a.execution.configurationVersion, b.execution.configurationVersion);
     assert.ok(!b.lastReplyAt && !b.replyCheck && !b.agentInfo.quota.credits);
     const before = f.calls.length;
+    for (const input of [body, legacy]) {
+      const replay = (await api('contacts/local', input)).contacts[0];
+      assert.equal(replay.execution.configurationVersion, b.execution.configurationVersion);
+      assert.ok(!replay.replyCheck && !replay.lastReplyAt && !replay.agentInfo.quota.credits);
+    }
     await api('contacts');
     await api('integrations');
     assert.equal(f.calls.length, before);

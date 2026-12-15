@@ -166,7 +166,11 @@ export class LocalAgentRegistration {
 
   read(value) {
     if (value.failure) throw new APIError(value.failure.status, value.failure.code, value.failure.message);
-    return value;
+    if (value.pending) return value;
+    // A receipt proves adoption, never the current account. Older releases
+    // persisted projections, so replay just their IDs through today's scope.
+    const ids = value.contactIds || value.contacts.map(contact => contact.id);
+    return { contacts: ids.map(id => this.messenger.publicContact(this.store.require('contact', id))) };
   }
 
   async verify(input, ids, signal) {
@@ -217,7 +221,7 @@ export class LocalAgentRegistration {
     if (JSON.stringify(fresh.candidates) !== JSON.stringify(candidates)) throw problem('changed');
     if (signal.aborted) throw problem('cancelled');
     const receipt = store.idempotent(route, input.clientId, input, () => ({
-      contacts: messenger.addLocalAgents(input, fresh.detected, checks),
+      contactIds: messenger.addLocalAgents(input, fresh.detected, checks).map(contact => contact.id),
     }));
     this.changed();
     return receipt;

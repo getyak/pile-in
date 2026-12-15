@@ -211,6 +211,7 @@ function Messenger() {
   const [serviceOpeners, setServiceOpeners] = useState<Record<string, string>>({});
   const [connected, setConnected] = useState(false), [loading, setLoading] = useState(true);
   const officialWelcome = useOfficialWelcome(connected && data?.workspace?.guide?.communityWelcome === true, matrix.snapshot, matrix.act);
+  const [inventoryRevision, setInventoryRevision] = useState<string | null>(null);
   const [contactsObserved, setContactsObserved] = useState(false);
   const contacts = useMemo(() => contactRecords.map(raw => {
     const name = contactDisplayName(raw);
@@ -591,8 +592,9 @@ function Messenger() {
           if (currentId.current === id) reportRefreshError(error);
         });
       }),
-      api<{ contacts: Contact[] }>("/contacts").then(({ contacts }) => {
+      api<{ contacts: Contact[]; inventoryRevision?: string | null }>("/contacts").then(({ contacts, inventoryRevision }) => {
         if (!current()) return;
+        setInventoryRevision(inventoryRevision ?? null);
         setContacts(contacts);
         write("contacts", contacts.map(cachedContact));
         setContactsObserved(true);
@@ -2386,7 +2388,7 @@ function Messenger() {
       onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? translate("profile.agents.add") : translate("chatlist.newContact")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <LocalAgentPicker checks={replyChecks} initialTab={localPicker}
+      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         onFriends={() => { cancelNotificationRouting(); setLocalPicker(null); setPreferences(false); setFriendsContact(undefined); setFriendsOpen(true); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}

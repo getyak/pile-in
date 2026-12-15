@@ -357,7 +357,6 @@ export async function createPersonalServer(options = {}) {
   worker.options.chatTools = chatTools; creation.runtime.options.chatTools = chatTools; decisions.options.chatTools = chatTools; creation.options.chatTools = chatTools;
   const nango = new NangoConnections(store, { saveConnection, ...(options.nangoFetch ? { fetch: options.nangoFetch } : {}) });
   Object.assign(decisions.options, { provider: providerApprovals, messenger });
-  const codex = codexAvailable(options.codexCommand);
   // Injected aggregate providers already supply a snapshot. The native host
   // owns an incremental registry and never probes through a list read.
   const registry = options.discoverLocalAgents || (assistants && !assistants.registryEntries) ? null : new AgentRegistry({
@@ -367,6 +366,7 @@ export async function createPersonalServer(options = {}) {
       notify({ kind: 'agent_configuration' });
     },
   });
+  const legacyCodex = registry ? null : codexAvailable(options.codexCommand);
   messenger.options.registry = registry;
   const codexQuotaBinding = () => registry ? registry.current('codex')?.quota?.binding : store.get('contact', 'agent_codex')?.quota?.binding;
   const localAgents = registry ? registry.check.bind(registry)
@@ -1047,7 +1047,10 @@ export async function createPersonalServer(options = {}) {
           return json(response, 200, state);
         }
       }
-      if (method === 'GET' && path === '/api/contacts') return json(response, 200, { contacts: messenger.sync(registry?.started ? { agents: [], connectionsOnly: true } : await localAgents()) });
+      if (method === 'GET' && path === '/api/contacts') {
+        const contacts = messenger.sync(registry?.started ? { agents: [], connectionsOnly: true } : await localAgents());
+        return json(response, 200, { contacts, ...(registry?.started && { inventoryRevision: registry.checkedAt }) });
+      }
       if (method === 'GET' && (match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/workspace\/soul$/))) {
         return json(response, 200, { file: messenger.workspaces.readSoul(match[1]) });
       }
@@ -1439,6 +1442,7 @@ export async function createPersonalServer(options = {}) {
         } else if (url.search !== '?discover=0' || !onboardingCompleted) messenger.sync(await localAgents());
         else if (!guide.state()) guide.sync({ agents: [] });
         const guideState = guide.state();
+        const localCodex = registry?.current('codex');
         return json(response, 200, {
           friendsAccountReady: Boolean(friends.session),
           workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
@@ -1451,7 +1455,7 @@ export async function createPersonalServer(options = {}) {
             ...(kind ? { kind, memberIds, version } : {}), ...(kind === 'group' ? { groupAvatar: groupAvatar ?? null } : {}), ...(thread.taskTeam ? { taskTeam: thread.taskTeam } : {}), lastMessage: last ? { text: (last.text || (last.attachments || []).map(file => file.name).join('、')).slice(0, 160), contactId: last.contactId } : null,
             pendingApprovals: decisions.filter(d => d.state === 'pending').length, attentionKind: attentionFor(thread).attention[0]?.kind ?? null, ...unread.projection(thread) }; }),
           connections: store.list('connection').map(publicConnection), memories: store.list('memory'),
-          settings: { im: messenger.settings(), defaultMode: 'codex', codexAvailable: codex.available, codexVersion: codex.version,
+          settings: { im: messenger.settings(), defaultMode: 'codex', codexAvailable: legacyCodex?.available ?? Boolean(localCodex?.installed), codexVersion: legacyCodex?.version ?? localCodex?.version ?? null,
             localAgentId: store.get('setting', 'local-agent')?.agentId || 'codex' },
           runtime: { localOnly: true, database: 'SQLite WAL', queue: 'single-process', localMode: t('servercore.runtime.localMode'),
             codexBoundary: t('servercore.runtime.codexBoundary'),

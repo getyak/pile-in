@@ -76,7 +76,8 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
   </form>;
 }
 
-export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local" }: {
+export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local" }: {
+  inventoryRevision?: string | null;
   checks: LocalReplyChecks; onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
   onConfigure?: (contact: Contact) => void; onCustomize?: (kind: "agent" | "human") => void; recentContactIds?: readonly string[];
   onFriends?: () => void;
@@ -112,6 +113,14 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
     } catch (e) { if (alive.current && version === sequence.current) setLoadError(e instanceof Error ? e.message : t("localagents.error.checkAssistants")); }
     finally { if (alive.current && version === sequence.current) setLoading(false); }
   }, []);
+  // A configuration watcher can update the host while this picker stays open.
+  // Preserve an open editor's draft, even if another row changes.
+  const observedInventory = useRef(inventoryRevision);
+  useEffect(() => {
+    if (!inventoryRevision || observedInventory.current === inventoryRevision || loading || busy || loadError) return;
+    observedInventory.current = inventoryRevision;
+    if (inventory?.checkedAt !== inventoryRevision) void load(false, true);
+  }, [inventoryRevision, inventory, load, loading, busy, loadError]);
   // Read only while a local check is running. No background model calls.
   useEffect(() => {
     if (!inventory?.refreshing || loading || busy || loadError) return;
