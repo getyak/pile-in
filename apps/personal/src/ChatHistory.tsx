@@ -1,3 +1,4 @@
+import { agentPair, messageSender, pairTitle } from "./AgentDirect";
 import { CalendarDays, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { dateTimeFormat } from "@agentstudio/i18n";
@@ -20,13 +21,14 @@ export function ThreadHistory({ thread, contacts, viewer = "self", ...props }: O
   thread: Thread; contacts: Contact[]; viewer?: string;
 }) {
   const { t } = useI18n();
-  return <ChatHistory key={thread.id} {...props} title={thread.title} rows={() => {
+  const pair = agentPair(thread);
+  return <ChatHistory key={thread.id} {...props} title={pair ? pairTitle(pair, contacts) : thread.title} rows={() => {
     const people = new Map(contacts.map(person => [person.id, person]));
     const artifacts = new Map((thread.artifacts ?? []).map(item => [item.id, item.title]));
     return thread.messages.flatMap(message => {
-      if (message.withdrawnAt || message.role === "system" || message.taskTeamReceipt || message.groupCard) return [];
+      if (message.withdrawnAt || message.role === "system" || message.taskTeamReceipt || message.groupCard || (pair && message.chatActionReceipt?.threadId === thread.id)) return [];
       const mine = message.contactId ? message.contactId === viewer : message.role === "user";
-      const portrait = mine ? people.get(viewer) : message.contactSnapshot ?? people.get(message.contactId ?? "");
+      const portrait = mine ? people.get(viewer) : messageSender(message, people.get(message.contactId ?? ""));
       const files: FilePart[] = (message.attachments ?? []).map(file => ({ name: file.name, kind: file.media?.kind }));
       const artifact = viewer === "self" && message.artifactId && artifacts.get(message.artifactId);
       if (artifact) files.push({ name: artifact + ".md" });

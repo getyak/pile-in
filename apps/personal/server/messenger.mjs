@@ -1,3 +1,4 @@
+import { agentPair } from './agent-direct.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { defaultAgentAvatar, normalizeAgentAvatar, agentAvatarActivity, avatarChoices } from './agent-avatar.mjs';
 import { agentCardAvatar, agentCardDetails } from './agent-card-profile.mjs';
@@ -290,7 +291,18 @@ export class Messenger {
     if (ids.length < 2) fail(t('serverchat.group.needOtherContact'));
     return ids;
   }
-  createChat(body, { legacyRoomId } = {}) {
+  senderPortrait(contactId, name) {
+    const { id, kind, color, icon, avatar, avatarAgent, discovered } = identity(this.store.require('contact', contactId));
+    return { id, name, kind, color, icon, avatar, avatarAgent, discovered };
+  }
+
+  createAgentDirect(fromContactId, toContactId) {
+    const peers = [fromContactId, toContactId].sort();
+    const title = peers.map(id => this.store.require('contact', id).name).join(' ↔ ');
+    return this.createChat({ kind: 'group', title, memberIds: peers }, { agentDirect: { fromContactId, toContactId } });
+  }
+
+  createChat(body, { legacyRoomId, agentDirect } = {}) {
     if (body.allowSilence !== undefined && body.allowSilence !== null && typeof body.allowSilence !== 'boolean') fail(t('serverchat.settings.allowSilenceSwitch'));
     if (!['direct', 'group'].includes(body.kind)) fail(t('serverchat.group.kindRequired'));
     if (body.kind !== 'group' && body.groupAvatar !== undefined) fail(t('serverchat.group.avatarOnlyGroup'));
@@ -312,7 +324,7 @@ export class Messenger {
     }
     const title = body.kind === 'direct' ? this.store.require('contact', memberIds.find(x => x !== SELF)).name : text(body.title, 80);
     if (!title) fail(t('serverchat.group.nameRequired'));
-    const thread = { id: id('thr'), kind: body.kind, title, memberIds, version: 1, ...(body.kind === 'group' ? { groupAvatar } : {}),
+    const thread = { id: id('thr'), kind: body.kind, title, memberIds, version: 1, ...(agentDirect && { agentDirect }), ...(body.kind === 'group' ? { groupAvatar } : {}),
       members: memberIds.map(contactId => ({ contactId, membershipId: id('membership'), visibleAfterMessageId: null })), responsePolicies: {}, allowSilence: body.allowSilence ?? null,
       status: 'completed', summary: '', createdAt: now(), updatedAt: now(), messages: [], runs: [], artifacts: [], decisions: [], events: [], memoryIds: [] };
     return this.store.put('thread', thread);
@@ -472,7 +484,7 @@ export class Messenger {
 
   updateChat(threadId, body) {
     const thread = this.store.require('thread', threadId);
-    if (thread.kind !== 'group') fail(t('serverchat.group.membersOnly'));
+    if (thread.kind !== 'group' || agentPair(thread)) fail(t('serverchat.group.membersOnly'));
     if (thread.taskTeam?.finishedAt || (thread.taskTeam && body.memberIds && !isDeepStrictEqual(this.members(body.memberIds, threadId).sort(), [...thread.memberIds].sort()))) {
       fail(t('serverchat.team.membersLocked'), 409, 'task_team_scope');
     }

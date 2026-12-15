@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { PersonalStore } from './store.mjs';
 import { Messenger } from './messenger.mjs';
 import { ChatTools, CHAT_TOOLS } from './chat-tools.mjs';
+import { GroupSharing } from './group-sharing.mjs';
 import { threadContext } from './runtime.mjs';
 import { Decisions } from './decisions.mjs';
 import { CreationService } from './creation-service.mjs';
@@ -284,6 +285,45 @@ test('Agent messages keep their sender and never wake other Agents; human delive
   const dm = f.call('send_direct_message', { contactId: 'writer', text: '请看研究' }); f.approve(dm);
   const room = f.store.list('thread').find(thread => thread.agentDirect?.fromContactId === 'planner');
   assert.deepEqual(room.memberIds.sort(), ['self', 'planner', 'writer'].sort()); assert.equal(room.messages[0].contactId, 'planner');
+});
+
+test('opposite Agent DM directions reuse a private pair, keep sender portraits and omit redundant receipts', t => {
+  const f = fixture(t);
+  const first = f.call('send_direct_message', { contactId: 'writer', text: 'first' });
+  f.approve(first);
+  const pair = f.store.list('thread').find(item => item.agentDirect);
+  assert.equal(pair.title, '规划师 ↔ 编辑');
+  assert.equal(pair.messages[0].contactSnapshot.avatarAgent, 'codex');
+  assert.equal(pair.messages[0].contactSnapshot.kind, 'agent');
+  assert.ok(!('instructions' in pair.messages[0].contactSnapshot));
+  assert.equal(f.store.require('thread', f.thread.id).messages.at(-1).chatActionReceipt.directTo, 'writer');
+  assert.ok(!f.call('list_rooms').rooms.some(room => room.id === pair.id));
+  assert.throws(() => f.messenger.updateChat(pair.id, { version: 1, memberIds: ['planner', 'writer', 'friend'] }));
+  const sharing = new GroupSharing(f.store, { messenger: f.messenger });
+  assert.throws(() => sharing.prepare(pair.id, { agents: [] }), { code: 'agent_direct_private' });
+  f.store.updateThread(pair.id, thread => {
+    thread.runs.push({ ...f.thread.runs[0], id: 'reply', contactId: 'writer', messageId: pair.messages[0].id,
+      participantMemberships: thread.members, participantSnapshot: thread.memberIds.map(id => ({ id })) });
+  });
+  const response = f.tools.call({ threadId: pair.id, runId: 'reply' }, 'send_direct_message', { contactId: 'planner', text: 'reply' }, 'return');
+  f.approve(response);
+  const saved = f.store.require('thread', pair.id);
+  assert.equal(f.store.list('thread').filter(item => item.agentDirect).length, 1);
+  assert.deepEqual(saved.messages.map(m => [m.contactId, m.text]), [['planner', 'first'], ['writer', 'reply']]);
+  assert.equal(saved.decisions[0].result.threadId, pair.id);
+  assert.equal(saved.decisions[0].result.agentsWoken, false);
+});
+
+test('earlier directional records remain intact and normal three-person groups are never selected for DMs', t => {
+  const f = fixture(t);
+  const pair = f.messenger.createAgentDirect('planner', 'writer');
+  const old = f.messenger.createAgentDirect('writer', 'planner');
+  f.store.put('thread', { ...pair, updatedAt: '2020-01-01T00:00:00.000Z' });
+  const group = f.messenger.createChat({ kind: 'group', title: '规划师 → 编辑', memberIds: ['writer', 'planner'] });
+  f.approve(f.call('send_direct_message', { contactId: 'writer', text: 'hello' }));
+  assert.equal(f.store.require('thread', old.id).messages.length, 1);
+  assert.equal(f.store.require('thread', pair.id).messages.length, 0);
+  assert.equal(f.store.require('thread', group.id).messages.length, 0);
 });
 
 test('invites require a current group version and preserve the post-join history boundary', t => {

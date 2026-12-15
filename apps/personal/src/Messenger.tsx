@@ -12,6 +12,7 @@ import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { composerPasteNotice, isComposerSendKey } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
+import { AgentPairAvatar, agentPair, pairTitle } from "./AgentDirect";
 import { friendPersonPortrait, groupAvatarMembers } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -22,7 +23,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Copy, FileText, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Copy, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -537,7 +538,8 @@ function Messenger() {
     const result = await api<Thread>(`/threads/${id}`);
     if (mounted.current && currentId.current === id && sequence === threadFetch.current) {
       setThread(result); rememberThread(result);
-      setData(current => current ? { ...current, threads: current.threads.map(item => item.id === id ? { ...item, status: result.status, updatedAt: result.updatedAt, attentionKind: result.attentionKind, pendingApprovals: result.decisions.filter(decision => decision.state === "pending").length, unreadCount: result.unreadCount ?? item.unreadCount, readSequence: result.readSequence ?? item.readSequence, readBaseline: result.readBaseline ?? item.readBaseline, readHeadMessageId: result.readHeadMessageId ?? item.readHeadMessageId, lastMessage: result.messages.at(-1) ? { text: result.messages.at(-1)!.text, contactId: result.messages.at(-1)!.contactId } : null } : item) } : current);
+      const last = agentPair(result) ? [...result.messages].reverse().find(message => message.chatActionReceipt?.threadId !== id) : result.messages.at(-1);
+      setData(current => current ? { ...current, threads: current.threads.map(item => item.id === id ? { ...item, status: result.status, updatedAt: result.updatedAt, attentionKind: result.attentionKind, pendingApprovals: result.decisions.filter(decision => decision.state === "pending").length, unreadCount: result.unreadCount ?? item.unreadCount, readSequence: result.readSequence ?? item.readSequence, readBaseline: result.readBaseline ?? item.readBaseline, readHeadMessageId: result.readHeadMessageId ?? item.readHeadMessageId, lastMessage: last ? { text: last.text || last.attachments?.map(file => file.name).join("、") || "", contactId: last.contactId, actionTargetId: last.chatActionReceipt?.messageId ? last.chatActionReceipt.threadId : undefined } : null } : item) } : current);
     }
     return result;
   }, []);
@@ -1446,7 +1448,18 @@ function Messenger() {
     } catch (error) { setError(errorText(error)); }
     finally { setBusy(""); }
   };
-  const chatTitle = (chat: ThreadSummary) => chat.kind === "direct" ? contacts.find(c => c.id !== "self" && chat.memberIds?.includes(c.id))?.name || chat.title : chat.title;
+  const pair = agentPair(thread);
+  const directTitles = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const chat of data?.threads ?? []) {
+      const ids = agentPair(chat);
+      if (ids) titles.set(chat.id, pairTitle(ids, contacts));
+    }
+    return titles;
+  }, [data?.threads, contacts]);
+  const sibling = pair && data?.threads.find(item => item.id !== thread?.id &&
+    JSON.stringify(agentPair(item)) === JSON.stringify(pair));
+  const chatTitle = (chat: ThreadSummary) => pair ? pairTitle(pair, contacts) : chat.kind === "direct" ? contacts.find(c => c.id !== "self" && chat.memberIds?.includes(c.id))?.name || chat.title : chat.title;
   const runningAgents = thread?.runs.filter(run => run.status === "running" || run.status === "verifying").length ?? 0;
   const hasQueuedAgents = thread?.runs.some(run => run.status === "queued");
   const directPresence = directContact ? contactStatus(directContact) : undefined;
@@ -2006,7 +2019,7 @@ function Messenger() {
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
         {screen === "chats" && !showArchive && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
-        {screen === "chats" && <ConversationList showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
+        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
@@ -2236,15 +2249,16 @@ function Messenger() {
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
         <ConversationHeader onClose={() => setMobileDetail(false)} toolbar={focusControl}>
-          <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : data?.threads.find(item => item.id === selected)?.title ?? ""} status={headerStatus}
-            portrait={<Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
-            testId="im-chat-info" onOpen={() => thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
+          <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : data?.threads.find(item => item.id === selected)?.title ?? ""} status={headerStatus || (pair ? translate("timeline.agentDM.label") : "")}
+            portrait={pair ? <AgentPairAvatar ids={pair} contacts={contacts} /> : <Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
+            testId="im-chat-info" onOpen={() => pair || thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
           <div className="im-header-actions">
             {!thread && selected === "new" && <ChatHistory title={translate("messenger.header.organize")} rows={() => []} timeline={timeline} />}
             {thread && <ThreadHistory thread={thread} contacts={contacts} timeline={timeline}
               jump={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
             {!thread?.sharedAgent && canOpenAgentSharing(directContact) && <IconButton label={translate("messenger.contact.shareAgent")} testId="im-chat-agent-share" onClick={() => openAgentSharing(directContact.id)}><Link2 size={19} /></IconButton>}
-            {thread?.kind === "group" && !thread.taskTeam && <IconButton label={translate("messenger.header.groupSharing")} testId="group-sharing-open" onClick={() => setPlayOpen(true)}><Users size={19} /></IconButton>}
+            {sibling && <IconButton label={translate("timeline.agentDM.history")} testId="im-agent-dm-history" onClick={() => void openThread(sibling.id)}><History size={19} />{Boolean(sibling.unreadCount || sibling.pendingApprovals) && <span className="im-agent-dm-dot" />}</IconButton>}
+            {thread?.kind === "group" && !pair && !thread.taskTeam && <IconButton label={translate("messenger.header.groupSharing")} testId="group-sharing-open" onClick={() => setPlayOpen(true)}><Users size={19} /></IconButton>}
             {thread?.kind === "direct" && !thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" &&
               <IconButton label={translate("task.title.fallback")} testId="im-task-team-open" onClick={() => setTaskTeamSource({ thread })}><Sparkles size={19} /></IconButton>}
             {thread?.kind === "direct" && <IconButton label={translate("messenger.header.promoteGroup")} testId="im-promote-group" onClick={() => setGroupEditor("new")}><Users size={19} /></IconButton>}
@@ -2275,7 +2289,7 @@ function Messenger() {
         <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2>{directContact?.replyCheck && thread.kind === "direct" ? <p data-testid="im-local-check-example">{translate("localagents.check.passed")} · {translate(`localagents.example.${directContact.replyCheck.example}`)}</p>
             : <p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
-          {thread && orderedThread && <ConversationTimeline directoryFailureIds={directoryData?.directoryFailureIds}
+          {thread && orderedThread && <ConversationTimeline directTitles={directTitles} directoryFailureIds={directoryData?.directoryFailureIds}
             directoryRecovery={retryRun ? { runId: retryRun.id, content: directoryRecovery } : undefined} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}
             onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}

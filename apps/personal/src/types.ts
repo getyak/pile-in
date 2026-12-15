@@ -75,7 +75,10 @@ export type TormieNoteReview = {
 export type TormieNoteSaved = {
   type: "tormie.note-saved"; version: 1; action: "create" | "update"; requestId: string; recordId: string; recordVersion: number; url: string;
 };
+export type ChatActionResult = { threadId: string; title: string; messageId: string | null; status: string; directTo?: string; agentsWoken?: boolean };
 export type Message = {
+  chatActionId?: string;
+  chatActionReceipt?: ChatActionResult;
   ownedWorkspaceExecution?: "pending" | "failed";
   taskTeamReceipt?: { threadId: string; title: string; messageId: string | null; artifactId?: string };
   noteStatistics?: NoteStatistics;
@@ -157,7 +160,7 @@ export type TaskTeamStep = { contactId: string; instruction: string; expectedIde
 export type Decision = {
   taskTeamDraft?: { title: string; text: string; steps: TaskTeamStep[]; sourceMessageId?: string; attachmentIds?: string[] };
   kind?: "provider_approval" | "chat_action" | "acp_permission";
-  result?: { threadId: string; title: string; messageId: string | null; status: string };
+  result?: ChatActionResult;
   runId?: string;
   createdAt?: string;
   providerConnectionId?: string;
@@ -188,6 +191,7 @@ export type Decision = {
 };
 export type GroupAvatar = { kind: "preset"; icon: "room" | "spark" | "code" | "compass" | "leaf" | "coffee"; color: "teal" | "blue" | "violet" | "orange" | "rose" } | { kind: "image"; dataUrl: string };
 export type ThreadSummary = {
+  agentDirect?: { fromContactId: string; toContactId: string };
   conversationPreferenceKey?: string;
   conversationPreferenceReady?: boolean;
   taskTeam?: { sourceThreadId: string; sourceMessageId: string | null; runIds: string[]; finishedAt?: string; outcome?: "completed" | "partial";
@@ -201,7 +205,7 @@ export type ThreadSummary = {
   memberIds?: string[];
   groupAvatar?: GroupAvatar | null;
   version?: number;
-  lastMessage?: { text: string; contactId?: string } | null;
+  lastMessage?: { text: string; contactId?: string; actionTargetId?: string } | null;
   pendingApprovals?: number;
   attentionKind?: Exclude<import("./desktop-contract").PersonalNotificationKind, "result"> | null;
   unreadCount?: number;
