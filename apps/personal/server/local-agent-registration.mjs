@@ -23,12 +23,16 @@ function assertReady(store, agentId) {
 function probeError(error) {
   switch (error?.code) {
     case 'gemini_consumer_access_ended': return problem('gemini');
-    case 'authentication_required': case 'authentication_unknown': case 'provider_authentication_failed': return problem('login');
+    case 'authentication_required': case 'authentication_unknown': return problem('login');
+    case 'provider_authentication_failed': return problem('credentials');
+    case 'provider_unreachable': return problem('network');
     case 'provider_limit': return problem('limit');
     case 'timeout': case 'acp_setup_timeout': return problem('timeout');
     case 'stop_unconfirmed': return problem('stop');
     case 'cancelled': return problem('cancelled');
-    case 'model_unavailable': case 'model_mismatch': case 'unsupported_cli_version': return problem('setup');
+    case 'model_unavailable': case 'model_mismatch': return problem('model');
+    case 'unsupported_cli_version': case 'local_check_setup': return problem('setup');
+    case 'local_check_invalid': return problem('invalid');
     default: return problem('failed');
   }
 }
@@ -58,7 +62,7 @@ export async function probeLocalReply({ store, deps, execute = executeLocalAgent
       },
       ...(agentId === 'codex' && !acp ? { deviceAccess: 'chat' } : {}),
       ...(acp ? { conversationSession: {
-        session: { id: randomUUID(), directory, adapter: { id: 'acp' } },
+        session: { id: randomUUID(), directory, adapter: { id: 'acp' } }, replyProbe: true,
         redact: value => store.vault.redactString(value), redactRecord: value => store.vault.redact(value),
       } } : {}),
     });
@@ -124,7 +128,13 @@ export class LocalAgentRegistration {
     let task = this.active.get(key);
     if (reserved.found && !task) throw problem('interrupted');
     if (cancel) {
-      if (!task) throw problem('cancelled');
+      if (!task) {
+        // Cancellation can overtake the initial POST. Settle this key before a
+        // delayed request can launch an assistant or consume model quota.
+        this.messenger.localAgentIds(input);
+        const { code, message, status } = problem('cancelled');
+        return this.read(this.store.idempotent(route, key, input, () => ({ failure: { code, message, status } })));
+      }
       task.controller.abort();
     }
     if (!task) {
@@ -183,15 +193,18 @@ export class LocalAgentRegistration {
       } catch (error) {
         if (error?.code === 'local_check_stop') throw error;
         if (signal.aborted) throw problem('cancelled');
+        const failure = probeError(error);
         const contact = store.require('contact', 'agent_' + agentId);
-        if (contact.added !== false) {
+        // A late failure must not replace evidence for a newer configuration.
+        const fingerprint = digest(JSON.stringify(execution));
+        if (failure.code !== 'local_check_cancelled' &&
+            digest(JSON.stringify(messenger.publicContact(contact).execution)) === fingerprint) {
           store.put('contact', { ...contact, localReplyCheck: {
-            failed: true, testedAt: now(), fingerprint: digest(JSON.stringify(execution)),
+            failed: true, reason: failure.code.slice('local_check_'.length), testedAt: now(), fingerprint,
           } });
           this.changed();
         }
-        if (error instanceof APIError && ['local_check_invalid', 'local_check_setup'].includes(error.code)) throw error;
-        throw probeError(error);
+        throw failure;
       }
     }
     const fresh = checks.size ? await snapshot() : { detected, candidates };

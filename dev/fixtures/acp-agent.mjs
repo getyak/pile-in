@@ -38,6 +38,17 @@ createInterface({ input: process.stdin }).on('line', async line => {
     return send({ id: request.id, result: { sessionId: 'isolated-' + process.pid } });
   }
   if (request.method === 'session/prompt') {
+    if (mode === 'retry-limit' || mode === 'retry-clear' || mode === 'retry-foreign') {
+      activePrompt = request.id;
+      const retry = { attempt: 1, error: { type: 'provider.rate-limit', status: 429, message: 'SECRET_MUST_NOT_LEAK' } };
+      const update = value => send({ method: 'session/update', params: {
+        sessionId: mode === 'retry-foreign' ? 'other' : request.params.sessionId,
+        update: { sessionUpdate: 'session_info_update', _meta: { 'opencode/retry': value } },
+      } });
+      update(retry);
+      if (mode === 'retry-limit') return;
+      if (mode === 'retry-clear') update(null);
+    }
     const challenge = request.params.prompt[0].text.match(/^Pile In text reply check\..*\nchallenge: ([a-f0-9-]+)$/)?.[1];
     if (challenge) {
       send({ method: 'session/update', params: { sessionId: request.params.sessionId, update: { sessionUpdate: 'agent_message_chunk',

@@ -64,7 +64,7 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
       </label>
       <label>{t("card.profile.thinking")}
         <select data-testid="im-model-thinking" value={value.thinking} onChange={event => onChange({ ...value, thinking: event.target.value })}>
-          <option value="follow">{automaticThinking ? t("agentprofile.thinking.option", { prefix: codex ? t("agentprofile.thinking.fastest") : t("preferences.modeDefault"), level: thinkingLabel(automaticThinking) }) : t("agentprofile.thinking.defaultDepth")}</option>
+          <option value="follow">{automaticThinking ? t("agentprofile.thinking.option", { prefix: t("preferences.modeDefault"), level: thinkingLabel(automaticThinking) }) : t("agentprofile.thinking.defaultDepth")}</option>
           {!levels.includes(value.thinking) && value.thinking !== "follow" && <option value={value.thinking} disabled>{t("agentprofile.thinking.unsupported", { level: thinkingLabel(value.thinking) })}</option>}
           {levels.map(level => <option key={level} value={level}>{thinkingLabel(level)}</option>)}
         </select>

@@ -657,6 +657,7 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
       const { session, beforeDispatch, assertActive, requestPermission, redact, redactRecord } = conversationSession;
       return executeManagedACP({ launch, workspace, directory: session.directory, sessionKey: session.id,
         previous: session.receipt, prompt, mediaFiles, signal, onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, redact, redactRecord, env: deps.env,
+        replyProbe: conversationSession.replyProbe === true,
         maxBytes: deps.maxOutputBytes, timeoutMs: deps.executionTimeoutMs,
       });
     }

@@ -27,7 +27,7 @@ async function fixture(t, execute) {
     do { result = await post(body); } while (result.pending);
     return result;
   };
-  return { app, agents, contacts, add, post, dataDir };
+  return { app, agents, contacts, add, post, dataDir, url };
 }
 
 test('only the explicit action probes, coalesces concurrent requests and persists no test conversation', async t => {
@@ -199,4 +199,81 @@ test('a play job waiting for an earlier stop prevents a new probe', async t => {
   assert.equal((await f.add({ agentIds: ['codex'], clientId: randomUUID() })).error.code, 'local_check_stop');
   assert.equal(calls, 0);
   f.app.store.delete('play_job', 'hold');
+});
+
+test('failed candidates keep only an actionable category until the model changes or a real test passes', async t => {
+  let code = 'model_unavailable';
+  const f = await fixture(t, async input => {
+    if (code) throw Object.assign(new Error('SECRET_DO_NOT_RETURN'), { code });
+    return syntheticLocalProbe(input);
+  });
+  const current = async () => (await f.contacts()).find(c => c.id === 'agent_codex');
+  for (const [cause, reason] of [['model_unavailable','model'], ['provider_authentication_failed','credentials'],
+    ['provider_limit','limit'], ['provider_unreachable','network'], ['timeout','timeout']]) {
+    code = cause;
+    const result = await f.add({ agentIds: ['codex'], clientId: randomUUID() });
+    assert.equal(result.error.code, 'local_check_' + reason);
+    const saved = await current();
+    assert.equal(saved.added, false);
+    assert.equal(saved.presence.state, 'attention');
+    assert.equal(saved.replyIssue, result.error.message);
+    assert.doesNotMatch(JSON.stringify(saved), /SECRET_DO_NOT_RETURN/);
+  }
+  f.agents[0].profile.version = 'v2';
+  assert.equal((await current()).replyIssue, undefined);
+  code = undefined;
+  assert.equal((await f.add({ agentIds: ['codex'], clientId: randomUUID() })).status, 200);
+  assert.equal((await current()).replyIssue, undefined);
+});
+
+test('different assistants can finish checks independently', async t => {
+  const busy = Promise.withResolvers(), resume = Promise.withResolvers();
+  const f = await fixture(t, async input => {
+    if (input.id === 'codex') { busy.resolve(); await resume.promise; }
+    return syntheticLocalProbe(input);
+  });
+  const body = { agentIds: ['codex'], clientId: randomUUID() };
+  const first = f.add(body);
+  await busy.promise;
+  try {
+    const second = await f.add({ agentIds: ['pi'], clientId: randomUUID() });
+    assert.equal(second.contacts[0].replyCheck.example, 'code');
+  } finally { resume.resolve(); }
+  assert.equal((await first).status, 200);
+});
+
+test('a cancellation delivered before the first request prevents a late paid probe', async t => {
+  let calls = 0;
+  const f = await fixture(t, async input => { calls++; return syntheticLocalProbe(input); });
+  const body = { agentIds: ['codex'], clientId: randomUUID() };
+  const stopped = await f.add({ ...body, cancel: true });
+  assert.equal(stopped.error.code, 'local_check_cancelled');
+  assert.deepEqual(await f.add(body), stopped);
+  assert.deepEqual(await f.add({ ...body, cancel: true }), stopped);
+  assert.equal(calls, 0);
+  assert.ok((await f.contacts()).every(c => !c.added));
+  assert.equal((await f.add({ ...body, clientId: randomUUID() })).contacts[0].added, true);
+  assert.equal(calls, 1);
+});
+
+test('a stale model choice is rejected before changing the discovered contact', async t => {
+  const f = await fixture(t, syntheticLocalProbe);
+  f.agents[1].profile = {
+    agentId: 'pi', version: 'v2', defaults: { provider: 'vendor', model: 'live', thinking: 'low' },
+    providers: ['vendor'], models: [{ provider: 'vendor', id: 'live', thinkingLevels: ['low'] }], thinkingLevels: ['low'],
+  };
+  const pi = (await f.contacts()).find(c => c.id === 'agent_pi');
+  const save = (model, thinking) => fetch(f.url + '/' + pi.id, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientId: randomUUID(), version: pi.version, configuration: { modelMode: 'fixed', provider: 'vendor', model, thinking } }),
+  });
+  for (const args of [['removed', 'low'], ['live', 'high']]) {
+    const invalid = await save(...args);
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.code, 'invalid_local_configuration');
+    assert.equal(f.app.store.require('contact', pi.id).version, pi.version);
+  }
+  const saved = await save('live', 'low');
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).added, false);
 });

@@ -178,6 +178,7 @@ Custom roles and human contacts are secondary picker actions. The role editor pl
 | Welcome / Scout entry | `workspace-welcome-local`, `workspace-guide-local` |
 | Picker / fresh check / retry | `im-local-picker`, `im-local-refresh`, `im-local-retry` |
 | Reply check / cancel / verified example | `im-local-recheck-<agentId>`, `im-local-cancel-<agentId>`, `im-local-check-example` |
+| Per-assistant model settings | `im-local-model-<agentId>`, then scope `im-model-select` and `im-model-thinking` to the candidate. Use `im-local-model-save` or `im-local-model-cancel`. |
 | Candidate / row action | `im-local-candidate-<agentId>`, `im-local-action-<agentId>` |
 | Unsupported disclosure / empty / connect | `im-local-other`, `im-local-empty`, `im-local-connect-empty`, `im-local-connect` |
 | Secondary role / human entry | `im-local-customize`, `im-local-human` |

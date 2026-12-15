@@ -1,4 +1,4 @@
-import { registerLocalAgent } from "./local-agent-registration";
+import { useLocalReplyChecks } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
@@ -325,6 +325,7 @@ function Messenger() {
   const guideContactId = data?.workspace?.guideContactId ?? data?.workspace?.guide?.contactId;
   useEffect(() => { if (data?.workspace?.onboardingCompleted === false && !selected) setMobileDetail(true); }, [data?.workspace?.onboardingCompleted, selected]);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
+  const replyChecks = useLocalReplyChecks();
   const [localPicker, setLocalPicker] = useState<AgentPickerTab | null>(null);
   const [contactEditorKind, setContactEditorKind] = useState<"agent" | "human">("agent");
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(null);
@@ -979,7 +980,7 @@ function Messenger() {
   };
   const openDiscoveredContact = async (person: Contact, current: () => boolean) => {
     if (person.binding?.type !== "local" || person.added !== false) return startChat(person, true, current);
-    const added = await registerLocalAgent(actionRequests.current, person.binding.localAgentId);
+    const added = await replyChecks.verify(person.binding.localAgentId);
     const adopted = added.find(contact => contact.id === person.id);
     if (!adopted || adopted.availability !== "ready" || adopted.configurationError) throw new Error(translate("messenger.error.agent.configurationChanged"));
     if (current()) await startChat(adopted, true, current);
@@ -2373,7 +2374,7 @@ function Messenger() {
       onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? translate("profile.agents.add") : translate("chatlist.newContact")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <LocalAgentPicker initialTab={localPicker}
+      <LocalAgentPicker checks={replyChecks} initialTab={localPicker}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         onFriends={() => { cancelNotificationRouting(); setLocalPicker(null); setPreferences(false); setFriendsContact(undefined); setFriendsOpen(true); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}

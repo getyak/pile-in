@@ -25,7 +25,7 @@ const cancelled = () => error('cancelled', '已停止原 ACP 会话。');
 const stoppedUnknown = () => error('stop_unconfirmed', 'ACP 助手的停止尚未确认。');
 
 export async function executeManagedACP({ launch, workspace, directory, sessionKey, previous, prompt, mediaFiles = [], signal,
-  onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, redact = value => value, redactRecord = value => value, env = {}, maxBytes = 2_000_000, timeoutMs = 300_000 }) {
+  onEvent, onProcess, beforeDispatch, assertWorkspace, assertActive, requestPermission, replyProbe = false, redact = value => value, redactRecord = value => value, env = {}, maxBytes = 2_000_000, timeoutMs = 300_000 }) {
   if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 2_000_000) {
     throw error('acp_input_limit', '本轮 ACP 输入为空或超过上限。');
   }
@@ -43,6 +43,8 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
   };
   let resumable = false;
   let promptCapabilities;
+  let probeSession, limited = false;
+  const turnSignal = new AbortController();
   const owned = new Set();
   const starting = new Set();
   const stopStartup = () => {
@@ -89,6 +91,16 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
       onExit({ pid }) { starting.delete(pid); },
     },
     onAcpMessage(direction, message) {
+      // This vendor extension applies only to a one-off text check. A real
+      // conversation keeps its provider's retry policy and cancellation path.
+      if (replyProbe && probeSession && direction === 'inbound' && message.method === 'session/update' &&
+          message.params?.sessionId === probeSession && message.params.update?.sessionUpdate === 'session_info_update') {
+        const issue = message.params.update._meta?.['opencode/retry']?.error;
+        if (issue?.status === 429 || issue?.type === 'provider.rate-limit') {
+          limited = true;
+          turnSignal.abort();
+        }
+      }
       const capabilities = direction === 'inbound' && message.result?.protocolVersion && message.result.agentCapabilities;
       if (capabilities) {
         resumable = capabilities.loadSession === true || Boolean(capabilities.sessionCapabilities?.resume);
@@ -129,7 +141,8 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
     if (signal?.aborted) throw cancelled();
     beforeDispatch?.({ agentSessionId });
 
-    const turnSignal = new AbortController();
+    if (replyProbe) probeSession = agentSessionId;
+    const startedAt = Date.now();
     const turn = runtime.startTurn({
       handle, text: prompt + localAttachmentContext(mediaFiles),
       attachments: mediaFiles.filter(file => ['image', 'audio'].includes(file.media.kind) && promptCapabilities?.[file.media.kind] === true)
@@ -174,12 +187,17 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
         }
       }
       const result = await turn.result;
+      if (limited) throw error('provider_limit', t('localagents.check.limit'));
       if (signal?.aborted && result.status === 'cancelled' && result.stopReason === 'cancelled') throw cancelled();
       if (result.status !== 'completed' || result.stopReason !== 'end_turn' || !body.trim()) {
         if (signal?.aborted) throw error('acp_result_unknown', '已停止本机助手，原运行结果待核查。');
+        if (replyProbe && (Date.now() - startedAt >= timeoutMs || /timeout/i.test(result.error?.detailCode || ''))) {
+          throw error('timeout', t('localagents.check.timeout'));
+        }
         throw failed();
       }
     } finally {
+      probeSession = undefined;
       signal?.removeEventListener('abort', interrupt);
     }
     const markdown = redact(body.trim());

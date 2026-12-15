@@ -73,3 +73,18 @@ test('cancelling a slow ACP startup does not wait for the session deadline', { t
   await assert.rejects(executeManagedACP({ ...scope, launch: launch('gemini', 'stalled-init'),
     prompt: 'never sent', signal: controller.signal, onProcess: () => controller.abort() }), { code: 'cancelled' });
 });
+
+test('only the reply probe stops on an explicit same-session rate limit, without exposing provider text', async t => {
+  const prompt = 'plain text';
+  const scope = await workspace(t);
+  await assert.rejects(executeManagedACP({ ...scope, launch: launch('opencode','retry-limit'), prompt,
+    replyProbe: true, timeoutMs: 4000 }), error => {
+    assert.equal(error.code, 'provider_limit');
+    assert.doesNotMatch(error.message, /SECRET/);
+    return true;
+  });
+  for (const [mode, replyProbe] of [['retry-clear', false], ['retry-foreign', true]]) {
+    const result = await executeManagedACP({ ...await workspace(t), launch: launch('opencode',mode), prompt, replyProbe });
+    assert.ok(result.markdown);
+  }
+});

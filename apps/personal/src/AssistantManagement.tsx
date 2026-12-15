@@ -145,13 +145,16 @@ export function AssistantCatalogStatus({ management }: { management: AssistantMa
   useI18n();
   const { catalog, error, loading, refreshing, reload } = management;
   const checked = catalog?.source.checkedAt;
+  // The unavailable state already has a localized explanation. Keep specific
+  // refresh failures and partial-update details separate from that fallback.
+  const detail = error || (catalog?.source.status !== "unavailable" && catalog?.source.error);
   const fetching = refreshing || Boolean((catalog?.source.refreshing || catalog?.remote?.source.refreshing) && !error);
   const date = checked ? new Date(checked) : null;
   const when = date && Number.isFinite(date.getTime()) ? dateTimeFormat(activeLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(date) : "";
   return <div className="im-assistant-catalog-status" data-testid="im-assistant-catalog-status">
     <p>{loading && !catalog ? <><Loader2 size={13} className="working" />{t("assistants.status.loading")}</> : error ? t("assistants.status.error") : fetching ? <><Loader2 size={13} className="working" />{t("assistants.status.checking")}</> : catalog?.source.status === "unavailable" ? t("assistants.status.unavailable") : catalog?.source.status === "cached" ? `${t("assistants.status.cached")}${when ? t("assistants.status.checkedAt", { when }) : ""}` : `${t("assistants.status.daily")}${when ? t("assistants.status.checkedAt", { when }) : ""}`}</p>
     <button type="button" className="im-text-button" disabled={loading || fetching} onClick={() => void reload(true)} data-testid="im-assistant-catalog-refresh"><RefreshCw size={13} className={fetching ? "working" : ""} />{fetching ? t("assistants.status.refreshing") : t("assistants.status.refresh")}</button>
-    {(error || catalog?.source.error) && <span className="im-assistant-catalog-error" data-testid="im-assistant-catalog-error">{error || catalog?.source.error}</span>}
+    {detail && <span className="im-assistant-catalog-error" data-testid="im-assistant-catalog-error">{detail}</span>}
     {catalog?.remote?.source.error && <span className="im-assistant-catalog-error" role="status">{catalog.remote.source.error}</span>}
   </div>;
 }
