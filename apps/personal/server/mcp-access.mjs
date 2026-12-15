@@ -355,6 +355,7 @@ export class MCPAccess {
         ...Object.fromEntries(['contactId', 'contactSnapshot', 'participantSnapshot', 'participantMemberships', 'conversationSnapshot', 'visibleAfterMessageId', 'responsePolicy', 'imPolicy', 'localAgentId', 'executionSnapshot', 'memoryIds'].map(key => [key, structuredClone(accepted[key])])) });
       child.artifactReads = structuredClone(accepted.artifactReads || []);
       child.chatToolReads = structuredClone(accepted.chatToolReads || []);
+      if (accepted.localAgentId === 'dsh') accepted.dshWaitingFor = child.id;
       this.store.put('mcp_request', { id: child.id, threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
         localBinding: structuredClone(contact.binding), binding: connectionBinding(connection), actionHash: digest(canonical(action)),
         tools: catalog.tools.filter(tool => [action.toolName, action.verification?.toolName].includes(tool.name)), createdAt: now() });

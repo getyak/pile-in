@@ -15,7 +15,10 @@ export function requestedTurn(thread, body, contact) {
     !run.cancelPending && !run.stopUnconfirmed && !run.requiresReconciliation &&
     ['running', 'verifying', 'queued', 'needs_input'].includes(run.status) &&
     (!mention || (run.contactId && contact(run.contactId)?.handle === mention[1])));
-  const running = candidates.filter(run => run.status !== 'queued');
-  const targets = running.length ? running : candidates;
+  // A DSH continuation is part of its parent, not a second addressable turn.
+  const waiting = new Set(candidates.filter(run => run.localAgentId === 'dsh').map(run => run.dshWaitingFor).filter(Boolean));
+  const turns = candidates.filter(run => !waiting.has(run.id));
+  const running = turns.filter(run => run.status !== 'queued');
+  const targets = running.length ? running : turns;
   return targets.length === 1 ? targets[0] : undefined;
 }

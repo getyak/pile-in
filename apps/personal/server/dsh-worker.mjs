@@ -1,8 +1,7 @@
 // Isolated per run. No bearer, owner database, chat history or OAuth credentials
 // are inherited via argv. Only the parent can resolve a Pile In tool call.
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
@@ -11,6 +10,8 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 const plugins = {
   'session-data-persisted': () => import('@deepseek-ai/dsh-session-data-persisted'),
   'session-projection': () => import('@deepseek-ai/dsh-session-projection'),
+  'session-persistence-jsonl': () => import('@deepseek-ai/dsh-session-persistence-jsonl'),
+  'session-query': () => import('@deepseek-ai/dsh-session-query'),
   'session-store': () => import('@deepseek-ai/dsh-session-store'),
   'llm': () => import('@deepseek-ai/dsh-llm'),
   'system-prompt': () => import('@deepseek-ai/dsh-system-prompt'),
@@ -66,9 +67,8 @@ function providers(profile) {
   return { [provider]: route };
 }
 
-async function run({ profile, key, tools, prompt, skills, verify }) {
+async function run({ profile, key, tools, prompt, skills, verify, root }) {
   const ctx = new Context();
-  const root = await mkdtemp(join(tmpdir(), 'pile-dsh-'));
   // The key is scoped to this one child. No plugin which starts user commands
   // or exposes the process environment is mounted in the chat worker.
   process.env.PILE_MODEL_KEY = key || 'local';
@@ -78,9 +78,11 @@ async function run({ profile, key, tools, prompt, skills, verify }) {
     if (binding?.error) throw binding.error;
   };
   try {
+    if (!verify) await mount('session-persistence-jsonl', { root: join(root, 'sessions') });
     for (const p of ['session-data-persisted', 'session-projection', 'session-store', 'llm',
       'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop']) await mount(p);
     if (!verify) {
+      await mount('session-query');
       await mount('fs-local');
       await mount('working-directory', { defaultDirectory: root });
       await mount('skill');
@@ -114,7 +116,9 @@ async function run({ profile, key, tools, prompt, skills, verify }) {
     });
     handle = await ctx.agents.create({ sessionId: randomUUID(), agentOptions: { provider: profile.provider, model: profile.model } });
     handle.agent.followup(userMessage(prompt));
-    await handle.agent.whenIdle();
+    do {
+      await handle.agent.whenIdle();
+    } while (!verify && await ctx.subagents.waitForTreeWork(handle.agent));
     const log = handle.agent.session.surface.log;
     const end = log.findLast(event => event.type === 'turn/end')?.data.reason;
     const last = log.findLast(event => event.type === 'assistant/message')?.data.message;
@@ -123,8 +127,7 @@ async function run({ profile, key, tools, prompt, skills, verify }) {
     return text;
   } finally {
     delete process.env.PILE_MODEL_KEY;
-    try { await handle?.dispose(); await ctx.fiber.dispose(); }
-    finally { await rm(root, { recursive: true, force: true }); }
+    try { await handle?.dispose(); } finally { await ctx.fiber.dispose(); }
   }
 }
 

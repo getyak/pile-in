@@ -725,6 +725,12 @@ export class PersonalWorker {
     return new Promise((resolve, reject) => {
       const settle = (error, value) => {
         signal.removeEventListener('abort', cancel);
+        if (!this.closed && !signal.aborted) {
+          this.store.updateThread(threadId, item => {
+            const parent = item.runs.find(run => run.id === parentId);
+            if (parent?.dshWaitingFor === childId) delete parent.dshWaitingFor;
+          });
+        }
         delete job.waitingFor;
         delete job.checkOperation;
         if (error) reject(error); else resolve(value);
@@ -804,6 +810,15 @@ export class PersonalWorker {
         if (thread.purpose === 'federated_tool' && error.code === 'agent_call_authority_paused' && !this.store.get('decision_attempt', run.id)) {
           this.change(thread.id, run.id, (item, selected) => {
             selected.status = 'queued'; item.summary = '等待来源恢复加密身份核验';
+          });
+          return;
+        }
+        if (this.closed && run.localAgentId === 'dsh' && run.mode === 'codex' &&
+            this.store.require('thread', thread.id).runs.find(r => r.id === run.id)?.dshWaitingFor) {
+          this.change(thread.id, run.id, (item, selected) => {
+            if (selected.status !== 'running' || selected.cancelPending) return;
+            selected.status = 'queued';
+            this.store.refreshThread(item);
           });
           return;
         }

@@ -250,6 +250,13 @@ export class Messenger {
     }
     const bindingChanged = previous?.kind === 'agent' && (!isDeepStrictEqual(previous.binding, binding) ||
       !isDeepStrictEqual(previousConfiguration, configuration));
+    // A running turn may have handed control to a tool or be waiting for consent.
+    // Keep its provider identity stable until both sides have settled.
+    if (bindingChanged && previous.binding?.localAgentId === 'dsh' &&
+        this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === contactId &&
+          (['running', 'queued', 'verifying', 'needs_input'].includes(run.status) || run.cancelPending)))) {
+      fail('这个 Agent 还有进行中的任务，请在完成或停止后更换模型。', 409, 'model_busy');
+    }
     const toolConnection = binding?.type === 'connection' && this.store.require('connection', binding.connectionId).type === 'mcp';
     let chatBackend = body.chatBackend === undefined ? previous?.chatBackend || null : body.chatBackend;
     if (chatBackend) {
