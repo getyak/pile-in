@@ -4,7 +4,7 @@ import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
 import { AgentOptions } from "./AgentOptions";
-import type { LocalReplyChecks } from "./local-agent-registration";
+import { lastLocalReply, type LocalReplyChecks } from "./local-agent-registration";
 import { Avatar } from "./ContactAvatar";
 import { contactStatus } from "./contact-presence";
 import { contactDisplayName, canStartContactChat } from "./contact-directory.mjs";
@@ -112,7 +112,24 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
   }, []);
   const installed = useCallback(() => load(true), [load]);
   const management = useAssistantManagement(installed);
-  useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; sequence.current++; }; }, [load]);
+  useEffect(() => {
+    alive.current = true; void load();
+    // Focus and visibility can arrive together. Read the profile-aware
+    // inventory without forcing provider quota checks or sending a probe.
+    let frame = 0;
+    const visible = () => {
+      if (document.hidden || frame) return;
+      frame = window.requestAnimationFrame(() => { frame = 0; if (!document.hidden) void load(); });
+    };
+    window.addEventListener("focus", visible);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      alive.current = false; sequence.current++;
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("focus", visible);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [load]);
 
   // A check can finish while this modal is closed or a different tab is open.
   const observed = useRef(checks.revision);
@@ -199,6 +216,7 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
     const changing = editing === agent.id;
     const configurable = !!contact?.profile?.thinkingLevels?.length && !contact.profile.agentManaged;
     const issue = errors[agent.id] || contact?.replyIssue;
+    const lastReply = lastLocalReply(contact);
     const checkStatus = contact?.replyCheck ? t("localagents.check.passed")
       : contact?.presence?.state === "online" ? t("localagents.check.replySeen")
       : contact?.replyIssue ? t("localagents.check.attention")
@@ -216,6 +234,7 @@ export function LocalAgentPicker({ checks, onAdded, onOpen, onConnect, onConfigu
               {t("localagents.check.settings")}
             </button>}
           </div>}
+          {lastReply && <small data-testid={`im-local-last-reply-${agent.id}`}>{lastReply}</small>}
         </div>
         {added && state === "ready" && !testing && <button type="button" className="im-text-button" data-testid={`im-local-recheck-${agent.id}`} disabled={blocked || changing} onClick={() => void open(choice, true)}>{t("localagents.check.retry")}</button>}
         {contact && added && !testing && state === "ready" && onSchedule &&

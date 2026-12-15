@@ -111,10 +111,20 @@ export class Messenger {
     if (contact.discovered && chatBinding?.type === 'local' && presence?.state === 'online') {
       const fingerprint = digest(JSON.stringify(execution));
       const verified = localReplyCheck?.fingerprint === fingerprint ? localReplyCheck : null;
-      const last = runs.filter(run => run.finishedAt && ['completed', 'blocked', 'failed', 'unknown'].includes(run.status)
-        && run.finishedAt > (verified?.testedAt || '') && run.localAgentId === chatBinding.localAgentId
-        && digest(JSON.stringify(run.executionSnapshot ?? null)) === fingerprint)
-        .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0];
+      // A failure changes readiness but does not erase the date of the last
+      // successful reply. Never borrow evidence from a different execution.
+      let success = verified?.failed ? verified.lastSuccessAt : verified?.testedAt;
+      let last;
+      for (const run of runs) {
+        if (!run.finishedAt || run.localAgentId !== chatBinding.localAgentId ||
+            !['completed', 'blocked', 'failed', 'unknown'].includes(run.status)) continue;
+        const newer = run.finishedAt > (last?.finishedAt || verified?.testedAt || '');
+        const replied = run.status === 'completed' && run.finishedAt > (success || '');
+        if ((!newer && !replied) || digest(JSON.stringify(run.executionSnapshot ?? null)) !== fingerprint) continue;
+        if (newer) last = run;
+        if (replied) success = run.finishedAt;
+      }
+      if (success) publicContact.lastReplyAt = success;
       if (last ? last.status !== 'completed' : verified?.failed) presence.state = 'attention';
       else if (!verified && !last) presence.state = 'unknown';
       if (!last && verified?.failed && verified.reason) {
