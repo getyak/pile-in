@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 const moduleRoot = process.env.DSH_TEST_DESKTOP === '1' ? '../../desktop/out/main/personal/' : './';
 const { createPersonalServer } = await import(moduleRoot + 'index.mjs');
 const { profileInput, invokeWorker } = await import(moduleRoot + 'dsh.mjs');
@@ -178,7 +178,7 @@ async function fixture(t) {
     await send('check the trip');
     return (await wait(thread => thread.decisions.some(d => d.state === 'pending'))).decisions.find(d => d.state === 'pending');
   };
-  return { api, model, agent, profile, read, wait, send, pending, list: type => app.store.list(type), restart: async () => { await app.close(); await start(); },
+  return { api, model, agent, profile, read, wait, send, pending, list: type => app.store.list(type), restart: async afterClose => { await app.close(); await afterClose?.(); await start(); },
     calls: () => calls, requests: () => requests };
 }
 
@@ -194,7 +194,7 @@ test('native tool challenge rejects a wrong reply and exposes no key. Stop cance
   await assert.rejects(switchModel(), { status: 409 });
   const before = f.requests();
   await f.send('/stop');
-  const stopped = await f.wait(thread => thread.runs.every(run => run.status === 'cancelled'));
+  const stopped = await f.wait(thread => thread.runs.every(run => run.status === 'cancelled' && !run.cancelPending));
   assert.equal(stopped.runs.length, 2);
   assert.equal(stopped.decisions[0].state, 'cancelled');
   assert.equal(f.calls(), 0);
@@ -204,15 +204,28 @@ test('native tool challenge rejects a wrong reply and exposes no key. Stop cance
 
 test('one execution slot, one approval across restart, one real MCP result returned to the model', async t => {
   const f = await fixture(t);
-  const d = await f.pending();
-  await f.restart();
-  await f.wait(thread => thread.runs[0].status === 'running');
-  assert.equal(f.calls(), 0);
-  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
-  const result = await f.wait(thread => thread.runs[0].status === 'completed');
-  assert.equal(f.calls(), 1);
-  assert.equal(result.runs.length, 2);
-  assert.equal(result.messages.at(-1).text, 'confirmed trip');
+  const temporary = await mkdtemp(join(tmpdir(), 'turn-cleanup-'));
+  const variable = process.platform === 'win32' ? 'TEMP' : 'TMPDIR';
+  const previous = process.env[variable];
+  process.env[variable] = temporary;
+  const logs = async () => (await readdir(temporary)).filter(name => name.startsWith('pile-dsh-'));
+  try {
+    const d = await f.pending();
+    assert.equal((await logs()).length, 1);
+    await f.restart(async () => assert.deepEqual(await logs(), []));
+    await f.wait(thread => thread.runs[0].status === 'running');
+    assert.equal(f.calls(), 0);
+    await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+    const result = await f.wait(thread => thread.runs[0].status === 'completed');
+    assert.equal(f.calls(), 1);
+    assert.equal(result.runs.length, 2);
+    assert.equal(result.messages.at(-1).text, 'confirmed trip');
+    assert.deepEqual(await logs(), []);
+  } finally {
+    if (previous === undefined) delete process.env[variable];
+    else process.env[variable] = previous;
+    await rm(temporary, { force: true, recursive: true });
+  }
 });
 
 test('a delegated result can wake the idle root before the worker is disposed', async t => {

@@ -88,8 +88,9 @@ export function invokeWorker({ profile, key, tools, skills = [], prompt, signal,
     let root;
     try { root = mkdtempSync(join(tmpdir(), 'pile-dsh-')); }
     catch (error) { child.kill(); reject(error); return; }
-    child.once('close', () => {
-      void rm(root, { recursive: true, force: true, maxRetries: 3 }).catch(() => process.emitWarning('DSH temporary directory cleanup failed'));
+    const exited = new Promise(done => {
+      child.once('exit', done);
+      child.once('error', () => { if (!child.pid) done(); });
     });
     let settled = false;
     const send = message => { if (child.connected) child.send(message, error => { if (error) finish(error); }); };
@@ -100,7 +101,11 @@ export function invokeWorker({ profile, key, tools, skills = [], prompt, signal,
       signal?.removeEventListener('abort', cancel);
       if (child.connected) child.disconnect();
       if (child.exitCode === null) child.kill();
-      if (error) reject(error); else resolve(result);
+      // Desktop shutdown exits immediately after the host drains its jobs.
+      // The worker must be gone and temporary session logs removed first.
+      void exited.then(() => rm(root, { recursive: true, force: true, maxRetries: 3 }))
+        .catch(() => process.emitWarning('DSH temporary directory cleanup failed'))
+        .then(() => { if (error) reject(error); else resolve(result); });
     }
     child.on('error', error => finish(error));
     child.on('exit', () => finish(new APIError(502, 'dsh_exit', 'DSH 工作进程已退出，请查看运行状态。')));
