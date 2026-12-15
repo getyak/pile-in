@@ -114,6 +114,11 @@ const read = <T,>(name: string, fallback: T): T => {
 const write = (name: string, value: unknown) => {
   try { localStorage.setItem(`agentstudio.messenger.${name}`, JSON.stringify(value)); return true; } catch { return false; }
 };
+// Offline cache is for identity and navigation. Rehydrate local account
+// metadata and reply evidence exclusively from the running workspace.
+const cachedContact = (contact: Contact): Contact => contact.binding?.type === "local" || contact.chatBackend?.type === "local"
+  ? { ...contact, agentInfo: undefined, localCodexAccount: undefined, replyCheck: undefined, replyIssue: undefined, lastReplyAt: undefined, presence: undefined }
+  : contact;
 const savedDraft = (id: string) => {
   const cached = draftCache.get(id);
   if (cached) return cached;
@@ -199,13 +204,14 @@ function Messenger() {
   const [data, setData] = useState<Bootstrap | null>(read("bootstrap", null));
   const [contactRecords, setContacts] = useState<Contact[]>(() => {
     const cached = read<unknown>("contacts", null);
-    return Array.isArray(cached) ? cached.filter(item => typeof item?.id === "string" && typeof item.name === "string") : [];
+    return Array.isArray(cached) ? cached.filter(item => typeof item?.id === "string" && typeof item.name === "string").map(cachedContact) : [];
   });
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
   const [serviceOpeners, setServiceOpeners] = useState<Record<string, string>>({});
   const [connected, setConnected] = useState(false), [loading, setLoading] = useState(true);
   const officialWelcome = useOfficialWelcome(connected && data?.workspace?.guide?.communityWelcome === true, matrix.snapshot, matrix.act);
+  const [inventoryRevision, setInventoryRevision] = useState<string | null>(null);
   const [contactsObserved, setContactsObserved] = useState(false);
   const contacts = useMemo(() => contactRecords.map(raw => {
     const name = contactDisplayName(raw);
@@ -586,10 +592,11 @@ function Messenger() {
           if (currentId.current === id) reportRefreshError(error);
         });
       }),
-      api<{ contacts: Contact[] }>("/contacts").then(({ contacts }) => {
+      api<{ contacts: Contact[]; inventoryRevision?: string | null }>("/contacts").then(({ contacts, inventoryRevision }) => {
         if (!current()) return;
+        setInventoryRevision(inventoryRevision ?? null);
         setContacts(contacts);
-        write("contacts", contacts);
+        write("contacts", contacts.map(cachedContact));
         setContactsObserved(true);
       }, error => {
         if (current()) setContactsObserved(false);
@@ -908,7 +915,11 @@ function Messenger() {
       events.onerror = () => setConnected(false);
     }
     const interval = desktop ? setInterval(invalidate, 10000) : undefined;
-    const visible = () => { if (!document.hidden) invalidate(); };
+    const visible = () => {
+      if (document.hidden) return;
+      if (desktop) void api("/integrations/refresh", { background: true, changedOnly: true }).catch(() => {});
+      invalidate();
+    };
     document.addEventListener("visibilitychange", visible); window.addEventListener("focus", visible); window.addEventListener("online", invalidate);
     const offline = () => setConnected(false);
     if (!desktop) window.addEventListener("offline", offline);
@@ -2377,7 +2388,7 @@ function Messenger() {
       onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
     {localPicker && <Modal title={preferences ? translate("profile.agents.add") : translate("chatlist.newContact")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <LocalAgentPicker checks={replyChecks} initialTab={localPicker}
+      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         onFriends={() => { cancelNotificationRouting(); setLocalPicker(null); setPreferences(false); setFriendsContact(undefined); setFriendsOpen(true); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}

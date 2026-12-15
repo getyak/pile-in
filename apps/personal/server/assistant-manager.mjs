@@ -257,6 +257,9 @@ export class AssistantManager {
     this.closedChildren = new WeakSet();
     this.childJobs = new WeakMap();
     this.probes = new Map();
+    for (const { command, stamp, version } of options.knownVersions || []) {
+      if (command && stamp && safeVersion(version)) this.probes.set(command, { stamp, version, expires: 0 });
+    }
     this.catalogIcons = new Map();
     this.closed = false;
     this.storageAvailable = false;
@@ -407,41 +410,63 @@ export class AssistantManager {
     } catch {}
     return null;
   }
+  knownVersion(command) {
+    const entry = this.probes.get(command);
+    if (entry?.version) return { command, version: entry.version, stamp: entry.stamp };
+  }
   async commandLaunch(command, id, protocol, args) {
+    // Catalog and live discovery can request the same command concurrently.
+    // A timeout is not evidence of a changed version. Only reuse the previous
+    // version when the executable still has the same file identity.
+    const info = await stat(command).catch(() => null);
+    if (!info) return null;
+    const stamp = [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join('/');
     const cached = this.probes.get(command);
-    let version = cached && cached.expires > this.now() ? cached.version : undefined;
-    if (version === undefined) {
-      try {
-        const result = await runChild(command, ['--version'], {
-          spawn: this.spawn,
-          env: this.env,
-          cwd: this.home,
-          timeoutMs: 3000,
-          maxBytes: 32768,
-          capture: true
-        });
-        version = result.code === 0 ? versionOf(result.text) : null;
-      } catch {
-        version = null;
-      }
-      this.probes.set(command, {
-        version,
-        expires: this.now() + 60000
-      });
+    const same = cached?.stamp === stamp;
+    let entry = cached;
+    if (!same || (!cached.pending && !cached.version && cached.expires <= this.now())) {
+      entry = { stamp, version: same ? cached.version : null };
+      this.probes.set(command, entry);
+      entry.pending = (async () => {
+        try {
+          const result = await runChild(command, ['--version'], {
+            spawn: this.spawn, env: this.env, cwd: this.home, timeoutMs: 3000, maxBytes: 32768, capture: true
+          });
+          if (result.code === 0) entry.version = versionOf(result.text) || entry.version;
+        } catch { /* Keep only a confirmed reading for this exact file. */ }
+        entry.expires = this.now() + 60000;
+      })().finally(() => { delete entry.pending; });
     }
-    return {
-      command,
-      args: [...args],
-      version,
-      protocol,
-      agentId: id
-    };
+    await entry.pending;
+    return { command, args: [...args], version: entry.version, protocol, agentId: id };
   }
   async systemLaunch(id) {
     const native = NATIVE.find(a => a.id === id);
     if (!native) return null;
     const command = await this.findCommand(id);
     return command ? this.commandLaunch(command, id, native.protocol, native.args) : null;
+  }
+  // Resolve an authoritative command first. Login and version are independent
+  // local reads, so a slow version command never serializes them.
+  async nativeRuntime(id) {
+    await this.ready;
+    const managed = await this.managedLaunch(id);
+    if (managed) return { command: managed.command, launch: managed };
+    const native = NATIVE.find(item => item.id === id);
+    const command = native && await this.findCommand(id);
+    return command ? { command, launch: this.commandLaunch(command, id, native.protocol, native.args) } : {};
+  }
+  async registryEntries() {
+    await this.ready;
+    const entries = new Map(this.state.catalog.registry.map(item => [item.id, item]));
+    for (const [id, active] of Object.entries(this.state.active)) {
+      if (id.startsWith('acp_') && safeId(id) && !entries.has(id)) entries.set(id, {
+        id, name: text(active.entry?.name, 100) || id.slice(4),
+        description: text(active.entry?.description, 500), repository: webURL(active.entry?.repository),
+        latestVersion: null, reason: '这个助手已不在最新目录中，本机已安装版本仍会保留'
+      });
+    }
+    return [...entries.values()];
   }
   async registrySystemLaunch(id) {
     const entry = this.state.catalog.registry.find(item => item.id === id),
@@ -662,19 +687,7 @@ export class AssistantManager {
         } : {})
       };
     }));
-    const registryEntries = [...this.state.catalog.registry];
-    for (const [id, active] of Object.entries(this.state.active)) {
-      if (id.startsWith('acp_') && safeId(id) && !registryEntries.some(item => item.id === id)) {
-        registryEntries.push({
-          id,
-          name: text(active.entry?.name, 100) || id.slice(4),
-          description: text(active.entry?.description, 500),
-          repository: webURL(active.entry?.repository),
-          latestVersion: null,
-          reason: '这个助手已不在最新目录中，本机已安装版本仍会保留'
-        });
-      }
-    }
+    const registryEntries = await this.registryEntries();
     const acp = await Promise.all(registryEntries.map(async item => {
       const managed = await this.managedLaunch(item.id),
         launch = managed || (await this.registrySystemLaunch(item.id)),

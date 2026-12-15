@@ -715,3 +715,118 @@ test('a .cmd shim receives its arguments unchanged through cmd.exe', { skip: pro
   });
   assert.deepEqual(JSON.parse(output), args);
 });
+
+test('discovery partitions profiles, excludes unrelated processes, and defers quota to the card', async t => {
+  const f = await fixture(t);
+  delete f.deps.env.ANTHROPIC_MODEL; delete f.deps.env.CLAUDE_CONFIG_DIR;
+  const read = extra => discoverLocalAgents({ deps: f.deps, includeQuota: false, ...extra });
+  const inventory = await read();
+  assert.equal(inventory.agents.length, 5);
+  assert.equal(f.calls.filter(c => c.args[0] === 'app-server').length, 1, 'only the catalog is read');
+  f.calls.length = 0;
+  await mkdir(join(f.directory, '.claude'));
+  await writeFile(join(f.directory, '.claude/settings.json'), '{"model":"haiku"}');
+  assert.equal((await read()).agents.find(a => a.id === 'claude').profile.defaults.model, 'haiku');
+  assert.ok(f.calls.every(c => c.command === f.deps.commands.claude));
+  f.calls.length = 0;
+  const targets = { ids: ['codex'], force: true };
+  const [a, b] = await Promise.all([read(targets), read(targets)]);
+  assert.deepEqual(a.agents, b.agents);
+  assert.deepEqual(a.agents.map(agent => agent.id), ['codex']);
+  assert.equal(f.calls.length, 2, 'version and login once');
+  assert.ok(f.calls.every(c => c.command === f.deps.commands.codex));
+});
+
+
+test('Codex text check excludes skill context while retaining the selected route and the ordinary chat contract', async t => {
+  const f = await fixture(t);
+  const replyInstructions = join(f.directory, 'reply-instructions.txt');
+  const executionSnapshot = { provider: 'private-provider', model: 'test-model', thinking: 'low' };
+  await f.execute('codex', { deviceAccess: 'chat', executionSnapshot, replyInstructions });
+  const check = f.calls.find(call => call.args.includes('--ephemeral')).args;
+  for (const arg of ['model_provider="private-provider"', 'test-model', 'model_reasoning_effort="low"', 'read-only',
+    'skip_host_skill_discovery', 'skills.include_instructions=false', 'skills.bundled.enabled=false',
+    'model_instructions_file=' + JSON.stringify(replyInstructions), 'mcp_servers={"unrelated-service"={enabled=false}}']) {
+    assert.ok(check.includes(arg), arg);
+  }
+  assert.ok(!check.includes('--ignore-user-config'));
+  await f.execute('codex', { deviceAccess: 'chat', executionSnapshot });
+  const chat = f.calls.findLast(call => call.args.includes('--ephemeral')).args;
+  assert.ok(!chat.some(arg => arg.startsWith('model_instructions_file=') || arg.startsWith('skills.')));
+});
+
+test('only the supported Codex file login can use an empty verification home, keeping its service tier', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t, { version: '0.163.0' });
+  const home = join(f.directory, '.codex');
+  const replyInstructions = join(f.directory, 'reply-instructions.txt');
+  await mkdir(home);
+  await writeFile(join(home, 'auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: SECRET }), { mode: 0o600 });
+  await writeFile(join(home, 'config.toml'), 'service_tier = "fast"');
+  f.deps.env = { PATH: f.bin, HOME: f.directory, CODEX_HOME: home, LOCAL_AGENT_FIXTURE: f.deps.env.LOCAL_AGENT_FIXTURE };
+  const executionSnapshot = { provider: 'openai', model: 'model-a', thinking: 'low' };
+  const verify = async () => {
+    await f.execute('codex', { deviceAccess: 'chat', replyInstructions, executionSnapshot });
+    return f.calls.findLast(item => item.args.includes('--ephemeral'));
+  };
+  const isolated = await verify();
+  assert.notEqual(isolated.options.env.CODEX_HOME, home);
+  assert.ok(isolated.args.includes('service_tier="fast"'));
+  assert.equal(await realpath(join(isolated.options.env.CODEX_HOME, 'auth.json')), await realpath(join(home, 'auth.json')));
+  await writeFile(join(home, 'config.toml'), '[model_providers.custom]\nname="Custom"');
+  assert.equal((await verify()).options.env.CODEX_HOME, home);
+});
+
+test('desktop snapshots withhold the old account balance and proof during a slow account switch', async t => {
+  const { createPersonalServer } = await import('./index.mjs');
+  const { syntheticLocalProbe } = await import('../../../dev/fixtures/local-reply.mjs');
+  const f = await fixture(t);
+  const home = join(f.directory, '.codex');
+  await mkdir(home);
+  const login = suffix => writeFile(join(home, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: SECRET + suffix }), { mode: 0o600 });
+  await login('A');
+  for (const id of LOCAL_AGENT_IDS) if (id !== 'codex') f.deps.commands[id] = join(f.directory, 'missing');
+  f.deps.env = { PATH: f.bin, HOME: f.directory, CODEX_HOME: home, LOCAL_AGENT_FIXTURE: '{}' };
+  const server = await createPersonalServer({ dataDir: join(f.directory, 'data'), port: 0, assistantManager: false,
+    autoGroupNetwork: false, localAgentDeps: f.deps, executeLocalProbe: syntheticLocalProbe });
+  try {
+    await server.listen();
+    const api = async (path, body) => {
+      const res = await fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, body ? {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      } : undefined);
+      assert.ok(res.ok, path + ' returned ' + res.status);
+      return res.json();
+    };
+    const body = { agentIds: ['codex'], clientId: 'private-abc-test' };
+    await api('contacts/local', body);
+    assert.deepEqual(server.store.replay('contacts:local:add', body.clientId, body).value, { contactIds: ['agent_codex'] });
+    const a = await api('contacts/agent_codex/info', {});
+    assert.equal(a.agentInfo.quota.credits.balance, '12.50');
+    assert.equal(a.presence.state, 'online');
+    const legacy = { ...body, clientId: 'private-legacy-test' };
+    server.store.idempotent('contacts:local:add', legacy.clientId, legacy, () => ({ contacts: [a] }));
+    assert.equal(server.store.require('contact', 'agent_codex').quota, null);
+    await login('B');
+    f.deps.env.LOCAL_AGENT_FIXTURE = JSON.stringify({ probeDelayMs: 800 });
+    const started = await api('integrations/refresh', { background: true, changedOnly: true });
+    assert.ok(started.refreshing);
+    assert.doesNotMatch(JSON.stringify(started), /12\.50/);
+    const readContact = async () => (await api('contacts')).contacts.find(contact => contact.id === 'agent_codex');
+    const pending = await readContact();
+    assert.notEqual(pending.presence.state, 'online');
+    assert.ok(!pending.lastReplyAt && !pending.replyCheck && !pending.agentInfo.quota.credits);
+    await api('integrations/refresh', {});
+    const b = await readContact();
+    assert.notEqual(a.execution.configurationVersion, b.execution.configurationVersion);
+    assert.ok(!b.lastReplyAt && !b.replyCheck && !b.agentInfo.quota.credits);
+    const before = f.calls.length;
+    for (const input of [body, legacy]) {
+      const replay = (await api('contacts/local', input)).contacts[0];
+      assert.equal(replay.execution.configurationVersion, b.execution.configurationVersion);
+      assert.ok(!replay.replyCheck && !replay.lastReplyAt && !replay.agentInfo.quota.credits);
+    }
+    await api('contacts');
+    await api('integrations');
+    assert.equal(f.calls.length, before);
+  } finally { await server.close(); }
+});

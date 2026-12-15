@@ -26,7 +26,7 @@ import { discoverLocalAgents, readLocalCodexUsage } from './local-agents.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { readCcSwitch, ccSwitchNotFound } from './cc-switch.mjs';
 import { AssistantManager, AssistantManagerError, assistantEnvironment } from './assistant-manager.mjs';
-import { assistantInventory } from './assistant-inventory.mjs';
+import { AgentRegistry, assistantInventory } from './assistant-inventory.mjs';
 import { TOOL_PRESETS, connectionPreview, inspectAgentCard, integrationURL, presetConnection } from './integrations.mjs';
 import { Messenger } from './messenger.mjs';
 import { changeContactLabels, readContactLabels } from './contact-labels.mjs';
@@ -307,7 +307,8 @@ export async function createPersonalServer(options = {}) {
   const agentCardHost = new AgentCardHost(store, friends, messenger, { deps: localAgentDeps, notify,
     ...(options.agentCardExecutor && { executor: options.agentCardExecutor, resolveBinding: options.agentCardBinding }) });
   const isolatedCatalog = Boolean(options.discoverLocalAgents || options.localAgentDeps?.spawn || process.env.AGENTROOM_AUTOMATION_MODE);
-  const assistants = options.assistantManager === false ? null : options.assistantManager || (options.discoverLocalAgents ? null : new AssistantManager({ dataDir, home: localAgentDeps.home, env: localAgentDeps.env, commands: localAgentDeps.commands,
+  const assistants = options.assistantManager === false ? null : options.assistantManager || (options.discoverLocalAgents ? null : new AssistantManager({ dataDir,
+    knownVersions: store.list('local_agent_observation').flatMap(item => item.knownVersion || []), home: localAgentDeps.home, env: localAgentDeps.env, commands: localAgentDeps.commands,
     fetch: options.assistantFetch || (isolatedCatalog ? async () => { throw new Error('Synthetic catalog offline'); } : fetch), notify: () => notify({ kind: 'assistant_management' }) }));
   localAgentDeps.assistantManager = assistants;
   const a2aDirectory = new A2ADirectory({
@@ -356,8 +357,20 @@ export async function createPersonalServer(options = {}) {
   worker.options.chatTools = chatTools; creation.runtime.options.chatTools = chatTools; decisions.options.chatTools = chatTools; creation.options.chatTools = chatTools;
   const nango = new NangoConnections(store, { saveConnection, ...(options.nangoFetch ? { fetch: options.nangoFetch } : {}) });
   Object.assign(decisions.options, { provider: providerApprovals, messenger });
-  const codex = codexAvailable(options.codexCommand);
-  const localAgents = assistantInventory({ manager: assistants, deps: localAgentDeps, discover: options.discoverLocalAgents || discoverLocalAgents });
+  // Injected aggregate providers already supply a snapshot. The native host
+  // owns an incremental registry and never probes through a list read.
+  const registry = options.discoverLocalAgents || (assistants && !assistants.registryEntries) ? null : new AgentRegistry({
+    manager: assistants, deps: localAgentDeps, store, publish: detected => {
+      if (shuttingDown || switchPrepared) return;
+      messenger.sync(detected, { project: false });
+      notify({ kind: 'agent_configuration' });
+    },
+  });
+  const legacyCodex = registry ? null : codexAvailable(options.codexCommand);
+  messenger.options.registry = registry;
+  const codexQuotaBinding = () => registry ? registry.current('codex')?.quota?.binding : store.get('contact', 'agent_codex')?.quota?.binding;
+  const localAgents = registry ? registry.check.bind(registry)
+    : assistantInventory({ manager: assistants, deps: localAgentDeps, discover: options.discoverLocalAgents || discoverLocalAgents });
   let discoveryTask, discoveryTimer, discoveryMatrix;
   let discoveryQueued = false;
   const discoveryStop = new AbortController();
@@ -465,7 +478,10 @@ export async function createPersonalServer(options = {}) {
     try { return { ...input, executionSnapshot: resolveExecution(agent.profile) }; }
     catch (error) { throw new APIError(400, 'configuration_required', error.message); }
   };
-  const stopProfileWatch = options.discoverLocalAgents ? () => {} : watchAgentProfiles(() => notify({ kind: 'agent_configuration' }), localAgentDeps);
+  const stopProfileWatch = options.discoverLocalAgents ? () => {} : watchAgentProfiles(() => {
+    if (registry) registry.refresh();
+    else notify({ kind: 'agent_configuration' });
+  }, localAgentDeps);
   const presets = options.toolPresets || TOOL_PRESETS;
   // A connection whose browser authorization needs to be renewed is still
   // present, so every surface that offers it reports the state instead of
@@ -1031,7 +1047,10 @@ export async function createPersonalServer(options = {}) {
           return json(response, 200, state);
         }
       }
-      if (method === 'GET' && path === '/api/contacts') return json(response, 200, { contacts: messenger.sync(await localAgents()) });
+      if (method === 'GET' && path === '/api/contacts') {
+        const contacts = messenger.sync(registry?.started ? { agents: [], connectionsOnly: true } : await localAgents());
+        return json(response, 200, { contacts, ...(registry?.started && { inventoryRevision: registry.checkedAt }) });
+      }
       if (method === 'GET' && (match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/workspace\/soul$/))) {
         return json(response, 200, { file: messenger.workspaces.readSoul(match[1]) });
       }
@@ -1084,7 +1103,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && (match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/usage$/))) {
         const contact = messenger.publicContact(store.require('contact', match[1]));
-        const expectedBinding = store.get('contact', 'agent_codex')?.quota?.binding;
+        const expectedBinding = codexQuotaBinding();
         if (!contact.localCodexAccount?.historyAvailable || !expectedBinding || contact.availability !== 'ready') {
           throw new APIError(404, 'agent_usage_unavailable', t('servercore.agent.usageUnavailable'));
         }
@@ -1095,7 +1114,7 @@ export async function createPersonalServer(options = {}) {
         }
         const usage = await usageRequests.get(expectedBinding);
         const current = messenger.publicContact(store.require('contact', match[1]));
-        if (!usage || !current.localCodexAccount?.historyAvailable || store.get('contact', 'agent_codex')?.quota?.binding !== expectedBinding) {
+        if (!usage || !current.localCodexAccount?.historyAvailable || codexQuotaBinding() !== expectedBinding) {
           throw new APIError(409, 'agent_usage_unavailable', t('servercore.agent.usageRefresh'));
         }
         return json(response, 200, usage);
@@ -1106,7 +1125,8 @@ export async function createPersonalServer(options = {}) {
         if (!agentInfoRequests.has(contactId)) agentInfoRequests.set(contactId, (async () => {
           const contact = store.require('contact', contactId);
           const connection = contact.binding?.type === 'connection' ? store.get('connection', contact.binding.connectionId) : null;
-          if (contact.binding?.type === 'local' || connection?.type === 'mcp' && contact.chatBackend?.type === 'local') messenger.sync(await localAgents(true, true));
+          if (contact.binding?.type === 'local' || connection?.type === 'mcp' && contact.chatBackend?.type === 'local') messenger.sync(await localAgents(true, true,
+            [contact.binding?.localAgentId || contact.chatBackend?.localAgentId]), { project: false });
           else if (connection?.node) await remoteNodes.check(connection.node.id);
           else if (connection?.type === 'a2a' && !nativeSource(store, connection)) {
             const card = await inspectAgentCard(connection.agentCardURL || connection.url, { token: store.vault.authorization(connection).Authorization?.slice(7), ...(options.integrationFetch ? { fetch: options.integrationFetch } : {}) });
@@ -1303,8 +1323,12 @@ export async function createPersonalServer(options = {}) {
         return json(response, 202, result);
       }
       if ((method === 'GET' && path === '/api/integrations') || (method === 'POST' && path === '/api/integrations/refresh')) {
-        if (method === 'POST') await readJSON(request);
-        const detected = await localAgents(method === 'POST', method === 'POST');
+        const action = method === 'POST' ? await readJSON(request) : null;
+        const background = registry && action?.background === true;
+        if (background) registry.refresh(!action.changedOnly);
+        const detected = registry?.started && (!action || background)
+          ? registry.snapshot() : await localAgents(Boolean(action), !registry && Boolean(action));
+        if (registry && action && !background) messenger.sync(detected, { project: false });
         const agents = detected.agents.map(({ quota, ...agent }) => ({ ...agent,
           ...(quota ? { quota: publicAgentInfo({ quota }).quota } : {}) }));
         return json(response, 200, { ...detected, agents, hostPlatform: process.platform,
@@ -1323,7 +1347,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && (match = path.match(/^\/api\/integrations\/local\/(codex|claude|pi)$/))) {
         await readJSON(request);
-        const detected = await localAgents(true), agent = detected.agents.find(item => item.id === match[1]);
+        const detected = await localAgents(true, false, [match[1]]), agent = detected.agents.find(item => item.id === match[1]);
         if (!agent?.installed || !agent.execution.supported) throw new APIError(409, 'local_agent_unavailable', t('servercore.agent.localUnavailable'));
         if (agent.auth.status !== 'configured') throw new APIError(409, 'local_agent_login_required', t('servercore.agent.localLoginRequired'));
         store.put('setting', { id: 'local-agent', agentId: agent.id, selectedAt: now() });
@@ -1412,9 +1436,13 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && path === '/api/bootstrap') {
         const onboardingCompleted = Boolean(store.get('setting', 'workspace-onboarding')?.completed);
-        if (url.search !== '?discover=0' || !onboardingCompleted) messenger.sync(await localAgents());
+        if (registry && url.search === '?discover=0') {
+          if (!guide.state()) guide.sync({ agents: [] });
+          if (!registry.started) registry.refresh();
+        } else if (url.search !== '?discover=0' || !onboardingCompleted) messenger.sync(await localAgents());
         else if (!guide.state()) guide.sync({ agents: [] });
         const guideState = guide.state();
+        const localCodex = registry?.current('codex');
         return json(response, 200, {
           friendsAccountReady: Boolean(friends.session),
           workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
@@ -1427,7 +1455,7 @@ export async function createPersonalServer(options = {}) {
             ...(kind ? { kind, memberIds, version } : {}), ...(kind === 'group' ? { groupAvatar: groupAvatar ?? null } : {}), ...(thread.taskTeam ? { taskTeam: thread.taskTeam } : {}), lastMessage: last ? { text: (last.text || (last.attachments || []).map(file => file.name).join('、')).slice(0, 160), contactId: last.contactId } : null,
             pendingApprovals: decisions.filter(d => d.state === 'pending').length, attentionKind: attentionFor(thread).attention[0]?.kind ?? null, ...unread.projection(thread) }; }),
           connections: store.list('connection').map(publicConnection), memories: store.list('memory'),
-          settings: { im: messenger.settings(), defaultMode: 'codex', codexAvailable: codex.available, codexVersion: codex.version,
+          settings: { im: messenger.settings(), defaultMode: 'codex', codexAvailable: legacyCodex?.available ?? Boolean(localCodex?.installed), codexVersion: legacyCodex?.version ?? localCodex?.version ?? null,
             localAgentId: store.get('setting', 'local-agent')?.agentId || 'codex' },
           runtime: { localOnly: true, database: 'SQLite WAL', queue: 'single-process', localMode: t('servercore.runtime.localMode'),
             codexBoundary: t('servercore.runtime.codexBoundary'),
@@ -1494,8 +1522,14 @@ export async function createPersonalServer(options = {}) {
         const threadId = match[1], body = await readJSON(request);
         if (store.require('thread', threadId).federatedAgentScope) throw new APIError(409, 'federated_call_thread', t('servercore.run.federatedCall'));
         if (store.require('thread', threadId).purpose === 'agent_onboarding') throw new APIError(409, 'onboarding_thread', t('servercore.agent.onboardingEntry'));
-        const detected = await localAgents();
-        if (store.require('thread', threadId).kind) messenger.sync(detected);
+        const conversation = store.require('thread', threadId);
+        const targets = conversation.kind && conversation.memberIds?.flatMap(id => {
+          const contact = store.get('contact', id);
+          const local = contact?.binding?.localAgentId || contact?.chatBackend?.localAgentId;
+          return local ? [local] : [];
+        });
+        const detected = await localAgents(false, false, targets || undefined);
+        if (conversation.kind) messenger.sync(detected, { project: false });
         const route = `threads:${threadId}:messages`;
         const current = store.require('thread', threadId);
         const managedOnce = body.managedOnce === true;
@@ -1848,6 +1882,7 @@ export async function createPersonalServer(options = {}) {
       const stopped = server.listening ? new Promise((resolveClose) => server.close(resolveClose)) : Promise.resolve();
       server.closeIdleConnections();
       await localRegistration.close();
+      await registry?.close();
       await mobileCompanion?.close();
       await discoveryTask;
       await roomieTask;

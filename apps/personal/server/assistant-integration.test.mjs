@@ -10,13 +10,20 @@ import { AssistantManagerError } from './assistant-manager.mjs';
 const fixture = fileURLToPath(new URL('../../../dev/fixtures/acp-agent.mjs', import.meta.url));
 const launch = (version, mode = 'chat') => ({ agentId: 'acp_synthetic', command: process.execPath, args: [fixture, mode], version, protocol: 'acp' });
 const entry = { id: 'acp_synthetic', localAgentId: 'acp_synthetic', name: '合成 ACP 助手', description: 'fixture', kind: 'acp', installed: true, installedVersion: '1.0.0', latestVersion: '2.0.0', updateAvailable: true, installSupported: true, source: 'managed', path: process.execPath, repository: null };
-async function host(run) {
+async function host(run, nativeRegistry = false) {
  const dataDir = await mkdtemp(join(tmpdir(), 'agentroom-assistant-api-')), events = new EventEmitter(); let server;
  const manager = { version: '1.0.0', busy: false, calls: [], snapshot: async () => ({ checkedAt: new Date().toISOString(), source: { status: 'fresh', checkedAt: new Date().toISOString() }, entries: [{...entry,installed:manager.installed!==false}], operations: [] }), launch: async () => manager.installed===false?null:launch(manager.version, manager.mode), close: async () => {}, hasPendingOperations: () => manager.busy,
   start: async body => { manager.calls.push(body); if(body.expectedVersion!=='2.0.0')throw new AssistantManagerError(409,'version_changed','版本已变化'); return { id: 'op_fixture', ...body, state: 'queued', version: body.expectedVersion }; } };
+ if (nativeRegistry) {
+   manager.registryEntries = async () => [entry, { ...entry, id: 'acp_other', name: 'Other' }];
+   manager.launch = async id => id === 'acp_other' || (id === entry.id && manager.installed !== false)
+     ? { ...launch(manager.version), agentId: id } : null;
+ }
  try {
   server = await createPersonalServer({ dataDir, localExecutionProjects: true, autoGroupNetwork: false, sharingAddresses: () => ['127.0.0.1'], sharingPort: 0,
-   discoverLocalAgents: async () => ({ agents: [] }), assistantManager: manager, onChange: () => events.emit('change') });
+   ...(nativeRegistry ? { localAgentDeps: { home: dataDir, env: { PATH: '' },
+     commands: Object.fromEntries(['codex','claude','pi','opencode','gemini'].map(id => [id, join(dataDir, 'missing')])) } }
+     : { discoverLocalAgents: async () => ({ agents: [] }) }), assistantManager: manager, onChange: () => events.emit('change') });
   await server.listen();
   const request = async (path, body) => { const response = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); return { status: response.status, body: await response.json() }; };
   const api = async (path, body) => {
@@ -33,6 +40,8 @@ test('installed ACP joins contacts, chats and persisted executable snapshots wit
  const inventory = await api('/integrations');assert.equal(inventory.body.agents[0].auth.status,'unknown');
  const contacts = await api('/contacts');const discovered=contacts.body.contacts.find(c=>c.id==='agent_acp_synthetic');assert.equal(discovered.added,false);assert.equal(discovered.availability,'ready');assert.equal(discovered.presence.state,'unknown');
  const adopted=await api('/contacts/local',{agentIds:['acp_synthetic'],clientId:'synthetic-adopt'});assert.equal(adopted.status,200);assert.equal(adopted.body.contacts[0].replyCheck.example,'code');
+ assert.equal(adopted.body.contacts[0].presence.state,'unknown');
+ assert.ok(adopted.body.contacts[0].lastReplyAt);
  const created=await api('/chats',{kind:'direct',memberIds:['agent_acp_synthetic'],clientId:'synthetic-chat'});assert.equal(created.status,201);
  const sent=await api(`/threads/${created.body.id}/messages`,{text:'合成消息，只回复文字',clientId:'synthetic-send'});assert.equal(sent.status,200);
  manager.version='2.0.0';
@@ -121,6 +130,22 @@ test('a removed ACP executable becomes unavailable without deleting its identity
  assert.equal(saved.availability,'not_installed');assert.equal(saved.name,'我的伙伴');assert.equal(saved.instructions,'保留角色说明');assert.equal(saved.added,true);
  assert.equal(server.store.require('thread',created.body.id).memberIds.includes(contact.id),true);
 }));
+
+test('sending after a targeted ACP removal invalidates the saved launch, preserving other contacts', () => host(async ({ server, manager, api }) => {
+  await api('/contacts');
+  const adopted = await api('/contacts/local', { agentIds: [entry.id], clientId: 'targeted-adopt' });
+  assert.equal(adopted.status, 200);
+  const id = 'agent_' + entry.id;
+  const created = await api('/chats', { kind: 'direct', memberIds: [id], clientId: 'targeted-chat' });
+  assert.equal(created.status, 201);
+  manager.installed = false;
+  await api('/threads/' + created.body.id + '/messages', { text: 'synthetic', clientId: 'targeted-send' });
+  assert.equal(server.store.require('contact', id).availability, 'not_installed');
+  assert.equal(server.store.require('contact', id).profile, null);
+  assert.equal(server.store.require('contact', 'agent_acp_other').availability, 'ready');
+  const thread = server.store.require('thread', created.body.id);
+  assert.ok(thread.runs.every(run => run.status === 'blocked' && !run.executionSnapshot?.runtime));
+}, true));
 
 test('managed ACP starts in the selected directory and resumes only within the same project', () => host(async ({ server, manager, api, until }) => {
   manager.mode = 'acpx-persistent-chat';

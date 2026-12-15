@@ -41,7 +41,7 @@ export class Messenger {
       description: currentDevice + '的使用者', instructions: '', color: 'blue', version: 1, availability: 'self', createdAt: now() });
   }
 
-  sync(detected) {
+  sync(detected, { project = true } = {}) {
     for (const agent of detected.agents) {
       const contactId = `agent_${agent.id}`, previous = this.store.get('contact', contactId);
       const handle = agent.id.length <= 32 ? agent.id : `acp-${digest(agent.id).slice(0, 24)}`;
@@ -50,15 +50,20 @@ export class Messenger {
         description: currentDevice + '上的助手', instructions: '', color: agent.id === 'codex' ? 'blue' : 'violet',
         createdAt: now(), ...previous, ...naming, version: (previous?.version || 1) + (previous && previous.name !== naming.name ? 1 : 0), added: previous ? previous.added !== false : false, discovered: true, binding: { type: 'local', localAgentId: agent.id },
         availability: !agent.installed ? 'not_installed' : !agent.execution.supported ? 'unsupported' : agent.auth.status === 'configured' || agent.execution.protocol === 'acp' && agent.auth.status === 'unknown' ? 'ready' : 'login_required',
-        profile: agent.profile || null, quota: agent.quota || null, profileCheckedAt: detected.checkedAt || now(), availabilityReason: agent.execution.reason || '', providerName: agent.name });
+        localAuth: agent.auth.status, profile: agent.profile || null, quota: this.options.registry ? null : agent.quota || null, profileCheckedAt: detected.checkedAt || now(), availabilityReason: agent.execution.reason || '', providerName: agent.name });
     }
+    // A partial observation may retire only the exact ACP launch it checked.
     const observedIds = new Set(detected.agents.map(agent => agent.id));
-    for (const contact of this.store.list('contact')) {
+    const candidates = detected.connectionsOnly ? [] : detected.partial
+      ? (detected.removedIds || []).map(id => this.store.get('contact', 'agent_' + id)).filter(Boolean)
+      : this.store.list('contact');
+    for (const contact of candidates) {
       const agentId = contact.binding?.type === 'local' ? contact.binding.localAgentId : null;
-      if (contact.discovered && agentId?.startsWith('acp_') && !observedIds.has(agentId)) this.store.put('contact', {
-        ...contact, availability: 'not_installed', availabilityReason: t('serverchat.availability.acpNotFound'),
+      if (contact.discovered && agentId?.startsWith('acp_') && !observedIds.has(agentId)) this.putDiscovered({
+        ...contact, profile: null, quota: null, availability: 'not_installed', availabilityReason: t('serverchat.availability.acpNotFound'),
       });
     }
+    if (detected.partial) return project ? this.contacts() : undefined;
     for (const connection of this.store.list('connection')) {
       const contactId = `connection_${connection.id}`, previous = this.store.get('contact', contactId);
       const handle = `remote-${connection.id.replace(/[^a-z0-9]/gi, '').slice(-12).toLowerCase()}`;
@@ -70,8 +75,8 @@ export class Messenger {
         createdAt: now(), ...previous, ...naming, version: (previous?.version || 1) + (previous && previous.name !== naming.name ? 1 : 0), discovered: true,
         binding: { type: 'connection', connectionId: connection.id }, availability: 'ready', providerName: connection.name });
     }
-    this.options.onSync?.(detected);
-    return this.contacts();
+    if (!detected.connectionsOnly) this.options.onSync?.(detected);
+    return project ? this.contacts() : undefined;
   }
 
   putDiscovered(value) { const previous = this.store.get('contact', value.id); if (JSON.stringify(previous) !== JSON.stringify(value)) this.store.put('contact', value); }
@@ -92,7 +97,9 @@ export class Messenger {
     const displayConfiguration = execution || { ...profile?.defaults,
       ...(contact.configuration?.modelMode === 'fixed' ? { provider: contact.configuration.provider, model: contact.configuration.model } : {}),
       ...(contact.configuration?.thinking && contact.configuration.thinking !== 'follow' ? { thinking: contact.configuration.thinking } : {}) };
-    const localQuota = base?.quota || contact.quota;
+    const registry = this.options.registry;
+    const observedLocal = registry?.current(chatBinding?.localAgentId);
+    const localQuota = registry ? observedLocal?.quota : base?.quota || contact.quota;
     const agentOrigin = contact.kind !== 'agent' ? null : contact.externalGuest ? 'friend'
       : node ? 'remote-device' : chatBinding?.type === 'local' || native ? 'local' : connection ? 'service' : null;
     const agentInfo = chatBinding?.type === 'local'
@@ -107,8 +114,10 @@ export class Messenger {
       : native ? { state: native.status === 'ready' ? 'online' : native.status === 'reconnecting' ? 'reconnecting' : native.status === 'starting' ? 'unknown' : 'attention',
         deviceName: currentDevice, reason: native.status === 'starting' ? t('serverchat.presence.connectingService') : native.status === 'ready' ? '' : t('serverchat.presence.serviceUnrestored'), lastSeenAt: null }
       : { state: connection ? this.options.a2aPresence?.(connection) || 'unknown' : 'offline', deviceName: '', lastSeenAt: null };
-    const { localReplyCheck, quota: _storedQuota, ...publicContact } = contact;
-    if (contact.discovered && chatBinding?.type === 'local' && presence?.state === 'online') {
+    const { localReplyCheck, localAuth, quota: _storedQuota, ...publicContact } = contact;
+    if (registry && !observedLocal && chatBinding?.type === 'local' && presence) {
+      if (presence.state === 'online') presence.state = 'unknown';
+    } else if (contact.discovered && chatBinding?.type === 'local' && presence) {
       const fingerprint = digest(JSON.stringify(execution));
       const verified = localReplyCheck?.fingerprint === fingerprint ? localReplyCheck : null;
       // A failure changes readiness but does not erase the date of the last
@@ -126,11 +135,13 @@ export class Messenger {
       }
       if (success) publicContact.lastReplyAt = success;
       if (last ? last.status !== 'completed' : verified?.failed) presence.state = 'attention';
-      else if (!verified && !last) presence.state = 'unknown';
+      else if (!verified && !last && presence.state === 'online') presence.state = 'unknown';
       if (!last && verified?.failed && verified.reason) {
         publicContact.replyIssue = t('localagents.check.' + verified.reason);
       }
       if (verified && !verified.failed && presence.state === 'online') publicContact.replyCheck = { testedAt: verified.testedAt, example: verified.example };
+      // ACP can show an actual historical check without claiming a current login.
+      if (localAuth === 'unknown' && presence.state === 'online') presence.state = 'unknown';
     }
     let remoteAvailability = null;
     if (node) {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { ownedACPProcessGroupAlive } from './acp-client.mjs';
 import { ownedACPChildrenAlive } from './acp-runtime.mjs';
@@ -53,6 +53,11 @@ export async function probeLocalReply({ store, deps, execute = executeLocalAgent
     signal.throwIfAborted();
     assertReady(store, agentId);
     const acp = execution?.runtime?.protocol === 'acp';
+    // Keep the challenge workspace empty and ordinary conversations untouched.
+    const replyInstructions = agentId === 'codex' && !acp ? join(directory, 'reply-instructions.txt') : undefined;
+    if (replyInstructions) await writeFile(replyInstructions,
+      'Perform the requested text-only verification. Do not call tools or read files. Return exactly the requested JSON object.',
+      { mode: 0o600, flag: 'wx' });
     const result = await execute({
       id: agentId, prompt, workspace, executionSnapshot: execution, signal, deps,
       onProcess({ pid }) {
@@ -60,7 +65,7 @@ export async function probeLocalReply({ store, deps, execute = executeLocalAgent
         evidence.pids.push(pid);
         store.put(processRecord, evidence);
       },
-      ...(agentId === 'codex' && !acp ? { deviceAccess: 'chat' } : {}),
+      ...(agentId === 'codex' && !acp ? { deviceAccess: 'chat', replyInstructions } : {}),
       ...(acp ? { conversationSession: {
         session: { id: randomUUID(), directory, adapter: { id: 'acp' } }, replyProbe: true,
         redact: value => store.vault.redactString(value), redactRecord: value => store.vault.redact(value),
@@ -161,15 +166,19 @@ export class LocalAgentRegistration {
 
   read(value) {
     if (value.failure) throw new APIError(value.failure.status, value.failure.code, value.failure.message);
-    return value;
+    if (value.pending) return value;
+    // A receipt proves adoption, never the current account. Older releases
+    // persisted projections, so replay just their IDs through today's scope.
+    const ids = value.contactIds || value.contacts.map(contact => contact.id);
+    return { contacts: ids.map(id => this.messenger.publicContact(this.store.require('contact', id))) };
   }
 
   async verify(input, ids, signal) {
     const { store, messenger } = this;
     const snapshot = async () => {
-      const detected = await this.inventory(true);
+      const detected = await this.inventory(true, false, ids);
       if (signal.aborted) throw problem('cancelled');
-      messenger.sync(detected);
+      messenger.sync(detected, { project: false });
       messenger.validateLocalAgents(ids, detected);
       const candidates = ids.map(agentId => {
         const contact = messenger.publicContact(store.require('contact', 'agent_' + agentId));
@@ -212,7 +221,7 @@ export class LocalAgentRegistration {
     if (JSON.stringify(fresh.candidates) !== JSON.stringify(candidates)) throw problem('changed');
     if (signal.aborted) throw problem('cancelled');
     const receipt = store.idempotent(route, input.clientId, input, () => ({
-      contacts: messenger.addLocalAgents(input, fresh.detected, checks),
+      contactIds: messenger.addLocalAgents(input, fresh.detected, checks).map(contact => contact.id),
     }));
     this.changed();
     return receipt;
