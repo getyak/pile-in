@@ -164,6 +164,8 @@ try {
   await phone.getByTestId('friends-media-input').setInputFiles(photo);
   await phone.getByTestId('friends-send').click();
   await expect(pending.getByTestId('friends-pending-retry')).toBeVisible();
+  await expect(pending).toContainText('好友服务暂时不可用');
+  await expect(phone.getByTestId('friends-chat-error')).toHaveCount(0);
   await decoded(pending.getByTestId('chat-inline-image'));
   await input.fill('https://maps.apple.com/?q=Marina+Bay');
   await phone.getByTestId('friends-send').click();

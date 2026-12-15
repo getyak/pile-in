@@ -29,13 +29,15 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
       if (change?.friendsAccountChanged) void account.refresh({ fresh: true });
     }) : undefined;
     const refresh = () => { void account.refresh(); };
-    const timer = keepFresh ? window.setInterval(refresh, 10000) : undefined;
+    const timer = keepFresh ? window.setInterval(() => void account.refresh({ background: true }), 10000) : undefined;
     window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
     return () => {
       stopWatch?.();
       unsubscribe?.();
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
     };
   }, [account, keepFresh, liveBrowser, watchBrowserAuth]);
 

@@ -19,7 +19,10 @@ try {
   service = await openFriendsService({ dataDir: join(fixture, 'service'), staticDir, clock: () => clock,
     sendCode: async (email, code) => { codes.set(email, code); } });
   personal = await createPersonalServer({ dataDir: join(fixture, 'personal'), port: 0,
-    staticDir, friendsOrigin: service.origin, codexCommand: '/agentroom-acceptance-no-codex' });
+    staticDir, friendsOrigin: service.origin, codexCommand: '/agentroom-acceptance-no-codex',
+    discoverLocalAgents: async () => ({ agents: [
+      { id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true } },
+    ] }) });
   personal.store.put('contact', { ...personal.store.require('contact', 'self'), name: 'Codex' });
   personal.store.put('setting', { id: 'workspace-onboarding', completed: false });
   await personal.listen();
@@ -150,6 +153,92 @@ try {
     releaseSend.resolve();
     await page.unroute(workspace + '/api/friends', holdSend);
   }
+
+  // Force both reads to fail without depending on the next watch heartbeat.
+  const endpoint = workspace + '/api/friends';
+  let blockAccount = false, blockPage = false, reads = 0, accountFailures = 0;
+  let lostOne = false;
+  let recovered = false;
+  const outage = async route => {
+    const request = route.request();
+    const account = request.method() === 'GET';
+    if (!account && request.postDataJSON()?.action !== 'messages') return route.fallback();
+    if (!account && !lostOne) {
+      lostOne = true;
+      return route.fulfill({ status: 502, body: 'gateway' });
+    }
+    if (!account && !blockPage) recovered = true;
+    if (account ? !blockAccount : !blockPage) return route.fallback();
+    if (account) accountFailures++; else reads++;
+    return route.fulfill({ status: 530, contentType: 'text/html', body: 'gateway',
+      headers: { 'cf-ray': 'test-outage' } });
+  };
+  const sync = chat.getByTestId('friends-sync');
+  const composer = chat.getByTestId('friends-message-input');
+  const online = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.route(endpoint, outage);
+  try {
+    await online();
+    await expect.poll(() => recovered).toBe(true);
+    await expect(sync).toHaveCount(0);
+    blockPage = true;
+    await composer.fill('draft to keep');
+    await online();
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    blockAccount = true;
+    await online();
+    await expect.poll(() => accountFailures).toBeGreaterThanOrEqual(2);
+    await expect(sync).toHaveCount(1);
+    await expect(sync).toContainText('正在重连');
+    await expect(main.getByTestId('friends-error')).toHaveCount(0);
+    await expect(chat.getByTestId('friends-chat-error')).toHaveCount(0);
+    await expect(chat.getByTestId('friends-message')).toContainText(greeting);
+    await expect(composer).toHaveValue('draft to keep');
+    await page.screenshot({ path: join(evidence, 'connection-outage.png') });
+    await sync.getByTestId('friends-sync-details').click();
+    await expect(sync.getByTestId('friends-copy-diagnostic')).toBeVisible();
+    const previousReads = reads;
+    blockAccount = false;
+    await sync.getByTestId('friends-retry').click();
+    await expect.poll(() => reads).toBeGreaterThan(previousReads);
+    await expect(sync).toBeVisible();
+    blockPage = false;
+    await sync.getByTestId('friends-retry').click();
+    await expect(sync).toHaveCount(0);
+    await expect(composer).toHaveValue('draft to keep');
+    await composer.fill('');
+    assert.deepEqual((await act('messages', { code: ownerCode })).messages.map(message => message.text), [greeting]);
+  } finally {
+    await page.unroute(endpoint, outage);
+  }
+  console.log('PASS account and conversation outage share one status and retry reads without losing the draft or resending');
+
+  let cardReads = 0;
+  const cardFailure = async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      if (!['profile-view', 'profile-agents'].includes(request.postDataJSON()?.action)) return route.fallback();
+      cardReads++;
+    }
+    return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', message: 'Slow down' } } });
+  };
+  await page.route(endpoint, cardFailure);
+  try {
+    await chat.getByTestId('friends-chat-contact').click();
+    await expect.poll(() => cardReads).toBeGreaterThan(0);
+    await online();
+    await expect(main.getByTestId('friends-error')).toContainText('Slow down');
+    await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
+    await expect(main.getByTestId('friends-retry')).toHaveCount(1);
+    await expect(main.getByTestId('friends-sync')).toHaveCount(0);
+  } finally {
+    await page.unroute(endpoint, cardFailure);
+  }
+  await main.getByTestId('friends-retry').click();
+  await expect(main.getByTestId('friends-error')).toHaveCount(0);
+  await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
+  await main.getByTestId('friends-peer-profile-back').click();
+  console.log('PASS a shared rate limit on the account and open profile keeps one actionable error');
 
   await page.getByTestId('im-nav-contacts').click();
   await page.getByTestId('im-search').fill('小林');

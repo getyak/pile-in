@@ -205,7 +205,8 @@ try {
     assert.equal(rejected.status(), 409);
     const { error } = await rejected.json();
     assert.equal(error.code, 'friend_state_changed');
-    await expect(page.getByTestId('friends-group-error')).toContainText(error.message);
+    await expect(page.getByTestId('friends-group-error')).toHaveCount(0);
+    await expect(page.getByTestId('friends-pending-message')).toContainText(error.message);
     await expect(groupComposer).toHaveValue('');
     const queued = page.getByTestId('friends-pending-message');
     await expect(queued).toContainText(stale);

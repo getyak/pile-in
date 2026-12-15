@@ -340,3 +340,22 @@
 }
 .friends-media-viewer img, .friends-media-viewer video { display: block; max-width: 100%; max-height: 70vh; margin-inline: auto; }
 .friends-media-viewer a { display: inline-flex; gap: 8px; align-items: center; margin-block: 8px; }
+
+.friends-sync {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 10px;
+  padding: 3px 12px;
+  font-size: .8125rem;
+  color: var(--im-muted, var(--pile-muted, #59645e));
+}
+.friends-sync > span, .friends-sync summary { display: inline-flex; align-items: center; gap: 6px; }
+.friends-sync summary { cursor: pointer; list-style: none; min-height: 28px; padding-inline: 6px; vertical-align: middle; }
+.friends-sync summary::-webkit-details-marker { display: none; }
+.friends-sync details { min-width: 0; max-width: 100%; }
+.friends-sync .friends-field { flex-basis: 100%; }
+.friends-panel .friends-sync .friends-text { color: var(--friends-accent); min-height: 28px; text-decoration: none; }
+.friends-panel .friends-sync .friends-text:hover { text-decoration: underline; }

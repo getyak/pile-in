@@ -96,7 +96,7 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
   let snapshot: Snapshot = { state: null, error: "", refreshCount: 0, browserAuthEpoch: 0, browserAuthPending: false,
     pages: new ConversationPages(), ownedWorkspaceHistory: new Map() };
   let version = 0;
-  let pending: Promise<FriendsState | null> | undefined;
+  let pending: { request: Promise<FriendsState | null>; revalidate: boolean } | undefined;
   let browserAuthPending = false;
   let browserAuthEpoch = 0;
   const listeners = new Set<() => void>();
@@ -170,14 +170,21 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
       pending = undefined;
       publish(withOrigin(state));
     },
-    refresh({ fresh = false } = {}) {
+    refresh({ fresh = false, background = false } = {}) {
       if (browserAuthPending) return Promise.resolve(null);
-      if (pending && !fresh) return pending;
+      if (pending && !fresh) {
+        // A heartbeat or manual retry can join the desktop account timer.
+        if (!background) pending.revalidate = true;
+        return pending.request;
+      }
       const current = ++version;
       const request = Promise.resolve().then(() => load(() => current === version)).then(
         state => {
           if (current !== version) return null;
-          return publish(withOrigin(state), "", snapshot.refreshCount + 1);
+          // Healthy account-only polling must not fetch a full conversation
+          // page. Revision changes and recovery still revalidate the view.
+          const revalidate = pending?.revalidate || snapshot.failure != null;
+          return publish(withOrigin(state), "", snapshot.refreshCount + Number(revalidate));
         },
         error => {
           if (current === version) {
@@ -187,9 +194,9 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
           return null;
         },
       ).finally(() => {
-        if (pending === request) pending = undefined;
+        if (pending?.request === request) pending = undefined;
       });
-      pending = request;
+      pending = { request, revalidate: !background };
       return request;
     },
   };

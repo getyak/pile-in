@@ -71,3 +71,32 @@ test('JSON 503 application errors retain typed login failure details', async () 
     code: 'friend_login_unavailable', status: 503, message: '暂时无法发送验证码', requestId: 'login-test-request',
   });
 });
+
+test('only transient transport failures collapse into the conversation connection status', async () => {
+  const gateway = new Response('error code: 1033', { status: 530, headers: { 'cf-ray': 'test-ray' } });
+  await assert.rejects(diagnostics.readFriendsResponse(gateway), error => {
+    assert.ok(diagnostics.friendsConnectionFailure(error));
+    assert.match(diagnostics.friendsDiagnostic(error, 'sync'), /HTTP 530\nCF-Ray test-ray/);
+    return true;
+  });
+  for (const [code, status] of [['friends_unreachable', 503], ['friends_timeout', 504], ['friends_network', 0]]) {
+    assert.ok(diagnostics.friendsConnectionFailure(new diagnostics.RequestError('offline', code, status)));
+  }
+  for (const [code, status] of [['friend_login_required', 401], ['friends_unreachable', 403],
+    ['friend_state_changed', 409], ['friends_busy', 429], ['friend_login_unavailable', 503],
+    ['friends_not_configured', 503], ['friends_invalid_response', 200]]) {
+    assert.equal(diagnostics.friendsConnectionFailure(new diagnostics.RequestError('offline', code, status)), false);
+  }
+  assert.equal(diagnostics.friendsConnectionFailure(new Error('offline')), false);
+});
+
+test('untyped 408 uses timeout recovery and only matching business failures can share a notice', async () => {
+  await assert.rejects(diagnostics.readFriendsResponse(new Response('', { status: 408 })),
+    { status: 408, code: 'friends_timeout' });
+  for (const [status, code] of [[403, 'friend_forbidden'], [429, 'friends_busy']]) {
+    const account = new diagnostics.RequestError('same', code, status);
+    assert.ok(diagnostics.sameFriendsFailure(account, new diagnostics.RequestError('same', code, status)));
+    assert.equal(diagnostics.sameFriendsFailure(account, new diagnostics.RequestError('other', code, status)), false);
+    assert.equal(diagnostics.sameFriendsFailure(account, new diagnostics.RequestError('same', 'other', status)), false);
+  }
+});

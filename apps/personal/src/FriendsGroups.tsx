@@ -1,3 +1,4 @@
+import { FriendsSyncStatus } from "./FriendsFailure";
 import { standaloneEmoji } from "./MessageMedia";
 import { GroupPeople } from "./GroupPeople";
 import { ChatHistory } from "./ChatHistory";
@@ -171,6 +172,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const [target, setTarget] = useState(requestedAgent || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [readFailure, setReadFailure] = useState<unknown>();
   const [leaving, setLeaving] = useState(false);
   const epoch = useRef(0);
   const outboxScope = JSON.stringify([profile.code, "group", groupId]);
@@ -197,7 +199,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const history = useFriendHistory<RoomMessage>(profile.code, { groupId }, timeline, problem => {
     epoch.current++;
     clearAccess();
-    setError(friendError(problem));
+    setReadFailure(problem);
   }, messageReceiptVersion === 1);
   const { messages, latest, clear, cancelOlder, readPage } = history;
   const head = queued[0];
@@ -241,7 +243,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       const room = await readPage(() => friendAction<RoomDetail & FriendHistoryPage<RoomMessage>>("group-view", { groupId, ...(messageReactions && { actorCode: profile.code }),
         ...(readPositions && { includeOutgoingReceipts: true }) }));
       if (turn === epoch.current) {
-        setVerified(true); setView(room); latest(room);
+        setVerified(true); setView(room); latest(room); setReadFailure(undefined);
         setPinnedContext(current => current && room.messagePins?.some(pin => pin.id === current.id) ? current : null);
         if (!requestedAgent || room.agents?.some(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall)) {
           onConversationReady?.(`group/${groupId}`);
@@ -254,7 +256,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           clear();
           clearAccess();
         }
-        setError(friendError(error));
+        setReadFailure(error);
       }
     }
   }, [clear, clearAccess, groupId, latest, readPage, messageReactions, onConversationReady, profile.code, readPositions, requestedAgent]);
@@ -321,8 +323,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       if (pinnedRequest.current === request) pinnedRequest.current = null;
     }
   };
-  // The reason a send failed also stays with its own row: the periodic refresh clears the shared error line, and
-  // a reader who retries needs to know what the service said and how long to wait.
+  // Only the attempted message owns a send failure and its retry deadline.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
     if (pending.transfer || submission.mediaExpired || !verified || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
@@ -373,7 +374,6 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       if (pending.current[0]?.clientId === submission.clientId) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
         const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
-        setError(friendError(failure));
         setSendFailure({ clientId, message: friendError(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
     } finally {
@@ -612,6 +612,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${t("friends.chat.memberCount", { count: view?.people.length ?? 0 })}` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={<>{searchHistory}{members}</>} />
       : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />{t("friends.groups.title")}</button>
         {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}{groupHint && ` #${groupHint}`}</strong></span>}{searchHistory}</header>}
+    <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />
     {showRoom && pins && <ChatPins scope={outboxScope} testId="friends-group-pins"
       entries={pins.map(pin => ({ id: pin.id, label: pin.text || t("friends.chat.pinFallback"), detail: pin.name }))}
       onOpen={id => { void openPin(id); }}
@@ -619,8 +620,8 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     {linkedAgent && <SharedAgentIdentity name={linkedAgent.name} owner={agentOwners.get(linkedAgent.owner)} portrait={<SyncedAgentAvatar name={linkedAgent.name} appearance={linkedAgent.appearance} actorCode={profile.code} groupId={groupId} agentId={linkedAgent.id} size="large" />} />}
     {error && <p className="friends-error" role="alert" data-testid="friends-group-error">{error}</p>}
     {requestedAgent && !showRoom && <div data-testid="friends-shared-agent-status">
-      {!error && view && <p className="friends-muted" role="status">{t("friends.chat.shareUnavailable")}</p>}
-      {(view || error) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>{t("friends.chat.switchAccount")}</button>}
+      {!error && !readFailure && view && <p className="friends-muted" role="status">{t("friends.chat.shareUnavailable")}</p>}
+      {(view || error || Boolean(readFailure)) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>{t("friends.chat.switchAccount")}</button>}
     </div>}
     {view && showRoom && <>
       {!webThread && <>{dining}{members}</>}

@@ -420,6 +420,8 @@ try {
   await page.getByTestId('im-profile').click();
   await expect(page.getByTestId('im-me-account')).toHaveAttribute('data-status', 'offline');
   await expect(page.getByTestId('im-me-share')).toHaveCount(0);
+  await expect(page.getByTestId('friends-error')).toHaveCount(0);
+  await expect(page.getByTestId('im-me-account').getByTestId('friends-copy-diagnostic')).toBeVisible();
   friendsSession = 'signed-in';
   await page.getByTestId('im-me-account-retry').click();
   await expect(page.getByTestId('im-me-account')).toHaveAttribute('data-status', 'signed-in');

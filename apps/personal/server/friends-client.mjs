@@ -215,10 +215,14 @@ export class FriendsClient {
       return null;
     });
     if (checksSession) assertSameSession();
+    if (response.status === 408 && !payload?.error?.code) {
+      throw withFriendsDiagnostics(new APIError(408, 'friends_timeout', t('friendsign.error.timeout')), this.origin, response);
+    }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       const error = response.ok ? unreachable() : new APIError(response.status,
         response.status >= 500 ? 'friends_service_unavailable' : 'friends_http_error',
-        response.status === 429 ? t('friendsign.error.rateLimited') : unreachable().message);
+        response.status === 429 ? t('friendsign.error.rateLimited') :
+          response.status >= 500 ? t('friendsign.error.serviceUnavailable') : t('friendsign.error.unhandled'));
       throw withFriendsDiagnostics(error, this.origin, response);
     }
     const { sessionToken, legacyLinked, ...result } = payload;
