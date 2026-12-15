@@ -1856,6 +1856,14 @@ struct RoomChatView: View {
         return quote + "\n\n" + draft
     }
 
+    // Keep the image in place while its pending row becomes a measured photo.
+    // A scroll gesture or a jump to an earlier message releases the bottom anchor.
+    private func followSentMedia() {
+        followingInitialTail = true
+        topVisibleMessageID = nil
+        sendFeedback += 1
+    }
+
     private func send() {
         guard canSend, !isComposing else { return }
         if var file = directFile {
@@ -1867,7 +1875,7 @@ struct RoomChatView: View {
             draft = ""
             replyTarget = nil
             groupTarget = nil
-            sendFeedback += 1
+            followSentMedia()
             return
         }
         if let excerpt {
@@ -1884,7 +1892,7 @@ struct RoomChatView: View {
             guard store.queueMedia(file, in: chat, photoScope: scope) else { return }
             discardPhotoDraft()
             replyTarget = nil
-            sendFeedback += 1
+            followSentMedia()
             return
         }
         if !textAttachmentDraft.files.isEmpty {
