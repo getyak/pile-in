@@ -8,12 +8,14 @@ import { lastLocalReply, type LocalReplyChecks } from "./local-agent-registratio
 import { Avatar } from "./ContactAvatar";
 import { contactStatus } from "./contact-presence";
 import { contactDisplayName, canStartContactChat } from "./contact-directory.mjs";
+import { googleAgentAliases, isGeminiCli } from "./google-agents";
 import { localAgentChoices, type LocalAgentChoice } from "./local-agent-choices.mjs";
 import { AssistantCatalogStatus, AssistantDetails, AssistantInstallStatus, AssistantManagement, useAssistantManagement } from "./AssistantManagement";
 import type { AgentConfiguration, Contact, Integrations } from "./types";
 import "./local-agent-picker.css";
 
 export type AgentPickerTab = "local" | "discover";
+export type AgentPickerTarget = AgentPickerTab | "antigravity" | "gemini";
 
 function Waiting({ started, model }: { started: number; model?: string | null }) {
   const [now, setNow] = useState(Date.now);
@@ -76,18 +78,18 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
   </form>;
 }
 
-export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local" }: {
+export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
   inventoryRevision?: string | null;
   checks: LocalReplyChecks; onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
   onConfigure?: (contact: Contact) => void; onCustomize?: (kind: "agent" | "human") => void; recentContactIds?: readonly string[];
   onFriends?: () => void;
   onSchedule?: (contact: Contact) => void;
   onOpenRemote: (id: string, current: () => boolean) => Promise<void>;
-  initialTab?: AgentPickerTab;
+  initialTab?: AgentPickerTab; initialSearch?: string;
 }) {
   useI18n();
   const [tab, changeTab] = useState<AgentPickerTab>(initialTab);
-  const [search, changeSearch] = useState("");
+  const [search, changeSearch] = useState(initialSearch);
   const searchInput = useRef<HTMLInputElement>(null);
   const [inventory, setInventory] = useState<Integrations | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -206,7 +208,7 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
     && contact.binding?.type === "connection");
   const query = search.trim().toLocaleLowerCase();
   const matchingRemotes = remotes.filter(contact => [contactDisplayName(contact), contact.sourceName, contact.description, "A2A"].join(" ").toLocaleLowerCase().includes(query));
-  const matching = choices.filter(({ agent, contact }) => [agent.name, contact && contactDisplayName(contact),
+  const matching = choices.filter(({ agent, contact }) => [agent.name, googleAgentAliases(agent.id), contact && contactDisplayName(contact),
     contact?.name, contact?.sourceName, contact?.providerName, contact?.handle, contact?.description].join(" ").toLocaleLowerCase().includes(query));
   const ready = matching.filter(choice => choice.state === "ready");
   const setup = matching.filter(choice => choice.state === "setup");
@@ -259,11 +261,15 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
         {testing ? <button type="button" className="im-secondary" data-testid={`im-local-cancel-${agent.id}`} disabled={testing.stopping}
           onClick={() => void checks.cancel(agent.id)}><Loader2 size={14} className="working" />
           {t(testing.stopping ? "localagents.check.stopping" : "localagents.check.stopAction")}</button> :
-        <button type="button" className={choice === ready[0] && !added ? "im-primary" : "im-secondary"} data-testid={`im-local-action-${agent.id}`} disabled={blocked || changing} onClick={() => state === "ready" ? void open(choice) : contact?.configurationError && onConfigure ? onConfigure(contact) : onConnect()} aria-label={t("localagents.aria.action", { action: actionLabel, name })}>
+        <button type="button" className={choice === ready[0] && !added && !isGeminiCli(agent.id) ? "im-primary" : "im-secondary"} data-testid={`im-local-action-${agent.id}`} disabled={blocked || changing} onClick={() => state === "ready" ? void open(choice) : contact?.configurationError && onConfigure ? onConfigure(contact) : onConnect()} aria-label={t("localagents.aria.action", { action: actionLabel, name })}>
           {busy === agent.id ? <><Loader2 size={14} className="working" /><span>{t("connections.services.opening")}</span></> : <><span>{actionLabel}</span>{state === "ready" ? <ChevronRight size={14} /> : <ArrowUpRight size={14} />}</>}
         </button>}
       </div>
       {entry ? <div className="im-local-management"><AssistantInstallStatus entry={entry} management={management} compact /><AssistantDetails entry={entry} displayName={name} /></div> : agent.version && <p className="im-local-version">v{agent.version}</p>}
+      {isGeminiCli(agent.id) && !testing && agent.auth?.status !== "configured" &&
+        <button type="button" className="im-text-button" data-testid={`im-local-antigravity-${agent.id}`} onClick={() => { setTab("discover"); setSearch("Antigravity"); }}>
+          {t("localagents.antigravity.open")}<ChevronRight size={14} aria-hidden="true" />
+        </button>}
       {testing?.cancelError && <p role="alert" className="im-error">{t("localagents.check.cancelError")}</p>}
       {!testing && issue && <p className="im-error" role="alert">{issue}</p>}
       {unconfirmed && <p className="im-local-warning">{t("localagents.check.unconfirmed")}</p>}

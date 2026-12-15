@@ -316,7 +316,9 @@ async function authentication(agent, command, deps, signal) {
     let selected;
     try { const info = await stat(join(directory, 'settings.json')); if (info.isFile() && info.size <= 524288) selected = JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8')).security?.auth?.selectedType; } catch {}
     if (selected === 'oauth-personal') {
-      try { const info = await stat(join(directory, 'oauth_creds.json')); return { status: info.isFile() && info.size > 0 ? 'configured' : 'required' }; } catch { return { status: 'required' }; }
+      // Google sign-in metadata cannot distinguish retired consumer access
+      // from a licensed account. Allow explicit ACP verification, never auto-bind.
+      try { const info = await stat(join(directory, 'oauth_creds.json')); return { status: info.isFile() && info.size > 0 ? 'unknown' : 'required' }; } catch { return { status: 'required' }; }
     }
     if (selected === 'gemini-api-key' || !selected && deps.env.GEMINI_API_KEY) return { status: deps.env.GEMINI_API_KEY ? 'configured' : 'required' };
     if (selected === 'vertex-ai' || !selected && deps.env.GOOGLE_GENAI_USE_VERTEXAI === 'true') return { status: deps.env.GOOGLE_API_KEY ? 'configured' : 'unknown' };

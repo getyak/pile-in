@@ -22,6 +22,7 @@ function assertReady(store, agentId) {
 
 function probeError(error) {
   switch (error?.code) {
+    case 'gemini_license_required': return problem('geminiLicense');
     case 'gemini_consumer_access_ended': return problem('gemini');
     case 'authentication_required': case 'authentication_unknown': return problem('login');
     case 'provider_authentication_failed': return problem('credentials');

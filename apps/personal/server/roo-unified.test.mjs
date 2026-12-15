@@ -21,6 +21,18 @@ test('Scout automatically selects configured Gemini when Codex and Claude are un
  const guide = (await s.api('/bootstrap')).body.workspace.guide;
  assert.equal(guide.agentId, 'gemini'); assert.equal(s.requests.length, 0);
 });
+test('Scout preserves an existing Gemini binding without claiming an unverified license', async t => {
+ const gemini = agent('gemini');
+ const s = await setup(t, [gemini]);
+ const initial = (await s.api('/bootstrap')).body.workspace.guide;
+ gemini.auth = { status: 'unknown' };
+ const current = (await s.api('/bootstrap')).body.workspace.guide;
+ assert.equal(current.agentId, 'gemini');
+ assert.equal(current.threadId, initial.threadId);
+ assert.match(current.reason, /Antigravity/);
+ assert.doesNotMatch(current.reason, /模型设置有效/);
+ assert.equal(s.requests.length, 0);
+});
 test('setup messages and normal Scout DM share one intelligent conversation, including follow-up context and idempotency', async t => {
  const s = await setup(t, [agent('codex')]);
  const guide = (await s.api('/bootstrap')).body.workspace.guide;

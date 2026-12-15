@@ -306,6 +306,57 @@ test('ACP uvx entries expose setup when uv is missing and accept an isolated ins
   }
 });
 
+test('official agy works offline and converges on the same registry ID without taking catalog arguments', async t => {
+  const f = await fixture({ agents: [npmAgent('antigravity-acp')] });
+  t.after(() => f.manager.close());
+  const command = join(f.home, '.local', 'bin', 'agy');
+  await mkdir(dirname(command), { recursive: true });
+  await writeFile(command, `#!/bin/sh
+case "$*" in
+  --version) echo 1.5.30 ;;
+  "acp --help") echo 'Usage: agy acp [flags] --process-per-session' >&2 ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const id = 'acp_antigravity-acp';
+  const offline = await f.manager.snapshot({ background: false });
+  assert.equal(f.calls.length, 0);
+  assert.equal(offline.entries.find(item => item.id === id)?.source, 'system');
+  const launch = await f.manager.launch(id);
+  assert.equal(launch.agentId, id);
+  assert.equal(launch.version, '1.5.30');
+  assert.deepEqual(launch.args, ['acp', '--process-per-session']);
+  const online = await f.manager.snapshot({ refresh: true });
+  assert.equal(online.entries.filter(item => item.id === id).length, 1);
+  assert.deepEqual(await f.manager.launch(id), launch);
+  assert.equal(await f.manager.launch('gemini'), null);
+  await writeFile(command, '#!/bin/sh\necho 2.1.0\n');
+  assert.equal(await f.manager.launch(id), null, 'an unrelated executable named agy is insufficient');
+});
+
+test('a stalled first agy version probe recovers during discovery without starting any session', async t => {
+  const calls = [];
+  const f = await fixture({ spawn(command, args, options) {
+    calls.push(args);
+    // Keep the cold probe alive until the process manager confirms termination.
+    if (calls.length === 1) return realSpawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options);
+    return realSpawn(command, args, options);
+  } });
+  t.after(() => f.manager.close());
+  await writeFile(join(f.bin, 'agy'), `#!/bin/sh
+case "$*" in
+  --version) echo 1.5.30 ;;
+  "acp --help") echo 'Usage: agy acp [flags] --process-per-session' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const launch = () => f.manager.launch('acp_antigravity-acp');
+  const [first, concurrent] = await Promise.all([launch(), launch()]);
+  assert.equal(first?.version, '1.5.30');
+  assert.deepEqual(first, concurrent);
+  assert.deepEqual(calls, [['--version'], ['--version'], ['acp', '--help']]);
+});
+
 test('catalog refresh keeps native and ACP versions distinct, with no install side effects', async () => {
   const f = await fixture();
   try {

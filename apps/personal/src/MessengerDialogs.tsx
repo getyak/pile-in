@@ -127,7 +127,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
 const contactSource = (contact: Contact) => {
   if (contact.kind === "human") return contact.externalGuest ? t("contacts.source.guest") : t("contacts.source.local");
   if (contact.providerName && contact.providerName !== contact.name) return contact.providerName;
-  if (contact.binding?.type === "local") return ({ codex: "Codex", claude: "Claude Code", pi: "Pi", opencode: "OpenCode", gemini: "Gemini CLI", hermes: "Hermes" } as Record<string, string>)[contact.binding.localAgentId] || t("contacts.source.acp");
+  if (contact.binding?.type === "local") return ({ codex: "Codex", claude: "Claude Code", pi: "Pi", opencode: "OpenCode", gemini: "Gemini CLI", "acp_gemini": "Gemini CLI", "acp_antigravity-acp": "Google Antigravity", hermes: "Hermes" } as Record<string, string>)[contact.binding.localAgentId] || t("contacts.source.acp");
   return contact.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue" }[contact.avatarService] : contact.connectionType === "mcp" ? t("contacts.source.tool") : t("contacts.source.connected");
 };
 

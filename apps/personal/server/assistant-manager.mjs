@@ -10,6 +10,7 @@ export { AssistantManagerError } from './assistant-install.mjs';
 export const ASSISTANT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 const ICON_DIRECTORY = new URL('.', ASSISTANT_REGISTRY_URL).href;
 const MINION_PYPI_URL = 'https://pypi.org/pypi/minion-code/json';
+const ANTIGRAVITY = 'acp_antigravity-acp';
 const DAY = 24 * 60 * 60 * 1000;
 const LEGACY_UV_REASON = '这个助手需要 Python/uv 安装，暂请从项目主页安装';
 const runtimeMissing = {
@@ -414,6 +415,18 @@ export class AssistantManager {
     const entry = this.probes.get(command);
     if (entry?.version) return { command, version: entry.version, stamp: entry.stamp };
   }
+  async probeCommand(command, id, args) {
+    const run = () => runChild(command, args, {
+      spawn: this.spawn, env: this.env, cwd: this.home, timeoutMs: 3000, maxBytes: 32768, capture: true
+    });
+    try { return await run(); }
+    catch (error) {
+      // A cold agy launch can outlast the metadata deadline. Retry only a
+      // confirmed timeout of this read-only probe, before caching a miss.
+      if (this.closed || id !== ANTIGRAVITY || error.code !== 'install_timeout') throw error;
+      return run();
+    }
+  }
   async commandLaunch(command, id, protocol, args) {
     // Catalog and live discovery can request the same command concurrently.
     // A timeout is not evidence of a changed version. Only reuse the previous
@@ -429,12 +442,10 @@ export class AssistantManager {
       this.probes.set(command, entry);
       entry.pending = (async () => {
         try {
-          const result = await runChild(command, ['--version'], {
-            spawn: this.spawn, env: this.env, cwd: this.home, timeoutMs: 3000, maxBytes: 32768, capture: true
-          });
+          const result = await this.probeCommand(command, id, ['--version']);
           if (result.code === 0) entry.version = versionOf(result.text) || entry.version;
         } catch { /* Keep only a confirmed reading for this exact file. */ }
-        entry.expires = this.now() + 60000;
+        entry.expires = this.now() + (id === ANTIGRAVITY && !entry.version ? 0 : 60000);
       })().finally(() => { delete entry.pending; });
     }
     await entry.pending;
@@ -466,9 +477,31 @@ export class AssistantManager {
         latestVersion: null, reason: '这个助手已不在最新目录中，本机已安装版本仍会保留'
       });
     }
+    // The standalone Google CLI and a managed ACP install share one identity.
+    // Allow discovery before the first successful catalog refresh, too.
+    if (!entries.has(ANTIGRAVITY) && await this.findCommand('agy')) {
+      entries.set(ANTIGRAVITY, { id: ANTIGRAVITY, name: 'Google Antigravity',
+        description: 'Antigravity CLI (agy)', repository: 'https://antigravity.google/docs/cli/acp/', latestVersion: null });
+    }
     return [...entries.values()];
   }
   async registrySystemLaunch(id) {
+    if (id === ANTIGRAVITY) {
+      // A fixed adapter, never a command or arguments supplied by the registry.
+      const command = await this.findCommand('agy');
+      if (!command) return null;
+      const launch = await this.commandLaunch(command, id, 'acp', ['acp', '--process-per-session']);
+      const probe = this.probes.get(command);
+      if (!launch?.version || !probe) return null;
+      // Reuse only for this executable's file stamp. A similarly named binary
+      // or an older CLI without per-session ACP must not receive prompts.
+      probe.agyHelp ??= this.probeCommand(command, id, ['acp', '--help'])
+        .then(({ code, text }) => code === 0 && /\bagy acp\b/.test(text) && text.includes('--process-per-session'))
+        .catch(() => false);
+      if (await probe.agyHelp) return launch;
+      delete probe.agyHelp;
+      return null;
+    }
     const entry = this.state.catalog.registry.find(item => item.id === id),
       plan = this.validatePlan(entry?.plan);
     // Registry binary basenames do not establish ownership of an arbitrary system binary.

@@ -9,6 +9,7 @@ import cueIcon from "@agentstudio/brand/assets/cue.png";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { Avatar } from "./ContactAvatar";
+import { antigravityId, isGeminiCli } from "./google-agents";
 import { localIntegrationGroup } from "./local-agent-choices.mjs";
 import { DeviceSharing } from "./DeviceSharing";
 import { RemoteNodes } from "./RemoteNodes";
@@ -22,7 +23,7 @@ import { containsConnectionSecret } from "./quick-discovery";
 import { webLink } from "./web-links";
 import { offersBrowserAuthorization } from "./integration-errors";
 import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId } from "./desktop-contract";
-import type { AgentPickerTab } from "./LocalAgentPicker";
+import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Bootstrap, Contact, Connection, Integrations, LocalAgent, Run } from "./types";
 
 const PROVIDERS: { id: PersonalServiceId; name: string; descriptionId: MessageId; icon: string }[] = [
@@ -116,7 +117,7 @@ function Row({ icon, name, description, action, children, testId }: {
 }
 
 export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingAddress, onPendingAddressUsed, directory, assistants }: {
-  data: Bootstrap; runs?: readonly Run[]; onRefresh: () => Promise<void>; onOpenAgentPicker: (tab: AgentPickerTab) => void;
+  data: Bootstrap; runs?: readonly Run[]; onRefresh: () => Promise<void>; onOpenAgentPicker: (tab: AgentPickerTarget) => void;
   // An address pasted in a chat's tool panel, carried here so it is not typed twice.
   directory?: { search: RefObject<HTMLInputElement | null>; contacts: Contact[]; onDiscover: () => void };
   assistants?: { query: string; showEmpty: boolean; open: (id: string) => void };
@@ -404,8 +405,12 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const other = inventory.filter(agent => !visible.includes(agent));
   const localRow = (agent: LocalAgent) => <Row key={agent.id} testId={`personal-local-agent-${agent.id}`} icon={<Avatar contact={{ name: agent.name, color: "blue", kind: "agent", avatarAgent: agent.id }} size="small" />} name={agent.name}
     description={<>{({ configured: t("connections.local.configured"), setup: agent.auth.status === "required" ? t("connections.local.loginRequired") : t("connections.local.loginUnconfirmed"), install: t("connections.local.notInstalled"), unsupported: t("connections.local.unsupported") })[localIntegrationGroup(agent)]}{agent.version && <span className="integration-version"> · {agent.version}</span>}</>}
-    action={!agent.installed ? (webLink(agent.setupUrl) && <a className="integration-button" data-testid={`personal-local-install-${agent.id}`} href={webLink(agent.setupUrl)!} target="_blank" rel="noreferrer noopener">{t("connections.local.install")}<ArrowUpRight size={13} /></a>)
+    action={(isGeminiCli(agent.id) && agent.auth.status !== "configured") || agent.id === antigravityId
+      ? <button type="button" className="integration-button" data-testid={`personal-local-antigravity-${agent.id}`} onClick={() => onOpenAgentPicker("antigravity")}>{t("localagents.antigravity.open")}</button>
+      : !agent.installed ? (webLink(agent.setupUrl) && <a className="integration-button" data-testid={`personal-local-install-${agent.id}`} href={webLink(agent.setupUrl)!} target="_blank" rel="noreferrer noopener">{t("connections.local.install")}<ArrowUpRight size={13} /></a>)
       : !agent.execution.supported ? <span className="integration-state">{t("connections.local.notSupported")}</span>
+      : agent.execution.protocol === "acp" || isGeminiCli(agent.id)
+        ? <button type="button" className="integration-button" data-testid={`personal-local-view-${agent.id}`} onClick={() => onOpenAgentPicker(isGeminiCli(agent.id) ? "gemini" : "local")}>{t("assistants.action.viewAssistant")}</button>
       : agent.auth.status === "configured" ? <button className={`integration-button${selected === agent.id ? " is-selected" : ""}`} data-testid={`personal-local-use-${agent.id}`} disabled={Boolean(busy) || selected === agent.id} onClick={() => void perform(`use-${agent.id}`, () => api(`/integrations/local/${agent.id}`, {}))}>{selected === agent.id ? <><Check size={14} />{t("connections.local.currentDefault")}</> : busy === `use-${agent.id}` ? t("connections.local.switching") : t("connections.local.setDefault")}</button>
       : agent.auth.status === "required" && nativeAvailable && ["codex", "claude"].includes(agent.id) ? <button className="integration-button" data-testid={`personal-local-login-${agent.id}`} disabled={Boolean(busy) || activeFlow} onClick={() => void beginLogin(agent)}>{t("connections.local.login")}</button>
       : <button className="integration-button" disabled={Boolean(busy)} onClick={() => void perform("refresh", () => reload(true), false)}>{t("connections.local.checkLogin")}</button>}>

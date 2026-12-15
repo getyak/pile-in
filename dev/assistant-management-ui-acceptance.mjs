@@ -31,6 +31,7 @@ const remote = {
 const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: now }, entries: [
   entry('codex', 'Codex', { installed: true, installedVersion: '1.0.0', latestVersion: '1.1.0', updateAvailable: true, source: 'system', path: '/synthetic/codex' }),
   entry('gemini', 'Gemini CLI'),
+  entry('acp_gemini', 'Gemini CLI', { kind: 'acp', firstSeenAt: now }),
   entry(antigravityId, 'Google Antigravity', {
     kind: 'acp', installed: true, installedVersion: '1.5.25', latestVersion: '1.5.2', source: 'managed',
   }),
@@ -119,7 +120,16 @@ try {
   await page.getByTestId('im-local-search').fill('不存在的伙伴');
   await expect(page.getByTestId('im-assistant-catalog-empty')).toContainText('没有找到');
   await page.getByTestId('im-local-search-clear').click();
+  await expect(page.getByTestId('im-assistant-entry-gemini')).toHaveCount(0);
+  await expect(page.getByTestId('im-assistant-entry-acp_gemini')).toHaveCount(0);
+  await page.getByTestId('im-local-search').fill('反重力');
+  await expect(page.getByTestId(`im-assistant-entry-${antigravityId}`)).toBeVisible();
+  await page.getByTestId('im-local-search').fill('Gemini');
+  await expect(page.getByTestId(`im-assistant-entry-${antigravityId}`)).toBeVisible();
+  await expect(page.getByTestId('im-assistant-entry-acp_gemini')).toHaveCount(0);
+  await expect(page.getByTestId('im-assistant-entry-gemini')).toContainText('API 密钥');
   await expect(page.getByTestId('im-assistant-install-action-gemini')).toBeEnabled();
+  await page.getByTestId('im-local-search-clear').click();
   await expect(page.getByTestId('im-assistant-install-action-acp_unsupported')).toHaveCount(0);
   await expect(page.getByTestId('im-assistant-setup-acp_unsupported')).toHaveAttribute('href', 'https://example.invalid/synthetic');
   await expect(page.getByTestId('im-assistant-setup-acp_needs_uv')).toHaveAttribute('href', 'https://docs.astral.sh/uv/getting-started/installation/');
@@ -159,6 +169,7 @@ try {
   await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();
   refreshFailure = false;
   await page.getByTestId('im-local-tab-discover').click();
+  await page.getByTestId('im-local-search').fill('Gemini CLI');
   await page.getByTestId('im-assistant-install-action-gemini').click();
   await expect(page.getByTestId('im-assistant-error-gemini')).toContainText('版本已变化');
   await expect(page.getByTestId('im-assistant-install-action-gemini')).toContainText('2.0.1');
@@ -204,11 +215,40 @@ try {
   assert.equal(forcedInventoryReads, 1, 'An observed completion must not trigger refreshes on every reopening');
   assert.equal(bodies.length, count, 'Reconciliation does not submit another installation');
   check('a job completed while closed refreshes stale local inventory once and stays reconciled across reopening');
-  await page.getByTestId(`im-local-action-${antigravityId}`).click();
+  await page.getByTestId('im-local-antigravity-gemini').click();
+  await expect(page.getByTestId(`im-assistant-entry-${antigravityId}`)).toBeVisible();
+  await expect(page.getByTestId('im-assistant-entry-gemini')).toHaveCount(0);
+  await page.getByTestId('im-local-tab-local').click();
+  await page.getByTestId('im-local-search-clear').click();
+  await page.getByTestId('im-local-action-gemini').click();
+  await expect(page.getByTestId('im-chat-info')).toContainText('Gemini CLI');
+  await page.getByTestId('im-chat-info').click();
+  await expect(page.getByTestId('im-agent-antigravity')).toContainText('原聊天保留');
+  await page.getByTestId('personal-modal').screenshot({ path: join(output, 'gemini-profile.png') });
+  await page.getByTestId('im-agent-antigravity').click();
+  await expect(page.getByTestId('im-local-search')).toHaveValue('Antigravity');
+  await expect(page.getByTestId(`im-assistant-open-${antigravityId}`)).toBeEnabled();
+  assert.equal(bodies.length, count, 'Viewing the successor never installs an agent');
+  assert.equal(host.store.require('contact', 'agent_gemini').binding.localAgentId, 'gemini');
+  assert.equal(host.store.require('contact', 'agent_' + antigravityId).added, false);
+  await page.getByTestId(`im-assistant-open-${antigravityId}`).click();
+  check('Gemini keeps its binding while personal users choose Antigravity explicitly');
   const antigravityChat = page.getByTestId('im-chat-info').getByTestId('im-avatar');
   await expect(antigravityChat).toHaveAttribute('data-avatar-source', antigravityId);
   await expect(antigravityChat.getByTestId('im-avatar-image')).toHaveAttribute('src', antigravityImage);
   check('Antigravity uses the same official avatar in discovery, the local picker, and the adopted chat');
+  cachedInventory.agents.find(item => item.id === 'gemini').auth = { status: 'configured' };
+  await page.getByTestId('im-settings').click();
+  await page.getByTestId('personal-tab-connections').click();
+  await expect(page.getByTestId('personal-local-view-gemini')).toBeVisible();
+  await expect(page.getByTestId('personal-local-use-gemini')).toHaveCount(0);
+  await page.getByTestId('personal-local-view-gemini').click();
+  await expect(page.getByTestId('im-local-search')).toHaveValue('Gemini CLI');
+  await expect(page.getByTestId('im-local-action-gemini')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('im-local-picker')).toHaveCount(0);
+  await page.getByTestId('personal-modal-close').click();
+  check('supported Gemini users open their existing assistant instead of an unsupported default switch');
   await open();
   await page.getByTestId('im-local-tab-discover').click();
   await page.getByTestId('im-directory-add-address').click();
