@@ -1389,7 +1389,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
         <p role="status" className="friends-muted" data-testid="web-contact-empty">{t("friends.list.noMatchingContacts")}</p>}
     </>;
   const addFriend = <form className="friends-field" onSubmit={search}>
-    <label htmlFor="friend-search">{t("chatlist.newContact")}</label>
+    <label htmlFor="friend-search" className={focusAddFriend ? "sr-only" : undefined}>{t("chatlist.newContact")}</label>
     <div className="friends-row">
       <input id="friend-search" ref={focusAddFriend ? focusFriendsInput : addFriendInput} value={query} maxLength={500}
         placeholder={t(matrix ? "friends.search.placeholderMatrix" : supportsEmailDiscovery ? "friends.search.placeholderEmail" : "friends.search.placeholderCode")}
@@ -1504,18 +1504,21 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
     const link = readAgentInvitationUrl(query.trim(), origin);
     return <div className="friends-panel web-received-agents" data-testid="shared-agent-panel">
       {errorPanel}
-      <label className="friends-field">{t("messenger.newChat.agentLink")}
-        <input type="url" autoComplete="off" spellCheck={false} value={query} data-testid="shared-agent-link"
-          placeholder={t("messenger.newChat.inviteHint")} onChange={event => setQuery(event.target.value)} />
-      </label>
+      <div className="friends-field">
+        <label htmlFor="shared-agent-link" className={browser ? undefined : "sr-only"}>{t("messenger.newChat.agentLink")}</label>
+        <div className="friends-row">
+          <input id="shared-agent-link" type="url" autoComplete="off" spellCheck={false} value={query} data-testid="shared-agent-link"
+            placeholder={t("messenger.newChat.inviteHint")} onChange={event => setQuery(event.target.value)} />
+          {!browser && state?.auth?.signedIn && <button type="button" className="friends-button" data-testid="friends-refresh"
+            title={t("sharing.links.refresh")} aria-label={t("sharing.links.refresh")} onClick={() => void refresh({ fresh: true })}><RefreshCw size={16} /></button>}
+        </div>
+      </div>
       {link?.kind === "card" ? <a className="friends-button primary" href={friendShareUrl(origin, link)}
         target="_blank" rel="noopener noreferrer" data-testid="friends-open-agent-card">{t("social.card.requestChat")}</a>
         : link?.kind === "agent" ? <button type="button" className="friends-button primary" data-testid="friends-open-group-agent"
           onClick={() => setOpenedRoom(link)}>{t("friends.share.openAgentCard")}</button>
         : query.trim() && <small role="status">{t("messenger.newChat.invalidAgentLink")}</small>}
       {!state?.profile && signIn}
-      {!browser && state?.auth?.signedIn && <button type="button" className="friends-button" data-testid="friends-refresh"
-        onClick={() => void refresh({ fresh: true })}><RefreshCw size={16} />{t("sharing.links.refresh")}</button>}
       {receivedInvitations()}
     </div>;
   }
