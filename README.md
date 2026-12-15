@@ -37,7 +37,7 @@ On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an
 ## Get started
 
 1. **Web.** Sign in to message friends and join groups. Pair a runner to use your own Codex or Pi on the Web. [Open Web](https://app.pilein.im/app) · [Web guide](docs/personal/web-workspace.md)
-2. **Mac · Alpha.** Install the Apple Silicon build, then open **Scout**, the built-in guide. The release page has the signed and notarized builds, checksums, and release notes. [Download for Mac](https://github.com/getyak/pile-in/releases) · [Installation guide](https://pilein.im/#download)
+2. **Mac · Alpha.** Install the Apple Silicon build, then open **Scout**, the built-in guide. The release page has the signed and notarized builds, checksums, and release notes. [Download for Mac](https://github.com/getyak/pile-in/releases) · [Installation guide](https://pilein.im/#download) · [Mac release notes](docs/releases/0.2.0-alpha.26.md)
 3. **iPhone · TestFlight.** On iOS 26 or later, install TestFlight and accept the invitation if the beta has space. [Join the beta](https://pilein.im/#ios-testflight) · [iPhone guide](apps/ios/README.md)
 4. **Windows and Linux.** Run your own agent from a paired runner on Linux or Windows via WSL 2. [Paired runner](docs/personal/paired-runner.md) · [Windows guide](docs/personal/windows.md)
 
@@ -45,7 +45,7 @@ On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an
 
 On Mac, open **Integrations** to browse 38 services by task or source. Try Exa or DeepWiki without signing in, authorize Notion in a browser, or supply a GitHub token. You can also add your own MCP address or Nango connection. In a supported chat, choose which local agents may use the tool. Review each request before it runs.
 
-On a compatible iPhone build, open **Settings → Workspaces → paired Mac → MCP connections**. The Mac must enable this feature. Credentials and tool permissions stay with that workspace. [Mac setup](apps/desktop/README.md) · [iPhone setup](apps/ios/README.md) · [Mac release notes](docs/releases/0.2.0-alpha.25.md)
+On a compatible iPhone build, open **Settings → Workspaces → paired Mac → MCP connections**. The Mac must enable this feature. Credentials and tool permissions stay with that workspace. [Mac setup](apps/desktop/README.md) · [iPhone setup](apps/ios/README.md) · [Alpha 25 integrations](docs/releases/0.2.0-alpha.25.md)
 
 ## Design choices
 
