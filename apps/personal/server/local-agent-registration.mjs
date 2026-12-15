@@ -197,10 +197,11 @@ export class LocalAgentRegistration {
         const contact = store.require('contact', 'agent_' + agentId);
         // A late failure must not replace evidence for a newer configuration.
         const fingerprint = digest(JSON.stringify(execution));
-        if (failure.code !== 'local_check_cancelled' &&
-            digest(JSON.stringify(messenger.publicContact(contact).execution)) === fingerprint) {
+        const current = messenger.publicContact(contact);
+        if (failure.code !== 'local_check_cancelled' && digest(JSON.stringify(current.execution)) === fingerprint) {
           store.put('contact', { ...contact, localReplyCheck: {
             failed: true, reason: failure.code.slice('local_check_'.length), testedAt: now(), fingerprint,
+            ...(current.lastReplyAt && { lastSuccessAt: current.lastReplyAt }),
           } });
           this.changed();
         }

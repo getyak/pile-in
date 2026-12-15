@@ -165,6 +165,7 @@ try {
   await expect(page.getByTestId('im-message-input')).toBeVisible();
   await expect(page.getByTestId('im-message')).toHaveCount(0);
   await expect(page.getByTestId('im-local-check-example')).toContainText('文字回复已验证');
+  await expect(page.getByTestId('im-chat-info')).toContainText(/上次成功回复.*\d+:\d{2}/);
   await page.screenshot({ path: join(output, 'verified-chat.png') });
   checks.push('one verified reply, one stable contact, no test message in the chat');
   await page.getByTestId('im-chat-info').click();
@@ -217,6 +218,22 @@ try {
   await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('打开聊天');
   checks.push('adoption survives reload; refresh creates no duplicates and opens the existing chat');
+  const replyTime = page.getByTestId('im-local-last-reply-codex');
+  await expect(replyTime).toContainText(/上次成功回复.*\d+:\d{2}/);
+  if (!native) {
+    const beforeFocus = codexProbes;
+    const stamp = await replyTime.textContent();
+    const version = profile.version;
+    profile.version = 'changed-outside-the-app';
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(replyTime).toHaveCount(0);
+    await expect(page.getByTestId('im-local-candidate-codex')).toContainText('回复待验证');
+    profile.version = version;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(replyTime).toHaveText(stamp);
+    expect(codexProbes).toBe(beforeFocus);
+    checks.push('foreground refresh follows the execution profile without a model call and restores only matching evidence');
+  }
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.getByTestId('im-local-action-codex')).toBeVisible();

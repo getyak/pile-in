@@ -284,6 +284,7 @@ export type Contact = {
   description: string; instructions: string; color: string; version: number;
   icon?: string; avatarAgent?: LocalAgentId | "agentroom"; avatarService?: import("./desktop-contract").PersonalServiceId; avatarDataUrl?: string; configuration?: AgentConfiguration; profile?: AgentProfile | null; execution?: ExecutionSnapshot | null; configurationError?: string;
   discovered?: boolean; added?: boolean; providerName?: string;
+  lastReplyAt?: string;
   replyIssue?: string;
   replyCheck?: { testedAt: string; example: "code" | "planning" | "writing" | "explain" };
   federatedVisibility?: "shareable" | "private";

@@ -1,7 +1,18 @@
 import { useRef, useState } from "react";
-import { t } from "@agentstudio/i18n";
+import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { api, key, RequestError } from "./api";
 import type { Contact } from "./types";
+
+export function lastLocalReply(contact?: Contact | null) {
+  if (!contact?.lastReplyAt || !contact.discovered || contact.binding?.type !== "local") return "";
+  const date = new Date(contact.lastReplyAt);
+  if (!Number.isFinite(date.getTime())) return "";
+  const when = dateTimeFormat(activeLocale(), {
+    ...(date.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
+    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(date);
+  return t("localagents.check.lastReply", { when });
+}
 
 type Result = { pending: true } | { contacts: Contact[] };
 type Input = { agentIds: string[]; clientId: string; recheck?: true };

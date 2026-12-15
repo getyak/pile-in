@@ -1,4 +1,4 @@
-import { useLocalReplyChecks } from "./local-agent-registration";
+import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
@@ -909,10 +909,10 @@ function Messenger() {
     }
     const interval = desktop ? setInterval(invalidate, 10000) : undefined;
     const visible = () => { if (!document.hidden) invalidate(); };
-    document.addEventListener("visibilitychange", visible); window.addEventListener("online", invalidate);
+    document.addEventListener("visibilitychange", visible); window.addEventListener("focus", visible); window.addEventListener("online", invalidate);
     const offline = () => setConnected(false);
     if (!desktop) window.addEventListener("offline", offline);
-    return () => { mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
+    return () => { mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
   }, [desktop, refreshSafely, loadThread, refreshLibrary]);
   useEffect(() => {
     const navigate = () => {
@@ -1446,7 +1446,10 @@ function Messenger() {
     (directPresence.kind === "working" || directPresence.kind === "configured")
     ? continuedContext ? translate("messenger.status.context.reused") : ""
     : contactPresenceBadge(directContact?.presence?.state)?.label;
-  const headerStatus = directStatus ?? (
+  const lastReply = !runningAgents && !hasQueuedAgents ? lastLocalReply(directContact) : "";
+  const headerStatus = lastReply ? [
+    directContact?.presence?.state === "attention" || continuedContext ? directStatus : "", lastReply,
+  ].filter(Boolean).join(" · ") : directStatus ?? (
     thread?.kind === "group" ? (runningAgents ? translate("messenger.status.agents.participating", { count: runningAgents }) : hasQueuedAgents ? translate("runs.activity.waitingAgent.label") : "") :
     runningAgents ? translate("contacts.presence.working") : hasQueuedAgents ? translate("runs.activity.waitingAgent.label") : "");
   const matches = (value: string) => value.toLowerCase().includes(search.trim().toLowerCase());
