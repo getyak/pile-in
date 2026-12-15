@@ -57,6 +57,8 @@ async (page, until) => {
   });
   verify(true, "one address discovers the agent name and protocol without a token");
   await until(async () => await testId("personal-own-service-save").count() === 0);
+  // The form closes before the new Agent finishes refreshing in the directory.
+  await until(() => testId("personal-add-a2a").isEnabled());
   await testId("personal-add-connection").click();
   await testId("personal-connection-name").fill("合成远端助手");
   await testId("personal-connection-url").fill("http://127.0.0.1:18746");

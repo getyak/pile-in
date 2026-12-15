@@ -75,7 +75,7 @@ try {
   expect(serviceLoading).toBe(true);
   check('workspace becomes usable before the third-party navigation finishes');
   await page.getByTestId('im-nav-contacts').click();
-  await expect(page.getByTestId('im-main')).toContainText('认识你的下一位伙伴');
+  await expect(page.getByTestId('im-main')).toContainText('确认对方身份后发送好友申请');
   await page.screenshot({ path: join(output, 'restored-workspace.png') });
   const at = Date.now(); await application.close(); application = null;
   expect(Date.now() - at).toBeLessThan(8000);

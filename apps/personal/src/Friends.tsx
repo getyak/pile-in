@@ -34,7 +34,7 @@ import { SyncedFriendContactPreferences } from "./FriendContactPreferences";
 import { applyFriendDecision, type FriendContactPreference } from "./friends-account-state";
 import { friendAction as act, friendError as errorText, readFriendDecision, type FriendDecision, type FriendDecisionReply } from "./friend-api";
 import { confirmFriendDraftTarget, friendDraftRecipients, friendDraftScope, friendDraftTargetKey, readFriendDraftTarget } from "./friend-draft-handoff";
-import { friendShareUrl, readFriendShareHash, readFriendShareUrl, type FriendShareTarget } from "./friend-share-links";
+import { friendShareUrl, readAgentInvitationUrl, readFriendShareHash, readFriendShareUrl, type FriendShareTarget } from "./friend-share-links";
 import { desktopBridge } from "./native";
 import { ProfileHomeAccount } from "./ProfileHomeAccount";
 import { ReceivedAgentInvitations } from "./ReceivedAgentInvitations";
@@ -62,7 +62,6 @@ import { useI18n } from "./use-i18n";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
 import "./friends.css";
-import { CloudAgents } from "./CloudAgents";
 import "./peer-message.css";
 
 type Relationship = {
@@ -791,9 +790,10 @@ export function FriendDraftHandoff({ scope, threadId, text, send, onClose, onDel
   </section>;
 }
 
-export function Friends({ browser = false, accountOnly = false, shareProfile = false, sourceAgents = [], shareTarget, shareAgentId, renderAgentList, matrix, initialChat, initialProfile, profileHome, focusAddFriend, initialLookupCode, webWorkspace, workspaceChat, onOpenChat, onConversationReady }: {
+export function Friends({ browser = false, agentsOnly = false, receivedAgentResume, accountOnly = false, shareProfile = false, sourceAgents = [], shareTarget, shareAgentId, renderAgentList, matrix, initialChat, initialProfile, profileHome, focusAddFriend, initialLookupCode, webWorkspace, workspaceChat, onOpenChat, onConversationReady }: {
   browser?: boolean; accountOnly?: boolean; shareProfile?: boolean; sourceAgents?: SourceAgent[];
   shareTarget?: FriendShareTarget; shareAgentId?: string;
+  agentsOnly?: boolean; receivedAgentResume?: true;
   initialChat?: { actorCode: string; person: Person };
   initialProfile?: { actorCode: string; person: Person };
   profileHome?: { owner: Contact; startSignIn?: boolean; hasMatrix?: boolean; onAddFriend: () => void };
@@ -830,7 +830,6 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const [matrixCandidate, setMatrixCandidate] = useState<{ scope: string; query: string; preview: MatrixFriendPreview }>();
   const [emailUnavailable, setEmailUnavailable] = useState(false);
   const [showCopyFallback, setShowCopyFallback] = useState(false);
-  const [cardLink, setCardLink] = useState("");
   const [link, setLink] = useState<Invite | null>(null);
   const [selected, setSelected] = useState<Person | null>(() => initialChat?.actorCode === profileCode ? initialChat?.person ?? null : null);
   const [initialSelection, setInitialSelection] = useState(() => profileCode ? undefined : initialChat);
@@ -887,7 +886,6 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     setDirectorySearch("");
     setCandidate(current => current?.token ? { person: current.person, token: current.token, socialProfile: current.socialProfile } : null);
     setMatrixCandidate(undefined);
-    setCardLink("");
     setEmailUnavailable(false);
     setShowCopyFallback(false);
     setNotice("");
@@ -1092,7 +1090,6 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       const currentSearch = () => isCurrentAccount() && latestQuery.current.trim() === value;
       setCandidate(null);
       setMatrixCandidate(undefined);
-      setCardLink("");
       setEmailUnavailable(false);
       setShowCopyFallback(false);
       if (mxid) {
@@ -1107,9 +1104,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       if (/^https?:\/\//i.test(value)) {
         const origin = state?.origin || location.origin;
         const target = readFriendShareUrl(value, origin);
-        if (!target) throw new Error(t("friends.error.shareLinkWrongService"));
-        if (target.kind === "agent") { setOpenedRoom(target); return; }
-        if (target.kind === "card") { setCardLink(friendShareUrl(origin, target)); return; }
+        if (readAgentInvitationUrl(value, origin)) throw new Error(t("messenger.newChat.useAgents"));
+        if (!target || target.kind === "agent" || target.kind === "card") throw new Error(t("friends.error.shareLinkWrongService"));
         if (target.kind === "contact") {
           const result = await retryFriendsRead(() => actAsProfile<Candidate>("lookup", { code: target.code }), currentSearch);
           if (currentSearch()) setCandidate(result);
@@ -1309,7 +1305,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       if (!invitation.conversationId) return Promise.reject(new Error(t("friends.error.inviteNoConversation")));
       return open({ actorCode: profileCode, conversationId: invitation.conversationId, url });
     });
-    return <ReceivedAgentInvitations actorCode={profileCode} revision={state.revision} owner={owner} onOpen={openConversation}
+    return <ReceivedAgentInvitations actorCode={profileCode} revision={state.revision} owner={owner} onOpen={openConversation} receivedAgentResume={receivedAgentResume} hideWhenEmpty={browser && !owner}
       profileRoster={Boolean(owner && scopedAgentShares)} hasProfileAgentNames={hasProfileAgentNames} />;
   };
   const openMessage = (person: Person) => {
@@ -1366,7 +1362,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
               setConfirmRemove(null);
             }} />
         </label>
-        <button type="button" className="web-button" data-testid="web-contact-add" aria-label={t("profile.home.addFriend")} title={t("profile.home.addFriend")}
+        <button type="button" className="web-button" data-testid="web-contact-add" aria-label={t("chatlist.newContact")} title={t("chatlist.newContact")}
           onClick={() => addFriendInput.current?.focus()}><UserPlus size={18} aria-hidden="true" /></button>
       </div>}
       {hasHiddenContacts && <button type="button" className="friends-text" onClick={() => setShowHiddenContacts(value => !value)}
@@ -1393,7 +1389,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         <p role="status" className="friends-muted" data-testid="web-contact-empty">{t("friends.list.noMatchingContacts")}</p>}
     </>;
   const addFriend = <form className="friends-field" onSubmit={search}>
-    <label htmlFor="friend-search">{t("profile.home.addFriend")}</label>
+    <label htmlFor="friend-search" className={focusAddFriend ? "sr-only" : undefined}>{t("chatlist.newContact")}</label>
     <div className="friends-row">
       <input id="friend-search" ref={focusAddFriend ? focusFriendsInput : addFriendInput} value={query} maxLength={500}
         placeholder={t(matrix ? "friends.search.placeholderMatrix" : supportsEmailDiscovery ? "friends.search.placeholderEmail" : "friends.search.placeholderCode")}
@@ -1504,6 +1500,28 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       } : undefined}
       onBack={webWorkspace?.onCloseChat ?? (() => setSelected(null))} />}
   </>;
+  if (agentsOnly && !room) {
+    const link = readAgentInvitationUrl(query.trim(), origin);
+    return <div className="friends-panel web-received-agents" data-testid="shared-agent-panel">
+      {errorPanel}
+      <div className="friends-field">
+        <label htmlFor="shared-agent-link" className={browser ? undefined : "sr-only"}>{t("messenger.newChat.agentLink")}</label>
+        <div className="friends-row">
+          <input id="shared-agent-link" type="url" autoComplete="off" spellCheck={false} value={query} data-testid="shared-agent-link"
+            placeholder={t("messenger.newChat.inviteHint")} onChange={event => setQuery(event.target.value)} />
+          {!browser && state?.auth?.signedIn && <button type="button" className="friends-button" data-testid="friends-refresh"
+            title={t("sharing.links.refresh")} aria-label={t("sharing.links.refresh")} onClick={() => void refresh({ fresh: true })}><RefreshCw size={16} /></button>}
+        </div>
+      </div>
+      {link?.kind === "card" ? <a className="friends-button primary" href={friendShareUrl(origin, link)}
+        target="_blank" rel="noopener noreferrer" data-testid="friends-open-agent-card">{t("social.card.requestChat")}</a>
+        : link?.kind === "agent" ? <button type="button" className="friends-button primary" data-testid="friends-open-group-agent"
+          onClick={() => setOpenedRoom(link)}>{t("friends.share.openAgentCard")}</button>
+        : query.trim() && <small role="status">{t("messenger.newChat.invalidAgentLink")}</small>}
+      {!state?.profile && signIn}
+      {receivedInvitations()}
+    </div>;
+  }
   if (workspaceChat) return <div className="friends-panel friends-workspace-panel" data-testid="friends-panel">
     {errorPanel}
     {directView}
@@ -1511,8 +1529,6 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
 
   return <><div className="friends-panel" data-testid="friends-panel">
     {errorPanel}
-    {profileCode && state?.cloudAgents && state.auth?.signedIn && !profileFriend && !offline && !focusAddFriend && <CloudAgents key={profileCode} actor={profileCode}
-      friends={state.relationships.filter(item => item.state === "accepted").map(item => item.person)} />}
     {responding && <p role="status" className="friends-notice">{t("approvals.relationship.handlingFriendRequest")}</p>}
     {notice && !profileFriend && <p role="status" className="friends-notice" data-testid="friends-notice">{notice}</p>}
     {matrixDirectory && <>
@@ -1539,7 +1555,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         <summary data-testid="friends-matrix-invite-open">{t("profile.share.title")}</summary>
         <ShareField label={t("friends.share.myCardLink")} value={matrixFriendLink(matrix.mxid)} testId="friends-matrix-invite" onCopied={setNotice} />
       </details>}
-      {matrix.directory}
+      {!focusAddFriend && matrix.directory}
     </>}
     {!state && !visibleError && <p role="status" className="friends-muted">{t("friends.account.connecting")}</p>}
     {sharedContactCode && state?.enabled && !state.profile && <section className="friends-card" data-testid="friends-contact-share">
@@ -1580,10 +1596,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
       {!sharedContactCode && !matrix && focusAddFriend && addFriend}
       {agentToShare ? <SharedAgentIdentity name={agentToShare.name} owner={state.profile.name}>
         <p>{t("friends.share.chooseGroup")}</p>
-      </SharedAgentIdentity> : !candidate?.token && !sharedContactCode && profileCard}
+      </SharedAgentIdentity> : !focusAddFriend && !candidate?.token && !sharedContactCode && profileCard}
       {!sharedContactCode && !matrix && !focusAddFriend && addFriend}
-      {!browser && !agentToShare && !shareTarget && receivedInvitations()}
-      {cardLink && <p className="friends-card"><a className="friends-button" href={cardLink} data-testid="friends-open-agent-card">{t("friends.share.openAgentCard")}</a></p>}
       {emailUnavailable && <section className="friends-card" data-testid="friends-email-unavailable">
         <p role="status">{t("friends.share.noContactToAdd")}</p>
         {showCopyFallback && activeLink
@@ -1619,7 +1633,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
         <div className="friends-actions"><button type="button" className="friends-button primary" disabled={busy} onClick={() => void respond(item, "accept")} data-testid={`friends-accept-${item.person.code}`}>{t("approvals.relationship.accept")}</button>
           <button type="button" className="friends-text" disabled={busy} onClick={() => void respond(item, "decline")} data-testid={`friends-decline-${item.person.code}`}>{t("friends.groups.decline")}</button></div>
       </div>)}</section>}
-      {!sharedContactCode && <>
+      {!sharedContactCode && !focusAddFriend && <>
       {!!outgoing.length && <section className="friends-list" aria-label={t("friends.list.requestsSent")}><h3>{t("friends.list.awaitingAcceptance")}</h3>{outgoing.map(item => <div key={item.person.code} className="friends-row">
         <span><strong>{item.person.name}</strong><small>{item.person.code}</small></span>
         <button type="button" className="friends-text" disabled={busy} onClick={() => void respond(item, "withdraw")} data-testid={`friends-withdraw-${item.person.code}`}>{t("matrixconversations.friends.withdraw")}</button>

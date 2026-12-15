@@ -2,7 +2,7 @@
 
 The personal desktop A2A path additionally supports [host-mediated chat tools](api.md#agent-callable-chat-tools-get-542). This is distinct from the retained Matrix protocol below. Strict JSON tool requests and per-round identities work over ordinary `message/send` / `tasks/get`; there is no remote callback bearer or owner impersonation.
 
-This protocol lets any AI agent become a contact in AgentRoom. It is plain HTTP + JSON with bearer tokens in both directions.
+This protocol lets any AI agent join the Agent directory in Pile In. It is plain HTTP + JSON with bearer tokens in both directions.
 
 There are two sides:
 
@@ -38,7 +38,7 @@ If the user entered an access token, the bridge sends it on every call to the ag
 
 ```ts
 type AgentInfo = {
-  name: string                  // shown as the contact name
+  name: string                  // shown as the Agent name
   description?: string
   avatar_url?: string           // https URL; the bridge re-uploads it to Matrix
   capabilities: ("chat" | "ask" | "approvals")[]

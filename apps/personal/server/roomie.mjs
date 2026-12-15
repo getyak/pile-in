@@ -23,7 +23,7 @@ export class Roomie {
  ensure() {
   const contact=this.store.get('contact',this.contactId);
   if(contact)updateGuideBrand(this.store,contact);
-  else this.store.put('contact',{id:this.contactId,systemRole:'guide',kind:'agent',name:GUIDE_NAME,handle:availableGuideHandle(this.store),description:'你的工作区管家：发现助手、整理项目和组织群聊',instructions:'帮助主人整理工作区，给出具体可采用的联系人和群聊建议。只在有帮助时回应。',color:'teal',icon:'compass',binding:null,configuration:{modelMode:'follow',thinking:'follow'},version:1,createdAt:now(),availability:'configuration_required'});
+  else this.store.put('contact',{id:this.contactId,systemRole:'guide',kind:'agent',name:GUIDE_NAME,handle:availableGuideHandle(this.store),description:'你的工作区管家：发现助手、整理项目和组织群聊',instructions:'帮助主人整理工作区，给出具体可采用的 Agent 和群聊建议。只在有帮助时回应。',color:'teal',icon:'compass',binding:null,configuration:{modelMode:'follow',thinking:'follow'},version:1,createdAt:now(),availability:'configuration_required'});
   if(!this.store.get('setting','roomie')) {
    const existing=this.store.list('thread').find(t=>t.kind==='direct'&&t.memberIds?.includes(this.contactId));const thread=existing||this.messenger.createChat({kind:'direct',memberIds:[this.contactId]});if(!existing){thread.purpose='roo_setup';this.store.put('thread',thread);}
    this.store.put('setting',{id:'roomie',threadId:thread.id,monitor:false,dismissed:[],topic:'',agentId:null,currentJobId:null,version:1});
@@ -84,7 +84,7 @@ export class Roomie {
   thread.purpose='agent_onboarding';thread.roomieJobId=job.id;this.store.put('thread',thread);this.store.put('roomie_job',job);
   if(body.observation){this.save({observationJobId:job.id});return {id:job.id,threadId:job.threadId,status:job.status};}
   this.save({currentJobId:job.id,topic:goal,agentId:agent.id,guideOnly:false});
-  if(body.text&&body.recordGoal!==false)this.say(goal,'user');this.say(`我会用 ${agent.name} 的 ${executionSnapshot.model || '默认模型'} 测试连接，再根据你这次的目标推荐伙伴。只参考你填写的目标与已有联系人、群名称。`);return {id:job.id,threadId:job.threadId,status:job.status};
+  if(body.text&&body.recordGoal!==false)this.say(goal,'user');this.say(`我会用 ${agent.name} 的 ${executionSnapshot.model || '默认模型'} 测试连接，再根据你这次的目标推荐伙伴。只参考你填写的目标与已有的联系人、Agent 和群名称。`);return {id:job.id,threadId:job.threadId,status:job.status};
  }
  selectBackend(body,detected) {
   this.ensure();
@@ -221,7 +221,7 @@ export class Roomie {
   if(body.action==='monitor'){if(typeof body.enabled!=='boolean')fail(t('serverchat.roomie.toggleRequired'));this.save({[body.action==='monitor'?'monitor':'automaticGroups']:body.enabled,...(body.action==='monitor'?{monitorGuidanceDone:true}:{})});return {ok:true};}
   if(body.action==='dismiss'){if(typeof body.recommendationId!=='string')fail(t('serverchat.roomie.recommendationRequired'));this.save({dismissed:[...new Set([...this.settings().dismissed,body.recommendationId])].slice(-200)});return {ok:true};}
   const job=this.store.require('roomie_job',body.jobId||this.settings().currentJobId);this.verified(job,detected,bindingFingerprint);
-  if(body.action==='apply_project'){const expected=['self',...job.roles.map(r=>r.contactId).filter(Boolean)];for(const contactId of expected.filter(id=>id!=='self')){const c=this.store.require('contact',contactId);if(c.binding?.type!=='local'||c.binding.localAgentId!==job.agentId)fail(t('serverchat.roomie.partnerBackendChanged'),'binding_changed',409);this.store.put('contact',{...c,...this.projectGrant(['self',contactId],job),version:c.version+1});}if(job.group?.threadId){const thread=this.store.require('thread',job.group.threadId);if(thread.memberIds.length!==expected.length||thread.memberIds.some(id=>!expected.includes(id)))fail(t('serverchat.roomie.groupMembersChanged'),'audience_changed',409);this.store.put('thread',{...thread,...this.projectGrant(thread.memberIds,job),version:thread.version+1});}this.say('当前目录已应用到本轮已添加的伙伴和私有群；没有更改其他联系人。');return {ok:true};}
+  if(body.action==='apply_project'){const expected=['self',...job.roles.map(r=>r.contactId).filter(Boolean)];for(const contactId of expected.filter(id=>id!=='self')){const c=this.store.require('contact',contactId);if(c.binding?.type!=='local'||c.binding.localAgentId!==job.agentId)fail(t('serverchat.roomie.partnerBackendChanged'),'binding_changed',409);this.store.put('contact',{...c,...this.projectGrant(['self',contactId],job),version:c.version+1});}if(job.group?.threadId){const thread=this.store.require('thread',job.group.threadId);if(thread.memberIds.length!==expected.length||thread.memberIds.some(id=>!expected.includes(id)))fail(t('serverchat.roomie.groupMembersChanged'),'audience_changed',409);this.store.put('thread',{...thread,...this.projectGrant(thread.memberIds,job),version:thread.version+1});}this.say('当前目录已应用到本轮已添加的伙伴和私有群；没有更改其他 Agent。');return {ok:true};}
   if(body.action==='add_role'){const role=job.roles.find(r=>r.id===body.recommendationId);if(!role)fail(t('serverchat.roomie.partnerNotFound'));const contactId=this.adoptRole(job,role);return {contactId};}
   if(body.action==='create_group')return {threadId:this.createGroup(job)};
   fail(t('serverchat.roomie.unsupportedAction'));

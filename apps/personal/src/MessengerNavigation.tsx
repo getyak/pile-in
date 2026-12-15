@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Check, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, Check, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { contactPresenceBadge } from "./contact-presence";
@@ -18,7 +18,7 @@ import type { ConversationOrganization } from "./conversation-preferences";
 import type { ConversationReading } from "./conversation-reading";
 import type { LocalConversationUnread } from "./use-local-conversation-unread";
 
-export type MessengerScreen = "chats" | "contacts" | "discover" | "approvals" | "library" | "plugins";
+export type MessengerScreen = "chats" | "contacts" | "agents" | "discover" | "approvals" | "library" | "plugins";
 
 function PluginsIcon({ size, strokeWidth }: { size: number; strokeWidth: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinejoin="round">
@@ -32,6 +32,7 @@ function PluginsIcon({ size, strokeWidth }: { size: number; strokeWidth: number 
 const railPages = [
   ["chats", MessageCircle, "nav.chats"],
   ["contacts", Users, "nav.contacts"],
+  ["agents", Bot, "nav.agents"],
   ["discover", Compass, "nav.discover"],
   ["approvals", ShieldCheck, "nav.approvals"],
   ["library", FolderOpen, "nav.library"],
@@ -119,7 +120,7 @@ export function ListToolbar({ screen, archived, onArchive, work, search, filter,
   const toggleOptions = useInboxMenu();
   const options: ReadonlyArray<readonly [string, string]> = screen === "chats"
     ? [["all", t("chatlist.filter.all")], ["unread", t("chatlist.filter.unread")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")], ["group", t("chatlist.filter.group")], ["pinned", t("chatlist.filter.pinned")], ["attention", attention ? t("chatlist.filter.attentionCount", { count: attention }) : t("chatlist.filter.attention")]]
-    : screen === "contacts" ? [["all", t("chatlist.filter.contactsAll")], ["agent", t("chatlist.filter.agent")], ["human", t("chatlist.filter.human")]] : approvalCategories();
+    : approvalCategories();
   const activeLabel = options.find(([id]) => id === filter)?.[1] ?? "";
   const viewingArchive = screen === "chats" && archived;
   const closeOptions = () => {
@@ -128,8 +129,9 @@ export function ListToolbar({ screen, archived, onArchive, work, search, filter,
       disclosure.current.querySelector("summary")?.focus();
     }
   };
-  const canFilter = screen !== "library" && !work;
-  const placeholder = work ? t("chatlist.search.agentWork") : screen === "chats" ? t("chatlist.search.chats") : screen === "contacts" ? t("chatlist.search.contacts") : screen === "library" ? t("chatlist.search.library") : t("chatlist.search.approvals");
+  const canFilter = (screen === "chats" || screen === "approvals") && !work;
+  const addLabel = screen === "agents" ? t("profile.agents.add") : screen === "contacts" ? t("chatlist.newContact") : t("chatlist.newChat");
+  const placeholder = work ? t("chatlist.search.agentWork") : screen === "chats" ? t("chatlist.search.chats") : screen === "agents" ? t("messenger.list.searchAgents") : screen === "contacts" ? t("chatlist.search.contacts") : screen === "library" ? t("chatlist.search.library") : t("chatlist.search.approvals");
   useEffect(() => { if (disclosure.current) disclosure.current.open = false; }, [screen, work]);
   return <div className="im-list-toolbar" data-testid="im-list-toolbar">
     <div className="im-search-group" data-testid="im-search-group">
@@ -148,7 +150,7 @@ export function ListToolbar({ screen, archived, onArchive, work, search, filter,
         </div>
       </details>}
     </div>
-    {(screen === "chats" || screen === "contacts") && <button className="im-new-button" aria-label={screen === "contacts" ? t("chatlist.newContact") : t("chatlist.newChat")} title={screen === "contacts" ? t("chatlist.newContact") : t("chatlist.newChatShortcut")} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
+    {(screen === "chats" || screen === "contacts" || screen === "agents") && <button className="im-new-button" aria-label={addLabel} title={screen === "chats" ? t("chatlist.newChatShortcut") : addLabel} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
     {canFilter && (viewingArchive || filter !== "all" && activeLabel) && <div className="im-filter-applied">
       {viewingArchive && <button type="button" data-testid="im-archive-clear" aria-label={t("chatlist.archive.showAll")}
         onClick={() => { onArchive(false); inputRef.current?.focus(); }}>{t("chatlist.archive.showArchived")}<X size={13} /></button>}

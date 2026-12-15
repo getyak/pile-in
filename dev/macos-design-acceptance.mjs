@@ -74,7 +74,7 @@ try {
   await page.getByTestId('im-archive-clear').click();
   await shot('home-light');
   check('the existing fixture has a single built-in guide pinned before other conversations');
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   const reducedTransparency = await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches);
   await expect(page.getByTestId('im-list-panel')).toHaveCSS('background-color',
     native ? (reducedTransparency ? 'rgb(244, 244, 243)' : 'rgba(247, 247, 246, 0.7)') : 'rgb(243, 245, 247)');
@@ -256,7 +256,7 @@ try {
   await expect(page.getByTestId('im-list-panel')).toBeHidden();
   await expect(page.getByTestId('im-focus-toggle')).toBeFocused();
   await page.getByTestId('im-focus-toggle').click();
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   await expect(page.getByTestId('im-list-panel')).toBeVisible();
   await page.getByTestId('im-nav-approvals').click();
   await search.fill('审批测试');
@@ -332,7 +332,9 @@ try {
   if (!native) {
     await page.setViewportSize({ width: 860, height: 360 });
     await expect(page.getByTestId('im-settings')).toBeInViewport({ ratio: 1 });
-    await expect(page.getByTestId('im-nav-library')).toBeInViewport({ ratio: 1 });
+    for (const id of ['im-nav-contacts', 'im-nav-agents', 'im-nav-library', 'im-nav-plugins']) {
+      await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+    }
     await expect(page.getByTestId('im-message-input')).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => (await timeline.boundingBox())?.height ?? 0).toBeGreaterThan(120);
     await shot('short-conversation');

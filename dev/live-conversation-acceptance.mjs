@@ -56,7 +56,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await expect(page.getByTestId('workspace-guide-pin')).toBeVisible({ timeout: 20000 });
   expect((await request('/bootstrap')).workspace.guide.agentId).toBe('pi');
-  await page.getByTestId('im-nav-contacts').click(); await page.getByTestId('im-new').click();
+  await page.getByTestId('im-nav-agents').click(); await page.getByTestId('im-new').click();
   await page.getByTestId('im-local-customize').click();
   await page.getByTestId('im-contact-advanced').click();
   await expect(page.getByTestId('im-model-select').locator('option:checked')).toHaveText('默认 · alpha');

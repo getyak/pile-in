@@ -91,7 +91,7 @@ try {
   const local = await request('/threads', { text: '合成资料：比较两种设计方案\n\n方案 A：紧凑信息，适合快速浏览。\n方案 B：舒适阅读，适合深入讨论。', mode: 'local', clientId: 'craft-local' });
   await expect.poll(async () => (await request(`/threads/${local.id}`)).status).toBe('completed');
   await page.reload();
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   await page.getByTestId(`im-contact-${contacts[0].id}`).click();
   await expect(page.getByTestId('im-agent-card')).toContainText('synthetic-model');
   await shot('01-contact-light');
@@ -217,7 +217,7 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
   expect(await page.getByTestId('im-app').evaluate(node => getComputedStyle(node).getPropertyValue('--im-paper').trim())).toBe('#262e36');
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   await page.getByTestId(`im-contact-${contacts[0].id}`).click();
   await shot('04-contact-dark');
   await page.getByTestId('im-settings').click();

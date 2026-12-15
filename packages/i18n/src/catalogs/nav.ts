@@ -2,6 +2,7 @@ import type { NamespaceCatalogs } from "../types.js";
 
 const en = {
   chats: "Chats",
+  "agents": "Agents",
   contacts: "Contacts",
   discover: "Discover",
   approvals: "Approvals",
@@ -18,7 +19,7 @@ const en = {
   pluginAdd: "Add integration",
   main: "Main navigation",
   me: "Me",
-  refresh: "Refresh contacts and conversations",
+  refresh: "Refresh contacts, Agents and chats",
   settings: "Connections and settings",
   unread: { one: "{count} unread message", other: "{count} unread messages" },
   unreadConversations: "Unread conversations",
@@ -29,6 +30,7 @@ export default {
   en,
   "zh-Hans": {
     chats: "聊天",
+    "agents": "Agent",
     contacts: "联系人",
     discover: "发现",
     approvals: "审批",
@@ -45,7 +47,7 @@ export default {
     pluginAdd: "添加集成",
     main: "主导航",
     me: "我",
-    refresh: "刷新联系人和会话",
+    refresh: "刷新联系人、Agent 和聊天",
     settings: "连接与设置",
     unread: { other: "{count} 条未读消息" },
     unreadConversations: "有未读会话",
@@ -53,6 +55,7 @@ export default {
   },
   "zh-Hant": {
     chats: "聊天",
+    "agents": "Agent",
     contacts: "聯絡人",
     discover: "探索",
     approvals: "審批",
@@ -69,7 +72,7 @@ export default {
     pluginAdd: "新增整合",
     main: "主導覽",
     me: "我",
-    refresh: "重新整理聯絡人與對話",
+    refresh: "重新整理聯絡人、Agent 和對話",
     settings: "連線與設定",
     unread: { other: "{count} 則未讀訊息" },
     unreadConversations: "有未讀對話",
@@ -77,6 +80,7 @@ export default {
   },
   ja: {
     chats: "チャット",
+    "agents": "Agent",
     contacts: "連絡先",
     discover: "見つける",
     approvals: "承認",
@@ -93,7 +97,7 @@ export default {
     pluginAdd: "連携を追加",
     main: "メインナビゲーション",
     me: "自分",
-    refresh: "連絡先と会話を更新",
+    refresh: "連絡先、Agent、チャットを更新",
     settings: "接続と設定",
     unread: { other: "未読メッセージ {count} 件" },
     unreadConversations: "未読の会話があります",

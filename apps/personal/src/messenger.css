@@ -324,16 +324,21 @@
 .im-member-choice label > span:last-child { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .im-member-choice small { color: var(--im-muted); font-size: 10px; }
 .im-member-choice > select { width: 140px; font-size: 10px; min-height: 32px; padding: 4px; }
-.im-new-chat { padding: 17px 15px 20px; }
+.im-new-chat { padding: 12px 15px 16px; }
+.im-new-shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px 5px 12px; border-bottom: 1px solid var(--im-line); margin-bottom: 6px; }
+.im-new-shortcuts button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px; border-radius: 10px; background: var(--im-blue-soft); color: var(--im-blue); font-size: 13px; }
+.im-new-shortcuts button:hover { background: var(--im-hover); }
+.im-new-action .im-action-symbol { flex: none; width: 36px; height: 36px; border-radius: 11px; }
+.im-new-action:first-of-type .im-action-symbol { border-radius: 50%; }
+.im-save-local { margin: 0 20px 16px; }
 .im-new-action { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; padding: 12px 9px; border-radius: 9px; }
 .im-new-action:hover { background: var(--im-hover); }
 .im-action-symbol { width: 40px; height: 40px; border-radius: 50%; background: var(--im-blue-soft); color: var(--im-blue); display: grid; place-items: center; }
-.im-new-action > span:nth-child(2) { flex: 1; font-size: 13px; }
-.im-new-action small { display: block; color: var(--im-muted); font-size: 10px; margin-top: 4px; }
+.im-new-action > span:nth-child(2) { flex: 1; font-size: 14px; font-weight: 500; }
+.im-new-action small { display: block; color: var(--im-muted); font-size: 12px; font-weight: 400; line-height: 1.4; margin-top: 3px; }
 .im-new-action > svg { color: var(--im-muted); }
 .im-new-chat h3 { font-size: 11px; font-weight: 500; color: var(--im-muted); padding: 20px 12px 7px; }
-.im-new-contact-list { max-height: 330px; overflow: auto; }
-.im-new-chat > .im-text-button { margin: 12px; }
+.im-new-contact-list:not(:empty) { border-top: 1px solid var(--im-line); margin-top: 6px; }
 .im-native .im-drag-area { display: block; height: 32px; flex-shrink: 0; -webkit-app-region: drag; }
 .im-native .im-list-heading, .im-native .im-header { -webkit-app-region: drag; }
 .im-native .im-list-heading { padding-top: 4px; height: 48px; }

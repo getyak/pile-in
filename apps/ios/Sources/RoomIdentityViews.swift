@@ -1255,7 +1255,7 @@ struct RoomAddFriendView: View {
             .navigationTitle("Add a friend")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Done", role: .cancel) { dismiss() }.accessibilityIdentifier("room-add-friend-done") }
             }
             .fullScreenCover(isPresented: $showsScanner) {
                 RoomQRScanView { payload in
@@ -1901,7 +1901,7 @@ struct RoomComputerSetup: View {
             .navigationTitle("Connect a computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("room-computer-close") }
             }
         }
     }

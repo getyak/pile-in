@@ -53,7 +53,7 @@ try {
   const page = nativePage || await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', error => errors.push(error.message));
   if (!native) await page.goto(`http://127.0.0.1:${peer.address().port}`); else await page.reload();
-  const open = async () => { await page.getByTestId('im-nav-contacts').click(); await page.getByTestId(`im-contact-connection_${added.connections[0].id}`).click(); };
+  const open = async () => { await page.getByTestId('im-nav-agents').click(); await page.getByTestId(`im-contact-connection_${added.connections[0].id}`).click(); };
   await open();
   expect(await page.getByTestId('im-start-chat').evaluate(button =>
     Boolean(button.compareDocumentPosition(document.querySelector('[data-testid="im-agent-card"]')) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -142,7 +142,7 @@ try {
     await humanCard.screenshot({ path: join(output, 'human-contact-card.png') });
     await humanCard.getByTestId('im-start-chat').click();
     await expect(ownerPage.getByTestId('im-message-input')).toBeVisible();
-    await ownerPage.getByTestId('im-nav-contacts').click();
+    await ownerPage.getByTestId('im-nav-agents').click();
     await ownerPage.getByTestId('im-contact-agent_codex').click();
     await expect(ownerPage.getByTestId('agent-origin-tag')).toHaveText('本机');
     await expect(ownerPage.getByTestId('im-agent-card-quota')).toContainText('ChatGPT Pro');

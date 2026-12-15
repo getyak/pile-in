@@ -973,6 +973,42 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testNewChatSeparatesPeopleAndAgents() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+
+        tap(tab("Friends", in: app))
+        wait(identified("room-add-friend", in: app))
+        XCTAssertFalse(identified("room-agent-invitations", in: app).exists)
+        tap(tab("Agents", in: app))
+        wait(identified("room-agent-invitations", in: app))
+        XCTAssertFalse(identified("room-add-friend", in: app).exists)
+
+        tap(tab("Chats", in: app))
+        tap(identified("room-compose", in: app))
+        wait(identified("room-new-agent", in: app))
+        wait(identified("room-new-agent-invite", in: app))
+        capture("New chat actions", in: app)
+        tap(identified("room-new-contact", in: app))
+        wait(identified("room-friend-query", in: app))
+        tap(identified("room-add-friend-done", in: app))
+        tap(identified("room-compose", in: app))
+        tap(identified("room-new-agent", in: app))
+        wait(identified("room-welcome-manual", in: app))
+        tap(identified("room-computer-close", in: app))
+        tap(identified("room-compose", in: app))
+        tap(identified("room-new-agent-invite", in: app))
+        wait(identified("room-welcome-link", in: app))
+    }
+
+    @MainActor
     func testFriendsDirectoryLongPressAndShare() async throws {
         struct DirectoryContacts: Decodable { let favorite: String; let hidden: String; let other: String }
         struct FollowedContact: Decodable { let code: String }
@@ -1973,7 +2009,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(tab("Chats", in: app))
         wait(identified("room-chat-shared/" + first.conversationId, in: app))
 
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
         tapListItem(open, in: app)
         wait(message(prompt, in: app))
         if let inference { wait(message(inference.reply, in: app)) }
@@ -1989,7 +2025,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(identified("room-agent-owner-detail", in: app))
         tap(tab("Chats", in: app))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-chat-shared/" + first.conversationId).count, 1)
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
+        back(in: app)
         back(in: app)
         if let inference {
             tap(tab("Inbox", in: app))
@@ -2002,14 +2039,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             back(in: app)
             tap(tab("Inbox", in: app))
             back(in: app)
-            tap(tab("Friends", in: app))
+            tap(tab("Agents", in: app))
         }
         return first.conversationId
     }
 
     @MainActor
     private func verifyRemoteCardRevocation(_ received: ReceivedAgents, at endpoint: URL, in app: XCUIApplication) async throws {
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
+        tap(identified("room-agent-invitations", in: app))
         tap(identified("room-agent-owner-" + received.ownerCode, in: app))
         tap(identified("room-received-agent-accept-" + received.revocable, in: app))
         tap(identified("room-received-agent-open-" + received.revocable, in: app))
@@ -2082,7 +2120,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let verification: Code = try await read("alternate-code", at: endpoint)
         enterFixtureText(try XCTUnwrap(verification.code), into: codeField)
         tap(app.buttons["room-login-submit"])
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
+        tap(identified("room-agent-invitations", in: app))
         tap(identified("room-agent-owner-" + received.ownerCode, in: app))
         wait(identified("room-received-agent-accept-" + received.alternate, in: app))
         XCTAssertFalse(identified("room-contact-private-alias", in: app).exists)

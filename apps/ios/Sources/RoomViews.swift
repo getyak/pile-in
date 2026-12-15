@@ -10,6 +10,7 @@ struct RoomRootView: View {
     @State private var chatPath: [RoomWorkspaceDestination] = []
     @State private var inboxPath: [RoomInboxDestination] = []
     @State private var pendingSentSession: UUID?
+    @State private var agentPath: [RoomWorkspaceDestination] = []
     @State private var friendPath: [RoomWorkspaceDestination] = []
     @State private var openedChats: [String: RoomChat] = [:]
     @State private var drafts = RoomDraftEditor()
@@ -62,6 +63,7 @@ struct RoomRootView: View {
             inboxPath.removeAll()
             pendingSentSession = nil
             friendPath.removeAll()
+            agentPath.removeAll()
             openedChats.removeAll()
             drafts.reset()
             agentExcerptDraft = nil
@@ -74,7 +76,7 @@ struct RoomRootView: View {
         }
         .onChange(of: scenePhase) { previous, phase in
             if previous == .active {
-                let current = tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : nil
+                let current = tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : tab == .agents ? agentPath.last : nil
                 store.saveBackgroundChat(current?.chatID)
             } else if phase == .active, store.session != nil {
                 restoreChatIfAvailable()
@@ -193,11 +195,15 @@ struct RoomRootView: View {
                 }
             }
             Tab("Agents", systemImage: "sparkles", value: RoomTab.agents) {
-                NavigationStack {
+                NavigationStack(path: $agentPath) {
                     RoomAgentList(store: store, openChat: showChat, welcome: welcome)
-                    .toolbar {
-                        RoomHeaderActions(openAgentLink: { sheet = .sharedCard(nil) }, account: { sheet = .account })
-                    }
+                        .toolbar {
+                            RoomHeaderActions(addAgent: { sheet = .computer }, openAgentLink: { sheet = .sharedCard(nil) },
+                                              account: { sheet = .account })
+                        }
+                        .navigationDestination(for: RoomWorkspaceDestination.self) { destination in
+                            workspaceDestination(destination, in: .agents, path: $agentPath)
+                        }
                 }
             }
             Tab("Inbox", systemImage: "tray", value: RoomTab.inbox) {
@@ -206,8 +212,8 @@ struct RoomRootView: View {
                         if case .request(let approval) = destination { sheet = .review(approval) }
                         else { inboxPath.append(destination) }
                     }) {
-                        friendPath.removeAll()
-                        tab = .friends
+                        agentPath = [.agentInvitations]
+                        tab = .agents
                     }
                         .toolbar {
                             RoomHeaderActions(account: { sheet = .account })
@@ -270,7 +276,7 @@ struct RoomRootView: View {
                 .presentationDragIndicator(.visible)
             case .compose:
                 RoomNewChatView(store: store, openChat: showChat, addFriend: { sheet = .addFriend },
-                                addSource: { sheet = .source }, createGroup: { sheet = .createGroup })
+                                addSource: { sheet = .computer }, inviteAgent: { sheet = .sharedCard(nil) }, createGroup: { sheet = .createGroup })
             case .createGroup:
                 RoomCreateGroupView(store: store, openChat: showChat)
             case .account:
@@ -310,6 +316,8 @@ struct RoomRootView: View {
                                       path: Binding<[RoomWorkspaceDestination]>) -> some View {
         let isActive = tab == owner && path.wrappedValue.last == destination
         switch destination {
+        case .agentInvitations:
+            RoomAgentInvitations(store: store)
         case .encryptedRoom(let roomID, let sessionID):
             if sessionID == store.accountSessionID, let owner = store.matrixOwner, matrix.owner == owner {
                 if store.officialAccount, store.communityRoomID == roomID,
@@ -517,7 +525,7 @@ struct RoomRootView: View {
 
     private var visibleDeviceID: String? {
         guard scenePhase == .active, sheet == nil else { return nil }
-        let id = (tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : nil)?.chatID
+        let id = (tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : tab == .agents ? agentPath.last : nil)?.chatID
         return id?.hasPrefix("DV-") == true ? id : nil
     }
 
@@ -551,7 +559,7 @@ struct RoomRootView: View {
     }
 
     private func isExcerptVisible(_ route: RoomAgentExcerptRoute) -> Bool {
-        let active = tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : nil
+        let active = tab == .chats ? chatPath.last : tab == .friends ? friendPath.last : tab == .agents ? agentPath.last : nil
         return agentExcerptDraft?.route == route && active?.chatID == route.target.chatID &&
             sheet == nil && scenePhase == .active && store.isCurrentAgentExcerptRoute(route)
     }
@@ -597,6 +605,7 @@ private struct RoomChatVisit: Hashable {
 }
 
 private enum RoomWorkspaceDestination: Hashable {
+    case agentInvitations
     case encryptedRoom(String, UUID)
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
@@ -667,6 +676,7 @@ private struct RoomHeaderActions: ToolbarContent {
     var addFriend: (() -> Void)?
     var scan: (() -> Void)?
     var friendCode: (() -> Void)?
+    var addAgent: (() -> Void)?
     var openAgentLink: (() -> Void)?
     let account: () -> Void
 
@@ -680,6 +690,15 @@ private struct RoomHeaderActions: ToolbarContent {
                 Button("Add a friend", systemImage: "person.badge.plus", action: addFriend)
                     .accessibilityIdentifier("room-add-friend")
             }
+            if let addAgent, let openAgentLink {
+                Menu("Add Agent", systemImage: "plus") {
+                    Button("Add my Agent", systemImage: "laptopcomputer", action: addAgent)
+                        .accessibilityIdentifier("room-add-own-agent")
+                    Button("Invite an Agent", systemImage: "link.badge.plus", action: openAgentLink)
+                        .accessibilityIdentifier("room-invite-agent")
+                }
+                .accessibilityIdentifier("room-add-agent")
+            }
             Menu("More actions", systemImage: "ellipsis") {
                 if let scan {
                     Button("Scan", systemImage: "qrcode.viewfinder", action: scan)
@@ -688,9 +707,6 @@ private struct RoomHeaderActions: ToolbarContent {
                 if let friendCode {
                     Button("My friend code", systemImage: "qrcode", action: friendCode)
                         .accessibilityIdentifier("room-my-qr")
-                }
-                if let openAgentLink {
-                    Button("Open an Agent link", systemImage: "link.badge.plus", action: openAgentLink)
                 }
                 Button("Settings", systemImage: "gearshape", action: account)
                     .accessibilityIdentifier("room-account")
@@ -1082,6 +1098,59 @@ private struct RoomChatRow: View {
     }
 }
 
+private struct RoomAgentInvitations: View {
+    @State private var showArchived = false
+    let store: RoomStore
+    @State private var search = ""
+
+    var body: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let owners = Dictionary(grouping: store.receivedAgentInvitations, by: \.owner.code)
+        let hasArchived = owners.keys.contains { store.contactPreferences?[$0]?.hidden == true }
+        let codes = owners.keys.filter { code in
+            if !showArchived && store.contactPreferences?[code]?.hidden == true { return false }
+            let alias = store.contactPreferences?[code]?.alias ?? ""
+            return query.isEmpty || alias.localizedStandardContains(query) || code.localizedStandardContains(query)
+                || owners[code]?.contains { $0.agent.name.localizedStandardContains(query) || $0.owner.name.localizedStandardContains(query) } == true
+        }.sorted { lhs, rhs in
+            let left = owners[lhs]?.contains { $0.status == .pending } == true
+            let right = owners[rhs]?.contains { $0.status == .pending } == true
+            return left == right ? lhs < rhs : left
+        }
+        List {
+            ForEach(codes, id: \.self) { code in
+                if let shares = owners[code], let first = shares.first {
+                    let route = RoomContactRoute(code: code, sessionID: store.accountSessionID)
+                    let alias = store.contactPreferences?[code]?.alias ?? ""
+                    let names = shares.map(\.agent.name)
+                    NavigationLink(value: RoomWorkspaceDestination.contact(route)) {
+                        RoomDirectoryRow(name: names.formatted(.list(type: .and)),
+                                         detail: alias.isEmpty ? first.owner.name : alias, status: "") {
+                            RoomAvatar(name: first.agent.name, kind: .agent, size: RoomDirectoryMetrics.portraitSize,
+                                       content: store.invitationAvatar(first), store: store)
+                        }
+                    }
+                    .roomDirectoryListRow()
+                    .accessibilityIdentifier("room-agent-owner-\(code)")
+                }
+            }
+            if hasArchived {
+                Button(showArchived ? "Hide archived contacts" : "Show archived contacts") { showArchived.toggle() }
+            }
+            if codes.isEmpty && !hasArchived && store.receivedAgentInvitationLoad == nil && store.receivedAgentInvitationError == nil {
+                if query.isEmpty { ContentUnavailableView("No Agent invitations", systemImage: "envelope") }
+                else { ContentUnavailableView.search(text: query) }
+            }
+            RoomReceivedAgentListControls(store: store, separatorVisibility: .hidden)
+        }
+        .roomList()
+        .navigationTitle("Agent invitations")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Search Agents")
+        .refreshable { await store.refreshReceivedAgents() }
+    }
+}
+
 private struct RoomAgentList: View {
     let store: RoomStore
     let openChat: (RoomChat) -> Void
@@ -1128,6 +1197,9 @@ private struct RoomAgentList: View {
         let shared = listed.filter(\.isShared)
         List {
             if let code = store.session?.code {
+                NavigationLink(value: RoomWorkspaceDestination.agentInvitations) {
+                    Label("Agent invitations", systemImage: "envelope")
+                }.accessibilityIdentifier("room-agent-invitations")
                 NavigationLink {
                     CloudAgentDirectory(store: store, actor: code).id(store.accountSessionID)
                 } label: {
@@ -1880,7 +1952,6 @@ private struct RoomFriendsList: View {
         let name: String
         let canMessage: Bool
         let preference: RoomContactPreference?
-        let agentNames: [String]
 
         var displayName: String {
             if let alias = preference?.alias, !alias.isEmpty { return alias }
@@ -1888,7 +1959,7 @@ private struct RoomFriendsList: View {
         }
 
         func matches(_ query: String) -> Bool {
-            query.isEmpty || preference?.matchesDirectorySearch(query) == true || ([name, id] + agentNames).contains {
+            query.isEmpty || preference?.matchesDirectorySearch(query) == true || [name, id].contains {
                 $0.localizedStandardContains(query)
             }
         }
@@ -1912,14 +1983,9 @@ private struct RoomFriendsList: View {
         let friends = Dictionary((store.friends + store.socialDirectoryContacts).map { ($0.id, $0) },
                                  uniquingKeysWith: { current, _ in current })
         let canMessage = Set(store.friends.map(\.id))
-        let invitations = Dictionary(grouping: store.receivedAgentInvitations, by: \.owner.code)
-        let entries = Set(friends.keys).union(invitations.keys)
-        return entries.compactMap { id in
-            let friend = friends[id]
-            let shares = invitations[id] ?? []
-            guard let name = friend?.name ?? shares.first?.owner.name else { return nil }
-            return Contact(id: id, name: name, canMessage: canMessage.contains(id), preference: store.contactPreferences?[id],
-                           agentNames: shares.map(\.agent.name))
+        return friends.values.map { friend in
+            Contact(id: friend.id, name: friend.name, canMessage: canMessage.contains(friend.id),
+                    preference: store.contactPreferences?[friend.id])
         }.sorted { lhs, rhs in
             let order = lhs.displayName.localizedStandardCompare(rhs.displayName)
             return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
@@ -2005,7 +2071,7 @@ private struct RoomFriendsList: View {
             }
             Group {
                 if visible.isEmpty && encryptedContacts.isEmpty && !(filter.scope == .encrypted && setupOwner != nil && query.isEmpty) {
-                    if allContacts.isEmpty && (store.busy || store.receivedAgentInvitationLoad != nil) && filter.scope != .encrypted {
+                    if allContacts.isEmpty && store.busy && filter.scope != .encrypted {
                         RoomLoadingView(title: "Loading friends")
                             .listRowBackground(Color.clear)
                     } else if filter != RoomContactDirectoryFilter() {
@@ -2074,12 +2140,11 @@ private struct RoomFriendsList: View {
                     }
                     .listSectionSeparator(.hidden)
                 }
-                RoomReceivedAgentListControls(store: store, separatorVisibility: .hidden)
             }
         }
         .roomList()
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .toolbar, prompt: "Search contacts or Agents")
+        .searchable(text: $search, placement: .toolbar, prompt: "Search contacts")
         .searchToolbarBehavior(.minimize)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -2386,6 +2451,7 @@ struct RoomNewChatView: View {
     let openChat: (RoomChat) -> Void
     let addFriend: () -> Void
     let addSource: () -> Void
+    let inviteAgent: () -> Void
     let createGroup: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -2393,7 +2459,7 @@ struct RoomNewChatView: View {
 
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let people = store.friends.filter { $0.matchesDirectorySearch(query, preference: store.contactPreferences?[$0.id]) }
+        let people = store.friends.filter { store.contactPreferences?[$0.id]?.hidden != true && $0.matchesDirectorySearch(query, preference: store.contactPreferences?[$0.id]) }
         let agents = store.agents.filter { $0.matchesDirectorySearch(query) || store.nickname(for: $0.id)?.localizedStandardContains(query) == true }
         NavigationStack {
             List {
@@ -2404,23 +2470,19 @@ struct RoomNewChatView: View {
                     .accessibilityIdentifier("room-group-create")
                     .listRowBackground(RoomTheme.surface)
                 }
-                if people.isEmpty && agents.isEmpty {
-                    if query.isEmpty {
-                        ContentUnavailableView {
-                            Label("No contacts yet", systemImage: "person.crop.circle.badge.plus")
-                        } actions: {
-                            RoomPrimaryButton(title: "Add a friend", action: addFriend)
-                            Button("Pair a workspace", action: addSource)
-                                .frame(minHeight: 44)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 30)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    } else {
-                        ContentUnavailableView.search(text: query)
-                            .listRowBackground(Color.clear)
+                if query.isEmpty {
+                    Section {
+                        Button("Add a friend", systemImage: "person.badge.plus", action: addFriend)
+                            .accessibilityIdentifier("room-new-contact")
+                        Button("Add my Agent", systemImage: "laptopcomputer", action: addSource)
+                            .accessibilityIdentifier("room-new-agent")
+                        Button("Invite an Agent", systemImage: "link.badge.plus", action: inviteAgent)
+                            .accessibilityIdentifier("room-new-agent-invite")
                     }
+                    .listRowBackground(RoomTheme.surface)
+                } else if people.isEmpty && agents.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                        .listRowBackground(Color.clear)
                 }
                 if !people.isEmpty {
                     Section("Friends") {

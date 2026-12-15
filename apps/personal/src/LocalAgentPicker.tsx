@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bot, ChevronRight, Clock3, Loader2, RefreshCw, Search, UserPlus, UserRound, X } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronRight, Clock3, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
@@ -78,11 +78,10 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
   </form>;
 }
 
-export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onFriends, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
+export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
   inventoryRevision?: string | null;
   checks: LocalReplyChecks; onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
-  onConfigure?: (contact: Contact) => void; onCustomize?: (kind: "agent" | "human") => void; recentContactIds?: readonly string[];
-  onFriends?: () => void;
+  onConfigure?: (contact: Contact) => void; onCustomize?: () => void; recentContactIds?: readonly string[];
   onSchedule?: (contact: Contact) => void;
   onOpenRemote: (id: string, current: () => boolean) => Promise<void>;
   initialTab?: AgentPickerTab; initialSearch?: string;
@@ -333,7 +332,7 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
       </>}
     </div>
     <footer>
-      {onCustomize && <div className="im-local-secondary"><button type="button" data-testid="im-local-customize" disabled={Boolean(busy)} onClick={() => onCustomize("agent")}><Bot size={16} />{t("contacts.editor.titleAgent")}</button><button type="button" data-testid="im-local-human" disabled={Boolean(busy)} onClick={() => onCustomize("human")}><UserRound size={16} />{t("localagents.action.saveLocalContact")}</button>{onFriends && <button type="button" data-testid="im-local-add-friend" disabled={Boolean(busy)} onClick={onFriends}><UserPlus size={16} />{t("localagents.action.addFriend")}</button>}</div>}
+      {onCustomize && <div className="im-local-secondary"><button type="button" data-testid="im-local-customize" disabled={Boolean(busy)} onClick={onCustomize}><Bot size={16} />{t("contacts.editor.titleAgent")}</button></div>}
       <button type="button" className="im-text-button" data-testid="im-local-connect" disabled={Boolean(busy)} onClick={onConnect}>{t("discovery.page.action.connectionSettings")}<ChevronRight size={14} /></button>
     </footer>
   </section>;

@@ -101,7 +101,7 @@ try {
     await expect(codex).toContainText('请换一个模型');
     await expect(codex).not.toContainText('SECRET_DO_NOT_RENDER');
     await byId('personal-modal-close').click();
-    await byId('im-new').click(); await byId('im-new-contact').click();
+    await byId('im-new').click(); await byId('im-new-agent').click();
     await expect(codex).toContainText('请换一个模型');
     await expect(byId('im-local-cancel-opencode')).toBeEnabled();
     await byId('im-local-cancel-opencode').click();
@@ -189,7 +189,7 @@ try {
     expect(server.store.list('thread').filter(thread => !thread.memberIds?.includes('agentroom_guide')).length).toBe(1);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   const setup = page.getByTestId('im-agent-group-setup');
   await expect(setup).not.toHaveAttribute('open', '');
   await page.getByTestId('im-search').fill('Gemini');
@@ -266,7 +266,7 @@ try {
     await expect(page.getByTestId('personal-modal')).toContainText('连接');
     expect(server.store.get('contact', 'agent_pi').added).toBe(false);
     await page.getByTestId('personal-modal-close').click();
-    await page.getByTestId('im-nav-contacts').click();
+    await page.getByTestId('im-nav-agents').click();
     await page.getByTestId('im-new').click();
     await expect(page.getByTestId('im-local-picker')).toBeVisible();
     checks.push('signed-out assistant directs to setup without adoption or model execution');
@@ -300,13 +300,19 @@ try {
   await page.getByTestId('im-contact-advanced').click();
   await expect(page.getByTestId('im-contact-description')).toHaveValue('合成简介');
   await page.getByTestId('personal-modal-close').click();
+  await page.getByTestId('im-nav-contacts').click();
+  await expect(page.getByTestId('im-contact-agent_codex')).toHaveCount(0);
   await page.getByTestId('im-new').click();
+  await expect(page.getByTestId('im-local-picker')).toHaveCount(0);
   await page.getByTestId('im-local-human').click();
+  await expect(page.getByTestId('im-contact-name')).toHaveValue('');
+  await expect(page.getByTestId('im-contact-handle')).toHaveValue(/^person-/);
   await expect(page.getByTestId('im-contact-backend')).toHaveCount(0);
   await page.getByTestId('im-contact-name').fill('合成人类联系人');
   await page.getByTestId('im-contact-save').click();
   await expect(page.getByTestId('im-contact-detail')).toContainText('合成人类联系人');
   checks.push('secondary role/human creation works; closed disclosures preserve custom fields');
+  await page.getByTestId('im-nav-agents').click();
   await page.getByTestId('im-new').click();
   await page.getByTestId('im-local-action-codex').focus();
   await page.keyboard.press('Enter');
@@ -315,7 +321,7 @@ try {
     expect(server.store.list('thread').filter(thread => thread.memberIds?.includes('agent_codex')).length).toBe(1);
     expect(server.store.list('thread').flatMap(thread => thread.runs)).toHaveLength(0);
     expect(server.store.list('contact').filter(c => c.id === 'agent_codex')).toHaveLength(1);
-    await page.getByTestId('im-nav-contacts').click();
+    await page.getByTestId('im-nav-agents').click();
     await page.getByTestId('im-new').click();
     detected.agents = [];
     await page.getByTestId('im-local-refresh').click();

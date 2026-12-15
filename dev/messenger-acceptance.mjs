@@ -96,7 +96,7 @@ try {
   await capture('home');
   const con = await request('/connections', { name: '合成远端', type: 'a2a', url: `http://127.0.0.1:${remote.address().port}/rpc` });
   await request('/contacts'); await refresh();
-  await page.getByTestId('im-nav-contacts').click(); await page.getByTestId('im-new').click();
+  await page.getByTestId('im-nav-agents').click(); await page.getByTestId('im-new').click();
   await page.getByTestId('im-local-customize').click();
   await page.getByTestId('im-contact-advanced').click();
   await page.getByTestId('im-contact-name').fill('研究伙伴');

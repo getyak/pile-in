@@ -65,7 +65,7 @@ try {
   const exactPath = '/friends#received=' + expired.invitation.conversationId;
   const exactUrl = service.origin + exactPath;
   const page = await viewer.context.newPage();
-  await page.goto(service.origin + '/app?view=contacts');
+  await page.goto(service.origin + '/app?view=agents');
   const cardRow = id => page.getByTestId('received-agent-row').and(page.locator(`[data-invitation-id="${id}"]`));
   await expect(cardRow(active.card.id).getByTestId('received-agent-open')).toHaveAttribute('href', active.invitation.url);
   const firstApprovalRow = cardRow(firstApproval.card.id);
@@ -91,7 +91,7 @@ try {
   });
   assert.equal(requested.access, 'pending');
   const pendingPage = await viewer.context.newPage();
-  await pendingPage.goto(service.origin + '/app?view=contacts');
+  await pendingPage.goto(service.origin + '/app?view=agents');
   const pendingCard = pendingPage.getByTestId('received-agent-row').and(pendingPage.locator(`[data-invitation-id="${firstApproval.card.id}"]`));
   const pendingAccess = pendingCard.getByTestId('received-agent-access');
   await expect(pendingAccess).toHaveAttribute('href', '/friends#received=' + firstApproval.invitation.conversationId);
@@ -116,7 +116,7 @@ try {
     delete body.receivedAgentResume;
     return route.fulfill({ response, json: body });
   });
-  await legacy.goto(service.origin + '/app?view=contacts');
+  await legacy.goto(service.origin + '/app?view=agents');
   const legacyCard = legacy.getByTestId('received-agent-row').and(legacy.locator(`[data-invitation-id="${expired.card.id}"]`));
   await expect(legacyCard.locator(`a[href="${expired.invitation.url}"]`)).toBeVisible();
   await legacy.close();

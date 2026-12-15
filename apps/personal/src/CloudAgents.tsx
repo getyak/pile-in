@@ -128,7 +128,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
           })}>{label("Load models", "验证并获取模型", "驗證並取得模型", "モデルを取得")}</button> : <>
           <label>{label("Model", "模型", "模型", "モデル")}<select data-testid="cloud-model" value={model} onChange={e => setModel(e.target.value)}>
             {models.map(id => <option key={id}>{id}</option>)}</select></label>
-          <label>{label("Agent name", "联系人名称", "聯絡人名稱", "名前")}<input data-testid="cloud-name" maxLength={80} value={name}
+          <label>{label("Agent name", "Agent 名称", "Agent 名稱", "名前")}<input data-testid="cloud-name" maxLength={80} value={name}
             placeholder={model} onChange={e => setName(e.target.value)} /></label>
           <textarea data-testid="cloud-role" maxLength={3000} value={instructions} onChange={e => setInstructions(e.target.value)}
             placeholder={label("Instructions (optional)", "角色设定（选填）", "角色設定（選填）", "指示（任意）")} />
@@ -156,7 +156,7 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
           <button className="friends-button primary" data-testid="cloud-send" disabled={pending || !text.trim()}
             aria-label={label("Send", "发送", "傳送", "送信")}><Send size={16} /></button>
         </form>
-        <details><summary>{label("Manage Agent", "管理联系人", "管理聯絡人", "Agent の管理")}</summary>
+        <details><summary>{label("Manage Agent", "管理 Agent", "管理 Agent", "Agent の管理")}</summary>
         <button type="button" className="friends-text cloud-delete" data-testid="cloud-delete" onClick={() => {
           if (!confirmDelete) { setConfirmDelete(true); return; }
           void run(async () => { setDirectory(await call<Directory>("delete", { agentId: agent.id })); reset(); });

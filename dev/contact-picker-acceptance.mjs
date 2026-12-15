@@ -149,7 +149,7 @@ try {
   const group = host.store.list('thread').find(item => item.title === '新的讨论室');
   host.store.put('thread', { ...group, memberIds: [...group.memberIds, 'historical_missing'] });
   await page.reload(); await open();
-  await expect(page.getByTestId('im-selected-historical_missing')).toContainText('未找到的联系人');
+  await expect(page.getByTestId('im-selected-historical_missing')).toContainText('未找到的成员');
   await page.getByTestId('im-group-filter-human').click();
   await expect(page.getByTestId('im-selected-historical_missing')).toBeVisible();
   await page.getByTestId('im-member-remove-historical_missing').click();

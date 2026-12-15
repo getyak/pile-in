@@ -100,14 +100,16 @@ try {
   server.store.put('contact',{id:'agentroom_roomie',kind:'agent',systemRole:'roomie',name:'Kit',handle:'historical-roo',binding:{type:'local',localAgentId:'codex'},configuration:{modelMode:'follow',thinking:'follow'},version:1});
   const history=new Messenger(server.store).createChat({kind:'direct',memberIds:['agentroom_roomie']});
   await page.reload();
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   const sidebar = page.getByTestId('im-list-panel');
   const guideRow = page.getByTestId(`im-contact-${state.contact.id}`);
   for (const [colorScheme, background] of [['light', 'rgb(243, 245, 247)'], ['dark', 'rgb(35, 42, 50)']]) {
    await page.emulateMedia({ colorScheme });
    await expect(sidebar).toHaveCSS('background-color', background);
    await expect(guideRow).toContainText('Scout');
-   await expect(page.getByTestId('im-list-scroll').locator(':scope > [data-testid]').first()).toHaveAttribute('data-testid', `im-contact-${state.contact.id}`);
+   const entries = page.getByTestId('im-list-scroll').locator(':scope > [data-testid]');
+   await expect(entries.first()).toHaveAttribute('data-testid', 'im-agent-invitations');
+   await expect(entries.nth(1)).toHaveAttribute('data-testid', `im-contact-${state.contact.id}`);
    await expect(page.getByTestId('im-contact-agentroom_roomie')).toHaveCount(0);
    await expect(guideRow.getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'agentroom');
    for (const id of ['im-owned-workspaces-open', 'im-local-add-entry', 'im-discovery-entry', 'im-onboarding-open']) {

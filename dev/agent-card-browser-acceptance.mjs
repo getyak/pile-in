@@ -336,8 +336,8 @@ try {
   await expect(target.getByTestId('agent-share-message-agent')).toContainText('已接上好友对话。');
   console.log('PASS verified email and existing friend invitations, and wrong-account recovery');
 
-  const contactsURL = `${service.origin}/app?view=contacts`;
-  await target.goto(contactsURL);
+  const agentsURL = `${service.origin}/app?view=agents`;
+  await target.goto(agentsURL);
   const inbox = target.getByTestId('received-agent-invitations').first();
   const receivedRow = id => inbox.getByTestId('received-agent-row').and(target.locator(`[data-invitation-id="${id}"]`));
   // An accepted legacy link is recovered by the verified recipient account.
@@ -351,7 +351,7 @@ try {
   await expect(receivedRow(friendShare.card.id)).toContainText('好友分享');
   await receivedRow(emailShare.card.id).getByTestId('received-agent-open').click();
   await expect(target.getByTestId('agent-share-message-agent')).toContainText('欢迎继续聊天。');
-  await target.goto(contactsURL);
+  await target.goto(agentsURL);
   await receivedRow(friendShare.card.id).getByTestId('received-agent-open').click();
   await expect(target.getByTestId('agent-share-message-agent')).toContainText('已接上好友对话。');
   timeOffset += 60_000;
@@ -362,7 +362,7 @@ try {
   const { card: separateAgent } = await friendAction('card-create', {
     clientId: randomUUID(), localAgentId: 'agent_codex', name: '旅行规划助手', audience: 'email', recipient,
   }, secondLogin.sessionToken);
-  await target.goto(contactsURL);
+  await target.goto(agentsURL);
   await expect(ownerGroup.getByText('旅行规划助手', { exact: true })).toHaveCount(2);
   const separateGroup = grouped.filter({ has: target.locator(`[data-invitation-id="${separateAgent.id}"]`) });
   await expect(separateGroup.getByTestId('received-agent-row')).toHaveCount(1);
@@ -451,10 +451,10 @@ try {
   await send(target, '从联系人里接受邀请。');
   await reply('从联系人里接受邀请。', '这段对话可以从联系人继续打开。');
   await expect(target.getByTestId('agent-share-message-agent')).toContainText('这段对话可以从联系人继续打开。');
-  await target.goto(contactsURL);
+  await target.goto(agentsURL);
   await targetedRow.getByTestId('received-agent-open').click();
   await expect(target.getByTestId('agent-share-message-agent')).toContainText('这段对话可以从联系人继续打开。');
-  await target.goto(contactsURL);
+  await target.goto(agentsURL);
   const declined = await createCard('friend', friend.code);
   const declinedRow = receivedRow(declined.card.id);
   await declinedRow.getByTestId('received-agent-decline').click();
@@ -513,7 +513,7 @@ try {
   if (realModel) assert.equal(workspaceAgent.execution?.model, realModel);
   const creator = await newPage({ viewport: { width: 1280, height: 900 } });
   await creator.goto(workspaceOrigin);
-  await creator.getByTestId('im-nav-contacts').click();
+  await creator.getByTestId('im-nav-agents').click();
   await creator.getByTestId(`im-contact-${workspaceAgent.id}`).click();
   await creator.getByTestId('im-agent-profile-open').click();
   const ownerCard = creator.getByTestId('im-agent-profile');
@@ -633,7 +633,7 @@ try {
   const gatedEmail = 'approval-recipient@example.test';
   const gatedName = workspaceAgent.name;
   await creator.bringToFront();
-  await creator.getByTestId('im-nav-contacts').click();
+  await creator.getByTestId('im-nav-agents').click();
   await creator.getByTestId(`im-contact-${workspaceAgent.id}`).click();
   await creator.getByTestId('im-agent-profile-open').click();
   await creator.getByTestId('im-agent-profile').getByTestId('im-agent-share').click();
@@ -668,7 +668,7 @@ try {
   const verifiedContext = await browser.newContext();
   const verifiedRecipient = await verifiedContext.newPage();
   verifiedRecipient.on('pageerror', error => pageErrors.push(error.message));
-  await verifiedRecipient.goto(contactsURL);
+  await verifiedRecipient.goto(agentsURL);
   await signIn(verifiedRecipient, gatedEmail);
   const row = verifiedRecipient.getByTestId('received-agent-row')
     .and(verifiedRecipient.locator(`[data-invitation-id="${ownShare.id}"]`));
@@ -797,7 +797,7 @@ try {
   if (evidence) await ownerShares.screenshot({ path: join(evidence, 'owned-shares-390.png') });
   await verifiedRecipient.bringToFront();
   await expect(verifiedRecipient.getByTestId('agent-share-message-agent')).toContainText(expectedReply, { timeout: realCodex ? 120_000 : 15_000 });
-  await verifiedRecipient.goto(contactsURL);
+  await verifiedRecipient.goto(agentsURL);
   await row.getByTestId('received-agent-open').click();
   await expect(verifiedRecipient.getByTestId('agent-share-message-agent')).toContainText(expectedReply);
   await expect(receivedChat.getByTestId('agent-share-message-withdrawn')).toHaveCount(2);
@@ -805,7 +805,7 @@ try {
   assert.equal(beforeRenewal.conversation.id, original.conversation.id);
   assert.ok(beforeRenewal.expiresAt, 'the original approved conversation has a fixed deadline');
   await creator.bringToFront();
-  await creator.getByTestId('im-nav-contacts').click();
+  await creator.getByTestId('im-nav-agents').click();
   await creator.getByTestId(`im-contact-${workspaceAgent.id}`).click();
   await creator.getByTestId('im-agent-profile-open').click();
   await creator.getByTestId('im-agent-profile').getByTestId('im-agent-share').click();

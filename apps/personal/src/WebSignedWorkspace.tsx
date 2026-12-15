@@ -39,7 +39,7 @@ const WebAgentChat = lazy(() => import("./WebAgentChat").then(module => ({ defau
 const WebOwnedWorkspaceChat = lazy(() => import("./WebOwnedWorkspaceChat").then(module => ({ default: module.WebOwnedWorkspaceChat })));
 // The other views are only reachable from the navigation, so their panels load when a reader opens them.
 const WebFriendRequests = lazy(() => import("./WebFriendRequests").then(module => ({ default: module.WebFriendRequests })));
-const ReceivedAgentInvitations = lazy(() => import("./ReceivedAgentInvitations").then(module => ({ default: module.ReceivedAgentInvitations })));
+const CloudAgents = lazy(() => import("./CloudAgents").then(module => ({ default: module.CloudAgents })));
 const WebOwnedAgentSources = lazy(() => import("./WebOwnedAgentSources").then(module => ({ default: module.WebOwnedAgentSources })));
 const WebOwnedShares = lazy(() => import("./WebOwnedShares").then(module => ({ default: module.WebOwnedShares })));
 const WebAccountSessions = lazy(() => import("./WebAccountSessions").then(module => ({ default: module.WebAccountSessions })));
@@ -287,14 +287,18 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     {route.view === "contacts" && <main className="web-page" data-testid="web-contacts">
       <div className="web-page-inner"><header className="web-page-header"><h1 tabIndex={-1}>{t("nav.contacts")}</h1></header>
         <Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.contacts")}</p>}>
-          <section className="friends-panel web-received-agents"><ReceivedAgentInvitations hideWhenEmpty actorCode={code} revision={state.revision} receivedAgentResume={receivedAgentResume} /></section>
           <Friends browser webWorkspace={{ onOpenChat: person => go({ view: "chats", person: person.code }), onOpenGroup: group => go({ view: "chats", group }) }} />
         </Suspense>
       </div>
     </main>}
     {route.view === "agents" && <main className="web-page" data-testid="web-agents">
       <div className="web-page-inner web-agent-page">
-        <header className="web-page-header"><h1 tabIndex={-1}>Agent</h1></header>
+        <header className="web-page-header"><h1 tabIndex={-1}>{t("nav.agents")}</h1></header>
+        <Suspense fallback={<p role="status">{t("webworkspace.loading.agents")}</p>}>
+          <Friends browser agentsOnly receivedAgentResume={receivedAgentResume} />
+          {state.cloudAgents && state.auth?.signedIn && <section className="friends-panel"><CloudAgents key={code} actor={code}
+            friends={state.relationships.filter(item => item.state === "accepted").map(item => item.person)} /></section>}
+        </Suspense>
         <section className="web-agent-catalog" aria-label={t("webworkspace.agents.builtin")}>
           <header><h2>{t("webworkspace.agents.builtin")}</h2></header>
           <ul>

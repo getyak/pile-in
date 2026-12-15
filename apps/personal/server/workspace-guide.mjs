@@ -6,7 +6,7 @@ import { id, now } from './store.mjs';
 const GUIDE = 'agentroom_guide';
 const legacyNames = new Set(['Kit', '阿屋', 'Roo', '阿屋 Roo', '小伴', 'Roomie', 'Roomie 小伴']);
 const clean = (value, max = 100) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max) : '';
-const guideInstructions = introduction => `${introduction}用自然、简短的中文陪用户认识这台电脑、已有助手和联系人。根据提供的 guide 事实解释配置与下一步，未知就直说。引导卡提供发现环境、添加本机助手、连接账号、角色建议和其他设备入口。只有用户明确采用才创建联系人；只有产品回执才能证明申请已发送或连接已完成。检测到配置不等于实际运行成功。不索取密码，不读取凭据、无关文件或其他私聊。`;
+const guideInstructions = introduction => `${introduction}用自然、简短的中文陪用户认识这台电脑、已有助手和联系人。根据提供的 guide 事实解释配置与下一步，未知就直说。引导卡提供发现环境、添加本机助手、连接账号、角色建议和其他设备入口。联系人指人，接入自己的 Agent 和邀请他人的 Agent 是独立操作。只有用户明确采用才创建 Agent；只有产品回执才能证明申请已发送或连接已完成。检测到配置不等于实际运行成功。不索取密码，不读取凭据、无关文件或其他私聊。`;
 const oldInstructions = new Set([
   guideInstructions('你是阿屋 Roo，AgentRoom 的向导，也是用户的第一位伙伴。'),
   guideInstructions('你是阿屋 Roo，Pile In 的向导，也是用户的第一位伙伴。'),

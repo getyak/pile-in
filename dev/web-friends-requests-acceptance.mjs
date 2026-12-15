@@ -360,7 +360,7 @@ try {
       tag: document.activeElement?.tagName, text: document.activeElement?.textContent,
     }))).toEqual({ tag: 'H2', text: 'Agent 邀请' });
   };
-  await decideAgent(acceptedAgent, 'accept', 'accepted', '已接受。可从联系人中的 Agent 邀请查看后续状态。');
+  await decideAgent(acceptedAgent, 'accept', 'accepted', '已接受。可在 Agent 页查看邀请状态。');
   await decideAgent(declinedAgent, 'decline', 'declined', '已拒绝 Agent 邀请。');
   await expect(agentInbox).toContainText('没有待处理的 Agent 邀请。');
   await expect(agentInbox.getByTestId('received-agent-row')).toHaveCount(0);
@@ -372,7 +372,12 @@ try {
   assert.deepEqual((await received(other, { scope: 'pending' })).invitations.map(({ id }) => id), [otherAgent.id]);
 
   await page.getByTestId('web-nav-contacts').click();
-  const history = page.getByTestId('web-contacts').getByTestId('received-agent-invitations');
+  await expect(page.getByTestId('friends-search')).toBeVisible();
+  await expect(page.getByTestId('received-agent-invitations')).toHaveCount(0);
+  await expect(page.getByTestId('shared-agent-link')).toHaveCount(0);
+  await page.getByTestId('web-nav-agents').click();
+  await expect(page.getByTestId('friends-search')).toHaveCount(0);
+  const history = page.getByTestId('web-agents').getByTestId('received-agent-invitations');
   const restoredAccepted = agentRow(history, acceptedAgent);
   const restoredDeclined = agentRow(history, declinedAgent);
   const granted = personalHistory.find(item => item.id === acceptedAgent.id);
@@ -390,7 +395,7 @@ try {
   if (process.env.AGENTROOM_REQUESTS_CAPTURE === '1') {
     await history.screenshot({ path: join(evidence, 'agent-invitation-history.png'), animations: 'disabled' });
   }
-  console.log('PASS addressed Agent invitations are actor-scoped, keyboard decisions remove pending rows, and Contacts retains the authorized history');
+  console.log('PASS addressed Agent invitations are actor-scoped, keyboard decisions remove pending rows, and Agents retains the authorized history');
 
   await page.close();
   const legacy = await other.context.newPage();
@@ -417,14 +422,14 @@ try {
   for (const button of ['web-friend-request-accept', 'web-friend-request-decline', 'web-group-invitation-join', 'web-group-invitation-decline']) {
     await expect(oldInbox.getByTestId(button)).toHaveCount(0);
   }
-  await expect(oldInbox).toContainText('在联系人中查看');
+  await expect(oldInbox).toContainText('在 Agent 中查看');
   await expect(oldInbox.getByTestId('received-agent-row')).toHaveCount(0);
-  await legacy.getByTestId('web-nav-contacts').click();
-  const legacyHistory = legacy.getByTestId('web-contacts').getByTestId('received-agent-invitations');
+  await legacy.getByTestId('web-nav-agents').click();
+  const legacyHistory = legacy.getByTestId('web-agents').getByTestId('received-agent-invitations');
   await expect(agentRow(legacyHistory, otherAgent)).toHaveAttribute('data-status', 'pending');
   await expect(legacyHistory.getByTestId('received-agent-row')).toHaveCount(1);
   assert.deepEqual(errors, []);
-  console.log('PASS older capability and pending-scope fallback keeps Agent invitations accessible through Contacts');
+  console.log('PASS older capability and pending-scope fallback keeps Agent invitations accessible through Agents');
 
   // A fake Mac worker uses the real relay, so the browser sees only its owner-scoped projection.
   clock += 61_000;
@@ -511,7 +516,7 @@ try {
   const afterExpiry = await account('requests-viewer', 'Inbox Viewer');
   assert.equal(afterExpiry.code, viewer.code);
   const expiredPage = await afterExpiry.context.newPage();
-  await expiredPage.goto(service.origin + '/app?view=contacts');
+  await expiredPage.goto(service.origin + '/app?view=agents');
   const expired = agentRow(expiredPage.getByTestId('received-agent-invitations'), acceptedAgent);
   await expect(expired).toHaveAttribute('data-status', 'expired');
   await expect(expired.getByTestId('received-agent-access-state')).toHaveText('分享已到期');
