@@ -860,7 +860,9 @@ async function exercise(stage, { a, b, evaluationId }) {
     if (testOwnAgent) await page.evaluate(async () => {
       const bridge = window.agentStudioPersonal;
       await bridge.request({ method: 'GET', path: '/api/contacts' });
-      const saved = await bridge.request({ method: 'POST', path: '/api/contacts/local', body: { agentIds: ['codex'], clientId: crypto.randomUUID() } });
+      const request = { method: 'POST', path: '/api/contacts/local', body: { agentIds: ['codex'], clientId: crypto.randomUUID() } };
+      let saved;
+      do { saved = await bridge.request(request); } while (saved.status === 202);
       if (saved.status >= 300) throw new Error('Unable to enroll the synthetic Codex contact');
     });
     await page.getByTestId('personal-modal').getByTestId('matrix-room-row').filter({ hasText: bobDisplayName }).click({ timeout: 30_000 });
@@ -1493,6 +1495,11 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
     'if (a[0] === "mcp") { console.log("[]"); process.exit(0); }',
     'if (a[0] !== "exec") process.exit(2);',
     'let prompt = ""; for await (const chunk of process.stdin) prompt += chunk;',
+    'if (prompt.startsWith("Pile In text reply check.")) {',
+    '  const text = JSON.stringify({challenge: prompt.split("challenge: ")[1], example: "planning"});',
+    '  console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text}}));',
+    '  console.log(JSON.stringify({type:"turn.completed"})); process.exit(0);',
+    '}',
     'const block = prompt.split("<room_context>\\n")[1]?.split("\\n</room_context>")[0];',
     'if (!block) {',
     '  const group = prompt.split("<untrusted_group_message>\\n")[1]?.split("\\n</untrusted_group_message>")[0];',

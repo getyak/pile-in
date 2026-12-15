@@ -1,3 +1,4 @@
+import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer, request as forwardHTTP } from 'node:http';
@@ -345,7 +346,7 @@ async function openWorkspace(folder, mobileCompanion) {
     dataDir: join(directory, folder), port: 0, friendsOrigin: friends.origin, assistantManager: false,
     mobileCompanion, onMobilePairingPrompt: mobileCompanion ? prompt => { pendingPairingPrompt = prompt; } : undefined,
     ...(!model && {
-      discoverLocalAgents: async () => ({ agents: [{ id: 'pi', name: 'Pi', installed: true,
+      executeLocalProbe: syntheticLocalProbe, discoverLocalAgents: async () => ({ agents: [{ id: 'pi', name: 'Pi', installed: true,
         auth: { status: 'configured' }, execution: { supported: true } }] }),
       executeLocalAgent: execute,
       agentCardBinding: async () => ({ backend: 'pi', execution: { agentId: 'pi', provider: 'fixture', model: 'fixture' }, fingerprint: 'fixture' }),
@@ -361,7 +362,10 @@ async function signInWorkspace(server, email, account, name) {
   const { challengeId } = await workspaceAction(server, '/friends', { action: 'auth-start', email });
   const { profile } = await workspaceAction(server, '/friends', { action: 'auth-verify', challengeId, code: codes.get(email) });
   if (profile?.code !== account.profile.code) throw new Error('Unexpected acceptance workspace owner');
-  const { contacts: [contact] } = await workspaceAction(server, '/contacts/local', { agentIds: [engine], clientId: randomUUID() });
+  const registration = { agentIds: [engine], clientId: randomUUID() };
+  let receipt;
+  do { receipt = await workspaceAction(server, '/contacts/local', registration); } while (receipt.pending);
+  const [contact] = receipt.contacts;
   if (!model) return;
   const updated = await workspaceAction(server, '/contacts/' + contact.id, { version: contact.version, name, clientId: randomUUID(),
     configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } });

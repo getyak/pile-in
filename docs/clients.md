@@ -169,7 +169,7 @@ The empty chats home offers onboarding without blocking sidebar navigation or le
 
 ## Local quick add and Agent cards (GET-498)
 
-All Add Contact entries and the welcome local-assistant action open the same local-first picker. Installed, supported assistants with detected login and valid model configuration come first; recent direct chats order otherwise equivalent candidates, then names provide a stable fallback. “最近聊过” is conversation evidence, not execution verification. Each row offers one action: adopt the stable contact and open chat, open an already adopted contact, or check login/configuration. Model errors open the existing contact editor; login goes to connection settings. Unsupported installed adapters are disclosed separately without a chat action. Opening chat sends no greeting and runs no model. Lost adoption receipts reuse the same clientId, failed chat opens preserve adoption, and refresh retains visible rows but disables stale actions until revalidated.
+All Add Contact entries and the welcome local-assistant action open the same local-first picker. Installed, supported assistants with detected login and valid model configuration come first; recent direct chats order otherwise equivalent candidates, then names provide a stable fallback. “最近聊过” is conversation evidence, not execution verification. A candidate can verify a reply and join the directory. An adopted contact can open its chat or explicitly repeat the test. The picker explains the potential quota cost. Model errors open the existing contact editor; login goes to connection settings. Unsupported installed adapters are disclosed separately without a chat action. Opening an existing chat sends no greeting and runs no model. A first-time registration sends a separate challenge before opening the chat. Lost adoption receipts reuse the same clientId, failed chat opens preserve adoption, and refresh retains visible rows but disables stale actions until revalidated.
 
 Custom roles and human contacts are secondary picker actions. The role editor places assistant binding before name/instructions; appearance and model/username/biography are disclosed on demand. Closing disclosures retains their values; invalid fields reopen their containing disclosure. Existing connections and backend identity are preserved.
 
@@ -177,7 +177,8 @@ Custom roles and human contacts are secondary picker actions. The role editor pl
 | --- | --- |
 | Welcome / Scout entry | `workspace-welcome-local`, `workspace-guide-local` |
 | Picker / fresh check / retry | `im-local-picker`, `im-local-refresh`, `im-local-retry` |
-| Candidate / single row action | `im-local-candidate-<agentId>`, `im-local-action-<agentId>` |
+| Reply check / cancel / verified example | `im-local-recheck-<agentId>`, `im-local-cancel-<agentId>`, `im-local-check-example` |
+| Candidate / row action | `im-local-candidate-<agentId>`, `im-local-action-<agentId>` |
 | Unsupported disclosure / empty / connect | `im-local-other`, `im-local-empty`, `im-local-connect-empty`, `im-local-connect` |
 | Secondary role / human entry | `im-local-customize`, `im-local-human` |
 | Editor disclosures | `im-contact-appearance`, `im-contact-advanced` |

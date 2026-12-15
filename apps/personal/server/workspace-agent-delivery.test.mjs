@@ -29,7 +29,7 @@ async function fixture(t) {
     store = new PersonalStore(directory);
     const messenger = new Messenger(store);
     messenger.sync(inventory(status));
-    messenger.addLocalAgents({ agentIds: ['claude'] }, inventory(status));
+    store.put('contact', { ...store.require('contact', agentId), added: true });
     const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents: new Set([agentId]),
       appendMessage: (thread, body, options) => messenger.appendMessage(thread, body, input => ({ ...input, attachments: [] }), 'self', options),
       onThreadChanged: (threadId, dispatched) => changes.push({ threadId, dispatched }),

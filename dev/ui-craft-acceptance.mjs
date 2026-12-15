@@ -1,3 +1,4 @@
+import { syntheticCodex } from './fixtures/local-reply.mjs';
 // Isolated Electron UI checks. Synthetic records only; never calls a provider.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -16,12 +17,7 @@ const cli = join(output, 'synthetic-codex');
 const codexHome = join(output, 'codex-home');
 await mkdir(codexHome);
 await writeFile(join(codexHome, 'config.toml'), 'model = "synthetic-model"\nmodel_reasoning_effort = "high"\n');
-await writeFile(cli, `#!${process.execPath}
-if(process.argv.includes('--version')){console.log('codex 0.0.1-synthetic');process.exit(0)}
-if(process.argv[2]==='app-server')process.exit(1);
-if(process.argv.includes('login')){console.error('Logged in');process.exit(0)}
-process.exit(1);
-`, { mode: 0o700 });
+await writeFile(cli, syntheticCodex, { mode: 0o700 });
 const env = { ...process.env, CODEX_HOME: codexHome, AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_USER_DATA_DIR: join(output, 'profile'), AGENTSTUDIO_CODEX_BIN: cli, AGENTSTUDIO_CLAUDE_BIN: join(output, 'missing'), AGENTSTUDIO_PI_BIN: join(output, 'missing'), AGENTSTUDIO_MOCK_KEYCHAIN: '1' };
 cleanDesktopTestEnv(env);
 for (const name of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'AGENTSTUDIO_PERSONAL_DATA_DIR', 'PERSONAL_DATA_DIR']) delete env[name];

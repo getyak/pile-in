@@ -1,3 +1,4 @@
+import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -79,7 +80,7 @@ try {
       return response;
     },
     ...(!model && {
-      discoverLocalAgents: async () => ({ agents: [{
+      executeLocalProbe: syntheticLocalProbe, discoverLocalAgents: async () => ({ agents: [{
         id: engine, name: 'Pi', installed: true, auth: { status: 'configured' }, execution: { supported: true },
       }] }),
       executeLocalAgent: async () => {

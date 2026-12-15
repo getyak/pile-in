@@ -54,3 +54,22 @@ test('ambiguous native option ids cannot turn a denial into an approval', async 
   assert.equal(result.markdown, '权限已拒绝');
   assert.equal(result.verification.permissionsDenied, 1);
 });
+
+test('Gemini consumer deprecation and login errors are distinct and never leak protocol messages', async t => {
+  for (const [mode, code] of [['gemini-retired', 'gemini_consumer_access_ended'], ['auth', 'authentication_required']]) {
+    const scope = await workspace(t);
+    await assert.rejects(executeManagedACP({ ...scope, launch: launch('gemini', mode), prompt: 'never sent',
+      beforeDispatch: () => assert.fail('unauthenticated') }), error => {
+      assert.equal(error.code, code);
+      assert.doesNotMatch(error.message, /SECRET_MUST/);
+      return true;
+    });
+  }
+});
+
+test('cancelling a slow ACP startup does not wait for the session deadline', { timeout: 10000 }, async t => {
+  const scope = await workspace(t);
+  const controller = new AbortController();
+  await assert.rejects(executeManagedACP({ ...scope, launch: launch('gemini', 'stalled-init'),
+    prompt: 'never sent', signal: controller.signal, onProcess: () => controller.abort() }), { code: 'cancelled' });
+});

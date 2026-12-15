@@ -1,3 +1,4 @@
+import { LocalAgentRegistration } from './local-agent-registration.mjs';
 import { requestedTurn } from './agent-turn-control.mjs';
 import { A2ADirectory } from './agent-directory-a2a.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
@@ -584,6 +585,11 @@ export async function createPersonalServer(options = {}) {
   }
 
   let switchPrepared = false, activeMutations = 0, switchGeneration = 0;
+  const localRegistration = new LocalAgentRegistration({
+    store, messenger, inventory: localAgents, deps: localAgentDeps,
+    execute: options.executeLocalProbe || options.executeLocalAgent,
+    changed: () => { mobileCompanion?.publish(); notify(); },
+  });
   const matrixOwnAgent = federatedAgentHost && new MatrixOwnAgentRuns(store, worker, {
     isSuspended: () => switchPrepared || shuttingDown, deps: localAgentDeps, execute: options.executeLocalAgent,
   });
@@ -594,7 +600,7 @@ export async function createPersonalServer(options = {}) {
     return (assistants?.hasPendingOperations?.() ? 1 : 0) + threads.flatMap(thread => thread.runs || []).filter(run =>
       ['queued', 'running', 'verifying', 'needs_input', 'unknown'].includes(run.status) || run.cancelPending || run.stopUnconfirmed || run.requiresReconciliation).length + artifactAPI.blockers() + threads.flatMap(thread => thread.decisions || []).filter(decision => decision.kind === 'provider_approval' && ['pending','sending','unknown'].includes(decision.state)).length + store.list('play_job').filter(j => ['queued', 'running', 'stopping', 'unknown'].includes(j.status)).length;
   };
-  const workspaceBlockers = () => blockingRuns() + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
+  const workspaceBlockers = () => localRegistration.active.size + blockingRuns() + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
   const cancelWorkspaceSwitch = () => {
     if (!switchPrepared || shuttingDown) return;
     sharing.suspended = false; playrooms.suspended = false; friendsAgentHost.suspended = false; agentCardHost.suspended = false;
@@ -1170,12 +1176,10 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && path === '/api/contacts/local') {
         const body = await readJSON(request);
-        if (Object.keys(body).some(key => !['agentIds', 'clientId'].includes(key))) invalid(t('servercore.workspace.quickAddFields'));
-        const detected = await localAgents(true);
-        messenger.sync(detected);
-        const result = store.idempotent('contacts:local:add', body.clientId, body, () => ({ contacts: messenger.addLocalAgents(body, detected) }));
-        mobileCompanion?.publish();
-        notify(); return json(response, 200, result);
+        if (Object.keys(body).some(key => !['agentIds', 'clientId', 'cancel', 'recheck'].includes(key))
+          || ['cancel', 'recheck'].some(key => key in body && typeof body[key] !== 'boolean')) invalid(t('servercore.workspace.quickAddFields'));
+        const result = await localRegistration.request(body);
+        return json(response, result.pending ? 202 : 200, result);
       }
       if ((match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/(control|run)$/))) {
         const contactId = match[1], action = match[2];
@@ -1840,6 +1844,7 @@ export async function createPersonalServer(options = {}) {
       }
       const stopped = server.listening ? new Promise((resolveClose) => server.close(resolveClose)) : Promise.resolve();
       server.closeIdleConnections();
+      await localRegistration.close();
       await mobileCompanion?.close();
       await discoveryTask;
       await roomieTask;

@@ -19,6 +19,7 @@ const persistent = mode.startsWith('acpx-persistent');
 let activePrompt;
 createInterface({ input: process.stdin }).on('line', async line => {
   const request = JSON.parse(line);
+  if (mode === 'stalled-init' && request.method === 'initialize') return;
   if (request.method === 'initialize') return send({ id: request.id, result: { protocolVersion: mode === 'version' ? 2 : 1, agentInfo: { name: 'synthetic', version: '1' }, agentCapabilities: persistent ? { loadSession: true } : {}, authMethods: [] } });
   if (persistent && ['session/new', 'session/load'].includes(request.method)) {
     persistentFile = join(request.params.cwd, 'fixture-session.json');
@@ -32,10 +33,17 @@ createInterface({ input: process.stdin }).on('line', async line => {
     return send({ id: request.id, result: {} });
   }
   if (request.method === 'session/new') {
+    if (mode === 'gemini-retired') return send({ id: request.id, error: { code: -32000, message: 'This client is no longer supported for Gemini Code Assist for individuals. SECRET_MUST_NOT_LEAK' } });
     if (mode === 'auth') return send({ id: request.id, error: { code: -32000, message: 'Authentication required: SECRET_MUST_NOT_LEAK' } });
     return send({ id: request.id, result: { sessionId: 'isolated-' + process.pid } });
   }
   if (request.method === 'session/prompt') {
+    const challenge = request.params.prompt[0].text.match(/^Pile In text reply check\..*\nchallenge: ([a-f0-9-]+)$/)?.[1];
+    if (challenge) {
+      send({ method: 'session/update', params: { sessionId: request.params.sessionId, update: { sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: JSON.stringify({ challenge, example: 'code' }) } } } });
+      return send({ id: request.id, result: { stopReason: 'end_turn' } });
+    }
     if (persistent) {
       if (request.params.prompt[0].text.includes('仅等待本机停止')) { activePrompt = request.id; return; }
       persistentSession.turns++;

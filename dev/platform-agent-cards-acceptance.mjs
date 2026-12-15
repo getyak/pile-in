@@ -1,4 +1,5 @@
 // Isolated service metadata; no model calls or private accounts.
+import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -17,7 +18,7 @@ let localWeeklyQuota = false;
 const staticDir = resolve(process.env.AGENTROOM_CARDS_STATIC_DIR || 'apps/personal/dist');
 const profile = () => ({ agentId: 'codex', defaults: { provider: 'openai', model, thinking: 'high' }, models: [], providers: ['openai'], thinkingLevels: ['high'], version: model });
 const host = await createPersonalServer({ dataDir: join(state, 'host'), port: 0, staticDir, nodePollMs: 0, codexCommand: '/missing-synthetic',
-  discoverLocalAgents: async () => ({ checkedAt: new Date().toISOString(), agents: [{ id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true }, profile: profile(),
+  executeLocalProbe: syntheticLocalProbe, discoverLocalAgents: async () => ({ checkedAt: new Date().toISOString(), agents: [{ id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true }, profile: profile(),
     quota: localWeeklyQuota ? {
       status: 'available', provider: 'openai', source: 'Codex 账户用量', checkedAt: new Date().toISOString(),
       plan: 'pro', binding: 'synthetic-private-binding', windows: [{ remainingPercent: 64, windowMinutes: 10080 }],

@@ -267,10 +267,10 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
     const canOpen = isReady(person) || (recent.has(person.id) && canStartContactChat(person));
     const local = person.binding?.type === "local";
     const location = local ? t("discovery.page.location.local") : person.presence?.deviceName || person.providerName || t("discovery.page.location.connectedService");
-    const text = canOpen ? (local && person.added === false ? t("discovery.page.action.addAndChat") : t("approvals.decision.openChat")) : local ? t("discovery.page.action.viewSetup") : t("discovery.page.action.connectionSettings");
+    const text = canOpen ? (local && person.added === false ? busy === person.id ? t("localagents.check.pending") : t("localagents.action.addAndChat") : t("approvals.decision.openChat")) : local ? t("discovery.page.action.viewSetup") : t("discovery.page.action.connectionSettings");
     return <div className="discovery-row" key={person.id}>
       <Avatar contact={person} />
-      <span className="discovery-row-text"><strong>{person.name}</strong><small>{location}{isReady(person) ? "" : ` · ${localStatus(person)}`}</small></span>
+      <span className="discovery-row-text"><strong>{person.name}</strong><small>{location}{local && person.added === false && canOpen ? " · " + t("localagents.check.note") : isReady(person) ? "" : ` · ${localStatus(person)}`}</small></span>
       <button type="button" data-testid={`discovery-open-${local ? "local" : "connection"}-${person.id}`}
         className={canOpen && local && person.added === false ? "im-primary" : "im-secondary"} disabled={Boolean(busy)}
         onClick={() => canOpen ? void action(person.id, current => onOpenContact(person, current)) : local ? onSetupLocal() : onConnectionSettings()}>{text}</button>

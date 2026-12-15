@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
+import { syntheticLocalProbe } from '../../../dev/fixtures/local-reply.mjs';
 import { createPersonalServer } from './index.mjs';
 
 let sequence = 0;
@@ -19,7 +20,7 @@ async function fixture(t, inventory = detected) {
   const changes = new EventEmitter(); let app;
   const start = async () => {
     app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath,
-      codexArgs: ['--input-type=module', '-e', fake], discoverLocalAgents: async () => inventory,
+      executeLocalProbe: syntheticLocalProbe, codexArgs: ['--input-type=module', '-e', fake], discoverLocalAgents: async () => inventory,
       onChange: () => changes.emit('change') });
     await app.listen();
   };
@@ -141,7 +142,7 @@ test('Codex presence accepts the CLI default and requires usable provider and th
   f.store.put('contact', { ...f.store.require('contact', 'agent_codex'), profile });
   const ready = (await f.api('/contacts/agent_codex')).body;
   assert.equal(ready.availability, 'ready');
-  assert.equal(ready.presence.state, 'online');
+  assert.equal(ready.presence.state, 'unknown');
   assert.equal(ready.configurationError, '');
   assert.equal(ready.execution.model, null);
   assert.equal(ready.execution.thinking, 'low');
@@ -223,7 +224,7 @@ test('quick add validates the whole batch and cannot accept missing or unsupport
   assert.equal((await f.api('/contacts/local', { agentIds: ['codex'], command: 'anything', clientId: key() })).status, 400);
 });
 
-test('legacy contacts remain added and opening a candidate direct chat explicitly adopts it', async t => {
+test('legacy contacts remain added and opening a candidate direct chat does not bypass validation', async t => {
   const f = await fixture(t);
   const previous = f.store.require('contact', 'agent_codex');
   delete previous.added;
@@ -235,21 +236,21 @@ test('legacy contacts remain added and opening a candidate direct chat explicitl
   assert.equal(pi.added, false);
   const chat = await f.api('/chats', { kind: 'direct', memberIds: [pi.id], clientId: key() });
   assert.equal(chat.status, 201);
-  assert.equal((await f.api('/contacts/agent_pi')).body.added, true);
+  assert.equal((await f.api('/contacts/agent_pi')).body.added, false);
   assert.equal((await f.api('/contacts/agent_codex')).body.name, '旧联系人');
 });
 
-test('quick add accepts signed-out assistants and preserves honest status after a fresh missing-install check', async t => {
+test('quick add rejects signed-out assistants and preserves honest status after a fresh missing-install check', async t => {
   const inventory = structuredClone(detected);
   inventory.agents[0].auth.status = 'required';
   const f = await fixture(t, inventory);
   const added = await f.api('/contacts/local', { agentIds: ['codex'], clientId: key() });
-  assert.equal(added.status, 200);
-  assert.equal(added.body.contacts[0].availability, 'login_required');
+  assert.equal(added.status, 409);
+  assert.equal(added.body.error.code, 'local_check_login');
   inventory.agents[0].installed = false;
   const missing = await f.api('/contacts/local', { agentIds: ['codex'], clientId: key() });
   assert.equal(missing.status, 409);
-  assert.equal((await f.api('/contacts/agent_codex')).body.added, true);
+  assert.equal((await f.api('/contacts/agent_codex')).body.added, false);
   assert.equal((await f.api('/contacts/agent_codex')).body.availability, 'not_installed');
 });
 

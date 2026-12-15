@@ -1,3 +1,4 @@
+import { syntheticCodex } from './fixtures/local-reply.mjs';
 // Opt-in native UI acceptance. All records are synthetic; no provider is called.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
@@ -8,7 +9,7 @@ const root=process.env.AGENTROOM_DETAILS_EVIDENCE_DIR;
 if(!root || !isAbsolute(root))throw new Error('Set AGENTROOM_DETAILS_EVIDENCE_DIR to an absolute registered artifact directory');
 const baseline=process.argv.includes('--baseline');const output=await mkdtemp(join(root,baseline?'ui-before-':'ui-after-'));
 const require=createRequire(new URL('../apps/desktop/package.json',import.meta.url));const {_electron,expect}=require('@playwright/test');
-const cli=join(output,'fake-codex');await writeFile(cli,`#!${process.execPath}\nif(process.argv.includes('--version'))console.log('codex 0.0.1-synthetic');else if(process.argv.includes('login'))console.error('Logged in');else process.exit(1);\n`,{mode:0o700});await mkdir(join(output,'codex-home'));await writeFile(join(output,'codex-home/config.toml'),'model = "synthetic-model"\nmodel_reasoning_effort = "high"\n');
+const cli=join(output,'fake-codex');await writeFile(cli, syntheticCodex, { mode: 0o700 });await mkdir(join(output,'codex-home'));await writeFile(join(output,'codex-home/config.toml'),'model = "synthetic-model"\nmodel_reasoning_effort = "high"\n');
 const env=cleanDesktopTestEnv({...process.env,AGENTSTUDIO_USER_DATA_DIR:join(output,'profile'),AGENTSTUDIO_WORKSPACE:'personal',CODEX_HOME:join(output,'codex-home'),AGENTSTUDIO_CODEX_BIN:cli,AGENTSTUDIO_CLAUDE_BIN:join(output,'missing'),AGENTSTUDIO_PI_BIN:join(output,'missing'),AGENTSTUDIO_MOCK_KEYCHAIN:'1'});
 // Visibility remains opt-in through the shared launcher. Baselines require an explicit build ref.
 if(baseline && !env.AGENTROOM_EXPECTED_BUILD_REF)throw new Error('--baseline requires AGENTROOM_EXPECTED_BUILD_REF');

@@ -66,7 +66,10 @@ try {
   const macStart = await desktop('/friends', { action: 'auth-start', email });
   const mac = await desktop('/friends', { action: 'auth-verify', challengeId: macStart.challengeId, code: codes.get(email) });
   assert.equal(mac.profile.code, account.code);
-  const { contacts: [agent] } = await desktop('/contacts/local', { agentIds: ['codex'], clientId: randomUUID() });
+  const registration = { agentIds: ['codex'], clientId: randomUUID() };
+  let receipt;
+  do { receipt = await desktop('/contacts/local', registration); } while (receipt.pending);
+  const [agent] = receipt.contacts;
   const configured = await desktop('/contacts/' + agent.id, { version: agent.version, clientId: randomUUID(),
     configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } });
   assert.equal(configured.execution?.model, model);
