@@ -52,6 +52,7 @@ export async function probeLocalReply({ store, deps, execute = executeLocalAgent
     const result = await execute({
       id: agentId, prompt, workspace, executionSnapshot: execution, signal, deps,
       onProcess({ pid }) {
+        if (!Number.isSafeInteger(pid) || pid < 2) return;
         evidence.pids.push(pid);
         store.put(processRecord, evidence);
       },
@@ -98,7 +99,9 @@ export class LocalAgentRegistration {
   async reconcile() {
     for (const record of this.store.list(processRecord)) {
       if ([...this.active.values()].some(task => task.running === record.agentId)) continue;
-      if (!/^reply-check-[a-z0-9]+$/i.test(record.id) || !record.pids?.length) continue;
+      // If startup stopped before reporting a launcher, the independent ACP
+      // child receipt is still authoritative. An unreadable receipt blocks.
+      if (!/^reply-check-[a-z0-9]+$/i.test(record.id) || !Array.isArray(record.pids)) continue;
       const directory = join(this.store.dataDir, record.id);
       if ((await Promise.all(record.pids.map(ownedACPProcessGroupAlive))).some(Boolean)
         || await ownedACPChildrenAlive(directory)) continue;

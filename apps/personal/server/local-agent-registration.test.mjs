@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -171,6 +171,25 @@ test('unconfirmed cancellation preserves the process record and blocks reuse and
   assert.equal((await f.add({ ...body, clientId: randomUUID() })).status, 200);
   assert.equal(f.app.store.list('local_reply_process').length, 0);
   assert.doesNotThrow(() => f.app.store.assertExecutorReady('codex'));
+});
+
+test('an interrupted startup with no launcher PID recovers only after its ACP child exits', async t => {
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  t.after(() => child.stdin.end());
+  await once(child, 'spawn');
+  const f = await fixture(t, syntheticLocalProbe);
+  const directory = await mkdtemp(join(f.dataDir, 'reply-check-'));
+  await writeFile(join(directory, 'acpx-processes'), child.pid + '\n');
+  f.app.store.put('local_reply_process', { id: directory.slice(f.dataDir.length + 1), agentId: 'codex', pids: [], uncertain: true });
+  assert.ok((await f.app.prepareWorkspaceSwitch()).blockingRuns > 0);
+  assert.throws(() => f.app.store.assertExecutorReady('codex'), { code: 'local_agent_stop_unconfirmed' });
+  const stopped = once(child, 'exit');
+  child.stdin.end();
+  await stopped;
+  assert.equal((await f.app.prepareWorkspaceSwitch()).blockingRuns, 0);
+  assert.doesNotThrow(() => f.app.store.assertExecutorReady('codex'));
+  assert.equal(f.app.store.list('local_reply_process').length, 0);
+  f.app.cancelWorkspaceSwitch();
 });
 
 test('a play job waiting for an earlier stop prevents a new probe', async t => {

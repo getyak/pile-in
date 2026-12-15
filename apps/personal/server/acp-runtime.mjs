@@ -81,8 +81,10 @@ export async function executeManagedACP({ launch, workspace, directory, sessionK
       onSpawned(started) {
         owned.add(started.pid);
         starting.add(started.pid);
-        if (signal?.aborted) throw cancelled();
+        // Cancellation can race the spawn. Report ownership even on this path
+        // so an unconfirmed shutdown can be reconciled after a restart.
         if (started.scope.kind === 'runtime-session') onProcess?.(started);
+        if (signal?.aborted) throw cancelled();
       },
       onExit({ pid }) { starting.delete(pid); },
     },
