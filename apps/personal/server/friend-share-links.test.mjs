@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   defaultFriendsOrigin, desktopFriendShareUrl, friendShareUrl, officialFriendsWebOrigin,
-  readDesktopFriendShareUrl, readFriendShareHash, readFriendShareUrl, webToDesktopFriendShareUrl,
+  readAgentInvitationUrl, readDesktopFriendShareUrl, readFriendShareHash, readFriendShareUrl, webToDesktopFriendShareUrl,
 } from '../src/friend-share-links.ts';
 
 const origin = 'https://friends.example.test';
@@ -67,4 +67,19 @@ test('native invitations accept the configured local development service', () =>
 test('official Web links can open installed desktop clients with the existing service configured', () => {
   assert.deepEqual(readDesktopFriendShareUrl(webToDesktopFriendShareUrl(officialFriendsWebOrigin, card), defaultFriendsOrigin), card);
   assert.deepEqual(readDesktopFriendShareUrl(webToDesktopFriendShareUrl(origin, card), origin), card);
+});
+
+test('the Agent invitation field accepts plain official cards across aliases without importing sessions', () => {
+  for (const [from, to] of [[defaultFriendsOrigin, officialFriendsWebOrigin], [officialFriendsWebOrigin, defaultFriendsOrigin]]) {
+    assert.deepEqual(readAgentInvitationUrl(friendShareUrl(from, card), to), card);
+    assert.deepEqual(readAgentInvitationUrl(friendShareUrl(from, agent), from), agent);
+    assert.equal(readAgentInvitationUrl(friendShareUrl(from, agent), to), null);
+    assert.equal(readAgentInvitationUrl(friendShareUrl(from, card), origin), null);
+    assert.equal(readAgentInvitationUrl(friendShareUrl(origin, card), to), null);
+    assert.equal(readAgentInvitationUrl(friendShareUrl(from, card) + '&invite=' + friend.token, to), null);
+    for (const target of [friend, contact, { ...card, handoff }, { ...card, handoff, openReadVersion: 2 }]) {
+      assert.equal(readAgentInvitationUrl(friendShareUrl(from, target), from), null);
+      assert.equal(readAgentInvitationUrl(friendShareUrl(from, target), to), null);
+    }
+  }
 });

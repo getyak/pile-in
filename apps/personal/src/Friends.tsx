@@ -34,7 +34,7 @@ import { SyncedFriendContactPreferences } from "./FriendContactPreferences";
 import { applyFriendDecision, type FriendContactPreference } from "./friends-account-state";
 import { friendAction as act, friendError as errorText, readFriendDecision, type FriendDecision, type FriendDecisionReply } from "./friend-api";
 import { confirmFriendDraftTarget, friendDraftRecipients, friendDraftScope, friendDraftTargetKey, readFriendDraftTarget } from "./friend-draft-handoff";
-import { friendShareUrl, readFriendShareHash, readFriendShareUrl, type FriendShareTarget } from "./friend-share-links";
+import { friendShareUrl, readAgentInvitationUrl, readFriendShareHash, readFriendShareUrl, type FriendShareTarget } from "./friend-share-links";
 import { desktopBridge } from "./native";
 import { ProfileHomeAccount } from "./ProfileHomeAccount";
 import { ReceivedAgentInvitations } from "./ReceivedAgentInvitations";
@@ -1104,8 +1104,8 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
       if (/^https?:\/\//i.test(value)) {
         const origin = state?.origin || location.origin;
         const target = readFriendShareUrl(value, origin);
-        if (!target) throw new Error(t("friends.error.shareLinkWrongService"));
-        if (target.kind === "agent" || target.kind === "card") throw new Error(t("messenger.newChat.useAgents"));
+        if (readAgentInvitationUrl(value, origin)) throw new Error(t("messenger.newChat.useAgents"));
+        if (!target || target.kind === "agent" || target.kind === "card") throw new Error(t("friends.error.shareLinkWrongService"));
         if (target.kind === "contact") {
           const result = await retryFriendsRead(() => actAsProfile<Candidate>("lookup", { code: target.code }), currentSearch);
           if (currentSearch()) setCandidate(result);
@@ -1501,7 +1501,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
       onBack={webWorkspace?.onCloseChat ?? (() => setSelected(null))} />}
   </>;
   if (agentsOnly && !room) {
-    const link = readFriendShareUrl(query.trim(), origin);
+    const link = readAgentInvitationUrl(query.trim(), origin);
     return <div className="friends-panel web-received-agents" data-testid="shared-agent-panel">
       {errorPanel}
       <label className="friends-field">{t("messenger.newChat.agentLink")}

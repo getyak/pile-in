@@ -266,8 +266,8 @@ try {
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   const muse = catalog.instances.find(instance => instance.service === 'muse');
   const museContact = (await api('/contacts')).contacts.find(contact => contact.binding?.connectionId === muse.connectionId);
-  verify(Boolean(museContact), 'the synthetic Muse service appears as an ordinary chat contact');
-  await page.getByTestId('im-refresh').click(); await page.getByTestId('im-nav-contacts').click();
+  verify(museContact?.kind === 'agent', 'the synthetic Muse service appears as an Agent');
+  await page.getByTestId('im-refresh').click(); await page.getByTestId('im-nav-agents').click();
   await page.getByTestId(`im-contact-${museContact.id}`).click(); await page.getByTestId('im-start-chat').click();
   const museChatId = new URL(page.url()).searchParams.get('thread');
   for (let turn = 1; turn <= 2; turn++) {

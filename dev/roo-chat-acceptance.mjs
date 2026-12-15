@@ -107,7 +107,9 @@ try {
    await page.emulateMedia({ colorScheme });
    await expect(sidebar).toHaveCSS('background-color', background);
    await expect(guideRow).toContainText('Scout');
-   await expect(page.getByTestId('im-list-scroll').locator(':scope > [data-testid]').first()).toHaveAttribute('data-testid', `im-contact-${state.contact.id}`);
+   const entries = page.getByTestId('im-list-scroll').locator(':scope > [data-testid]');
+   await expect(entries.first()).toHaveAttribute('data-testid', 'im-agent-invitations');
+   await expect(entries.nth(1)).toHaveAttribute('data-testid', `im-contact-${state.contact.id}`);
    await expect(page.getByTestId('im-contact-agentroom_roomie')).toHaveCount(0);
    await expect(guideRow.getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', 'agentroom');
    for (const id of ['im-owned-workspaces-open', 'im-local-add-entry', 'im-discovery-entry', 'im-onboarding-open']) {

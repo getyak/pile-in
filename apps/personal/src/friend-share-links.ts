@@ -64,6 +64,16 @@ export function readFriendShareUrl(value: string, origin: string): FriendShareTa
   } catch { return null; }
 }
 
+// Pasting an invitation must never import a browser session. Only plain cards
+// can cross the two official aliases. Group links stay on their own service.
+export function readAgentInvitationUrl(value: string, origin: string): Extract<FriendShareTarget, { kind: "card" | "agent" }> | null {
+  const target = readFriendShareUrl(value, origin);
+  if (target) return target.kind === "agent" || (target.kind === "card" && !target.handoff) ? target : null;
+  const alias = origin === defaultFriendsOrigin ? officialFriendsWebOrigin : origin === officialFriendsWebOrigin ? defaultFriendsOrigin : null;
+  const card = alias && readFriendShareUrl(value, alias);
+  return card?.kind === "card" && !card.handoff ? card : null;
+}
+
 export function readDesktopFriendShareUrl(value: string, configuredOrigin: string): FriendShareTarget | null {
   if (!configuredOrigin) return null;
   try {

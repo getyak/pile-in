@@ -973,6 +973,42 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testNewChatSeparatesPeopleAndAgents() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+
+        tap(tab("Friends", in: app))
+        wait(identified("room-add-friend", in: app))
+        XCTAssertFalse(identified("room-agent-invitations", in: app).exists)
+        tap(tab("Agents", in: app))
+        wait(identified("room-agent-invitations", in: app))
+        XCTAssertFalse(identified("room-add-friend", in: app).exists)
+
+        tap(tab("Chats", in: app))
+        tap(identified("room-compose", in: app))
+        wait(identified("room-new-agent", in: app))
+        wait(identified("room-new-agent-invite", in: app))
+        capture("New chat actions", in: app)
+        tap(identified("room-new-contact", in: app))
+        wait(identified("room-friend-query", in: app))
+        tap(identified("room-add-friend-done", in: app))
+        tap(identified("room-compose", in: app))
+        tap(identified("room-new-agent", in: app))
+        wait(identified("room-welcome-manual", in: app))
+        tap(identified("room-computer-close", in: app))
+        tap(identified("room-compose", in: app))
+        tap(identified("room-new-agent-invite", in: app))
+        wait(identified("room-welcome-link", in: app))
+    }
+
+    @MainActor
     func testFriendsDirectoryLongPressAndShare() async throws {
         struct DirectoryContacts: Decodable { let favorite: String; let hidden: String; let other: String }
         struct FollowedContact: Decodable { let code: String }

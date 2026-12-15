@@ -4867,7 +4867,8 @@ final class RoomStore {
     func clearIncomingSharedCard() { incomingSharedCard = nil }
 
     func previewSharedCard(_ address: String, reportError: ((String) -> Void)? = nil) async -> RoomSharedPreview? {
-        guard let current = account, let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let current = account, let input = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let url = Self.pastedAgentCard(input, origin: current.origin),
               let token = Self.serviceLink(url, origin: current.origin, field: "card") else {
             let message = String(localized: "Use an Agent link from your Pile In service.")
             if let reportError { reportError(message) }
@@ -6029,6 +6030,16 @@ final class RoomStore {
     private static func inviteToken(_ value: String, origin: URL) -> String? {
         guard let url = URL(string: value) else { return nil }
         return serviceLink(url, origin: origin, field: "invite")
+    }
+
+    // Only plain Agent cards may cross the official Web and installed app aliases.
+    // Preview and subsequent requests remain scoped to the signed-in service.
+    private static func pastedAgentCard(_ url: URL, origin: URL) -> URL? {
+        let aliases = ["https://app.pilein.im", "https://agentroom-friends.roamorrow.com"]
+        guard aliases.contains(origin.absoluteString),
+              let other = aliases.first(where: { $0 != origin.absoluteString }).flatMap(URL.init(string:)),
+              let token = serviceLink(url, origin: other, field: "card") else { return url }
+        return URL(string: origin.absoluteString + "/friends#card=" + token)
     }
 
     private static func serviceLink(_ url: URL, origin: URL, field: String) -> String? {
