@@ -31,7 +31,7 @@
 
 ## 开始使用
 
-1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download)
+1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download) · [Mac 版本说明](docs/releases/0.2.0-alpha.26.md)
 2. **iPhone 与网页。** 在 iOS 26 或更高版本的 iPhone 上安装 TestFlight，再打开公开邀请。TestFlight 开放加入时，依次点「接受」「安装」。如果暂时无法加入，可先登录网页版。[TestFlight 公测入口与安装步骤](https://pilein.im/#ios-testflight) · [iPhone 指南](apps/ios/README.md) · [打开网页版](https://app.pilein.im/app) · [网页指南](docs/personal/web-workspace.md)
 3. **Linux 和 Windows。** 在 Linux 或 Windows 的 WSL 2 上运行 Codex 或 Pi，配对后就能从网页发起任务。[配对指南](docs/personal/paired-runner.md) · [Windows 说明](docs/personal/windows.md)
 
@@ -39,7 +39,7 @@
 
 在 Mac 侧栏打开「集成」，按用途或来源查找 38 个服务。Exa 和 DeepWiki 无需登录，Notion 通过浏览器授权，GitHub 使用访问令牌。你也可以添加自己的 MCP 地址或 Nango 连接。在支持工具的聊天里，选择允许使用工具的本机 Agent。每次调用前仍由你确认。
 
-如果 Mac 已启用这项功能，在支持的 iPhone 版本里打开「设置 → 工作区 → 已配对的 Mac → MCP 连接」就能管理服务。凭据和工具权限保留在对应的 Mac 工作区。[Mac 设置](apps/desktop/README.md) · [iPhone 设置](apps/ios/README.md) · [Mac 版本说明](docs/releases/0.2.0-alpha.25.md)
+如果 Mac 已启用这项功能，在支持的 iPhone 版本里打开「设置 → 工作区 → 已配对的 Mac → MCP 连接」就能管理服务。凭据和工具权限保留在对应的 Mac 工作区。[Mac 设置](apps/desktop/README.md) · [iPhone 设置](apps/ios/README.md) · [Alpha 25 集成更新](docs/releases/0.2.0-alpha.25.md)
 
 ## 我们怎么设计它
 
