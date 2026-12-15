@@ -237,3 +237,24 @@ test('rejoining between refreshes invalidates cached and in-flight group history
   await assert.rejects(pending, { name: 'AbortError' });
   assert.deepEqual(pages.peek(key).messages, [2]);
 });
+
+test('healthy desktop account polls skip conversation reads, recovery and joined retries revalidate once', async () => {
+  let fail = false;
+  const account = createFriendsAccountState(async () => {
+    if (fail) throw new Error('offline');
+    return signedIn('Alice');
+  });
+  await account.refresh();
+  await account.refresh({ background: true });
+  assert.equal(account.getSnapshot().refreshCount, 1);
+  fail = true;
+  await account.refresh({ background: true });
+  assert.equal(account.getSnapshot().refreshCount, 1);
+  fail = false;
+  await account.refresh({ background: true });
+  assert.equal(account.getSnapshot().refreshCount, 2);
+  const poll = account.refresh({ background: true });
+  assert.equal(account.refresh(), poll);
+  await poll;
+  assert.equal(account.getSnapshot().refreshCount, 3);
+});

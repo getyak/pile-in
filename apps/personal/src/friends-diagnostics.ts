@@ -56,6 +56,9 @@ export async function readFriendsResponse<T>(response: Response): Promise<T> {
   const wait = safeSeconds(result?.error?.retryAfter) ?? safeSeconds(Number(response.headers.get("retry-after")));
   if (!response.ok) {
     const code = safeCode(result?.error?.code);
+    if (!code && response.status === 408) {
+      throw new RequestError(t("friendsign.error.timeout"), "friends_timeout", response.status, correlation);
+    }
     const fallback = response.status >= 500 ? t("friendsign.error.serviceUnavailable")
       : response.status === 429 ? t("friendsign.error.rateLimited") : t("friendsign.error.unhandled");
     const message = code && typeof result?.error?.message === "string" ? result.error.message : fallback;
@@ -114,6 +117,11 @@ export function friendsDiagnostic(error: unknown, step: string, origin?: string)
 export function friendsConnectionFailure(error: unknown): error is RequestError {
   return error instanceof RequestError && (error.status === 0 || error.status === 408 || error.status >= 500) &&
     ["friends_timeout", "friends_network", "friends_unreachable", "friends_service_unavailable"].includes(error.code);
+}
+
+export function sameFriendsFailure(a: unknown, b: unknown) {
+  return a instanceof RequestError && b instanceof RequestError &&
+    a.status === b.status && a.code === b.code && a.message === b.message;
 }
 
 function uncertain(error: unknown) {

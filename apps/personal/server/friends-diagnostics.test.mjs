@@ -89,3 +89,14 @@ test('only transient transport failures collapse into the conversation connectio
   }
   assert.equal(diagnostics.friendsConnectionFailure(new Error('offline')), false);
 });
+
+test('untyped 408 uses timeout recovery and only matching business failures can share a notice', async () => {
+  await assert.rejects(diagnostics.readFriendsResponse(new Response('', { status: 408 })),
+    { status: 408, code: 'friends_timeout' });
+  for (const [status, code] of [[403, 'friend_forbidden'], [429, 'friends_busy']]) {
+    const account = new diagnostics.RequestError('same', code, status);
+    assert.ok(diagnostics.sameFriendsFailure(account, new diagnostics.RequestError('same', code, status)));
+    assert.equal(diagnostics.sameFriendsFailure(account, new diagnostics.RequestError('other', code, status)), false);
+    assert.equal(diagnostics.sameFriendsFailure(account, new diagnostics.RequestError('same', 'other', status)), false);
+  }
+});

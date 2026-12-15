@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CloudOff, Ellipsis } from "lucide-react";
 import { useFriendsAccount } from "./FriendsAccount";
-import { friendsConnectionFailure, friendsDiagnostic } from "./friends-diagnostics";
+import { friendsConnectionFailure, friendsDiagnostic, sameFriendsFailure } from "./friends-diagnostics";
 import { useI18n } from "./use-i18n";
 
 type Diagnostic = { error: unknown; step: string; origin?: string };
@@ -45,11 +45,12 @@ export function FriendsFailure({ message, error, step, origin, retry, retryLabel
 
 // Both reads share one indicator. A failed write belongs to the pending
 // message, and a read retry must never submit it a second time.
-export function FriendsSyncStatus({ readFailure, retryRead }: {
-  readFailure: unknown; retryRead: () => Promise<void>;
+export function FriendsSyncStatus({ readFailure, retryRead, step }: {
+  readFailure: unknown; retryRead: () => Promise<void> | void; step?: string;
 }) {
   const { t } = useI18n();
   const { failure, state, refresh } = useFriendsAccount();
+  const readStep = step ?? t("webworkspace.chat.syncing");
   const accountDown = friendsConnectionFailure(failure);
   const readDown = friendsConnectionFailure(readFailure);
   const disconnected = accountDown || readDown;
@@ -68,9 +69,11 @@ export function FriendsSyncStatus({ readFailure, retryRead }: {
     const timer = window.setTimeout(() => void retryRead(), 400);
     return () => window.clearTimeout(timer);
   }, [accountDown, readDown, retryRead]);
+  // A matching business error already has the account panel's retry.
+  if (!readDown && sameFriendsFailure(failure, readFailure)) return null;
   if (readFailure && !readDown) return <FriendsFailure
     message={readFailure instanceof Error ? readFailure.message : t("friendsign.error.unhandled")}
-    step={t("webworkspace.chat.syncing")} origin={state?.origin} error={readFailure}
+    step={readStep} origin={state?.origin} error={readFailure}
     retry={() => void retryRead()} testId="friends-read-error" />;
   if (!disconnected || !visible) return null;
   const retry = async () => {
@@ -85,7 +88,7 @@ export function FriendsSyncStatus({ readFailure, retryRead }: {
     <details>
       <summary data-testid="friends-sync-details" aria-label={t("friendsign.action.copyDiagnostic")}><Ellipsis size={16} aria-hidden="true" /></summary>
       <FriendsDiagnostic error={accountDown ? failure : readFailure} origin={state?.origin || location.origin}
-        step={t(accountDown ? "friends.step.readAccount" : "webworkspace.chat.syncing")} />
+        step={accountDown ? t("friends.step.readAccount") : readStep} />
     </details>
   </div>;
 }

@@ -167,7 +167,11 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
   useI18n();
   const [agents, setAgents] = useState<{ items: { name: string }[]; friendVersion?: number }>();
   const [loaded, setCard] = useState<{ profile: SocialProfile; friendVersion?: number }>();
-  const [error, setError] = useState("");
+  const { error: accountError } = useFriendsAccount();
+  const offline = Boolean(accountError);
+  const [readFailure, setReadFailure] = useState<unknown>();
+  const [attempt, setAttempt] = useState(0);
+  const retryRead = useCallback(() => setAttempt(value => value + 1), []);
   const [copyNotice, setCopyNotice] = useState("");
   useEffect(() => {
     let current = true;
@@ -184,15 +188,15 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
           const result = await act<{ agents: { name: string }[] }>("profile-agents", { code: person.code });
           if (current) setAgents({ items: result.agents, friendVersion });
         }
-        if (current) setError("");
+        if (current) setReadFailure(undefined);
       } catch (failure) {
-        if (current) { setCard(undefined); setAgents(undefined); setError(errorText(failure)); }
+        if (current) { setCard(undefined); setAgents(undefined); setReadFailure(failure); }
       } finally { refreshing = false; }
     };
     void load();
     const timer = social ? window.setInterval(() => void load(), 15000) : undefined;
     return () => { current = false; window.clearInterval(timer); };
-  }, [person.code, viewer.code, revision, social, friendVersion]);
+  }, [person.code, viewer.code, revision, social, friendVersion, attempt, offline]);
   const card = useMemo(() => {
     if (!loaded) return;
     if (friendVersion !== undefined && loaded.friendVersion === friendVersion) return loaded.profile;
@@ -236,7 +240,8 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
       actions={viewer.code !== person.code && (canMessage || card) && <ProfileActions
         profile={{ following: card?.following ?? false, followsYou: card?.followsYou ?? false, canMessage }}
         busy={busy} showFollow={Boolean(card)} onFollow={onFollow} onMessage={onMessage} />} />
-    {error ? <p role="alert" className="friends-error">{error}</p> : !card && !agents &&
+    <FriendsSyncStatus readFailure={readFailure} retryRead={retryRead} step={t("friends.profile.reading")} />
+    {!offline && !readFailure && !card && !agents &&
       <p className="friends-muted" role="status">{t("friends.profile.reading")}</p>}
     {editable && <SyncedFriendContactPreferences actorCode={viewer.code} code={person.code} />}
   </section>;
@@ -687,7 +692,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
       {searchHistory}
     </header>}
-    <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />
+    {!contact?.hidden && <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />}
     {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">{t("friends.chat.sendingTo", { name: friend.name, code: friend.code })}</p>}
     {webThread ? <WebFriendTimeline label={t("friends.chat.friendMessages")} list={list} follow={follow}>{timelineContent}</WebFriendTimeline>
       : <div className={workspace ? "im-timeline friends-workspace-timeline" : "friends-messages"} role="log" aria-label={t("friends.chat.friendMessages")} ref={list} onLoadCapture={() => { if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight; }} onScroll={event => {
@@ -1333,8 +1338,8 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const agentToShare = shareAgentId ? sourceAgents.find(agent => agent.id === shareAgentId) : undefined;
   const matrixDirectory = matrix && !accountOnly && !room && !profileFriend && !selectedFriend;
   const friendsUnavailable = state?.enabled === false && !matrix?.mxid;
-  const liveChat = !accountOnly && state?.profile && !groupInvite && (room || (selectedFriend && !profileFriend));
-  const inlineConnection = friendsConnectionFailure(accountFailure) && (onProfileHome || liveChat);
+  const hasSyncStatus = !accountOnly && state?.profile && !groupInvite && !showShareEntry && (room || profileFriend || selectedFriend);
+  const inlineConnection = friendsConnectionFailure(accountFailure) && Boolean(onProfileHome || hasSyncStatus);
   const visibleError = failure ? errorText(failure.error) : inlineConnection ? "" : accountError;
   const failureMessage = visibleError || (friendsUnavailable ? friendsUnconfigured().message : "");
   const retryShare = failure?.step === "friends.step.findContactCard" || failure?.step === "friends.step.previewInvite" ||

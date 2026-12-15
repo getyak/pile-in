@@ -213,6 +213,33 @@ try {
   }
   console.log('PASS account and conversation outage share one status and retry reads without losing the draft or resending');
 
+  let cardReads = 0;
+  const cardFailure = async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      if (!['profile-view', 'profile-agents'].includes(request.postDataJSON()?.action)) return route.fallback();
+      cardReads++;
+    }
+    return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', message: 'Slow down' } } });
+  };
+  await page.route(endpoint, cardFailure);
+  try {
+    await chat.getByTestId('friends-chat-contact').click();
+    await expect.poll(() => cardReads).toBeGreaterThan(0);
+    await online();
+    await expect(main.getByTestId('friends-error')).toContainText('Slow down');
+    await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
+    await expect(main.getByTestId('friends-retry')).toHaveCount(1);
+    await expect(main.getByTestId('friends-sync')).toHaveCount(0);
+  } finally {
+    await page.unroute(endpoint, cardFailure);
+  }
+  await main.getByTestId('friends-retry').click();
+  await expect(main.getByTestId('friends-error')).toHaveCount(0);
+  await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
+  await main.getByTestId('friends-peer-profile-back').click();
+  console.log('PASS a shared rate limit on the account and open profile keeps one actionable error');
+
   await page.getByTestId('im-nav-contacts').click();
   await page.getByTestId('im-search').fill('小林');
   await page.getByTestId(`im-tagged-friend-${peer.code}`).click();

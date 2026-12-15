@@ -215,6 +215,9 @@ export class FriendsClient {
       return null;
     });
     if (checksSession) assertSameSession();
+    if (response.status === 408 && !payload?.error?.code) {
+      throw withFriendsDiagnostics(new APIError(408, 'friends_timeout', t('friendsign.error.timeout')), this.origin, response);
+    }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       const error = response.ok ? unreachable() : new APIError(response.status,
         response.status >= 500 ? 'friends_service_unavailable' : 'friends_http_error',
