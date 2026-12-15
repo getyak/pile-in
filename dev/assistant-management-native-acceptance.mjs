@@ -69,7 +69,7 @@ try {
   assert.equal((await request('/assistants/install', { agentId: 'gemini', action: 'install', expectedVersion: '1.2.3', clientId: 'invalid', command: '/bad' })).status, 400);
   check('native IPC exposes verified inventory and rejects arbitrary installer commands');
 
-  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click();
+  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-agent').click();
   await expect(page.getByTestId('im-local-action-gemini')).toBeEnabled();
   await page.getByTestId('im-local-tab-discover').click();
   await page.getByTestId('im-local-search').fill('OpenCode');
@@ -95,7 +95,7 @@ try {
   assert.equal(thread.messages.at(-1).text, 'ACP 合成回复 · 第 2 轮');
   check('a cold desktop restart resumes the original provider session and sends only pending context');
 
-  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click();
+  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-agent').click();
   await page.getByTestId('im-local-action-acp_antigravity-acp').click();
   await expect(page.getByTestId('im-chat-info')).toContainText('Google Antigravity', { timeout: 20000 });
   const agyThreadId = new URL(page.url()).searchParams.get('thread');
@@ -108,7 +108,7 @@ try {
   assert.deepEqual((await api(`/threads/${threadId}`)).messages, thread.messages);
   check('system Antigravity starts a separate ACP chat and leaves the original Gemini conversation intact');
 
-  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click();
+  await page.getByTestId('im-new').click(); await page.getByTestId('im-new-agent').click();
   await page.getByTestId('im-local-action-opencode').click();
   await expect(page.getByTestId('im-chat-info')).toContainText('OpenCode', { timeout: 20000 });
   await expect(page.getByTestId('im-message-input')).toBeEditable();

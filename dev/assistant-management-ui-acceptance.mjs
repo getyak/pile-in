@@ -87,7 +87,7 @@ try {
   const addedContactIds = () => host.store.list('contact')
     .filter(contact => contact.added === true && contact.id !== 'self').map(contact => contact.id).sort();
   const contactsBeforeInstall = addedContactIds();
-  const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-contact').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
+  const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-agent').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
   await open();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('验证并添加');
   const antigravityAvatar = page.getByTestId(`im-local-candidate-${antigravityId}`).getByTestId('im-avatar');

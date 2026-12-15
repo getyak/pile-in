@@ -34,7 +34,7 @@ try {
   await page.getByTestId('workspace-guide-pin').click();
   await page.getByTestId('workspace-owner-name').fill('Synthetic contact QA');
   await page.getByTestId('workspace-guide-finish').click();
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   const canvas = page.getByTestId('im-contact-connection_con_canvas');
   await expect(canvas).toContainText('CanvasDesk');
   await expect(canvas).toHaveAttribute('title', title);
@@ -53,7 +53,7 @@ try {
   await page.getByTestId('im-contact-save').click();
   await expect(page.getByTestId('im-contact-detail')).toContainText('My visual partner');
   await page.reload();
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   await canvas.click();
   await expect(page.getByTestId('im-contact-detail')).toContainText('My visual partner');
   const contact = (await api('/contacts')).contacts.find(c => c.id === 'connection_con_canvas');
@@ -73,7 +73,7 @@ try {
   await expect(page.getByTestId(`im-chat-${threadId}`)).toBeVisible();
   check('private conversations remain searchable by full provider names');
 
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   await page.getByTestId('im-search').fill('');
   await page.setViewportSize({ width: 560, height: 820 });
   await expect(canvas).toBeVisible();

@@ -555,7 +555,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
           <ContactSummary contact={contact}>
             <p dir="auto" data-testid="matrix-agent-profile-owner">{ownerLabel}</p>
             {owner && <p className="matrix-agent-owner-id" dir="ltr" data-testid="matrix-agent-profile-owner-id">{owner.mxid}</p>}
-            <ContactLabels target={labelTarget} />
+            <ContactLabels agents target={labelTarget} />
           </ContactSummary>
           <button className="im-primary" type="button" data-testid="matrix-agent-profile-back" onClick={() => {
             setProfileAnchor(null);

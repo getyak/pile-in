@@ -157,7 +157,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
         <AgentCardIdentity contact={ownedAgentCardPortrait(contact)} description={description}>
           <div className="im-agent-profile-name"><AgentOriginTag origin={contact.agentOrigin} deviceName={contact.presence?.deviceName} /><span className="im-agent-profile-handle">@{contact.handle}</span></div>
           <ContactStatusDetails contact={contact} />
-          <ContactLabels target={contactLabelTarget(contact.id)} />
+          <ContactLabels agents target={contactLabelTarget(contact.id)} />
         </AgentCardIdentity>
         {onShare && <button className="im-secondary im-agent-share-button" type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={14} aria-hidden="true" />{t("agentprofile.action.share")}</button>}
       </header>

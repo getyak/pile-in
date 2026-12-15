@@ -966,3 +966,10 @@
 "Pause audio" = "暂停音频";
 
 "Group members changed. Select the file again." = "群成员已变化，请重新选择文件。";
+"Add Agent" = "添加 Agent";
+"Add my Agent" = "添加我的 Agent";
+"Invite an Agent" = "邀请他人的 Agent";
+"Search contacts" = "搜索联系人";
+"No Agent invitations" = "暂无 Agent 邀请";
+"Request a chat" = "申请对话";
+"Request a chat with %@" = "申请与 %@ 对话";

@@ -182,6 +182,8 @@ Personal JSON uses **camelCase**, independently of the Matrix `/v1` contract bel
 
 ### Personal contacts and messaging
 
+`Contact`, `contactId`, `/api/contacts` and `list_contacts` are compatibility names for local directory records. Present `kind:human` as people and `kind:agent` as Agents. Online friend requests and Agent conversation requests have separate recipients, authorization and receipts.
+
 In a personal group, an explicit handoff such as `@资料 Agent 找三个方案，@预算 Agent 算费用，最后由我的 Agent 汇总` queues ordered assignments for the named Agents. Mention handles are authoritative, and a display name must identify one Agent in the group. The final assignee must be named to use comma-separated mentions as steps. Each step starts after the preceding replies are available to it. Ambiguous assignments require a unique mention before any of the steps are accepted.
 
 Configured [Friends service](personal/friends.md#接口) requests use the fixed `GET /api/friends` and `POST /api/friends` endpoints. The desktop proxy exposes the dedicated `POST /api/friends/direct-image` route for explicit picture sends and reads. The proxy checks the active local account before forwarding and again before delivering a response. See the [Friends image contract](personal/friends.md#好友私信图片) and the [live updates and friend group contract](personal/friends.md#实时投递和好友群). Existing local human contacts keep using the local address book and thread APIs below.
@@ -698,7 +700,7 @@ Explicit role planning now accepts 0–3 model-authored roles; a proposed group 
 ## 标准 A2A、MCP 和本机 ACP
 
 - 连接页的「添加 Agent」支持 `POST /api/integrations/connect`，请求字段为 `expectedType: "a2a"`、`url`、可选 `name`、`token` 和 `clientId`。标准 Agent Card 选择同源 JSON-RPC 或 HTTP+JSON 接口，兼容 A2A 1.0 和 0.3。旧直接地址可沿用旧接口。一个已保存连接的协议、版本和租户固定，同一地址和账号重新发现的路由不一致时返回 409。稳定发送 ID、原任务 ID 读回和未知结果保护延续。
-- 带 Bearer 凭据的 A2A 1.0 HTTP+JSON 连接会在公开卡片发布扩展能力时读取同源 `extendedAgentCard`。联系人资料投影有界的名称、描述、技能和示例，仅在后端以相同凭据读取同源 PNG 头像。联系人的自定义名称保留。
+- 带 Bearer 凭据的 A2A 1.0 HTTP+JSON 连接会在公开卡片发布扩展能力时读取同源 `extendedAgentCard`。Agent 资料投影有界的名称、描述、技能和示例，仅在后端以相同凭据读取同源 PNG 头像。Agent 的自定义名称保留。
 - Tormie 的 `tormie.note-count` v1 JSON 成果经校验后保存到最终消息的 `noteStatistics` 字段。记录同时保留服务发送的 Markdown。
 - Tormie 的笔记写入请求使用已授权的个人私聊。服务的认证扩展卡须公布 `tormie_note_actions`，且连接使用 `https://api.tormie.com` 或本机回环地址。消息第一行写 `/tormie create` 或 `/tormie update <笔记 UUID> <当前版本>`，后续为要保存的正文。Pile In 仅发送这个请求正文。审批和写入在 Tormie 内进行。
 - `input-required` 状态下，`tormie.note-review` v1 JSON 数据提供 `action`、`requestId` 和审阅链接，校验后显示在原运行的 `tormieNoteReview`。发送前保存稳定的 `messageId` 作为任务 ID，首个响应丢失后可按原 ID 读回。通过现有 `POST /api/threads/:id/reconcile` 核查原任务。只有原 `tasks/get` 读回 `completed` 且附有匹配的 `tormie.note-saved` v1 数据时，回复才记录 `tormieNoteSaved`。保存回执必须匹配已观察到的审阅请求 ID。新建回执应为版本 1，更新回执须匹配原笔记和下一版本。重复核查复用已保存回执。审阅链接使用 Tormie 官方域名的固定路径，笔记链接使用 `https://app.tormie.com` 的指定版本。回环连接器可以返回同一回环来源或这些官方链接。主人可以结束等待并继续私聊，原任务保留未确认的结果。

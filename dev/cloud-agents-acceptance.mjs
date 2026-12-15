@@ -55,9 +55,9 @@ try {
   await call(viewer.context, 'respond', { actorCode: viewer.code, code: owner.code, version: relationship.version, decision: 'accept' });
   const page = await owner.context.newPage();
   page.setDefaultTimeout(9000);
-  const contacts = service.origin + '/app?view=contacts';
+  const agentsURL = service.origin + '/app?view=agents';
   const item = id => page.getByTestId('cloud-' + id);
-  await page.goto(contacts);
+  await page.goto(agentsURL);
   await item('new').click();
   await item('key').fill(secret);
   await item('load').click();
@@ -86,7 +86,7 @@ try {
   peer.setDefaultTimeout(8000);
   await peer.setViewportSize({ width: 1280, height: 880 });
   const guest = id => peer.getByTestId(id);
-  await peer.goto(contacts);
+  await peer.goto(agentsURL);
   await guest('received-agent-accept').click();
   if (new URL(peer.url()).pathname === '/app') {
     await guest('received-agent-open').or(guest('agent-share-message-input')).or(guest('agent-share-start')).first().waitFor();
@@ -113,12 +113,12 @@ try {
   });
   assert.notEqual(other.status(), 200);
   clock += 14 * 86400000;
-  await peer.goto(contacts);
+  await peer.goto(agentsURL);
   await guest('cloud-request-renewal').click();
   await expect(guest('cloud-request-renewal')).toBeDisabled();
   await expect.poll(async () => (await list()).shares[0].requested).toBe(true);
   const manage = await owner.context.newPage();
-  await manage.goto(contacts);
+  await manage.goto(agentsURL);
   await manage.getByTestId('cloud-contact').click();
   await expect(manage.getByTestId('cloud-history')).not.toContainText('Plan 2');
   await manage.getByTestId('cloud-share').click();

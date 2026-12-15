@@ -301,7 +301,7 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
   };
 
   if (!available) return scope === "pending" ? <section className="friends-list" aria-label={t("requests.heading.invitations")}>
-    <h2>{t("requests.heading.invitations")}</h2><a className="web-button" href="/app?view=contacts">{t("requests.action.viewInContacts")}</a>
+    <h2>{t("requests.heading.invitations")}</h2><a className="web-button" href="/app?view=agents">{t("requests.action.viewInAgents")}</a>
   </section> : null;
   if (ownerCode && !invitations.length && !error) return hasProfileAgentNames ? null :
     <p className="friends-muted" role="status">{page ? t("friends.profile.noSharedAgent") : t("requests.loading.shared")}</p>;

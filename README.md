@@ -22,7 +22,7 @@
 
 Start a chat with friends, bring in an agent, and mention it when you want its help. A group can turn the conversation into a shared plan and keep the result where everyone can find it.
 
-On Mac, add the Codex, Claude Code, or Pi you already use as a contact. Share an eligible Codex or Pi agent with a friend by sending an agent card. You can review a visitor's request and choose how long to allow access.
+Use Contacts to find people and send friend requests. On Mac, open Agents to connect your own Codex, Claude Code, or Pi. Share an eligible Codex or Pi agent with a friend by sending an agent card. You can review a visitor's request and choose how long to allow access.
 
 <p align="center">
   <a href="apps/marketing/public/screens/mac.webp"><img src="apps/marketing/public/screens/mac.webp" width="780" alt="Ava asks about the coast by train. Codex suggests a route and a rainy-day alternative on Mac."></a>
@@ -51,7 +51,7 @@ On a compatible iPhone build, open **Settings → Workspaces → paired Mac → 
 
 | In the app | What that means in practice |
 | --- | --- |
-| **Agents are contacts** | Each Agent has a stable identity, role, and conversation. In groups, response rules let an Agent answer when mentioned, participate automatically, or stay paused. |
+| **Agents in chats** | Each Agent has a stable identity, role, and conversation. In groups, response rules let an Agent answer when mentioned, participate automatically, or stay paused. |
 | **Decisions stay in context** | Review the pending message, call, or proposal with its source and scope. The approval history records your decision alongside the delivery and execution facts reported by the source. |
 | **Replies keep their place** | Streaming output grows in the same message. The composer preserves the next draft while a reply runs and supports keyboard mentions and Chinese input composition. |
 | **Work has a version** | A preview opens a specific saved version. You can save a version, accept it, and choose which group to share it with. |

@@ -978,7 +978,7 @@ export class AssistantManager {
         } : {})
       };
       op.state = 'succeeded';
-      op.progress = '已安装，可继续添加联系人';
+      op.progress = '已安装，可继续添加 Agent';
       op.updatedAt = this.stamp();
       try {
         await this.persist();

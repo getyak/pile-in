@@ -87,7 +87,7 @@ try {
     body: { action: 'complete', name: 'Native share acceptance', clientId: randomUUID() } });
   assert.equal(prepared.status, 200);
   await page.reload();
-  await expect(page.getByTestId('im-nav-contacts')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('im-nav-agents')).toBeVisible({ timeout: 20_000 });
 
   const recipient = 'native-card-recipient@example.test';
   const outsider = 'native-card-outsider@example.test';
@@ -104,8 +104,8 @@ try {
   const invitations = page.getByTestId('received-agent-invitations');
   const row = card => invitations.getByTestId('received-agent-row').and(page.locator(`[data-invitation-id="${card.id}"]`));
   async function signIntoFriends(email, name) {
-    await page.getByTestId('im-nav-contacts').click();
-    await page.getByTestId('im-friends-open').click();
+    await page.getByTestId('im-nav-agents').click();
+    await page.getByTestId('im-agent-invitations').click();
     await page.getByTestId('friends-account-email').fill(email);
     await page.getByTestId('friends-account-start').click();
     const input = page.getByTestId('friends-account-code');
@@ -127,8 +127,8 @@ try {
   } });
   assert.equal(legacyLabel.status, 200);
   await page.reload();
-  await page.getByTestId('im-nav-contacts').click();
-  await page.getByTestId('im-friends-open').click();
+  await page.getByTestId('im-nav-agents').click();
+  await page.getByTestId('im-agent-invitations').click();
   await expect(ownerGroup).toHaveAttribute('data-owner-code', owner.profile.code);
   await ownerGroup.getByTestId('received-agent-owner-preferences').click();
   const preferences = ownerGroup.getByTestId('friend-contact-preferences');
@@ -148,8 +148,8 @@ try {
   await preferences.getByTestId('friend-contact-preferences-save').click();
   await expect(preferences.getByTestId('friend-contact-preferences-edit')).toBeVisible();
   await page.reload();
-  await page.getByTestId('im-nav-contacts').click();
-  await page.getByTestId('im-friends-open').click();
+  await page.getByTestId('im-nav-agents').click();
+  await page.getByTestId('im-agent-invitations').click();
   await ownerGroup.getByTestId('received-agent-owner-preferences').click();
   await preferences.getByTestId('friend-contact-preferences-edit').click();
   await expect(oldTag).toHaveCount(0);
@@ -252,7 +252,7 @@ try {
     assert.equal(preparedAgent.body.availability, 'ready', preparedAgent.body.configurationError);
     await page.getByTestId('personal-modal-close').click();
     await page.reload();
-    await page.getByTestId('im-nav-contacts').click();
+    await page.getByTestId('im-nav-agents').click();
     await page.getByTestId(`im-contact-${preparedAgent.body.id}`).click();
     await page.getByTestId('im-agent-profile-open').click();
     await page.getByTestId('im-agent-profile').getByTestId('im-agent-share').click();

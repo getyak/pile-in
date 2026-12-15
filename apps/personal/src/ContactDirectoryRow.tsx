@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "./use-i18n";
 import { contactPresenceBadge } from "./contact-presence";
 import { agentDirectoryGroup } from "./contact-directory.mjs";
-import { Avatar } from "./ContactAvatar";
+import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import type { Contact } from "./types";
 
 export function ContactDirectoryRow({ contact, selected, distinguish, onOpen, onChat, pin, organization }: {
@@ -42,7 +42,9 @@ export function AgentDirectoryDisclosure({ title, count, open, testId, children 
   </details>;
 }
 
-export function StartChatContacts({ contacts, busy, onStart }: {
+export function StartChatContacts({ contacts, busy, onStart, friends, onFriend, encrypted, onEncrypted }: {
+  friends: { name: string; code: string }[]; onFriend(person: { code: string }): void;
+  encrypted: { id: string; name: string }[]; onEncrypted(id: string): void;
   contacts: Contact[]; busy: string; onStart(contact: Contact): void;
 }) {
   const { t } = useI18n();
@@ -54,10 +56,23 @@ export function StartChatContacts({ contacts, busy, onStart }: {
   const row = (contact: Contact) => <button type="button" key={contact.id} className="im-chat-row"
     data-testid={`im-start-${contact.id}`} onClick={() => onStart(contact)} disabled={busy === contact.id}>
     <Avatar contact={contact} />
-    <span className="im-row-copy"><strong dir="auto">{contact.name}</strong></span>
+    <span className="im-row-copy"><strong dir="auto">{contact.name}</strong>{contact.kind === "human" && <small>{t("contacts.presence.localOnly")}</small>}</span>
   </button>;
   return <div className="im-new-contact-list">
-    {ready.map(row)}{people.map(row)}
+    {friends.length + encrypted.length + people.length > 0 && <h3>{t("nav.contacts")}</h3>}
+    {friends.map(person => <button type="button" className="im-chat-row" key={person.code}
+      data-testid={`im-start-friend-${person.code}`} onClick={() => onFriend(person)}>
+      <Avatar contact={friendPersonPortrait(person.code, person.name)} />
+      <span className="im-row-copy"><strong dir="auto">{person.name}</strong><small>{person.code}</small></span>
+    </button>)}
+    {encrypted.map(room => <button type="button" className="im-chat-row" key={room.id}
+      data-testid={`im-start-matrix-${room.id}`} onClick={() => onEncrypted(room.id)}>
+      <Avatar contact={friendPersonPortrait(room.id, room.name)} />
+      <span className="im-row-copy"><strong dir="auto">{room.name}</strong><small>{t("chatlist.row.encrypted")}</small></span>
+    </button>)}
+    {people.map(row)}
+    {agents.length > 0 && <h3>{t("nav.agents")}</h3>}
+    {ready.map(row)}
     <AgentDirectoryDisclosure title={t("contacts.directory.offline")} count={offline.length} testId="im-start-group-offline" open={!ready.length}>
       {offline.map(row)}
     </AgentDirectoryDisclosure>

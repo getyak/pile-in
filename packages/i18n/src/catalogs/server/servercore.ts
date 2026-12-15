@@ -59,7 +59,7 @@ const en = {
   "connection.nangoBusy": "The Nango connection is being updated; check it again in a moment",
   "connection.mcpToolsOnly": "Only MCP connections support tool discovery",
   "connection.infoUnavailable": "The service did not return the latest information for this connection; the last result is kept",
-  "connection.changed": "The connection has changed; open the contact again",
+  "connection.changed": "The connection has changed; open the Agent again",
 
   "friends.workspaceRequest": "This workspace account request is not valid",
   "friends.loginRequired": "Sign in to your Pile In account first",
@@ -106,7 +106,7 @@ const en = {
   "message.pinFields": "The pin action has content that is not supported",
 
   "agent.sharedRevoked": "This Agent sharing authorization was revoked",
-  "agent.usageUnavailable": "This contact has no local Codex usage to read",
+  "agent.usageUnavailable": "This Agent has no local Codex usage to read",
   "agent.usageRefresh": "Refresh the account quota first, then read the Codex usage",
   "agent.infoFields": "Reading again takes no model, address or credential parameters",
   "agent.localUnavailable": "No runnable local assistant was found; install one and check again",
@@ -211,7 +211,7 @@ export default {
     "connection.nangoBusy": "Nango 连接正在更新，请稍后核对",
     "connection.mcpToolsOnly": "仅 MCP 连接支持工具发现",
     "connection.infoUnavailable": "服务没有返回此连接的最新信息，保留上次读取结果",
-    "connection.changed": "连接已经变化，请重新打开联系人",
+    "connection.changed": "连接已经变化，请重新打开 Agent",
 
     "friends.workspaceRequest": "无效的工作区账号请求",
     "friends.loginRequired": "请先登录 Pile In 账号",
@@ -258,7 +258,7 @@ export default {
     "message.pinFields": "置顶操作包含不支持的内容",
 
     "agent.sharedRevoked": "这次 Agent 共享授权已撤销",
-    "agent.usageUnavailable": "这位联系人没有可读取的本机 Codex 用量",
+    "agent.usageUnavailable": "该 Agent 没有可读取的本机 Codex 用量",
     "agent.usageRefresh": "请先刷新账户额度，再读取 Codex 用量",
     "agent.infoFields": "重新读取不接受模型、地址或凭据参数",
     "agent.localUnavailable": "尚未找到可执行的本机助手，请先安装后重新检查",
@@ -361,7 +361,7 @@ export default {
     "connection.nangoBusy": "Nango 連線正在更新，請稍後核對",
     "connection.mcpToolsOnly": "只有 MCP 連線支援工具探索",
     "connection.infoUnavailable": "服務沒有回傳這個連線的最新資訊，保留上次讀取結果",
-    "connection.changed": "連線已經變更，請重新開啟聯絡人",
+    "connection.changed": "連線已經變更，請重新開啟 Agent",
 
     "friends.workspaceRequest": "無效的工作區帳號請求",
     "friends.loginRequired": "請先登入 Pile In 帳號",
@@ -408,7 +408,7 @@ export default {
     "message.pinFields": "置頂操作包含不支援的內容",
 
     "agent.sharedRevoked": "這次 Agent 共用授權已撤銷",
-    "agent.usageUnavailable": "這位聯絡人沒有可讀取的本機 Codex 用量",
+    "agent.usageUnavailable": "該 Agent 沒有可讀取的本機 Codex 用量",
     "agent.usageRefresh": "請先重新整理帳戶額度，再讀取 Codex 用量",
     "agent.infoFields": "重新讀取不接受模型、位址或憑證參數",
     "agent.localUnavailable": "尚未找到可執行的本機助理，請先安裝後重新檢查",
@@ -511,7 +511,7 @@ export default {
     "connection.nangoBusy": "Nango の接続を更新中です。少し経ってから確認してください",
     "connection.mcpToolsOnly": "ツールの検出に対応しているのは MCP 接続だけです",
     "connection.infoUnavailable": "サービスはこの接続の最新情報を返しませんでした。前回の結果を保持します",
-    "connection.changed": "接続が変更されました。連絡先を開き直してください",
+    "connection.changed": "接続が変更されました。Agentを開き直してください",
 
     "friends.workspaceRequest": "このワークスペースのアカウントリクエストは無効です",
     "friends.loginRequired": "先に Pile In アカウントにログインしてください",
@@ -558,7 +558,7 @@ export default {
     "message.pinFields": "ピン留めの操作にはサポートされていない内容が含まれています",
 
     "agent.sharedRevoked": "この Agent の共有認可は取り消されました",
-    "agent.usageUnavailable": "この連絡先に読み込めるローカル Codex の使用量はありません",
+    "agent.usageUnavailable": "このAgentに読み込めるローカル Codex の使用量はありません",
     "agent.usageRefresh": "先にアカウントの利用枠を更新してから Codex の使用量を読み取ってください",
     "agent.infoFields": "再読み込みにはモデル、アドレス、認証情報を指定できません",
     "agent.localUnavailable": "実行できるローカルアシスタントが見つかりません。インストールしてからもう一度確認してください",

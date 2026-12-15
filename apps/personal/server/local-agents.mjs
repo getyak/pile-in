@@ -50,7 +50,7 @@ const MESSAGES = Object.freeze({
   provider_limit: '当前助手的提供商额度或速率限制阻止了执行；没有切换提供商。',
   provider_authentication_failed: '模型服务拒绝了认证，请在运行助手的设备上检查登录或 API Key。',
   provider_unreachable: 'Codex 与模型服务的连接中断。请在运行 Codex 的设备上检查网络。',
-  model_unavailable: '当前模型不可用，请重新读取本机配置或在联系人中选择模型；没有切换提供商。',
+  model_unavailable: '当前模型不可用，请重新读取本机配置或在 Agent 中选择模型；没有切换提供商。',
   model_mismatch: '助手返回的模型与这次指定的模型不一致，未将结果标记为完成。',
   reply_missing: 'Codex 已结束本轮，但没有返回文字回复。',
   execution_failed: '助手没有返回可确认的回复。',

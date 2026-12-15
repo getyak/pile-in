@@ -569,7 +569,7 @@ struct RoomAgentWelcome: View {
                 }
                 option("Connect a computer", "macOS, Linux or Windows", "laptopcomputer", "computer", connect)
                 Divider().padding(.leading, 68)
-                option("Use a friend’s Agent", "Open a shared Agent link", "link", "shared", shared)
+                option("Invite an Agent", "Open a shared Agent link", "link", "shared", shared)
             }
             .background(RoomTheme.surface, in: .rect(cornerRadius: 23))
             .padding(.vertical, 24)

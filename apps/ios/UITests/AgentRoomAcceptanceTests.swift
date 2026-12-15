@@ -1973,7 +1973,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(tab("Chats", in: app))
         wait(identified("room-chat-shared/" + first.conversationId, in: app))
 
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
         tapListItem(open, in: app)
         wait(message(prompt, in: app))
         if let inference { wait(message(inference.reply, in: app)) }
@@ -1989,7 +1989,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(identified("room-agent-owner-detail", in: app))
         tap(tab("Chats", in: app))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-chat-shared/" + first.conversationId).count, 1)
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
+        back(in: app)
         back(in: app)
         if let inference {
             tap(tab("Inbox", in: app))
@@ -2002,14 +2003,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             back(in: app)
             tap(tab("Inbox", in: app))
             back(in: app)
-            tap(tab("Friends", in: app))
+            tap(tab("Agents", in: app))
         }
         return first.conversationId
     }
 
     @MainActor
     private func verifyRemoteCardRevocation(_ received: ReceivedAgents, at endpoint: URL, in app: XCUIApplication) async throws {
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
+        tap(identified("room-agent-invitations", in: app))
         tap(identified("room-agent-owner-" + received.ownerCode, in: app))
         tap(identified("room-received-agent-accept-" + received.revocable, in: app))
         tap(identified("room-received-agent-open-" + received.revocable, in: app))
@@ -2082,7 +2084,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let verification: Code = try await read("alternate-code", at: endpoint)
         enterFixtureText(try XCTUnwrap(verification.code), into: codeField)
         tap(app.buttons["room-login-submit"])
-        tap(tab("Friends", in: app))
+        tap(tab("Agents", in: app))
+        tap(identified("room-agent-invitations", in: app))
         tap(identified("room-agent-owner-" + received.ownerCode, in: app))
         wait(identified("room-received-agent-accept-" + received.alternate, in: app))
         XCTAssertFalse(identified("room-contact-private-alias", in: app).exists)

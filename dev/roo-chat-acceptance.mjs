@@ -100,7 +100,7 @@ try {
   server.store.put('contact',{id:'agentroom_roomie',kind:'agent',systemRole:'roomie',name:'Kit',handle:'historical-roo',binding:{type:'local',localAgentId:'codex'},configuration:{modelMode:'follow',thinking:'follow'},version:1});
   const history=new Messenger(server.store).createChat({kind:'direct',memberIds:['agentroom_roomie']});
   await page.reload();
-  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('im-nav-agents').click();
   const sidebar = page.getByTestId('im-list-panel');
   const guideRow = page.getByTestId(`im-contact-${state.contact.id}`);
   for (const [colorScheme, background] of [['light', 'rgb(243, 245, 247)'], ['dark', 'rgb(35, 42, 50)']]) {

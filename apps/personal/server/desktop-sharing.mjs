@@ -404,7 +404,7 @@ export class DesktopSharing {
       const access = contact ? this.access(contact, Boolean(scope) || trusted(latest.config)) : 'source';
       if (access === 'source') fail(409, 'contact_unavailable', t('serverconnect.sharing.contactUnavailable'));
       const { request: userRequest, content, legacyToolRounds } = access === 'tools' ? dispatchContext(message.parts)
-        : { request: '请以你的联系人身份回复对方提供的对话。只使用所附内容，不读取这台机器的其他聊天或记忆。', content: message.parts.map(p => p.text).join('\n\n') };
+        : { request: '请以你的 Agent 身份回复对方提供的对话。只使用所附内容，不读取这台机器的其他聊天或记忆。', content: message.parts.map(p => p.text).join('\n\n') };
       const task = this.store.transaction(() => {
         // Discovery yielded: a duplicate may already have committed.
         const existing = this.store.get('shared_task', taskId);

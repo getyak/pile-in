@@ -502,12 +502,12 @@ struct RoomContactAgentsView: View {
                 }
                 if let url = store.contactFeaturedAgentURL(agent, for: route) {
                     Button { selectedAgentURL = url } label: {
-                        Label("Open Agent card", systemImage: "arrow.up.right.square")
+                        Label("Request a chat", systemImage: "arrow.up.right.square")
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.bordered)
                     .disabled(selectedAgentURL != nil)
-                    .accessibilityLabel("Open Agent card for \(agent.name)")
+                    .accessibilityLabel("Request a chat with \(agent.name)")
                     .accessibilityIdentifier("room-contact-featured-agent-open-\(index)")
                 }
             }

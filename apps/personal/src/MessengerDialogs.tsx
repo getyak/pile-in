@@ -26,10 +26,10 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
   contact?: Contact; contacts: Contact[]; initialKind?: "agent" | "human"; onClose: () => void; onRefresh: () => Promise<void>; onSaved: (contact: Contact) => Promise<void>;
 }) {
   useI18n();
-  const backends = contacts.filter(c => c.kind === "agent" && c.discovered);
+  const [kind] = useState(contact?.kind || initialKind);
+  const backends = kind === "agent" ? contacts.filter(c => c.kind === "agent" && c.discovered) : [];
   const backendOptions = [...backends].sort(compareDirectoryContacts);
   const preferred = backendOptions.find(c => agentDirectoryGroup(c) === "ready") || backendOptions[0];
-  const [kind] = useState(contact?.kind || initialKind);
   const [backend, setBackend] = useState(JSON.stringify(contact?.binding || preferred?.binding || null));
   const selectedBackend = backends.find(c => JSON.stringify(c.binding) === backend);
   const isToolConnection = selectedBackend?.binding?.type === "connection" && selectedBackend.connectionType === "mcp";
@@ -41,11 +41,11 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
   const initialName = useRef(contact?.name);
   const serviceName = contact?.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue" }[contact.avatarService] : null;
   const suggestedName = contact?.sourceName ? suggestContactName(contact.sourceName, serviceName || t(contact.connectionType === "mcp" ? "contacts.source.tool" : "contacts.source.personal"), contact.handle) : "";
-  const [handle, setHandle] = useState(contact?.handle || `agent-${key().slice(0, 6)}`);
+  const [handle, setHandle] = useState(contact?.handle || `${kind === "agent" ? "agent" : "person"}-${key().slice(0, 6)}`);
   const [description, setDescription] = useState(contact?.description || "");
   const [instructions, setInstructions] = useState(contact?.instructions || "");
   const [color, setColor] = useState(contact?.color || "blue");
-  const [avatar, setAvatar] = useState<AgentAvatar | null>(() => contact ? contact.avatar === undefined ? (!contact.discovered && (!contact.icon || contact.icon === "auto") && !contact.avatarDataUrl && !contact.avatarService ? defaultAgentAvatar(contact) : null) : contact.avatar : defaultAgentAvatar({ id: key() }));
+  const [avatar, setAvatar] = useState<AgentAvatar | null>(() => kind === "human" ? null : contact ? contact.avatar === undefined ? (!contact.discovered && (!contact.icon || contact.icon === "auto") && !contact.avatarDataUrl && !contact.avatarService ? defaultAgentAvatar(contact) : null) : contact.avatar : defaultAgentAvatar({ id: key() }));
   const [icon, setIcon] = useState(contact?.icon || "auto");
   const initialAppearance = useRef({ color, avatar, icon, followsDevice: contact?.followsDeviceAvatar });
   const [configuration, setConfiguration] = useState<AgentConfiguration>(contact?.configuration || { modelMode: "follow", thinking: "follow" });
@@ -78,7 +78,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
     } catch (e) { setError(e instanceof Error ? e.message : t("contacts.editor.saveFailed")); }
     finally { setBusy(false); }
   };
-  return <Modal title={t(contact ? "contacts.editor.titleEdit" : kind === "agent" ? "contacts.editor.titleAgent" : "contacts.editor.titleHuman")} className="im-dialog" onClose={onClose}>
+  return <Modal title={t(contact ? kind === "agent" ? "messenger.contact.agentSettings" : "contacts.editor.titleEdit" : kind === "agent" ? "contacts.editor.titleAgent" : "contacts.editor.titleHuman")} className="im-dialog" onClose={onClose}>
     <form className="im-form" onSubmit={event => { event.preventDefault(); void submit(); }} data-testid="im-contact-editor" onInvalid={event => { let ancestor: HTMLElement | null = event.target as HTMLElement; while (ancestor && ancestor !== event.currentTarget) { if (ancestor instanceof HTMLDetailsElement) ancestor.open = true; ancestor = ancestor.parentElement; } }}>
       {kind === "agent" && <>
         <label>{t("contacts.editor.backend")}<select value={backend} disabled={contact?.discovered || refreshing} onChange={e => { const next = backends.find(c => JSON.stringify(c.binding) === e.target.value); if (!contact && name === selectedBackend?.name) setName(next?.name || ""); setBackend(e.target.value); setChatBackend(""); setConfiguration({ modelMode: "follow", thinking: "follow" }); }} data-testid="im-contact-backend">
@@ -92,7 +92,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
         </>}
       </>}
       {kind === "agent" && (!isToolConnection || selectedChatBackend) && <AgentOptions profile={effectiveBackend?.profile} value={configuration} onChange={setConfiguration} refreshing={refreshing} onRefresh={() => void refreshProfile()} />}
-      <div className="im-identity-preview"><Avatar contact={{ name: name || "A", color, kind, icon, avatar, binding: selectedBackend?.binding || null, avatarAgent: selectedBackend?.avatarAgent, avatarService: selectedBackend?.avatarService, avatarDataUrl: selectedBackend?.avatarDataUrl }} size="large" /><span>{name || t("contacts.editor.newContact")}<small>@{handle}</small></span></div>
+      <div className="im-identity-preview"><Avatar contact={{ name: name || "A", color, kind, icon, avatar, binding: selectedBackend?.binding || null, avatarAgent: selectedBackend?.avatarAgent, avatarService: selectedBackend?.avatarService, avatarDataUrl: selectedBackend?.avatarDataUrl }} size="large" /><span>{name || t(kind === "agent" ? "nav.agents" : "contacts.editor.newContact")}<small>@{handle}</small></span></div>
       <label>{t("contacts.editor.displayName")}<input autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} data-testid="im-contact-name" /></label>
       {contact?.sourceName && <details className="im-contact-source" data-testid="im-contact-name-source"><summary>{t("contacts.editor.sourceName")}</summary><p>{contact.sourceName}</p>{suggestedName !== name && <button type="button" className="im-text-button" data-testid="im-contact-name-suggestion" onClick={() => setName(suggestedName)}>{t("contacts.editor.useSuggested", { name: suggestedName })}</button>}</details>}
       {kind === "agent" && <>
@@ -119,7 +119,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
       </div></details>
       {kind === "human" && <p className="im-callout">{t("contacts.editor.humanCallout")}</p>}
       {error && <p role="alert" className="im-error">{error}</p>}
-      <button className="im-primary" disabled={busy || refreshing || (kind === "agent" && backend === "null")} data-testid="im-contact-save">{busy ? t("contacts.saving") : contact ? t("contacts.saveChanges") : t("contacts.editor.addContact")}</button>
+      <button className="im-primary" disabled={busy || refreshing || (kind === "agent" && backend === "null")} data-testid="im-contact-save">{busy ? t("contacts.saving") : contact ? t("contacts.saveChanges") : t(kind === "agent" ? "profile.agents.add" : "localagents.action.saveLocalContact")}</button>
     </form>
   </Modal>;
 }

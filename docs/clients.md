@@ -169,9 +169,13 @@ The empty chats home offers onboarding without blocking sidebar navigation or le
 
 ## Local quick add and Agent cards (GET-498)
 
-All Add Contact entries and the welcome local-assistant action open the same local-first picker. Installed, supported assistants with detected login and valid model configuration come first; recent direct chats order otherwise equivalent candidates, then names provide a stable fallback. “最近聊过” is conversation evidence, not execution verification. A candidate can verify a reply and join the directory. An adopted contact can open its chat or explicitly repeat the test. The picker explains the potential quota cost. Model errors open the existing contact editor; login goes to connection settings. Unsupported installed adapters are disclosed separately without a chat action. Opening an existing chat sends no greeting and runs no model. A first-time registration sends a separate challenge before opening the chat. Lost adoption receipts reuse the same clientId, failed chat opens preserve adoption, and refresh retains visible rows but disables stale actions until revalidated.
+Contacts lists people. Agents lists Agents. The plus button, empty state and welcome action follow the current directory. In New chat, `im-new-contact` opens the person lookup (`friends-search`) or account setup. `im-local-human` saves a local-only person. `im-new-agent` and the welcome local-assistant action open the same local-first Agent picker. `im-new-agent-invite` and `im-agent-invitations` open `shared-agent-panel`. On Web the panel and Cloud Agents live under Agents. Only a validated same-service card or group Agent link in `shared-agent-link` offers `friends-open-agent-card` or `friends-open-group-agent`. A link opens the existing sharing flow without creating a friendship or granting access. The public profile action requires a published card. Names alone do not confer access.
 
-Custom roles and human contacts are secondary picker actions. The role editor places assistant binding before name/instructions; appearance and model/username/biography are disclosed on demand. Closing disclosures retains their values; invalid fields reopen their containing disclosure. Existing connections and backend identity are preserved.
+On iPhone, `room-new-contact`, `room-new-agent` and `room-new-agent-invite` open friend lookup, computer setup and shared card preview. The Agents toolbar menu `room-add-agent` exposes `room-add-own-agent` and `room-invite-agent`. Both `room-agent-invitations` and Inbox lead to received invitations. Invitation-only senders do not populate Friends.
+
+ Installed, supported assistants with detected login and valid model configuration come first; recent direct chats order otherwise equivalent candidates, then names provide a stable fallback. “最近聊过” is conversation evidence, not execution verification. A candidate can verify a reply and join the directory. An added Agent can open its chat or explicitly repeat the test. The picker explains the potential quota cost. Model errors open the existing Agent editor; login goes to connection settings. Unsupported installed adapters are disclosed separately without a chat action. Opening an existing chat sends no greeting and runs no model. A first-time registration sends a separate challenge before opening the chat. Lost adoption receipts reuse the same clientId, failed chat opens preserve adoption, and refresh retains visible rows but disables stale actions until revalidated.
+
+The Agent picker offers custom roles. The role editor places assistant binding before name/instructions; appearance and model/username/biography are disclosed on demand. Closing disclosures retains their values; invalid fields reopen their containing disclosure. Existing connections and backend identity are preserved.
 
 | Surface | `data-testid` |
 | --- | --- |
@@ -181,7 +185,7 @@ Custom roles and human contacts are secondary picker actions. The role editor pl
 | Per-assistant model settings | `im-local-model-<agentId>`, then scope `im-model-select` and `im-model-thinking` to the candidate. Use `im-local-model-save` or `im-local-model-cancel`. |
 | Candidate / row action | `im-local-candidate-<agentId>`, `im-local-action-<agentId>` |
 | Unsupported disclosure / empty / connect | `im-local-other`, `im-local-empty`, `im-local-connect-empty`, `im-local-connect` |
-| Secondary role / human entry | `im-local-customize`, `im-local-human` |
+| Agent picker / local person entry | `im-local-customize`, `im-local-human` |
 | Editor disclosures | `im-contact-appearance`, `im-contact-advanced` |
 | Shared contact/profile card | `im-agent-card`, `im-agent-card-model`, `im-agent-card-thinking`, `im-agent-card-quota`, `im-agent-card-source`, `im-agent-card-refresh`, `im-agent-card-error`, `im-agent-card-capabilities`, `im-agent-card-access`, `im-agent-card-meter`, `im-agent-card-details`, `im-agent-card-details-toggle`, `im-agent-card-history-toggle`, `im-agent-card-history-data`, `im-agent-card-history-retry`, `agent-origin-tag`, `im-contact-business-card`, `im-contact-share` |
 | Local human contact card | `im-contact-human-card`, `im-start-chat`, `im-edit-contact` |
@@ -217,7 +221,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 
 | Messenger element | `data-testid` |
 | --- | --- |
-| App / navigation | `im-app`, `im-nav-chats`, `im-nav-contacts`, `im-nav-discover`, `im-nav-approvals` |
+| App / navigation | `im-app`, `im-nav-chats`, `im-nav-contacts`, `im-nav-agents`, `im-nav-discover`, `im-nav-approvals` |
 | Discovery / search / connection entry | `discovery-page`, `discovery-search`, `discovery-add`, `discovery-tab-<all|personal|a2a>` |
 | Existing personal assistants | `discovery-services`, `personal-service-connect-<id>`, `discovery-service-chat-<connectionId>` |
 | Discovery contacts and public catalog | `discovery-open-local-<contactId>`, `discovery-open-connection-<contactId>`, `discovery-result-<catalogId>` |
@@ -234,7 +238,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Pin context menu / toggle / reorder | `im-conversation-menu`, `im-menu-pin`, `im-pin-earlier`, `im-pin-later` |
 | Chat / contact / approval rows | `im-chat-<id>`, `im-contact-<id>`, `im-approval-<id>` |
 | Conversation message preview | `im-chat-preview` (scoped to `im-chat-<id>`) |
-| New conversation / group / contact | `im-welcome-start`, `im-new-group`, `im-new-contact`, `im-start-<contactId>` |
+| New conversation / group / contact | `im-welcome-start`, `im-new-chat`, `im-new-group`, `im-new-contact`, `im-new-agent`, `im-new-agent-invite`, `im-start-<contactId>`, `im-start-friend-<code>`, `im-start-matrix-<roomId>` |
 | Contact profile / start / edit | `im-contact-detail`, `im-start-chat`, `im-edit-contact` |
 | Full provider name / editor source / suggested name | `im-contact-source-name`, `im-contact-name-source`, `im-contact-name-suggestion` |
 | Contact editor / fields | `im-contact-editor`, `im-contact-name`, `im-contact-handle`, `im-contact-description`, `im-contact-backend`, `im-contact-instructions`, `im-contact-save` |
@@ -362,7 +366,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 
 ### Friends
 
-The personal Contacts screen opens Friends through `im-friends-open` or the add-contact picker's `im-local-add-friend`. A configured service hosts the same friends panel at `/friends`. Profile invitations and shared Agents use URL fragments. The landing offers browser continuation, the Mac client, a Mac download and copying the link. Friend requests require an explicit send, and linked Agents open with the target preselected after verifying access through the existing group view.
+The personal Contacts screen opens Friends through `im-friends-open` or opens person lookup directly through `im-new`. A configured service hosts the same friends panel at `/friends`. Profile invitations and shared Agents use URL fragments. The landing offers browser continuation, the Mac client, a Mac download and copying the link. Friend requests require an explicit send, and linked Agents open with the target preselected after verifying access through the existing group view.
 
 Confirming a named recipient for an Agent draft saves their exact Friends code for that reply in the local profile. Reopening or reloading restores the confirmed recipient and waits for an explicit retry with the original request ID. If that recipient is unavailable, the draft stays with the original recipient and still requires an explicit retry when the relationship is restored. A new Agent draft requires its own recipient confirmation.
 
@@ -851,10 +855,10 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 - 访客审批列表 `im-agent-visitor-request-<id>`，详情 `im-agent-visitor-approval`，决定 `im-agent-visitor-once`、`im-agent-visitor-1d`、`im-agent-visitor-7d`、`im-agent-visitor-30d`、`im-agent-visitor-deny`、`im-agent-visitor-withdraw`。
 - 网页名片 `agent-share-card`、`agent-share-name`、`agent-share-start`，进入名片对话后使用 Pile In 的双栏 IM 布局，窄屏显示单栏。对话 `agent-share-conversation`、`agent-share-timeline`、`agent-share-empty-title`、`agent-share-message-input`、`agent-share-send`、`agent-share-message-agent`、`agent-share-paste-notice`（粘贴超过 4000 字符时说明没有粘贴的字符数），Mac 交接 `agent-share-open-mac`。
 - 网页名片在按下发送时清空输入框并显示 `agent-share-pending-message`。原对话内重试同一条待确认消息时沿用原请求 ID。`agent-share-pending-discard` 放弃未确认的发送但保留原请求标识，`agent-share-abandoned-message` 保留被放弃消息的文字，`agent-share-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行；文字与上次不同时，`agent-share-abandoned-changed` 说明这次会作为新消息发送、可能重复执行。回执保留发送后输入的新内容。会话切换、访客身份失效或名片撤权时清除草稿及待确认状态。
-- 收到的定向分享使用 `received-agent-invitations`。每位分享者为 `received-agent-owner`，`received-agent-owner-code` 显示其实际名称与账号标识。联系人内的 `received-agent-card` 按分享人和 Agent 标识合并。各项授权分别显示渠道、时间和状态。邀请 `received-agent-row` 的 `data-invitation-id` 标识分享，`data-status` 表示其当前状态。`received-agent-access-state` 显示访客访问状态，`received-agent-access-expiry` 显示已开放聊天的到期时间。`received-agent-open` 打开仍可聊天的对话，`received-agent-access` 打开原对话以查看等待批准、拒绝或过期状态。接受、拒绝和分页使用 `received-agent-accept`、`received-agent-decline` 和 `received-agent-more`。
+- 收到的定向分享使用 `received-agent-invitations`。每位分享者为 `received-agent-owner`，`received-agent-owner-code` 显示其实际名称与账号标识。Agent 页的 `received-agent-card` 按分享人和 Agent 标识合并。各项授权分别显示渠道、时间和状态。邀请 `received-agent-row` 的 `data-invitation-id` 标识分享，`data-status` 表示其当前状态。`received-agent-access-state` 显示访客访问状态，`received-agent-access-expiry` 显示已开放聊天的到期时间。`received-agent-open` 打开仍可聊天的对话，`received-agent-access` 打开原对话以查看等待批准、拒绝或过期状态。接受、拒绝和分页使用 `received-agent-accept`、`received-agent-decline` 和 `received-agent-more`。
 - 通过分享者的 `received-agent-owner-preferences` 展开联系人设置。筛选使用 `received-agent-contact-filter`，显示隐藏者使用 `received-agent-show-hidden`。在 `friend-contact-preferences` 内用 `friend-contact-preferences-edit`、`friend-contact-alias`、`friend-contact-note`、`friend-contact-label`、`friend-contact-label-add`、`friend-contact-label-remove-<name>`、`friend-contact-favorite`、`friend-contact-hide` 和 `friend-contact-preferences-save` 编辑。
-- 同一页面中，同一所有者下的两份邀请若名称、分享渠道和显示时间一致，行内的 `received-agent-share-number` 显示分享编号。操作的无障碍描述引用各自的邀请、有效 Agent 名称和准确的所有者。请求页与联系人页沿用各自的时间格式。
-- iPhone 的待处理分享入口为 `room-received-agent-inbox`，在联系人中使用 `room-agent-owner-<ownerCode>` 打开 `room-agent-owner-detail`。每个 Agent 卡的标题为 `room-received-agent-card-<agentId>`。接受、拒绝、已开放聊天和状态分别为 `room-received-agent-accept-<id>`、`room-received-agent-decline-<id>`、`room-received-agent-open-<id>` 和 `room-received-agent-status-<id>`。到期时间为 `room-received-agent-expiry-<id>`，查看访问权限为 `room-received-agent-access-<id>`。分页和重试使用 `room-received-agent-more` 与 `room-received-agent-retry`。
+- 同一页面中，同一所有者下的两份邀请若名称、分享渠道和显示时间一致，行内的 `received-agent-share-number` 显示分享编号。操作的无障碍描述引用各自的邀请、有效 Agent 名称和准确的所有者。请求页与 Agent 页沿用各自的时间格式。
+- iPhone 的待处理分享入口为 `room-received-agent-inbox`，在 Agent 邀请中使用 `room-agent-owner-<ownerCode>` 打开 `room-agent-owner-detail`。每个 Agent 卡的标题为 `room-received-agent-card-<agentId>`。接受、拒绝、已开放聊天和状态分别为 `room-received-agent-accept-<id>`、`room-received-agent-decline-<id>`、`room-received-agent-open-<id>` 和 `room-received-agent-status-<id>`。到期时间为 `room-received-agent-expiry-<id>`，查看访问权限为 `room-received-agent-access-<id>`。分页和重试使用 `room-received-agent-more` 与 `room-received-agent-retry`。
 - iPhone 的 Friends 私聊可通过 `room-chat-contact` 打开同一联系人详情。详情优先显示好友服务中的当前名称，并显示好友代码、当前服务的主机名及关系状态。私人备注名和笔记独立显示。收到定向 Agent 邀请的联系人可以查看和处理邀请。好友和互相关注的人还可打开私聊。通过详情打开会话后，返回键回到详情。
 - iPhone 聊天在键盘弹出时保留最新消息或当前的历史阅读位置。首条有时间的消息、跨日和间隔至少 15 分钟时显示居中时间。向左拖动消息区可查看逐条时间，松手后收起。系统返回手势仍从左侧边缘开始。
 - iPhone 长按消息可复制、引用或打开 `room-message-share`，在 `room-chat-forward-share` 中选会话会将正文加入目标草稿。支持回应的 Friends 会话用 `room-message-react` 打开表情；加密会话按当前解密与访问状态提供已有的引用和系统分享能力。
@@ -936,7 +940,7 @@ Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-olde
 
 获准处理的创建空群申请通过 `web-owned-approval-review-open` 展开 `web-owned-approval-review`。用户核对 `web-owned-approval-room-title` 与全部 `web-owned-approval-room-member`，再选择 `web-owned-approval-approve` 或 `web-owned-approval-reject`。结果未确认时，`web-owned-approval-answer-retry` 沿用原选择和请求 ID。审批从待处理列表移出后，当前页面仍可核对同一回执。提交结果后焦点移到 `web-owned-approval-answer-status`，由提交后的效果保证，不依赖单帧回调。来源撤回或退出当前账号后收起详情。
 
-定向 Agent 邀请的待处理区域为 `web-agent-requests`，沿用 `received-agent-row`、`received-agent-accept`、`received-agent-decline` 和 `received-agent-more`。明确处理后焦点返回该区标题，可从联系人查看后续状态。
+定向 Agent 邀请的待处理区域为 `web-agent-requests`，沿用 `received-agent-row`、`received-agent-accept`、`received-agent-decline` 和 `received-agent-more`。明确处理后焦点返回该区标题，可从 Agent 页查看后续状态。
 
 有权查看的待批准、拒绝或到期会话可打开 `/friends#received=<conversationId>`。页面两次核对当前登录与原对话后显示记录，并移除失去授权的内容。同站标签页从 Pile In 发起登录或退出时，原对话页收起内容和正在接收的回执。外部 Cookie 变化由下一轮授权检查发现。已获授权的普通「打开对话」仍然进入原发送界面。
 

@@ -32,13 +32,13 @@ const LabelContext = createContext<{
   snapshot: LabelSnapshot;
   filterLabels: Label[];
   active: string[];
-  focusRequest: number;
+  focusRequest?: { agents: boolean };
   loadError: boolean;
   reload: () => void;
   setMatrixLabelNames: (names?: MatrixLabelNames) => void;
   matches: (target?: string, sharedLabels?: string[]) => boolean;
   change: (action: LabelAction) => Promise<void>;
-  focus: (id: string) => void;
+  focus: (id: string, agents: boolean) => void;
   toggle: (id: string) => void;
   clear: () => void;
 } | null>(null);
@@ -47,7 +47,7 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   const { state: friends } = useFriendsAccount();
   const [snapshot, setSnapshot] = useState(empty);
   const [selected, setSelected] = useState<string[]>([]);
-  const [focusRequest, setFocusRequest] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<{ agents: boolean }>();
   const [loadError, setLoadError] = useState(false);
   const [loadRequest, setLoadRequest] = useState(0);
   const [matrixLabelNames, setMatrixLabelNames] = useState<MatrixLabelNames>();
@@ -100,9 +100,9 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   const filterKeys = new Map(filterLabels.map(label => [label.id, contactLabelNameKey(label.name)]));
   const active = selected.filter(id => filterKeys.has(id));
   const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
-  const focus = (id: string) => {
+  const focus = (id: string, agents: boolean) => {
     setSelected([id]);
-    setFocusRequest(value => value + 1);
+    setFocusRequest({ agents });
   };
   const matches = (target?: string, sharedLabels: string[] = []) => {
     const assigned = target ? snapshot.assignments[target] : undefined;
@@ -136,7 +136,8 @@ function LabelLoadNotice({ reload }: { reload: () => void }) {
   </div>;
 }
 
-export function ContactLabels({ target, synced }: {
+export function ContactLabels({ target, synced, agents = false }: {
+  agents?: boolean;
   target?: string;
   synced?: { labels?: string[]; save(labels: string[]): Promise<unknown> };
 }) {
@@ -188,7 +189,7 @@ export function ContactLabels({ target, synced }: {
   return <div className="contact-labels" aria-label={t("contactprefs.labels.container")} data-testid="contact-labels">
     <div className="contact-label-row">
       {shown.slice(0, 3).map(label => <button type="button" key={label.id} className="contact-label-chip"
-        data-testid={`contact-label-chip-${label.id}`} onClick={() => { setOpen(false); focus(label.id); }}>{label.name}</button>)}
+        data-testid={`contact-label-chip-${label.id}`} onClick={() => { setOpen(false); focus(label.id, agents); }}>{label.name}</button>)}
       {shown.length > 3 && <button type="button" className="contact-label-edit" onClick={() => setOpen(value => !value)}
         aria-label={t("contactprefs.labels.moreCount", { count: shown.length - 3 })} aria-controls={editorId} aria-expanded={open}
         data-testid="contact-label-more">+{shown.length - 3}</button>}

@@ -86,12 +86,12 @@ Windows、Mac 和 iPhone 都可以先在浏览器走同一条 Friends 路线。�
 
 | 来源 | 怎么登记 | 接好后在哪里找 |
 | --- | --- | --- |
-| Mac 上的 Codex、Claude Code、Pi | 在 **运行 Pile In 的 Mac** 安装相应 CLI，完成厂商登录或模型配置，再在 Scout 或「设置 → 连接」选择已就绪的助手并创建/打开联系人。按当前版本界面显示的可用性操作 | Mac 的 Agent 联系人。运行使用该 Mac 已有身份，安装或发现成功后仍需发送验证 |
+| Mac 上的 Codex、Claude Code、Pi | 在 **运行 Pile In 的 Mac** 安装相应 CLI，完成厂商登录或模型配置，再在 Scout 或「设置 → 连接」选择已就绪的助手并创建/打开 Agent。按当前版本界面显示的可用性操作 | Mac 的 Agent。运行使用该 Mac 已有身份，安装或发现成功后仍需发送验证 |
 | Web 上使用一台电脑的 Codex、Pi | 在指定 Mac、Linux 或 WSL 2 配对 Runner，见下一节。每个设备与助手组合使用独立私有状态目录 | 该 Friends 账号的「Agent → 本机 Agent」。在对应设备行打开会话 |
-| Mac 使用另一台服务器的 Codex、Claude Code、Pi | 两端加入同一 tailnet。服务器运行 `dev/agent-node.mjs init` 和 `serve`，按节点指南把回环端口接到 Tailscale Serve。Mac 打开「设置 → 连接 → 地址或邀请 → 其他设备 → 使用设备邀请」，填写节点根地址与访问令牌 | Mac 的联系人，核对来源机器名。节点句柄与 Friends 服务地址各自配置。 [节点部署步骤](https://github.com/getyak/pile-in/blob/main/docs/personal/remote-nodes.md#在服务器准备节点) |
-| 另一台 Mac 已有的 Agent | 两台 Mac 连到同一 tailnet。来源 Mac 从「设置 → 连接 → 共享此设备」勾选要提供的 Agent 并生成邀请。接收 Mac 用「其他设备 → 使用设备邀请」粘贴来源邀请 | 接收 Mac 的 Agent 联系人，以来源 Mac 为实际执行机。 [两台 Mac 的配对和撤销](https://github.com/getyak/pile-in/blob/main/docs/personal/peer-devices.md) |
-| 自有 A2A Agent | Mac 在「设置 → 连接 → 地址或邀请」添加 A2A HTTPS 地址与可选令牌。Web 由管理员配置下面的 Agent 清单 | Mac 联系人，或获准邮箱登录自建 Web 后的远程 Agent |
-| Grok Bot、Muse、ChatGPT Dots、Cue | 在 **Mac** 的「设置 → 连接 → 你的个人 Agent」选择服务，完成该服务的账号登录并确认选中的 Agent。Cue 也可用 Manus 开发者页面创建的 API 密钥 | Mac 工作区该服务的联系人。服务不可用或账号未开放时记录阻塞。 [各连接器与登录方式](https://github.com/getyak/pile-in/blob/main/docs/connectors.md#personal-workspace-native-services) |
+| Mac 使用另一台服务器的 Codex、Claude Code、Pi | 两端加入同一 tailnet。服务器运行 `dev/agent-node.mjs init` 和 `serve`，按节点指南把回环端口接到 Tailscale Serve。Mac 打开「设置 → 连接 → 地址或邀请 → 其他设备 → 使用设备邀请」，填写节点根地址与访问令牌 | Mac 的 Agent，核对来源机器名。节点句柄与 Friends 服务地址各自配置。 [节点部署步骤](https://github.com/getyak/pile-in/blob/main/docs/personal/remote-nodes.md#在服务器准备节点) |
+| 另一台 Mac 已有的 Agent | 两台 Mac 连到同一 tailnet。来源 Mac 从「设置 → 连接 → 共享此设备」勾选要提供的 Agent 并生成邀请。接收 Mac 用「其他设备 → 使用设备邀请」粘贴来源邀请 | 接收 Mac 的 Agent，以来源 Mac 为实际执行机。 [两台 Mac 的配对和撤销](https://github.com/getyak/pile-in/blob/main/docs/personal/peer-devices.md) |
+| 自有 A2A Agent | Mac 在「设置 → 连接 → 地址或邀请」添加 A2A HTTPS 地址与可选令牌。Web 由管理员配置下面的 Agent 清单 | Mac Agent，或获准邮箱登录自建 Web 后的远程 Agent |
+| Grok Bot、Muse、ChatGPT Dots、Cue | 在 **Mac** 的「设置 → 连接 → 你的个人 Agent」选择服务，完成该服务的账号登录并确认选中的 Agent。Cue 也可用 Manus 开发者页面创建的 API 密钥 | Mac 工作区该服务的 Agent。服务不可用或账号未开放时记录阻塞。 [各连接器与登录方式](https://github.com/getyak/pile-in/blob/main/docs/connectors.md#personal-workspace-native-services) |
 | 现有 Agent Protocol v0、ACP / A2A 适配器 | 运行兼容 Matrix 栈，在 **Connect → Agents** 使用 Endpoint 或已启用的适配器；执行真实任务时接入真实自有服务 | 兼容栈的 Matrix 私聊。内置 Concierge 可验证桥接，使用固定演示回复。 [协议与适配器](https://github.com/getyak/pile-in/blob/main/docs/agent-protocol.md) |
 
 内置 Scout 负责上手引导。连接中的 MCP 条目是工具服务，注册一个可聊天的 Agent 仍从上表选择。第三方 Agent 的开通、权限和额度由各自服务管理。
@@ -142,7 +142,7 @@ Windows、Mac 和 iPhone 都可以先在浏览器走同一条 Friends 路线。�
 | 好友私信 | 在同一 Friends 域名用两个独立浏览器会话依次注册 A、B。A 复制好友码或邀请给 B，B 申请，A 在「请求」接受。A 发 `<标记>-A`，B 看到后从自己的会话回 `<标记>-B` | 两个账号都读到来信。双方刷新仍能在原私信中看到各自的收发记录 |
 | 好友群 | A 建群并邀请 B，B 在「请求」接受。同样交换两条不同标记；想测换端时从同账号的 Mac 或 iPhone 打开该群 | 成员身份正确，群双方看到各自发出及对方收到的正文。换端保持同一群 |
 | Matrix | 两个已登录、完成需要的设备核验的 Matrix 账号，在同一加密房间各发一条标记 | 另一账号能解密并阅读，刷新后仍然可读。分属两个 homeserver 时，跨服实测才算联邦通过 |
-| 每一个 Agent | 打开登记后的原联系人，确认来源和账号，发「回复 `<标记>-agent`，再写出 17 + 26 的和，仅回复文字」 | 来源产生该轮真实最终回复，含标记与 `43`，回到原会话。刷新或重开后能读取原已完成轮次；如有运行记录，核对关联 ID |
+| 每一个 Agent | 打开登记后的 Agent，确认来源和账号，发「回复 `<标记>-agent`，再写出 17 + 26 的和，仅回复文字」 | 来源产生该轮真实最终回复，含标记与 `43`，回到原会话。刷新或重开后能读取原已完成轮次；如有运行记录，核对关联 ID |
 | 选执行机 | 在两个已就绪且名称可区分的执行端分别发送不同标记，再从原会话读回复 | 两次回执分别归各自设备或节点，来源与选择一致 |
 | 权限与异常 | 先验收一次获准的访客对话。撤销该分享或 Runner 后，确认旧接入不能派发新工作；用独占测试节点检查离线状态 | 拒绝、离线或待核查状态与实际一致。未知结果要用原会话或任务 ID 查询，确认状态后再决定后续操作 |
 

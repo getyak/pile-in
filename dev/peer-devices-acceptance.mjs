@@ -55,7 +55,7 @@ try {
   await target.getByTestId('personal-node-invitation').fill(JSON.stringify(invitation));
   await expect(target.getByTestId('personal-node-url')).toHaveValue(invitation.url);
   await target.getByTestId('personal-node-save').click(); await expect(target.getByTestId('personal-node-row')).toHaveCount(1);
-  await target.getByTestId('personal-modal-close').click(); await target.getByTestId('im-nav-contacts').click();
+  await target.getByTestId('personal-modal-close').click(); await target.getByTestId('im-nav-agents').click();
   const imported = (await api(peer, '/contacts')).contacts.find(person => person.binding?.type === 'connection');
   const row = target.getByTestId(`im-contact-${imported.id}`);
   await expect(row).toContainText('研究伙伴'); await expect(row).toHaveAttribute('title', /工作室 Mac mini/);
