@@ -73,12 +73,13 @@ test('credentials changing mid-flight discard the old result, isolate proof and 
   const reopened = f.create();
   const cached = reopened.snapshot();
   assert.doesNotMatch(JSON.stringify(cached), /private/);
-  assert.equal(cached.agents[0].profile.version, 'default');
+  assert.notEqual(cached.agents[0].profile.version, 'default');
+  assert.equal(reopened.current('codex'), undefined);
   const other = registryFixture();
-  await other.registry.check(false, false, ['codex']);
+  const first = await other.registry.check(false, false, ['codex']);
   other.switch();
   const next = await other.registry.check(false, false, ['codex']);
-  assert.notEqual(next.agents[0].profile.version, 'default');
+  assert.notEqual(next.agents[0].profile.version, first.agents[0].profile.version);
   assert.equal(other.create().snapshot().agents[0].profile.version, next.agents[0].profile.version);
 });
 

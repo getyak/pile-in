@@ -539,7 +539,8 @@ async function discoverOne(agent, deps, cache, { force, forceQuota, includeQuota
     id === 'claude' && deps.env.CLAUDE_CONFIG_DIR]));
   const previous = cache.get(key);
   let row;
-  if (!force && !forceQuota && previous?.value && ((unchanged && previous.value.auth.status !== 'unknown') || previous.expires > deps.now())) {
+  const stable = (identity || authStamp) && previous?.value?.auth.status !== 'unknown';
+  if (!force && !forceQuota && previous?.value && ((unchanged && stable) || previous.expires > deps.now())) {
     row = previous.value;
   } else if (previous?.pending && (!forceQuota || previous.forceQuota)) {
     row = await previous.pending;

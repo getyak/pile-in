@@ -367,6 +367,8 @@ export async function createPersonalServer(options = {}) {
       notify({ kind: 'agent_configuration' });
     },
   });
+  messenger.options.registry = registry;
+  const codexQuotaBinding = () => registry ? registry.current('codex')?.quota?.binding : store.get('contact', 'agent_codex')?.quota?.binding;
   const localAgents = registry ? registry.check.bind(registry)
     : assistantInventory({ manager: assistants, deps: localAgentDeps, discover: options.discoverLocalAgents || discoverLocalAgents });
   let discoveryTask, discoveryTimer, discoveryMatrix;
@@ -1098,7 +1100,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && (match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/usage$/))) {
         const contact = messenger.publicContact(store.require('contact', match[1]));
-        const expectedBinding = store.get('contact', 'agent_codex')?.quota?.binding;
+        const expectedBinding = codexQuotaBinding();
         if (!contact.localCodexAccount?.historyAvailable || !expectedBinding || contact.availability !== 'ready') {
           throw new APIError(404, 'agent_usage_unavailable', t('servercore.agent.usageUnavailable'));
         }
@@ -1109,7 +1111,7 @@ export async function createPersonalServer(options = {}) {
         }
         const usage = await usageRequests.get(expectedBinding);
         const current = messenger.publicContact(store.require('contact', match[1]));
-        if (!usage || !current.localCodexAccount?.historyAvailable || store.get('contact', 'agent_codex')?.quota?.binding !== expectedBinding) {
+        if (!usage || !current.localCodexAccount?.historyAvailable || codexQuotaBinding() !== expectedBinding) {
           throw new APIError(409, 'agent_usage_unavailable', t('servercore.agent.usageRefresh'));
         }
         return json(response, 200, usage);

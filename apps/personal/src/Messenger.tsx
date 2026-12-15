@@ -114,6 +114,11 @@ const read = <T,>(name: string, fallback: T): T => {
 const write = (name: string, value: unknown) => {
   try { localStorage.setItem(`agentstudio.messenger.${name}`, JSON.stringify(value)); return true; } catch { return false; }
 };
+// Offline cache is for identity and navigation. Rehydrate local account
+// metadata and reply evidence exclusively from the running workspace.
+const cachedContact = (contact: Contact): Contact => contact.binding?.type === "local" || contact.chatBackend?.type === "local"
+  ? { ...contact, agentInfo: undefined, localCodexAccount: undefined, replyCheck: undefined, replyIssue: undefined, lastReplyAt: undefined, presence: undefined }
+  : contact;
 const savedDraft = (id: string) => {
   const cached = draftCache.get(id);
   if (cached) return cached;
@@ -199,7 +204,7 @@ function Messenger() {
   const [data, setData] = useState<Bootstrap | null>(read("bootstrap", null));
   const [contactRecords, setContacts] = useState<Contact[]>(() => {
     const cached = read<unknown>("contacts", null);
-    return Array.isArray(cached) ? cached.filter(item => typeof item?.id === "string" && typeof item.name === "string") : [];
+    return Array.isArray(cached) ? cached.filter(item => typeof item?.id === "string" && typeof item.name === "string").map(cachedContact) : [];
   });
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
@@ -589,7 +594,7 @@ function Messenger() {
       api<{ contacts: Contact[] }>("/contacts").then(({ contacts }) => {
         if (!current()) return;
         setContacts(contacts);
-        write("contacts", contacts);
+        write("contacts", contacts.map(cachedContact));
         setContactsObserved(true);
       }, error => {
         if (current()) setContactsObserved(false);

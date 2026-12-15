@@ -41,6 +41,7 @@ function joinInventory(found, launches, entries) {
 export class AgentRegistry {
   rows = new Map();
   pending = new Map();
+  confirmed = new Set();
   batches = new Set();
   started = false;
   closed = false;
@@ -55,10 +56,21 @@ export class AgentRegistry {
     }
   }
 
+  current(id) {
+    return this.confirmed.has(id) ? this.rows.get(id) : undefined;
+  }
+
   snapshot(ids) {
     const order = ids || [...LOCAL_AGENT_IDS, ...[...this.rows.keys()].filter(id => !LOCAL_AGENT_IDS.includes(id)).sort()];
-    return { checkedAt: this.checkedAt || new Date().toISOString(), agents: order.flatMap(id => this.rows.get(id) || []),
-      ...(ids ? { partial: true } : {}), refreshing: this.batches.size > 0, ...(this.failed && { refreshFailed: true }) };
+    const agents = order.flatMap(id => {
+      const row = this.rows.get(id);
+      if (!row) return [];
+      if (this.confirmed.has(id)) return row;
+      const { quota, ...local } = row;
+      return local;
+    });
+    return { checkedAt: this.checkedAt || new Date().toISOString(), agents,
+      ...(ids ? { partial: true, removedIds: ids.filter(id => id.startsWith('acp_') && !this.rows.has(id)) } : {}), refreshing: this.batches.size > 0, ...(this.failed && { refreshFailed: true }) };
   }
 
   async read(id, entry, options) {
@@ -79,35 +91,47 @@ export class AgentRegistry {
   }
 
   async observe(id, entry, options) {
+    const kind = 'local_agent_observation';
+    const previous = this.store.get(kind, id);
     let before, agent;
     do {
+      this.confirmed.delete(id);
       before = await this.scope(id, this.deps);
+      if (this.closed) return;
+      if (previous?.scope === before.key) this.confirmed.add(id);
       agent = await this.read(id, entry, options);
       if (this.closed) return;
       // A change during discovery invalidates the observation, even when
       // another caller joined the same in-flight task.
     } while (before.key !== (await this.scope(id, this.deps)).key);
     if (this.closed) return;
-    const kind = 'local_agent_observation';
-    const previous = this.store.get(kind, id);
     if (!agent) {
+      this.confirmed.delete(id);
       this.rows.delete(id);
-      if (previous) this.store.delete(kind, id);
+      if (previous) {
+        this.store.delete(kind, id);
+        this.publish(this.snapshot([id]));
+      }
       return;
     }
     // A random generation prevents A -> B -> A from reviving an old success.
     // Only this host stores the account hash. The execution sees an opaque version.
-    const generation = previous && previous.account !== before.account ? randomUUID() : previous?.generation;
+    const newBinding = previous ? previous.account !== before.account : Boolean(before.account);
+    const generation = newBinding ? randomUUID() : previous?.generation;
     if (generation && agent.profile) {
       agent = { ...agent, profile: { ...agent.profile, version: digest(JSON.stringify([agent.profile.version, generation])).slice(0, 24) } };
     }
     const prior = this.rows.get(id);
-    if (prior && previous?.account === before.account && JSON.stringify(prior) === JSON.stringify(agent) && !options.force) return;
+    if (prior && previous?.scope === before.key && JSON.stringify(prior) === JSON.stringify(agent) && !options.force) {
+      this.confirmed.add(id);
+      return;
+    }
     const checkedAt = this.checkedAt = new Date().toISOString();
     const { quota, ...durable } = agent;
     const knownVersion = this.manager?.knownVersion?.(agent.profile?.runtime?.command);
-    this.store.put(kind, { id, account: before.account, generation, agent: durable, checkedAt, knownVersion });
+    this.store.put(kind, { id, scope: before.key, account: before.account, generation, agent: durable, checkedAt, knownVersion });
     this.rows.set(id, agent);
+    this.confirmed.add(id);
     this.publish({ agents: [agent], checkedAt, partial: true });
   }
 
@@ -122,7 +146,10 @@ export class AgentRegistry {
       return current.done;
     }
     if (this.closed) return;
-    const done = this.observe(id, entry, options).finally(() => this.pending.delete(id));
+    const done = this.observe(id, entry, options).catch(error => {
+      this.confirmed.delete(id);
+      throw error;
+    }).finally(() => this.pending.delete(id));
     this.pending.set(id, { ...options, done });
     return done;
   }
@@ -142,6 +169,8 @@ export class AgentRegistry {
   refresh(force = false) {
     if (this.closed) return;
     this.started = true;
+    // No cached proof or balance can cross the cheap local scope check.
+    this.confirmed.clear();
     this.failed = false;
     const task = this.check(force).then(snapshot => {
       if (!this.closed) this.publish(snapshot);
