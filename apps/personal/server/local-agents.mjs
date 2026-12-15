@@ -926,9 +926,15 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
       const dialogue = codexDialogue({conversation:conversationSession,selection,workspace:cwd,home:isolated.deps.home,sessionsRoot,serviceTier:capability.serviceTier,prompt,mediaFiles,toolSession,
         onProgress:delta => { text += delta; if (Buffer.byteLength(text) <= deps.maxOutputBytes) emit('progress',{phase:'writing',text}); }});
       emit('started'); emit('progress',{phase:'thinking',text});
-      const outcome = await run(command,args,{...isolated.deps,env},{cwd,signal,dialogue,onSpawn:onProcess,inputEchoBytes:Buffer.byteLength(JSON.stringify(prompt + localAttachmentContext(mediaFiles)))});
-      if (outcome.code !== 0) throw new LocalAgentError('execution_failed');
-      const result = dialogue.result();
+      let result;
+      try {
+        const outcome = await run(command,args,{...isolated.deps,env},{cwd,signal,dialogue,onSpawn:onProcess,inputEchoBytes:Buffer.byteLength(JSON.stringify(prompt + localAttachmentContext(mediaFiles)))});
+        if (outcome.code !== 0) throw new LocalAgentError('execution_failed');
+        result = dialogue.result();
+      } catch (error) {
+        if (dialogue.interruptCatalog(error.code)) throw new LocalAgentError('mcp_catalog_unavailable');
+        throw error;
+      }
       if (result.catalogFailure) throw new LocalAgentError('mcp_catalog_unavailable');
       if (result.terminalError !== undefined) {
         const error = new LocalAgentError(codexFailure(result.terminalError) || 'execution_failed');

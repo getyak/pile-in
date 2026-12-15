@@ -80,6 +80,7 @@ export function codexDialogue({conversation, selection, workspace, home, session
     return true;
   };
   const dispatch = send => {
+    phase = 'dispatch';
     conversation.beforeDispatch({provider:selection.provider,model:selection.model,threadId,file});
     phase='start'; send({id:3,method:'turn/start',params:{threadId,input:[{type:'text',text:prompt + localAttachmentContext(mediaFiles)}, ...mediaFiles.filter(file => file.media.kind === 'image').map(file => ({ type: 'localImage', path: file.path }))]}});
   };
@@ -147,6 +148,10 @@ export function codexDialogue({conversation, selection, workspace, home, session
       } else if (phase === 'start' && message.id === 3 && uuid.test(value.turn?.id) && value.turn.status === 'inProgress') {
         turnId=value.turn.id; phase='turn';
       } else throw failure();
+    },
+    interruptCatalog(code) {
+      if (phase !== 'catalog' || ['cancelled', 'stop_unconfirmed'].includes(code)) return false;
+      return unavailable(code === 'timeout' ? 'inventory_timeout' : 'inventory_interrupted');
     },
     result() { if (!result) throw failure(); return result; },
   };

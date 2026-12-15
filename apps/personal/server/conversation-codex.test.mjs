@@ -122,6 +122,7 @@ for await (const line of createInterface({input:process.stdin})) {
   }
   if (method === 'mcpServerStatus/list') {
     if (params.threadId !== threadId || params.serverName !== 'agentroom') process.exit(3);
+    if (DROP_INVENTORY) process.exit(0);
     const response = await fetch(process.env.AGENTROOM_TOOL_ENDPOINT, {headers:{authorization:'Bearer '+process.env.AGENTROOM_TOOL_TOKEN}});
     const {tools} = await response.json();
     output({id,result:{data:[{name:'agentroom',tools:Object.fromEntries(tools.map(t=>[t.name,t]))}],nextCursor:null}});
@@ -152,14 +153,14 @@ for await (const line of createInterface({input:process.stdin})) {
 }
 `;
 
-async function workerFixture(t) {
+async function workerFixture(t, dropInventory = false) {
   const directory = await mkdtemp(join(tmpdir(), 'codex-worker-'));
   const trace = join(directory, 'calls.jsonl'), executable = join(directory, 'codex.mjs');
   const authDirectory = join(directory, '.codex');
   await mkdir(authDirectory);
   await writeFile(join(authDirectory, 'auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'synthetic' }), { mode: 0o600 });
   await writeFile(join(authDirectory, 'config.toml'), 'model = "fixture-model"\nmodel_reasoning_effort = "low"\n');
-  await writeFile(executable, nativeCodexFixture.replace('TRACE_PATH', JSON.stringify(trace)), { mode: 0o700 });
+  await writeFile(executable, nativeCodexFixture.replace('TRACE_PATH', JSON.stringify(trace)).replace('DROP_INVENTORY', String(dropInventory)), { mode: 0o700 });
   const events = new EventEmitter();
   const profile = { agentId:'codex', defaults:{ provider:'openai', model:'fixture-model', thinking:'low' }, models:[], providers:['openai'], thinkingLevels:['low'], version:'fixture' };
   const options = { dataDir:join(directory, 'data'), port:0, assistantManager:false,
@@ -377,4 +378,27 @@ test('Codex checks only the active thread’s complete private catalog before di
       assert.doesNotMatch(JSON.stringify(events), /SENSITIVE|extra/);
     }
   }
+});
+
+workerTest('a dropped Codex inventory is blocked and not sent, with no unknown model turn', async t => {
+  const fixture = await workerFixture(t, true);
+  const {runs:[run]} = await fixture.send('No model turn');
+  assert.equal(run.status, 'blocked');
+  assert.equal(run.contextDispatch.receiptState, 'not_sent');
+  assert.equal(run.chatToolsEnabled, false);
+  assert.equal(run.toolReceipt.reason, 'inventory_interrupted');
+  await assert.rejects(fixture.calls(), {code:'ENOENT'});
+});
+
+test('inventory timeout does not reclassify cancellation, uncertain shutdown or dispatched work', () => {
+  const reasons = [];
+  const f = fixture(true, false, undefined, {toolNames:['list_contacts'], catalog:(_,reason)=>reasons.push(reason)});
+  f.ready();
+  assert.equal(f.client.interruptCatalog('stop_unconfirmed'),false);
+  assert.equal(f.client.interruptCatalog('cancelled'),false);
+  assert.equal(f.client.interruptCatalog('timeout'),true);
+  assert.deepEqual(reasons,['inventory_timeout']);
+  const running = fixture();
+  running.ready();
+  assert.equal(running.client.interruptCatalog('timeout'),false);
 });
