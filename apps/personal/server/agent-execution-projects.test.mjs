@@ -346,15 +346,26 @@ test('reselection can redirect a legacy pre-launch failure, never an uncertain o
   store.delete('execution_location', first.id);
   const replacement = await f.app.registerExecutionProject(f.projects.first);
   const retry = { runId: accepted.id, retryWorkingProjectId: replacement.id };
-  await f.api(path + '/working-directory', { selection: replacement.id });
+  const remote = await f.api(path + '/working-directory', { selection: replacement.id });
+  assert.deepEqual(remote.directoryFailureIds, []);
+  assert.equal(remote.retryRunId, undefined);
   assert.equal((await f.request(path + '/retry', retry)).status, 409);
   edit(run => { delete run.workingProject.remoteKey; run.deliveryState = 'unknown'; });
+  const uncertain = await f.api(path + '/working-directory');
+  assert.deepEqual(uncertain.directoryFailureIds, []);
+  assert.equal(uncertain.retryRunId, undefined);
   assert.equal((await f.request(path + '/retry', retry)).status, 409);
   edit(run => { run.deliveryState = 'not_sent'; });
-  assert.equal((await f.api(path + '/working-directory')).retryRunId, accepted.id);
+  const ready = await f.api(path + '/working-directory');
+  assert.deepEqual(ready.directoryFailureIds, [accepted.id]);
+  assert.equal(ready.retryRunId, accepted.id);
   worker.kick = kick;
   const result = await f.api(path + '/retry', retry);
   assert.equal((await f.wait(result.runs.at(-1).id)).status, 'completed');
+  const history = await f.api(path + '/working-directory');
+  assert.deepEqual(history.directoryFailureIds, [accepted.id]);
+  assert.equal(history.retryRunId, undefined);
+  assert.equal((await f.request(path + '/retry', retry)).status, 409);
   assert.equal(f.executions.length, 1);
 });
 

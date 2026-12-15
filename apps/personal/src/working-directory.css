@@ -147,6 +147,10 @@
   overflow-wrap: anywhere;
 }
 .im-directory-recovery button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   padding: 5px 0;
   border: 0;
   background: transparent;
@@ -156,3 +160,16 @@
 }
 .im-directory-recovery button:disabled { opacity: .55; cursor: default; }
 .im-directory-recovery button:hover:not(:disabled) { text-decoration: underline; }
+.im-timeline .im-directory-recovery { margin-bottom: 12px; }
+.im-directory-recovery > span { color: var(--im-muted); }
+.im-directory-recovery .im-directory-primary {
+  min-height: 36px;
+  padding: 7px 13px;
+  background: var(--im-outgoing);
+  color: white;
+  border-radius: 10px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.im-directory-recovery .im-directory-primary:hover:not(:disabled) { text-decoration: none; filter: brightness(1.08); }
+.im-directory-recovery button:focus-visible { outline: 2px solid var(--im-blue); outline-offset: 3px; }
