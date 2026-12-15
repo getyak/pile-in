@@ -21,6 +21,7 @@ type Props = {
   signIn: ReactNode;
   inviteControls: ReactNode;
   accountPrivacy?: ReactNode;
+  diagnostic?: ReactNode;
   onRetry: () => void;
   onAddFriend: () => void;
   onSave: (input: SocialProfileInput) => Promise<boolean>;
@@ -35,7 +36,7 @@ const accountCopy = (status: ReturnType<typeof getProfileAccountStatus>) => ({
   description: status === "signed-in" ? "" : t(`profile.status.${status}.description`),
 });
 
-export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatrix, origin, busy, signIn, inviteControls, accountPrivacy, onRetry, onAddFriend, onSave, onSignOut, onNotice }: Props) {
+export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatrix, origin, busy, signIn, inviteControls, accountPrivacy, diagnostic, onRetry, onAddFriend, onSave, onSignOut, onNotice }: Props) {
   useI18n();
   const [selection, setSelection] = useState<{ section: Section; profileCode?: string }>({ section: startSignIn ? "login" : "home" });
   const [audience, setAudience] = useState<"visitor" | "friend">("visitor");
@@ -99,6 +100,7 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
           {status === "offline" && <button type="button" className="friends-button" data-testid="im-me-account-retry" onClick={onRetry}>{t("common.retry")}</button>}
         </div>
         {description && <p className="im-my-description">{description}</p>}
+        {status === "offline" && diagnostic}
         {signedIn && <ShareField label={t("profile.share.myCode")} value={person.code} testId="friends-my-code" onCopied={onNotice} copyOnClick />}
       </section>
       {(signedIn || canSignIn || hasMatrix || status === "legacy" && state?.profile) && <div className="friends-actions im-my-account-actions">

@@ -31,11 +31,13 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
     const refresh = () => { void account.refresh(); };
     const timer = keepFresh ? window.setInterval(refresh, 10000) : undefined;
     window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
     return () => {
       stopWatch?.();
       unsubscribe?.();
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
     };
   }, [account, keepFresh, liveBrowser, watchBrowserAuth]);
 

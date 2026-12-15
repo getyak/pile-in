@@ -218,7 +218,8 @@ export class FriendsClient {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       const error = response.ok ? unreachable() : new APIError(response.status,
         response.status >= 500 ? 'friends_service_unavailable' : 'friends_http_error',
-        response.status === 429 ? t('friendsign.error.rateLimited') : unreachable().message);
+        response.status === 429 ? t('friendsign.error.rateLimited') :
+          response.status >= 500 ? t('friendsign.error.serviceUnavailable') : t('friendsign.error.unhandled'));
       throw withFriendsDiagnostics(error, this.origin, response);
     }
     const { sessionToken, legacyLinked, ...result } = payload;

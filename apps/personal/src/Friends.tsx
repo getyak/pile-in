@@ -23,8 +23,8 @@ import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButto
 import { ChatWebLink } from "./ChatWebLink";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { useFriendsAccount } from "./FriendsAccount";
-import { FriendsFailure } from "./FriendsFailure";
-import { friendRequestReceipt, friendsUnconfigured, retryFriendsRead, sendFriendRequestWithReadback } from "./friends-diagnostics";
+import { FriendsDiagnostic, FriendsFailure, FriendsSyncStatus } from "./FriendsFailure";
+import { friendsConnectionFailure, friendRequestReceipt, friendsUnconfigured, retryFriendsRead, sendFriendRequestWithReadback } from "./friends-diagnostics";
 import { ContactLabels, friendLabelTarget } from "./ContactLabels";
 import { ContactAgentNames, ContactSharedAgents } from "./ContactSharedAgents";
 import type { FriendsProvider } from "./friends-provider";
@@ -292,6 +292,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const imageUnavailable = Boolean(image && !canSendImage);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [readFailure, setReadFailure] = useState<unknown>();
   const outboxScope = JSON.stringify([profile.code, "direct", friend.code, handoff?.clientId ?? null]);
   const outbox = useFriendSendQueue(outboxScope);
   const sentMedia = useSentMedia();
@@ -314,7 +315,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const history = useFriendHistory<FriendMessage>(profile.code, { code: friend.code }, list, problem => {
     generation.current++;
     clearAccess();
-    setError(errorText(problem));
+    setReadFailure(problem);
   }, messageReceiptVersion === 1);
   const { messages, latest, clear, readPage } = history;
   const byMessageId = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
@@ -351,7 +352,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       const result = await readPage(() => act<FriendHistoryPage<FriendMessage> & { directImageEligible?: boolean }>("messages", { code: friend.code, ...(actorCode && { actorCode }), ...(readPositions && { includeOutgoingReceipts: true }) }));
       if (version === generation.current) {
         setAccessVerified(true);
-        latest(result); setImageEligible(result.directImageEligible === true); setError("");
+        latest(result); setImageEligible(result.directImageEligible === true); setReadFailure(undefined);
         if (visibleForReading) onConversationReady?.(`direct/${friend.code}`);
       }
     } catch (error) {
@@ -361,7 +362,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
           clear();
           clearAccess();
         }
-        setError(errorText(error));
+        setReadFailure(error);
       }
     }
   }, [actorCode, clear, clearAccess, readPage, friend.code, latest, onConversationReady, readPositions, visibleForReading]);
@@ -388,8 +389,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     } finally { if (active.current) setPreparingImage(false); }
   };
 
-  // The reason a send failed also stays with its own row: the periodic refresh clears the shared error line, and
-  // a reader who retries needs to know what the service said and how long to wait.
+  // Only the attempted message owns a send failure and its retry deadline.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
   const transmit = async (submission: ChatSend) => {
     if (pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || (handoff && !handoff.canSend())) return;
@@ -448,7 +448,6 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       if (active.current && pending.current[0]?.clientId === submission.clientId && !upload.current?.signal.aborted) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
         const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
-        setError(errorText(failure));
         setSendFailure({ clientId, message: errorText(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
     } finally {
@@ -616,7 +615,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const paste = useComposerPaste(composerInput, lockedDraft && head ? "" : draft, setDraft);
   const attachments = <FriendMediaDraftList draft={fileDraft} />;
   const feedback = <>
-    {error && <p role="alert" className="friends-error">{error}</p>}
+    {error && <p role="alert" className="friends-error" data-testid="friends-chat-error">{error}</p>}
     {imageError && <p role="alert" className="friends-error">{imageError}</p>}
     {tooLong && <p role="status" className="friends-muted">{t(image ? "friends.chat.imageCaptionLimit" : "friends.chat.messageLimit")}</p>}
     {blankDraft && <p role="status" className="friends-muted">{t("friends.chat.blankDraft")}</p>}
@@ -688,6 +687,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
       {searchHistory}
     </header>}
+    <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />
     {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">{t("friends.chat.sendingTo", { name: friend.name, code: friend.code })}</p>}
     {webThread ? <WebFriendTimeline label={t("friends.chat.friendMessages")} list={list} follow={follow}>{timelineContent}</WebFriendTimeline>
       : <div className={workspace ? "im-timeline friends-workspace-timeline" : "friends-messages"} role="log" aria-label={t("friends.chat.friendMessages")} ref={list} onLoadCapture={() => { if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight; }} onScroll={event => {
@@ -808,7 +808,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   };
 }) {
   useI18n();
-  const { state, error: accountError, failure: accountFailure, setState, refresh, getSnapshot, refreshCount: accountRefreshCount, unconfirmedRequests } = useFriendsAccount();
+  const { state, error: accountError, failure: accountFailure, setState, refresh, getSnapshot, refreshCount, unconfirmedRequests } = useFriendsAccount();
   const watchInWorkspace = Boolean(webWorkspace);
   const profileCode = state?.profile?.code;
   const activeAccountKey = accountKey(state);
@@ -819,8 +819,6 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const [account, setAccount] = useState({ key: activeAccountKey, lastKey: activeAccountKey });
   const onProfileHome = Boolean(profileHome);
   const offline = Boolean(accountError);
-  const [localRefreshCount, setRefreshCount] = useState(0);
-  const refreshCount = watchInWorkspace ? accountRefreshCount : localRefreshCount;
   const [name, setName] = useState("");
   const [query, setQuery] = useState(initialLookupCode ?? "");
   const [candidate, setCandidate] = useState<Candidate | null>(null);
@@ -941,7 +939,6 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
             const current = await refresh();
             if (!disposed && current?.revision !== undefined) {
               revision = current.revision;
-              setRefreshCount(count => count + 1);
             } else if (!disposed) {
               await delay(1500);
             }
@@ -1336,7 +1333,9 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
   const agentToShare = shareAgentId ? sourceAgents.find(agent => agent.id === shareAgentId) : undefined;
   const matrixDirectory = matrix && !accountOnly && !room && !profileFriend && !selectedFriend;
   const friendsUnavailable = state?.enabled === false && !matrix?.mxid;
-  const visibleError = failure ? errorText(failure.error) : accountError;
+  const liveChat = !accountOnly && state?.profile && !groupInvite && (room || (selectedFriend && !profileFriend));
+  const inlineConnection = friendsConnectionFailure(accountFailure) && (onProfileHome || liveChat);
+  const visibleError = failure ? errorText(failure.error) : inlineConnection ? "" : accountError;
   const failureMessage = visibleError || (friendsUnavailable ? friendsUnconfigured().message : "");
   const retryShare = failure?.step === "friends.step.findContactCard" || failure?.step === "friends.step.previewInvite" ||
     Boolean((sharedContactCode || inviteToken) && failure?.error instanceof RequestError && failure.error.code === "friends_request_changed");
@@ -1460,6 +1459,7 @@ export function Friends({ browser = false, accountOnly = false, shareProfile = f
     onHide: agentId => changeProfileAgent("hide-published-profile-agent", { agentId }) });
   if (profileHome) return <><div className="friends-panel" data-testid="friends-panel">
     <ProfileHomeAccount state={state} offline={offline} busy={busy} origin={origin} {...profileHome}
+      diagnostic={inlineConnection && <FriendsDiagnostic step={t("friends.step.readAccount")} error={accountFailure} origin={state?.origin} />}
       signIn={signIn} inviteControls={inviteControls} accountPrivacy={accountPrivacy} onRetry={() => void refresh({ fresh: true })} onSave={saveProfile}
       onSignOut={signOut} onNotice={setNotice} />
     {errorPanel}

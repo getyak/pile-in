@@ -109,6 +109,13 @@ export function friendsDiagnostic(error: unknown, step: string, origin?: string)
   ].filter(Boolean).join("\n");
 }
 
+// Only connection errors can stand in for each other. A JSON business
+// error (including a 503 from sign-in) still needs its own recovery path.
+export function friendsConnectionFailure(error: unknown): error is RequestError {
+  return error instanceof RequestError && (error.status === 0 || error.status === 408 || error.status >= 500) &&
+    ["friends_timeout", "friends_network", "friends_unreachable", "friends_service_unavailable"].includes(error.code);
+}
+
 function uncertain(error: unknown) {
   return error instanceof RequestError && (error.status >= 500 ||
     ["friends_timeout", "friends_network", "friends_invalid_response"].includes(error.code));
