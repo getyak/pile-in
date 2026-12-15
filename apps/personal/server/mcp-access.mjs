@@ -92,10 +92,18 @@ export class MCPAccess {
   }
   read() {
     const publicThreads = new Set(this.store.list('play_room').filter(openPlayRoom).map(room => room.threadId));
-    return { connections: this.store.list('connection').filter(item => item.type === 'mcp').map(connection => ({ id: connection.id, name: connection.name,
+    const threads = this.store.list('thread').filter(chatKind);
+    const connections = this.store.list('connection').filter(item => item.type === 'mcp');
+    const ids = new Set(connections.map(item => item.id));
+    // Keep the feed local and metadata-only. Never serialize arguments, results or chat text.
+    const activity = threads.flatMap(thread => (thread.runs || []).filter(run => ids.has(run.connectionId)).map(run => ({
+      id: run.id, connectionId: run.connectionId, threadId: thread.id, contactId: run.contactId,
+      status: run.status, at: run.finishedAt || run.startedAt || run.createdAt,
+    }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 50);
+    return { activity, connections: connections.map(connection => ({ id: connection.id, name: connection.name,
       quickAddress: quickMCPAddress(connection), quickBinding: quickMCPBinding(connection), access: publicPolicy(this.policy(connection.id)) })),
       contacts: this.store.list('contact').filter(local).map(({ id, name, binding }) => ({ id, name, localAgentId: binding.localAgentId })),
-      threads: this.store.list('thread').filter(chatKind).map(thread => ({
+      threads: threads.map(thread => ({
         id: thread.id, title: thread.title, kind: thread.kind, memberIds: thread.memberIds,
         quickAttach: privateChat(thread) && !publicThreads.has(thread.id),
       })) };

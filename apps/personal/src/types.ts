@@ -38,7 +38,7 @@ export type Integrations = {
   runnerSetupUrl?: string | null;
   agents: LocalAgent[];
   selectedLocalAgentId: LocalAgentId;
-  presets: { id: string; name: string; description: string; account: string; auth: "none" | "oauth" | "token"; website?: string; connectionId: string | null; authorization?: string }[];
+  presets: { id: string; name: string; description: string; account: string; auth: "none" | "oauth" | "token"; website?: string; category?: "research" | "work" | "mail" | "development" | "design" | "cloud"; registry?: { name: string; version: string }; connectionId: string | null; authorization?: string }[];
   nodes?: RemoteNode[];
   ccSwitch?: CcSwitchInventory;
 };

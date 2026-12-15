@@ -99,6 +99,11 @@ test('the workspace API authorizes a remote MCP service end to end and revokes i
   const tools = await api(`/connections/${connection.id}/tools`);
   assert.equal(tools.status, 200);
   assert.ok(tools.body.tools.some(item => item.name === 'synthetic_read'));
+  const approved = app.store.require('connection', connection.id);
+  const result = await callMCPTool(app.store, approved, { name: 'synthetic_read', arguments: { id: 'synthetic' } },
+    undefined, 'synthetic-approved-read', () => assert.equal(approved.id, connection.id));
+  assert.equal(result.content[0].text, 'SYNTHETIC_OK');
+  assert.equal(service.calls.tool, 1);
 
   const integrations = await api('/integrations');
   assert.equal(integrations.body.presets.find(item => item.id === 'notion').auth, 'oauth');
