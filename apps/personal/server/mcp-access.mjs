@@ -2,7 +2,7 @@ import { acpChat, isACPAgent } from './chat-tool-transport.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, now } from './store.mjs';
 import { canonical, connectionBinding } from './decisions.mjs';
-import { WEB_TOOLS, webAction } from './web-tools.mjs';
+import { WEB_TOOLS, deepseekProfile, webAction, webTarget } from './web-tools.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
@@ -294,6 +294,11 @@ export class MCPAccess {
         pin.identity !== digest(canonical(connectionIdentity(connection)))) return null;
     return allowed;
   }
+  #builtinWeb(thread, run) {
+    return privateChat(thread) && thread.kind === 'direct' && thread.memberIds.length === 2 &&
+      thread.memberIds.includes(run.contactId) && !thread.taskTeam && !run.sharedGroup && !run.agentSchedule &&
+      !run.workspaceTrigger && !run.collaboration && !this.sharingIdentity(thread.id);
+  }
   // A public preset can prepare an exact owner decision without granting
   // generic MCP access. Any saved policy, including a revocation, takes priority.
   #webScope(thread, run) {
@@ -312,14 +317,36 @@ export class MCPAccess {
   }
   webTools(thread, run) {
     const scope = this.#webScope(thread, run);
-    if (!scope) return [];
-    const names = scope.policy.toolNames;
-    return WEB_TOOLS.filter(tool => !names.length || names.includes(tool.name + '_exa'));
+    const builtin = this.#builtinWeb(thread, run);
+    return WEB_TOOLS.flatMap(tool => {
+      const providers = [];
+      if (builtin && tool.name === 'web_fetch') providers.push('local');
+      if (builtin && tool.name === 'web_search' && deepseekProfile(this.store, run)) providers.push('deepseek');
+      if (scope && (!scope.policy.toolNames.length || scope.policy.toolNames.includes(tool.name + '_exa'))) providers.push('exa');
+      if (!providers.length) return [];
+      const descriptor = structuredClone(tool);
+      descriptor.inputSchema.properties.provider.enum = providers;
+      descriptor.description += ' Default provider: ' + providers[0] + '. Only use listed providers.';
+      return [descriptor];
+    });
   }
   async requestWeb(context, name, args, callId) {
-    const action = webAction(name, args);
+    const { thread, run, contact } = this.context(context);
+    const offered = this.webTools(thread, run).find(tool => tool.name === name)?.inputSchema.properties.provider.enum;
+    const provider = args?.provider ?? offered?.[0];
+    if (!offered?.includes(provider)) fail('mcp_access_changed', 'Web provider not available in this chat.', 403);
+    if (provider === 'deepseek' && contact.binding.modelProfileId !== run.contactSnapshot.modelProfileId) {
+      fail('mcp_access_changed', 'This Agent’s model has changed.', 403);
+    }
+    const action = webAction(name, args, provider);
     if (context.federatedCallId || typeof callId !== 'string' || !callId || callId.length > 200 ||
         canonical(this.store.vault.redact(action)) !== canonical(action)) fail('invalid_tool_arguments', 'Use only public search terms or URLs.', 400);
+    context.signal?.throwIfAborted();
+    if (provider !== 'exa') {
+      const connection = webTarget(this.store, run, action);
+      return this.#enqueue(context, action, callId, { run, contact, connection, web: true,
+        policy: { scopeVersion: 0 }, catalog: { tools: WEB_TOOLS } });
+    }
     const check = () => {
       context.signal?.throwIfAborted();
       const { thread, run, contact } = this.context(context);
@@ -394,17 +421,18 @@ export class MCPAccess {
     return this.#enqueue(context, input, callId, { run, contact, connection, policy, catalog });
   }
   #enqueue(context, input, callId, { run, contact, connection, policy, catalog, web }) {
-    const action = this.options.validateAction(input, catalog.tools);
+    const builtin = web && connection.type === 'web';
+    const action = builtin ? input : this.options.validateAction(input, catalog.tools);
     const result = this.store.idempotent(`mcp-request:${run.id}`, digest(callId), input, () => {
       const { thread, run: accepted } = this.context(context);
       if (run.localAgentId !== 'dsh' && this.store.list('mcp_request').filter(item => item.parentRunId === run.id).length >= 10) fail('budget_exceeded', t('serveractions.mcpLimit'), 429);
       if (context.federatedCallId) return this.#requestFederated(context, accepted, contact, connection, policy, catalog, action);
       const child = this.store.appendRun(thread, { mode: 'connection', connectionId: connection.id, action, reuseMessageId: run.messageId, preservePending: true,
-        ...Object.fromEntries(['contactId', 'contactSnapshot', 'participantSnapshot', 'participantMemberships', 'conversationSnapshot', 'visibleAfterMessageId', 'responsePolicy', 'imPolicy', 'localAgentId', 'executionSnapshot', 'memoryIds'].map(key => [key, structuredClone(accepted[key])])) });
+        ...Object.fromEntries(['contactId', 'contactSnapshot', 'participantSnapshot', 'participantMemberships', 'conversationSnapshot', 'visibleAfterMessageId', 'responsePolicy', 'imPolicy', 'localAgentId', 'executionSnapshot', 'memoryIds'].map(key => [key, structuredClone(accepted[key])])) }, builtin ? connection : undefined);
       child.artifactReads = structuredClone(accepted.artifactReads || []);
       child.chatToolReads = structuredClone(accepted.chatToolReads || []);
       if (accepted.localAgentId === 'dsh') accepted.dshWaitingFor = child.id;
-      this.store.put('mcp_request', { id: child.id, ...(web && { web: true }), threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
+      this.store.put('mcp_request', { id: child.id, ...(web && { web: true }), ...(builtin && { webTarget: connection }), threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
         localBinding: structuredClone(contact.binding), binding: connectionBinding(connection), actionHash: digest(canonical(action)),
         tools: catalog.tools.filter(tool => [action.toolName, action.verification?.toolName].includes(tool.name)), createdAt: now() });
       this.store.put('thread', thread);
@@ -451,11 +479,15 @@ export class MCPAccess {
       if (thread.purpose !== 'federated_tool' || request.parentThreadId !== job.threadId || request.parentRunId !== job.runId || request.contactId !== job.binding.contactId ||
           !(parent.state === 'succeeded' || (parent.state === 'running' && !requireCompletedParent))) fail('mcp_access_changed', t('serveractions.federatedScope'), 403);
       policy = this.#federatedScope(job, run.connectionId, run.contactId);
+    } else if (request.webTarget) {
+      const target = webTarget(this.store, run, run.action);
+      if (this.#builtinWeb(thread, run) && target.id === run.connectionId &&
+          canonical(target) === canonical(request.webTarget)) policy = { scopeVersion: 0 };
     } else if (request.web) {
       const scope = this.#webScope(thread, run);
       if (scope?.connection?.id === run.connectionId && (!scope.policy.toolNames.length || scope.policy.toolNames.includes(run.action?.toolName))) policy = scope.policy;
     } else policy = this.allowed(run.connectionId, thread.id, run.contactId);
-    const connection = this.store.get('connection', run.connectionId), contact = this.store.get('contact', run.contactId);
+    const connection = request.webTarget ?? this.store.get('connection', run.connectionId), contact = this.store.get('contact', run.contactId);
     if (run.sharedGroup || this.store.list('play_room').some(room => room.threadId === thread.id && room.state === 'published' && !room.closedAt) || this.sharingIdentity(thread.id) !== (request.sharingIdentity || null) || request.threadId !== thread.id || request.contactId !== run.contactId || !policy || policy.scopeVersion !== request.accessVersion || !local(contact) || canonical(contact.binding) !== canonical(request.localBinding) || !connection || canonical(connectionBinding(connection)) !== canonical(request.binding) || digest(canonical(run.action)) !== request.actionHash || memberships(thread.members) !== memberships(run.participantMemberships) || !thread.memberIds.includes(run.contactId) || this.options.canPublish?.(thread.id, run.id) === false) fail('mcp_access_changed', t('serveractions.requestAgain'));
     return true;
   }

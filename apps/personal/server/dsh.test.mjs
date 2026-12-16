@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
@@ -70,6 +72,17 @@ async function fixture(t) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('LOCAL_PAGE_TEST')) {
+        if (raw.includes('Resume from this recorded operation')) {
+          assert.match(raw, /Example Domain/);
+          delta = { content: 'local evidence' };
+        } else if (last.role !== 'tool') delta = call('web_fetch', { url: 'https://example.com/' });
+        else {
+          const receipt = JSON.parse(last.content);
+          assert.equal(receipt.status, 'succeeded');
+          assert.match(receipt.result.content[0].text, /Example Domain/);
+          delta = { content: 'local evidence' };
+        }
       } else if (raw.includes('WEB_TEST')) {
         const count = messages.filter(m => m.role === 'tool').length;
         if (!count) delta = call('web_search', { query: 'IANA example domain' });
@@ -77,7 +90,7 @@ async function fixture(t) {
         else if (count === 1) {
           const source = JSON.parse(last.content).result.content[0].text;
           assert.equal(source, 'https://example.com/');
-          delta = call('web_fetch', { url: source });
+          delta = call('web_fetch', { url: source, provider: 'exa' });
         } else {
           assert(last.content.includes('Example Domain'));
           delta = { content: 'Example Domain https://example.com/' };
@@ -399,7 +412,7 @@ test('Fork pins reviewed instructions, switches to my model and never inherits m
   assert.equal(completed.messages.at(-1).text, 'FORK_READY');
 });
 
-test('web research needs no setup, waits for exact approvals and feeds both results to the same model turn', async t => {
+test('Exa fallback needs no setup, waits for exact approvals and feeds both results to the same model turn', async t => {
   const f = await fixture(t);
   await f.send('WEB_TEST');
   for (const [i, toolName] of ['web_search_exa', 'web_fetch_exa'].entries()) {
@@ -440,4 +453,34 @@ test('an explicit Exa policy supersedes an in-flight default web request', async
   await assert.rejects(f.api('/decisions/' + d.id, { choice: 'approve', version: d.version }), { code: 'mcp_access_changed' });
   assert.equal(f.calls(), 0);
   await f.send('/stop');
+});
+
+test('native fetch defaults to a direct anonymous read with no Exa initialization and survives restart', async t => {
+  const f = await fixture(t);
+  let reads = 0;
+  t.mock.method(https, 'get', (url, options, done) => {
+    assert.equal(url.href, 'https://example.com/');
+    assert.equal(options.agent, false);
+    assert.equal(typeof options.lookup, 'function');
+    assert.deepEqual(Object.keys(options.headers).sort(), ['accept', 'user-agent']);
+    reads++;
+    done(Object.assign(Readable.from([Buffer.from('<h1>Example Domain</h1>')]), {
+      statusCode: 200, headers: { 'content-type': 'text/html' },
+    }));
+    return new EventEmitter();
+  });
+  await f.send('LOCAL_PAGE_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  assert.equal(d.operationType, 'web');
+  assert.equal(d.endpoint, 'https://example.com/');
+  assert.equal(reads, 0);
+  await f.restart();
+  await f.wait(thread => thread.runs[0].status === 'running');
+  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'local evidence');
+  assert.equal(reads, 1);
+  assert.equal(f.calls(), 0);
+  assert.equal(f.list('connection').length, 1);
 });

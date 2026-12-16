@@ -20,7 +20,7 @@ const buildInfo = (() => {
 const sourceRevision = buildInfo.revision;
 const federatedRuntimeFiles = ["native-workspace.mjs", "agent-forks.mjs", "agent-call-permissions.mjs", "friend-agent-roster.mjs", "agent-card-profile.mjs", "native-agent-card-portrait.mjs", "federated-agent-directory.mjs", "federated-agent-host.mjs", "federated-agent-utility.mjs", "caller-project-result.mjs", "caller-folder.mjs", "pi-isolation.mjs", "federated-agent-artifacts.mjs", "federated-workspace-edits.mjs", "matrix-own-agent.mjs"];
 // i18n.mjs reaches the shared catalogs through a bare import, so it is bundled instead of copied.
-const bundledRuntimeFiles = ["dsh-worker.mjs", "integration-sdks.mjs", "agent-card-portrait.mjs", "i18n.mjs"];
+const bundledRuntimeFiles = ["dsh-worker.mjs", "web-providers.mjs", "integration-sdks.mjs", "agent-card-portrait.mjs", "i18n.mjs"];
 
 const friendsRuntimeFiles = ["decisions.mjs", "decision-views.mjs", "friends-client.mjs", "friends-service.mjs", "friends-drafts.mjs", "official-feedback.mjs", "cloud-agents.mjs", "friends-live-activities.mjs", "friends-managed-matrix.mjs", "friends-managed-web-reservations.mjs", "friends-welcome-matrix.mjs", "friends-groups.mjs", "friends-message-content.mjs", "account-im.mjs", "dialog-list.mjs", "desktop-directory.mjs", "friends-message-media.mjs", "friends-dining.mjs", "friends-agent-host.mjs", "friends-account.mjs", "friends-login-device.mjs", "friends-provider.mjs", "agent-card-host.mjs", "agent-card-sharing.mjs", "paired-runner-service.mjs", "mobile-companion.mjs", "mobile-run-live-activity.mjs", "workspace-agent-chats.mjs", "friends-mobile-sources.mjs", "owned-workspace-approval.mjs", "owned-workspace-relay.mjs", "owned-workspace-send-queue.mjs", "owned-workspace-worker.mjs", "friends-mobile-push.mjs"];
 
@@ -90,7 +90,7 @@ export default defineConfig({
           configFile: false,
           // dsh-llm reads its own version via createRequire. The packaged
           // utility has no node_modules and no adjacent npm manifest.
-          plugins: file === "dsh-worker.mjs" ? [{
+          plugins: ["dsh-worker.mjs", "web-providers.mjs"].includes(file) ? [{
             name: "pile-dsh-runtime",
             transform(source, id) {
               if (id.endsWith("/dsh-session-persistence-jsonl/lib/index.js")) {
@@ -109,7 +109,7 @@ export default defineConfig({
           }] : [],
           publicDir: false,
           logLevel: "warn",
-          resolve: { conditions: ["node", "import"], ...(file === "dsh-worker.mjs" && { mainFields: ["main"] }) },
+          resolve: { conditions: ["node", "import"], ...(["dsh-worker.mjs", "web-providers.mjs"].includes(file) && { mainFields: ["main"] }) },
           build: {
             outDir: output,
             emptyOutDir: false,
@@ -121,7 +121,7 @@ export default defineConfig({
             },
             rollupOptions: {
               external: name => isBuiltin(name),
-              output: file === "dsh-worker.mjs" ? {
+              output: ["dsh-worker.mjs", "web-providers.mjs"].includes(file) ? {
                 codeSplitting: false,
                 banner: 'import { createRequire as pileRequire } from "node:module"; const require = pileRequire(import.meta.url);',
               } : {},
