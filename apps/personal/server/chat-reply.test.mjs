@@ -23,3 +23,17 @@ test('ordinary local direct chats opt in, groups, remote calls, scheduled and sh
     assert.equal(conversational(thread, { ...run, ...extra }), false);
   }
 });
+
+test('progress and answers precede the next queued turn and keep their order across accepted supplements', async () => {
+  const { messagesForRun } = await import('./runtime.mjs');
+  const user = id => ({ role: 'user', id });
+  const update = id => ({ role: 'assistant', id, agentUpdate: true, runId: 'first' });
+  const steer = id => ({ ...user(id), steering: { runId: 'first', state: 'accepted' } });
+  const answer = { role: 'assistant', id: 'answer', runId: 'first' };
+  const first = { id: 'first', messageId: 'start' }, next = { id: 'next', messageId: 'later' };
+  const ids = (messages, run = next) => messagesForRun({ messages, runs: [first, next] }, run).map(message => message.id);
+  assert.deepEqual(ids([user('start'), user('later'), update('update'), answer]), ['start', 'update', 'answer', 'later']);
+  const transcript = [user('start'), update('one'), steer('two'), update('three'), steer('four'), user('later'), answer];
+  assert.deepEqual(ids(transcript), ['start', 'one', 'two', 'three', 'four', 'answer', 'later']);
+  assert.deepEqual(ids(transcript, first), ['start', 'two', 'four']);
+});

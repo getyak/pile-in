@@ -49,6 +49,8 @@ export default defineConfig({
         this.addWatchFile(resolve(__dirname, "../personal/server/workspace-guide.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/guide-name.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/agent-workspaces.mjs"));
+        this.addWatchFile(resolve(__dirname, "../personal/server/chat-reply.mjs"));
+        this.addWatchFile(resolve(__dirname, "../personal/server/chat-steering.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/agent-execution-projects.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/execution-directory-host.mjs"));
         this.addWatchFile(resolve(__dirname, "../personal/server/cc-switch.mjs"));
@@ -75,6 +77,8 @@ export default defineConfig({
         copyFileSync(resolve(__dirname, "../personal/server/workspace-guide.mjs"), resolve(output, "workspace-guide.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/guide-name.mjs"), resolve(output, "guide-name.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/agent-workspaces.mjs"), resolve(output, "agent-workspaces.mjs"));
+        copyFileSync(resolve(__dirname, "../personal/server/chat-reply.mjs"), resolve(output, "chat-reply.mjs"));
+        copyFileSync(resolve(__dirname, "../personal/server/chat-steering.mjs"), resolve(output, "chat-steering.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/agent-execution-projects.mjs"), resolve(output, "agent-execution-projects.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/execution-directory-host.mjs"), resolve(output, "execution-directory-host.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/cc-switch.mjs"), resolve(output, "cc-switch.mjs"));

@@ -39,12 +39,11 @@ export function messagesForRun(thread, run) {
   const coversAudience = message => { if (thread.kind !== 'group' || !run.contactId) return true; const previous = thread.runs.find(item => item.id === message.runId), recipients = message.recipientIds || previous?.participantSnapshot?.map(peer => peer.id); return message.id === run.messageId || Boolean(recipients && acceptedAudience.every(contactId => recipients.includes(contactId))); };
   const positions = new Map(thread.messages.map((message, i) => [message.id, i]));
   const causes = new Map(thread.runs.map(item => [item.id, positions.get(item.messageId)]));
-  for (const message of thread.messages) {
-    if (message.steering?.state === 'accepted') causes.set(message.steering.runId, positions.get(message.id));
-  }
   return thread.messages.map((message, physical) => {
+    // A later supplement cannot move an earlier update past its own input.
+    if (message.steering?.state === 'accepted') causes.set(message.steering.runId, physical);
     const supplement = message.steering?.state === 'accepted' && message.steering.runId === run.id;
-    const cause = message.role === 'assistant' && !message.agentUpdate ? causes.get(message.runId) : undefined;
+    const cause = message.role === 'assistant' ? causes.get(message.runId) : undefined;
     return { message, physical, anchor: supplement ? index : cause ?? physical, reply: cause !== undefined };
   }).filter(({ message, physical, anchor, reply }) => (!message.steering || message.steering.state === 'accepted') &&
     coversAudience(message) && anchor >= start && anchor <= index &&
