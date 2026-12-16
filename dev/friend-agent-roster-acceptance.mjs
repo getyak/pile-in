@@ -54,7 +54,7 @@ try {
   const groupMessages = [
     { ...peerMessage, id: '$plan', text: '周六去湖边走走？' },
     { ...peerMessage, id: '$link', text: '集合地点 https://example.test/walk' },
-    { ...peerMessage, id: '$join', welcomeContact: true, senderName: '小林' },
+    { ...peerMessage, id: '$join', sender: '@lin:studio.test:8448', welcomeContact: true, senderName: '小林' },
     { ...peerMessage, id: '$mine', sender: snapshot.account.mxid, text: '好，我带相机。' },
     { ...peerMessage, id: '$route', sender: '@lin:studio.test:8448', senderName: '小林', text: '路线图我放在这儿了。' },
   ];

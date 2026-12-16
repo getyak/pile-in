@@ -57,8 +57,11 @@ export function roomInfo(leave: () => void) {
           const details = document.createElement('details');
           const summary = document.createElement('summary');
           summary.dataset.testid = 'group-account-toggle';
-          const name = member.name === member.id ? shortAccount(member.id) : member.name;
-          summary.append(label('bdi', name), member.id === owner ? ' · 我' : '', label('small', shortAccount(member.id) + ' ›'));
+          const account = shortAccount(member.id);
+          const name = member.name === member.id ? account : member.name;
+          summary.append(label('bdi', name), member.id === owner ? ' · 我' : '');
+          if (name === account) summary.append(' ›');
+          else summary.append(label('small', account + ' ›'));
           const address = label('small', member.id);
           address.dir = 'ltr';
           address.dataset.testid = 'group-full-id';

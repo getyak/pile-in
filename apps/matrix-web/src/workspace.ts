@@ -1148,7 +1148,7 @@ export class MatrixWorkspace {
     this.render({ state: 'live', note, welcomeStatus: welcomeRoom ? this.welcomeStatus : undefined, rooms: rooms.map(roomRow), roomId: room?.roomId, messages, pins,
       topic: typeof topic === 'string' ? topic.trim().slice(0, 500).toWellFormed() : undefined,
       members: room ? room.getJoinedMembers().map(member => ({
-        id: member.userId, name: member.name.trim().slice(0, 80).toWellFormed() || member.userId,
+        id: member.userId, name: member.name === member.userId ? member.userId : member.name.trim().slice(0, 80).toWellFormed() || member.userId,
       })) : undefined,
       device: { mxid: this.session.mxid, home: this.session.home, id: this.session.device, trust: this.trust }, verification,
       image: this.imagePreview.view, textFile: this.textFilePreview.view, audio: this.audioPreview.view,
