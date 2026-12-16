@@ -1,5 +1,6 @@
+import { nativeCodexFixture } from './fixtures/native-codex.mjs';
 import { createRequire } from 'node:module';
-import { mkdir, mkdtemp, writeFile, appendFile } from 'node:fs/promises';
+import { mkdtemp, writeFile, appendFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
@@ -11,15 +12,12 @@ if (!root) throw new Error('Set managed AGENTROOM_EVIDENCE_DIR');
 const real = process.argv.includes('--real'), publicTest = process.argv.includes('--public');
 const output = await mkdtemp(join(root, real ? 'native-real-' : 'native-synthetic-'));
 const env = cleanDesktopTestEnv({ ...process.env, AGENTSTUDIO_USER_DATA_DIR: join(output, 'profile'), AGENTSTUDIO_MOCK_KEYCHAIN: '1', AGENTROOM_AUTO_GROUP_NETWORK: publicTest ? '1' : '0', AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_CLAUDE_BIN: '/missing-play-claude', AGENTSTUDIO_PI_BIN: '/missing-play-pi' });
-if (!real) {
-  const home = join(output, 'codex-home'); await mkdir(home);
-  await writeFile(join(home, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'synthetic-local-only' }), { mode: 0o600 });
-  await writeFile(join(home, 'config.toml'), 'model="synthetic-model"\nmodel_provider="openai"\nmodel_reasoning_effort="medium"\n');
-  const command = join(output, 'synthetic-codex.mjs');
-  await writeFile(command, `#!${process.execPath}\nconst a=process.argv.slice(2);const out=x=>console.log(JSON.stringify(x));
-if(a.includes('--version'))console.log('codex 0.163.0-synthetic');else if(a.includes('--help'))console.log('--ignore-user-config --ignore-rules');else if(a[0]==='login')console.log('Logged in');else if(a[0]==='features')console.log('apps browser_use browser_use_external computer_use view_image shell_tool unified_exec multi_agent plugins remote_plugin in_app_browser memories hooks skill_search skip_host_skill_discovery');else if(a[0]==='mcp')out([]);else{let p='';for await(const c of process.stdin)p+=c;out({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({action:'reply',text:'合成原生验收：欢迎加入群聊，一起想个有趣的小点子。'})}});out({type:'turn.completed'});}`, { mode: 0o700 });
-  env.AGENTSTUDIO_CODEX_BIN = command; env.CODEX_HOME = home;
-}
+if (!real) Object.assign(env, await nativeCodexFixture(output, {
+  model: 'synthetic-model',
+  guest: true,
+  expectedText: '请用一句中文欢迎我',
+  reply: JSON.stringify({ action: 'reply', text: '合成原生验收：欢迎加入群聊，一起想个有趣的小点子。' }),
+}));
 let app, page, browser, guest, priorClipboard, invitation; const checks = [], polls = [];
 const report = { realCLI: real, publicTest, syntheticInputsOnly: true, checks, polls, status: 'running' };
 const save = () => writeFile(join(output, 'receipt.json'), JSON.stringify(report, null, 2));
@@ -35,6 +33,8 @@ try {
   await writeFile(join(output, 'native-state.json'), JSON.stringify(await app.evaluate(({ app, BrowserWindow }) => ({ ready: app.isReady(), windows: BrowserWindow.getAllWindows().map(win => ({ id: win.id, url: win.webContents.getURL() })) })), null, 2));
   page = await app.firstWindow(); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1240, height: 900 }));
   await expect(page.getByTestId('im-app')).toBeVisible();
+  const registration = { agentIds: ['codex'], clientId: crypto.randomUUID() };
+  await expect.poll(async () => !(await request('/contacts/local', registration)).pending, { timeout: real ? 150_000 : 20_000 }).toBe(true);
   const contacts = (await request('/contacts')).contacts; assert.ok(contacts.some(c => c.id === 'agent_codex'), 'Codex contact missing');
   const groupPeer=await request('/contacts',{kind:'human',name:'同行朋友',handle:'acceptance-peer',clientId:crypto.randomUUID()});
   const thread = await request('/chats', { kind: 'group', title: '小熊的邀请测试', memberIds: ['agent_codex',groupPeer.id], clientId: crypto.randomUUID() });

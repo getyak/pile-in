@@ -1,3 +1,4 @@
+import { nativeCodexFixture } from './fixtures/native-codex.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -17,7 +18,11 @@ const codes = new Map();
 let clock = Date.now(), service, app, browser, page, originalChat;
 const email = 'native-drafts@example.test';
 const name = 'Native Drafts';
-const model = process.env.AGENTROOM_OWNED_WORKSPACE_REAL_MODEL || 'gpt-6.1-sol';
+const synthetic = process.argv.includes('--synthetic');
+const model = synthetic ? 'synthetic-model' : process.env.AGENTROOM_OWNED_WORKSPACE_REAL_MODEL || 'gpt-6.1-sol';
+const cli = synthetic ? await nativeCodexFixture(profile, {
+  model, expectedText: 'Join NativeDraft- and 7342 without spaces', reply: 'NativeDraft-7342',
+}) : {};
 
 async function companionPort() {
   const reservation = createServer();
@@ -30,7 +35,7 @@ async function companionPort() {
 async function openDesktop() {
   app = await launchDesktopTest(_electron, {
     args: [resolve(AGENTROOM_NATIVE_ROOT)],
-    env: { ...process.env, AGENTSTUDIO_USER_DATA_DIR: profile, AGENTSTUDIO_MOCK_KEYCHAIN: '1',
+    env: { ...process.env, ...cli, AGENTSTUDIO_USER_DATA_DIR: profile, AGENTSTUDIO_MOCK_KEYCHAIN: '1',
       AGENTROOM_FRIENDS_URL: service.origin, AGENTSTUDIO_WORKSPACE: 'personal', TMPDIR: AGENTROOM_EVIDENCE_DIR },
   });
   page = await app.firstWindow();
@@ -99,8 +104,11 @@ try {
   const before = await readDraft(firstKey);
   const seed = 'Join NativeDraft- and 7342 without spaces. Reply only with the joined text';
   await act('conversation-draft-set', { actorCode: account.code, key: firstKey, version: before.version, text: seed });
+  assert.equal((await readDraft(firstKey)).text, seed);
   await select(firstChat);
-  await expect(composer).toHaveValue(seed);
+  // Index publication can follow renderer startup. Allow the first account
+  // refresh (10s) to pick up the source, then require prompt local switches.
+  await expect(composer).toHaveValue(seed, { timeout: 30_000 });
   await select(secondChat);
   await expect(composer).toHaveValue('');
   await app.context().setOffline(true);
@@ -128,7 +136,7 @@ try {
   assert.equal(delivered.messages.filter(message => message.role === 'user' && message.text === seed + '.').length, 1);
   assert.ok(delivered.messages.some(message => message.role === 'assistant' && /NativeDraft-7342/.test(message.text)));
   assert.ok(delivered.runs.some(run => run.status === 'completed' && run.localAgentId === 'codex' && run.executionSnapshot?.model === model));
-  console.log('PASS a real Codex send clears only the original draft and preserves the other composer');
+  console.log(`PASS a ${synthetic ? 'synthetic' : 'real'} Codex send clears only the original draft and preserves the other composer`);
 } catch (error) {
   if (originalChat && page) {
     const thread = await desktop('/threads/' + originalChat).catch(() => undefined);
