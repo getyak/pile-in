@@ -35,7 +35,7 @@ const assertRosterLayout = async page => {
   assert.ok(rows.length >= 3);
   assert.ok(rows.every(row => row.width >= 20 && row.width <= 48 && Math.abs(row.width - row.height) <= 1 && row.avatarRight <= row.detailsLeft && row.avatarTop >= row.rowTop && row.avatarBottom <= row.rowBottom), 'Roster portraits must stay square, within their row and beside member details');
 };
-async function checkMatrixInvite(origin, threadId, link) {
+async function checkMatrixInvite(origin, threadId, link, peer) {
   const page = await browser.newPage();
   const mxid = '@owner:matrix.example.test';
   const acceptedRoom = { id: '!contact:matrix.example.test', title: '加密好友', kind: 'contact', membership: 'join',
@@ -60,6 +60,30 @@ async function checkMatrixInvite(origin, threadId, link) {
   }, { account: { mxid, homeserver: 'https://matrix.example.test' }, rooms: [acceptedRoom, pendingRoom] });
   page.on('pageerror', e => errors.push(e.message));
   try {
+    await page.goto(`${origin}/?thread=${threadId}`);
+    const ui = id => page.getByTestId(id);
+    await ui('im-new').click();
+    await ui('im-new-group').click();
+    await ui('im-group-filter-human').click();
+    await expect(ui('im-group-filter-human')).toHaveText('联系人2');
+    await ui('im-member-friend-' + peer.code).check();
+    await ui('im-group-search').fill(acceptedRoom.peerMxid);
+    await ui('im-member-matrix-' + acceptedRoom.peerMxid).check();
+    await expect(ui('im-group-selection-count')).toHaveText('2');
+    await ui('im-group-search-clear').click();
+    await ui('im-group-name').fill('跨来源好友');
+    assert.ok((await ui('personal-modal').boundingBox()).width >= 800);
+    await ui('personal-modal').screenshot({ path: join(evidence, 'screenshots', 'unified-friends.png') });
+    await page.setViewportSize({ width: 390, height: 760 });
+    await expect(ui('im-group-save')).toBeInViewport();
+    await ui('personal-modal').screenshot({ path: join(evidence, 'screenshots', 'unified-narrow.png') });
+    await ui('im-group-save').click();
+    await expect(ui('group-invite-recipient')).toContainText(acceptedRoom.title);
+    await expect(ui('group-invite-recipient')).toContainText(peer.name);
+    const mixed = host.store.list('thread').find(row => row.title === '跨来源好友');
+    assert.deepEqual(mixed.memberIds, ['self']);
+    assert.ok(!host.playrooms.current(mixed.id));
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${origin}/?thread=${threadId}`);
     await page.getByTestId('im-chat-info').click();
     await page.getByTestId('im-group-filter-human').click();
@@ -90,6 +114,29 @@ try {
   const peer = (await friendRequest(friends.origin, 'register', { name: '已添加好友', clientId: crypto.randomUUID() }, peerAuth)).profile;
   const { relationship } = await friendRequest(origin, 'request', { code: peer.code, version: 0 });
   await friendRequest(friends.origin, 'respond', { code: ownerProfile.code, version: relationship.version, decision: 'accept' }, peerAuth);
+  const direct = host.playrooms.messenger.createChat({ kind: 'direct', memberIds: ['planner'] });
+  const picker = await browser.newPage();
+  const ui = id => picker.getByTestId(id);
+  await picker.goto(`${origin}/?thread=${direct.id}`);
+  await ui('im-promote-group').click();
+  await expect(ui('im-member-planner')).toBeChecked();
+  await ui('im-group-filter-human').click();
+  await ui('im-member-friend-' + peer.code).check();
+  await ui('im-group-name').fill('好友与助手');
+  await ui('im-group-save').click();
+  await expect(ui('group-invite-recipient')).toContainText(peer.name);
+  const mixed = host.store.list('thread').find(row => row.title === '好友与助手');
+  assert.deepEqual(mixed.memberIds, ['self', 'planner']);
+  assert.ok(!host.playrooms.current(mixed.id));
+  await ui('personal-modal-close').click();
+  await picker.goto(`${origin}/?thread=${direct.id}`);
+  await ui('im-new').click();
+  await ui('im-new-group').click();
+  await expect(ui('im-group-selection-count')).toHaveText('0');
+  await ui('im-member-friend-' + peer.code).check();
+  await ui('im-group-save').click();
+  await expect(ui('friends-chat')).toBeVisible();
+  await picker.close();
   await owner.goto(`${origin}/?thread=${thread.id}`);
   await owner.getByTestId('im-chat-info').click();
   await owner.getByTestId('im-group-filter-human').click();
@@ -115,7 +162,7 @@ try {
   const shared = host.playrooms.current(thread.id);
   const invitationFromFriend = host.playrooms.invitation(shared.id);
   assert.equal(link.href, invitationFromFriend.url);
-  await checkMatrixInvite(origin, thread.id, link);
+  await checkMatrixInvite(origin, thread.id, link, peer);
   const peerBrowser = await browser.newContext();
   await peerBrowser.route(`${friends.origin}/api/friends`, route => route.continue({ headers: { ...route.request().headers(), ...peerAuth } }));
   await peerBrowser.route(`${link.origin}/**`, route => route.fulfill({ status: 302, headers: { location: invitationFromFriend.localUrl } }));
@@ -146,6 +193,18 @@ try {
   assert.equal(saved.title, '一起安排周末');
   assert.deepEqual(saved.memberIds, activeGroup.memberIds);
   host.playrooms.action(shared.id, 'self', { type: 'close', clientId: crypto.randomUUID() });
+  const otherAuth = { Authorization: `Bearer ${randomBytes(32).toString('base64url')}` };
+  const other = (await friendRequest(friends.origin, 'register', { name: peer.name, clientId: crypto.randomUUID() }, otherAuth)).profile;
+  const requested = await friendRequest(origin, 'request', { code: other.code, version: 0 });
+  await friendRequest(friends.origin, 'respond', { code: ownerProfile.code, version: requested.relationship.version, decision: 'accept' }, otherAuth);
+  const sameName = await browser.newPage();
+  await sameName.goto(origin);
+  for (const id of ['im-new', 'im-new-group', 'im-group-filter-human']) await sameName.getByTestId(id).click();
+  for (const id of [peer.code, other.code]) await sameName.getByTestId('im-member-friend-' + id).check();
+  await sameName.getByTestId('im-group-name').fill('同名好友');
+  await sameName.getByTestId('im-group-save').click();
+  await expect(sameName.getByTestId('friends-group-input')).toBeVisible();
+  await sameName.close();
   const senderInbox = await browser.newPage();
   await senderInbox.goto(origin);
   await senderInbox.getByTestId('im-nav-contacts').click();

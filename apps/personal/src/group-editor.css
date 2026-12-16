@@ -1,6 +1,6 @@
-.im-app .im-group-dialog.modal { width: min(820px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); }
-.im-app .im-group-dialog .modal-inner { height: min(680px, calc(100dvh - 48px)); max-height: none; overflow: hidden; }
-.im-app .im-group-dialog .modal-header { padding: 18px 24px; }
+.im-app .im-dialog.im-group-dialog.modal { width: min(820px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); }
+.im-app .im-dialog.im-group-dialog .modal-inner { height: min(680px, calc(100dvh - 48px)); max-height: none; overflow: hidden; }
+.im-app .im-dialog.im-group-dialog .modal-header { padding: 18px 24px; }
 .im-group-form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .im-group-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 310px; flex: 1; min-height: 0; min-width: 0; padding: 0; margin: 0; border: 0; }
 .im-picker-directory, .im-picker-review { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -78,9 +78,9 @@
 .im-picker-footer > div { display: flex; gap: 9px; margin-left: auto; }
 .im-picker-footer .im-primary, .im-picker-footer .im-secondary { min-width: 84px; min-height: 37px; padding: 8px 15px; font-size: 12px; }
 @media (max-width: 680px) {
-  .im-app .im-group-dialog.modal { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); }
-  .im-app .im-group-dialog .modal-inner { height: calc(100dvh - 24px); }
-  .im-app .im-group-dialog .modal-header { padding: 12px 16px; }
+  .im-app .im-dialog.im-group-dialog.modal { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); }
+  .im-app .im-dialog.im-group-dialog .modal-inner { height: calc(100dvh - 24px); }
+  .im-app .im-dialog.im-group-dialog .modal-header { padding: 12px 16px; }
   .im-group-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 1fr) minmax(130px, .8fr); }
   .im-picker-directory { border-right: 0; border-bottom: 1px solid var(--im-line); }
   .im-picker-toolbar { padding: 12px 14px 6px; }
@@ -102,5 +102,5 @@
   .im-picker-identity { margin-bottom: 10px; }
   .im-picker-settings[open] { max-height: 48%; overflow: auto; }
   .im-picker-settings-body { max-height: none; }
-  .im-app .im-group-dialog .modal-header { padding-top: 10px; padding-bottom: 10px; }
+  .im-app .im-dialog.im-group-dialog .modal-header { padding-top: 10px; padding-bottom: 10px; }
 }

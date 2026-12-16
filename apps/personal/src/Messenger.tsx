@@ -62,7 +62,7 @@ import { TaskTeamDialog, TaskTeamProgress } from "./TaskTeam";
 import { ConversationIdentity } from "./MessengerIdentity";
 import { ConversationDetails } from "./ConversationDetails";
 import { GroupCollaboration } from "./GroupCollaboration";
-import type { GroupInviteFriend } from "./GroupInvitationMessage";
+import { canInvite, friendDirectory, friendKey, friendSearchText, type DirectoryFriend } from "./friend-directory";
 import { CloudAgents } from "./CloudAgents";
 import { FriendDraftHandoff, Friends } from "./Friends";
 import { friendDraftScope, friendDraftSendIntent } from "./friend-draft-handoff";
@@ -367,9 +367,9 @@ function Messenger() {
   const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" | "fork" } | null>(null);
   const profileId = profile?.id ?? null;
   const setProfileId = useCallback((id: string | null) => setProfile(id ? { id } : null), []);
-  const [groupEditor, setGroupEditor] = useState<Thread | "new" | null>(null);
+  const [groupEditor, setGroupEditor] = useState<Thread | "new" | "promote" | null>(null);
   const [taskTeamSource, setTaskTeamSource] = useState<{ thread: Thread; proposal?: Thread["decisions"][number] } | null>(null);
-  const [groupInviteFriend, setGroupInviteFriend] = useState<GroupInviteFriend>();
+  const [inviteReview, setInviteReview] = useState<{ threadId: string; friends: DirectoryFriend[] }>();
   const [reading, setReading] = useState<Artifact | null>(null);
   const [taskHandoff, setTaskHandoff] = useState<{ artifactId: string; revisionId: string; versionNumber: number; title: string } | null>(null);
   const [sourcePreview, setSourcePreview] = useState<{ attachment: Attachment; materialId?: string } | null>(null);
@@ -644,7 +644,7 @@ function Messenger() {
   notificationOpen.current = target => {
     setPreferences(false); setNewChat(false); setSource(null); setProfileId(null);
     setFriendsOpen(false); setFriendsContact(undefined); setShareAgentId(undefined); setShareCardId(undefined);
-    setGroupEditor(null); setPlayOpen(false); setContactEditor(null); setLocalPicker(null); setNativeAgent(null); setCloudOwner(undefined);
+    setGroupEditor(null); setPlayOpen(false); setInviteReview(undefined); setContactEditor(null); setLocalPicker(null); setNativeAgent(null); setCloudOwner(undefined);
     setOnboardingOpen(false); setDiscoveryOpen(false); setMeOpen(false);
     if (target.kind === "device") {
       const peer = friendsState?.devicePeers?.find(item => item.code === target.threadId);
@@ -1750,18 +1750,37 @@ function Messenger() {
   const browsedGroup = friendsGroup?.actorCode === friendsActorCode ? friendsGroup?.id : undefined;
   const friendLabelsSet = friendsState?.contactLabelsSet ? new Set(friendsState.contactLabelsSet) : undefined;
   const showFeedbackAgent = agentPage && canReport && !hasLabelFilter && matches(feedbackContact.name + " feedback 产品反馈");
-  const matchedFriends = !agentPage && friendsActorCode && friendsState?.auth?.signedIn
-    ? [...officialFriends.values()].flatMap(friend => {
-        const preferences = friendPreferences.get(friend.code);
-        if (preferences?.hidden) return [];
-        const labelsSet = hasSyncedContactLabels(preferences, friendLabelsSet?.has(friend.code));
-        const target = labelsSet ? undefined : friendLabelTarget(friendsState.origin, friendsActorCode, friend.code);
-        const name = preferences?.alias || friend.name;
-        return withinLabels(target, preferences?.labels) &&
-          matches(`${name} ${friend.name} ${friend.code} ${targetLabels(target)} ${preferences?.labels.join(" ") ?? ""}`)
-          ? [{ ...friend, name }] : [];
-      }).sort((a, b) => Number(Boolean(friendPreferences.get(b.code)?.favorite)) -
-        Number(Boolean(friendPreferences.get(a.code)?.favorite)) || a.name.localeCompare(b.name, "zh-CN")) : [];
+  const roomsById = new Map(matrixContacts.map(room => [room.id, room]));
+  const allFriends = friendDirectory([
+    ...friendsActorCode ? [...officialFriends.values()].flatMap(person => {
+      const preferences = friendPreferences.get(person.code);
+      return preferences?.hidden ? [] : [{
+        kind: "friend" as const, account: friendsActorCode, origin: friendsState?.origin,
+        id: person.code, name: preferences?.alias || person.name, originalName: person.name,
+        favorite: preferences?.favorite, accepted: acceptedFriends.has(person.code),
+      }];
+    }) : [],
+    ...matrixAccount ? matrixContacts.filter(room => !room.contactRemovalPending)
+      .map(room => ({
+        kind: "matrix" as const, account: matrixAccount.mxid, deviceId: matrixAccount.deviceId, roomId: room.id,
+        id: room.peerMxid, name: matrixRoomName(room), originalName: matrixRoomName(room, false),
+        favorite: room.contactPreferences?.pinned, archived: room.contactPreferences?.archived,
+      })) : [],
+  ]);
+  const directoryFriends = allFriends.filter(friend => !friend.archived);
+  const matchingFriends = screen === "contacts" ? allFriends.filter(friend => {
+    if (friend.kind === "matrix") {
+      const room = roomsById.get(friend.roomId)!;
+      const labels = room.contactPreferences?.labels;
+      const target = labels === undefined ? matrixLabelTarget(friend.account, friend.id) : undefined;
+      return withinLabels(target, labels) && matches(`${friendSearchText(friend)} ${room.title} ${labels?.join(" ") ?? targetLabels(target)}`);
+    }
+    const preferences = friendPreferences.get(friend.id);
+    const labelsSet = hasSyncedContactLabels(preferences, friendLabelsSet?.has(friend.id));
+    const target = labelsSet ? undefined : friendLabelTarget(friend.origin, friend.account, friend.id);
+    return withinLabels(target, preferences?.labels) &&
+      matches(`${friendSearchText(friend)} ${targetLabels(target)} ${preferences?.labels.join(" ") ?? ""}`);
+  }) : [];
   const taggedMatrixAgents = new Map<string, (typeof matrix.agentConversations)[number]>();
   if (agentPage && (hasLabelFilter || search.trim()) && matrixAccount) {
     for (const agent of matrix.agentConversations) {
@@ -1772,8 +1791,8 @@ function Messenger() {
       if (!current || current.updatedAt < agent.updatedAt) taggedMatrixAgents.set(target, agent);
     }
   }
-  const initialGroupMembers = screen === "chats" && thread?.kind === "direct" ? thread.memberIds?.filter(id => id !== "self") : [];
-  const activeGroup = groupEditor && groupEditor !== "new" ? groupEditor : undefined;
+  const initialGroupMembers = groupEditor === "promote" && screen === "chats" && thread?.kind === "direct" ? thread.memberIds?.filter(id => id !== "self") : [];
+  const activeGroup = groupEditor && typeof groupEditor !== "string" ? groupEditor : undefined;
   const groupMemberIds = new Set(activeGroup
     ? (thread?.id === activeGroup.id ? thread.memberIds : activeGroup.memberIds)
     : initialGroupMembers);
@@ -1781,40 +1800,44 @@ function Messenger() {
     (groupMemberIds.has(contact.id) || (activeGroup && contact.externalGuest)) &&
     !addressBook.some(person => person.id === contact.id)
   )] : [];
-  const inviteFriends: GroupInviteFriend[] = [];
-  if (groupEditor && groupEditor !== "new") {
-    if (friendsState?.profile) {
-      const account = friendsState.profile.code;
-      for (const relationship of friendsState.relationships) {
-        if (relationship.state === "accepted") inviteFriends.push({ kind: "friend", id: relationship.person.code, name: relationship.person.name, account });
-      }
+  const openDirectoryChat = (friend: DirectoryFriend) => {
+    if (friend.kind === "matrix") openMatrixRoom(friend.roomId);
+    else openFriendChat({ code: friend.id });
+  };
+  const startFriendConversation = async (friends: DirectoryFriend[], title: string, clientId: string) => {
+    const first = friends[0];
+    if (!first || friends.some(item => item.kind !== first.kind || item.account !== first.account ||
+        (friends.length > 1 && !canInvite(item)))) throw new Error(translate("messenger.error.friend.relationshipChanged"));
+    if (friends.length === 1) openDirectoryChat(first);
+    else if (first.kind === "matrix") {
+      const result = await matrix.act({ action: "group-create", title, members: friends.map(f => f.id),
+        expectedAccount: first.account, expectedDeviceId: first.deviceId });
+      if (!result.activeRoomId) throw new Error(translate("contacts.group.checkChats"));
+      openMatrixRoom(result.activeRoomId);
+    } else {
+      const { room } = await api<{ room: { id: string } }>("/friends", {
+        action: "group-create", title, people: friends.map(f => f.id), clientId, expectedProfileCode: first.account,
+      });
+      cancelNotificationRouting();
+      setFriendsContact(undefined);
+      setFriendsChat(undefined);
+      setFriendsGroup({ actorCode: first.account, id: room.id });
+      setFriendsOpen(true);
+      void refreshFriends({ fresh: true });
     }
-    if (matrix.snapshot?.account) {
-      const account = matrix.snapshot.account.mxid;
-      for (const room of matrixContacts) {
-        inviteFriends.push({ kind: "matrix", id: room.peerMxid, name: matrixRoomName(room, false), account, roomId: room.id });
-      }
-    }
-    inviteFriends.sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
-  }
-  const sendGroupFriendInvite = async (friend: GroupInviteFriend, text: string, clientId: string) => {
-    const current = inviteFriends.find(item => item.id === friend.id && item.kind === friend.kind && item.account === friend.account &&
-      (friend.kind === "friend" || item.kind === "matrix" && item.roomId === friend.roomId));
+    setGroupEditor(null);
+  };
+  const sendGroupFriendInvite = async (friend: DirectoryFriend, text: string, clientId: string) => {
+    const current = directoryFriends.find(item => canInvite(item) && friendKey(item) === friendKey(friend));
     if (!current) throw new Error(translate("messenger.error.friend.relationshipChanged"));
     if (current.kind === "matrix") {
-      await matrix.act({ action: "send", roomId: current.roomId, text, transactionId: clientId, expectedAccount: current.account });
+      await matrix.act({ action: "send", roomId: current.roomId, text, transactionId: clientId, expectedAccount: current.account, expectedDeviceId: current.deviceId });
     } else {
       await api("/friends", { action: "send", code: current.id, text, clientId, expectedProfileCode: current.account });
     }
   };
-  const matchingMatrixContacts = !agentPage ? matrixContacts.filter(room => {
-    const syncedLabels = room.contactPreferences?.labels;
-    const target = syncedLabels === undefined ? matrixLabelTarget(matrixAccount?.mxid, room.peerMxid) : undefined;
-    return withinLabels(target, syncedLabels) &&
-      matches(`${matrixRoomName(room)} ${matrixSearch(room)} ${syncedLabels?.join(" ") ?? targetLabels(target)}`);
-  }).sort((a, b) => Number(Boolean(b.contactPreferences?.pinned)) - Number(Boolean(a.contactPreferences?.pinned))) : [];
-  const archivedContactCount = matchingMatrixContacts.filter(room => room.contactPreferences?.archived).length;
-  const shownMatrixContacts = matchingMatrixContacts.filter(room => showArchivedContacts || !room.contactPreferences?.archived);
+  const archivedContactCount = matchingFriends.filter(friend => friend.archived).length;
+  const shownFriends = matchingFriends.filter(friend => showArchivedContacts || !friend.archived);
   const selectedMatrixContact = contactSelection?.kind === "matrix" ? matrixContacts.find(room => room.peerMxid === contactSelection.id) : undefined;
   const activeMatrixRoom = allMatrixRooms.find(room => room.id === matrixRoomId);
   const matrixAgentChannel = matrixAgent && allMatrixRooms.find(room => room.id === matrixAgent.roomId &&
@@ -2051,17 +2074,17 @@ function Messenger() {
           <span className="im-row-copy"><strong dir="auto">{agent.name}</strong><small>{translate("matrixchat.picker.detailFriendAgent")}</small></span>
           <ChevronRight size={13} className="im-muted" aria-hidden="true" />
         </button>)}
-        {screen === "contacts" && (matchingMatrixContacts.length > 0 || matchedFriends.length > 0) && <section className="matrix-directory-contacts" aria-label={translate("contacts.group.sectionFriends")}>
-          {shownMatrixContacts.map(room =>
-            <MatrixRoomRow key={room.id} room={room} contactRow selected={selectedMatrixContact?.id === room.id}
-              onOpen={() => { setContactSelection({ kind: "matrix", id: room.peerMxid }); setMobileDetail(true); }} />)}
-          {friendsActorCode && matchedFriends.map(person => <button type="button" className="im-chat-row" key={person.code}
-            data-testid={`im-tagged-friend-${person.code}`} onClick={() => {
+        {screen === "contacts" && (shownFriends.length > 0 || archivedContactCount > 0) && <section className="matrix-directory-contacts" aria-label={translate("contacts.group.sectionFriends")}>
+          {shownFriends.map(person => person.kind === "matrix" ?
+            <MatrixRoomRow key={friendKey(person)} room={roomsById.get(person.roomId)!} contactRow selected={selectedMatrixContact?.id === person.roomId}
+              onOpen={() => { setContactSelection({ kind: "matrix", id: person.id }); setMobileDetail(true); }} /> :
+            <button type="button" className="im-chat-row" key={person.id}
+            data-testid={`im-tagged-friend-${person.id}`} onClick={() => {
               cancelNotificationRouting();
-              setFriendsContact({ actorCode: friendsActorCode, person: officialFriends.get(person.code) ?? person });
+              setFriendsContact({ actorCode: person.account, person: officialFriends.get(person.id)! });
               setFriendsOpen(true);
             }}>
-            <Avatar contact={friendPersonPortrait(person.code, person.name)} />
+            <Avatar contact={friendPersonPortrait(person.id, person.name)} />
             <span className="im-row-copy"><strong dir="auto">{person.name}</strong></span>
             <ChevronRight size={13} className="im-muted" aria-hidden="true" />
           </button>)}
@@ -2080,7 +2103,7 @@ function Messenger() {
           <SentAgentRequests key={outgoingRequestsActor} actorCode={outgoingRequestsActor} revision={friendsState?.revision} />}
         {!loading && screen === "approvals" && approvalMode !== "work" && !outgoingRequestsActor && shownApprovals.length === 0 &&
           <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
-        {!loading && directoryPage && !showFeedbackAgent && people.length + matchingMatrixContacts.length + matchedFriends.length + taggedMatrixAgents.size === 0 &&
+        {!loading && directoryPage && !showFeedbackAgent && people.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
           <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate(agentPage ? "messenger.list.noAgents" : "messenger.list.noSuchContacts")}</span>
             {!search && !hasLabelFilter && <button onClick={newAction}>{newLabel}</button>}</div>}
       </div>
@@ -2258,7 +2281,7 @@ function Messenger() {
             {thread?.kind === "group" && !pair && !thread.taskTeam && <IconButton label={translate("messenger.header.groupSharing")} testId="group-sharing-open" onClick={() => setPlayOpen(true)}><Users size={19} /></IconButton>}
             {thread?.kind === "direct" && !thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" &&
               <IconButton label={translate("task.title.fallback")} testId="im-task-team-open" onClick={() => setTaskTeamSource({ thread })}><Sparkles size={19} /></IconButton>}
-            {thread?.kind === "direct" && <IconButton label={translate("messenger.header.promoteGroup")} testId="im-promote-group" onClick={() => setGroupEditor("new")}><Users size={19} /></IconButton>}
+            {thread?.kind === "direct" && <IconButton label={translate("messenger.header.promoteGroup")} testId="im-promote-group" onClick={() => setGroupEditor("promote")}><Users size={19} /></IconButton>}
             <IconButton label={translate("runs.details.title")} testId="im-results" onClick={() => setDetails(true)}><Info size={20} /></IconButton>
           </div>
         </ConversationHeader>
@@ -2421,11 +2444,7 @@ function Messenger() {
           <span>{translate("messenger.newChat.inviteAgent")}<small>{translate("messenger.newChat.inviteHint")}</small></span><ChevronRight size={16} />
         </button>
         <StartChatContacts contacts={addressBook} busy={busy} onStart={startChat}
-          friends={friendsState?.auth?.signedIn ? [...officialFriends.values()].filter(person => !friendPreferences.get(person.code)?.hidden)
-            .map(person => ({ ...person, name: friendPreferences.get(person.code)?.alias || person.name })) : []}
-          onFriend={person => { setNewChat(false); openFriendChat(person); }}
-          encrypted={matrixContacts.filter(room => !room.contactPreferences?.archived && !room.contactRemovalPending).map(room => ({ id: room.id, name: matrixRoomName(room) }))}
-          onEncrypted={id => { setNewChat(false); openMatrixRoom(id); }} />
+          friends={directoryFriends} onFriend={friend => { setNewChat(false); openDirectoryChat(friend); }} />
       </div>
     </Modal>}
     {meOpen && ownerContact && <MyProfile owner={ownerContact} pending={pendingCount} startSignIn={meOpen === "login"}
@@ -2531,12 +2550,22 @@ function Messenger() {
       onClose={() => setTaskTeamSource(null)} onStarted={saved => {
         setTaskTeamSource(null); openThread(saved.id); void refresh();
       }} />}
-    {groupEditor && <GroupEditor thread={groupEditor === "new" ? undefined : groupEditor}
-      latestThread={groupEditor !== "new" && thread?.id === groupEditor.id ? thread : undefined}
-      contacts={groupContacts}
-      inviteFriends={inviteFriends} onInviteFriend={friend => { setGroupInviteFriend(friend); setPlayOpen(true); }}
+    {groupEditor && <GroupEditor thread={activeGroup}
+      latestThread={activeGroup && thread?.id === activeGroup.id ? thread : undefined}
+      contacts={groupContacts} friends={directoryFriends} onStartFriends={startFriendConversation}
+      onInviteFriend={friend => { if (activeGroup) { setInviteReview({ threadId: activeGroup.id, friends: [friend] }); setPlayOpen(true); } }}
       onOpenProfile={person => setProfileId(person.id)} initialMembers={initialGroupMembers}
-      onClose={() => setGroupEditor(null)} onSaved={async saved => { setGroupEditor(null); if (currentId.current === saved.id) { setThread(saved); rememberThread(saved); } else openThread(saved.id); await refresh(); }} />}
+      onClose={() => setGroupEditor(null)} onSaved={async (saved, recipients) => {
+        setGroupEditor(null);
+        rememberThread(saved);
+        if (currentId.current === saved.id) setThread(saved);
+        else void openThread(saved.id);
+        if (recipients.length) {
+          setInviteReview({ threadId: saved.id, friends: recipients });
+          setPlayOpen(true);
+        }
+        refreshSafely();
+      }} />}
     {shareCard && <Modal title={translate("messenger.contact.shareAgent")} className="im-dialog im-agent-share-dialog" onClose={() => setShareCardId(undefined)}>
       <AgentShareControls key={shareCard.id} contact={shareCard} openConfiguration={() => { setShareCardId(undefined); setProfileId(shareCard.id); setContactEditor(shareCard); }} />
     </Modal>}
@@ -2557,8 +2586,8 @@ function Messenger() {
       contactEditor && <ContactEditor contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
     {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
-      inviteFriend={groupEditor !== "new" && groupEditor?.id === thread.id ? groupInviteFriend : undefined}
-      onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setGroupInviteFriend(undefined); }} />}
+      recipients={inviteReview?.threadId === thread.id ? inviteReview.friends : undefined}
+      onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setInviteReview(undefined); }} />}
     {preferences && data && <Preferences initialTab={preferences === "account" ? "account" : undefined} data={data} runs={screen === "chats" && thread?.id === selected ? thread.runs : undefined} onRefresh={refresh} onOpenAgentPicker={setLocalPicker}
       pendingAddress={pendingMCPAddress} onPendingAddressUsed={() => setPendingMCPAddress("")}
       notificationSettings={notificationPrefs && <NotificationSettings preferences={notificationPrefs} change={changeNotificationSettings} />}

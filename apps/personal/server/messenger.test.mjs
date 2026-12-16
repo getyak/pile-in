@@ -704,6 +704,22 @@ test('explicit provider avatar remains null in accepted history and after ordina
   assert.equal(edited.avatar, null);
 });
 
+test('preparing group invitations does not grant membership, share a chat or reuse a DM', async t => {
+  const f = await fixture(t);
+  const contact = (await f.api('/contacts', { kind: 'human', name: '联系人', handle: 'invite-peer', clientId: key() })).body;
+  const direct = await f.api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: key() });
+  for (const memberIds of [[], [contact.id]]) {
+    const request = { kind: 'group', title: '邀请前确认', memberIds, prepareInvites: true, clientId: key() };
+    const saved = await f.api('/chats', request);
+    assert.equal(saved.status, 201);
+    assert.notEqual(saved.body.id, direct.body.id);
+    assert.deepEqual(saved.body.memberIds, ['self', ...memberIds]);
+    assert.equal((await f.api('/chats', request)).body.id, saved.body.id);
+  }
+  assert.equal(f.store.list('play_room').length, 0);
+  assert.equal((await f.api('/chats', { kind: 'direct', memberIds: [], prepareInvites: true, clientId: key() })).status, 400);
+});
+
 test('new groups need three distinct members while a pair reuses its direct chat', async t => {
   const f = await fixture(t);
   const a = (await f.api('/contacts', { kind: 'human', name: '朋友甲', handle: 'pair-a', clientId: key() })).body;

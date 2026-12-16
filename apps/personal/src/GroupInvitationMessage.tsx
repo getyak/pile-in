@@ -1,11 +1,6 @@
 import { t } from '@agentstudio/i18n';
 import { useI18n } from './use-i18n';
 
-export type GroupInviteFriend = { id: string; name: string; account: string } & (
-  | { kind: "friend" }
-  | { kind: "matrix"; roomId: string }
-);
-
 export function groupInvitationUrl(value: string, roomId?: string): URL | undefined {
   try {
     const url = new URL(value);
