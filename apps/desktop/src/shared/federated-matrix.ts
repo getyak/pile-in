@@ -199,6 +199,7 @@ function readTemplateImport(value: unknown): AgentTemplateImport {
   if (Object.hasOwn(value, "workingProjectId") && (typeof project !== "string" || !/^project_[a-f0-9-]{36}$/.test(project))) throw new Error(t("matrixsetup.error.invalidWorkingDirectory"));
   const { name, requestId, publicationId, targetKey, templateKey, localAgentId, files } = value as Record<string, unknown>;
   if (typeof localAgentId !== "string" || !/^(codex|claude|pi|model_[a-f0-9-]{36})$/.test(localAgentId)) throw new Error(t("matrixsetup.error.localRunnerRequired"));
+  if (project !== undefined && localAgentId.startsWith("model_")) throw new Error(t("matrixsetup.error.invalidWorkingDirectory"));
   if (!Array.isArray(files) || !files.length || files.length > 3) throw new Error(t("matrixsetup.error.importFileVersionRequired"));
   const refs = files.map(file => {
     if (!file || Object.keys(file).length !== 3 || !identityPath(file.path)) throw new Error(t("matrixsetup.error.invalidTemplateFile"));

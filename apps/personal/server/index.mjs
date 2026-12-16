@@ -1,3 +1,4 @@
+import { previewFork, forkAgent } from './agent-forks.mjs';
 import { LocalAgentRegistration } from './local-agent-registration.mjs';
 import { requestedTurn } from './agent-turn-control.mjs';
 import { A2ADirectory } from './agent-directory-a2a.mjs';
@@ -22,7 +23,6 @@ import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
 import { MCPOAuth } from './mcp-oauth.mjs';
-import { previewFork, forkAgent } from './agent-forks.mjs';
 import { createModelProfile, deleteModelProfile, modelProfiles } from './dsh.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { discoverLocalAgents, readLocalCodexUsage } from './local-agents.mjs';

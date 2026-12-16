@@ -739,11 +739,13 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
   const attempt = useRef<{ signature: string; requestId: string } | undefined>(undefined);
   const stale = !templateKey || card.templateKey !== templateKey;
   const runtimeAvailable = runtime && runtimes.some(item => item.id === runtime);
+  const supportsDirectory = runtime && !runtime.startsWith("model_");
+  const choosingProject = supportsDirectory && choosing;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending || choosing || !runtimeAvailable || !runtime || !name.trim() || !files.length || stale) return;
-    const draft = { publicationId: card.publicationId, targetKey: card.targetKey, templateKey, name: name.trim(), localAgentId: runtime, files, ...(project && { workingProjectId: project }) };
+    if (pending || choosingProject || !runtimeAvailable || !runtime || !name.trim() || !files.length || stale) return;
+    const draft = { publicationId: card.publicationId, targetKey: card.targetKey, templateKey, name: name.trim(), localAgentId: runtime, files, ...(supportsDirectory && project && { workingProjectId: project }) };
     const signature = JSON.stringify(draft);
     const requestId = attempt.current?.signature === signature ? attempt.current.requestId : crypto.randomUUID();
     attempt.current = { signature, requestId };
@@ -760,11 +762,14 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
 
   return <form className="im-agent-import" data-testid="matrix-agent-template-form" onSubmit={event => void submit(event)}>
     <small>{t("agentprofile.fork.review")}</small>
-    {desktopBridge()?.chooseExecutionProject && <TemplateDirectory value={project} onChange={setProject} onBusy={setChoosing} disabled={pending} />}
+    {supportsDirectory && desktopBridge()?.chooseExecutionProject && <TemplateDirectory value={project} onChange={setProject} onBusy={setChoosing} disabled={pending} />}
     <details open={editingOptions} onToggle={event => setEditingOptions(event.currentTarget.open)}>
       <summary data-testid="matrix-agent-template-options">{runtimes.find(item => item.id === runtime)?.name ?? t("matrixagents.template.runnerFallback")}{t("connections.run.separator")}{t("matrixagents.template.instructionCount", { count: files.length })}{t("connections.run.separator")}{t("matrixagents.template.editSetup")}</summary>
       <label>{t("matrixagents.template.newAgentName")} <input data-testid="matrix-agent-template-name" value={name} maxLength={80} disabled={pending} onChange={event => setName(event.target.value)} /></label>
-      <label>{t("agentprofile.fork.runtime")} <select data-testid="matrix-agent-template-runtime" value={runtime} disabled={pending} onChange={event => setRuntime(event.target.value as AgentTemplateRuntime["id"] | "")}>
+      <label>{t("agentprofile.fork.runtime")} <select data-testid="matrix-agent-template-runtime" value={runtime} disabled={pending} onChange={event => {
+        if (event.target.value.startsWith("model_")) { setProject(""); setChoosing(false); }
+        setRuntime(event.target.value as AgentTemplateRuntime["id"] | "");
+      }}>
         <option value="">{t("matrixagents.template.chooseRunner")}</option>{runtimes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       {!runtimes.length && <small>{t("agentprofile.fork.unavailable")}</small>}
@@ -779,7 +784,7 @@ function AgentTemplateForm({ roomId, card, runtimes, act, onImported, onCancel }
     {stale && <small role="status">{t("matrixagents.template.staleTemplate")}</small>}
     {error && <p className="friends-error" role="alert">{error}</p>}
     <div className="friends-actions">
-      <button type="submit" className="friends-button primary" data-testid="matrix-agent-template-create" disabled={pending || choosing || !name.trim() || !runtimeAvailable || !files.length || stale}>{t("agentprofile.fork.create")}</button>
+      <button type="submit" className="friends-button primary" data-testid="matrix-agent-template-create" disabled={pending || Boolean(choosingProject) || !name.trim() || !runtimeAvailable || !files.length || stale}>{t("agentprofile.fork.create")}</button>
       <button type="button" className="friends-text" disabled={pending} onClick={onCancel}>{t("common.cancel")}</button>
     </div>
   </form>;

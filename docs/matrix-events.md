@@ -223,4 +223,4 @@ Group timelines also render ordinary self-joins as centered membership notices w
 
 ### Fork 的本机连接
 
-已核验好友名片的模板入口显示为 Fork。接收者可以选自己的 Codex、Claude Code、Pi 或已验证的 API 模型连接。模型标识只在接收者的桌面和本机服务之间传递，名片、目录和好友消息都不增加模型凭据或连接信息。原作者的模板开关、版本校验与撤回规则继续适用。
+已核验好友名片的模板入口显示为 Fork。接收者可以选自己的 Codex、Claude Code、Pi 或已验证的 API 模型连接。模型标识只在接收者的桌面和本机服务之间传递，名片、目录和好友消息都不增加模型凭据或连接信息。原作者的模板开关、版本校验与撤回规则继续适用。所有新副本和关联角色的名称默认对 Matrix 好友隐藏。选择 API 模型时不提供命令行助手的工作目录。

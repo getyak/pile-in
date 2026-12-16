@@ -609,6 +609,16 @@ test('an opted-in friend template creates an independent local role from selecte
   const apiContact = local.get('contact', apiCopy.contactId);
   assert.deepEqual(apiContact.binding, { type: 'local', localAgentId: 'dsh', modelProfileId: modelId });
   assert.equal(apiContact.forkOrigin.name, card.name);
+  await assert.rejects(importRole({ requestId: 'verified-request-no-dir', localAgentId: modelId,
+    workingProjectId: 'project_00000000-0000-4000-8000-000000000000' }), { code: 'federated_authority_invalid' });
+  const profile = () => f.command({ action: 'profile-list', ownerMxid: owner.ownerMxid });
+  const show = visible => f.command({ action: 'profile-visibility', ownerMxid: owner.ownerMxid, contactId: apiContact.id, visible });
+  const listed = async () => (await profile()).cards.some(item => item.id === apiContact.id);
+  assert.equal(await listed(), false);
+  await show(true);
+  assert.equal(await listed(), true);
+  await show(false);
+  assert.equal(await listed(), false);
   await publish(5);
   await publish(4, true);
   await assert.rejects(importRole({ requestId: 'verified-request-ID-002' }), { code: 'agent_template_unavailable' });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Cpu, Files, GitFork, Link2, LockKeyhole } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { api, key, RequestError } from "./api";
@@ -9,6 +9,24 @@ import { ownedAgentCardPortrait } from "./SharedAgentProfile";
 export function canForkAgent(contact: Contact) {
   return contact.kind === "agent" && !contact.systemRole && !contact.externalGuest && !contact.groupLegacy &&
     contact.added !== false && (contact.binding?.type === "local" || contact.connectionType === "a2a");
+}
+
+export function ForkOrigin({ contact, profile }: { contact: Contact; profile?: boolean }) {
+  const origin = contact.forkOrigin;
+  return origin ? <div className="fork-lineage" data-testid={profile ? "agent-fork-origin" : undefined}>
+    <GitFork size={13} aria-hidden="true" />{t(origin.linked ? "agentprofile.fork.uses" : "agentprofile.fork.from", { name: origin.name })}
+  </div> : null;
+}
+
+export function AgentForkAction({ contact, buttonRef, disabled, onOpen }: {
+  contact: Contact; buttonRef?: Ref<HTMLButtonElement>; disabled?: boolean; onOpen(): void;
+}) {
+  if (!canForkAgent(contact)) return null;
+  return <button type="button" ref={buttonRef} disabled={disabled} onClick={onOpen}
+    className={buttonRef ? "profile-fork" : "im-secondary im-fork-action"}
+    data-testid={buttonRef ? "agent-fork-open" : "im-contact-fork"}>
+    <GitFork size={16} aria-hidden="true" />{t(contact.connectionType === "a2a" ? "agentprofile.fork.linked" : "agentprofile.fork.open")}
+  </button>;
 }
 
 type Preview = {
@@ -47,7 +65,7 @@ export function AgentFork({ contact, onBack, onCreated, saving }: {
     void api<Preview>(url).then(value => {
       if (!active) return;
       setPreview(value);
-      setName(previous => previous || t("agentprofile.fork.copy", { name: value.name.slice(0, 70) }));
+      setName(previous => previous || t("agentprofile.fork.copy", { name: value.name.slice(0, 70).replace(/[\uD800-\uDBFF]$/, "") }));
       setRuntime(value.linked ? "linked" : value.runtimes.find(item => item.id === preferred)?.id ?? value.runtimes[0]?.id ?? "");
       setPaths([...value.files.map(file => file.path), ...(value.instructions ? ["instructions"] : [])]);
     }).catch(reason => { if (active) setError(reason.message); });

@@ -45,6 +45,8 @@ const validProposal = proposal => localRequestId(proposal?.id) && token(proposal
   Number.isSafeInteger(proposal.expectedRevision) && proposal.expectedRevision > 0 && validIdentityText(proposal.text);
 const profileContact = contact => contact?.kind === 'agent' && contact.added !== false && !contact.systemRole &&
   !contact.externalGuest && !contact.groupLegacy && purposeText(contact.name) && contact.name.length <= 80;
+// A new copy has no audience. A later explicit Matrix visibility change still takes effect.
+const defaultProfileVisibility = contact => !contact?.forkOrigin || contact.federatedVisibility === 'shareable';
 const profileNames = profile => profile.names ?? profile.agents.map(({ name }) => name);
 const identityStates = ['pending', 'approved', 'rejected', 'conflict'];
 const retryableCallStates = ['pending', 'allowed', 'running', 'unknown'];
@@ -678,6 +680,7 @@ export class FederatedAgentUtility {
         typeof input.templateKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.templateKey) ||
         !input.name.trim() || input.name.length > 80 || /[\u0000-\u001f\u007f]/u.test(input.name) || typeof input.localAgentId !== 'string' || !/^(codex|claude|pi|model_[a-f0-9-]{36})$/.test(input.localAgentId) ||
         !Array.isArray(input.files) || !input.files.length || input.files.length > shareableIdentityPaths.length) throw invalid();
+    if (hasDirectory && input.localAgentId.startsWith('model_')) throw invalid();
     const seen = new Set();
     const files = input.files.map(file => {
       if (!file || Object.keys(file).length !== 3 || !shareableIdentityPaths.includes(file.path) || seen.has(file.path) ||
@@ -1156,14 +1159,14 @@ export class FederatedAgentUtility {
         const contact = this.store.get('contact', command.contactId);
         if (command.visible && (!profileContact(contact) || contact.federatedVisibility === 'private')) throw invalid();
         const prior = Object.hasOwn(preferences, command.contactId) ? preferences[command.contactId] : undefined;
-        if (command.visible !== (prior?.visible ?? true)) {
+        if (command.visible !== (prior?.visible ?? defaultProfileVisibility(contact))) {
           const preference = command.visible && prior?.legacy ? { visible: true } : { visible: command.visible, version: (prior?.version ?? 0) + 1 };
           preferences = { ...preferences, [command.contactId]: preference };
           changedVisibility = true;
         }
       }
       const visible = this.store.list('contact').filter(contact => profileContact(contact) && contact.federatedVisibility !== 'private' &&
-        (!Object.hasOwn(preferences, contact.id) || preferences[contact.id].visible)).slice(0, maxFriendAgentRoster);
+        (Object.hasOwn(preferences, contact.id) ? preferences[contact.id].visible : defaultProfileVisibility(contact))).slice(0, maxFriendAgentRoster);
       const cards = visible.map(({ id, name }) => ({ id, name: friendAgentDisplayName(name) }));
       while (Buffer.byteLength(JSON.stringify(cards.map(card => card.name))) > 24_000) cards.pop();
       // Advance once when dropping a stored roster so an older recipient replaces it.

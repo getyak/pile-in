@@ -9,9 +9,12 @@ export function forkRuntimes(store) {
     return contact?.kind === 'agent' && contact.binding?.type === 'local' && contact.binding.localAgentId === id &&
       contact.availability === 'ready' && contact.profile?.agentId === id ? [{ id, name }] : [];
   });
-  return cli.concat(store.list('dsh_profile').map(({ id, model, provider }) => ({
-    id, name: model + ' · ' + provider + ' · ' + id.slice(-6),
-  })));
+  const profiles = store.list('dsh_profile');
+  return cli.concat(profiles.map(({ id, model, provider }) => {
+    const duplicate = profiles.some(item => item.id !== id && item.model === model && item.provider === provider);
+    const label = model + ' · ' + provider;
+    return { id, name: duplicate ? label + ' · ' + id.slice(-6) : label };
+  }));
 }
 
 function unavailable() {

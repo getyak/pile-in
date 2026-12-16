@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Clock3, FolderOpen, GitFork, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
+import { Check, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
@@ -11,7 +11,7 @@ import "./agent-profile.css";
 import "./agent-fork.css";
 import antigravityIcon from "@agentstudio/brand/assets/antigravity.png";
 import { isGeminiCli } from "./google-agents";
-import { AgentFork, canForkAgent } from "./AgentFork";
+import { AgentFork, AgentForkAction, ForkOrigin, canForkAgent } from "./AgentFork";
 import { AgentCard } from "./AgentCard";
 import { ContactLabels, contactLabelTarget } from "./ContactLabels";
 import { AgentOriginTag } from "./AgentOriginTag";
@@ -174,15 +174,12 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
         <AgentCardIdentity contact={ownedAgentCardPortrait(contact)} description={description}>
           <div className="im-agent-profile-name"><AgentOriginTag origin={contact.agentOrigin} deviceName={contact.presence?.deviceName} /><span className="im-agent-profile-handle">@{contact.handle}</span></div>
           <ContactStatusDetails contact={contact} />
-          {contact.forkOrigin && <div className="fork-lineage" data-testid="agent-fork-origin"><GitFork size={13} />
-            {t(contact.forkOrigin.linked ? "agentprofile.fork.uses" : "agentprofile.fork.from", { name: contact.forkOrigin.name })}</div>}
+          <ForkOrigin contact={contact} profile />
           <ContactLabels agents target={contactLabelTarget(contact.id)} />
         </AgentCardIdentity>
         {(onShare || canFork) && <div className="profile-quick-actions">
-          {canFork && <button className="profile-fork" type="button" ref={forkButton} data-testid="agent-fork-open" disabled={!!busy}
-            onClick={() => { restoreFork.current = true; setForkOpen(true); }}>
-            <GitFork size={16} aria-hidden="true" />{t(linked ? "agentprofile.fork.linked" : "agentprofile.fork.open")}
-          </button>}
+          <AgentForkAction contact={contact} buttonRef={forkButton} disabled={!!busy}
+            onOpen={() => { restoreFork.current = true; setForkOpen(true); }} />
           {onShare && <button type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={16} aria-hidden="true" />{t("agentprofile.action.share")}</button>}
         </div>}
       </header>

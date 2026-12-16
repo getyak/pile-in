@@ -23,7 +23,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Copy, FileText, GitFork, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Copy, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -40,7 +40,7 @@ import { AgentDirectoryDisclosure, ContactDirectoryRow, StartChatContacts } from
 import { ContactLabelFilters, ContactLabels, ContactLabelsProvider, contactLabelTarget, friendLabelTarget, matrixAgentLabelTarget, matrixLabelTarget, useContactLabels, useMatrixContactLabelNames } from "./ContactLabels";
 import { ContactStatusDetails } from "./ContactStatusDetails";
 import { AgentOnboarding } from "./AgentOnboarding";
-import { canForkAgent } from "./AgentFork";
+import { AgentForkAction, ForkOrigin } from "./AgentFork";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
 import { AgentMentionPicker } from "./AgentMentionPicker";
@@ -2147,8 +2147,7 @@ function Messenger() {
                   </div>
                   {description && <p>{description}</p>}
                   <ContactStatusDetails contact={contact} />
-                  {contact.forkOrigin && <div className="fork-lineage"><GitFork size={13} />
-                    {translate(contact.forkOrigin.linked ? "agentprofile.fork.uses" : "agentprofile.fork.from", { name: contact.forkOrigin.name })}</div>}
+                  <ForkOrigin contact={contact} />
                   <ContactLabels agents={agentPage} target={contactLabelTarget(contact.id)} />
                 </div>
                 {canOpenAgentSharing(contact) && <button type="button" className="im-contact-share im-icon"
@@ -2156,9 +2155,7 @@ function Messenger() {
               </div>
               <div className="im-profile-actions">
                 <button className="im-primary" onClick={() => void startChat(contact)} disabled={busy === contact.id || (contact.id !== guideContactId && !canStartContactChat(contact))} data-testid="im-start-chat"><MessageCircle size={16} aria-hidden="true" />{contact.kind === "human" ? translate("messenger.contact.openLocalChat") : translate("message.send.label")}</button>
-                {canForkAgent(contact) && <button type="button" className="im-secondary im-fork-action" data-testid="im-contact-fork"
-                  onClick={() => setProfile({ id: contact.id, initialSection: "fork" })}><GitFork size={16} aria-hidden="true" />
-                  {translate(contact.connectionType === "a2a" ? "agentprofile.fork.linked" : "agentprofile.fork.open")}</button>}
+                <AgentForkAction contact={contact} onOpen={() => setProfile({ id: contact.id, initialSection: "fork" })} />
                 <button className="im-secondary" onClick={() => setContactEditor(contact)} data-testid="im-edit-contact">{translate("messenger.contact.editIdentity")}</button>
                 {contact.kind === "agent" && <button className="im-text-button" onClick={() => setProfileId(contact.id)} data-testid="im-agent-profile-open">{translate("messenger.contact.agentSettings")}<ChevronRight size={14} aria-hidden="true" /></button>}
               </div>
