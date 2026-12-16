@@ -11,6 +11,7 @@ import { syncNativeServices, nativeSource } from './native-services.mjs';
 import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
+import { directoryContactName } from './desktop-directory.mjs';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
@@ -402,7 +403,7 @@ export async function createPersonalServer(options = {}) {
         .map(contact => messenger.publicContact(contact))
         .filter(contact => /^[A-Za-z0-9_-]{1,128}$/.test(contact.id) && contact.name?.trim())
         .slice(0, 100)
-        .map(contact => ({ id: contact.id, name: contact.name.trim().slice(0, 80), description: '',
+        .map(contact => ({ id: contact.id, name: directoryContactName(store, contact) || 'Agent', description: '',
           status: (contact.availability || 'unknown').slice(0, 40),
           ...(state.avatarAppearances === true && { appearance: sharedAppearance(contact) }) }));
       const receipt = await friends.act({ action: 'mobile-source-discover', actorCode, sourceId: source.sourceId,

@@ -879,7 +879,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 ## 私人会话整理
 
-已登录的原生 Friends 快照包含 `desktopDirectory[]`。每个来源提供 `id/name/online`、已有聊天路由的 `agents` ID、`contacts`、`connections` 与 `chats`。联系人和连接仅含 `id/kind/name`。会话增加 `updatedAt/readSequence/readBaseline`。只有原有工作区授权可以读取正文、访问草稿或执行请求。
+已登录的原生 Friends 快照包含 `desktopDirectory[]`。每个来源提供 `id/name/online`、已有聊天路由的 `agents` ID、`contacts`、`connections` 与 `chats`。联系人和连接仅含 `id/kind/name`。会话增加 `updatedAt/readSequence/readBaseline`，私聊通过 `peerKind` 区分人与 Agent。只有原有工作区授权可以读取正文、访问草稿或执行请求。
 
 `mobile-source-publish` 成功时的 `desktopGeneration` 表示支持桌面目录，首次为 null。来源桌面通过 `desktop-directory-publish` 提交 `actorCode/sourceId/previous/generation/batch/rows/complete`。每批最多 100 项，从 0 连续递增，非末批传满 100 项。服务核对来源设备和旧版本，最后一批才整体替换，冲突返回 409。空末批可清空。旧服务不返回能力字段，客户端沿用原有 Agent 索引。
 

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
-import { desktopRows, publishDesktopRows } from './desktop-directory.mjs';
+import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
 import { createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
@@ -496,7 +496,7 @@ export function createMobileCompanion({
   const catalog = () => (config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
     .map(availableAgent).filter(Boolean).slice(0, 100).map(contact => {
       const info = messenger.publicContact(contact);
-      return { id: info.id, name: info.name, description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
+      return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
         canShare: config.allowSharing && info.binding?.type === 'local' && ['codex', 'pi'].includes(info.binding.localAgentId),
         ...(config.allowSharing && groupSharing?.canShareMobile(contact) && { canShareToGroup: true }) };
@@ -526,7 +526,7 @@ export function createMobileCompanion({
           historyVersion = hash;
         }
       }
-      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), title: (thread.title?.trim() || requireAgent(agentId).name).slice(0, 80),
+      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
     }).sort((first, second) => first.id.localeCompare(second.id));
   }

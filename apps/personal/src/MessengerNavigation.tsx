@@ -264,10 +264,8 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   };
   const awaitingRegistration = (chat: ConversationEntry) =>
     Boolean(syncedKey(chat) && chat.preferenceReady === false && !preference(chat));
-  // An old local ID is a migration candidate, never a second authority for an account row.
-  const useDevicePin = (chat: ConversationEntry) => !(accountDirectory && syncedKey(chat));
   const pinnedOnDevice = new Set(pins);
-  const pinnedIds = new Set(allConversations.filter(chat => preference(chat)?.pinned ?? (useDevicePin(chat) && pinnedOnDevice.has(chat.id))).map(chat => chat.id));
+  const pinnedIds = new Set(allConversations.filter(chat => preference(chat)?.pinned ?? pinnedOnDevice.has(chat.id)).map(chat => chat.id));
   const compare = (a: ConversationEntry, b: ConversationEntry) => organization?.ordered
     ? organization.compare(a.preferenceKey, b.preferenceKey, a.updatedAt || 0, b.updatedAt || 0)
     : (b.updatedAt || 0) - (a.updatedAt || 0);
@@ -309,7 +307,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   const accountPins = chats.filter(chat => preference(chat)?.pinned).sort(compare);
   const localPins = pins.flatMap(id => {
     const chat = byId.get(id);
-    return chat && useDevicePin(chat) && !preference(chat) ? [chat] : [];
+    return chat && !preference(chat) ? [chat] : [];
   });
   const pinned = [...accountPins, ...localPins];
   const recent = chats.filter(chat => filter === "attention" || !pinnedIds.has(chat.id)).sort(compare);
@@ -352,21 +350,24 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   // Older builds could pin locally before the signed-in snapshot or source
   // registration arrived. Import only a row that resolves in this account.
   // A persisted false (including an unpin on another device) always wins.
-  const attempted = useRef(new Set<string>());
+  // A failed write already triggered a fresh read. Wait for the next successful
+  // snapshot before trying again, keeping the old pin visible in the meantime.
+  const failedSnapshot = useRef<unknown>(null);
   const importing = useRef(false);
   useEffect(() => {
     if (!organization?.ordered || !organization.actorCode || importing.current || organization.pending.size) return;
+    if (failedSnapshot.current === organization.latestPreferences()) return;
     const eligible = new Map(allConversations.map(chat => [chat.id, chat]));
     for (const id of [...(accountDirectory ? pins : storedPins.ids)].reverse()) {
       const chat = eligible.get(id);
       if (!chat || chat.preferenceReady === false || !organization.available(chat.preferenceKey)) continue;
       const key = chat.preferenceKey;
-      const claim = JSON.stringify([organization.actorCode, key]);
-      if (attempted.current.has(claim) || organization.preferences?.has(key)) continue;
-      attempted.current.add(claim);
+      if (organization.preferences?.has(key)) continue;
       importing.current = true;
-      void organization.update(key, "pinned", true).then(saved => {
-        if (saved) removeDevicePin(id);
+      void organization.update(key, "pinned", true).then(() => {
+        const latest = organization.latestPreferences();
+        if (latest?.some(item => item.key === key)) removeDevicePin(id);
+        else failedSnapshot.current = latest;
       }).finally(() => { importing.current = false; });
       break;
     }

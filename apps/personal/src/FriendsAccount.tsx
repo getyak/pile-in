@@ -26,7 +26,10 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
     void account.refresh();
     const stopWatch = liveBrowser || watchBrowserAuth ? startBrowserFriendsWatch(account, liveBrowser) : undefined;
     const unsubscribe = keepFresh ? desktopBridge()?.onChanged(change => {
-      if (change?.friendsAccountChanged) void account.refresh({ fresh: true });
+      if (change?.friendsAccountChanged) {
+        account.invalidateSession();
+        void account.refresh({ fresh: true });
+      }
     }) : undefined;
     const refresh = () => { void account.refresh(); };
     const timer = keepFresh ? window.setInterval(() => void account.refresh({ background: true }), 10000) : undefined;

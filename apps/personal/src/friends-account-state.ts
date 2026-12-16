@@ -153,6 +153,14 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    invalidateSession() {
+      // A trusted host transition supersedes both the cached profile and
+      // in-flight readers, even if the new session is temporarily unreachable.
+      browserAuthEpoch++;
+      version++;
+      pending = undefined;
+      publish(null);
+    },
     setBrowserAuthPending(active: boolean) {
       if (browserAuthPending === active) return;
       browserAuthPending = active;

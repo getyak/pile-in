@@ -1768,7 +1768,8 @@ function Messenger() {
       const key = `workspace/${source.id}/${row.id}`;
       if (routedKeys.has(key)) return [];
       return [{ id: key, preferenceKey: key, testId: `im-desktop-chat-${source.id}-${row.id}`, title: row.name,
-        kind: row.kind === "group" ? "group" : "agent", updatedAt: row.updatedAt, searchTerms: source.name,
+        kind: row.kind === "group" ? "group" : row.peerKind, updatedAt: row.updatedAt, searchTerms: source.name,
+        contact: row.peerKind && { name: row.name, color: "teal", kind: row.peerKind },
         fallback: translate("contacts.desktop.sourceOnly", { source: source.name }), selected: false,
         readSequence: row.readSequence, unreadCount: conversationReading.unreadCount(key, row.readSequence, row.readBaseline),
         onOpen: () => setSourceNotice({ account: ownedWorkspaceAccount, source: source.id, name: row.name }) }];

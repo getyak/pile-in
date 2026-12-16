@@ -43,16 +43,25 @@ try {
     assert.ok(!JSON.stringify(state.desktopDirectory).includes('private.example.test'));
     const page = await browser.newPage({ viewport: { width: 1200, height: 780 } });
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => {
+    await page.addInitScript(({ id, migrate }) => {
+      if (migrate && !sessionStorage.getItem('seeded')) {
+        localStorage.setItem('agentstudio.messenger.pins', JSON.stringify([id]));
+        sessionStorage.setItem('seeded', 'true');
+        window.failMigration = true;
+      }
       window.agentStudioPersonal = {
         onChanged: () => () => {}, onCommand: () => () => {},
         request: async ({ path, method, body }) => {
+          if (window.failMigration && body?.action === 'conversation-preferences-set' && body.key.endsWith('/' + id)) {
+            window.failedWrite = true;
+            return { status: 502, body: { error: { code: 'friends_service_unavailable' } } };
+          }
           if (window.offlineFixture && path === '/api/friends') return { status: 502, body: { error: { code: 'friends_service_unavailable' } } };
           const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
           return { status: response.status, body: response.status === 204 ? null : await response.json() };
         },
       };
-    });
+    }, { id: chat.id, migrate: name === 'first' });
     return { api, page, url, id: chat.id, source: state.localOwnedWorkspaceId, account: owner.profile.code };
   }
   const a = await desktop('first'), b = await desktop('second');
@@ -63,10 +72,20 @@ try {
   const focus = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await Promise.all([a.page.goto(a.url), b.page.goto(b.url)]);
   await expect(b.page.getByTestId(remote)).toBeVisible();
-  await a.page.getByTestId('im-pin-' + a.id).click();
+  await expect.poll(() => a.page.evaluate(() => window.failedWrite)).toBe(true);
+  await expect(a.page.getByTestId('im-pinned').getByTestId('im-chat-' + a.id)).toBeVisible();
+  await a.page.evaluate(() => { window.failMigration = false; });
+  await focus(a.page);
+  await expect.poll(async () => (await b.api('friends')).conversationPreferences.some(p => p.key === key && p.pinned),
+    { timeout: 15000 }).toBe(true);
   await expect(a.page.getByTestId('im-pinned').getByTestId('im-chat-' + a.id)).toBeVisible();
   await focus(b.page);
   await expect(b.page.getByTestId('im-pinned').getByTestId(remote)).toBeVisible();
+  for (const filter of ['agent', 'human', 'all']) {
+    await b.page.getByTestId('im-filter-toggle').click();
+    await b.page.getByTestId('im-filter-' + filter).click();
+    await expect(b.page.getByTestId(remote)).toHaveCount(filter === 'agent' ? 0 : 1);
+  }
   await b.page.getByTestId(remote).click({ button: 'right' });
   await b.page.getByTestId('im-menu-mark-unread').click();
   await expect.poll(async () => (await a.api('friends')).conversationReads.find(item => item.key === key)?.manualUnread).toBe(true);

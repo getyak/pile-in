@@ -5,7 +5,7 @@ import type { ThreadSummary } from "./types";
 import { useI18n } from "./use-i18n";
 
 type Person = { id: string; name: string; kind: "human" | "agent" };
-type Chat = { id: string; name: string; kind: "direct" | "group"; updatedAt: number; readSequence: number; readBaseline: number };
+type Chat = { id: string; name: string; kind: "direct" | "group"; peerKind?: "human" | "agent"; updatedAt: number; readSequence: number; readBaseline: number };
 export type DesktopSource = {
   id: string; name: string; online: boolean; agents: string[]; contacts: Person[]; chats: Chat[];
   connections: { id: string; name: string; kind: "mcp" | "a2a" }[];

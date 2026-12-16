@@ -3,8 +3,24 @@ import { assistantReadPosition } from './unread.mjs';
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const label = value => typeof value === 'string' && !/(?:[a-z]+:\/\/|[\\/]|[\x00-\x1f\x7f])/i.test(value)
-  ? value.trim().slice(0, 80) : '';
+  ? value.trim().slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').trimEnd() : '';
 const count = n => Number.isSafeInteger(n) && n >= 0;
+
+// A connector without a custom label may use the hostname (or "host 的工具")
+// as its name. Apply this check before truncation, including derived DM names.
+export function directoryName(value, connection) {
+  const fallback = connection?.type === 'mcp' ? 'MCP' : 'A2A';
+  if (!connection) return label(value);
+  let host;
+  try { host = new URL(connection.url).hostname.toLowerCase(); } catch { /* No URL for some native integrations. */ }
+  if (host && typeof value === 'string' && value.toLowerCase().includes(host)) return fallback;
+  return label(value) || fallback;
+}
+
+export function directoryContactName(store, contact, value = contact.name) {
+  const binding = contact.binding;
+  return directoryName(value, binding?.type === 'connection' ? store.get('connection', binding.connectionId) : undefined);
+}
 
 // Only display metadata crosses this boundary. In particular a connection name
 // can default to its URL, and a legacy task title can contain the user's prompt.
@@ -14,26 +30,28 @@ export function desktopRows(store, routed) {
   for (const person of store.list('contact')) {
     if (person.id === 'self' || !validId(person.id) || person.externalGuest || person.groupLegacy ||
         !['agent', 'human'].includes(person.kind)) continue;
-    const name = label(person.name);
+    const name = directoryContactName(store, person);
     if (!name) continue;
-    names.set(person.id, name);
+    names.set(person.id, { name, kind: person.kind });
     rows.push({ kind: person.kind, id: person.id, name });
   }
   for (const connection of store.list('connection')) {
     if (!validId(connection.id)) continue;
     const kind = connection.type === 'mcp' ? 'mcp' : 'a2a';
-    rows.push({ kind, id: connection.id, name: label(connection.name) || kind.toUpperCase() });
+    rows.push({ kind, id: connection.id, name: directoryName(connection.name, connection) });
   }
   for (const thread of store.list('thread')) {
     if (routed.has(thread.id) || !validId(thread.id) || !['direct', 'group'].includes(thread.kind) ||
         thread.purpose || thread.sharedAgent || thread.federatedAgentScope || thread.friendAgentGrant ||
         thread.taskTeam?.finishedAt) continue;
     const members = (thread.memberIds ?? []).filter(id => id !== 'self');
-    const name = thread.kind === 'direct' && members.length === 1 ? names.get(members[0]) : label(thread.title);
+    const peer = thread.kind === 'direct' && members.length === 1 ? names.get(members[0]) : undefined;
+    const name = thread.kind === 'direct' ? (members.length === 1 ? peer?.name :
+      label(members.map(id => names.get(id)?.name).filter(Boolean).join(' ↔ '))) : label(thread.title);
     if (!name) continue;
     const { readSequence, readBaseline } = assistantReadPosition(store, thread);
     rows.push({ kind: thread.kind, id: thread.id, name, updatedAt: Math.max(0, Date.parse(thread.updatedAt) || 0),
-      readSequence, readBaseline });
+      readSequence, readBaseline, ...(thread.kind === 'direct' && { peerKind: peer?.kind ?? 'agent' }) });
   }
   return rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
 }
@@ -88,9 +106,11 @@ export class DesktopDirectory {
       const { kind, id, name, updatedAt, readSequence, readBaseline } = row;
       const thread = kind === 'direct' || kind === 'group';
       const category = thread ? 'chat' : ['agent', 'human'].includes(kind) ? 'contact' : ['mcp', 'a2a'].includes(kind) ? 'connection' : null;
-      if (!category || Object.keys(row).length !== (thread ? 6 : 3) ||
+      if (!category || Object.keys(row).length !== (kind === 'direct' ? 7 : thread ? 6 : 3) ||
+          kind === 'direct' && !['agent', 'human'].includes(row.peerKind) ||
           thread && (!count(updatedAt) || !count(readSequence) || !count(readBaseline) || readBaseline > readSequence)) throw this.invalid();
       const item = { kind, id, name };
+      if (kind === 'direct') item.peerKind = row.peerKind;
       if (thread) {
         const prior = this.thread(owner, source, id);
         Object.assign(item, { updatedAt, readSequence, readBaseline: Math.min(readSequence, prior?.readBaseline ?? readBaseline) });
