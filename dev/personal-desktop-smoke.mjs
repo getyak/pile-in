@@ -68,7 +68,9 @@ const waitCompleted = async (id, artifactCount = 1) => {
   let thread;
   await expect.poll(async () => {
     thread = await request(`/threads/${id}`);
-    return ["completed", "blocked", "failed", "unknown", "cancelled"].includes(thread.status);
+    // The previous run may still be marked complete while the next send is accepted.
+    if (thread.status === "completed") return thread.artifacts.length >= artifactCount;
+    return ["blocked", "failed", "unknown", "cancelled"].includes(thread.status);
   }, { timeout: 20_000, intervals: [100, 250, 500] }).toBe(true);
   verify(thread.status === "completed" && thread.artifacts.length === artifactCount, `local task completes with ${artifactCount} artifact(s)`);
   verify(thread.runs.every((run) => run.mode === "local" && (!run.chosenExecutor || run.chosenExecutor === "local")), "every synthetic run stays local; no AI execution");
@@ -221,10 +223,41 @@ try {
 
   await page.getByTestId("im-new").click(); await page.getByTestId("im-new-notes").click();
   await page.getByTestId("im-attach").setInputFiles({ name: "reading-notes.md", mimeType: "text/markdown", buffer: Buffer.from("# 20 分钟阅读安排\n\n合成验收资料。准备2分钟，阅读16分钟，记录2分钟。") });
-  await sendThroughUI("整理这份合成阅读安排。");
+  const probe = "整理这份合成阅读安排。";
+  await sendThroughUI(probe);
   const sampleId = new URL(page.url()).searchParams.get("thread");
   const sample = await waitCompleted(sampleId);
   metadata.local = { threadId: sampleId, status: sample.status, artifacts: sample.artifacts };
+  // Never overwrite a rich clipboard or return its contents to the test process.
+  const restore = await application.evaluateHandle(async ({ clipboard }, probe) => {
+    // macOS exposes the separate Find pasteboard even when the general one is empty.
+    const items = await clipboard.read();
+    if (items.length > 1 || items.some(item => item.types.some(type => type !== "text/plain" && type !== "electron application/findtext"))) return false;
+    const previous = await clipboard.readText();
+    if (previous === probe) return false;
+    return async () => {
+      if (await clipboard.readText() !== probe) return;
+      if (previous) await clipboard.writeText(previous);
+      else clipboard.clear();
+    };
+  }, probe);
+  if (await restore.evaluate(fn => Boolean(fn))) {
+    const session = await page.context().newCDPSession(page);
+    try {
+      // Keep the real window hidden. Chromium still requires document focus for copy.
+      await session.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const message = page.getByTestId("im-message").filter({ hasText: probe }).first();
+      await message.hover();
+      await message.getByTestId("im-message-copy").click();
+      await expect.poll(() => application.evaluate(async ({ clipboard }, probe) => await clipboard.readText() === probe, probe)).toBe(true);
+      verify(await page.evaluate(() => navigator.clipboard.readText().then(() => false, e => e.name === "NotAllowedError")),
+        "message copy writes the original text while renderer clipboard reads stay denied");
+    } finally {
+      await restore.evaluate(fn => fn());
+      await session.detach();
+    }
+  } else console.log("SKIP message copy to preserve the current clipboard");
+  await restore.dispose();
   let reader = await openLatestReader();
   await expect(reader).toContainText("20 分钟阅读安排");
   await exportArtifact(sample.artifacts[0]);

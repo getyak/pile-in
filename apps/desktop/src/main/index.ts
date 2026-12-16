@@ -1104,12 +1104,16 @@ if (!gotLock) {
       !quitting && !switchingWorkspace && Boolean(mainWindow && contents === mainWindow.webContents &&
         isMainFrame && url && isOwnUrl(url));
     if (personalMode) session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
-      permission === "media" && details.mediaType === "audio" && fromChatDocument(contents, details.isMainFrame, details.requestingUrl) &&
-      (process.platform !== "darwin" || systemPreferences.getMediaAccessStatus("microphone") === "granted"));
+      fromChatDocument(contents, details.isMainFrame, details.requestingUrl) &&
+      (permission === "clipboard-sanitized-write" ||
+        (permission === "media" && details.mediaType === "audio" &&
+          (process.platform !== "darwin" || systemPreferences.getMediaAccessStatus("microphone") === "granted"))));
     session.defaultSession.setPermissionRequestHandler((contents, permission, respond, details) => {
       if (!personalMode) { respond(permission === "notifications"); return; }
+      if (!fromChatDocument(contents, details.isMainFrame, details.requestingUrl)) { respond(false); return; }
+      if (permission === "clipboard-sanitized-write") { respond(true); return; }
       if (permission !== "media" || !("mediaTypes" in details) || details.mediaTypes?.length !== 1 ||
-          details.mediaTypes[0] !== "audio" || !fromChatDocument(contents, details.isMainFrame, details.requestingUrl)) {
+          details.mediaTypes[0] !== "audio") {
         respond(false);
         return;
       }
