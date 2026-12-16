@@ -104,7 +104,7 @@ type AgentEvent =
 
 What the bridge does with each event:
 
-- `message`: posts an `m.text` from the agent ghost, then each attachment: the bridge downloads it (up to 25 MiB) and posts an `m.image` (for `image/*`) or `m.file`; one it can't fetch becomes a link. `from_user`/`via` and `history` become content keys clients read (see [matrix-events.md](matrix-events.md)); with `ts`, the message keeps its original time.
+- `message`: posts an `m.text` from the agent ghost, then each attachment: the bridge downloads it (up to 25 MiB) and posts an `m.image` (for `image/*`) or `m.file`; one it can't fetch becomes a link. Media downloads (including avatars) allow the configured agent origin, including its local port, or a public HTTP(S) destination. Other private origins are not fetched. Redirects from the configured agent must stay on that origin. The bridge uses a direct connection without ambient proxies, cookies or an HTTPS downgrade. `from_user`/`via` and `history` become content keys clients read (see [matrix-events.md](matrix-events.md)); with `ts`, the message keeps its original time.
 - `drafts`: posts an `m.notice` with content key `com.agentstudio.drafts` and marks the task answered.
 - `approval_request`: creates the approval through the API, then posts an `m.text` with content key `com.agentstudio.approval`.
 - `approval_cancel`: cancels the approval.

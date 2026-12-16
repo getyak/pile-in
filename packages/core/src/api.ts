@@ -102,7 +102,9 @@ export class ApiClient {
 
   get baseUrl(): string {
     const b = typeof this.opts.baseUrl === "function" ? this.opts.baseUrl() : this.opts.baseUrl;
-    return b.replace(/\/+$/, "");
+    let end = b.length;
+    while (end > 0 && b[end - 1] === "/") end--;
+    return b.slice(0, end);
   }
 
   // ---- session state -------------------------------------------------------

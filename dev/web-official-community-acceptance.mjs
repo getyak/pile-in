@@ -34,9 +34,12 @@ const allocatePort = async () => {
 const welcomePath = '/api/friends/matrix-web/welcome-session';
 const leases = [];
 const relay = (req, res, target) => {
-  const path = new URL(req.url, target);
-  if (path.origin !== target) { res.writeHead(403).end(); return; }
-  const upstream = request(path, { method: req.method, headers: req.headers }, response => {
+  const upstreamOrigin = new URL(target);
+  if (upstreamOrigin.hostname !== '127.0.0.1' || upstreamOrigin.protocol !== 'http:' || !upstreamOrigin.port ||
+      !req.url?.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) return res.writeHead(403).end();
+  const path = new URL(req.url, upstreamOrigin);
+  const upstream = request({ hostname: '127.0.0.1', port: upstreamOrigin.port,
+    path: path.pathname + path.search, method: req.method, headers: req.headers }, response => {
     res.writeHead(response.statusCode, response.headers);
     // Chromium may evict an out-of-process iframe's response body before Playwright can read it.
     // Observe the same bytes at the loopback proxy and retain only the fields needed for assertions.

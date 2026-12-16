@@ -696,10 +696,11 @@ test('Windows shell-script helpers refuse what cmd.exe would rewrite', () => {
   assert.equal(quoteWindowsArgument('back\\slash'), '"back\\slash"');
   assert.equal(windowsShellCommandLine('C:\\a b\\shim.cmd', ['--version']), '""C:\\a b\\shim.cmd" "--version""');
   const triple = windowsShellSpawn('C:\\a b\\shim.cmd', ['--version'], { ComSpec: 'C:\\Windows\\system32\\cmd.exe' });
-  assert.equal(triple.command, 'C:\\Windows\\system32\\cmd.exe');
+  const systemRoot = process.platform === 'win32' ? process.env.SystemRoot : 'C:\\Windows';
+  assert.equal(triple.command, systemRoot + '\\system32\\cmd.exe');
   assert.deepEqual(triple.args, ['/d', '/v:off', '/s', '/c', '""C:\\a b\\shim.cmd" "--version""']);
   assert.equal(triple.options.windowsVerbatimArguments, true);
-  assert.equal(windowsShellSpawn('x.cmd', [], {}).command, 'cmd.exe');
+  assert.equal(windowsShellSpawn('x.cmd', [], { ComSpec: 'custom.exe' }).command, triple.command);
 });
 
 test('a .cmd shim receives its arguments unchanged through cmd.exe', { skip: process.platform !== 'win32' }, async t => {

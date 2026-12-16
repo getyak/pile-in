@@ -26,13 +26,14 @@ export type AskQuoteOptions = {
   maxGapMs?: number;
 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@([^\s@]+)$/;
 const PHONE_RE = /^\+?[\d\s().\-]+$/;
 
 /** True for a display name that is just a phone number or an email address. */
 export function isContactAddressOnly(name: string): boolean {
   const n = name.trim();
-  if (EMAIL_RE.test(n)) return true;
+  const domain = EMAIL_RE.exec(n)?.[1];
+  if (domain && domain.indexOf(".", 1) >= 0 && domain.indexOf(".", 1) < domain.length - 1) return true;
   if (PHONE_RE.test(n)) return (n.match(/\d/g)?.length ?? 0) >= 5;
   return false;
 }

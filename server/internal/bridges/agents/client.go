@@ -117,6 +117,7 @@ func (ac *AgentClient) tokenHash() []byte {
 func (ac *AgentClient) target() *eventTarget {
 	return &eventTarget{
 		AgentID:       ac.agentID(),
+		BaseURL:       ac.snapshot().BaseURL,
 		OwnerMXID:     ac.login.UserMXID.String(),
 		Send:          ac.sendAsGhost,
 		SendFile:      ac.sendFile,
@@ -553,7 +554,8 @@ func (ac *AgentClient) GetChatInfo(_ context.Context, _ *bridgev2.Portal) (*brid
 }
 
 func (ac *AgentClient) userInfo() *bridgev2.UserInfo {
-	info := ac.snapshot().Info
+	snapshot := ac.snapshot()
+	info := snapshot.Info
 	name := info.Name
 	ui := &bridgev2.UserInfo{Name: &name}
 	if info.AvatarURL == "" {
@@ -563,7 +565,7 @@ func (ac *AgentClient) userInfo() *bridgev2.UserInfo {
 		ui.Avatar = &bridgev2.Avatar{
 			ID: networkid.AvatarID(avatarURL),
 			Get: func(ctx context.Context) ([]byte, error) {
-				return ac.conn.downloadAvatar(ctx, avatarURL)
+				return ac.conn.downloadAvatar(ctx, snapshot.BaseURL, avatarURL)
 			},
 		}
 	}
@@ -640,12 +642,8 @@ func (c *Connector) displayName(ctx context.Context, mxid id.UserID) string {
 }
 
 // downloadFile fetches an agent's attachment (up to 25 MiB) and its type.
-func (c *Connector) downloadFile(ctx context.Context, fileURL string) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	resp, err := c.HTTP.Do(req)
+func (c *Connector) downloadFile(ctx context.Context, baseURL, fileURL string) ([]byte, string, error) {
+	resp, err := agentMedia(ctx, baseURL, fileURL)
 	if err != nil {
 		return nil, "", err
 	}
@@ -670,12 +668,8 @@ func (c *Connector) downloadFile(ctx context.Context, fileURL string) ([]byte, s
 	return data, strings.TrimSpace(mimeType), nil
 }
 
-func (c *Connector) downloadAvatar(ctx context.Context, avatarURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, avatarURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.HTTP.Do(req)
+func (c *Connector) downloadAvatar(ctx context.Context, baseURL, avatarURL string) ([]byte, error) {
+	resp, err := agentMedia(ctx, baseURL, avatarURL)
 	if err != nil {
 		return nil, err
 	}

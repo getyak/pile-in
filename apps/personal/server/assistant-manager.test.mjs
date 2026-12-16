@@ -1211,8 +1211,22 @@ test('background refresh and persistence failures do not become unhandled reject
   });
   const dir = await mkdtemp(join(ROOT, 'background-failure-')),
     moduleURL = new URL('./assistant-manager.mjs', import.meta.url).href;
-  const program = `import{AssistantManager}from${JSON.stringify(moduleURL)};let unhandled=0;process.on('unhandledRejection',()=>unhandled++);const m=new AssistantManager({dataDir:${JSON.stringify(join(dir, 'personal'))},home:${JSON.stringify(dir)},env:{PATH:''}});await m.ready;m.refresh=async()=>{throw Error('ENOSPC')};await m.snapshot();m.persist=async()=>{throw Error('ENOSPC')};m.persistBackground();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));console.log(JSON.stringify({unhandled,error:m.source.error}));await m.close().catch(()=>{});`;
-  const result = await runChild(process.execPath, ['--input-type=module', '-e', program], {
+  const program = `import {join} from 'node:path';
+    const {AssistantManager} = await import(process.argv[1]);
+    const home = process.argv[2];
+    let unhandled = 0;
+    process.on('unhandledRejection', () => unhandled++);
+    const m = new AssistantManager({dataDir: join(home, 'personal'), home, env: {PATH:''}});
+    await m.ready;
+    m.refresh = async () => { throw Error('ENOSPC'); };
+    await m.snapshot();
+    m.persist = async () => { throw Error('ENOSPC'); };
+    m.persistBackground();
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    console.log(JSON.stringify({ unhandled, error: m.source.error }));
+    await m.close().catch(() => {});`;
+  const result = await runChild(process.execPath, ['--input-type=module', '-e', program, moduleURL, dir], {
     capture: true,
     timeoutMs: 5000
   });

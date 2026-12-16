@@ -120,11 +120,14 @@ const windowsShellScript = (command, platform) => platform === 'win32' && /\.(cm
 const windowsShellArgument = (value) => typeof value === 'string' && !WINDOWS_SHELL_UNSAFE.test(value);
 const quoteWindowsArgument = (value) => '"' + value.replace(/(\\*)$/, '$1$1') + '"';
 const windowsShellCommandLine = (command, args) => '"' + [command, ...args].map(quoteWindowsArgument).join(' ') + '"';
-const windowsShellSpawn = (command, args, env = process.env) => {
+const windowsShellSpawn = (command, args) => {
   if (![command, ...args].every(windowsShellArgument)) throw new LocalAgentError('windows_shell_argument_unsupported');
   const line = windowsShellCommandLine(command, args);
   if (line.length > WINDOWS_SHELL_LINE_LIMIT) throw new LocalAgentError('windows_shell_argument_unsupported');
-  return { command: env.ComSpec || 'cmd.exe', args: ['/d', '/v:off', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
+  // Do not let an assistant's environment select the command interpreter.
+  const root = process.platform === 'win32' ? process.env.SystemRoot : 'C:\\Windows';
+  if (!root || !/^[a-z]:\\[a-z0-9 _-]+$/i.test(root)) throw new LocalAgentError('spawn_failed');
+  return { command: root + '\\system32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', line], options: { windowsVerbatimArguments: true } };
 };
 // cmd.exe owns the child process tree, so terminating it cannot be confirmed to stop the assistant.
 const windowsTreeKill = (pid) => { execFile('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true }, () => {}); };
@@ -265,7 +268,7 @@ function run(command, args, deps, { cwd, input = '', signal, probe = false, onLi
     const abort = () => stop('cancelled');
     let shell = null;
     if (wrapper) {
-      try { shell = windowsShellSpawn(command, args, deps.env); }
+      try { shell = windowsShellSpawn(command, args); }
       catch (error) { failure = error instanceof LocalAgentError ? error.code : 'spawn_failed'; finish(null); return; }
     }
     try {
