@@ -25,10 +25,13 @@ export type UpdateRelease = {
 
 type ReleaseAsset = { name?: unknown; state?: unknown; digest?: unknown; browser_download_url?: unknown; size?: unknown };
 
-function verifiedArchive(assets: ReleaseAsset[], version: string, arch: string, signed: boolean): UpdateRelease["archive"] | undefined {
+type UpdateProfile = "compatibility" | "core";
+
+function verifiedArchive(assets: ReleaseAsset[], version: string, arch: string, signed: boolean, profile: UpdateProfile): UpdateRelease["archive"] | undefined {
   const suffix = `-${version}-macOS-${arch}${signed ? "-update" : ""}.zip`;
+  const names = profile === "core" ? ["Pile-In-Core" + suffix] : ["Pile-In" + suffix, "AgentRoom" + suffix];
   for (const asset of assets) {
-    if (asset?.state !== "uploaded" || (asset.name !== "Pile-In" + suffix && asset.name !== "AgentRoom" + suffix)) continue;
+    if (asset?.state !== "uploaded" || typeof asset.name !== "string" || !names.includes(asset.name)) continue;
     const assetPath = `/download/v${version}/${asset.name}`;
     const url = asset.browser_download_url;
     if (url !== releasesPage + assetPath && url !== legacyReleasesPage + assetPath) continue;
@@ -39,7 +42,7 @@ function verifiedArchive(assets: ReleaseAsset[], version: string, arch: string, 
   }
 }
 
-export function selectUpdate(value: unknown, current: string, arch: string, canInstall: boolean): UpdateRelease | undefined {
+export function selectUpdate(value: unknown, current: string, arch: string, canInstall: boolean, profile: UpdateProfile = "compatibility"): UpdateRelease | undefined {
   const installed = versionParts(current);
   if (!installed || !["arm64", "x64"].includes(arch) || !Array.isArray(value)) return;
   let chosen: UpdateRelease | undefined;
@@ -54,8 +57,8 @@ export function selectUpdate(value: unknown, current: string, arch: string, canI
     const firstDifference = parts.findIndex((part, index) => part !== highest[index]);
     if (firstDifference < 0 || parts[firstDifference]! < highest[firstDifference]!) continue;
 
-    const signed = verifiedArchive(release.assets, version, arch, true);
-    const archive = signed ?? (!canInstall ? verifiedArchive(release.assets, version, arch, false) : undefined);
+    const signed = verifiedArchive(release.assets, version, arch, true, profile);
+    const archive = signed ?? (!canInstall ? verifiedArchive(release.assets, version, arch, false, profile) : undefined);
     if (!archive) continue;
     highest = parts;
     chosen = { version, manual: !canInstall, archive };
@@ -63,7 +66,7 @@ export function selectUpdate(value: unknown, current: string, arch: string, canI
   return chosen;
 }
 
-export async function findUpdate(current: string, arch: string, canInstall: boolean) {
+export async function findUpdate(current: string, arch: string, canInstall: boolean, profile: UpdateProfile = "compatibility") {
   const response = await fetch(releasesAPI, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "Pile-In-Desktop" },
     redirect: "error", signal: AbortSignal.timeout(15_000),
@@ -78,7 +81,7 @@ export async function findUpdate(current: string, arch: string, canInstall: bool
   }
   const releases: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   if (!Array.isArray(releases)) throw new Error("Invalid releases response");
-  return selectUpdate(releases, current, arch, canInstall);
+  return selectUpdate(releases, current, arch, canInstall, profile);
 }
 
 export async function downloadUpdate(archive: UpdateRelease["archive"], path: string, cancel: AbortSignal) {

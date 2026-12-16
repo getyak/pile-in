@@ -26,6 +26,9 @@ import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceI
 import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Bootstrap, Contact, Connection, Integrations, LocalAgent, Run } from "./types";
 
+declare const __PILE_IN_CORE__: boolean;
+const showNativeProviders = typeof __PILE_IN_CORE__ === "undefined" || !__PILE_IN_CORE__;
+
 const PROVIDERS: { id: PersonalServiceId; name: string; descriptionId: MessageId; icon: string }[] = [
   { id: "grokbot", name: "Grok Bot", descriptionId: "connections.provider.grokbot", icon: grokIcon },
   { id: "muse", name: "Muse", descriptionId: "connections.provider.muse", icon: museIcon },
@@ -432,7 +435,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(item => customRow(item));
   const current = flow?.progress;
 
-  const providers = PROVIDERS.map(provider => {
+  const providers = (showNativeProviders ? PROVIDERS : []).map(provider => {
     const instances = (catalog?.instances || []).filter(item => item.service === provider.id);
     const connected = instances.some(item => item.status === "ready" && item.connectionId);
     const InstanceGroup = instances.length > 2 ? "details" : "div";
@@ -583,7 +586,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         <button type="button" data-testid="personal-jump-servers" onClick={event => jumpTo(event.currentTarget, "connections-servers-title")}><Link2 size={17} aria-hidden="true" />{t("connections.entry.address")}<ChevronRight size={14} aria-hidden="true" /></button>
       </div>
       <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-mac" onClick={event => jumpTo(event.currentTarget, "connections-mac-title")}>{t("connections.entry.manageLocal")}</button>
-      <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-services" onClick={event => jumpTo(event.currentTarget, "connections-agents-title")}>{t("connections.entry.connectServices")}</button>
+      {showNativeProviders && <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-services" onClick={event => jumpTo(event.currentTarget, "connections-agents-title")}>{t("connections.entry.connectServices")}</button>}
     </section>
     <section className="integration-section" aria-labelledby="connections-mac-title">
       <div className="integration-section-heading"><h3 id="connections-mac-title" tabIndex={-1} data-testid="personal-local-runtime-heading">{t("runs.details.assistantName")}</h3><button className="text-button" data-testid="personal-integrations-refresh" disabled={Boolean(busy)} onClick={() => void perform("refresh", () => reload(true), false)}><RefreshCw size={14} className={busy === "refresh" ? "working" : ""} />{t("sharing.connection.retry")}</button></div>
@@ -598,14 +601,15 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         data-testid="personal-connect-runner">{t("connections.local.runnerSetup")}<ArrowUpRight size={14} aria-hidden="true" /></a>}
     </section>
 
-    <section className="integration-section" aria-labelledby="connections-agents-title">
+    {showNativeProviders && <section className="integration-section" aria-labelledby="connections-agents-title">
       <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1}>{t("connections.section.personalAgents")}</h3></div>
       <p className="integration-intro">{t("connections.services.intro")}</p>
       {!nativeAvailable && <p className="integration-note">{t("connections.services.macNote")}</p>}
       {providers.map(item => item.row)}
       {missing}
       {login}
-    </section>
+    </section>}
+    {!showNativeProviders && login}
 
     <section className="integration-section" aria-labelledby="connections-servers-title">
       <div className="integration-section-heading"><h3 id="connections-servers-title" tabIndex={-1} data-testid="personal-connections-heading-remote">{t("connections.entry.address")}</h3></div>

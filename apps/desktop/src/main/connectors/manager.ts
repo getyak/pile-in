@@ -90,6 +90,8 @@ export type ConnectorsEnv = {
   openExternalInWindow: boolean;
 };
 
+export const nativeConnectorsEnabled = true;
+
 export function connectorsEnvFromProcess(env = process.env): ConnectorsEnv {
   return {
     port: Number(env.AGENTSTUDIO_CONNECTOR_PORT || 18401),

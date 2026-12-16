@@ -6,6 +6,10 @@ import { defineConfig } from "electron-vite";
 import { build as buildVite } from "vite";
 import { isBuiltin } from "node:module";
 import pkg from "./package.json";
+import { connectorProfile, connectorModules } from "./connector-build.mjs";
+
+const profile = connectorProfile();
+const core = profile === "core";
 import { desktopSource } from "../../dev/desktop-test-env.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -25,6 +29,7 @@ const friendsRuntimeFiles = ["decisions.mjs", "decision-views.mjs", "friends-cli
 // loaded with loadFile in production; it never loads remote code.
 export default defineConfig({
   main: {
+    resolve: { alias: core ? { "./connectors/manager": resolve(__dirname, "src/main/core-connectors.ts") } : {} },
     // Also correct when Electron is started on the bundle file directly.
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
@@ -53,9 +58,11 @@ export default defineConfig({
         for (const file of bundledRuntimeFiles) this.addWatchFile(resolve(__dirname, "../personal/server", file));
         this.addWatchFile(resolve(__dirname, "src/main/worker.mjs"));
       },
-      async writeBundle({ dir }) {
+      async writeBundle({ dir }, bundle) {
+        const ids = Object.values(bundle).flatMap(chunk => chunk.type === "chunk" ? Object.keys(chunk.modules) : []);
+        const modules = connectorModules(ids, profile);
         const mainOutput = dir || resolve(__dirname, "out/main");
-        writeFileSync(resolve(mainOutput, "build-info.json"), JSON.stringify(buildInfo, null, 2));
+        writeFileSync(resolve(mainOutput, "build-info.json"), JSON.stringify({ ...buildInfo, connectorProfile: profile, connectorModules: modules }, null, 2));
         copyFileSync(resolve(__dirname, "resources/icon.png"), resolve(mainOutput, "app-icon.png"));
         const output = resolve(mainOutput, "personal");
         mkdirSync(output, { recursive: true });
@@ -130,6 +137,7 @@ export default defineConfig({
     } } },
   },
   renderer: {
+    define: { __PILE_IN_CORE__: JSON.stringify(core) },
     root: resolve(__dirname, "src/renderer"),
     plugins: [react()],
     // Dev server stays on loopback like the rest of the local stack.

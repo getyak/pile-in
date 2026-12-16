@@ -8,13 +8,16 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { inspectMacSigning, loadMacSigning, macSigningOptions } from "./macos-signing.mjs";
+import { connectorProfile, verifyConnectorBuild } from "./connector-build.mjs";
 import { desktopSource } from "../../dev/desktop-test-env.mjs";
 
 if (process.platform !== "darwin") throw new Error("Build this local macOS app on a Mac.");
 const directory = dirname(fileURLToPath(import.meta.url));
+const profile = connectorProfile();
 const signing = await loadMacSigning();
 const notaryProfile = process.env.AGENTROOM_MAC_NOTARY_PROFILE;
 const releaseKeychain = process.env.AGENTROOM_MAC_RELEASE_KEYCHAIN;
+if (notaryProfile && profile !== "core") throw new Error("Notarization requires a Core package");
 if (notaryProfile && signing.identity === "-") throw new Error("Distribution requires a pinned Developer ID Application certificate.");
 const require = createRequire(import.meta.url);
 const pkg = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
@@ -56,6 +59,7 @@ try {
   const app = join(stage, "app");
   await mkdir(app);
   await cp(buildDir, join(app, "out"), { recursive: true });
+  verifyConnectorBuild(join(app, "out"), profile);
   await writeFile(join(app, "package.json"), JSON.stringify({
     name: "agentstudio", productName: "AgentRoom", version: pkg.version,
     private: true, main: "out/main/index.js",
@@ -98,6 +102,7 @@ try {
   if (notaryProfile) execFileSync("/usr/bin/xcrun", ["stapler", "validate", updateBundle], { stdio: "pipe" });
   const ui = await readFile(join(updateBundle, "Contents/Resources/app/out/renderer/personal/index.html"));
   const receipt = {
+    connectorProfile: profile,
     bundle, electron: electronVersion, arch: process.arch,
     ...signatureReceipt, hardenedRuntime: Boolean(notaryProfile), notarized: Boolean(notaryProfile),
     uiEntrySha256: createHash("sha256").update(ui).digest("hex"),

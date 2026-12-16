@@ -21,6 +21,8 @@ on:
       - 'dev/release-mac.mjs'
       - 'dev/sign-mac-release.sh'
       - 'apps/desktop/package-mac.mjs'
+      - 'apps/desktop/connector-build.mjs'
+      - 'apps/desktop/electron.vite.config.ts'
       - 'apps/desktop/macos-signing.mjs'
       - 'apps/desktop/src/main/update-release.ts'
 
@@ -37,6 +39,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     env:
+      PILE_IN_CONNECTORS: core
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
@@ -106,6 +109,7 @@ jobs:
     timeout-minutes: 65
     environment: macos-release
     env:
+      PILE_IN_CONNECTORS: core
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       RELEASE_REVISION: ${{ needs.validate-tag.outputs.revision }}
       RELEASE_TAG: ${{ needs.validate-tag.outputs.tag }}

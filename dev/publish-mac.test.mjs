@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { connectorModules, connectorProfile, verifyConnectorBuild } from '../apps/desktop/connector-build.mjs';
+import { coreProfile, resolveWorkspaceProfile } from '../apps/desktop/src/main/workspace-profile.ts';
 import { macRelease, verifyReleaseFiles, verifyGitHubAssets, waitForCreatedRelease } from './publish-mac.mjs';
-import { downloadUpdate, legacyReleasesPage, releasesPage } from '../apps/desktop/src/main/update-release.ts';
+import { selectUpdate, downloadUpdate, legacyReleasesPage, releasesPage } from '../apps/desktop/src/main/update-release.ts';
 
 const revision = 'a'.repeat(40);
 const version = '0.2.0-alpha.7';
 const tag = `v${version}`;
-const asset = `AgentRoom-${version}-macOS-arm64-update.zip`;
+const asset = `Pile-In-Core-${version}-macOS-arm64-update.zip`;
 const sha256 = content => createHash('sha256').update(content).digest('hex');
 
 function manifest(archive) {
-  return { version, sourceRef: revision, asset, sha256: sha256(archive), architecture: 'arm64',
+  return { connectorProfile: 'core', version, sourceRef: revision, asset, sha256: sha256(archive), architecture: 'arm64',
     signing: 'certificate', notarized: true, hardenedRuntime: true };
 }
 
@@ -39,6 +41,10 @@ test('an update must match the tag source, name, size, digest, signature and not
   const files = await verifyReleaseFiles(folder, target, revision);
   assert.deepEqual(files.map(file => file.name).sort(), ['SHA256SUMS.txt', asset, 'release.json'].sort());
   await assert.rejects(verifyReleaseFiles(folder, target, 'b'.repeat(40)), /provenance/);
+  for (const connectorProfile of [undefined, 'compatibility']) {
+    await writeFile(join(folder, 'release.json'), JSON.stringify({ ...info, connectorProfile }));
+    await assert.rejects(verifyReleaseFiles(folder, target, revision), /provenance/);
+  }
   await writeFile(join(folder, 'release.json'), JSON.stringify({ ...info, notarized: false }));
   await assert.rejects(verifyReleaseFiles(folder, target, revision), /provenance/);
   await writeFile(join(folder, 'release.json'), JSON.stringify(info));
@@ -53,6 +59,14 @@ test('GitHub must report all uploaded assets and the public update must be selec
     browser_download_url: `${legacyReleasesPage}/download/${tag}/${file.name}` }));
   const release = { tag_name: tag, prerelease: true, draft: false, assets };
   assert.doesNotThrow(() => verifyGitHubAssets(release, target, files, false));
+  for (const install of [true, false]) {
+    assert.equal(selectUpdate([release], '0.1.0-alpha.1', 'arm64', install), undefined);
+    assert.equal(selectUpdate([release], '0.1.0-alpha.1', 'arm64', install, 'core').version, version);
+    const oldAssets = assets.map(item => ({ ...item, name: item.name.replace('Pile-In-Core', 'AgentRoom'),
+      browser_download_url: item.browser_download_url.replace('Pile-In-Core', 'AgentRoom') }));
+    assert.equal(selectUpdate([{ ...release, assets: oldAssets }], '0.1.0-alpha.1', 'arm64', install, 'core'), undefined);
+    assert.equal(selectUpdate([{ ...release, assets: oldAssets }], '0.1.0-alpha.1', 'arm64', install).version, version);
+  }
   const renamedAssets = assets.map(item => ({
     ...item, browser_download_url: `${releasesPage}/download/${tag}/${item.name}`,
   }));
@@ -98,4 +112,48 @@ test('waits for the authenticated release listing to expose a just-created draft
   const actual = await waitForCreatedRelease(() => responses.shift(), async ms => { waits.push(ms); });
   assert.equal(actual, draft);
   assert.deepEqual(waits, [2000, 2000]);
+});
+
+test('Core cannot include connector chunks or stale driver files', async t => {
+  assert.throws(() => connectorProfile('typo'), /Invalid/);
+  for (const name of ['manager', 'grokbot', 'drivers', 'cueweb', 'new-provider']) {
+    const ids = ['/src/main/connectors/' + name + '.ts'];
+    assert.throws(() => connectorModules(ids, 'core'), /Unexpected/);
+    assert.deepEqual(connectorModules(ids, 'compatibility'), [name + '.ts']);
+  }
+  const out = await mkdtemp(join(tmpdir(), 'connector-build-'));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  await mkdir(join(out, 'main'));
+  const write = (connectorProfile, connectorModules) => writeFile(join(out, 'main/build-info.json'),
+    JSON.stringify({ connectorProfile, connectorModules }));
+  await write('compatibility', []);
+  assert.throws(() => verifyConnectorBuild(out, 'core'), /profile/);
+  await write('core', ['drivers.ts']);
+  assert.throws(() => verifyConnectorBuild(out, 'core'), /inventory/);
+  await write('core', ['types.ts']);
+  verifyConnectorBuild(out, 'core');
+  await writeFile(join(out, 'main/stale.js'), 'globalThis.__agentstudio = {}');
+  assert.throws(() => verifyConnectorBuild(out, 'core'), /connector code/);
+});
+
+test('Core reuses ordinary chats but never opens a profile with saved native services', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'connector-profile-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profile = resolveWorkspaceProfile(root, {}, []);
+  await mkdir(profile.personalData, { recursive: true });
+  await writeFile(join(profile.personalData, 'history'), 'saved chat');
+  assert.equal(coreProfile(profile), profile);
+  for (const folder of [profile.userData, join(profile.userData, 'personal-services')]) {
+    await mkdir(folder, { recursive: true });
+    const bin = join(folder, 'connectors.bin');
+    await writeFile(bin, 'sealed');
+    const separate = coreProfile(profile);
+    assert.equal(separate.userData, join(profile.userData, 'pile-in-core'));
+    assert.equal(separate.personalData, join(separate.userData, 'personal'));
+    assert.equal(await readFile(bin, 'utf8'), 'sealed');
+    await rm(bin);
+  }
+  await mkdir(join(profile.userData, 'pile-in-core'));
+  assert.notEqual(coreProfile(profile).personalData, profile.personalData);
+  assert.equal(await readFile(join(profile.personalData, 'history'), 'utf8'), 'saved chat');
 });
