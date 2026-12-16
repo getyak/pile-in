@@ -150,6 +150,11 @@ try {
   } });
   assert.equal(response.status(), 201);
   const isolated = await response.json();
+  const alternate = await page.request.post(new URL('/api/model-profiles', page.url()).href, {
+    data: { sourceId: isolated.id, model: 'river' },
+  });
+  assert.equal(alternate.status(), 201);
+  const alternateId = (await alternate.json()).id;
   await ui('dsh-switch').click();
   await ui('dsh-choose-' + isolated.id).click();
   await expect(ui('dsh-boundary')).toContainText(otherURL);
@@ -165,8 +170,20 @@ try {
   await ui('dsh-choose-' + isolated.id).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('separate-narrow');
+  // Fail chat opening after the contact was saved. Retry the first profile
+  // after the same failure on a different profile, without creating it twice.
+  const failChat = route => route.request().method() === 'POST' ? route.abort('failed') : route.continue();
+  await page.route('**/api/chats', failChat);
+  await ui('dsh-save').click();
+  await expect(ui('dsh-error')).toBeVisible();
+  await ui('dsh-choose-' + alternateId).click();
+  await ui('dsh-save').click();
+  await expect(ui('dsh-error')).toBeVisible();
+  await page.unroute('**/api/chats', failChat);
+  await ui('dsh-choose-' + isolated.id).click();
   await ui('dsh-save').click();
   await expect(ui('dsh-switch')).toContainText('orchid');
+  assert.equal(personal.store.list('contact').filter(c => c.binding?.modelProfileId === isolated.id).length, 1);
   assert.equal(personal.store.require('contact', original.id).binding.modelProfileId, second.id);
   await send('NEW_CHAT_MARKER');
   const delivered = received.filter(item => item.port === separate.address().port);

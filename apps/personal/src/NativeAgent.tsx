@@ -35,7 +35,7 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [continueAgent, setContinueAgent] = useState(false);
-  const fresh = useRef<{ profile: string; handle: string; clientId: string; agent?: Contact } | undefined>(undefined);
+  const fresh = useRef(new Map<string, { handle: string; clientId: string; agent?: Contact }>());
   const saved = useRef<Contact | undefined>(undefined);
   const handle = useRef(contact?.handle || "agent-" + key().slice(0, 12));
   const submitting = useRef(false);
@@ -87,10 +87,11 @@ export function NativeAgent({ contact, onSaved, onClose }: {
       if (separate) {
         // One DM per Agent. A new identity leaves the old Agent and all of its
         // chats, role, group memberships and grants on the original connection.
-        if (fresh.current?.profile !== modelProfileId) {
-          fresh.current = { profile: modelProfileId, handle: "agent-" + key().slice(0, 12), clientId: key() };
+        let request = fresh.current.get(modelProfileId);
+        if (!request) {
+          request = { handle: "agent-" + key().slice(0, 12), clientId: key() };
+          fresh.current.set(modelProfileId, request);
         }
-        const request = fresh.current;
         request.agent ??= await api<Contact>("/contacts", {
           kind: "agent", name: modelName.slice(0, 80), handle: request.handle, clientId: request.clientId,
           binding: { type: "local", localAgentId: "dsh", modelProfileId },
