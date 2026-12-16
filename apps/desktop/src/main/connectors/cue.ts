@@ -5,7 +5,7 @@
 // agent has a main task, its conversation; AgentRoom reads it with
 // task.listMessages and talks with task.sendMessage / task.confirmAction.
 
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { askPrompt, parseDrafts, truncate, HISTORY_ON_CONNECT, MAX_TEXT, type AgentEvent, type AgentInfo, type Attachment, type Choice, type InboundMessage } from "./protocol";
 import { UnknownApprovalError, type AvatarImage, type Connector, type ConnectorState, type Emitter, type Trace } from "./types";
 
@@ -491,7 +491,9 @@ export class CueConnector implements Connector {
   }
 }
 
-/** A stable key for one API key, to share a client between its agents without keeping the key in a map key. */
+// A client map only lives for this process. Do not produce a credential
+// fingerprint that can be correlated between launches.
+const clientMapKey = randomBytes(32);
 export function cueAccountKey(apiKey: string): string {
-  return createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+  return createHmac("sha256", clientMapKey).update(apiKey).digest("hex");
 }

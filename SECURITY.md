@@ -10,6 +10,13 @@ Pile In holds sensitive things: your chats, your agents' approvals, and the sign
 
 We aim to acknowledge a report within 3 working days and to agree on a fix and disclosure date with you. We'll credit you in the release notes unless you'd rather not be named.
 
+## Offline avatar rendering
+
+Compatibility builds keep Chromium web security and an isolated, non-persistent
+session for local avatar rendering. The desktop suite exercises the resource
+allowlist in `avatar-source.node.test.ts` and client key isolation in
+`connectors.node.test.ts`. No personal service login is needed for these checks.
+
 ## Scope
 
 The default personal workspace also includes its SQLite records and AES-GCM file vault, fixed personal IPC and owned utility, accepted-run snapshots, artifact/tool capabilities, preview isolation, and opt-in Tailscale device/node endpoints. See [architecture](docs/architecture.md) and [detailed design](docs/detailed-design.md).

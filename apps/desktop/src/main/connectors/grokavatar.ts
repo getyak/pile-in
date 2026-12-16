@@ -7,7 +7,9 @@
 // the bot's mask tinted with its color. Without the app (or if its code
 // changed), there is no mask and the caller shows the Grok Bot icon instead.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { avatarSource } from "./avatar-source";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { BrowserWindow, nativeImage } from "electron";
@@ -125,24 +127,29 @@ export function avatarExportNames(common: Record<string, unknown>, platform: Rec
  * the Grok Bot icon.
  */
 async function makeShapes(assets: string): Promise<{ shapes: Record<string, string>; colors: Record<string, string> }> {
-  const pick = (prefix: string) => {
-    const f = readdirSync(assets).find((x) => x.startsWith(prefix) && x.endsWith(".js"));
-    if (!f) throw new Error(`${prefix}*.js not found in Grok Bot`);
-    return encodeURI(`file://${join(assets, f)}`);
-  };
+  const source = avatarSource(assets);
   const win = new BrowserWindow({
     show: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: false, partition: "agentstudio-grokbot-shapes" },
+    webPreferences: {
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+      partition: "agentstudio-grokbot-shapes-" + randomUUID(),
+    },
   });
+  const contents = win.webContents;
+  const session = contents.session;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    // The page may only read the app's files; nothing goes to the network.
-    win.webContents.session.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data):/.test(d.url) }));
-    await win.loadURL("data:text/html,<html></html>");
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+    contents.on("will-navigate", event => event.preventDefault());
+    session.setPermissionRequestHandler((_webContents, _permission, respond) => respond(false));
+    session.setPermissionCheckHandler(() => false);
+    session.webRequest.onBeforeRequest((details, reply) => reply({ cancel: !source.allows(details.url) }));
+    session.protocol.handle("https", request => source.response(request.url));
+    await win.loadURL(source.page);
     const result = (await Promise.race([
       win.webContents.executeJavaScript(`(async () => {
-        const c = await import(${JSON.stringify(pick("index.eager-common-"))});
-        const p = await import(${JSON.stringify(pick("index.eager-platform-"))});
+        const c = await import(${JSON.stringify(source.pick("index.eager-common-"))});
+        const p = await import(${JSON.stringify(source.pick("index.eager-platform-"))});
         const names = (${avatarExportNames.toString()})(c, p);
         const pad = 4, size = ${SIZE} - pad * 2;
         const shapes = {};
@@ -171,6 +178,7 @@ async function makeShapes(assets: string): Promise<{ shapes: Record<string, stri
     return result;
   } finally {
     clearTimeout(timeout);
+    session.protocol.unhandle("https");
     win.destroy();
   }
 }
