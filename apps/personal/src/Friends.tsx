@@ -131,6 +131,9 @@ export type FriendsState = {
   desktopDirectory?: import("./DesktopDirectory").DesktopSource[];
   localOwnedWorkspaceId?: string;
   localHistorySync?: boolean;
+  accountIMProtocol?: number;
+  localAccountIM?: boolean;
+  accountSyncFailed?: boolean;
   requestActors?: boolean;
   friendJoinActor?: boolean;
   socialProfile?: SocialProfile;

@@ -136,7 +136,7 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
       <div className="web-owned-source-heading">
         <h3>{source.name}</h3>
         <small>{t("webworkspace.source.publishedAt")} <time dateTime={source.updatedAt}>{sourceDate().format(new Date(source.updatedAt))}</time></small>
-        {!desktop && state?.mobileSourceRetirement && <button type="button" className="web-button" disabled={removing}
+        {!desktop && source.id !== "pile-in-account" && state?.mobileSourceRetirement && <button type="button" className="web-button" disabled={removing}
           data-testid="web-owned-source-remove" aria-label={t("webworkspace.source.revoke.aria", { name: source.name })} aria-expanded={selected === source.id}
           onClick={() => { setSelected(selected === source.id ? undefined : source.id); setRemoveError(false); }}>{t("webworkspace.source.revoke.action")}</button>}
       </div>
@@ -149,7 +149,7 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
           onClick={() => void retire(source.id)}>{removing ? t("webworkspace.source.revoke.pending") : t("webworkspace.source.revoke.confirm")}</button>
       </div>}
       {source.agents.length === 0 ? <p>{t("webworkspace.source.empty.agents")}</p> : <ul className="web-owned-agent-list">
-        {[...source.agents].sort((a, b) => slot(`directory/${source.id}/${a.id}`) - slot(`directory/${source.id}/${b.id}`)).map(agent => {
+        {source.agents.filter(agent => agent.id !== "pile-in-dialog").sort((a, b) => slot(`directory/${source.id}/${a.id}`) - slot(`directory/${source.id}/${b.id}`)).map(agent => {
           const pin = organization.directory.get(`directory/${source.id}/${agent.id}`);
           return <li key={agent.id} data-testid="web-owned-agent" data-agent-id={agent.id} data-status={agent.status}>
           <span className="friends-portrait-label">

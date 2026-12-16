@@ -215,7 +215,7 @@ export async function createPersonalServer(options = {}) {
   for (const file of ['contact-labels.mjs', 'contact-label-name.mjs']) {
     build.serverFiles[file] = digest(await readFile(new URL('./' + file, import.meta.url), 'utf8'));
   }
-  for (const file of ['friends-client.mjs', 'friends-service.mjs', 'friends-drafts.mjs', 'friends-live-activities.mjs', 'friends-managed-matrix.mjs', 'friends-groups.mjs', 'friends-dining.mjs', 'friends-agent-host.mjs', 'friends-account.mjs', 'friends-provider.mjs', 'agent-card-host.mjs', 'agent-card-sharing.mjs', 'paired-runner-service.mjs', 'mobile-companion.mjs', 'mobile-run-live-activity.mjs', 'workspace-agent-chats.mjs', 'friends-mobile-sources.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs', 'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'friends-mobile-push.mjs']) {
+  for (const file of ['account-im.mjs', 'friends-client.mjs', 'friends-service.mjs', 'friends-drafts.mjs', 'friends-live-activities.mjs', 'friends-managed-matrix.mjs', 'friends-groups.mjs', 'friends-dining.mjs', 'friends-agent-host.mjs', 'friends-account.mjs', 'friends-provider.mjs', 'agent-card-host.mjs', 'agent-card-sharing.mjs', 'paired-runner-service.mjs', 'mobile-companion.mjs', 'mobile-run-live-activity.mjs', 'workspace-agent-chats.mjs', 'friends-mobile-sources.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs', 'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'friends-mobile-push.mjs']) {
     build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
   }
   for (const file of ['agent-call-permissions.mjs', 'friend-agent-roster.mjs', 'federated-agent-directory.mjs', 'federated-agent-host.mjs', 'federated-agent-utility.mjs', 'caller-project-result.mjs', 'pi-isolation.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'matrix-own-agent.mjs']) build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
@@ -397,7 +397,7 @@ export async function createPersonalServer(options = {}) {
       const source = previous ?? { id: key, owner: actorCode, sourceId: 'mac-' + randomUUID() };
       if (!previous) store.put('setting', source);
       const sourceName = hostname().replace(/\.local$/i, '').slice(0, 80) || 'Mac';
-      if (state.accountWorkspaceAccess === true) startAccountWorkspace(actorCode, sourceName);
+      if (state.accountWorkspaceAccess === true) startAccountWorkspace(actorCode, sourceName, state.accountIMProtocol === 1);
       const agents = store.list('contact').filter(contact => canPublishFriendCard(contact) && contact.binding &&
         (contact.added !== false || contact.binding.type === 'local' && contact.availability === 'ready'))
         .map(contact => messenger.publicContact(contact))
@@ -815,14 +815,21 @@ export async function createPersonalServer(options = {}) {
       },
     });
   }
-  function startAccountWorkspace(ownerCode, sourceName) {
+  function startAccountWorkspace(ownerCode, sourceName, supported) {
     if (mobileCompanion || mobileStatus !== 'disabled') return;
     const key = 'account-owned-workspace';
     const prior = store.get('setting', key);
     if (prior && (prior.ownerCode !== ownerCode || prior.origin !== friends.origin)) return;
-    const { sourceId } = prior ?? store.put('setting', { id: key, sourceId: randomUUID(), ownerCode, origin: friends.origin });
-    mobileCompanion = makeMobileCompanion(null, { sourceId, sourceName, ownerCode,
-      syncHistory: prior?.syncHistory === true });
+    // Fresh desktop workspaces contain only the generated welcome. Existing
+    // local data requires a separate migration decision bound to this owner and origin.
+    const guideId = store.get('setting', 'workspace-guide')?.threadId;
+    const fresh = !prior && supported && options.accountIM === true && store.list('thread').every(thread =>
+      !thread.kind || thread.id === guideId && thread.messages.length === 1 && thread.messages[0].role === 'assistant');
+    const workspace = prior ?? store.put('setting', { id: key, sourceId: randomUUID(), ownerCode, origin: friends.origin,
+      ...(fresh && { accountIM: true, syncHistory: true }) });
+    mobileCompanion = makeMobileCompanion(null, { sourceId: workspace.sourceId, sourceName, ownerCode,
+      accountIM: supported && workspace.accountIM === true,
+      syncHistory: workspace.syncHistory === true && (!workspace.accountIM || supported) });
     void mobileCompanion.listen();
   }
   try {
@@ -865,7 +872,8 @@ export async function createPersonalServer(options = {}) {
           const state = await friends.state();
           const localOwnedWorkspaceId = state.auth?.signedIn ? mobileCompanion?.ownedSourceId() : undefined;
           const localHistorySync = localOwnedWorkspaceId && !configuredMobileCompanion && state.ownedHistoryProtocol === 1 ? mobileCompanion.historySync() : undefined;
-          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync }));
+          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync, localAccountIM: mobileCompanion?.accountIM(),
+            accountSyncFailed: !!localOwnedWorkspaceId && mobileCompanion.accountSyncFailed() }));
         }
         if (method === 'POST') {
           const { expectedProfileCode, ...body } = await readJSON(request);
@@ -875,8 +883,14 @@ export async function createPersonalServer(options = {}) {
                 expectedProfileCode !== workspace.ownerCode || workspace.ownerCode !== friends.session?.profileCode ||
                 body.sourceId !== workspace.sourceId || mobileCompanion.ownedSourceId() !== workspace.sourceId ||
                 workspace.origin !== friends.origin || body.origin !== workspace.origin) invalid(t('servercore.friends.workspaceRequest'));
-            store.put('setting', { ...workspace, syncHistory: body.enabled });
-            mobileCompanion.setHistorySync(body.enabled);
+            const accountIM = body.enabled && body.accountIM === true;
+            if (accountIM) {
+              const current = await friends.state();
+              if (current.accountIMProtocol !== 1 || current.profile?.code !== workspace.ownerCode ||
+                  mobileCompanion?.ownedSourceId() !== workspace.sourceId) invalid(t('servercore.friends.workspaceRequest'));
+            }
+            store.put('setting', { ...workspace, syncHistory: body.enabled, accountIM });
+            mobileCompanion.setHistorySync(body.enabled, accountIM);
             return json(response, 200, { enabled: body.enabled });
           }
           if (ownedWorkspaceActions.has(body.action)) {

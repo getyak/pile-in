@@ -130,8 +130,62 @@ try {
   await a.page.reload();
   await expect(a.page.getByTestId('im-chat-' + a.id)).toBeVisible();
   await expect(a.page.getByTestId('im-pin-' + a.id)).toHaveAttribute('aria-pressed', 'false');
+  // Upgrade both installations with explicit migration consent. The existing
+  // working directory and local thread identities stay independent.
+  for (const d of [a, b]) {
+    await d.api('friends', { action: 'local-history-sync', expectedProfileCode: d.account,
+      origin: friends.origin, sourceId: d.source, enabled: true, accountIM: true });
+  }
+  await expect.poll(async () => {
+    const state = await b.api('friends');
+    return state.ownedAgentThreads.threads.filter(item => item.accountKind === 'human').length;
+  }, { timeout: 20000 }).toBe(2);
+  const scope = { actorCode: a.account, sourceId: 'pile-in-account', agentId: 'pile-in-scout', threadId: 'scout' };
+  const read = d => d.api('friends', { action: 'owned-history-read', ...scope });
+  await expect.poll(async () => (await read(a)).thread.messages.length).toBe(1);
+  for (const d of [a, b]) {
+    const state = await d.api('friends');
+    assert.equal(state.ownedAgentThreads.threads.filter(row => row.title === 'Scout').length, 1);
+    assert.ok(!state.desktopDirectory.some(source => source.chats.some(chat => chat.name === 'Scout')));
+    await d.page.reload();
+    const row = d.page.getByTestId('im-owned-chat-pile-in-account-scout');
+    await expect(row).toHaveCount(1);
+    await row.click();
+    await expect(d.page.getByTestId('web-owned-workspace-chat')).toHaveAttribute('data-thread-id', 'scout');
+    await expect(d.page.getByTestId('im-desktop-source-only')).toHaveCount(0);
+  }
+  const send = { action: 'owned-workspace-send-enqueue', ...scope, text: 'Synthetic cross-device test', clientId: crypto.randomUUID() };
+  await a.api('friends', send);
+  await b.api('friends', send);
+  const received = (await read(b)).thread.messages;
+  assert.equal(received.filter(row => row.outgoingClientId === send.clientId).length, 1);
+  await focus(b.page);
+  await expect(b.page.getByTestId('web-owned-chat-message').last()).toContainText(send.text, { timeout: 12000 });
+  await expect.poll(() => hosts.flatMap(host => host.store.list('thread')).flatMap(thread =>
+    thread.messages.filter(message => message.text === send.text)).length, { timeout: 12000 }).toBe(1);
+  await a.page.getByTestId('im-execution-thread').click();
+  await expect(a.page.getByTestId('im-message-input')).toBeVisible();
+  // An unrepresentable reply must never erase the last complete history.
+  const original = hosts[0].store.require('setting', 'workspace-guide');
+  const local = hosts[0].store.require('thread', a.id);
+  const human = { actorCode: a.account, sourceId: a.source, threadId: local.id, agentId: 'pile-in-dialog' };
+  const readHuman = () => b.api('friends', { action: 'owned-history-read', ...human });
+  const humanBefore = await readHuman();
+  const freshGuide = hosts[0].store.require('thread', original.threadId);
+  hosts[0].store.put('thread', { ...freshGuide, messages: [...freshGuide.messages, {
+    id: 'good', role: 'assistant', text: 'Still available', createdAt: new Date().toISOString(),
+  }] });
+  hosts[0].store.put('thread', { ...local, messages: [...local.messages, {
+    id: 'oversize', role: 'assistant', text: 'x'.repeat(181000), createdAt: new Date().toISOString(),
+  }] });
+  await a.api('friends', { action: 'local-history-sync', expectedProfileCode: a.account,
+    origin: friends.origin, sourceId: a.source, enabled: true, accountIM: true });
+  await expect.poll(async () => (await a.api('friends')).accountSyncFailed).toBe(true);
+  await expect.poll(async () => (await read(b)).thread.messages.some(row => row.text === 'Still available')).toBe(true);
+  assert.equal((await readHuman()).version, humanBefore.version);
+  assert.equal((await read(b)).thread.messages.filter(row => row.outgoingClientId === send.clientId).length, 1);
   assert.deepEqual(errors, []);
-  console.log('PASS two desktop hosts, account directory, pin/unpin, read marker, recovery after 502');
+  console.log('PASS two desktop hosts, directory, pins, read, recovery, one Scout, durable sends, local controls and oversized history');
 } finally {
   await browser?.close();
   for (const host of hosts) await host.close();

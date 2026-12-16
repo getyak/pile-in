@@ -1623,6 +1623,18 @@ final class RoomStore {
                   agents.contains(where: { $0.id == agent.id }) else { return nil }
         }
         let relay = accountWorkspaceRoutes[agent.id]
+        if agent.id == "pile-in-account/pile-in-scout" {
+            // The account guide always has an indexed conversation. Opening
+            // a new thread on a particular Mac would fork it.
+            let key = "workspace/pile-in-account/scout"
+            let sessionID = accountSessionID
+            if accountWorkspaceIndex[key] == nil, let current = account {
+                await refreshAccountGuideIndex(current)
+            }
+            guard sessionID == accountSessionID, let thread = accountWorkspaceIndex[key],
+                  accountWorkspaceAllows(thread) else { return nil }
+            return relayChat(thread)
+        }
         if let route = agentRoutes[agent.id], let transport = source(route.sourceId),
            onlineSources.contains(route.sourceId) || relay == nil {
             let epoch = sourceHistoryEpochs[route.sourceId]
@@ -1641,6 +1653,16 @@ final class RoomStore {
         return await perform(default: nil) {
             let thread = try await self.accountWorkspaceThread(.open(clientID: UUID().uuidString), route: relay, account: current)
             return self.retainAccountWorkspaceThread(thread, route: relay)
+        }
+    }
+
+    private func refreshAccountGuideIndex(_ current: AccountCredentials) async {
+        let sessionID = accountSessionID
+        let service = FriendsTransport(http: http, origin: current.origin)
+        if let index = try? await service.action(RoomAccountWorkspaceThreadIndex.self, "owned-agent-thread-index",
+            token: current.token, fields: ["actorCode": current.profile.code]),
+           !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token {
+            applyAccountWorkspaceIndex(index)
         }
     }
 
@@ -6716,7 +6738,7 @@ final class RoomStore {
                                      pairingOrigin: pairingOrigin, paired: false, accountWorkspace: relay != nil))
             }
             guard !paired.contains(published.id) || relay != nil else { continue }
-            for agent in published.agents {
+            for agent in published.agents where agent.id != "pile-in-dialog" {
                 let id = published.id + "/" + agent.id
                 let connectionStatus = published.connectionStatus
                 let status = connectionStatus == "online" && !agent.status.isEmpty && agent.status != "ready"

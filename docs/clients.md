@@ -1,5 +1,7 @@
 # Clients: screens, behaviour and test ids
 
+启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Scout 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口为 `im-execution-thread`。同步未完成显示 `im-account-history-error`。
+
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
 ## Personal desktop Agent DMs

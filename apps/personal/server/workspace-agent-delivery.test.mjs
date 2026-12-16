@@ -9,7 +9,7 @@ import { Messenger } from './messenger.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { PersonalWorker } from './runtime.mjs';
 import { APIError, PersonalStore } from './store.mjs';
-import { createWorkspaceAgentChats } from './workspace-agent-chats.mjs';
+import { audienceVersion, createWorkspaceAgentChats } from './workspace-agent-chats.mjs';
 
 const scope = { ownerCode: 'owner-fixture', sourceId: 'mac-fixture' };
 const agentId = 'agent_claude';
@@ -25,12 +25,12 @@ async function fixture(t) {
     await rm(directory, { recursive: true, force: true });
   });
   const changes = [];
-  function open(status) {
+  function open(status, accountIM = false) {
     store = new PersonalStore(directory);
     const messenger = new Messenger(store);
     messenger.sync(inventory(status));
     store.put('contact', { ...store.require('contact', agentId), added: true });
-    const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents: new Set([agentId]),
+    const chats = createWorkspaceAgentChats({ store, messenger, accountIM: () => accountIM, selectedAgents: new Set([agentId]),
       appendMessage: (thread, body, options) => messenger.appendMessage(thread, body, input => ({ ...input, attachments: [] }), 'self', options),
       onThreadChanged: (threadId, dispatched) => changes.push({ threadId, dispatched }),
       missing: () => new APIError(404, 'missing', 'Conversation unavailable'), durableSendScope: () => scope });
@@ -217,4 +217,26 @@ for (const expiry of ['after the claim response', 'during the SQLite write']) te
     clearTimeout(timeout);
     await worker.stop();
   }
+});
+
+test('private dialog delivery is fenced by membership and any guest publication, including retired rooms', async t => {
+  const f = await fixture(t);
+  const { chats, messenger } = f.open('configured', true);
+  f.store.put('contact', { id: 'person', name: 'Alex', kind: 'human', color: 'blue' });
+  const group = messenger.createChat({ kind: 'group', memberIds: [agentId, 'person'], title: 'Private' });
+  const request = { agentId: 'pile-in-dialog', clientId: randomUUID(), threadId: group.id, text: 'Private input',
+    audience: audienceVersion(group) };
+  assert.equal(chats.threadAgent(group), request.agentId);
+  f.store.put('thread', { ...group, version: group.version + 1 });
+  assert.throws(() => chats.receiveDurableSend(request, assertFreshGrant), { status: 404 });
+  f.store.put('thread', group);
+  f.store.put('play_room', { id: 'publication', threadId: group.id, state: 'published' });
+  assert.equal(chats.threadAgent(group), null);
+  assert.throws(() => chats.receiveDurableSend(request, assertFreshGrant), { status: 404 });
+  f.store.put('play_room', { id: 'publication', threadId: group.id, closedAt: new Date().toISOString() });
+  assert.equal(chats.threadAgent(group), null);
+  f.store.delete('play_room', 'publication');
+  assert.equal(chats.threadAgent({ ...group, messages: [{ groupShareId: 'old-share' }] }), null);
+  assert.equal(chats.threadAgent({ ...group, runs: [{ sharedGroup: { id: 'old-share' } }] }), null);
+  assert.equal(f.store.require('thread', group.id).messages.length, 0);
 });

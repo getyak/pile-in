@@ -1,3 +1,4 @@
+import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -9,7 +10,7 @@ import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
-import { createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
+import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { createOwnedRoomApprovals, originalOnly } from './owned-workspace-approval.mjs';
 import { maximumOwnedApprovalPreviews } from './owned-workspace-relay.mjs';
@@ -269,6 +270,7 @@ export function createMobileCompanion({
   let catalogTask, catalogTimer, catalogQueued = false, lastPublished, publishedAt = 0;
   let indexTimer, lastThreadIndex, lastDesktop;
   let indexedThreads = new Set();
+  let accountSyncFailed = false;
   let noticeTask, noticeTimer, noticeDirty = false, refreshCardNotices = false;
   const sentNotices = new Set();
   const source = () => {
@@ -305,7 +307,7 @@ export function createMobileCompanion({
       return Boolean(connection && !connection.node);
     },
   };
-  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, executionProjects, onThreadChanged, missing,
+  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM: () => config.accountIM, appendMessage, executionProjects, onThreadChanged, missing,
     durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions
@@ -493,14 +495,39 @@ export function createMobileCompanion({
     });
   }
 
-  const catalog = () => (config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
-    .map(availableAgent).filter(Boolean).slice(0, 100).map(contact => {
+  const catalog = (report = {}) => {
+    const internal = [];
+    if (config.accountIM) {
+      const guide = availableAgent(scoutAgent);
+      if (guide) internal.push({ id: scoutAgent, name: 'Scout', description: '', status: messenger.publicContact(guide).availability || 'unknown',
+        appearance: sharedAppearance(guide) });
+      if (store.list('thread').some(thread => threadAgent(thread) === dialogAgent)) {
+        internal.push({ id: dialogAgent, name: 'Pile In', description: '', status: 'ready' });
+      }
+    }
+    const candidates = (config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
+      .map(availableAgent).filter(Boolean);
+    // Internal routes never displace a previously published Agent. If a
+    // workspace grows past the ordinary catalog budget keep its existing slots.
+    if (config.accountIM) {
+      const id = 'account-catalog-' + source().sourceId;
+      const previous = store.get('setting', id)?.agents ?? [];
+      if (candidates.length > 100) {
+        report.partial = true;
+        const retained = new Set(previous);
+        candidates.sort((a, b) => Number(retained.has(b.id)) - Number(retained.has(a.id)));
+      }
+      const agents = candidates.slice(0, 100).map(contact => contact.id);
+      if (JSON.stringify(previous) !== JSON.stringify(agents)) store.put('setting', { id, agents });
+    }
+    return internal.concat(candidates.slice(0, 100).map(contact => {
       const info = messenger.publicContact(contact);
       return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
         canShare: config.allowSharing && info.binding?.type === 'local' && ['codex', 'pi'].includes(info.binding.localAgentId),
         ...(config.allowSharing && groupSharing?.canShareMobile(contact) && { canShareToGroup: true }) };
-    });
+    }));
+  };
 
   function threadIndex(agents, histories) {
     const published = new Set(agents.map(agent => agent.id));
@@ -526,7 +553,16 @@ export function createMobileCompanion({
           historyVersion = hash;
         }
       }
-      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
+      const accountKind = !config.accountIM || !historyVersion ? null : agentId === scoutAgent ? 'scout' :
+        agentId !== dialogAgent ? 'agent' : thread.agentDirect ? 'pair' : thread.kind === 'group' ? 'group' :
+          thread.memberIds.filter(id => id !== 'self').length > 1 ? 'pair' : 'human';
+      if (config.accountIM && !accountKind && !thread.sharedAgent && !thread.federatedAgentScope &&
+          !thread.friendAgentGrant && !thread.taskTeam) {
+        return [{ id: thread.id, agentId, retainHistory: true }];
+      }
+      if (!accountKind && [scoutAgent, dialogAgent].includes(agentId)) return [];
+      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }),
+        ...(agentId === dialogAgent && { audience: audienceVersion(thread) }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
     }).sort((first, second) => first.id.localeCompare(second.id));
   }
@@ -568,7 +604,7 @@ export function createMobileCompanion({
       } while (offset < rows.length);
     }
     lastThreadIndex = { generation, fingerprint };
-    indexedThreads = new Set(threads.map(thread => thread.id));
+    indexedThreads = new Set(threads.filter(thread => !thread.retainHistory).map(thread => thread.id));
     onThreadIndexChanged();
   }
 
@@ -576,7 +612,7 @@ export function createMobileCompanion({
     if (closing || !publishThreadIndex || !canPublishCatalog() || indexTimer) return;
     indexTimer = setTimeout(() => {
       indexTimer = null;
-      publish(catalog());
+      publish();
     }, 150);
     indexTimer.unref();
   }
@@ -592,16 +628,18 @@ export function createMobileCompanion({
       if (!agents) await refreshAgents();
       if (closing) return;
       guardRequest();
+      const report = {};
       const input = { ...source(), sourceOrigin: config.publicOrigin,
-        agents: (agents || catalog()).map(({ id, name, description, status, appearance }) => ({ id, name: name.slice(0, 80), description: description.slice(0, 400),
+        agents: (agents || catalog(report)).map(({ id, name, description, status, appearance }) => ({ id, name: name.slice(0, 80), description: description.slice(0, 400),
           status: status.slice(0, 40), appearance })) };
       const histories = new Map();
       const threads = publishThreadIndex ? threadIndex(input.agents, histories) : [];
       // The service stores the first baseline. Reading locally should not republish the index.
       const threadSnapshot = threads.map(({ readBaseline, ...thread }) => thread);
-      const rows = publishDesktop && desktopRows(store, new Set(config.allowWebChats ? threads.map(thread => thread.id) : []));
+      const rows = publishDesktop && desktopRows(store, new Set(config.allowWebChats ? threads.map(thread => thread.id) : []), config.accountIM);
       const desktopHash = rows && digest(JSON.stringify(rows.map(({ readBaseline, ...row }) => row)));
-      const fingerprint = digest(JSON.stringify([input, threadSnapshot, desktopHash]));
+      const partial = Boolean(report.partial || threads.some(thread => thread.retainHistory));
+      const fingerprint = digest(JSON.stringify([input, threadSnapshot, desktopHash, partial]));
       if (fingerprint === lastPublished && Date.now() - publishedAt < 30_000) return;
       const receipt = await publishCatalog(input, config.ownerCode);
       const compatible = receipt?.historyProtocol === 1 ? threads : threads.map(({ historyVersion, ...thread }) => thread);
@@ -619,10 +657,19 @@ export function createMobileCompanion({
         lastDesktop = { generation, hash: desktopHash };
         onThreadIndexChanged();
       }
+      if (accountSyncFailed !== partial) {
+        accountSyncFailed = partial;
+        onThreadIndexChanged();
+      }
       lastPublished = fingerprint;
       publishedAt = Date.now();
       changed(true);
-    })().catch(() => {}).finally(() => {
+    })().catch(() => {
+      if (config.accountIM && !closing && !accountSyncFailed) {
+        accountSyncFailed = true;
+        onThreadIndexChanged();
+      }
+    }).finally(() => {
       catalogTask = null;
       if (catalogQueued) {
         catalogQueued = false;
@@ -1080,11 +1127,15 @@ export function createMobileCompanion({
   return {
     address: () => server.address(),
     ownedSourceId: () => canPublishCatalog() ? source().sourceId : undefined,
-    conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread)
+    conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread) === scoutAgent
+      ? `workspace/${accountSource}/${scoutThread}` : canPublishCatalog() && threadAgent(thread)
       ? `workspace/${source().sourceId}/${thread.id}` : undefined,
     conversationPreferenceReady: threadId => indexedThreads.has(threadId),
     historySync: () => Boolean(config.syncHistory),
-    setHistorySync(enabled) {
+    accountIM: () => Boolean(config.accountIM),
+    accountSyncFailed: () => Boolean(config.accountIM && accountSyncFailed),
+    setHistorySync(enabled, accountIM = false) {
+      config.accountIM = accountIM;
       config.syncHistory = enabled;
       lastPublished = undefined;
       lastThreadIndex = undefined;

@@ -44,10 +44,11 @@ export type OwnedWorkspaceThread = {
   readSequence?: number;
   readBaseline?: number;
   messages: { id: string; role: "user" | "assistant"; text: string; createdAt: string;
-    executionState?: AgentExecutionState; replyRetryRunId?: string; outgoingClientId?: string }[];
+    queued?: boolean; executionState?: AgentExecutionState; replyRetryRunId?: string; outgoingClientId?: string }[];
 };
 
 export type OwnedThreadIndexEntry = {
+  accountKind?: "scout" | "agent" | "group" | "pair" | "human";
   historyVersion?: string;
   id: string;
   agentId: string;

@@ -76,7 +76,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const [thread, setThread] = useState<OwnedWorkspaceThread>();
   const organization = useConversationPreferences(actorCode);
   const reading = useConversationReading(actorCode);
-  const threadId = thread?.id ?? initialThreadId;
+  const threadId = thread?.id ?? initialThreadId ?? (sourceId === "pile-in-account" ? "scout" : undefined);
   const directoryScope = JSON.stringify([actorCode, sourceId, agentId, threadId]);
   const [selection, setSelection] = useState<{ scope: string; key: string }>();
   const choices = thread?.directories ?? [];
@@ -209,7 +209,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
             }
           }
         }
-        const threadId = confirmed?.threadId ?? threadRef.current?.id ?? initialThreadId ?? excerptAttemptRef.current?.threadId;
+        const threadId = confirmed?.threadId ?? threadRef.current?.id ?? initialThreadId ?? (sourceId === "pile-in-account" ? "scout" : excerptAttemptRef.current?.threadId);
         if (pendingRef.current?.state === "unknown" && threadId === undefined) return;
         const page = threadId && historyVersion
           ? await readOwnedHistory(actorCode, sourceId, agentId, threadId, controller.signal, threadRef.current) : undefined;
@@ -256,7 +256,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   useEffect(() => {
     for (const row of outgoing) {
       const confirmed = thread?.messages.find(message => ownedWorkspaceMessageConfirmsSend(row, message));
-      if (confirmed) reconcileOwnedWorkspaceRow(row, confirmed);
+      if (confirmed && !confirmed.queued) reconcileOwnedWorkspaceRow(row, confirmed);
     }
   }, [outgoing, thread]);
 
@@ -267,7 +267,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
 
   // Live-only capabilities never derive authority from an archived response.
   useEffect(() => {
-    if (!threadId || !historyVersion || sourceOffline || thread?.historyVersion !== historyVersion) return;
+    if (indexed?.accountKind || sourceId === "pile-in-account" || !threadId || !historyVersion || sourceOffline || thread?.historyVersion !== historyVersion) return;
     const controller = new AbortController();
     void openOwnedWorkspaceThread(actorCode, sourceId, agentId,
       { operation: "read", threadId, clientId: crypto.randomUUID() }, controller.signal).then(live => {
@@ -278,7 +278,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
       replace({ ...current, directories: live.directories, readRequestId: matches ? live.readRequestId : undefined });
     }).catch(() => { /* Offline history remains readable without directory or forwarding rights. */ });
     return () => controller.abort();
-  }, [actorCode, sourceId, agentId, threadId, historyVersion, sourceOffline, thread?.historyVersion, replace]);
+  }, [actorCode, sourceId, agentId, threadId, historyVersion, sourceOffline, thread?.historyVersion, indexed?.accountKind, replace]);
 
   async function loadEarlier() {
     const signal = lifecycle.current?.signal;
@@ -420,14 +420,15 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         {thread?.historyCursor && thread.historyVersion ? <button type="button" className="web-button web-older"
           disabled={readingOlder} data-testid="web-owned-history-older" onClick={() => void loadEarlier()}>{t("runner.loadOlder")}</button>
           : visibleThread?.truncated && <p role="status">{t("webworkspace.chat.truncated")}</p>}
-        {visibleThread?.messages.map(message => message.role === "user"
+        {visibleThread?.messages.filter(message => !message.queued || !outgoing.some(row =>
+          ownedWorkspaceMessageConfirmsSend(row, message))).map(message => message.role === "user"
           ? <div key={message.id} className="web-owned-message-turn">
             <div className="web-owned-outgoing">
               <div className="web-message web-user-message" data-testid="web-owned-chat-message" data-message-id={message.id} data-author="user" tabIndex={-1}>
                 {question(message)}
             {actions(message)}
               </div>
-              {message.outgoingClientId && <MessageDeliveryReceipt
+              {message.outgoingClientId && !message.queued && <MessageDeliveryReceipt
                 status={{ state: "delivered", storedAt: message.createdAt }} destination={sourceName} />}
             </div>
             {thread && message.executionState && <AgentActivity testId="web-owned-chat-execution"
@@ -452,7 +453,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
                 <Forward size={15} aria-hidden="true" />{t("webworkspace.chat.action.sendExcerpt")}
               </button>}
           </div>)}
-        {outgoing.filter(row => !visibleThread?.messages.some(message => ownedWorkspaceMessageConfirmsSend(row, message)))
+        {outgoing.filter(row => !visibleThread?.messages.some(message => !message.queued && ownedWorkspaceMessageConfirmsSend(row, message)))
           .map(row => <div key={row.clientId} className="web-owned-outgoing">
             <div className="web-message web-user-message" data-testid="web-owned-chat-outbox-message">
               <RichText text={row.text} />

@@ -23,7 +23,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { Laptop, ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -243,6 +243,9 @@ function Messenger() {
   const sources = ownedWorkspaceActor ? friendsState?.desktopDirectory : undefined;
   const localSource = sources?.find(source => source.id === friendsState?.localOwnedWorkspaceId);
   const remoteSources = (sources ?? []).filter(source => source !== localSource);
+  const accountScout = ownedThreadIndex.threads.find(item => item.accountKind === "scout");
+  const localAccountThreads = new Map(ownedThreadIndex.threads.filter(item =>
+    item.accountKind && item.sourceId === friendsState?.localOwnedWorkspaceId).map(item => [item.id, item]));
   const localThreads = localInbox(data?.threads ?? [], localSource);
   const [sourceNotice, setSourceNotice] = useState<{ account: string; source: string; name: string }>();
   const ownedWorkspaceEntry = ownedWorkspaceChat && ownedThreadIndex.threads.find(item =>
@@ -329,6 +332,18 @@ function Messenger() {
   const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const [rooThreadId, setRooThreadId] = useState<string | null>(null);
   const guideThreadId = rooThreadId ?? data?.workspace?.guideThreadId ?? data?.workspace?.guide?.threadId;
+  if (accountScout && guideThreadId && friendsState?.localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
+  const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
+  const [localDetail, setLocalDetail] = useState<string>();
+  const accountThread = selected && selected !== localDetail && localAccountThreads.get(selected);
+  const executionThread = ownedWorkspaceEntry?.accountKind === "scout" && friendsState?.localAccountIM ? guideThreadId :
+    ownedWorkspaceEntry?.accountKind && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId ? ownedWorkspaceEntry.id : undefined;
+  useEffect(() => {
+    if (roomieOpen || !accountThread || !ownedWorkspaceAccount || screen !== "chats" || ownedWorkspaceRequest || friendsOpen || matrixRoomId) return;
+    setSelected(null);
+    setOwnedWorkspace({ account: ownedWorkspaceAccount, chat: { sourceId: accountThread.sourceId, sourceName: accountThread.sourceName,
+      agentId: accountThread.agentId, threadId: accountThread.id, title: accountThread.title } });
+  }, [roomieOpen, accountThread, ownedWorkspaceAccount, screen, ownedWorkspaceRequest, friendsOpen, matrixRoomId]);
   const guideContactId = data?.workspace?.guideContactId ?? data?.workspace?.guide?.contactId;
   useEffect(() => { if (data?.workspace?.onboardingCompleted === false && !selected) setMobileDetail(true); }, [data?.workspace?.onboardingCompleted, selected]);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
@@ -338,7 +353,6 @@ function Messenger() {
   const [nativeAgent, setNativeAgent] = useState<Contact | "new" | null>(null);
   const [contactEditorKind, setContactEditorKind] = useState<"agent" | "human">("agent");
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(null);
-  const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
   const [friendsLookupCode, setFriendsLookupCode] = useState<string>();
   const [friendDraft, setFriendDraft] = useState<{ scope: string; threadId: string; text: string;
     send?: NonNullable<ReturnType<typeof friendDraftSendIntent>> & { revision: number } }>();
@@ -623,6 +637,7 @@ function Messenger() {
   };
   const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) setError(errorText(e)); }), [refresh]);
   const openThread = useCallback((id: string, push = true, fromNotification = false) => {
+    setLocalDetail(fromNotification ? id : undefined);
     setAgentActivity(undefined);
     setMatrixRoomId(null);
     setMatrixAgent(undefined);
@@ -778,12 +793,12 @@ function Messenger() {
 
   useEffect(() => {
     const guide = data?.workspace?.guide;
-    if (connected && guide && data.workspace?.onboardingCompleted === false && !currentId.current && screen === "chats" && !agentActivityOpen &&
+    if (!ownedWorkspace && connected && guide && data.workspace?.onboardingCompleted === false && !currentId.current && screen === "chats" && !agentActivityOpen &&
         !matrixRoomId && !matrixAgent && !friendsChat && !roomieOpen && !new URL(location.href).searchParams.has("artifact")) {
       openThread(guide.threadId, false);
       const url = new URL(location.href); url.searchParams.set("thread", guide.threadId); history.replaceState(null, "", url);
     }
-  }, [connected, data, openThread, screen, selected, roomieOpen, matrixRoomId, matrixAgent, friendsChat, agentActivityOpen]);
+  }, [ownedWorkspace, connected, data, openThread, screen, selected, roomieOpen, matrixRoomId, matrixAgent, friendsChat, agentActivityOpen]);
 
   const openArtifact = (id: string, revisionId?: string) => {
     cancelNotificationRouting();
@@ -1712,6 +1727,7 @@ function Messenger() {
   const openOwnedWorkspace = (chat?: OwnedWorkspaceTarget) => {
     if (!ownedWorkspaceAccount) return;
     cancelNotificationRouting();
+    setLocalDetail(undefined);
     setOwnedWorkspace({ account: ownedWorkspaceAccount, chat });
     if (chat) {
       setAgentActivity(undefined);
@@ -1751,11 +1767,12 @@ function Messenger() {
   ].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.key.localeCompare(b.key)).map(item => item.row)
     : remotePeople.filter(item => item.order === undefined).map(item => item.row);
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor && screen === "chats" ? ownedThreadIndex.threads
-    .filter(item => item.sourceId !== friendsState?.localOwnedWorkspaceId)
+    .filter(item => item.accountKind || item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
-      title: item.title, searchTerms: item.sourceName, kind: "agent", updatedAt: item.updatedAt,
+      title: item.title, searchTerms: item.sourceName,
+      kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: item.updatedAt,
       online: item.online, portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} />,
       fallback: item.online ? item.sourceName : translate("messenger.fallback.offline", { name: item.sourceName }),
@@ -2079,14 +2096,16 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
+        {accountState?.accountSyncFailed && <div className="im-list-note" role="status" data-testid="im-account-history-error">
+          {translate("webworkspace.owned.syncFailed")}</div>}
         {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
           <div className="im-list-note" role="status" data-testid="im-account-sync">
             {translate(friendsOffline ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
             {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
               onClick={() => void refreshFriends({ fresh: true })}>{translate("contacts.desktop.retry")}</button>}
           </div>}
-        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
-          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId} accountDirectory={Boolean(localSource)}
+        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
+          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
           devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
@@ -2320,7 +2339,11 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} onConversationReady={conversationReady}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={<>{focusControl}
+          {executionThread && <button type="button" className="im-icon" data-testid="im-execution-thread"
+            title={translate("messenger.contact.openLocalChat")} aria-label={translate("messenger.contact.openLocalChat")}
+            onClick={() => { void openThread(executionThread); setLocalDetail(executionThread); }}><Laptop size={18} /></button>}
+        </>} onConversationReady={conversationReady}
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>

@@ -1,3 +1,4 @@
+import { scoutAgent, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest } from './store.mjs';
 import { assistantReadPosition } from './unread.mjs';
@@ -7,6 +8,17 @@ const durableReceiptKind = 'owned_workspace_send_receipt';
 const terminalRunFailures = new Set(['failed', 'blocked', 'cancelled']);
 const temporaryExecutionErrors = new Set(['agent_unavailable', 'unknown_execution', 'local_agent_stop_unconfirmed']);
 
+export function audienceVersion(thread) {
+  return digest(JSON.stringify([thread.version, thread.memberIds, thread.members]));
+}
+
+function privateDialog(store, thread) {
+  if (!thread.memberIds?.includes('self') || thread.messages?.some(m => m.groupShareId || m.contactSnapshot?.externalGuest) ||
+      thread.runs?.some(run => run.sharedGroup || run.participantSnapshot?.some(member => member.externalGuest)) ||
+      store.list('play_room').some(room => room.threadId === thread.id)) return false;
+  return !thread.members?.some(member => store.get('contact', member.contactId)?.externalGuest);
+}
+
 export function projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition = true } = {}) {
   const { id, title, summary, updatedAt, status } = thread;
   const result = { id, agentId, title, summary, updatedAt, status };
@@ -15,8 +27,14 @@ export function projectWorkspaceAgentThread(store, thread, agentId, { includeRea
   return { ...result, readSequence, readBaseline };
 }
 
-export function createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, executionProjects, onThreadChanged, missing, durableSendScope }) {
+export function createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM = () => false, appendMessage, executionProjects, onThreadChanged, missing, durableSendScope }) {
   function availableAgent(id) {
+    if (accountIM() && id === scoutAgent) {
+      const guide = store.get('setting', 'workspace-guide');
+      const contact = guide && store.get('contact', guide.contactId);
+      return contact?.systemRole === 'guide' ? contact : null;
+    }
+    if (accountIM() && id === dialogAgent) return { id, kind: 'agent', name: 'Pile In', availability: 'ready' };
     const contact = selectedAgents.has(id) && store.get('contact', id);
     return contact?.kind === 'agent' && contact.added !== false && !contact.systemRole && !contact.externalGuest && !contact.groupLegacy
       ? contact : null;
@@ -29,6 +47,17 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
   }
 
   function threadAgent(thread) {
+    if (accountIM() && thread && !thread.purpose && !thread.sharedAgent && !thread.federatedAgentScope &&
+        !thread.friendAgentGrant && !thread.taskTeam && ['direct', 'group'].includes(thread.kind)) {
+      const guide = store.get('setting', 'workspace-guide');
+      const members = thread.memberIds?.filter(id => id !== 'self') ?? [];
+      if (thread.id === guide?.threadId && members.length === 1 && members[0] === guide.contactId && availableAgent(scoutAgent)) return scoutAgent;
+      if (members.length && privateDialog(store, thread) && members.every(id => {
+        const person = store.get('contact', id);
+        return person && !person.systemRole && !person.externalGuest && !person.groupLegacy &&
+          (person.kind === 'human' || availableAgent(id));
+      }) && (thread.kind === 'group' || members.length > 1 || store.get('contact', members[0]).kind === 'human')) return dialogAgent;
+    }
     if (thread?.kind !== 'direct' || thread.purpose || thread.memberIds?.length !== 2 || !thread.memberIds.includes('self')) return null;
     const agentId = thread.memberIds.find(member => member !== 'self');
     return availableAgent(agentId) ? agentId : null;
@@ -77,13 +106,17 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     const start = fullHistory ? 0 : Math.max(0, end - 100);
     const agentId = threadAgent(thread);
     const visible = messages.slice(start, end);
-    const contact = visible.some(message => message.ownedWorkspaceExecution) ? messenger.publicContact(requireAgent(agentId)) : undefined;
-    const scope = includeOutgoingReceipts && contact ? durableSendScope?.() : undefined;
+    const contact = agentId === dialogAgent ? undefined :
+      visible.some(message => message.ownedWorkspaceExecution) ? messenger.publicContact(requireAgent(agentId)) : undefined;
+    const scope = includeOutgoingReceipts && (contact || agentId === dialogAgent) ? durableSendScope?.() : undefined;
     const page = visible.map(message => {
       const { id, role, text, createdAt } = message;
-      const receipt = scope && message.ownedWorkspaceExecution && store.get(durableReceiptKind, id);
+      const receipt = scope && (message.ownedWorkspaceExecution || agentId === dialogAgent) && store.get(durableReceiptKind, id);
       const outgoingClientId = receipt?.ownerCode === scope?.ownerCode && receipt?.sourceId === scope?.sourceId ? receipt?.clientId : undefined;
-      return { id, role, text, createdAt, ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
+      const author = agentId === dialogAgent && role === 'assistant' && message.contactId &&
+        (message.contactSnapshot?.name || store.get('contact', message.contactId)?.name);
+      const display = author ? author.slice(0, 80).toWellFormed() + ' · ' + text : text;
+      return { id, role, text: display, createdAt, ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
     });
     // Read metadata belongs to the newest page, where the current reply can be visible.
     const summary = projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition: beforeMessageId === undefined });
@@ -91,6 +124,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
   }
 
   function open(agentId, clientId) {
+    if ([dialogAgent, scoutAgent].includes(agentId)) throw missing();
     requireAgent(agentId);
     const command = { kind: 'direct', memberIds: [agentId], clientId };
     const result = store.idempotent('chats:create', clientId, command, () => messenger.createChat(command));
@@ -125,7 +159,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
     return threadAgent(thread);
   }
 
-  function receiveDurableSend({ agentId, threadId, clientId, text, directoryKey }, assertGrantCurrent) {
+  function receiveDurableSend({ agentId, threadId, clientId, text, directoryKey, audience, scoutHistory }, assertGrantCurrent) {
     if (directoryKey !== undefined && (!executionProjects || typeof directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(directoryKey))) throw missing();
     const directory = directoryKey ? { directoryKey } : {};
     const scope = durableSendScope?.();
@@ -138,11 +172,21 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
         { agentId, text, ...scope, ...directory }, () => {
           const thread = requireThread(threadId);
           if (durableThreadAgent(thread) !== agentId) throw missing();
+          if (agentId === dialogAgent) {
+            if (directoryKey || audience !== audienceVersion(thread) || !privateDialog(store, thread)) throw missing();
+            const accepted = appendMessage(thread, { text });
+            const messageId = accepted.messages.findLast(m => m.contactId === 'self' && m.role === 'user')?.id;
+            if (!messageId) throw missing();
+            store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
+            inserted = true;
+            return { messageId };
+          }
           if (directoryKey) executionProjects.remoteSelection(thread, directoryKey);
           const binding = bindingFingerprint(requireAgent(agentId), directoryKey);
           const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
           const messageId = accepted.messages.at(-1).id;
-          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory });
+          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory,
+            ...(agentId === scoutAgent && Array.isArray(scoutHistory) && { scoutHistory }) });
           store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
           inserted = true;
           return { messageId };
@@ -150,7 +194,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       assertGrantCurrent();
       return saved;
     });
-    if (inserted) onThreadChanged(threadId, false);
+    if (inserted) onThreadChanged(threadId, agentId === dialogAgent);
     return receipt;
   }
 
@@ -183,7 +227,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
       // Recheck after offline delivery or a login wait. Never fall back to a different folder.
       if (send.directoryKey && !executionProjects) return failDeferredSend(send);
       const workingProject = send.directoryKey && executionProjects.remoteSelection(thread, send.directoryKey);
-      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id, ...(workingProject && { workingProject }) });
+      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id, scoutHistory: send.scoutHistory, ...(workingProject && { workingProject }) });
     } catch (error) {
       if (temporaryExecutionErrors.has(error?.code)) return;
       if (![400, 403, 404, 409].includes(error?.status)) throw error;
@@ -243,6 +287,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ap
 
   function run(request) {
     if (request.operation === 'open') return open(request.agentId, request.clientId);
+    if ([dialogAgent, scoutAgent].includes(request.agentId)) throw missing();
     const thread = requireThread(request.threadId);
     if (threadAgent(thread) !== request.agentId) throw missing();
     if (request.operation === 'read') return threadDetail(thread, undefined, true);

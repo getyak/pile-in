@@ -564,7 +564,7 @@ export class Messenger {
   }
 
   appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, taskPlan, workingProject, managedOnce, ownerArtifactHandoff,
-    deferredExecutionKey, resumeMessageId }) {
+    deferredExecutionKey, resumeMessageId, scoutHistory }) {
     if (thread.taskTeam?.finishedAt) fail(t('serverchat.task.finished'), 409, 'task_team_finished');
     if (thread.purpose === 'roomie') fail(t('serverchat.config.openFromGuide'), 409, 'roomie_route');
     if (!thread.memberIds.includes(actorId)) fail(t('serverchat.group.notAMember'), 403, 'membership_required');
@@ -669,7 +669,8 @@ export class Messenger {
         participantSnapshot: thread.memberIds.map(x => { const { instructions: _instructions, ...peer } = identity(this.store.require('contact', x)); return peer; }),
         conversationSnapshot: { kind: thread.kind, title: thread.title, version: thread.version,
           ...(agentPair(thread, this.store) && { agentDirect: { ownerVisible: true, fixedMembership: true } }),
-          ...(!deviceRequest && thread.kind === 'direct' && contact.systemRole === 'guide' ? { guide: this.options.guideContext?.() } : {}),
+          ...(!deviceRequest && thread.kind === 'direct' && contact.systemRole === 'guide' ? { guide: this.options.guideContext?.(),
+            ...(scoutHistory?.length && { accountHistory: scoutHistory }) } : {}),
           attention: { addressedContactIds: thread.memberIds.filter(contactId => {
             const member = this.store.require('contact', contactId);
             return member.kind === 'agent' && (artifactHandoff || plan ? contactId === contact.id : mentions.has('all') || mentions.has(member.handle));

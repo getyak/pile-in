@@ -234,7 +234,9 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 
   const agents = catalog?.agents ?? [];
   const officialAgent = agents.find(agent => agent.id === PILE_IN_AI_ID && agent.hosted);
-  const officialEntry = officialAgent ? officialAgentRoute : guideRoute;
+  const accountGuide = state.ownedAgentThreads?.threads.find(item => item.accountKind === "scout");
+  const officialEntry: Route = officialAgent ? officialAgentRoute : accountGuide
+    ? { view: "chats", workspace: `${accountGuide.sourceId}.${accountGuide.agentId}`, thread: accountGuide.id } : guideRoute;
   const people = [...new Map([
     ...(state.socialContacts ?? []).filter(contact => contact.canMessage).map(contact => [contact.person.code, contact.person] as const),
     ...state.relationships.filter(relationship => relationship.state === "accepted").map(relationship => [relationship.person.code, relationship.person] as const),
@@ -650,7 +652,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     preview: officialAgent.lastTurn && { kind: "text", text: officialAgent.lastTurn.text, mine: officialAgent.lastTurn.mine },
     turnStatus: officialAgent.lastTurn?.status,
   }] });
-  else listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{ id: "usage", name: guideName(), symbol: scout, route: guideRoute }] });
+  else if (!owned.threads.some(item => item.accountKind === "scout")) listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{ id: "usage", name: guideName(), symbol: scout, route: guideRoute }] });
   if (!emptyInbox) listed.push({ kind: "community", title: "chatlist.filter.group", rows: [{
     id: "official", name: officialWelcomeName, route: welcomeRoute, symbol: <Users size={19} />,
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
