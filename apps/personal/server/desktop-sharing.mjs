@@ -416,10 +416,10 @@ export class DesktopSharing {
       }
       const plain = message.parts[0].text;
       if (nativeDirectText && plain.length > 100_000) fail(413, 'request_too_large', t('serverconnect.sharing.messageTooLarge'));
-      // The ordinary composer validates up to 30k characters. A formatted turn
-      // with explicit reference material can be larger, so store it as one text attachment.
+      // The composer trims text and accepts up to 30k characters. Use one text
+      // attachment when that would alter a formatted turn or reject it.
       const { request: userRequest, content, legacyToolRounds } = nativeDirectText
-        ? (plain.length <= 30_000 ? { request: plain, content: '' } : { request: '', content: plain })
+        ? (plain.length <= 30_000 && plain.trim() === plain ? { request: plain, content: '' } : { request: '', content: plain })
         : access === 'tools' ? dispatchContext(message.parts)
         : { request: '请以你的 Agent 身份回复对方提供的对话。只使用所附内容，不读取这台机器的其他聊天或记忆。', content: message.parts.map(p => p.text).join('\n\n') };
       const task = this.store.transaction(() => {

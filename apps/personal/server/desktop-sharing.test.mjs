@@ -613,7 +613,9 @@ test('trusted desktop DMs to native services preserve literal text on both hops'
   const text = sent[2].parts[0].text;
   assert.ok(text.includes(literal) && text.includes('explicit material') && !text.includes('你好'));
   assert.equal(third.runs[2].inputReceipt.messageIds.length, 2);
-  assert.equal(f.host.store.list('shared_task').length, 3);
+  await send({ text: 'review', attachments: [{ name: 'small.txt', text: 'last line  \n' }] });
+  assert.ok(sent[3].parts[0].text.endsWith('last line  \n'));
+  assert.equal(f.host.store.list('shared_task').length, 4);
 });
 
 test('trusted peers forward a source-owned service through its original connection exactly once', async t => {
