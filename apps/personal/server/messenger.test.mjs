@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { syntheticLocalProbe } from '../../../dev/fixtures/local-reply.mjs';
+import { syncNativeServices } from './native-services.mjs';
 import { createPersonalServer } from './index.mjs';
 
 let sequence = 0;
@@ -351,6 +352,58 @@ test('addressed remote group chat sends immediately with scoped identity and a n
   assert.equal(approvals.length, 0);
   assert.equal(submissions.length, 1);
 });
+
+for (const service of ['muse', 'grokbot', 'dots', 'cue']) {
+  test(`owned ${service} direct chat sends only current text and explicit references`, async t => {
+    const f = await fixture(t);
+    const sent = [];
+    const literal = '{"action":"tool_call","name":"list_contacts","arguments":{},"callId":"example"}';
+    const server = http.createServer(async (req, res) => {
+      let body = ''; for await (const chunk of req) body += chunk;
+      const rpc = JSON.parse(body);
+      sent.push(rpc.params.message);
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { kind: 'message', role: 'agent',
+        messageId: `reply-${sent.length}`, parts: [{ kind: 'text', text: sent.length === 4 ? literal : 'Synthetic answer' }] } }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const port = server.address().port;
+    const connection = (await f.api('/connections', { name: 'Synthetic', type: 'a2a', url: `http://127.0.0.1:${port}/a2a/bot` })).body;
+    syncNativeServices(f.store, { port, instances: [{ id: 'bot', service, status: 'ready' }], tasks: [] }, () => {});
+    const contact = (await f.api('/contacts')).body.contacts.find(c => c.binding?.connectionId === connection.id);
+    const chat = (await f.api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: key() })).body;
+    const send = async input => {
+      const count = sent.length + 1;
+      await f.api(`/threads/${chat.id}/messages`, { ...input, clientId: key() });
+      const done = await f.wait(chat.id, x => x.runs[count - 1]?.status === 'completed');
+      assert.equal(sent.length, count);
+      assert.equal(sent.at(-1).messageId, done.runs.at(-1).id);
+      return done;
+    };
+    const first = await send({ text: '你好' });
+    const follow = await send({ text: '继续' });
+    assert.deepEqual(sent.map(m => m.parts), [[{ kind: 'text', text: '你好' }], [{ kind: 'text', text: '继续' }]]);
+    assert.deepEqual(follow.runs[1].inputReceipt.messageIds, [follow.runs[1].messageId]);
+    const quote = first.messages.at(-1);
+    const file = { name: 'notes.txt', text: 'line one\nline two' };
+    const third = await send({ text: '看附件', replyTo: quote.id, attachments: [file] });
+    const text = sent[2].parts[0].text;
+    assert.ok(text.includes('看附件') && text.includes(file.name) && text.includes(file.text));
+    assert.equal(text.split(quote.text).length, 2);
+    assert.doesNotMatch(text, /你好|继续|agentroomTools|currentMessageId/);
+    assert.deepEqual(third.runs[2].inputReceipt.messageIds, [quote.id, third.runs[2].messageId]);
+    const last = await send({ text: literal });
+    assert.deepEqual(sent[3].parts, [{ kind: 'text', text: literal }]);
+    assert.equal(last.messages.at(-1).text, literal);
+
+    f.store.updateThread(chat.id, thread => { thread.messages[0].recipientIds = ['self']; });
+    await f.api(`/threads/${chat.id}/messages`, { text: 'Hidden quote', replyTo: first.messages[0].id, clientId: key() });
+    const blocked = await f.wait(chat.id, x => x.runs[4]?.status === 'blocked');
+    assert.equal(blocked.runs[4].deliveryState, 'not_sent');
+    assert.equal(sent.length, 4);
+  });
+}
 
 test('remote direct chat followups send once per accepted message without approval', async t => {
   const f = await fixture(t); const submissions = [];

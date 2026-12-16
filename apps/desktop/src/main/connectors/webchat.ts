@@ -133,7 +133,9 @@ export class WebChatConnector implements Connector {
     // Anything already on the page is history, not a reply to this message
     // (except a reply still streaming in, which we keep waiting for).
     for (const m of snap.messages) if (!this.pending.has(m.id)) this.seen.add(m.id);
-    const text = msg.ask ? askPrompt(msg.ask) : msg.text;
+    // Browser composers normalize Windows line endings. Match the submitted
+    // representation exactly when the page echoes a personal message.
+    const text = msg.ask ? askPrompt(msg.ask) : personal ? msg.text.replace(/\r\n?/g, "\n") : msg.text;
     this.ownTexts.add(text.trim());
     if (personal) this.personalReply = { messageId: msg.message_id, text: text.trim(), echoed: false,
       boundaryId: snap.messages.at(-1)?.id ?? null, echoId: null };

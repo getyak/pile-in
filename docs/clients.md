@@ -658,6 +658,7 @@ This is a section of the Connect screen for agents connected through the user's 
 | Element | `data-testid` |
 |---|---|
 | Section | `local-agents` |
+| Synthetic Muse/Dots login and exact user echo (test fixtures only) | `fake-service-login`, `fake-service-user-text` |
 | Service cards | `local-service-<id>`, one each for `local-service-grokbot`, `local-service-muse` and `local-service-dots` |
 | Connect-flow panel | `local-login` |
 | Flow status text | `local-login-status` |

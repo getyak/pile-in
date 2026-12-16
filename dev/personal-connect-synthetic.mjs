@@ -3,6 +3,7 @@ import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 // on 127.0.0.1:19179. Never start/reset that server or use real service accounts.
 // Run after building: AGENTSTUDIO_DESKTOP_EVIDENCE_DIR=<registered artifact> \
 //   node dev/personal-connect-synthetic.mjs --synthetic
+// Add --direct-text to check only direct sends through the Muse and Dots pages.
 // Optional: AGENTSTUDIO_PACKAGED_APP=/absolute/AgentRoom.app
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
@@ -204,11 +205,34 @@ const launch = async () => {
   verify(await application.evaluate(({ app }) => process.versions.electron === '45.2.1' && app.commandLine.hasSwitch('use-mock-keychain')), 'Electron 45.2.1 uses the isolated mock keychain');
 };
 
-try {
-  const health = await fetch(`${fakeOrigin}/health`, { signal: AbortSignal.timeout(3000) }).then(response => response.json());
-  const fakePage = await fetch(`${fakeOrigin}/muse/`, { signal: AbortSignal.timeout(3000) }).then(response => response.text());
-  verify(health.ok === true && fakePage.includes('Muse (fake)') && fakePage.includes('id="login"'), 'the existing local synthetic service is reachable');
-  await launch();
+async function checkDirectText(serviceId) {
+  phase = `direct-text-${serviceId}`;
+  const { flowId } = await native({ kind: 'connect', serviceId });
+  const provider = await windowFor(new RegExp(`^/${serviceId}/`));
+  await provider.getByTestId('fake-service-login').click();
+  let ready;
+  await expect.poll(async () => {
+    ready = await native({ kind: 'progress', flowId });
+    return ready.state;
+  }, { timeout: 60000 }).toBe('ready');
+  // Registration and the web page reaching a sendable state are separate.
+  const contact = (await api('/contacts')).contacts.find(c => c.binding?.connectionId === ready.connectionIds[0]);
+  if (contact.availability !== 'ready') {
+    await expect.poll(async () => (await native({ kind: 'services' })).instances
+      .find(item => item.connectionId === ready.connectionIds[0])?.status, { timeout: 45000 }).toBe('ready');
+  }
+  const chat = await api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: randomUUID() });
+  const inputs = [`你好 ${marker}`, '下一行\r\n  indented\n\n\n继续'];
+  for (const [index, text] of inputs.entries()) {
+    await api(`/threads/${chat.id}/messages`, { text, clientId: randomUUID() });
+    await expect.poll(async () => (await api(`/threads/${chat.id}`)).runs[index]?.status, { timeout: 60000 }).toBe('completed');
+    const current = await windowFor(new RegExp(`^/${serviceId}/`));
+    verify(await current.getByTestId('fake-service-user-text').last().textContent() === text.replace(/\r\n/g, '\n'),
+      `${serviceId} received exact text for turn ${index + 1} and returned a correlated reply`);
+  }
+}
+
+async function checkConnections() {
   const bridge = await page.evaluate(() => ({ keys: Object.keys(window.agentStudioPersonal).sort(), noLegacy: typeof window.agentStudioDesktop === 'undefined', noNode: typeof window.require === 'undefined' && typeof window.process === 'undefined' }));
   verify(bridge.noLegacy && bridge.noNode && bridge.keys.includes('nativeIntegration') && bridge.keys.every(key => ['platform', 'version', 'request', 'onChanged', 'onCommand', 'saveArtifact', 'restart', 'nativeIntegration'].includes(key)), 'the preload exposes only its declared personal capabilities');
   await openConnections(); await scrollConnections('top'); await capture('connections-top'); await scrollConnections('bottom'); await capture('connections-bottom');
@@ -272,11 +296,12 @@ try {
   const museChatId = new URL(page.url()).searchParams.get('thread');
   for (let turn = 1; turn <= 2; turn++) {
     const turnMarker = `${marker}_TURN_${turn}`;
-    await page.getByTestId('im-message-input').fill(`合成 Muse 聊天 ${turn} / Synthetic Muse chat ${turnMarker}`);
+    const input = `合成 Muse 聊天 ${turn} / Synthetic Muse chat ${turnMarker}`;
+    await page.getByTestId('im-message-input').fill(input);
     await page.getByTestId('im-send').click();
     let reply;
     await expect.poll(async () => { reply = await api(`/threads/${museChatId}`); return reply.runs[turn - 1]?.status; }, { timeout: 60000 }).toBe('completed');
-    verify(reply.decisions.length === 0 && reply.messages.at(-1).text.startsWith('Muse echo:') && reply.messages.at(-1).text.includes(turnMarker), `Muse chat turn ${turn} returns its actual correlated synthetic reply without approval`);
+    verify(reply.decisions.length === 0 && reply.messages.at(-1).text === `Muse echo: ${input}`, `Muse chat turn ${turn} returns its actual correlated synthetic reply without approval`);
     await expect(page.getByTestId('im-pending-bar')).toHaveCount(0);
   }
   await capture('muse-contact-chat');
@@ -300,6 +325,19 @@ try {
   const healthReadback = await api('/health');
   await writeFile(join(evidence, 'results.json'), JSON.stringify({ passed: true, profile, packaged: Boolean(packagedApp), checks, errors, captures, connectedServices, callbackDelivery: 'synthetic fake redirect -> owned test app open-url; no system handler change', providerReadback: { before, after, afterRestart }, health: healthReadback, artifact: { size: artifact.size, sha256: artifact.sha256 }, scope: 'four synthetic native service logins; one explicitly approved fake Cue task; two direct fake Muse chat turns; no model execution or real accounts' }, null, 2));
   console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
+}
+
+try {
+  const health = await fetch(`${fakeOrigin}/health`, { signal: AbortSignal.timeout(3000) }).then(response => response.json());
+  const fakePage = await fetch(`${fakeOrigin}/muse/`, { signal: AbortSignal.timeout(3000) }).then(response => response.text());
+  verify(health.ok === true && fakePage.includes('Muse (fake)') && fakePage.includes('id="login"'), 'the existing local synthetic service is reachable');
+  await launch();
+  if (process.argv.includes('--direct-text')) {
+    for (const service of ['muse', 'dots']) await checkDirectText(service);
+    verify(!errors.length, 'no renderer exceptions during direct chat');
+    await writeFile(join(evidence, 'results.json'), JSON.stringify({ passed: true, phase, checks, errors }, null, 2));
+    console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
+  } else await checkConnections();
 } catch (error) {
   await page?.screenshot({ path: join(evidence, 'failure-renderer.png') }).catch(() => {});
   const message = String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g, '[url]').replace(/(?:fake-(?:access|refresh)-|cue-key-)[\w-]+/g, '[synthetic credential]');

@@ -529,8 +529,8 @@ describe("real connector personal-turn association with synthetic providers", ()
     const harness = connector as unknown as { emitter: Emitter; baselined: boolean; process(snapshot: unknown): void };
     harness.emitter = emitter; harness.baselined = true;
     await expect(connector.send(message)).rejects.toThrow("unfinished");
-    busy = false; await connector.send(message);
-    const own = { id: "own", role: "user", text: message.text, actions: [] };
+    busy = false; await connector.send({ ...message, text: "line 1\r\n  line 2\rline 3" });
+    const own = { id: "own", role: "user", text: "line 1\n  line 2\nline 3", actions: [] };
     const answer = { id: "answer", role: "assistant", text: `${name} result`, actions: [] };
     const reply = { ...snap(), messages: [...snap().messages, own, answer] };
     harness.process(reply); harness.process(reply);
