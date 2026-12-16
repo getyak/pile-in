@@ -1,6 +1,7 @@
 // Private owner-to-worker projection. Never exposed as an HTTP/preload mutation.
+import { t } from './i18n.mjs';
 import { connectionIdentity, now } from './store.mjs';
-const services = ['grokbot', 'muse', 'dots', 'cue'];
+const services = ['grokbot', 'muse', 'dots', 'cue', 'openclaw', 'hermes'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const png = value => typeof value === 'string' && value.length <= 683_000 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value);
 export function nativeSource(store, connection) {
@@ -39,13 +40,25 @@ export function syncNativeServices(store, snapshot, notify) {
  for (const thread of threads) {
   let repaired = false;
   for (const run of thread.runs || []) {
-   if (run.mode !== 'connection' || run.status !== 'unknown' || run.externalTaskId || run.phase !== 'dispatch') continue;
+   if (run.mode !== 'connection' || (run.status !== 'unknown' && !(run.status === 'cancelled' && run.requiresReconciliation))) continue;
    const source = sources.get(run.connectionId);
    const binding = store.get('message_identity', run.id);
    if (!source || !binding) continue;
    const { id: _runId, ...acceptedIdentity } = binding;
    if (!same(acceptedIdentity, source.identity)) continue;
    const receipt = snapshot.tasks.find(task => task.instanceId === source.instanceId && task.messageId === (run.dispatchMessageId || run.id));
+   if (receipt?.gatewayReviewedAt && receipt.state === 'failed' && ['openclaw', 'hermes'].includes(source.service) &&
+       (!run.externalTaskId || run.externalTaskId === receipt.id)) {
+    // Acknowledge a specific closed request. Keep the original receipt for
+    // reconciliation and never convert an uncertain dispatch to not_sent.
+    Object.assign(run, { status: 'failed', externalTaskId: receipt.id, gatewayReviewedAt: receipt.gatewayReviewedAt,
+     deliveryState: 'unknown', actionState: 'unknown', requiresReconciliation: false, finishedAt: now(),
+     error: t('connections.gateway.reviewed') });
+    store.event(thread, 'failed', run.error, { runId: run.id });
+    repaired = true;
+    continue;
+   }
+   if (run.status !== 'unknown' || run.externalTaskId || run.phase !== 'dispatch') continue;
    if (receipt) {
     run.externalTaskId = receipt.id; run.remoteReceipt = { taskId: receipt.id, receivedAt: now(), source: 'owned_service_ledger' };
    } else {

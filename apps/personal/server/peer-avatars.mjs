@@ -3,7 +3,7 @@ import { digest } from './store.mjs';
 
 export const contactIcons = ['auto', 'spark', 'code', 'research', 'write', 'compass', 'brain', 'person'];
 const logoAgents = ['agentroom', 'codex', 'claude', 'pi', 'gemini', 'opencode'];
-const logoServices = ['grokbot', 'muse', 'dots', 'cue'];
+const logoServices = ['grokbot', 'muse', 'dots', 'cue', 'openclaw', 'hermes'];
 const pngPrefix = 'data:image/png;base64,';
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 const maxPhotoBytes = 512_000;

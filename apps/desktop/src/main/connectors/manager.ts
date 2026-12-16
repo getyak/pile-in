@@ -10,6 +10,7 @@ import { BrowserWindow, clipboard, nativeImage, shell } from "electron";
 import { automationWindowOptions, backgroundAutomation } from "../automation";
 import { t } from "../../shared/locale";
 import { ConnectorHost, newToken } from "./host";
+import { discoverGateway, GatewayConnector, type GatewayData, type GatewayInput } from "./gateway";
 import { ConnectorStore, type InstanceRecord } from "./store";
 import { GROK_DEFAULTS, GrokBotConnector, GrokClient, grokLogin, type GrokConfig, type GrokData, type GrokLoginResult } from "./grokbot";
 import { WebChatConnector, snapshotOf, type WebChatConfig, type WebChatData } from "./webchat";
@@ -337,7 +338,7 @@ export class ConnectorManager {
   }
 
   /** Starts a connect flow; poll progress(loginId) for its state. */
-  begin(service: ServiceId): string {
+  begin(service: ServiceId, gateway?: GatewayInput): string {
     if (this.stopping) throw new Error("Connector manager is stopping");
     if (service === "grokbot") for (const [id, active] of this.logins) {
       if (active.service === service && active.progress.state === "waiting" && !active.abort.signal.aborted) return id;
@@ -345,7 +346,7 @@ export class ConnectorManager {
     const loginId = randomBytes(8).toString("hex");
     const login: Login = { service, progress: { state: "waiting", message: "Starting…" }, abort: new AbortController() };
     this.logins.set(loginId, login);
-    void this.runLogin(login).catch((err: unknown) => {
+    void this.runLogin(login, gateway).catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       login.progress = login.abort.signal.aborted ? { state: "cancelled" } : { state: "failed", message: msg };
     });
@@ -439,6 +440,10 @@ export class ConnectorManager {
 
   private create(record: InstanceRecord): Connector {
     switch (record.service) {
+      case "openclaw":
+      case "hermes":
+        if (!this.options.eventSink) throw Error("Personal gateway only");
+        return new GatewayConnector(record.service, record.id, record.name, record.data as GatewayData);
       case "grokbot": {
         const data = record.data as GrokData;
         return new GrokBotConnector(
@@ -630,8 +635,46 @@ export class ConnectorManager {
     };
   }
 
-  private async runLogin(login: Login) {
+  private async runLogin(login: Login, gateway?: GatewayInput) {
     const signal = login.abort.signal;
+    if (login.service === "openclaw" || login.service === "hermes") {
+      if (!this.options.eventSink || !gateway) throw Error("gateway.address");
+      const service = login.service;
+      login.progress = { state: "waiting", message: "Checking gateway" };
+      const { base, key, models } = await discoverGateway(service, gateway, signal);
+      signal.throwIfAborted();
+      const existing = () => this.records().filter(r => r.service === service &&
+        (r.data as GatewayData).base === base && (r.data as GatewayData).key === key);
+      const available = models.filter(model => !existing().some(r => (r.data as GatewayData).model === model));
+      if (!available.length) throw Error("No new assistants");
+      let model = available[0]!;
+      if (available.length > 1) {
+        const choices = available.map((label, n) => ({ id: String(n), label }));
+        login.progress = { state: "choose", message: "Choose an assistant", choices };
+        model = await new Promise<string>((resolve, reject) => {
+          const cancel = () => { login.choose = undefined; reject(Error("cancelled")); };
+          signal.addEventListener("abort", cancel, { once: true });
+          login.choose = id => {
+            const selected = choices.find(choice => choice.id === id);
+            if (!selected) return;
+            signal.removeEventListener("abort", cancel);
+            login.choose = undefined;
+            resolve(selected.label);
+          };
+        });
+      }
+      signal.throwIfAborted();
+      const records = existing();
+      if (records.some(r => (r.data as GatewayData).model === model)) throw Error("No new assistants");
+      const name = service === "openclaw" ? "OpenClaw · " + model.slice(9)
+        : model === "hermes-agent" ? "Hermes Agent" : "Hermes Agent · " + model;
+      // Registration names are limited to 100 characters. Route on the full private id.
+      const display = name.length > 90 ? name.slice(0, 76) + "…" + name.slice(-12) : name;
+      const record = this.newRecord(service, display, { base, key, model } satisfies GatewayData);
+      const host = new URL(base).host;
+      record.account = records[0]?.account ?? { number: nextNumber(this.records(), service), name: host.includes(key) ? undefined : host };
+      return this.finish(login, [{ record }]);
+    }
     if (login.service === "grokbot") {
       login.progress = { state: "waiting", message: "Finish signing in to Grok Bot in your browser…" };
       let launchSignal: AbortSignal | undefined, startUrl = "", opening = false;

@@ -1,8 +1,8 @@
-# Connectors on the Mac: Grok Bot, Muse, ChatGPT Dots, Cue
+# Connectors on the Mac: hosted and self-hosted PAs
 
 ## Distribution
 
-The public Mac workflow builds **Core**. It omits the native Grok Bot, Muse, ChatGPT Dots and Cue drivers, their login flows and their loopback host. Local CLI login, personal chat, A2A and MCP remain available. This build choice does not change an already installed app.
+The public Mac workflow builds **Core**. It omits the native Grok Bot, Muse, ChatGPT Dots, Cue, OpenClaw and Hermes drivers, their login flows and their loopback host. Local CLI login, personal chat, A2A and MCP remain available. This build choice does not change an already installed app.
 
 | Build | Command | Update assets |
 | --- | --- | --- |
@@ -186,9 +186,20 @@ The fallback images are the official ones in `packages/brand`.
 
 ## Personal workspace native services
 
-The default Mac personal workspace exposes Grok Bot, Muse, ChatGPT Dots and Cue through a main-owned `PersonalServices` adapter. It does not start Matrix, Synapse or the agents bridge. A first launch without `userData/personal-services/manifest.json` only checks for that file; it starts no connector sessions. Opening the personal service catalog or explicitly connecting is lazy initialization. On a later launch, an existing manifest restores only this personal store and re-registers its instances with the owned personal backend. If its stored encryption state cannot be restored, original data is retained and the backend request reports a restore error instead of silently treating it as an empty account list.
+The Mac compatibility personal workspace exposes Grok Bot, Muse, ChatGPT Dots, Cue, OpenClaw and Hermes Agent through a main-owned `PersonalServices` adapter. It does not start Matrix, Synapse or the agents bridge. A first launch without `userData/personal-services/manifest.json` only checks for that file; it starts no connector sessions. Opening the personal service catalog or explicitly connecting is lazy initialization. On a later launch, an existing manifest restores only this personal store and re-registers its instances with the owned personal backend. If its stored encryption state cannot be restored, original data is retained and the backend request reports a restore error instead of silently treating it as an empty account list.
 
 Restored web connectors create their owned hidden session and initiate navigation in the background. Third-party images, video or streaming resources are not a prerequisite for starting the personal backend. Connector snapshots continue to establish readiness, login state and the history baseline before sending; registering a connection is not proof of a signed-in account. Muse and Dots stay in the starting state until the chat history has settled. A rejected preflight before touching the composer is known to be unsent. A lost response during submission remains uncertain and must not be replayed. Late load failures stay observable through the session's existing failure/recovery state, and quit destroys its owned loading window. `node dev/personal-restore-startup.mjs` verifies this with a saved synthetic connector and a page resource that never completes; it uses an isolated profile/mock keychain and no real accounts.
+
+### Self-hosted PAs
+
+In the Mac compatibility build, choose **Discover → Personal agents → Self-hosted PAs**. Both are existing agents that you administer. Pile In launches no local runner and publishes no directory listing. Only enter trusted endpoints and credentials. A gateway token may grant access to powerful tools. Tool execution and approvals follow the gateway's policy.
+
+- [OpenClaw Gateway](https://docs.openclaw.ai/gateway/openai-http-api) defaults to `http://127.0.0.1:18789`. Enable `gateway.http.endpoints.chatCompletions.enabled` and supply a gateway bearer token. Pick a listed agent when prompted. The default alias follows your gateway's current default.
+- [Hermes API Server](https://github.com/NousResearch/hermes-agent/blob/main/gateway/platforms/api_server.py) defaults to `http://127.0.0.1:8642`. Configure and enter `API_SERVER_KEY`. Append `/p/<profile>` to the base address for a routed profile. Model overrides are excluded.
+- Use HTTPS except for local loopback. An optional trailing `/v1` is accepted. No redirects, embedded credentials, queries or fragments. The main process only probes `GET /v1/models` during connection. A listed target does not prove chat access. Account details show host and port, local number and optional label. No email lookup. Add account can select a remaining target under the same address and key, or connect a different endpoint or key.
+- Chat uses non-streaming text via `POST /v1/chat/completions`. For these adapters the private loopback message carries the local thread ID as `contextId`. A hash scoped to the connector instance and conversation is sent as OpenClaw's `user` or both [Hermes session headers](https://github.com/NousResearch/hermes-agent/blob/main/gateway/platforms/api_server_openai_routes.py), starting on the first turn. No transcript import or automatic retries. The gateway controls its own shared memory and retention. Removing the local connection does not delete server history or revoke its key.
+- If a request ends without a confirmed result, check the task on your gateway. Once it is no longer running, acknowledge the matching time on that gateway’s account row. Pile In closes only that receipt, preserving the unverified outcome without resubmitting it. An unreachable host before connection or an explicit gateway rejection fails the turn without requiring this step.
+- After building, run `node dev/personal-connect-synthetic.mjs --synthetic --gateways` against ephemeral loopback fixtures to check selection, direct chat and restart.
 
 ### Connect a PA and add another account
 

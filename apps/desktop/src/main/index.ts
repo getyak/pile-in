@@ -725,15 +725,22 @@ function registerPersonalIpc() {
         const instances = await personalServices.list();
         const saved = await personalHost.syncNativeServices(await personalServices.snapshot(instances));
         const live = instances.map(instance => ({ id: instance.id, service: instance.service, name: instance.name, status: instance.status,
-          account: personalServices!.accountInfo(instance.id), canOpen: instance.canOpen, avatarDataUrl: instance.avatarDataUrl, hasCredentials: true, connectionId: nativeConnections.get(instance.id) }));
+          account: personalServices!.accountInfo(instance.id), ...(instance.gatewayReview ? { gatewayReview: instance.gatewayReview } : {}), canOpen: instance.canOpen, avatarDataUrl: instance.avatarDataUrl, hasCredentials: true, connectionId: nativeConnections.get(instance.id) }));
         return { state: "catalog", providers: personalServices.services(), instances: [
           ...live, ...(saved || []).filter(instance => !live.some(item => item.id === instance.id)),
         ] };
+      }
+      if (action.kind === "review-gateway") {
+        await personalServices.reviewGateway(action.instanceId, action.taskId);
+        await personalHost.syncNativeServices(await personalServices.snapshot());
+        return { state: "ready" };
       }
       if (action.kind === "account-label") {
         await personalServices.setAccountLabel(action.instanceId, action.label);
         return { state: "ready" };
       }
+      if (action.kind === "connect-gateway") return { state: "waiting", flowId: await personalServices.begin(action.serviceId,
+        { endpoint: action.endpoint, value: action.value }), message: t("desktopstatus.services.checkingAccount") };
       if (action.kind === "connect") return { state: "waiting", flowId: await personalServices.begin(action.serviceId), message: t("desktopstatus.connection.completeSignIn") };
       if (action.kind === "progress") {
         const progress = await personalServices.progress(action.flowId);

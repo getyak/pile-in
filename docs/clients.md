@@ -234,6 +234,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | App / navigation | `im-app`, `im-nav-chats`, `im-nav-contacts`, `im-nav-agents`, `im-nav-discover`, `im-nav-approvals` |
 | Discovery / search / connection entry | `discovery-page`, `discovery-search`, `discovery-add`, `discovery-tab-<all|personal|a2a>` |
 | Local PA account details and label | `personal-service-account-<instanceId>`, `personal-service-edit-<instanceId>`, `personal-service-label`, `personal-service-label-save` |
+| Self-hosted PAs | `personal-gateways`, `personal-service-connect-openclaw`, `personal-service-connect-hermes`, `personal-gateway-address`, `personal-gateway-key`, `personal-gateway-submit`, `personal-gateway-reviewed`, `personal-gateway-cancel`, `personal-integration-choice` |
 | Connect a PA / add account | `discovery-services`, `personal-service-connect-<id>`, `discovery-service-chat-<connectionId>` |
 | Discovery contacts and public catalog | `discovery-open-local-<contactId>`, `discovery-open-connection-<contactId>`, `discovery-result-<catalogId>` |
 | Discovery preview and device selection | `discovery-preview`, `discovery-preview-close`, `discovery-preview-confirm`, `discovery-preview-retry`, `discovery-device-agent-<agentId>`, `discovery-error`, `discovery-notice` |

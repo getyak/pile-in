@@ -4,16 +4,17 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { NotSentError, SERVICES, type AvatarImage, type ConnectorSummary, type DirectConnectorEvent, type LoginProgress, type ServiceId, type NativeApproval } from "./connectors/types";
+import { NotSentError, SERVICES, PERSONAL_SERVICES, type AvatarImage, type ConnectorSummary, type DirectConnectorEvent, type LoginProgress, type ServiceId, type NativeApproval } from "./connectors/types";
 import type { ServiceAccount } from "../../../personal/src/desktop-contract";
 import type { InboundMessage } from "./connectors/protocol";
+import type { GatewayInput } from "./connectors/gateway";
 import type { ConnectorsEnv } from "./connectors/manager";
 import { t } from "../shared/locale";
 
 export type PersonalServiceInstance = { instanceId: string; name: string; url: string; token: string; service?: ServiceId };
 export type PersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: PersonalServiceInstance[] };
 export type PublicPersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: { instanceId: string; name: string }[] };
-export type PersonalServiceSummary = Omit<ConnectorSummary, "url" | "connectionId"> & { avatarDataUrl?: string };
+export type PersonalServiceSummary = Omit<ConnectorSummary, "url" | "connectionId"> & { avatarDataUrl?: string; gatewayReview?: { taskId: string; createdAt: string } };
 export interface PersonalServicesManager {
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -21,7 +22,7 @@ export interface PersonalServicesManager {
   accountInfo?(id: string): ServiceAccount | undefined;
   setAccountLabel?(id: string, label: string): void;
   registrations(): { instanceId: string; name: string; token: string }[];
-  begin(service: ServiceId): string;
+  begin(service: ServiceId, gateway?: GatewayInput): string;
   progress(id: string): LoginProgress;
   choose(id: string, choice: string): void;
   submit(id: string, value: string): void;
@@ -44,7 +45,7 @@ type TaskState = "submitted" | "working" | "input-required" | "completed" | "fai
 type TaskRecord = {
   id: string; instanceId: string; messageId: string; requestHash: string;
   state: TaskState; createdAt: string; updatedAt: string; text: string[];
-  explanation?: string; uncertain?: boolean; approvalWait?: boolean;
+  explanation?: string; gatewayReviewedAt?: string; uncertain?: boolean; approvalWait?: boolean;
 };
 type ApprovalResponse = { id: string; instanceId: string; hash: string; cardId: string; revision: string; requestGeneration?: string; unboundGeneration?: string; state: "sending" | "accepted" | "unknown" | "stale" };
 type Manifest = { version: 1; chosenPort: number; tasks: TaskRecord[]; approvals?: (NativeApproval & { instanceId: string })[]; responses?: ApprovalResponse[] };
@@ -85,7 +86,7 @@ export class PersonalServices {
   get disabled() { return this.options.disabled === true; }
   services() {
     if (this.disabled) return [];
-    return SERVICES.map((service) => ({ ...service, notice: t("desktopstatus.services.notice") }));
+    return PERSONAL_SERVICES.map((service) => ({ ...service, notice: t("desktopstatus.services.notice") }));
   }
   hasUnresolvedTasks() { return this.storageFault || this.manifest.tasks.some(task => unresolved(task)) || Boolean(this.manifest.approvals?.some(card => card.state === "pending")); }
   hasPendingLogin() {
@@ -104,14 +105,18 @@ export class PersonalServices {
     return this.manager!.list().map(({ id, service, name, status, message, canOpen }) => {
       this.refreshAvatar(id);
       const avatarDataUrl = this.avatarImages.get(id);
-      return { id, service, name: this.clean(name), status, ...(message ? { message: this.clean(message) } : {}), canOpen, ...(avatarDataUrl ? { avatarDataUrl } : {}) };
+      const task = service === "openclaw" || service === "hermes" ? this.manifest.tasks.find(item =>
+        item.instanceId === id && item.state === "unknown" && !this.sends.has(item.id)) : undefined;
+      return { id, service, name: this.clean(name), status,
+        ...(task ? { gatewayReview: { taskId: task.id, createdAt: task.createdAt } } : {}), ...(message ? { message: this.clean(message) } : {}), canOpen, ...(avatarDataUrl ? { avatarDataUrl } : {}) };
     });
   }
   /** Owner-only ledger metadata; no prompts, provider URLs or credentials. */
   async snapshot(instances?: PersonalServiceSummary[]) {
     await this.initialize();
     return { port: this.manifest.chosenPort, startedAt: this.startedAt, instances: instances ?? await this.list(),
-      tasks: this.manifest.tasks.map(({ id, instanceId, messageId, state }) => ({ id, instanceId, messageId, state })) };
+      tasks: this.manifest.tasks.map(({ id, instanceId, messageId, state, gatewayReviewedAt }) =>
+        ({ id, instanceId, messageId, state, ...(gatewayReviewedAt ? { gatewayReviewedAt } : {}) })) };
   }
   private refreshAvatar(id: string) {
     const manager = this.manager;
@@ -132,14 +137,30 @@ export class PersonalServices {
     const { number, shared, label, name, email, persona } = info;
     return this.cleanValue({ number, shared, label, name, email, persona });
   }
+  // A closed HTTP request has no callback channel. Only an explicit owner
+  // acknowledgment of this exact receipt can release an ambiguous gateway turn.
+  async reviewGateway(instanceId: string, taskId: string) {
+    await this.initialize();
+    const service = this.manager?.list().find(item => item.id === instanceId)?.service;
+    const task = this.manifest.tasks.find(item => item.instanceId === instanceId && item.id === taskId);
+    if ((service !== "openclaw" && service !== "hermes") || !task || task.state !== "unknown" ||
+        this.sends.has(taskId) || this.stopping || this.storageFault) throw Error("No gateway receipt to review");
+    const previous = { ...task };
+    task.state = "failed";
+    task.uncertain = false;
+    task.gatewayReviewedAt = task.updatedAt = now();
+    task.explanation = t("connections.gateway.reviewed");
+    try { this.save(); }
+    catch (error) { delete task.gatewayReviewedAt; Object.assign(task, previous); throw error; }
+  }
   async setAccountLabel(id: string, label: string) {
     await this.initialize();
     if (!this.manager?.setAccountLabel) throw new Error("Account not found");
     this.manager.setAccountLabel(id, label);
   }
-  async begin(service: ServiceId): Promise<string> {
-    if (!SERVICES.some((entry) => entry.id === service)) throw new Error("Unknown personal service");
-    await this.initialize(); const flowId = this.manager!.begin(service); this.loginFlows.add(flowId); return flowId;
+  async begin(service: ServiceId, gateway?: GatewayInput): Promise<string> {
+    if (gateway ? service !== "openclaw" && service !== "hermes" : !SERVICES.some((entry) => entry.id === service)) throw new Error("Unknown personal service");
+    await this.initialize(); const flowId = this.manager!.begin(service, gateway); this.loginFlows.add(flowId); return flowId;
   }
   /** PRIVATE: only main may register these tokens with its owned personal backend. */
   async registrations(): Promise<PersonalServiceInstance[]> {
@@ -161,6 +182,9 @@ export class PersonalServices {
   async publicProgress(flowId: string): Promise<PublicPersonalServicesProgress> {
     const progress = await this.progress(flowId);
     if (progress.state === "ready") return { state: "ready", instances: progress.instances.map(({ instanceId, name }) => ({ instanceId, name })) };
+    if (progress.state === "failed" && progress.message === "gateway.address") return { state: "failed", message: t("connections.gateway.addressError") };
+    if (progress.state === "failed" && progress.message === "gateway.auth") return { state: "failed", message: t("connections.gateway.authError") };
+    if (progress.state === "failed" && progress.message === "gateway.unavailable") return { state: "failed", message: t("connections.gateway.unavailable") };
     if (progress.state === "failed" && progress.message === "No new assistants") return { state: "failed", message: t("connections.services.noNew") };
     if (progress.state === "failed" && /This account has no Grok Bot/.test(progress.message)) return { state: "failed", message: t("desktopstatus.services.noGrokBotAccount") };
     if (progress.state === "failed" && /^Grok sign-in timed out/.test(progress.message)) return { state: "failed", message: t("desktopstatus.services.grokSignInTimedOut") };
@@ -333,7 +357,7 @@ export class PersonalServices {
     try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return this.json(res, 400, { error: "Invalid JSON" }); }
     if (!body || body.jsonrpc !== "2.0" || (typeof body.id !== "string" && typeof body.id !== "number")) return this.json(res, 400, { error: "Invalid JSON-RPC request" });
     const rpcError = (code: number, message: string) => this.json(res, 200, { jsonrpc: "2.0", id: body.id, error: { code, message } });
-    const params = body.params as { id?: unknown; message?: { kind?: unknown; role?: unknown; messageId?: unknown; parts?: unknown } } | null;
+    const params = body.params as { id?: unknown; message?: { kind?: unknown; role?: unknown; messageId?: unknown; contextId?: unknown; parts?: unknown } } | null;
     if (body.method === "agentstudio/approvals/list") {
       const approvals = (this.manifest.approvals ?? []).filter(card => card.instanceId === instanceId).map(card => {
         const response = this.manifest.responses?.find(item => item.instanceId === instanceId && item.cardId === card.id && item.state !== "stale"
@@ -373,7 +397,9 @@ export class PersonalServices {
       || !Array.isArray(message.parts) || !message.parts.length || message.parts.some((part: unknown) => !part || typeof part !== "object" || (part as { kind?: unknown }).kind !== "text" || typeof (part as { text?: unknown }).text !== "string")) return rpcError(-32602, "A text message with a stable messageId is required");
     const text = (message.parts as { kind: string; text: string }[]).map((part) => part.text).join("\n\n");
     if (!text.trim() || text.length > 100_000) return rpcError(-32602, "Invalid message length");
-    const requestHash = digest(JSON.stringify(message.parts));
+    const contextId = message.contextId;
+    if (contextId !== undefined && (typeof contextId !== "string" || !validId.test(contextId))) return rpcError(-32602, "Invalid conversation");
+    const requestHash = digest(JSON.stringify(contextId ? [contextId, message.parts] : message.parts));
     const previous = this.manifest.tasks.find((task) => task.instanceId === instanceId && task.messageId === message.messageId);
     if (previous) return previous.requestHash === requestHash ? this.json(res, 200, { jsonrpc: "2.0", id: body.id, result: this.taskResult(previous) }) : rpcError(-32602, "messageId already belongs to another payload");
     if (this.manifest.tasks.some((task) => task.instanceId === instanceId && unresolved(task))) return rpcError(-32002, "An earlier task is unresolved; inspect the original service. It must not be overwritten or replayed.");
@@ -389,11 +415,11 @@ export class PersonalServices {
     this.manifest.tasks.push(task); this.save(); // Must be durable before any external send.
     this.sends.set(task.id, { accepted: false, completionReady: false, buffered: [] });
     this.json(res, 200, { jsonrpc: "2.0", id: body.id, result: this.taskResult(task) });
-    void this.dispatch(task, text);
+    void this.dispatch(task, text, contextId);
   }
-  private async dispatch(task: TaskRecord, text: string) {
+  private async dispatch(task: TaskRecord, text: string, contextId?: string) {
     try {
-      await this.manager!.sendDirect(task.instanceId, { session_id: `personal:${task.id}`, message_id: task.messageId, text, sent_at: task.createdAt });
+      await this.manager!.sendDirect(task.instanceId, { session_id: contextId ? `thread:${contextId}` : `personal:${task.id}`, message_id: task.messageId, text, sent_at: task.createdAt });
       const send = this.sends.get(task.id);
       if (!send || this.stopping) return;
       send.accepted = true;

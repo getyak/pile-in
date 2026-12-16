@@ -143,6 +143,8 @@ export function readNativeIntegration(value: unknown): NativeIntegrationRequest 
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid native integration");
   const input = value as Record<string, unknown>;
   const keys: Record<string, string[]> = {
+    "review-gateway": ["instanceId", "taskId"],
+    "connect-gateway": ["serviceId", "endpoint", "value"],
     "account-label": ["instanceId", "label"], services: [], connect: ["serviceId"], progress: ["flowId"], cancel: ["flowId"], choose: ["flowId", "choiceId"],
     submit: ["flowId", "value"], open: ["instanceId"], remove: ["instanceId"], reconnect: ["instanceId"],
     "local-login": ["agentId"], "local-login-status": ["flowId"], "local-login-cancel": ["flowId"],
@@ -152,12 +154,17 @@ export function readNativeIntegration(value: unknown): NativeIntegrationRequest 
   if (Object.keys(input).some(key => key !== "kind" && !allowed.includes(key))) throw new Error("Unsupported native action field");
   for (const key of allowed) {
     const item = input[key];
+    if (key === "endpoint") {
+      if (typeof item !== "string" || !item || item.length > 2048 || /[\r\n\x00]/.test(item)) throw new Error("Invalid gateway address");
+      continue;
+    }
     if (key === "label") {
       if (typeof item !== "string" || item.length > 48 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(item)) throw new Error("Invalid account label");
       continue;
     }
     if (typeof item !== "string" || !item || item.length > (key === "value" ? 8000 : 200) || (key !== "value" && !/^[A-Za-z0-9_-]+$/.test(item))) throw new Error("Invalid native action parameter");
   }
+  if (input.kind === "connect-gateway" && !["openclaw", "hermes"].includes(input.serviceId as string)) throw new Error("Unknown gateway");
   if (input.kind === "connect" && !["grokbot", "muse", "dots", "cue"].includes(input.serviceId as string)) throw new Error("Unknown personal service");
   if (input.kind === "local-login" && !["codex", "claude"].includes(input.agentId as string)) throw new Error("Unknown local agent");
   return input as NativeIntegrationRequest;

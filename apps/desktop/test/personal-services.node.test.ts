@@ -127,7 +127,7 @@ describe("personal service catalog and private sign-in capabilities", () => {
   });
   it("lists four services without network, keychain, storage creation or legacy discovery", async () => {
     const f = await fixture();
-    expect(f.services.services().map((entry) => entry.id)).toEqual(["grokbot", "muse", "dots", "cue"]);
+    expect(f.services.services().map((entry) => entry.id)).toEqual(["grokbot", "muse", "dots", "cue", "openclaw", "hermes"]);
     expect(await f.services.restore()).toBe(false);
     await expect(stat(join(f.directory, "personal-services"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(f.factory).not.toHaveBeenCalled();
@@ -248,6 +248,29 @@ describe("durable local A2A dispatch", () => {
     await finish(f); expect((await f.get(first.result.id)).result.status.state).toBe("unknown");
     expect((await f.send()).result.id).toBe(first.result.id); expect(f.manager().sends).toHaveLength(1);
   });
+  it("allows only the exact closed gateway receipt to be acknowledged without replay", async () => {
+    const f = await fixture();
+    await f.services.list();
+    f.manager().records[0]!.service = "hermes";
+    f.manager().onSend = async () => { throw Error("incomplete response"); };
+    const sent = await f.send();
+    const id = sent.result.id;
+    await expect.poll(async () => (await f.get(id)).result.status.state).toBe("unknown");
+    await expect(f.services.reviewGateway("fake_grok", "stale")).rejects.toThrow();
+    await expect(f.services.reviewGateway("fake_cue", id)).rejects.toThrow();
+    f.manager().records[0]!.service = "grokbot";
+    await expect(f.services.reviewGateway("fake_grok", id)).rejects.toThrow();
+    f.manager().records[0]!.service = "hermes";
+    expect((await f.services.list())[0]!.gatewayReview?.taskId).toEqual(id);
+    expect(f.services.hasUnresolvedTasks()).toBe(true);
+    await f.services.reviewGateway("fake_grok", id);
+    expect(f.services.hasUnresolvedTasks()).toBe(false);
+    expect((await f.send()).result).toMatchObject({ id, status: { state: "failed" }, metadata: { replayAllowed: false } });
+    expect(f.manager().sends).toHaveLength(1);
+    await expect(f.services.reviewGateway("fake_grok", id)).rejects.toThrow();
+    await f.services.remove("fake_grok");
+  });
+
   it("records a proved preflight rejection as not sent rather than uncertain", async () => {
     const f=await fixture();await f.services.list();f.manager().onSend=async()=>{throw new NotSentError("known preflight");};const sent=await f.send();
     await expect.poll(async()=>(await f.get(sent.result.id)).result.status.state).toBe("failed");

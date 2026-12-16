@@ -117,3 +117,92 @@ it.each([undefined, "other"])("does not inherit a legacy Grok label from a bot I
   await vi.waitFor(() => expect(manager.progress(flow).state).toBe("ready"));
   expect(manager.list().map(r => manager.accountInfo(r.id))).toEqual([{ number: 1, label: "Work" }, { number: 2 }]);
 });
+
+it("limits gateway actions, validates transport and hides failed probe details", async () => {
+  const action = { kind: "connect-gateway", serviceId: "openclaw", endpoint: "https://example.org", value: "fixture-secret" };
+  expect(readNativeIntegration(action)).toEqual(action);
+  expect(() => readNativeIntegration({ ...action, headers: {} })).toThrow();
+  expect(() => readNativeIntegration({ ...action, serviceId: "muse" })).toThrow();
+  expect(() => readNativeIntegration({ kind: "connect", serviceId: "hermes" })).toThrow();
+  const fetcher = vi.fn().mockResolvedValue(new Response(action.value, { status: 401 }));
+  vi.stubGlobal("fetch", fetcher);
+  const manager = await (await fixture()).open();
+  for (const endpoint of ["http://example.org", "https://a@host", "https://host/?key=x", "https://host/#key", "https://host/../path"]) {
+    const flow = manager.begin("openclaw", { ...action, endpoint });
+    await expect.poll(() => manager.progress(flow)).toMatchObject({ state: "failed", message: "gateway.address" });
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+  const flow = manager.begin("openclaw", action);
+  await expect.poll(() => manager.progress(flow)).toEqual({ state: "failed", message: "gateway.auth" });
+  expect(fetcher).toHaveBeenCalledWith("https://example.org/v1/models", expect.objectContaining({ redirect: "error" }));
+  expect(manager.list()).toHaveLength(0);
+});
+
+it("limits gateway discovery to agent targets and isolates credentials and sessions across restarts", async () => {
+  const input = { endpoint: "http://127.0.0.1:18789/v1/", value: "fixture-secret" };
+  const turns: { model: string; user: string; key: string }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/models")) return Response.json({ data: ["openclaw", "openclaw/default", "openclaw/work", "openclaw/fixture-secret"].map(id => ({ id })) });
+    expect(url).toBe("http://127.0.0.1:18789/v1/chat/completions");
+    turns.push({ ...JSON.parse(String(init.body)), key: new Headers(init.headers).get("Authorization") });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: "ok" } }] });
+  }));
+  const { open } = await fixture();
+  const manager = await open();
+  const choose = async (value: string) => {
+    const flow = manager.begin("openclaw", { ...input, value });
+    await expect.poll(() => manager.progress(flow)).toMatchObject({ state: "choose" });
+    return flow;
+  };
+  const cancelled = await choose(input.value);
+  manager.cancel(cancelled);
+  await manager.choose(cancelled, "0");
+  expect(manager.list()).toHaveLength(0);
+  for (const value of [input.value, "fixture-secret-other"]) {
+    const flow = await choose(value);
+    await manager.choose(flow, "1");
+    await expect.poll(() => manager.progress(flow).state).toBe("ready");
+  }
+  const sibling = manager.begin("openclaw", input);
+  await expect.poll(() => manager.progress(sibling).state).toBe("ready");
+  const duplicate = manager.begin("openclaw", { ...input, endpoint: "http://127.0.0.1:18789" });
+  await expect.poll(() => manager.progress(duplicate)).toEqual({ state: "failed", message: "No new assistants" });
+  const [a, b, c] = manager.list().map(record => record.id) as [string, string, string];
+  expect([a, b, c].map(id => manager.accountInfo(id)?.number)).toEqual([1, 2, 1]);
+  expect(JSON.stringify(manager.registrations())).not.toContain(input.value);
+  const send = (m: ConnectorManager, id: string, session_id = "thread:A") => m.sendDirect(id, { session_id, message_id: String(turns.length), sent_at: "", text: "hello" });
+  await send(manager, a); await send(manager, b); await send(manager, a, "thread:B");
+  await manager.stop();
+  await send(await open(), a);
+  expect(turns.map(item => item.model)).toEqual(Array(4).fill("openclaw/work"));
+  expect(turns[0]!.user).toEqual(turns[3]!.user);
+  expect(new Set(turns.map(item => item.user)).size).toBe(3);
+  expect(turns[0]!.key).not.toBe(turns[1]!.key);
+});
+
+it("never treats partial, secret-bearing or ambiguous Hermes turns as complete or retries them", async () => {
+  const key = "fixture-secret";
+  const model = "a".repeat(125);
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ data: [
+    { id: model, owned_by: "hermes" }, { id: "fast", parent: "hermes-agent", owned_by: "hermes" },
+  ] }));
+  vi.stubGlobal("fetch", fetcher);
+  const manager = await (await fixture()).open();
+  const flow = manager.begin("hermes", { endpoint: "https://example.org/p/work", value: key });
+  await expect.poll(() => manager.progress(flow).state).toBe("ready");
+  const send = () => manager.sendDirect(manager.list()[0]!.id, { session_id: "thread:A", message_id: "msg", sent_at: "", text: "hello" });
+  for (const [finish_reason, content] of [["length", "partial"], ["stop", key]]) {
+    fetcher.mockResolvedValueOnce(Response.json({ choices: [{ finish_reason, message: { role: "assistant", content } }] }));
+    await expect(send()).rejects.toThrow("Unconfirmed gateway response");
+  }
+  fetcher.mockRejectedValueOnce(new Error(key));
+  await expect(send()).rejects.toThrow("Unconfirmed gateway response");
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(manager.registrations()[0]!.name.length).toBeLessThanOrEqual(100);
+  expect(JSON.parse(fetcher.mock.calls[1]![1].body).model).toBe(model);
+  fetcher.mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }));
+  await expect(send()).rejects.toMatchObject({ name: "NotSentError", reason: "not_ready" });
+  fetcher.mockResolvedValueOnce(new Response("", { status: 429 }));
+  await expect(send()).rejects.toMatchObject({ name: "NotSentError" });
+  expect(fetcher).toHaveBeenLastCalledWith("https://example.org/p/work/v1/chat/completions", expect.objectContaining({ redirect: "error" }));
+});

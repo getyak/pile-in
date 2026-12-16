@@ -1397,6 +1397,7 @@ export class PersonalWorker {
       let recoveredReceipt = false;
       try {
         result = await this.callA2A(connection, 'message/send', { message: { kind: 'message', role: 'user', messageId: dispatchMessageId,
+          ...(native?.service === 'openclaw' || native?.service === 'hermes' ? { contextId: thread.id } : {}),
           ...(plainChat && nativePeer ? { metadata: { nativeDirectText: true } } : {}),
           parts: [{ kind: 'text', text }, ...binaryParts] }, configuration: { blocking: false } }, signal, dispatchMessageId);
       } catch (error) {

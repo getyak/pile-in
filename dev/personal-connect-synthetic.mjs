@@ -6,6 +6,8 @@ import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 // Add --accounts for two independent logins per web service, labels, restart and removal.
 // Add --direct-text to check only direct sends through the Muse and Dots pages.
 // Optional: AGENTSTUDIO_PACKAGED_APP=/absolute/AgentRoom.app
+// --gateways creates its own ephemeral loopback fixtures, no existing fakes needed.
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -408,18 +410,117 @@ async function checkConnections() {
   console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
 }
 
-try {
-  const health = await fetch(`${fakeOrigin}/health`, { signal: AbortSignal.timeout(3000) }).then(response => response.json());
-  const fakePage = await fetch(`${fakeOrigin}/muse/`, { signal: AbortSignal.timeout(3000) }).then(response => response.text());
-  verify(health.ok === true && fakePage.includes('Muse (fake)') && fakePage.includes('id="login"'), 'the existing local synthetic service is reachable');
-  await launch();
-  if (process.argv.includes('--accounts')) await checkAccounts();
-  else if (process.argv.includes('--direct-text')) {
-    for (const service of ['muse', 'dots']) await checkDirectText(service);
-    verify(!errors.length, 'no renderer exceptions during direct chat');
-    await writeFile(join(evidence, 'results.json'), JSON.stringify({ passed: true, phase, checks, errors }, null, 2));
+async function checkGateways() {
+  const turns = [], key = randomUUID();
+  let failure = 0;
+  const server = createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer ' + key) return res.writeHead(401).end();
+    const claw = req.url.startsWith('/claw/');
+    res.setHeader('content-type', 'application/json');
+    if (req.method === 'GET' && req.url.endsWith('/v1/models')) {
+      const data = claw ? [{ id: 'openclaw' }, { id: 'openclaw/default' }, { id: 'openclaw/research' }]
+        : [{ id: 'hermes-agent', owned_by: 'hermes' }];
+      return res.end(JSON.stringify({ data }));
+    }
+    if (req.method !== 'POST' || !req.url.endsWith('/v1/chat/completions')) return res.writeHead(404).end();
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { messages, user, model } = JSON.parse(body);
+    turns.push({ messages, model, session: claw ? user : req.headers['x-hermes-session-id'], memory: req.headers['x-hermes-session-key'] });
+    if (failure) return res.writeHead(failure).end();
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: marker } }] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    phase = 'gateways';
+    await launch();
+    await api('/workspace/onboarding', { action: 'complete', name: 'Synthetic', clientId: randomUUID() });
+    await page.reload();
+    await page.getByTestId('im-nav-discover').click();
+    await page.getByTestId('discovery-tab-personal').click();
+    const group = page.getByTestId('personal-gateways');
+    for (const service of ['openclaw', 'hermes']) {
+      phase = 'connect-' + service;
+      await page.getByTestId('personal-service-connect-' + service).click();
+      const path = service === 'openclaw' ? '/claw' : '/p/work';
+      await page.getByTestId('personal-gateway-address').fill('http://127.0.0.1:' + server.address().port + path);
+      await page.getByTestId('personal-gateway-key').fill(key);
+      await page.getByTestId('personal-gateway-submit').click();
+      if (service === 'openclaw') await page.getByTestId('personal-integration-choice').last().click();
+      await expect(group.getByTestId('personal-service-instance')).toHaveCount(service === 'openclaw' ? 1 : 2, { timeout: 15000 });
+    }
+    verify(turns.length === 0, 'gateway connection sends no chat prompts');
+    const { instances } = await native({ kind: 'services' });
+    verify(!JSON.stringify(instances).includes(key) && !JSON.stringify(instances).includes('/p/work'), 'no gateway secrets or private paths in the catalog');
+    await group.scrollIntoViewIfNeeded();
+    await capture('pa-gateways');
+    const chats = [];
+    for (const instance of instances) {
+      const contact = (await api('/contacts')).contacts.find(c => c.binding?.connectionId === instance.connectionId);
+      chats.push(await api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: randomUUID() }));
+    }
+    for (const index of [0, 1]) {
+      phase = 'turn-' + index;
+      if (index === 1) {
+        await application.close(); application = undefined;
+        await launch();
+        await expect.poll(async () => (await native({ kind: 'services' })).instances.filter(i => i.connectionId).length).toBe(2);
+      }
+      for (const chat of chats) {
+        await api('/threads/' + chat.id + '/messages', { text: marker, clientId: randomUUID() });
+        await expect.poll(async () => (await api('/threads/' + chat.id)).runs[index]?.status, { timeout: 15000 }).toBe('completed');
+      }
+    }
+    verify(turns.length === 4 && turns.every(t => t.messages.length === 1 && t.messages[0].content === marker),
+      'one plain user message per explicit send');
+    for (const model of ['openclaw/research', 'hermes-agent']) {
+      const pair = turns.filter(t => t.model === model);
+      verify(pair.length === 2 && pair[0].session && pair[0].session === pair[1].session &&
+        (model !== 'hermes-agent' || pair.every(t => t.session === t.memory)), model + ' resumes the same chat after restart');
+    }
+    verify(new Set(turns.map(t => t.session)).size === 2 && !errors.length, 'distinct gateway sessions and no renderer exceptions');
+    phase = 'gateway-recovery';
+    const send = async (index, expected) => {
+      const path = '/threads/' + chats[0].id;
+      await api(path + '/messages', { text: marker, clientId: randomUUID() });
+      await expect.poll(async () => (await api(path)).runs[index]?.status, { timeout: 15000 }).toBe(expected);
+    };
+    failure = 409;
+    await send(2, 'failed');
+    failure = 502;
+    await send(3, 'unknown');
+    await application.close(); application = undefined;
+    await launch();
+    await page.getByTestId('im-nav-discover').click();
+    await page.getByTestId('discovery-tab-personal').click();
+    const reviewed = page.getByTestId('personal-gateway-reviewed');
+    await reviewed.click();
+    await expect(reviewed).toHaveCount(0);
+    await expect.poll(async () => (await api('/threads/' + chats[0].id)).runs[3]?.status).toBe('failed');
+    verify(turns.length === 6, 'review after restart settles only the ambiguous receipt without another POST');
+    failure = 0;
+    await send(4, 'completed');
+    await native({ kind: 'remove', instanceId: instances[0].id });
+    verify(turns.length === 7 && (await native({ kind: 'services' })).instances.length === 1, 'new chat turns and removal work after review');
     console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
-  } else await checkConnections();
+  } finally { server.close(); }
+}
+
+try {
+  if (process.argv.includes('--gateways')) await checkGateways();
+  else {
+    const health = await fetch(`${fakeOrigin}/health`, { signal: AbortSignal.timeout(3000) }).then(response => response.json());
+    const fakePage = await fetch(`${fakeOrigin}/muse/`, { signal: AbortSignal.timeout(3000) }).then(response => response.text());
+    verify(health.ok === true && fakePage.includes('Muse (fake)') && fakePage.includes('id="login"'), 'the existing local synthetic service is reachable');
+    await launch();
+    if (process.argv.includes('--accounts')) await checkAccounts();
+    else if (process.argv.includes('--direct-text')) {
+      for (const service of ['muse', 'dots']) await checkDirectText(service);
+      verify(!errors.length, 'no renderer exceptions during direct chat');
+      await writeFile(join(evidence, 'results.json'), JSON.stringify({ passed: true, phase, checks, errors }, null, 2));
+      console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
+    } else await checkConnections();
+  }
 } catch (error) {
   await page?.screenshot({ path: join(evidence, 'failure-renderer.png') }).catch(() => {});
   const message = String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g, '[url]').replace(/(?:fake-(?:access|refresh)-|cue-key-)[\w-]+/g, '[synthetic credential]');

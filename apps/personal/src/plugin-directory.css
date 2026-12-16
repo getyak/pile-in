@@ -81,7 +81,11 @@
 }
 .plugin-entry .integration-button:hover:not(:disabled) { background: var(--im-blue-soft); }
 .plugin-entry .integration-button:disabled { cursor: default; }
-.plugin-custom, .plugin-grid:has(.connection-form), .plugin-services:has(.integration-instance) { grid-template-columns: minmax(0, 1fr); }
+.gateway-group { margin-top: 24px; }
+.gateway-group h3 { font-size: 15px; font-weight: 620; margin: 0; }
+.gateway-form { display: grid; gap: 12px; margin: 0 0 12px; }
+.gateway-form .field-help { margin: 0; overflow-wrap: anywhere; }
+.plugin-services:has(.gateway-form), .plugin-custom, .plugin-grid:has(.connection-form), .plugin-services:has(.integration-instance) { grid-template-columns: minmax(0, 1fr); }
 .plugin-entry .integration-instance { flex-wrap: wrap; justify-content: flex-start; }
 .plugin-entry .integration-instance {
   margin: 0 0 12px 55px; padding: 12px 14px; background: var(--im-well); border-radius: 12px;
