@@ -1,3 +1,4 @@
+import { savedNativeWorkspace } from "../../../personal/server/native-workspace.mjs";
 import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -32,7 +33,8 @@ export function coreProfile(profile: ReturnType<typeof resolveWorkspaceProfile>)
   const userData = join(profile.userData, "pile-in-core");
   const present = (path: string) => Boolean(lstatSync(path, { throwIfNoEntry: false }));
   if (!present(userData) && !present(join(profile.userData, "connectors.bin")) &&
-      !present(join(profile.userData, "personal-services", "connectors.bin"))) return profile;
+      !present(join(profile.userData, "personal-services", "connectors.bin")) &&
+      !savedNativeWorkspace(profile.personalData)) return profile;
   if (present(userData) && !lstatSync(userData).isDirectory()) throw new Error("Invalid Core profile directory");
   return { ...profile, userData, personalData: join(userData, "personal") };
 }

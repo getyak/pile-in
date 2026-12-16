@@ -12,7 +12,7 @@ The public Mac workflow builds **Core**. It omits the native Grok Bot, Muse, Cha
 **Switching to Core is manual.** Keep your previous app available and quit it before opening Core. Existing installations do not pick up Core ZIPs through the updater. Core cannot install compatibility updates either. The executable and bundle identities stay unchanged. No compatibility ZIP is published by this workflow.
 
 - Ordinary profiles reuse the same local history. Back up the profile before switching builds.
-- A saved `connectors.bin` in the profile or under `personal-services/` routes Core to an independent `pile-in-core/` subdirectory. On first use, quit or accept a fresh workspace. The original chats, encrypted credentials, pending operations and browser partitions remain in the previous app. No credentials are copied. Reopen the previous build to continue there. The separate profile stays selected if credentials are later removed.
+- A saved `connectors.bin` in the profile or under `personal-services/`, or a native binding in the restored SQLite database, routes Core to an independent `pile-in-core/` subdirectory. On first use, quit or accept a fresh workspace. The original chats, encrypted credentials, pending operations and browser partitions remain in the previous app. No credentials are copied. Reopen the previous build to continue there. The separate profile stays selected if credentials are later removed.
 - The build records the connector modules and profile in `main/build-info.json`. Packaging checks the staged files. Archiving checks the packaged files and receipt again. Publishing requires matching Core provenance and checksum. A local compatibility package cannot be notarized by this path.
 
 ## Compatibility build

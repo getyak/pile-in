@@ -18,7 +18,7 @@ const buildInfo = (() => {
   catch { return { revision: "unknown-source", automation: 0, browserWorkspace: 0 }; }
 })();
 const sourceRevision = buildInfo.revision;
-const federatedRuntimeFiles = ["agent-forks.mjs", "agent-call-permissions.mjs", "friend-agent-roster.mjs", "agent-card-profile.mjs", "native-agent-card-portrait.mjs", "federated-agent-directory.mjs", "federated-agent-host.mjs", "federated-agent-utility.mjs", "caller-project-result.mjs", "caller-folder.mjs", "pi-isolation.mjs", "federated-agent-artifacts.mjs", "federated-workspace-edits.mjs", "matrix-own-agent.mjs"];
+const federatedRuntimeFiles = ["native-workspace.mjs", "agent-forks.mjs", "agent-call-permissions.mjs", "friend-agent-roster.mjs", "agent-card-profile.mjs", "native-agent-card-portrait.mjs", "federated-agent-directory.mjs", "federated-agent-host.mjs", "federated-agent-utility.mjs", "caller-project-result.mjs", "caller-folder.mjs", "pi-isolation.mjs", "federated-agent-artifacts.mjs", "federated-workspace-edits.mjs", "matrix-own-agent.mjs"];
 // i18n.mjs reaches the shared catalogs through a bare import, so it is bundled instead of copied.
 const bundledRuntimeFiles = ["dsh-worker.mjs", "integration-sdks.mjs", "agent-card-portrait.mjs", "i18n.mjs"];
 

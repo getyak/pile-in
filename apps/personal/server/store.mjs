@@ -1,4 +1,5 @@
 import { t } from './i18n.mjs';
+import { hasNativeBindings } from './native-workspace.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,7 +41,7 @@ function matrixAgentProcessAbsent(pid) {
 // A separate rollback-journal SQLite connection holds an OS-backed exclusive lock
 // for the entire worker lifetime. Never unlink its inode: process death releases it.
 export class PersonalStore {
-  constructor(dataDir) {
+  constructor(dataDir, { connectorFree = false } = {}) {
     this.dataDir = dataDir;
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     chmodSync(dataDir, 0o700);
@@ -72,6 +73,9 @@ export class PersonalStore {
           PRAGMA user_version=1; COMMIT;`);
       }
       this.db.exec('CREATE INDEX IF NOT EXISTS documents_thread ON documents(kind,thread_id);');
+      // Recheck under the exclusive worker lock before starting recovery,
+      // approval polling or any other process that can send on a stored binding.
+      if (connectorFree && hasNativeBindings(this.db)) throw new Error('Native registrations require a compatibility workspace');
       this.secureFiles();
       this.vault = new CredentialVault(dataDir);
       this.conversationOrder = new ConversationOrder(this.db);

@@ -1060,6 +1060,7 @@ if (!gotLock) {
       });
       localLogin = new LocalLoginHost({ onChanged: () => { mainWindow?.webContents.send(PERSONAL_IPC.changed, {}); } });
       personalHost = new PersonalHost({
+        connectorFree: !nativeConnectorsEnabled,
         dataDir: workspaceProfile.personalData,
         workerPath: join(__dirname, "personal/worker.mjs"), staticDir: join(__dirname, "../renderer/personal"),
         // Finder launches have a minimal PATH. Add ordinary installation paths

@@ -230,7 +230,7 @@ export async function createPersonalServer(options = {}) {
       if (options.workspaceDiscovery && mobileConfig.allowWebChats === undefined) mobileConfig = { ...mobileConfig, allowWebChats: true };
     }
   } catch { mobileStatus = 'invalid_configuration'; }
-  const store = new PersonalStore(dataDir);
+  const store = new PersonalStore(dataDir, { connectorFree: options.connectorFree });
   const friendCardSetting = 'friend-profile-agent-source';
   const friendCardId = (source, contactId) => digest(JSON.stringify([source, contactId]));
   const canPublishFriendCard = contact => contact.kind === 'agent' && !contact.systemRole && !contact.externalGuest &&

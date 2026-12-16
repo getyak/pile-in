@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -156,4 +157,25 @@ test('Core reuses ordinary chats but never opens a profile with saved native ser
   await mkdir(join(profile.userData, 'pile-in-core'));
   assert.notEqual(coreProfile(profile).personalData, profile.personalData);
   assert.equal(await readFile(join(profile.personalData, 'history'), 'utf8'), 'saved chat');
+});
+
+test('Core identifies restored SQLite registrations without an encrypted connector file', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'restored-profile-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const profile = resolveWorkspaceProfile(root, { AGENTSTUDIO_PERSONAL_DATA_DIR: join(root, 'restore') }, []);
+  await mkdir(profile.personalData);
+  const db = new DatabaseSync(join(profile.personalData, 'personal.sqlite'));
+  try {
+    db.exec("CREATE TABLE documents(kind, id, body); CREATE TABLE idempotency(route, key, body)");
+    const add = db.prepare("INSERT INTO documents VALUES (?, 'c', ?)");
+    add.run('connection', JSON.stringify({ type: 'a2a', url: 'http://127.0.0.1:1234/a2a/local' }));
+    assert.equal(coreProfile(profile), profile);
+    for (const kind of ['native_approval_source', 'native_service_source']) {
+      add.run(kind, '{}');
+      assert.notEqual(coreProfile(profile).personalData, profile.personalData);
+      db.prepare('DELETE FROM documents WHERE kind=?').run(kind);
+    }
+    db.prepare('INSERT INTO idempotency VALUES (?,?,?)').run('connections:create', 'native-fixture', '{"id":"c"}');
+    assert.notEqual(coreProfile(profile).personalData, profile.personalData);
+  } finally { db.close(); }
 });
