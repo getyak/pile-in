@@ -1,3 +1,5 @@
+import { AccountConnections } from "./DesktopDirectory";
+import { useFriendsAccount } from "./FriendsAccount";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { activeLocale, dateTimeFormat, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -421,6 +423,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     <RunFact run={runs?.findLast(run => run.mode === "codex" && (run.executionSnapshot?.agentId ?? run.localAgentId) === agent.id)} />
   </Row>;
   const nativeIds = new Set((catalog?.instances || []).map(item => item.connectionId).filter(Boolean));
+  const { state: account } = useFriendsAccount();
+  const accountConnections = account?.auth?.signedIn && <AccountConnections actor={account.profile?.code} sources={account.desktopDirectory ?? []} />;
   const presetIds = new Set((integrations?.presets || []).map(item => item.connectionId).filter(Boolean));
   const custom = data.connections.filter(item => !item.node && !nativeIds.has(item.id) && !presetIds.has(item.id));
   const connectionRunFact = (id: string) => <RunFact run={runs?.findLast(run => run.connectionId === id)} />;
@@ -607,9 +611,10 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       history={history ? catalog => <ToolActivity catalog={catalog} query={query} /> : undefined} />}
     onRefresh={() => void perform("refresh", () => refresh(true), false)}
     feedbackKey={JSON.stringify([notice, error, flow?.progress.state, oauth?.progress.state, removalWarnings.length])}
-    feedback={<>{feedback}{warnings}{authorization}</>} />;
+    feedback={<>{feedback}{warnings}{authorization}{accountConnections}</>} />;
 
   return <div className="connections" data-testid="personal-connections">
+    {accountConnections}
     <nav className="integration-jumps" aria-label={t("connections.nav.label")}>
       <button type="button" data-testid="personal-jump-agents" onClick={event => jumpTo(event.currentTarget, "connections-add-agent-title")}><Bot size={16} aria-hidden="true" />{t("connections.form.addAgent")}</button>
       <button type="button" data-testid="personal-jump-tools" onClick={event => jumpTo(event.currentTarget, "connections-tools-title")}><Unplug size={16} aria-hidden="true" />{t("connections.nav.addTools")}</button>

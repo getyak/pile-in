@@ -836,6 +836,8 @@ GET-572: `roomie-proactive` controls consented model observation separately from
 
 ## 好友账号
 
+两台 Mac 的合成验收见 `dev/desktop-directory-acceptance.mjs`。账号同步状态用 `im-account-sync`，重试用 `im-account-retry`。来源目录行和置顶按钮用 `im-desktop-contact-<source>-<id>`、`im-desktop-pin-<source>-<id>`。仅有目录摘要的会话用 `im-desktop-chat-<source>-<thread>`，打开显示 `im-desktop-source-only`。账号连接区 `im-account-connections` 包含来源 `im-account-source-<source>`、连接行 `im-account-connection-<source>-<id>` 和置顶按钮 `im-connection-pin-<source>-<id>`。置顶头像保留可见的 `im-manual-unread`、`im-friends-unread` 或 `im-unread-<id>`。
+
 桌面设置的 `personal-tab-account`、「我」和好友面板共用启动时预取的 Pile In 账号状态。登录表单使用 `friends-account-login`、`friends-account-email`、`friends-account-start`、`friends-account-code` 和 `friends-account-verify`。「我」和设置页的已登录名片使用 `friends-account-signed-in`。点击好友码 `friends-my-code` 或旁边的 `friends-my-code-copy` 即可复制，退出按钮使用 `friends-account-logout`。
 
 首次引导的 `workspace-welcome-account` 显示账号状态，`workspace-welcome-sign-in` 打开邮箱验证码登录。用户可直接进入本机工作区。「我」的 `im-me-account` 通过 `data-status` 区分检查中、已登录、未登录、会话失效、好友服务不可用、暂时无法发送验证码和未配置。用 `im-me-sign-in` 登录，`im-me-account-retry` 重试服务，`im-me-account-settings` 管理当前账号，`im-me-confirm-sign-out` 确认退出这台设备。

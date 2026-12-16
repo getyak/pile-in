@@ -70,6 +70,7 @@ import { FriendsAccountProvider, useFriendsAccount } from "./FriendsAccount";
 import { useConversationPreferences } from "./conversation-preferences";
 import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDelivery } from "./account-conversation-draft";
 import { useReceivedConversations } from "./use-received-conversations";
+import { DirectoryRow, localInbox } from "./DesktopDirectory";
 import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
@@ -239,6 +240,11 @@ function Messenger() {
   const ownedWorkspace = ownedWorkspaceRequest?.account === ownedWorkspaceAccount ? ownedWorkspaceRequest : undefined;
   const ownedWorkspaceChat = ownedWorkspace?.chat;
   const ownedThreadIndex = useOwnedWorkspaceThreads(ownedWorkspaceActor, friendsState?.ownedAgentThreads);
+  const sources = ownedWorkspaceActor ? friendsState?.desktopDirectory : undefined;
+  const localSource = sources?.find(source => source.id === friendsState?.localOwnedWorkspaceId);
+  const remoteSources = (sources ?? []).filter(source => source !== localSource);
+  const localThreads = localInbox(data?.threads ?? [], localSource);
+  const [sourceNotice, setSourceNotice] = useState<{ account: string; source: string; name: string }>();
   const ownedWorkspaceEntry = ownedWorkspaceChat && ownedThreadIndex.threads.find(item =>
     item.sourceId === ownedWorkspaceChat.sourceId && item.agentId === ownedWorkspaceChat.agentId && item.id === ownedWorkspaceChat.threadId);
   useEffect(() => {
@@ -495,8 +501,9 @@ function Messenger() {
     if (currentId.current === id) { draftRef.current = value; setDraftState(value); }
     return true;
   };
-  const sourceChat = thread?.id === selected ? data?.threads.find(item => item.id === selected) : undefined;
-  const sourceDraftKey = sourceChat?.conversationPreferenceReady && !draft.recoveryError && !handoffDraftActive && !(draft.pending && draft.text)
+  const sourceChat = thread?.id === selected ? localThreads.find(item => item.id === selected) : undefined;
+  const metadataOnly = localSource?.chats.some(row => row.id === selected);
+  const sourceDraftKey = !metadataOnly && sourceChat?.conversationPreferenceReady && !draft.recoveryError && !handoffDraftActive && !(draft.pending && draft.text)
     && conversationOrganization.available(sourceChat.conversationPreferenceKey) ? sourceChat.conversationPreferenceKey : undefined;
   const accountDraft = useAccountConversationDraft(friendsState?.profile?.code, sourceDraftKey, "", () => {
     const local = draftRef.current;
@@ -1516,17 +1523,17 @@ function Messenger() {
     if (c.kind === "agent") agentNameCounts.set(c.name, (agentNameCounts.get(c.name) || 0) + 1);
   }
   const pinnedGuide = people.find(c => c.id === guideContactId);
-  const directoryPin = (c: Contact) => c.kind === "agent" && friendsState?.localOwnedWorkspaceId
-    ? conversationOrganization.directory.get(`directory/${friendsState.localOwnedWorkspaceId}/${c.id}`) : undefined;
+  const directoryPin = (c: Contact) => friendsState?.localOwnedWorkspaceId
+    ? conversationOrganization.directory.get(`${c.kind === "agent" ? "directory" : "directory-person"}/${friendsState.localOwnedWorkspaceId}/${c.id}`) : undefined;
   const myAgents = people.filter(c => c.kind === "agent" && c.id !== pinnedGuide?.id);
-  const pinnedAgents = myAgents.filter(c => directoryPin(c)?.pinned).sort((a, b) => directoryPin(a)!.order - directoryPin(b)!.order);
+  const pinnedPeople = people.filter(c => directoryPin(c)?.pinned);
   const directoryAgents = myAgents.filter(c => !directoryPin(c)?.pinned);
   const available = directoryAgents.filter(c => agentDirectoryGroup(c) === "ready");
-  const humanContacts = people.filter(c => c.kind === "human");
+  const humanContacts = people.filter(c => c.kind === "human" && !directoryPin(c)?.pinned);
   const inactive = directoryAgents.filter(c => agentDirectoryGroup(c) === "offline");
   const setup = directoryAgents.filter(c => agentDirectoryGroup(c) === "setup");
   const contactRow = (person: Contact) => <ContactDirectoryRow key={person.id} contact={person}
-    pin={directoryPin(person)} organization={conversationOrganization} distinguish={(agentNameCounts.get(person.name) || 0) > 1}
+    pin={directoryPin(person)} organization={conversationOrganization} sourceName={localSource?.name} distinguish={(agentNameCounts.get(person.name) || 0) > 1}
     selected={contactId === person.id} onOpen={() => { setContactId(person.id); setMobileDetail(true); }} onChat={() => void startChat(person)} />;
   const showGroupedResults = Boolean(search.trim()) || hasLabelFilter || available.length === 0;
   const agentGroup = (id: "offline" | "setup", title: string, items: Contact[]) =>
@@ -1713,6 +1720,32 @@ function Messenger() {
       setMobileDetail(true);
     }
   };
+  const remotePeople = !directoryPage || hasLabelFilter ? [] : remoteSources.flatMap(source => source.contacts.flatMap(person => {
+    if (person.kind !== (agentPage ? "agent" : "human") || !matches(person.name + " " + source.name)) return [];
+    const slot = conversationOrganization.directory.get(`${person.kind === "agent" ? "directory" : "directory-person"}/${source.id}/${person.id}`);
+    const row = <DirectoryRow key={source.id + "/" + person.id} source={source} person={person} organization={conversationOrganization} open={() => {
+      if (!ownedWorkspaceAccount) return;
+      if (person.kind !== "agent" || !source.agents.includes(person.id)) {
+        setSourceNotice({ account: ownedWorkspaceAccount, source: source.id, name: person.name });
+        return;
+      }
+      const latest = ownedThreadIndex.threads.find(item => item.sourceId === source.id && item.agentId === person.id);
+      setScreen("chats");
+      setSearch("");
+      setFilter("all");
+      openOwnedWorkspace({ sourceId: source.id, sourceName: source.name, agentId: person.id, threadId: latest?.id, title: latest?.title ?? person.name });
+    }} />;
+    return [{ row, order: slot?.pinned ? slot.order : undefined, name: person.name, key: source.id + "/" + person.id }];
+  })).sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  const pinnedDirectory = [...pinnedPeople.map(person => ({ row: contactRow(person), order: directoryPin(person)!.order })),
+    ...remotePeople.filter(item => item.order !== undefined)].sort((a, b) => a.order! - b.order!);
+  const accountRows = localSource && directoryPage ? [
+    ...remotePeople.filter(item => item.order === undefined),
+    ...people.filter(person => !directoryPin(person)?.pinned).map(person => ({
+      row: contactRow(person), name: person.name, key: localSource.id + "/" + person.id,
+    })),
+  ].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.key.localeCompare(b.key)).map(item => item.row)
+    : remotePeople.filter(item => item.order === undefined).map(item => item.row);
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor && screen === "chats" ? ownedThreadIndex.threads
     .filter(item => item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
@@ -1728,6 +1761,17 @@ function Messenger() {
         pendingReadOpen.current = { key: `workspace/${item.sourceId}/${item.id}`, ready };
         openOwnedWorkspace({ sourceId: item.sourceId, sourceName: item.sourceName, agentId: item.agentId, threadId: item.id, title: item.title });
       },
+    })) : [];
+  const routedKeys = new Set(ownedConversations.map(item => item.preferenceKey));
+  const otherDesktopChats: ConversationEntry[] = ownedWorkspaceAccount && screen === "chats" ? remoteSources.flatMap(source =>
+    source.chats.flatMap((row): ConversationEntry[] => {
+      const key = `workspace/${source.id}/${row.id}`;
+      if (routedKeys.has(key)) return [];
+      return [{ id: key, preferenceKey: key, testId: `im-desktop-chat-${source.id}-${row.id}`, title: row.name,
+        kind: row.kind === "group" ? "group" : "agent", updatedAt: row.updatedAt, searchTerms: source.name,
+        fallback: translate("contacts.desktop.sourceOnly", { source: source.name }), selected: false,
+        readSequence: row.readSequence, unreadCount: conversationReading.unreadCount(key, row.readSequence, row.readBaseline),
+        onOpen: () => setSourceNotice({ account: ownedWorkspaceAccount, source: source.id, name: row.name }) }];
     })) : [];
   const friendsGroups: ConversationEntry[] = friendsActorCode && screen === "chats" ? (friendsState?.rooms ?? []).flatMap(room => {
     if (room.membership !== "joined") return [];
@@ -2001,12 +2045,12 @@ function Messenger() {
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
     <NavigationRail ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
-      pending={pendingCount} unread={(data?.threads || []).reduce((sum, item) => sum +
+      pending={pendingCount} unread={localThreads.reduce((sum, item) => sum +
         (conversationReading.unreadCount(item.conversationPreferenceKey, item.readSequence, item.readBaseline, item.unreadCount) ?? 0), 0)}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
-        Boolean(data?.threads.some(item => localReading.marks.has(item.id))) ||
-        [...receivedConversations, ...ownedConversations].some(item => item.unread || item.unreadCount)}
+        localThreads.some(item => !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
+        [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
@@ -2030,9 +2074,15 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
+        {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
+          <div className="im-list-note" role="status" data-testid="im-account-sync">
+            {translate(friendsOffline ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
+            {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
+              onClick={() => void refreshFriends({ fresh: true })}>{translate("contacts.desktop.retry")}</button>}
+          </div>}
         {screen === "chats" && !showArchive && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
-        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={(data?.threads || []).filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations]}
-          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId}
+        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
+          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId} accountDirectory={Boolean(localSource)}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
             return (await openThread(id))?.id === id && currentId.current === id;
@@ -2058,10 +2108,10 @@ function Messenger() {
           <span className="im-row-copy"><strong>{translate("catalog.dshCloud")}</strong><small>{translate("catalog.dshCloudHint")}</small></span>
           <ChevronRight size={16} className="im-muted" />
         </button>}
-        {agentPage && pinnedGuide && contactRow(pinnedGuide)}
-        {agentPage && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
-        {agentPage && pinnedAgents.map(contactRow)}
-        {agentPage && available.map(contactRow)}
+        {agentPage && !localSource && pinnedGuide && !directoryPin(pinnedGuide)?.pinned && contactRow(pinnedGuide)}
+        {directoryPage && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
+        {directoryPage && pinnedDirectory.map(item => item.row)}
+        {agentPage && !localSource && available.map(contactRow)}
         {screen === "contacts" && !search && !hasLabelFilter && <button className="im-chat-row" data-testid="im-friends-open" onClick={() => openDirectory(true)}>
           <span className="im-avatar im-avatar-group" aria-hidden="true"><UserPlus size={21} /></span>
           <span className="im-row-copy"><strong>{translate("messenger.list.friendManagement")}</strong>{friendInvitationCount > 0 && <small>{translate("messenger.list.pendingInvitations", { count: friendInvitationCount })}</small>}</span>
@@ -2095,9 +2145,10 @@ function Messenger() {
             data-testid="im-archived-contacts-toggle" aria-expanded={showArchivedContacts}
             onClick={() => setShowArchivedContacts(value => !value)}>{showArchivedContacts ? translate("matrixconversations.friends.hideArchived") : translate("matrixconversations.friends.showArchived")}</button>}
         </section>}
-        {screen === "contacts" && humanContacts.map(contactRow)}
-        {agentPage && agentGroup("offline", translate("contacts.directory.offline"), inactive)}
-        {agentPage && agentGroup("setup", translate("contacts.directory.setup"), setup)}
+        {screen === "contacts" && !localSource && humanContacts.map(contactRow)}
+        {directoryPage && accountRows}
+        {agentPage && !localSource && agentGroup("offline", translate("contacts.directory.offline"), inactive)}
+        {agentPage && !localSource && agentGroup("setup", translate("contacts.directory.setup"), setup)}
         {showingWork && <AgentWorkPanel allRows={agentWorkRowList} search={workSearch}
           loading={agentWork.loading} error={agentWork.error} onOpen={openAgentWork} onRead={readAgentWork} />}
         {screen === "approvals" && approvalMode !== "work" && shownApprovals.map(item => <ApprovalInboxRow key={item.key} entry={item}
@@ -2106,7 +2157,7 @@ function Messenger() {
           <SentAgentRequests key={outgoingRequestsActor} actorCode={outgoingRequestsActor} revision={friendsState?.revision} />}
         {!loading && screen === "approvals" && approvalMode !== "work" && !outgoingRequestsActor && shownApprovals.length === 0 &&
           <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
-        {!loading && directoryPage && !showFeedbackAgent && people.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
+        {!loading && directoryPage && !showFeedbackAgent && people.length + remotePeople.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
           <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate(agentPage ? "messenger.list.noAgents" : "messenger.list.noSuchContacts")}</span>
             {!search && !hasLabelFilter && <button onClick={newAction}>{newLabel}</button>}</div>}
       </div>
@@ -2427,6 +2478,11 @@ function Messenger() {
       </>}
       </PanelBoundary>
     </main>
+    {sourceNotice && sourceNotice.account === ownedWorkspaceAccount && remoteSources.some(source => source.id === sourceNotice.source) &&
+      <Modal title={sourceNotice.name} className="im-dialog" onClose={() => setSourceNotice(undefined)}>
+        <p data-testid="im-desktop-source-only">{translate("contacts.desktop.sourceOnly", {
+          source: remoteSources.find(source => source.id === sourceNotice.source)!.name })}</p>
+      </Modal>}
     {newChat && <Modal title={translate("chatlist.newChat")} className="im-dialog" onClose={() => setNewChat(false)}>
       <div className="im-new-chat" data-testid="im-new-chat">
         <div className="im-new-shortcuts">

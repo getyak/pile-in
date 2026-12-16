@@ -1,3 +1,4 @@
+import { DesktopDirectory } from './desktop-directory.mjs';
 import { dialogList } from './dialog-list.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
@@ -85,7 +86,7 @@ const directContacts = `WITH contacts(peer) AS (
 // Older releases reject unfamiliar keys when loading the whole preferences
 // table. Keep new scopes separate so rolling back never breaks sign-in.
 const preferenceTable = key => key.startsWith('service/') ? 'friend_service_preferences'
-  : /^(device|directory|directory-shared)\//.test(key)
+  : /^(device|directory|directory-shared|directory-connection|directory-person)\//.test(key)
   ? 'friend_list_preferences' : 'friend_conversation_preferences';
 const actionFields = {
   'safety-report': ['actorCode', 'messageId', 'code', 'groupId'],
@@ -118,6 +119,7 @@ const actionFields = {
   'mobile-proof': ['sourceOrigin'], 'mobile-proof-check': ['sourceOrigin', 'sourceId'],
   'mobile-source-discover': ['actorCode', 'sourceId', 'sourceName', 'agents', 'matrix'],
   'mobile-source-publish': ['sourceId', 'sourceOrigin', 'sourceName', 'agents'],
+  'desktop-directory-publish': ['actorCode', 'sourceId', 'generation', 'previous', 'batch', 'rows', 'complete'],
   'mobile-source-thread-index': ['actorCode', 'sourceId', 'generation', 'previous', 'batch', 'threads', 'complete'],
   'mobile-source-photo-publish': ['sourceId', 'agentId', 'revision', 'portraitPng', 'actorCode'],
   'mobile-source-portrait': ['sourceId', 'agentId', 'actorCode'],
@@ -1267,7 +1269,7 @@ class FriendDirectory {
       if (!this.webAgents.agentFor(owner, key.slice('agent/'.length))) throw forbidden();
       return;
     }
-    this.requireConversationAccess(owner, key);
+    this.requireConversationAccess(owner, key, true);
   }
 
   conversationReads(owner) {
@@ -1326,7 +1328,8 @@ class FriendDirectory {
         throw conflict();
       }
       if (sequence !== undefined && sequence > (read.sequence ?? 0)) {
-        const latest = scope === 'workspace' ? this.mobileSources.threadReadSequence(owner, conversation, thread)
+        const latest = scope === 'workspace' ? (this.mobileSources.threadReadSequence(owner, conversation, thread)
+          ?? this.desktops.thread(owner, conversation, thread)?.readSequence)
           : scope === 'shared' ? this.agentCards.threadReadSequence(conversation)
             : this.webAgents.latestReadSequence(owner, conversation);
         if (latest === undefined || sequence > latest) throw conflict();
@@ -1354,7 +1357,7 @@ class FriendDirectory {
     });
   }
 
-  requireConversationAccess(owner, key) {
+  requireConversationAccess(owner, key, includeDesktop = false) {
     if (typeof key !== 'string' || !/^(?:(?:direct|group|shared)\/[A-Za-z0-9_-]{1,128}|workspace\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128})$/.test(key)) throw invalid();
     const [scope, id, threadId] = key.split('/');
     switch (scope) {
@@ -1367,15 +1370,21 @@ class FriendDirectory {
         if (this.agentCards.validReceivedConversations({ code: owner }, [id]).length) return;
         break;
       case 'workspace':
-        if (this.mobileSources.hasThread(owner, id, threadId)) return;
+        if (this.mobileSources.hasThread(owner, id, threadId) || includeDesktop && this.desktops.thread(owner, id, threadId)) return;
         break;
     }
     throw forbidden();
   }
 
   directoryKeys(owner) {
-    return new Set(this.mobileSources.list(owner).sources.flatMap(source =>
+    const keys = new Set(this.mobileSources.list(owner).sources.flatMap(source =>
       source.agents.map(agent => `directory/${source.id}/${agent.id}`)));
+    const entries = this.db.prepare("SELECT source,id,category,json_extract(item,'$.kind') AS kind FROM current_desktop_rows WHERE owner=? AND category<>'chat'").all(owner);
+    for (const { source, id, kind, category } of entries) {
+      const scope = category === 'connection' ? 'directory-connection' : kind === 'human' ? 'directory-person' : 'directory';
+      keys.add(`${scope}/${source}/${id}`);
+    }
+    return keys;
   }
 
   directoryPins(owner, invitations) {
@@ -1401,7 +1410,7 @@ class FriendDirectory {
       if (!deviceKeys.has(key)) throw forbidden();
       return;
     }
-    this.requireConversationAccess(owner, key);
+    this.requireConversationAccess(owner, key, true);
   }
 
   preferenceDevices(owner, current, ...keys) {
@@ -1424,8 +1433,8 @@ class FriendDirectory {
   }
 
   conversationPreferenceSources(owner) {
-    return this.db.prepare('SELECT source_id FROM mobile_source_thread_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source_id')
-      .all(owner).map(row => row.source_id);
+    return this.db.prepare('SELECT source_id FROM mobile_source_thread_indexes WHERE owner=? AND active IS NOT NULL UNION SELECT source FROM desktop_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source_id')
+      .all(owner, owner).map(row => row.source_id);
   }
 
   swapConversationPins(owner, { key, version, other, otherVersion }, current) {
@@ -1450,9 +1459,9 @@ class FriendDirectory {
     return this.transaction(() => {
       if (typeof key !== 'string') throw invalid();
       const [scope, id] = key.split('/');
-      if (scope === 'directory' || scope === 'directory-shared') {
+      if (['directory', 'directory-person', 'directory-connection', 'directory-shared'].includes(scope)) {
         if (field !== 'pinned') throw invalid();
-        if (scope === 'directory' ? !this.directoryKeys(owner).has(key)
+        if (scope !== 'directory-shared' ? !this.directoryKeys(owner).has(key)
             : !id || key !== 'directory-shared/' + id || !this.agentCards.validReceivedConversations({ code: owner }, [id]).length) throw forbidden();
       } else this.requirePreferenceAccess(owner, key, this.preferenceDevices(owner, session, key));
       if (field === 'muted' && !['direct', 'group'].includes(scope)) throw invalid();
@@ -1694,6 +1703,8 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
   `);
   const mobileSources = new FriendsMobileSources(directory.db, clock, owner => directory.bump(owner));
   directory.mobileSources = mobileSources;
+  const desktops = new DesktopDirectory(directory.db, { invalid, conflict, forbidden, changed: owner => directory.bump(owner) });
+  directory.desktops = desktops;
   const ownedWorkspaceRelay = new OwnedWorkspaceRelay(directory, dataDir);
   ownedWorkspaceRelay.expireSends();
   // Existing native registrations validate the service fingerprint before opening a notification.
@@ -2083,6 +2094,12 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         const sources = ownedWorkspaceRelay.browserSources(session.code, mobileSources.list(session.code).sources);
         return json(response, 200, mobileSources.readThreadIndex(session.code, sources, input.before));
       }
+      if (input?.action === 'desktop-directory-publish') {
+        if (!session || accountIdentity.browser) throw mustLogin();
+        if (input.actorCode !== session.code) throw loginChanged();
+        checkRate(buckets, `desktop-directory:${session.device}`, 180);
+        return json(response, 200, directory.transaction(() => desktops.publish(session, input)));
+      }
       if (input?.action === 'mobile-source-thread-index') {
         if (accountIdentity.browser || !session) throw mustLogin();
         if (input.actorCode !== session.code) throw loginChanged();
@@ -2163,7 +2180,10 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         if (input.action === 'mobile-proof') return json(response, 200, mobileSources.mint(accountIdentity.token, sourceOrigin));
         if (input.action === 'mobile-proof-check') return json(response, 200, mobileSources.verify(accountIdentity.token, sourceOrigin, input.sourceId));
         if (input.action === 'mobile-source-publish') {
-          return json(response, 200, directory.transaction(() => mobileSources.publish(session.code, sourceOrigin, input, session.device)));
+          return json(response, 200, directory.transaction(() => ({
+            ...mobileSources.publish(session.code, sourceOrigin, input, session.device),
+            desktopGeneration: desktops.generation(session.code, input.sourceId),
+          })));
         }
         if (input.action === 'mobile-source-remove') {
           return json(response, 200, directory.transaction(() => mobileSources.remove(session.code, input.sourceId)));
@@ -2239,6 +2259,8 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
       const state = (person, currentSession, token = accountIdentity.token) => {
         const value = snapshot(person, currentSession, token);
         if (!currentSession || !person) return value;
+        if (!accountIdentity.browser) value.desktopDirectory = desktops.sources(person.code,
+          ownedWorkspaceRelay.browserSources(person.code, mobileSources.list(person.code).sources));
         const devices = new Set(value.devicePeers.map(peer => peer.preferenceKey).filter(Boolean));
         const positions = new Map();
         value.conversationPreferences = directory.conversationPreferences(person.code, devices, positions);

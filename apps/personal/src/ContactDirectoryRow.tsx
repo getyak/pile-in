@@ -8,13 +8,13 @@ import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { friendKey, type DirectoryFriend } from "./friend-directory";
 import type { Contact } from "./types";
 
-export function ContactDirectoryRow({ contact, selected, distinguish, onOpen, onChat, pin, organization }: {
-  pin?: { key: string; pinned: boolean }; organization?: ConversationOrganization;
+export function ContactDirectoryRow({ contact, selected, distinguish, sourceName, onOpen, onChat, pin, organization }: {
+  sourceName?: string; pin?: { key: string; pinned: boolean }; organization?: ConversationOrganization;
   contact: Contact; selected: boolean; distinguish?: boolean; onOpen(): void; onChat(): void;
 }) {
   const { t } = useI18n();
   const badge = contactPresenceBadge(contact.presence?.state);
-  const source = distinguish && (contact.presence?.deviceName || contact.providerName || `@${contact.handle}`);
+  const source = sourceName || (distinguish && (contact.presence?.deviceName || contact.providerName || `@${contact.handle}`));
   const description = [badge?.label, source].filter(Boolean).join(" · ");
   const row = <button type="button" className={`im-chat-row ${selected ? "selected" : ""}`} aria-current={selected || undefined}
     title={contact.sourceName || contact.name} data-testid={`im-contact-${contact.id}`} onClick={onOpen} onDoubleClick={onChat}>

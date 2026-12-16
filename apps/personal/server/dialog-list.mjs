@@ -18,6 +18,9 @@ export function dialogList(state, pinPositions) {
   for (const peer of state.devicePeers) {
     if (peer.preferenceKey) add(peer.preferenceKey, peer.lastMessageAt);
   }
+  for (const source of state.desktopDirectory ?? []) {
+    for (const row of source.chats) add(`workspace/${source.id}/${row.id}`, row.updatedAt);
+  }
   for (const thread of state.ownedAgentThreads.threads) add('workspace/' + thread.sourceId + '/' + thread.id, thread.updatedAt);
   for (const invite of state.receivedConversations.invitations) {
     if (invite.conversationId) add('shared/' + invite.conversationId, invite.conversationUpdatedAt ?? invite.createdAt);

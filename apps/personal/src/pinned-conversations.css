@@ -64,7 +64,19 @@
 }
 .pin-grid .pin-presence[data-online="true"] { background: #24966a; }
 .pin-grid .pin-presence[data-online="false"] { background: #92989e; }
-.pin-grid .im-row-copy, .pin-grid .im-chat-portrait .im-unread-badge,
+.pin-grid .im-chat-portrait .im-unread-badge { top: -3px; left: -4px; right: auto; }
+.pin-grid .im-chat-portrait .friends-unread-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--im-paper);
+  box-sizing: content-box;
+  border-radius: 50%;
+  background: var(--im-blue);
+}
+.pin-grid .im-row-copy,
 .pin-grid .im-avatar-orbit, .pin-grid .im-avatar-state-mark, .web-inbox-items .pin-grid .web-inbox-body { display: none; }
 .pin-grid .im-chat-item .im-chat-row:is(:hover, :focus-visible, .selected),
 .web-inbox-items .pin-grid .web-inbox-row > a:is(:hover, :focus-visible, [aria-current]) {

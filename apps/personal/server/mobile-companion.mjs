@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
+import { desktopRows, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
 import { createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
@@ -256,7 +257,7 @@ export function createMobileCompanion({
   config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing,
   refreshAgents = async () => {}, onThreadChanged = () => {}, afterDecision = () => {},
   guardRequest = () => {}, beginMutation = () => () => {}, canPublishCatalog = () => true, publishCatalog, publishNotice, ownedWorkspaceRelay, activityRelay,
-  publishThreadIndex, publishHistory, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
+  publishDesktop, publishThreadIndex, publishHistory, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
   prepareContactPortrait = nativeContactPhoto,
 }) {
   const config = accountWorkspace ? { ...accountWorkspace, allowWebChats: true } : checkConfig(input, true);
@@ -266,7 +267,7 @@ export function createMobileCompanion({
   let pendingPairing, pairingTimer;
   let closing = false;
   let catalogTask, catalogTimer, catalogQueued = false, lastPublished, publishedAt = 0;
-  let indexTimer, lastThreadIndex;
+  let indexTimer, lastThreadIndex, lastDesktop;
   let indexedThreads = new Set();
   let noticeTask, noticeTimer, noticeDirty = false, refreshCardNotices = false;
   const sentNotices = new Set();
@@ -598,7 +599,9 @@ export function createMobileCompanion({
       const threads = publishThreadIndex ? threadIndex(input.agents, histories) : [];
       // The service stores the first baseline. Reading locally should not republish the index.
       const threadSnapshot = threads.map(({ readBaseline, ...thread }) => thread);
-      const fingerprint = digest(JSON.stringify([input, threadSnapshot]));
+      const rows = publishDesktop && desktopRows(store, new Set(config.allowWebChats ? threads.map(thread => thread.id) : []));
+      const desktopHash = rows && digest(JSON.stringify(rows.map(({ readBaseline, ...row }) => row)));
+      const fingerprint = digest(JSON.stringify([input, threadSnapshot, desktopHash]));
       if (fingerprint === lastPublished && Date.now() - publishedAt < 30_000) return;
       const receipt = await publishCatalog(input, config.ownerCode);
       const compatible = receipt?.historyProtocol === 1 ? threads : threads.map(({ historyVersion, ...thread }) => thread);
@@ -606,6 +609,16 @@ export function createMobileCompanion({
         : threadSnapshot.map(({ readSequence, historyVersion, ...thread }) => thread);
       const publishedSnapshot = publishedThreads.map(({ readBaseline, ...thread }) => thread);
       await uploadThreadIndex(input.sourceId, receipt?.threadIndexGeneration, publishedThreads, digest(JSON.stringify(publishedSnapshot)), histories);
+      if (rows && receipt?.desktopGeneration !== undefined &&
+          (lastDesktop?.generation !== receipt.desktopGeneration || lastDesktop?.hash !== desktopHash)) {
+        const generation = await publishDesktopRows(rows, receipt.desktopGeneration, batch => {
+          if (closing || !canPublishCatalog()) throw forbidden();
+          guardRequest();
+          return publishDesktop({ ...batch, sourceId: input.sourceId }, config.ownerCode);
+        });
+        lastDesktop = { generation, hash: desktopHash };
+        onThreadIndexChanged();
+      }
       lastPublished = fingerprint;
       publishedAt = Date.now();
       changed(true);

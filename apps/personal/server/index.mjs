@@ -765,6 +765,8 @@ export async function createPersonalServer(options = {}) {
         publishWorkspacePortraits(catalog.sourceId, catalog.agents, result?.missingPhotoAgentIds, ownerCode);
         return result;
       },
+      publishDesktop: options.workspaceDiscovery ? (batch, actorCode) =>
+        friends.act({ action: 'desktop-directory-publish', actorCode, ...batch }) : undefined,
       publishThreadIndex: (index, ownerCode) => friends.actForProfile({ action: 'mobile-source-thread-index', actorCode: ownerCode, ...index }, ownerCode),
       publishHistory: (batch, actorCode) => friends.act({ action: 'owned-history-append', actorCode, ...batch }),
       onThreadIndexChanged: () => notify({ workspaceIndexChanged: true }),
@@ -910,7 +912,7 @@ export async function createPersonalServer(options = {}) {
                 ['send', 'group-create', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email', 'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew']
                   .includes(body.action)))) invalid(t('servercore.friends.accountRequest'));
 
-          if (['watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));
+          if (['desktop-directory-publish', 'watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));
           if (body.action === 'group-answer' && body.decision === 'leave') friendsAgentHost.leaveGroup(body.groupId);
           const readsContactShares = body.action === 'card-owned-shares' && typeof body.recipientCode === 'string';
           if (String(body.action).startsWith('card-') && !readsContactShares && !['card-create', 'card-list', 'card-inbox', 'card-decide', 'card-revoke', 'card-renew',

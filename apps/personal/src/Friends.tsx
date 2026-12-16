@@ -128,6 +128,7 @@ export type FriendsState = {
   receivedAgentExcerpt?: true;
   boundSessionRevocation?: true;
   ownedAgentThreads?: OwnedThreadPage;
+  desktopDirectory?: import("./DesktopDirectory").DesktopSource[];
   localOwnedWorkspaceId?: string;
   localHistorySync?: boolean;
   requestActors?: boolean;

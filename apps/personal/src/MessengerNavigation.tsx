@@ -197,7 +197,7 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-export function ConversationList({ directTitles, showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
+export function ConversationList({ directTitles, showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId, accountDirectory }: {
   directTitles?: ReadonlyMap<string, string>; showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   search: string; filter: string; selected: string | null; loading: boolean;
   onOpen: (id: string) => Promise<boolean> | void; onNew: () => void; notifications?: ConversationNotifications;
@@ -206,6 +206,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   localReading?: LocalConversationUnread;
   detailOpen?: boolean;
   defaultPinnedId?: string;
+  accountDirectory?: boolean;
 }) {
   const { locale, t } = useI18n();
   const attentionLabel = (chat: ConversationEntry) => {
@@ -254,7 +255,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
     chat.preferenceReady !== false && reading?.available(chat.preferenceKey) ? chat.preferenceKey : undefined;
   const allConversations = [...local, ...otherConversations].map(chat => {
     const key = readKey(chat);
-    return { ...chat, manualUnread: Boolean(reading?.read(key)?.manualUnread || chat.localRead && localReading?.marks.has(chat.id)) };
+    return { ...chat, manualUnread: Boolean(key ? reading?.read(key)?.manualUnread : chat.localRead && localReading?.marks.has(chat.id)) };
   });
   const syncedKey = (chat: ConversationEntry) => organization?.available(chat.preferenceKey) ? chat.preferenceKey : undefined;
   const preference = (chat: ConversationEntry) => {
@@ -263,8 +264,10 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   };
   const awaitingRegistration = (chat: ConversationEntry) =>
     Boolean(syncedKey(chat) && chat.preferenceReady === false && !preference(chat));
+  // An old local ID is a migration candidate, never a second authority for an account row.
+  const useDevicePin = (chat: ConversationEntry) => !(accountDirectory && syncedKey(chat));
   const pinnedOnDevice = new Set(pins);
-  const pinnedIds = new Set(allConversations.filter(chat => preference(chat)?.pinned ?? pinnedOnDevice.has(chat.id)).map(chat => chat.id));
+  const pinnedIds = new Set(allConversations.filter(chat => preference(chat)?.pinned ?? (useDevicePin(chat) && pinnedOnDevice.has(chat.id))).map(chat => chat.id));
   const compare = (a: ConversationEntry, b: ConversationEntry) => organization?.ordered
     ? organization.compare(a.preferenceKey, b.preferenceKey, a.updatedAt || 0, b.updatedAt || 0)
     : (b.updatedAt || 0) - (a.updatedAt || 0);
@@ -306,7 +309,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   const accountPins = chats.filter(chat => preference(chat)?.pinned).sort(compare);
   const localPins = pins.flatMap(id => {
     const chat = byId.get(id);
-    return chat && !preference(chat) ? [chat] : [];
+    return chat && useDevicePin(chat) && !preference(chat) ? [chat] : [];
   });
   const pinned = [...accountPins, ...localPins];
   const recent = chats.filter(chat => filter === "attention" || !pinnedIds.has(chat.id)).sort(compare);
@@ -354,7 +357,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   useEffect(() => {
     if (!organization?.ordered || !organization.actorCode || importing.current || organization.pending.size) return;
     const eligible = new Map(allConversations.map(chat => [chat.id, chat]));
-    for (const id of [...storedPins.ids].reverse()) {
+    for (const id of [...(accountDirectory ? pins : storedPins.ids)].reverse()) {
       const chat = eligible.get(id);
       if (!chat || chat.preferenceReady === false || !organization.available(chat.preferenceKey)) continue;
       const key = chat.preferenceKey;
@@ -459,12 +462,14 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
         }}>
         <span className="im-chat-portrait">{chat.portrait ?? <Avatar group={chat.kind === "group"} members={chat.members} contact={chat.contact} />}
           {compact && chat.online !== undefined && <span aria-hidden="true" className="pin-presence" data-online={chat.online} />}
+          {compact && !chat.unreadCount && (chat.unread || chat.manualUnread) &&
+            <span className="friends-unread-dot" data-testid={chat.unread ? "im-friends-unread" : "im-manual-unread"} aria-hidden="true" />}
           <UnreadBadge count={chat.unreadCount} testId={`im-unread-${chat.id}`} /></span>
         <span className="im-row-copy">
           <span className="im-row-title"><strong>{chat.title}</strong>
             {muted && <span className="im-muted" data-testid="im-chat-muted"><BellOff size={12} aria-hidden="true" /></span>}
-            {chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
-            {chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
+            {!compact && chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
+            {!compact && chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
             {chat.encrypted && <span title={t("chatlist.row.encrypted")} className="im-muted"><LockKeyhole size={12} aria-hidden="true" /></span>}
             {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}>{conversationTime(timestamp)}</time>}
           </span>

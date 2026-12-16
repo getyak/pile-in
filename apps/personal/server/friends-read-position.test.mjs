@@ -935,3 +935,48 @@ test('one ordered inbox across native and browser sessions, including atomic mov
   assert.deepEqual(await list(mac), [a, key, b]);
   assert.deepEqual(await list(alice), ['direct/' + mac.code]);
 });
+
+test('two Macs share the desktop directory, pins and read cursor without granting execution or drafts', async t => {
+  const login = await fixture(t);
+  const first = await login('desktop'), second = await login('desktop'), stranger = await login('other');
+  const sourceId = randomUUID(), actorCode = first.code;
+  const source = { sourceId, sourceName: 'Studio', agents: [] };
+  assert.equal((await first.act('mobile-source-publish', source)).desktopGeneration, null);
+  const rows = [{ kind: 'human', id: 'coworker', name: 'Alex' }, { kind: 'agent', id: 'guide', name: 'Scout' },
+    { kind: 'mcp', id: 'integration', name: 'Files' },
+    { kind: 'group', id: 'team', name: 'Team', updatedAt: 123, readSequence: 4, readBaseline: 1 }];
+  const write = { actorCode, sourceId, generation: randomUUID(), previous: null, batch: 0, complete: true, rows };
+  const action = 'desktop-directory-publish';
+  assert.equal((await second.call(action, write)).status, 403);
+  assert.equal((await first.call(action, { ...write, rows: [{ ...rows[2], url: 'private' }] })).status, 400);
+  await first.act(action, write);
+  assert.equal((await first.call(action, write)).status, 409);
+  const state = await second.act(), key = `workspace/${sourceId}/team`;
+  assert.deepEqual(state.desktopDirectory[0].connections, [rows[2]]);
+  assert.equal(state.desktopDirectory[0].contacts.length, 2);
+  assert.equal(state.desktopDirectory[0].chats[0].readBaseline, 1);
+  assert.equal(state.ownedAgentThreads.threads.length, 0);
+  assert.equal(state.dialogList.find(row => row.key === key).activityAt, 123);
+  assert.deepEqual((await stranger.act()).desktopDirectory, []);
+  const pin = { actorCode, key, field: 'pinned', version: 0, value: true };
+  await second.act('conversation-preferences-set', pin);
+  await second.act('conversation-preferences-set', { ...pin, key: `directory/${sourceId}/guide` });
+  assert.equal((await stranger.call('conversation-preferences-set', { ...pin, actorCode: stranger.code })).status, 403);
+  assert.equal((await second.call('conversation-draft', { actorCode, key })).status, 403);
+  await second.act('conversation-read', { actorCode, key, operation: 'observe', sequence: 4 });
+  assert.equal((await second.call('conversation-read', { actorCode, key, operation: 'observe', sequence: 5 })).status, 409);
+  const result = await first.act();
+  assert.equal(result.conversationReads.find(row => row.key === key).sequence, 4);
+  assert.equal(result.dialogList.find(row => row.key === key).pinOrder, 1);
+  assert.ok(result.agentDirectoryPins.some(row => row.pinned && row.key.endsWith('/guide')));
+  const next = { ...write, generation: randomUUID(), previous: write.generation, complete: false,
+    rows: Array.from({ length: 100 }, (_, i) => ({ ...rows[0], id: 'c' + i })) };
+  await first.act(action, next);
+  assert.deepEqual((await second.act()).desktopDirectory, result.desktopDirectory);
+  await first.act(action, { ...next, complete: true, batch: 1, rows: [] });
+  assert.equal((await second.act()).desktopDirectory[0].contacts.length, 100);
+  assert.equal((await second.act()).conversationReads.length, 0);
+  await first.act('mobile-source-remove', { sourceId });
+  assert.deepEqual((await second.act()).desktopDirectory, []);
+  assert.equal((await first.call(action, write)).status, 403);
+});
