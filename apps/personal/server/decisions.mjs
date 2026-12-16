@@ -41,7 +41,7 @@ export class Decisions {
       if (spec.preparedBinding && canonical(spec.preparedBinding) !== canonical(identity)) fail('approval_identity_changed', t('serverchat.decisions.catalogMismatch'));
       const scopeFingerprint = digest(canonical({ threadId, contactId: run.contactId || null, audience: audience(run),
         operationType: spec.operationType, payload: spec.payload, identity, schemaFingerprint: spec.schemaFingerprint || null }));
-      const exactOnly = thread.purpose === 'federated_tool';
+      const exactOnly = thread.purpose === 'federated_tool' || this.store.get('mcp_request', runId)?.web === true;
       const grant = !exactOnly && spec.operationType === 'mcp' && spec.schemaFingerprint ? this.store.list('decision_grant').find(item =>
         item.scopeFingerprint === scopeFingerprint && item.state === 'active' && item.expiresAt > this.clock() && item.used < item.maxUses) : null;
       const decision = { id: id('dec'), runId, version: 1, requestType: 'authorization', authority: 'agentroom', operationType: spec.operationType,
@@ -159,7 +159,7 @@ export class Decisions {
       if (command.choice === 'approve') this.assertIdentity(decision, run, thread);
       if (command.grantDuration === 'conversation_exact') {
         const identity = this.store.require('decision_identity', decision.id);
-        if (thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', t('serverchat.decisions.noPersistentGrant'), 400);
+        if (decision.exactOnly || thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', t('serverchat.decisions.noPersistentGrant'), 400);
         const grant = { id: id('grant'), threadId: thread.id, scopeFingerprint: identity.scopeFingerprint,
           state: 'active', authorityEpoch: 1, expiresAt: this.clock() + 3_600_000, maxUses: 10, used: 0, createdAt: now() };
         this.store.put('decision_grant', grant); decision.grantId = grant.id;

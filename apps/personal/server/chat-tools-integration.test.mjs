@@ -62,6 +62,8 @@ for (const agent of ['codex', 'claude', 'pi']) test(`${agent}: native catalog ca
   let receipt, peer;
   const f = await fixture(t, { agent, execute: async request => {
     assert.ok(request.toolSession.toolNames.includes('create_room'));
+    assert.ok(request.toolSession.toolNames.includes('web_search'));
+    assert.ok(request.toolSession.toolNames.includes('web_fetch'));
     const call = async (name, args, callId) => {
       const response = await fetch(request.toolSession.endpoint, { method: 'POST', headers: { authorization: `Bearer ${request.toolSession.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name, arguments: args, callId }) });
       const body = await response.json(); assert.equal(response.status, 200, JSON.stringify(body)); return body.result;

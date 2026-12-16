@@ -20,6 +20,7 @@ The existing session catalog stays scoped to the running participant. A collabor
 | User goal | Tools | Observable effect |
 | --- | --- | --- |
 | Find services and chat context | `pile_capabilities`, `pile_context`, `pile_connect` | Returns the current audience, service names and installed skill names. The setup button opens the existing chat tools dialog. |
+| Search and read public pages | `web_search`, `web_fetch` | In a new owner DM, ask for sources or paste a public link. Review each query or URL before Exa receives it. The Agent resumes with the result and can cite the original page. [Scope and privacy](../api.md#public-web-research-in-personal-chats) |
 | Research with evidence | `mcp_search`, `pile_mcp_describe`, `pile_mcp_call`, `pile_operation_status`, `pile_read_result`, `pile_cite` | Refreshes the exact contract, waits on the approved call, pages through its stored result and checks for a verbatim excerpt. An exact match alone does not establish the truth of a claim. |
 | Ask another Agent | `pile_share_preview`, `pile_handoff`, `pile_handoff_status` | Uses the existing review and delivery path. Sending a message does not automatically start the recipient. |
 | Reuse work | `pile_skill_draft`, `pile_connector_draft` | Stages a Markdown or JSON attachment for review in the current reply. Nothing is automatically installed, run or authorized. |

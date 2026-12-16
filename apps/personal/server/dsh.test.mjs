@@ -38,14 +38,19 @@ async function fixture(t) {
       if (req.url === '/redirect/models') return res.writeHead(302, { Location: '/v1/models' }).end();
       let raw = ''; for await (const chunk of req) raw += chunk;
       const data = JSON.parse(raw);
-      if (req.url === '/mcp') {
+      if (req.url === '/mcp' || req.url === '/exa') {
+        assert.equal(req.headers.authorization, undefined);
+        const web = req.url === '/exa';
         if (data.method === 'notifications/initialized') return res.writeHead(202).end();
         let result;
         if (data.method === 'initialize') result = { protocolVersion: '2025-11-25', capabilities: { tools: {} } };
-        else if (data.method === 'tools/list') result = { tools: [trip] };
+        else if (data.method === 'tools/list') result = { tools: web ? [
+          { name: 'web_search_exa', inputSchema: { type: 'object', required: ['query', 'objective'] } },
+          { name: 'web_fetch_exa', inputSchema: { type: 'object', required: ['urls'] } },
+        ] : [trip] };
         else if (data.method === 'tools/call') {
           calls++;
-          result = { content: [{ type: 'text', text: 'TRIP_OK' }] };
+          result = { content: [{ type: 'text', text: web ? data.params.name === 'web_search_exa' ? 'https://example.com/' : 'Example Domain' : 'TRIP_OK' }] };
         } else throw Error('unexpected rpc');
         res.setHeader('content-type', 'application/json');
         return res.end(JSON.stringify({ jsonrpc: '2.0', id: data.id, result }));
@@ -65,6 +70,17 @@ async function fixture(t) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('WEB_TEST')) {
+        const count = messages.filter(m => m.role === 'tool').length;
+        if (!count) delta = call('web_search', { query: 'IANA example domain' });
+        else if (JSON.parse(last.content).status !== 'succeeded') delta = { content: 'no evidence' };
+        else if (count === 1) {
+          assert(last.content.includes('https://example.com/'));
+          delta = call('web_fetch', { url: 'https://example.com/' });
+        } else {
+          assert(last.content.includes('Example Domain'));
+          delta = { content: 'Example Domain https://example.com/' };
+        }
       } else if (raw.includes('FORK_TEST')) {
         assert.equal(data.model, 'second');
         assert(raw.includes('Next edition'));
@@ -102,6 +118,7 @@ async function fixture(t) {
             goal: 'ARTIFACT_TEST', task: 'Write brief', writePaths: ['**'], dependsOnContacts: [] });
         } else {
           assert(!names.includes('mcp_search'));
+          assert(!names.includes('web_search') && !names.includes('web_fetch'));
           if (count === 0) delta = call('artifact_write', { path: 'main.md', text: 'Artifact', expectedHash: null });
           if (count === 1) delta = call('artifact_submit', { summary: 'Ready', entryPath: 'main.md' });
           if (count === 2) delta = call('task_complete', { summary: 'Written' });
@@ -138,6 +155,7 @@ async function fixture(t) {
   const url = 'http://127.0.0.1:' + remote.address().port;
   const start = async () => {
     app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1,
+      toolPresets: [{ id: 'exa', name: 'Exa', type: 'mcp', auth: 'none', url: url + '/exa' }],
       discoverLocalAgents: async () => ({ agents: [] }), onChange: () => events.emit('change') });
     await app.listen();
   };
@@ -378,4 +396,47 @@ test('Fork pins reviewed instructions, switches to my model and never inherits m
   await f.api('/threads/' + chat.id + '/messages', { text: 'FORK_TEST' });
   const completed = await f.wait(thread => thread.runs[0]?.status === 'completed', chat.id);
   assert.equal(completed.messages.at(-1).text, 'FORK_READY');
+});
+
+test('web research needs no setup, waits for exact approvals and feeds both results to the same model turn', async t => {
+  const f = await fixture(t);
+  await f.send('WEB_TEST');
+  for (const [i, toolName] of ['web_search_exa', 'web_fetch_exa'].entries()) {
+    const state = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+    const decision = state.decisions.find(d => d.state === 'pending');
+    assert.equal(decision.payload.toolName, toolName);
+    assert.equal(decision.exactOnly, true);
+    assert.equal(f.calls(), i);
+    const path = '/decisions/' + decision.id;
+    await assert.rejects(f.api(path, { choice: 'approve', version: decision.version, grantDuration: 'conversation_exact' }), { code: 'invalid_grant' });
+    await f.api(path, { choice: 'approve', version: decision.version });
+  }
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(f.calls(), 2);
+  assert.equal(result.messages.at(-1).text, 'Example Domain https://example.com/');
+  for (const name of ['web_search', 'web_fetch']) assert.deepEqual(result.runs[0].toolReceipt.calls[name], { count: 1, last: 'returned' });
+  assert.equal(f.list('mcp_access').length, 1, 'only the existing Trip grant');
+});
+
+test('web rejection returns no evidence and never dispatches', async t => {
+  const f = await fixture(t);
+  await f.send('WEB_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  await f.api('/decisions/' + d.id, { choice: 'reject', version: d.version });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'no evidence');
+  assert.equal(f.calls(), 0);
+});
+
+test('an explicit Exa policy supersedes an in-flight default web request', async t => {
+  const f = await fixture(t);
+  await f.send('WEB_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  const exa = f.list('connection').find(c => c.presetId === 'exa');
+  await f.api('/mcp/access/' + exa.id, { enabled: false, version: 0, contactIds: [], threadIds: [], toolNames: [] });
+  await assert.rejects(f.api('/decisions/' + d.id, { choice: 'approve', version: d.version }), { code: 'mcp_access_changed' });
+  assert.equal(f.calls(), 0);
+  await f.send('/stop');
 });

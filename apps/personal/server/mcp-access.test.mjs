@@ -500,3 +500,24 @@ test('ACP requires an explicit scoped MCP grant and rechecks it before execution
   f.enable({enabled:false});
   assert.throws(()=>f.access.assertRequest(thread,child),{code:'mcp_access_changed'});
 });
+
+test('web tools honor group scopes, named filters, revocation, and shared chat exclusions', async t => {
+  const f = await fixture(t);
+  const chat = f.store.require('thread', 'chat');
+  const [run] = chat.runs;
+  f.access.options.webPreset = { url: f.store.require('connection', 'trip').url };
+  const names = thread => f.access.webTools(thread, run).map(tool => tool.name);
+  assert.deepEqual(names(chat), []);
+  f.enable({ toolNames: ['web_fetch_exa'] });
+  assert.deepEqual(names(chat), ['web_fetch']);
+  await assert.rejects(f.access.requestWeb(f.context, 'web_search', { query: 'public' }, 'blocked'), { code: 'mcp_access_changed' });
+  assert.equal(f.discoveries(), 0);
+  f.enable({ toolNames: [] });
+  assert.deepEqual(names(chat), ['web_search', 'web_fetch']);
+  assert.deepEqual(names({ ...chat, sharedAgent: {} }), []);
+  assert.deepEqual(names({ ...chat, federatedAgentScope: {} }), []);
+  assert.deepEqual(names({ ...chat, purpose: 'device_request' }), []);
+  assert.deepEqual(f.access.webTools(chat, { ...run, sharedGroup: {} }), []);
+  f.enable({ enabled: false, toolNames: [] });
+  assert.deepEqual(names(chat), []);
+});

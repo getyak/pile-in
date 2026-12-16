@@ -346,10 +346,17 @@ export async function createPersonalServer(options = {}) {
   const materialAPI = new MaterialAPI(creation);
   const providerApprovals = new ProviderApprovals(store, messenger, notify, () => worker.kick(), options.providerApprovals);
   const decisions = worker.decisions;
-  const mcpAccess = new MCPAccess(store, { discover: async (connection, signal) => {
-    let binding; const catalog = await discoverMCP(store, connection, signal, value => { binding = value; });
-    return { ...catalog, binding };
-  }, validateAction: validatedPlannedAction,
+  const presets = options.toolPresets || TOOL_PRESETS;
+  const webPreset = presets.find(item => item.id === 'exa' && item.type === 'mcp' && item.auth === 'none');
+  const mcpAccess = new MCPAccess(store, {
+    webPreset,
+    prepareWeb: (signal, check) => saveConnection(presetConnection('exa', presets), {
+      presetId: 'exa', builtinWeb: true, signal, check,
+    }),
+    discover: async (connection, signal) => {
+      let binding; const catalog = await discoverMCP(store, connection, signal, value => { binding = value; });
+      return { ...catalog, binding };
+    }, validateAction: validatedPlannedAction,
     notify, assertSharedAgentRun, kick: () => worker.kick(), canPublish: (threadId, runId) => creation.canPublishConversation(threadId, runId),
     authorizeFederated: (jobId, phase) => federatedAgentHost?.authorizeMCP(jobId, phase) });
   if (federatedAgentHost) federatedAgentHost.options.mcpAccess = mcpAccess;
@@ -486,7 +493,6 @@ export async function createPersonalServer(options = {}) {
     if (registry) registry.refresh();
     else notify({ kind: 'agent_configuration' });
   }, localAgentDeps);
-  const presets = options.toolPresets || TOOL_PRESETS;
   // A connection whose browser authorization needs to be renewed is still
   // present, so every surface that offers it reports the state instead of
   // letting a chat attach it and fail at call time.
@@ -535,7 +541,7 @@ export async function createPersonalServer(options = {}) {
     response.end(JSON.stringify(store.vault.redact(body)));
   };
 
-  async function saveConnection(body, { check = () => {}, revalidate, verifyTools = false, mcpSession, checkedAt, presetId, agentInfo, agentCardURL, a2aTransport, a2aCard, avatarDataUrl, extendedUnavailable } = {}) {
+  async function saveConnection(body, { check = () => {}, revalidate, verifyTools = false, builtinWeb = false, signal, mcpSession, checkedAt, presetId, agentInfo, agentCardURL, a2aTransport, a2aCard, avatarDataUrl, extendedUnavailable } = {}) {
     const name = textValue(body.name, t('servercore.validation.connectionNameField'), 100), urlValue = endpointURL(body.url);
     if (!['a2a', 'mcp'].includes(body.type)) invalid(t('servercore.connection.type'));
     if (body.headers !== undefined || body.authorization !== undefined || body.authHeader !== undefined) invalid(t('servercore.connection.authHeader'));
@@ -557,7 +563,7 @@ export async function createPersonalServer(options = {}) {
         else {
           try {
             if (verifyTools) candidate = (await readMCPCatalog(store, candidate, undefined, false)).connection;
-            else candidate = await initializeMCP(store, candidate, undefined, false);
+            else candidate = await initializeMCP(store, candidate, signal, false);
           } catch (error) {
             // A handshake the service refuses is not an unconfirmed result:
             // nothing was executed, and the owner can still authorize in a
@@ -584,6 +590,7 @@ export async function createPersonalServer(options = {}) {
           ...(!retainProfile && agentInfo ? { agentInfo } : {}), ...(agentCardURL ? { agentCardURL } : {}),
           ...(!retainProfile && a2aCard ? { a2aCard, avatarDataUrl } : {}),
           ...(!current && a2aTransport ? { a2aTransport } : {}),
+          ...(builtinWeb && { builtinWeb: true }),
           ...(!retainProfile && checkedAt ? { checkedAt } : {}), ...(presetId ? { presetId } : {}) });
       };
       if (revalidate) await revalidate();

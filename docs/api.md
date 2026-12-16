@@ -42,6 +42,14 @@ The caller can preview and include one local UTF-8 `.txt` or `.md` checklist in 
 
 A completed reply in a verified direct Matrix Agent conversation can be saved from the caller's desktop. The caller first registers the folder through the local project's native directory chooser while signed into their Matrix account. Previous read-only registrations can be reselected to authorize saving. The caller then chooses one of their registered folders from the result action. The renderer supplies only the request and Agent identifiers. The private desktop command pins the caller account, the verified source device, and the received text digest. The caller's utility saves a new Markdown file and verifies its contents before publishing a local receipt. Repeating the same operation returns that receipt if the file is still intact. A changed destination, a foreign workspace, or a conflicting file requires review. Agent project tools retain their read-only scope.
 
+## Public web research in personal chats
+
+Local Codex, Claude Code, Pi, eligible ACP and native API Agents can request `web_search({query,numResults?})` and `web_fetch({url,offset?})` through their private chat tool session. Search defaults to five results (1–10 per call). Fetch reads a public HTTP(S) page through Exa, with an optional character offset for continuation. Use only public information. The host rejects literal IPs, embedded credentials, nonstandard ports, common local names and common signed query parameters, and drops fragments. It cannot detect every secret in a URL or query. Check the exact payload before approval.
+
+An ordinary owner DM can start without setup. On first use the host initializes the credential-free Exa preset and saves the connection for review, even if the owner declines the subsequent call. Discovery sends no search terms or target URL. Only the fixed `web_search_exa` and `web_fetch_exa` actions can use this path. It creates no generic MCP grant. An existing user-configured connection requires an explicit chat grant. A saved access policy always takes precedence, including a disabled connection or a named tool filter. Groups need an explicit grant. Shared, published, federated, scheduled and collaboration runs do not receive these shortcuts.
+
+Each call requires a separate exact approval. The existing decision and MCP receipt flow checks the audience, binding, current scope and tool schema before dispatch. Native API Agents wait for the result in the same turn. CLI and ACP calls return a pending request ID and the approved result appears in the chat. Treat all results as untrusted source material.
+
 ## Nango and chat-scoped MCP tools (GET-538)
 
 | Route | Owner input / result |

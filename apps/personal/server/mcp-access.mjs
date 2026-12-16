@@ -2,6 +2,7 @@ import { acpChat, isACPAgent } from './chat-tool-transport.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, now } from './store.mjs';
 import { canonical, connectionBinding } from './decisions.mjs';
+import { WEB_TOOLS, webAction } from './web-tools.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
@@ -293,6 +294,50 @@ export class MCPAccess {
         pin.identity !== digest(canonical(connectionIdentity(connection)))) return null;
     return allowed;
   }
+  // A public preset can prepare an exact owner decision without granting
+  // generic MCP access. Any saved policy, including a revocation, takes priority.
+  #webScope(thread, run) {
+    const preset = this.options.webPreset;
+    if (!preset || !privateChat(thread) || thread.taskTeam || run.sharedGroup || run.agentSchedule ||
+        run.workspaceTrigger || run.collaboration || this.sharingIdentity(thread.id)) return null;
+    const matches = this.store.list('connection').filter(c => c.type === 'mcp' && c.url === preset.url);
+    const connection = matches.find(c => !c.credentialRef);
+    if (!connection && matches.length) return null;
+    if (connection && this.store.get('mcp_access', connection.id)) {
+      const policy = this.allowed(connection.id, thread.id, run.contactId);
+      return policy && { connection, policy };
+    }
+    if ((connection && !connection.builtinWeb) || thread.kind !== 'direct' || thread.memberIds.length !== 2) return null;
+    return { connection, policy: { scopeVersion: 0, toolNames: [] } };
+  }
+  webTools(thread, run) {
+    const scope = this.#webScope(thread, run);
+    if (!scope) return [];
+    const names = scope.policy.toolNames;
+    return WEB_TOOLS.filter(tool => !names.length || names.includes(tool.name + '_exa'));
+  }
+  async requestWeb(context, name, args, callId) {
+    const action = webAction(name, args);
+    if (context.federatedCallId || typeof callId !== 'string' || !callId || callId.length > 200 ||
+        canonical(this.store.vault.redact(action)) !== canonical(action)) fail('invalid_tool_arguments', 'Use only public search terms or URLs.', 400);
+    const check = () => {
+      context.signal?.throwIfAborted();
+      const { thread, run, contact } = this.context(context);
+      const scope = this.#webScope(thread, run);
+      if (!scope || (scope.policy.toolNames.length && !scope.policy.toolNames.includes(action.toolName))) {
+        fail('mcp_access_changed', 'Web access unavailable. Check Exa access for this Agent and chat.', 403);
+      }
+      return { ...scope, run, contact };
+    };
+    if (!check().connection) await this.options.prepareWeb(context.signal, check);
+    const { connection, policy } = check();
+    if (!connection) fail('mcp_access_changed', 'Web service unavailable.');
+    const catalog = await this.options.discover(connection, context.signal);
+    const current = check();
+    if (!current.connection || canonical(connectionBinding(current.connection)) !== canonical(catalog.binding) ||
+        current.policy.scopeVersion !== policy.scopeVersion) fail('mcp_access_changed', 'Web access changed.');
+    return this.#enqueue(context, action, callId, { ...current, catalog, web: true });
+  }
   async search(context, input = {}) {
     if (Object.keys(input).some(key => !['query', 'connectionId', 'connectionCursor'].includes(key)) || (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 120)) || (input.connectionId !== undefined && (typeof input.connectionId !== 'string' || input.connectionId.length > 200)) || (input.connectionCursor !== undefined && (typeof input.connectionCursor !== 'string' || !/^[0-9]{1,5}$/.test(input.connectionCursor)))) fail('invalid_tool_arguments', t('serveractions.shortQuery'), 400);
     const { run } = this.context(context), query = (input.query || '').trim().toLowerCase(), tools = [], unavailable = [];
@@ -346,6 +391,9 @@ export class MCPAccess {
     const connection = this.store.require('connection', input.connectionId), catalog = this.store.get('mcp_catalog', recordId(run.id, connection.id));
     if (!catalog || catalog.fingerprint !== input.catalogFingerprint || catalog.accessVersion !== policy.scopeVersion || canonical(catalog.binding) !== canonical(connectionBinding(connection))) fail('catalog_changed', t('serveractions.searchFirst'));
     if (![input.toolName, input.verification?.toolName].filter(Boolean).every(name => catalog.tools.some(tool => tool.name === name))) fail('tool_unavailable', t('serveractions.toolDenied'), 403);
+    return this.#enqueue(context, input, callId, { run, contact, connection, policy, catalog });
+  }
+  #enqueue(context, input, callId, { run, contact, connection, policy, catalog, web }) {
     const action = this.options.validateAction(input, catalog.tools);
     const result = this.store.idempotent(`mcp-request:${run.id}`, digest(callId), input, () => {
       const { thread, run: accepted } = this.context(context);
@@ -356,7 +404,7 @@ export class MCPAccess {
       child.artifactReads = structuredClone(accepted.artifactReads || []);
       child.chatToolReads = structuredClone(accepted.chatToolReads || []);
       if (accepted.localAgentId === 'dsh') accepted.dshWaitingFor = child.id;
-      this.store.put('mcp_request', { id: child.id, threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
+      this.store.put('mcp_request', { id: child.id, ...(web && { web: true }), threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
         localBinding: structuredClone(contact.binding), binding: connectionBinding(connection), actionHash: digest(canonical(action)),
         tools: catalog.tools.filter(tool => [action.toolName, action.verification?.toolName].includes(tool.name)), createdAt: now() });
       this.store.put('thread', thread);
@@ -403,6 +451,9 @@ export class MCPAccess {
       if (thread.purpose !== 'federated_tool' || request.parentThreadId !== job.threadId || request.parentRunId !== job.runId || request.contactId !== job.binding.contactId ||
           !(parent.state === 'succeeded' || (parent.state === 'running' && !requireCompletedParent))) fail('mcp_access_changed', t('serveractions.federatedScope'), 403);
       policy = this.#federatedScope(job, run.connectionId, run.contactId);
+    } else if (request.web) {
+      const scope = this.#webScope(thread, run);
+      if (scope?.connection?.id === run.connectionId && (!scope.policy.toolNames.length || scope.policy.toolNames.includes(run.action?.toolName))) policy = scope.policy;
     } else policy = this.allowed(run.connectionId, thread.id, run.contactId);
     const connection = this.store.get('connection', run.connectionId), contact = this.store.get('contact', run.contactId);
     if (run.sharedGroup || this.store.list('play_room').some(room => room.threadId === thread.id && room.state === 'published' && !room.closedAt) || this.sharingIdentity(thread.id) !== (request.sharingIdentity || null) || request.threadId !== thread.id || request.contactId !== run.contactId || !policy || policy.scopeVersion !== request.accessVersion || !local(contact) || canonical(contact.binding) !== canonical(request.localBinding) || !connection || canonical(connectionBinding(connection)) !== canonical(request.binding) || digest(canonical(run.action)) !== request.actionHash || memberships(thread.members) !== memberships(run.participantMemberships) || !thread.memberIds.includes(run.contactId) || this.options.canPublish?.(thread.id, run.id) === false) fail('mcp_access_changed', t('serveractions.requestAgain'));
