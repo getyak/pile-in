@@ -179,7 +179,7 @@ export type ConversationEntry = {
   readHeadMessageId?: string;
   localRead?: boolean;
   manualUnread?: boolean;
-  pairKey?: string;
+  pairKey?: string; deviceOnly?: boolean;
   kind?: "group" | "agent" | "human"; participantKinds?: Contact["kind"][]; updatedAt: number;
   contact?: AvatarContact; members?: AvatarContact[]; portrait?: ReactNode; online?: boolean; preview?: string; fallback?: string;
   status?: ThreadSummary["status"]; attentionKind?: ThreadSummary["attentionKind"]; unreadCount?: number; unread?: boolean; pendingApprovals?: number; encrypted?: boolean;
@@ -197,7 +197,7 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-export function ConversationList({ directTitles, showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId }: {
+export function ConversationList({ directTitles, showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId, accountDirectory, devices }: {
   directTitles?: ReadonlyMap<string, string>; showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   search: string; filter: string; selected: string | null; loading: boolean;
   onOpen: (id: string) => Promise<boolean> | void; onNew: () => void; notifications?: ConversationNotifications;
@@ -206,6 +206,8 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   localReading?: LocalConversationUnread;
   detailOpen?: boolean;
   defaultPinnedId?: string;
+  accountDirectory?: boolean;
+  devices?: (history: ReactNode) => ReactNode;
 }) {
   const { locale, t } = useI18n();
   const attentionLabel = (chat: ConversationEntry) => {
@@ -234,7 +236,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
     const savedTo = chat.lastMessage?.actionTargetId && directTitles?.get(chat.lastMessage.actionTargetId);
     const sender = pair && chat.lastMessage?.contactId && contactById.get(chat.lastMessage.contactId);
     return {
-      id: chat.id, testId: `im-chat-${chat.id}`, title: pair ? pairTitle(pair, contacts) : contact?.name || chat.title,
+      id: chat.id, deviceOnly: !chat.kind, testId: `im-chat-${chat.id}`, title: pair ? pairTitle(pair, contacts) : contact?.name || chat.title,
       ...(pair && { pairKey: JSON.stringify(pair), portrait: <AgentPairAvatar ids={pair} contacts={contacts} /> }),
       preferenceKey: chat.conversationPreferenceKey,
       preferenceReady: chat.conversationPreferenceReady,
@@ -254,7 +256,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
     chat.preferenceReady !== false && reading?.available(chat.preferenceKey) ? chat.preferenceKey : undefined;
   const allConversations = [...local, ...otherConversations].map(chat => {
     const key = readKey(chat);
-    return { ...chat, manualUnread: Boolean(reading?.read(key)?.manualUnread || chat.localRead && localReading?.marks.has(chat.id)) };
+    return { ...chat, manualUnread: Boolean(key ? reading?.read(key)?.manualUnread : chat.localRead && localReading?.marks.has(chat.id)) };
   });
   const syncedKey = (chat: ConversationEntry) => organization?.available(chat.preferenceKey) ? chat.preferenceKey : undefined;
   const preference = (chat: ConversationEntry) => {
@@ -310,10 +312,16 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   });
   const pinned = [...accountPins, ...localPins];
   const recent = chats.filter(chat => filter === "attention" || !pinnedIds.has(chat.id)).sort(compare);
+  // Device DMs are specific to two logins. Old untyped local tasks may contain
+  // prompts in their titles. Keep both accessible without changing account order.
+  const inDevices = (chat: ConversationEntry) => Boolean(devices && grid && accountDirectory && chat.deviceOnly);
+  const mainPins = pinned.filter(chat => !inDevices(chat));
+  const deviceHistory = [...pinned, ...recent].filter(inDevices);
   const neighbor = (id: string, direction: -1 | 1) => {
     const chat = byId.get(id);
     if (!chat) return;
-    const list = syncedKey(chat) ? accountPins : localPins.filter(item => !syncedKey(item));
+    const list = (syncedKey(chat) ? accountPins : localPins.filter(item => !syncedKey(item)))
+      .filter(item => inDevices(item) === inDevices(chat));
     const index = list.indexOf(chat);
     return index < 0 ? undefined : list[index + direction];
   };
@@ -349,21 +357,24 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   // Older builds could pin locally before the signed-in snapshot or source
   // registration arrived. Import only a row that resolves in this account.
   // A persisted false (including an unpin on another device) always wins.
-  const attempted = useRef(new Set<string>());
+  // A failed write already triggered a fresh read. Wait for the next successful
+  // snapshot before trying again, keeping the old pin visible in the meantime.
+  const failedSnapshot = useRef<unknown>(null);
   const importing = useRef(false);
   useEffect(() => {
     if (!organization?.ordered || !organization.actorCode || importing.current || organization.pending.size) return;
+    if (failedSnapshot.current === organization.latestPreferences()) return;
     const eligible = new Map(allConversations.map(chat => [chat.id, chat]));
-    for (const id of [...storedPins.ids].reverse()) {
+    for (const id of [...(accountDirectory ? pins : storedPins.ids)].reverse()) {
       const chat = eligible.get(id);
       if (!chat || chat.preferenceReady === false || !organization.available(chat.preferenceKey)) continue;
       const key = chat.preferenceKey;
-      const claim = JSON.stringify([organization.actorCode, key]);
-      if (attempted.current.has(claim) || organization.preferences?.has(key)) continue;
-      attempted.current.add(claim);
+      if (organization.preferences?.has(key)) continue;
       importing.current = true;
-      void organization.update(key, "pinned", true).then(saved => {
-        if (saved) removeDevicePin(id);
+      void organization.update(key, "pinned", true).then(() => {
+        const latest = organization.latestPreferences();
+        if (latest?.some(item => item.key === key)) removeDevicePin(id);
+        else failedSnapshot.current = latest;
       }).finally(() => { importing.current = false; });
       break;
     }
@@ -414,7 +425,7 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
   };
   const pinPress = usePinPress();
   const renderRow = (chat: ConversationEntry, pinnedRow: boolean) => {
-    const compact = grid && pinnedRow;
+    const compact = grid && pinnedRow && !inDevices(chat);
     const presence = chat.online === undefined ? contactPresenceBadge(chat.contact?.presence?.state)?.label
       : t(chat.online ? "contacts.presence.online" : "contacts.presence.offline");
     const label = compact && presence ? [chat.title, presence].join(t("common.separator")) : chat.title;
@@ -459,12 +470,14 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
         }}>
         <span className="im-chat-portrait">{chat.portrait ?? <Avatar group={chat.kind === "group"} members={chat.members} contact={chat.contact} />}
           {compact && chat.online !== undefined && <span aria-hidden="true" className="pin-presence" data-online={chat.online} />}
+          {compact && !chat.unreadCount && (chat.unread || chat.manualUnread) &&
+            <span className="friends-unread-dot" data-testid={chat.unread ? "im-friends-unread" : "im-manual-unread"} aria-hidden="true" />}
           <UnreadBadge count={chat.unreadCount} testId={`im-unread-${chat.id}`} /></span>
         <span className="im-row-copy">
           <span className="im-row-title"><strong>{chat.title}</strong>
             {muted && <span className="im-muted" data-testid="im-chat-muted"><BellOff size={12} aria-hidden="true" /></span>}
-            {chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
-            {chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
+            {!compact && chat.unread && <span className="friends-unread-dot" data-testid="im-friends-unread" aria-hidden="true" />}
+            {!compact && chat.manualUnread && !chat.unread && !chat.unreadCount && <span className="friends-unread-dot" data-testid="im-manual-unread" aria-hidden="true" />}
             {chat.encrypted && <span title={t("chatlist.row.encrypted")} className="im-muted"><LockKeyhole size={12} aria-hidden="true" /></span>}
             {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}>{conversationTime(timestamp)}</time>}
           </span>
@@ -497,14 +510,17 @@ export function ConversationList({ directTitles, showArchive = false, threads, c
     {notificationError && <p className="im-list-note" role="status">{t("chatlist.note.notificationSaveFailed")}</p>}
     {organization?.error && <p className="im-list-note" role="alert">{organization.error}</p>}
     {readError && <p className="im-list-note" role="alert">{readError}</p>}
-    {filter !== "attention" && pinned.length > 0 && <div className={grid ? "im-pinned pin-grid" : "im-pinned"} role="group" aria-label={t("chatlist.pinned.group")} data-testid="im-pinned">{pinned.map(chat => renderRow(chat, true))}</div>}
+    {grid && devices?.(deviceHistory.length ? <section data-testid="im-device-history" aria-label={t("devices.chats.title")}>
+      {deviceHistory.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
+    </section> : null)}
+    {filter !== "attention" && mainPins.length > 0 && <div className={grid ? "im-pinned pin-grid" : "im-pinned"} role="group" aria-label={t("chatlist.pinned.group")} data-testid="im-pinned">{mainPins.map(chat => renderRow(chat, true))}</div>}
     {filter === "attention" ? ([
       [t("chatlist.section.attention"), recent.filter(chat => attentionLabel(chat))],
       [t("chatlist.section.recent"), recent.filter(chat => !attentionLabel(chat) && chatHasUnread(chat))],
     ] as const).map(([label, items]) => items.length > 0 && <section key={label} aria-label={label}>
       <h3 className="im-attention-heading">{label}</h3>
       {items.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
-    </section>) : recent.map(chat => renderRow(chat, false))}
+    </section>) : recent.filter(chat => !inDevices(chat)).map(chat => renderRow(chat, false))}
     {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !search && !showArchive && <button onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
     {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;

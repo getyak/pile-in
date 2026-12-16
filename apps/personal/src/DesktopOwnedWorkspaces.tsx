@@ -11,7 +11,7 @@ import "./desktop-owned-workspaces.css";
 
 type OwnedWorkspaceAgent = { sourceId: string; sourceName: string; agentId: string };
 
-export type OwnedWorkspaceTarget = OwnedWorkspaceAgent & { threadId: string; title: string };
+export type OwnedWorkspaceTarget = OwnedWorkspaceAgent & { threadId?: string; title: string };
 
 export function DesktopOwnedConversation({ actorCode, chat, appearance, indexedVersion, toolbar, onBack, onSessionChanged, onConversationReady }: {
   actorCode: string;

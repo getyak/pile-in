@@ -64,7 +64,8 @@ export function useConversationPreferences(actorCode: string | undefined) {
     field === "muted" && !canMute(key) ? Promise.resolve(false) : write(key, "conversation-preferences-set", { field, value });
   const swap = (key: string, other: string) =>
     write(key, "conversation-pins-swap", { other, otherVersion: preferences?.get(other)?.version }, other);
-  return { actorCode, preferences, directory, available, canMute, pending, update, ordered, positions, compare, swap, error: failure?.actor === actorCode ? failure?.message : undefined };
+  const latestPreferences = () => getSnapshot().state?.conversationPreferences;
+  return { actorCode, latestPreferences, preferences, directory, available, canMute, pending, update, ordered, positions, compare, swap, error: failure?.actor === actorCode ? failure?.message : undefined };
 }
 
 export type ConversationOrganization = ReturnType<typeof useConversationPreferences>;

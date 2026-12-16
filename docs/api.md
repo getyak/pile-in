@@ -879,6 +879,12 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 ## 私人会话整理
 
+已登录的原生 Friends 快照包含 `desktopDirectory[]`。每个来源提供 `id/name/online`、已有聊天路由的 `agents` ID、`contacts`、`connections` 与 `chats`。联系人和连接仅含 `id/kind/name`。会话增加 `updatedAt/readSequence/readBaseline`，私聊通过 `peerKind` 区分人与 Agent。只有原有工作区授权可以读取正文、访问草稿或执行请求。
+
+`mobile-source-publish` 成功时的 `desktopGeneration` 表示支持桌面目录，首次为 null。来源桌面通过 `desktop-directory-publish` 提交 `actorCode/sourceId/previous/generation/batch/rows/complete`。每批最多 100 项，从 0 连续递增，非末批传满 100 项。服务核对来源设备和旧版本，最后一批才整体替换，冲突返回 409。空末批可清空。旧服务不返回能力字段，客户端沿用原有 Agent 索引。
+
+`workspace/<来源>/<线程>` 同时标识本机和其他 Mac 上的同一会话。只有目录摘要的行也可置顶、归档、调整顺序、标记已读和未读。目录槽位使用 `directory/<来源>/<Agent>`、`directory-person/<来源>/<联系人>`、`directory-connection/<来源>/<连接>`，均通过 `agentDirectoryPins` 和带版本的 `conversation-preferences-set` 整理。它们与会话置顶相互独立。
+
 新版服务在已验证账号快照中返回 `dialogList: [{key,activityAt,pinOrder?,hasDraft?}]`。列表按置顶位置降序、草稿优先、活动毫秒数降序、会话键升序排列。归档按以下偏好单独筛选。客户端从原数据源读取标题、消息和路由。未加载的普通历史仍可续页，已置顶的自有线程与共享会话随首页返回，不占普通页的游标名额。自有线程的置顶集合变化时重新读取快照。
 
 `conversation-pins-swap` 接受 `{actorCode,key,version,other,otherVersion}`，两项都必须可读、已置顶且归档状态一致。事务交换位置、递增两项版本，返回 `{revision}`。过期返回 409。结果未知时先刷新列表。旧服务缺少 `dialogList` 时不提交交换。

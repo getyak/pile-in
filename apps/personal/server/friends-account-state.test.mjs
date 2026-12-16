@@ -258,3 +258,23 @@ test('healthy desktop account polls skip conversation reads, recovery and joined
   await poll;
   assert.equal(account.getSnapshot().refreshCount, 3);
 });
+
+test('host session invalidation discards the old directory even if the replacement read fails', async () => {
+  const old = deferred();
+  let initial = true;
+  const account = createFriendsAccountState(async () => {
+    if (initial) { initial = false; return old.promise; }
+    throw new Error('502');
+  });
+  const previous = { ...signedIn('Owner'), desktopDirectory: [{ id: 'old' }] };
+  account.setState(previous);
+  const epoch = account.getSnapshot().browserAuthEpoch;
+  const request = account.refresh();
+  account.invalidateSession();
+  await account.refresh({ fresh: true });
+  old.resolve(previous);
+  await request;
+  account.setState(previous, epoch);
+  assert.equal(account.getSnapshot().state, null);
+  assert.equal(account.getSnapshot().error, '502');
+});
