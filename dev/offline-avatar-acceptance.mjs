@@ -35,8 +35,8 @@ try {
   await createPackage(join(work, 'fixture'), join(contents, 'Resources/app.asar'));
   await build({ configFile: false, logLevel: 'warn', publicDir: false, build: {
     outDir: join(work, 'module'), minify: false,
-    lib: { entry: join(desktop, 'src/main/connectors/grokavatar.ts'), formats: ['cjs'], fileName: () => 'avatar.cjs' },
-    ssr: true, rollupOptions: { external: ['electron'] },
+    ssr: join(desktop, 'src/main/connectors/grokavatar.ts'),
+    rollupOptions: { external: ['electron'], output: { format: 'cjs', entryFileNames: 'avatar.cjs' } },
   } });
   app = await launchDesktopTest(_electron, { executablePath: require('electron'), args: [desktop], env });
   const page = await app.firstWindow();
