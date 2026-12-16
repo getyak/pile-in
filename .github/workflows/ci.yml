@@ -88,6 +88,7 @@ jobs:
           node dev/agentroom-acceptance.mjs
           node dev/agent-onboarding-acceptance.mjs
           node dev/assistant-management-ui-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/model-picker" node dev/model-picker-acceptance.mjs
           node dev/contact-picker-acceptance.mjs
           node dev/group-im-acceptance.mjs
           node dev/group-avatar-acceptance.mjs

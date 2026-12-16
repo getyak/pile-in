@@ -183,6 +183,8 @@ On iPhone, `room-new-contact`, `room-new-agent` and `room-new-agent-invite` open
 
 Desktop New chat → `im-new-api` and the picker shortcut `dsh-new` share the [native API form](personal/dsh.md). The signed-in `im-cloud-agents` directory row and `im-local-cloud` shortcut open Cloud Agents in a separate dialog. With no cloud Agent yet the form opens immediately. `cloud-local` switches to a fresh local form without copying credentials. Model controls use `{dsh|cloud}-load`, `-load-error`, `-reload`, `-model`, `-search` and `-option-{id}`. Local-only controls include `dsh-options`, `dsh-manual`, `dsh-saved`, `dsh-reuse`, `dsh-add-model`, `dsh-choose-{id}`, `dsh-remove-{id}`, `dsh-key`, `dsh-provider`, `dsh-endpoint`, `dsh-save` and `dsh-switch`.
 
+When editing a model Agent, `dsh-boundary` displays a different destination and `dsh-continue` opts into updating the existing Agent. It starts unchecked. With it unchecked, `dsh-save` opens a separate Agent and chat. Reusing the current saved connection skips this choice. The loopback test in `dev/model-picker-acceptance.mjs` verifies both endpoints.
+
 The Agent picker offers custom roles. The role editor places assistant binding before name/instructions; appearance and model/username/biography are disclosed on demand. Closing disclosures retains their values; invalid fields reopen their containing disclosure. Existing connections and backend identity are preserved.
 
 | Surface | `data-testid` |

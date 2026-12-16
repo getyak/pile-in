@@ -83,7 +83,7 @@ try {
   await api('/mcp/access/' + service.id, { ...grant, enabled: false, version: access.version });
   await click('dsh-switch'); await click('dsh-add-model');
   await item('dsh-provider').selectOption('deepseek');
-  await fillKey(); await click('dsh-load'); await click('dsh-option-deepseek-v4-pro'); await click('dsh-save');
+  await fillKey(); await click('dsh-load'); await click('dsh-option-deepseek-v4-pro'); await item('dsh-continue').check(); await click('dsh-save');
   await waitForModel();
   await expect(item('dsh-switch')).toContainText('deepseek-v4-pro');
   await send('Use mcp_search for Exa. If no tools are available, just reply NO_ACCESS. Do not use other sources.');

@@ -17,8 +17,10 @@ const endpoints = new Map([
 ]);
 const protocols = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'];
 const fail = (code, message, status = 400) => { throw new APIError(status, code, message); };
-const visible = ({ id, provider, model, url, protocol, verifiedAt, contextWindow }) => ({
-  id, provider, model, url, protocol, verifiedAt, contextWindow,
+// Only server-side reuse of a saved route links models. Never infer a shared
+// account from a hostname or derive the public grouping ID from credentials.
+const visible = ({ id, provider, model, url, protocol, verifiedAt, contextWindow, connectionId = id }) => ({
+  id, provider, model, url, protocol, verifiedAt, contextWindow, connectionId,
 });
 export const modelEndpoints = Object.fromEntries(endpoints);
 export const modelProfiles = store => store.list('dsh_profile').map(visible);
@@ -128,7 +130,10 @@ export async function createModelProfile(store, draft, signal) {
   });
   signal?.throwIfAborted();
   if (!called || !result.includes(nonce)) fail('tool_check_failed', '模型未通过工具往返验证。请确认模型和协议支持工具调用。', 422);
-  if (draft.sourceId !== undefined) store.require('dsh_profile', draft.sourceId);
+  if (draft.sourceId !== undefined) {
+    const source = store.require('dsh_profile', draft.sourceId);
+    profile.connectionId = source.connectionId ?? source.id;
+  }
   profile.verifiedAt = now();
   if (key) profile.credentialRef = store.vault.create(key, profile);
   try { store.put('dsh_profile', profile); }
