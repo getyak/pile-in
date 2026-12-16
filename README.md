@@ -81,7 +81,9 @@ flowchart TD
 | **Friends and iPhone** | The Friends service stores account conversations for Mac, Web, and the native SwiftUI iPhone client. The iPhone can open selected Mac Agent conversations through the same account. Pairing enables additional capabilities on supported sources, including approvals and Live Activities. |
 | **Web and paired runners** | The Web workspace can send work to a paired Codex or Pi runner on macOS, Linux, or Windows via WSL 2. The assistant and its credentials stay on the runner host. The service stores the paired conversation. |
 
-Your private Mac workspace stores its conversations and artifact files locally. Selected context goes to the model provider or service used for that run. Pile In also supports separately connected encrypted Matrix conversations. [Architecture](docs/architecture.md) · [Friends](docs/personal/friends.md) · [Paired runner](docs/personal/paired-runner.md) · [Matrix setup](docs/legacy-matrix.md)
+Private Mac chats and files are stored locally. If you enable [history sync](docs/personal/owned-history.md), Friends stores a copy of the selected text. Ordinary Friends messages are stored in plaintext on the server. [Encrypted Matrix rooms](docs/matrix-events.md) use end-to-end encryption. When you involve an Agent, the model or service can receive selected context after decryption. [Switching providers](docs/personal/dsh.md) can share visible history and tool results with the new provider on the next turn.
+
+[Architecture](docs/architecture.md) · [Friends](docs/personal/friends.md) · [Paired runner](docs/personal/paired-runner.md) · [Legacy Matrix stack](docs/legacy-matrix.md)
 
 ### Follow a tool call through the code
 
@@ -110,11 +112,11 @@ Use `pnpm dev:desktop:test` for isolated app data. Your local CLI logins and quo
 
 Pile In was previously called AgentRoom. Issues, pull requests, and releases continue in this repository. [Contributing](CONTRIBUTING.md) · [Repository migration](docs/repository.md) · [Roadmap](docs/roadmap.md) · [Security reporting](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
-## Disclaimer
+## License and third-party services
 
-**For personal learning and research.** Use your own devices and accounts. See [connector details](docs/connectors.md) and [local permissions and credential storage](docs/personal/README.md) before connecting a service.
+[Apache-2.0](LICENSE) permits commercial use, modification and redistribution of the code subject to its terms. It grants no access to third-party services. See [notices](NOTICES.md) for third-party materials.
 
-- **Personal use only.** Use Pile In with your own accounts and trusted devices. The project disclaimer excludes commercial use, operating a service for others, and automation at scale.
+- **Connector support.** We support using the experimental Mac connectors with your own accounts on your own trusted devices. Check [connector limitations](docs/connectors.md) and [local credential storage](docs/personal/README.md) before connecting.
 - **Third-party services.** Grok Bot, Muse, ChatGPT Dots, and Cue use service-specific integrations. Cue messaging uses the documented Manus API. The other integrations are unofficial, may stop working, and may be subject to service restrictions. You are responsible for following applicable terms and laws.
 - **Affiliation and warranty.** Pile In is independent of the providers it connects to. Their names and marks belong to their respective owners. The software is provided as is under the license.
 

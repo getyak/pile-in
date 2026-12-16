@@ -1,6 +1,6 @@
 # Contributing to Pile In
 
-Development now happens at **[getyak/agentroom](https://github.com/getyak/pile-in)**. Open new issues and PRs here, targeting `main`. The [repository guide](docs/repository.md) explains existing checkouts and the internal AgentStudio identifiers that remain compatible.
+Development now happens at **[getyak/pile-in](https://github.com/getyak/pile-in)**. Open new issues and PRs here, targeting `main`. The [repository guide](docs/repository.md) explains existing checkouts and the internal AgentStudio identifiers that remain compatible.
 
 ## Before you start
 
@@ -46,14 +46,16 @@ pnpm --filter @agentstudio/desktop test
 
 `pnpm test` runs the wider dev/Go/workspace suites and requires Go. CI runs typechecks, builds, unit tests and personal browser journeys on the checked commit; `workflow_dispatch` also supports explicit runs. Build before browser/native acceptance. Use `launchDesktopTest` for isolated native automation, default to hidden windows, and record whether evidence is renderer-only or an OS capture.
 
+The `Pile In PR checks` job requires successful Go checks, workspace checks (including browser acceptance), and dependency review for newly introduced high or critical vulnerabilities. A skipped or cancelled prerequisite does not pass this job. Check applicable path-specific workflows and CodeQL separately on the latest revision. Report security findings privately via [SECURITY.md](SECURITY.md).
+
 For documentation changes, verify links and factual claims against source without starting account flows or rebuilding unrelated native stacks. For protocol/storage/recovery changes, run the corresponding suites and meaningful failure cases. Passing a synthetic test does not establish a real login, physical device or notarized upgrade.
 
 ## Third-party connections
 
-Connectors reach your own agents with your own accounts on your own Mac. Preserve the [personal-use disclaimer](README.md#disclaimer); do not add scale automation, other people's account access or ways around service limits/protections. Debug only in an isolated environment and scrub fixtures to structure. Never commit real transcripts, cookies, tokens or credentials.
+Connectors reach your own agents with your own accounts on your own Mac. Keep the [supported connector scope](README.md#license-and-third-party-services). Do not add scale automation, other people's account access or ways around service limits/protections. Debug only in an isolated environment and scrub fixtures to structure. Never commit real transcripts, cookies, tokens or credentials.
 
 ## Send it
 
-Open the PR against **`getyak/agentroom:main`**, with the concrete problem, resulting behavior and relevant validation. Link the associated Linear issue where applicable. Risky changes receive independent review; merge only after applicable latest CI and repository gates pass. Close delivery issues after their actual acceptance, then read back the result.
+Open the PR against **`getyak/pile-in:main`**, with the concrete problem, resulting behavior and relevant validation. Link the associated Linear issue where applicable. Risky changes receive independent review; merge only after applicable latest CI and repository gates pass. Close delivery issues after their actual acceptance, then read back the result.
 
 By contributing, you agree that your contribution is under [Apache-2.0](LICENSE). Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).

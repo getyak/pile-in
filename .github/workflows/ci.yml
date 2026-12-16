@@ -164,3 +164,30 @@ jobs:
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
           if-no-files-found: ignore
+
+  dependencies:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  required:
+    name: Pile In PR checks
+    needs: [go, typescript, dependencies]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful tests and dependency review
+        env:
+          GO_RESULT: ${{ needs.go.result }}
+          WORKSPACE_RESULT: ${{ needs.typescript.result }}
+          DEPENDENCY_RESULT: ${{ needs.dependencies.result }}
+        run: |
+          printf 'Go=%s workspace=%s dependencies=%s\n' "$GO_RESULT" "$WORKSPACE_RESULT" "$DEPENDENCY_RESULT"
+          test "$GO_RESULT" = success && test "$WORKSPACE_RESULT" = success && test "$DEPENDENCY_RESULT" = success

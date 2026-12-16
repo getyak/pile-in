@@ -1,8 +1,16 @@
 # Pile In 路线图
 
-基线为 2026-11-12 的 `v0.2.0-alpha.1`。主仓库是 [getyak/agentroom](https://github.com/getyak/pile-in)，本轮 GET-519 交付文档与后续实施方案。表中的实现、实际验收与未来提议分别记录。
+## 当前版本与验证范围
 
-## 已发布与当前实现
+请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
+
+- [Mac alpha.27](https://github.com/getyak/pile-in/releases/tag/v0.2.0-alpha.27) 的发布回执记录了证书签名和公证。[版本说明](releases/0.2.0-alpha.27.md)介绍了模型 API 和工具审批。安装及升级仍需按具体版本验证。
+- 个人桌面支持[加密 Matrix 会话](matrix-events.md)和[普通好友服务](personal/friends.md)。旧 Go 桥接的 `nocrypto` 构建仅描述[兼容栈](legacy-matrix.md)。
+- [原生 iPhone 客户端](../apps/ios/README.md)已有独立实现。编译、真机验收与公开分发各自记录。
+
+## 历史基线 · 2026-11-12 · v0.2.0-alpha.1
+
+以下表格保留 GET-519 当时的实现与规划。后续版本以对应发布说明和验收记录为准。
 
 | 方向 | 当前状态 | 证据入口 |
 | --- | --- | --- |
@@ -18,9 +26,9 @@
 
 实现表不是所有服务真实账号的通过清单。公开首发已记录一条真实 Codex 向导对话和具体原生包检查；连接器、其他模型、跨设备与共创证据按各自记录的提交和场景阅读。模拟返回不补足未知的账号或设备验收。
 
-## 建议的下一阶段
+### 当时的后续计划
 
-下列是待启动的方案，不是新增上线承诺。完整范围、代码区域、失败情形和完成标准见[架构演进实施方案](plans/architecture-evolution.md)。
+完整范围、代码区域、失败情形和完成标准见[架构演进实施方案](plans/architecture-evolution.md)。
 
 | 顺序 | 交付 | 验收重点 |
 | --- | --- | --- |
@@ -33,7 +41,7 @@
 
 一、二提供后续入口的共同规则。macOS 已接入 GitHub Releases 检查和[版本 tag 发布流程](../apps/desktop/README.md#macos-updates)。应用内安装需要先安装经过公证的 Developer ID 版本。
 
-## 需要单独设计的范围
+### 当时待设计的范围
 
 - 联系人后端会话与增量上下文：[GET-556 设计提案](superpowers/specs/2026-11-14-contact-conversation-context-design.md)已整理独立归属、能力核验、增量回执和权限失效规则，产品实现与真实后端验收待后续任务。
 - 自建好友服务提供好友身份、双向申请与真人私信。跨所有者的 Agent 工具授权、限额与独立执行会话仍待完善。
