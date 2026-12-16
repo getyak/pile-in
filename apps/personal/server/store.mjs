@@ -377,6 +377,30 @@ export class PersonalStore {
     return metadata;
   }
 
+  // Fixed web reads have no remote task to reconcile. Keep the attempt and
+  // unknown delivery evidence (including possible charges) without locking a DM.
+  interruptWebRead(thread, run, status = 'failed') {
+    if (run.mode !== 'connection' || !this.get('mcp_request', run.id)?.web) return false;
+    const attempt = this.get('decision_attempt', run.id);
+    if (run.deliveryState === 'sending') run.deliveryState = 'unknown';
+    if (run.actionState === 'running') run.actionState = 'unknown';
+    run.status = status;
+    run.requiresReconciliation = false;
+    run.finishedAt = now();
+    run.error = !attempt ? '网页请求已停止，未发出。' : run.action?.toolName === 'web_search'
+      ? '搜索中断，可能已计费。不会自动重发。' : '网页请求中断，不会自动重发。';
+    if (attempt && attempt.state === 'claimed') this.put('decision_attempt', { ...attempt, state: 'unknown' });
+    const decision = thread.decisions.find(item => item.runId === run.id && item.state === 'decided');
+    if (decision) {
+      decision.deliveryState = run.deliveryState;
+      decision.actionState = run.actionState;
+    }
+    thread.summary = run.error;
+    thread.status = status;
+    this.event(thread, status, run.error, { runId: run.id });
+    return true;
+  }
+
   recover() {
     for (const thread of this.list('thread')) {
       let changed = false;
@@ -444,6 +468,7 @@ export class PersonalStore {
           run.status = 'queued'; run.phase = 'prepare'; delete run.finishedAt; delete run.error;
           this.event(thread, 'recovery', '原操作尚未派发，恢复排队并重新核对授权', { runId: run.id }); changed = true; continue;
         }
+        if (this.interruptWebRead(thread, run)) { changed = true; continue; }
         if (thread.taskTeam && run.mode === 'connection' && run.phase === 'prepare' && run.deliveryState === 'not_sent'
           && !run.externalTaskId && !run.cancelPending && !run.stopUnconfirmed && !run.requiresReconciliation && !this.get('decision_attempt', run.id)) {
           run.status = 'queued'; delete run.finishedAt; delete run.error;

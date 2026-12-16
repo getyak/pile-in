@@ -4,6 +4,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import ipaddr from 'ipaddr.js';
+import { publicWebURL } from './web-url.mjs';
 import { DeepSeekSearchApiProvider, DEEPSEEK_SEARCH_REQUESTS_PER_SECOND } from '@deepseek-ai/dsh-web-deepseek-api';
 import { formatFetchOutput, formatSearchOutput } from '@deepseek-ai/dsh-tool-web';
 
@@ -64,11 +65,10 @@ function getPage(url, signal) {
 }
 
 export async function fetchPage(address, offset, signal, request = getPage) {
-  let url = new URL(address);
+  let url = publicWebURL(address);
   for (let hop = 0; ; hop++) {
     signal.throwIfAborted();
-    if (!['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password ||
-        !url.hostname.includes('.') || ipaddr.isValid(url.hostname)) throw new Error('Invalid web target');
+    if (!url) throw new Error('Invalid web target');
     const response = await request(url, signal);
     try {
       const statusCode = response.statusCode;
@@ -76,7 +76,7 @@ export async function fetchPage(address, offset, signal, request = getPage) {
         if (hop >= 5 || !response.headers.location) throw new Error('Redirect limit');
         const next = new URL(response.headers.location, url);
         if (next.origin !== url.origin) throw new Error('New origin requires separate approval');
-        url = next;
+        url = publicWebURL(next.href);
         continue;
       }
       if (statusCode < 200 || statusCode >= 300) throw new Error('Page unavailable');

@@ -805,6 +805,10 @@ export class PersonalWorker {
           const child = thread.runs.find(r => r.id === childId);
           if (child && ['queued', 'running', 'verifying', 'needs_input'].includes(child.status)) return;
           if (!child || child.status !== 'completed') {
+            if (request.web && child?.deliveryState === 'unknown') {
+              settle(null, { status: child.status, operationId: childId, deliveryState: 'unknown', message: child.error });
+              return;
+            }
             settle(null, { status: child?.status || 'unknown', operationId: childId, executed: child?.deliveryState === 'delivered' });
             return;
           }
@@ -916,6 +920,7 @@ export class PersonalWorker {
         }
         this.change(thread.id, run.id, (item, selected) => {
           const uncertain = conversationUnknown || selected.deliveryState === 'sending' || selected.deliveryState === 'delivered' || error.code === 'codex_interrupted' || this.closed;
+          if (uncertain && this.store.interruptWebRead(item, selected)) return;
           selected.status = uncertain && selected.mode !== 'local' ? 'unknown' : 'blocked';
           if (selected.workingProject && !selected.directoryDispatch && error.directoryStatus) {
             selected.directoryBlocked = error.directoryStatus.reason;

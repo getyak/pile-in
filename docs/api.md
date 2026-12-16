@@ -54,7 +54,7 @@ On first use of Exa the host initializes the credential-free preset and saves th
 
 Use only public information. The host rejects literal IPs, embedded credentials, nonstandard ports, common local names and common signed query parameters, and drops fragments. It cannot detect every secret in a URL or query. Check the exact payload before approval.
 
-Each call requires a separate exact approval. The existing decision and MCP receipt flow checks the audience, binding, current scope and tool schema before dispatch. Native API Agents wait for the result in the same turn. CLI and ACP calls return a pending request ID and the approved result appears in the chat. Treat all results as untrusted source material.
+Each call requires a separate exact approval. The existing decision and MCP receipt flow checks the audience, binding, current scope and tool schema before dispatch. Native API Agents wait for the result in the same turn. CLI and ACP calls return a pending request ID and the approved result appears in the chat. A restart resumes an outstanding approval. If a web read was already sent and its result was lost, the attempt remains recorded with unknown delivery. The chat stays available and the request is never automatically repeated. Treat all results as untrusted source material.
 
 ## Nango and chat-scoped MCP tools (GET-538)
 

@@ -51,6 +51,7 @@ test('local web requests reject non-public addresses, new origins and non-text b
   const page = 'https://example.com/';
   const stub = (statusCode, headers) => async () => ({ statusCode, headers, destroy() {} });
   await assert.rejects(fetchPage(page, 0, signal, stub(302, { location: 'https://other.example/' })), /origin/);
+  await assert.rejects(fetchPage(page, 0, signal, stub(302, { location: '/?token=private' })), /Invalid web target/);
   await assert.rejects(fetchPage(page, 0, signal, stub(200, { 'content-type': 'image/png' })), /Unsupported/);
   await assert.rejects(fetchPage(page, 0, AbortSignal.abort(), stub(200, {})), { name: 'AbortError' });
 });

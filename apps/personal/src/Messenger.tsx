@@ -1197,8 +1197,9 @@ function Messenger() {
     if (thread?.kind !== "direct" || run.mode !== "connection" || !["completed", "failed", "blocked"].includes(run.status)) return undefined;
     const connection = data?.connections.find(item => item.id === run.connectionId);
     const contact = contacts.find(item => item.id === run.contactId);
-    if (connection?.type !== "mcp" || contact?.kind !== "agent" || contact.binding?.type !== "local") return undefined;
-    const receipt = run.remoteReceipt as { toolName?: unknown } | undefined;
+    const receipt = run.remoteReceipt as { toolName?: unknown; protocol?: unknown } | undefined;
+    const localWeb = receipt?.protocol === "web" && run.localAgentId !== "dsh";
+    if ((!localWeb && connection?.type !== "mcp") || contact?.kind !== "agent" || contact.binding?.type !== "local") return undefined;
     const tool = typeof receipt?.toolName === "string" && receipt.toolName ? translate("messenger.tool.mention.name", { name: receipt.toolName.slice(0, 80) }) : "";
     const settled = run.status === "completed";
     // A blocked call with a receipt did run. Its readback either failed, or was

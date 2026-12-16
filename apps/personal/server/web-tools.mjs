@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { publicWebURL } from './web-url.mjs';
 import { APIError, digest } from './store.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
 
@@ -39,15 +39,10 @@ export function webAction(name, args, provider = 'exa') {
     if (provider === 'deepseek') return { toolName: name, arguments: { query, count: args.numResults ?? 5, need_content: false } };
     return { toolName: 'web_search_exa', arguments: { query, objective: query, numResults: args.numResults ?? 5 } };
   }
-  const url = URL.parse(args.url);
-  const host = url?.hostname.replace(/\.$/, '');
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port ||
-      !host.includes('.') || isIP(host) || /\.(localhost|local|internal|lan|home|arpa)$/.test(host) ||
-      [...url.searchParams.keys()].some(key => /token|secret|password|signature|^sig$|api[_-]?key|^key$|credential|^auth$|^code$/i.test(key)) ||
-      !Number.isSafeInteger(args.offset ?? 0)) {
+  const url = publicWebURL(args.url);
+  if (!url || !Number.isSafeInteger(args.offset ?? 0)) {
     throw new APIError(400, 'invalid_web_url', 'Use a public HTTP(S) page without credentials, private hosts or signed parameters.');
   }
-  url.hash = '';
   if (provider === 'local') return { toolName: name, arguments: { url: url.href, offset: args.offset ?? 0 } };
   return { toolName: 'web_fetch_exa', arguments: { urls: [url.href], ...(args.offset !== undefined && { offset: args.offset }) } };
 }

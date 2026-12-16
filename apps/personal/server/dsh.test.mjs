@@ -72,6 +72,13 @@ async function fixture(t) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('FOLLOWUP_AFTER_READ')) {
+        delta = { content: 'chat available' };
+      } else if (raw.includes('INTERRUPTED_PAGE_TEST')) {
+        if (raw.includes('Resume from this recorded operation') || last.role === 'tool') {
+          assert.match(raw, /deliveryState/);
+          delta = { content: 'read interrupted' };
+        } else delta = call('web_fetch', { url: 'https://example.com/' });
       } else if (raw.includes('LOCAL_PAGE_TEST')) {
         if (raw.includes('Resume from this recorded operation')) {
           assert.match(raw, /Example Domain/);
@@ -483,4 +490,33 @@ test('native fetch defaults to a direct anonymous read with no Exa initializatio
   assert.equal(reads, 1);
   assert.equal(f.calls(), 0);
   assert.equal(f.list('connection').length, 1);
+});
+
+for (const stop of ['restart', 'cancel']) test('native fetch interrupted after dispatch allows new messages without replay on ' + stop, async t => {
+  const f = await fixture(t);
+  const started = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(https, 'get', (_url, { signal }) => {
+    const pending = new EventEmitter();
+    signal.addEventListener('abort', () => pending.emit('error', signal.reason), { once: true });
+    reads++;
+    started.resolve();
+    return pending;
+  });
+  await f.send('INTERRUPTED_PAGE_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const [decision] = pending.decisions;
+  await f.api('/decisions/' + decision.id, { choice: 'approve', version: decision.version });
+  await started.promise;
+  if (stop === 'restart') await f.restart();
+  else await f.api('/threads/' + pending.id + '/cancel', { runId: decision.runId });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  const child = result.runs.find(run => run.id === decision.runId);
+  assert.equal(child.deliveryState, 'unknown');
+  assert.ok(!child.requiresReconciliation);
+  assert.equal(result.decisions[0].deliveryState, 'unknown');
+  assert.equal(f.list('decision_attempt')[0].state, 'unknown');
+  await f.send('FOLLOWUP_AFTER_READ');
+  await f.wait(thread => thread.messages.at(-1).text === 'chat available');
+  assert.equal(reads, 1);
 });
