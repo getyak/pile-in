@@ -103,17 +103,18 @@ export function NativeAgent({ contact, onSaved, onClose }: {
     try {
       await api("/model-profiles/" + id, undefined, "DELETE");
       setModels(list => list?.filter(item => item.id !== id));
-      if (selected === id) setSelected(models?.find(item => item.id !== id)?.id || "");
+      if (selected === id) setSelected(current || models?.find(item => item.id !== id)?.id || "");
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   };
   return <Modal className="im-dialog dsh-dialog" title={contact ? t("catalog.dshEdit") : t("catalog.dshNew")} onClose={() => { if (!busy) onClose(); }}>
     <form data-testid="dsh-form" onSubmit={e => { e.preventDefault(); void save(); }} className="dsh-form">
+      <div className="dsh-scroll">
       <fieldset disabled={busy || !models}>
         {!!models?.length && !newModel && <>
           <div className="dsh-models">
             {models?.map(m => <div key={m.id}><button type="button" className="dsh-choice" aria-pressed={selected === m.id}
               data-testid={`dsh-choose-${m.id}`} onClick={() => { resetConnection(); setSelected(m.id); }}><Cpu size={17}/><span>{m.model}<small>{services[m.provider] || m.url}</small></span>{selected === m.id && <Check size={16}/>}</button>
-              {current !== m.id && <button type="button" className="im-icon" title={t("catalog.dshDisconnect")} aria-label={t("catalog.dshDisconnect")} onClick={() => void disconnect(m.id)}><Trash2 size={15}/></button>}</div>)}
+              {current !== m.id && <button type="button" className="im-icon" data-testid={`dsh-remove-${m.id}`} title={t("catalog.dshDisconnect")} aria-label={t("catalog.dshDisconnect")} onClick={() => void disconnect(m.id)}><Trash2 size={15}/></button>}</div>)}
           </div>
           <div className="dsh-actions">
             {active && <button type="button" className="dsh-more" data-testid="dsh-reuse" onClick={() => startConnection(active)}><KeyRound size={15}/>{t("catalog.dshReuse")}</button>}
@@ -163,6 +164,7 @@ export function NativeAgent({ contact, onSaved, onClose }: {
         <p className="dsh-help"><KeyRound size={14}/>{t(newModel ? "catalog.dshPrivacy" : "catalog.dshSwitch")}</p>
       </fieldset>
       {contact && <AgentToolAccess contact={contact}/>}
+      </div>
       <footer>
         {error && <span role="alert" data-testid="dsh-error">{error}</span>}
         {(!newModel || modelName) && <button type="submit" className="dsh-primary" data-testid="dsh-save" disabled={busy || !models || !modelName || (newModel && !canConnect)}>

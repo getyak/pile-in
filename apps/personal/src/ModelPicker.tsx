@@ -48,7 +48,7 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
   return <div className="model-picker">
     <div className="model-caption">
       <span>{t("catalog.dshModel")}</span>
-      {!!models.length && open && !value && <button type="button" data-testid={prefix + "-reload"} onClick={() => void refresh()} aria-label={t("catalog.dshLoad")}><RefreshCw size={14}/></button>}
+      {!manual && !!models.length && open && !value && <button type="button" data-testid={prefix + "-reload"} onClick={() => void refresh()} aria-label={t("catalog.dshLoad")}><RefreshCw size={14}/></button>}
       {prefix === "dsh" && <button type="button" data-testid="dsh-manual" disabled={loading}
         onClick={() => { setManual(!manual); setError(undefined); onChange(""); setOpen(true); setQuery(""); }}>
         {t(manual ? "catalog.dshList" : "catalog.dshManual")}</button>}

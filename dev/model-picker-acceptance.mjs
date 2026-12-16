@@ -68,6 +68,9 @@ try {
   await ui('dsh-load').click();
   await expect(ui('dsh-option-atlas')).toHaveCount(1);
   await shot('models');
+  await ui('dsh-manual').click();
+  await expect(ui('dsh-reload')).toHaveCount(0);
+  await ui('dsh-manual').click();
   await ui('dsh-search').fill('atlas-pro');
   await ui('dsh-option-atlas-pro').click();
   await expect(ui('dsh-save')).toBeEnabled();
@@ -107,6 +110,25 @@ try {
   await expect(ui('dsh-model')).toHaveCount(0);
   await expect(ui('dsh-key')).toHaveValue('');
   assert.equal(probes, 2);
+  await ui('personal-modal-close').click();
+  await page.setViewportSize({ width: 1210, height: 772 });
+  const first = personal.store.list('dsh_profile')[0];
+  const other = async model => {
+    const response = await page.request.post(new URL('/api/model-profiles', page.url()).href, { data: { sourceId: first.id, model } });
+    assert.equal(response.status(), 201);
+    return response.json();
+  };
+  const second = await other('nova');
+  const third = await other('river');
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + second.id).click();
+  await ui('dsh-save').click();
+  await expect(ui('dsh-switch')).toContainText('nova');
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + third.id).click();
+  page.once('dialog', dialog => dialog.accept());
+  await ui('dsh-remove-' + third.id).click();
+  await expect(ui('dsh-choose-' + second.id)).toHaveAttribute('aria-pressed', 'true');
   console.log('Model listing, auth errors, invalidation, verification, chat, saved profile and narrow manual flow passed.');
 } finally {
   await browser?.close();
