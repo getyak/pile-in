@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { createContext, runInContext } from "node:vm";
 import type { WebContents } from "electron";
+import { DOTS_DRIVER, DOTS_LOGIN_READY } from "../src/main/connectors/drivers";
 import { WebSession } from "../src/main/connectors/websession";
 
 const fake = vi.hoisted(() => ({ windows: [] as FakeWindow[], loads: [] as Deferred<void>[] }));
@@ -220,6 +221,31 @@ describe("background session startup", () => {
     expect(session.webContents).not.toBeNull();
     session.close();
   });
+});
+
+it("distinguishes an available login action and ordinary ChatGPT from a signed-in Dot", () => {
+  const location = new URL("https://chatgpt.com/dots/home");
+  const composer = { getBoundingClientRect: () => ({ width: 100, height: 20 }) };
+  const link = { getClientRects: () => [{}], getAttribute: () => null };
+  let login = true;
+  const document = {
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => selector === "#prompt-textarea" ? [composer]
+      : login && selector.includes('a[href^="/auth/login"]') ? [link] : [],
+    createTreeWalker: () => ({ nextNode: () => null }),
+  };
+  const context = createContext({ location, document, NodeFilter: { SHOW_TEXT: 4 } });
+  runInContext(DOTS_DRIVER, context);
+  const signedIn = () => runInContext("__agentstudio.snapshot().signedIn", context);
+  expect(runInContext(DOTS_LOGIN_READY, context)).toBe(true);
+  expect(signedIn()).toBe(false);
+  expect(runInContext('__agentstudio.submit("test")', context)).toMatchObject({ ok: false, notSent: true });
+  login = false;
+  expect(runInContext(DOTS_LOGIN_READY, context)).toBe(false);
+  expect(signedIn()).toBe(true);
+  location.pathname = "/";
+  expect(signedIn()).toBe(false);
+  expect(runInContext('__agentstudio.submit("test")', context)).toMatchObject({ ok: false, notSent: true });
 });
 
 describe("web sign-in readiness and cancellation", () => {

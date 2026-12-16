@@ -171,7 +171,10 @@ const COMPOSERS = ['#prompt-textarea', 'textarea[name="prompt"]', '[contentedita
 const composer = () => { for (const s of COMPOSERS) { const el = [...document.querySelectorAll(s)].filter(visible)[0]; if (el) return el; } return null; };
 const SUBMITS = ['button[data-composer-submit]', '[data-testid="send-button"]', 'button[aria-label="Send message"]', 'button[aria-label="Send prompt"]', 'button[aria-label="Send"]'];
 const submitButton = () => { for (const s of SUBMITS) { const el = [...document.querySelectorAll(s)].filter(visible)[0]; if (el) return el; } return null; };
-const loginVisible = () => !!document.querySelector('[data-testid="login-button"],button[data-login-button],[data-mobile-auth-entry-action="login"]') || /auth\.openai\.com|\/auth\/login/.test(location.href);
+const loginVisible = () => location.hostname === 'auth.openai.com' || location.pathname.startsWith('/auth/login') ||
+  (location.hostname === 'chatgpt.com' && location.pathname !== '/dots' && !location.pathname.startsWith('/dots/')) ||
+  !!document.querySelector('[data-testid="login-button"],button[data-login-button],[data-mobile-auth-entry-action="login"]') ||
+  ${DOTS_LOGIN_READY};
 const busy = () => !![...document.querySelectorAll('[data-testid="stop-button"],button[aria-label^="Stop" i]')].find(visible) ||
   (() => { const b = submitButton(); return !!(b && (b.getAttribute('data-state') === 'stop' || /stop/i.test(b.getAttribute('aria-label') || ''))); })();
 const classic = () => [...document.querySelectorAll('[data-message-author-role]')].map((e, i) => {
@@ -197,7 +200,7 @@ globalThis.__agentstudio = {
   },
   submit(text) {
     const c = composer();
-    if (!c) return { ok: false, notSent: true, error: 'Dots is not ready (open ChatGPT and finish signing in).' };
+    if (!c || loginVisible()) return { ok: false, notSent: true, error: 'Dots is not ready (open ChatGPT and finish signing in).' };
     if (busy()) return { ok: false, notSent: true, error: 'Dots is still working on the last message.' };
     c.focus();
     if (c instanceof HTMLTextAreaElement || c instanceof HTMLInputElement) setNative(c, text);
