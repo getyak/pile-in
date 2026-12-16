@@ -86,7 +86,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/connections/${opaqueId}/tools$`),
   ],
   POST: [
-    /^\/api\/model-profiles$/,
+    /^\/api\/model-profiles(\/discover)?$/,
     chatAttachmentUpload,
     executionProjectPreference,
     /^\/api\/working-directories$/,

@@ -17,6 +17,7 @@ let service, personal, browser;
 
 try {
   service = await openFriendsService({ dataDir: join(fixture, 'service'), staticDir, clock: () => clock,
+    cloudOptions: { fetch: async () => new Response(null, { status: 403 }) },
     sendCode: async (email, code) => { codes.set(email, code); } });
   personal = await createPersonalServer({ dataDir: join(fixture, 'personal'), port: 0,
     staticDir, friendsOrigin: service.origin, codexCommand: '/agentroom-acceptance-no-codex',
@@ -106,10 +107,26 @@ try {
   const ui = id => page.getByTestId(id);
   await ui('im-new').click();
   await expect(ui('im-new-contact')).toContainText('好友码');
-  await expect(ui('im-new-agent')).toContainText('添加我的 Agent');
+  await expect(ui('im-new-agent')).toContainText('接入已有 Agent');
   await expect(ui('im-new-agent-invite')).toContainText('申请对话');
   await expect(ui('im-start-friend-' + peer.code)).toContainText('小林');
   await ui('personal-modal').screenshot({ path: join(evidence, 'new-chat.png') });
+  await ui('im-new-agent').click();
+  await expect(ui('cloud-directory')).toHaveCount(0);
+  await expect(ui('im-local-cloud')).toBeVisible();
+  await ui('personal-modal').screenshot({ path: join(evidence, 'signed-picker.png') });
+  await ui('im-local-cloud').click();
+  await expect(ui('im-local-picker')).toHaveCount(0);
+  await expect(ui('cloud-connection')).toHaveCount(0);
+  await ui('cloud-key').fill('synthetic-invalid-key');
+  await ui('cloud-load').click();
+  await expect(ui('cloud-load-error')).toContainText('API Key');
+  await ui('personal-modal').screenshot({ path: join(evidence, 'cloud-error.png') });
+  await ui('cloud-local').click();
+  await expect(ui('dsh-key')).toHaveValue('');
+  await expect(ui('cloud-directory')).toHaveCount(0);
+  await ui('personal-modal-close').click();
+  await ui('im-new').click();
   await ui('im-new-contact').click();
   await expect(ui('friends-search')).toBeFocused();
   await expect(ui('im-local-picker')).toHaveCount(0);

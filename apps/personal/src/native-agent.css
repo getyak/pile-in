@@ -1,38 +1,41 @@
-.dsh-entry, .dsh-ident, .dsh-cap, .dsh-models > div, .dsh-choice, .dsh-more, .dsh-switch, .dsh-help, .dsh-primary {
+.dsh-cap, .dsh-models > div, .dsh-choice, .dsh-more, .dsh-switch, .dsh-help, .dsh-primary {
   display: flex; align-items: center; gap: 12px; text-align: start; min-width: 0;
 }
-.im-app .dsh-entry {
-  flex: none; padding: 13px 16px; margin: 12px 24px 0; width: calc(100% - 48px);
-  color: var(--im-ink); background: var(--im-paper); border: 1px solid var(--im-line); border-radius: 14px;
-}
-.dsh-entry strong, .dsh-form strong { font-size: 14px; font-weight: 600; }
-.dsh-entry > span:nth-child(2), .dsh-cap span, .dsh-choice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.dsh-entry small, .dsh-form small, .dsh-help { display: block; font-size: 12px; line-height: 1.55; color: var(--im-muted); margin-top: 3px; font-weight: 400; }
-.dsh-symbol { width: 40px; height: 40px; display: grid; place-items: center; color: var(--im-blue); background: var(--im-blue-soft); border-radius: 13px; flex: none; }
-.dsh-entry > svg, .dsh-cap > svg { color: var(--im-muted); flex: none; }
+.dsh-route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); gap: 10px; }
+.dsh-route > :only-child { grid-column: 1 / -1; }
+.dsh-route.dsh-advanced { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.dsh-options summary { cursor: pointer; font-weight: 500; padding-block: 6px; }
+.dsh-options .dsh-fields { margin-top: 12px; }
+.dsh-form strong { font-size: 14px; font-weight: 600; }
+.dsh-cap span, .dsh-choice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dsh-form small, .dsh-help { display: block; font-size: 12px; line-height: 1.55; color: var(--im-muted); margin-top: 3px; font-weight: 400; }
+.dsh-cap > svg { color: var(--im-muted); flex: none; }
 .im-app .im-dialog.modal.dsh-dialog { width: min(510px, calc(100vw - 24px)); max-height: calc(100dvh - 36px); }
-.dsh-dialog .modal-inner { overflow: hidden; max-height: calc(100dvh - 36px); }
+.im-app .dsh-dialog .modal-inner { overflow: hidden; max-height: calc(100dvh - 36px); }
 .dsh-dialog .modal-header { flex: none; }
 .dsh-form { text-align: start; min-height: 0; overflow: auto; font-size: 13px; color: var(--im-ink); padding: 0 24px; }
-.dsh-form fieldset { margin: 0; border: 0; padding: 12px 0; min-width: 0; display: grid; gap: 14px; }
+.dsh-form fieldset { margin: 0; border: 0; padding: 20px 0 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .dsh-form fieldset label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; min-width: 0; }
 .dsh-form fieldset :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%; border: 1px solid var(--im-line); background: var(--im-paper); padding: 9px 11px; border-radius: 9px;
   font: inherit; font-weight: 400; line-height: 1.5; color: var(--im-ink); min-width: 0; resize: vertical;
 }
-.dsh-form .dsh-ident input:not([type="checkbox"]) { font-size: 19px; border-radius: 0; font-weight: 600; padding: 8px 0; border-width: 0 0 1px; }
-.dsh-form .dsh-ident .dsh-symbol { width: 46px; height: 46px; border-radius: 15px; }
 .dsh-fields { display: grid; gap: 13px; }
 .dsh-form .dsh-help { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
 .dsh-help svg { flex: none; margin-top: 2px; }
 .dsh-form fieldset .dsh-cap { display: flex; gap: 12px; align-items: center; font-weight: 500; }
 .dsh-cap input[type=checkbox] { width: 17px; height: 17px; margin-inline-start: auto; accent-color: var(--im-blue); }
-.dsh-models { border: 1px solid var(--im-line); border-radius: 12px; overflow: hidden; }
+.dsh-models { max-height: 29dvh; overflow-y: auto; border: 1px solid var(--im-line); border-radius: 12px; }
 .dsh-models > div { padding-inline-end: 12px; }
 .dsh-models > * + * { border-top: 1px solid var(--im-line); }
 .im-app .dsh-choice, .im-app .dsh-more { background: transparent; color: inherit; padding: 12px 13px; width: 100%; font-weight: 550; font-size: 13px; }
 .im-app .dsh-choice[aria-pressed=true], .im-app .dsh-more { color: var(--im-blue); }
-.dsh-models > div:hover, .im-app .dsh-more:hover, .im-app .dsh-entry:hover, .im-app .dsh-switch:hover { background: var(--im-well); }
+.dsh-models > div:hover, .im-app .dsh-more:hover, .im-app .dsh-switch:hover { background: var(--im-well); }
+.dsh-source { overflow-wrap: anywhere; font-weight: 550; }
+.dsh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.im-app .dsh-actions .dsh-more { flex: 1 1 180px; padding: 10px 8px; border-radius: 8px; gap: 6px; justify-content: center; background: var(--im-blue-soft); }
+.dsh-fields > .im-text-button { justify-self: start; }
+.dsh-form footer:empty { padding: 0; height: 18px; position: static; }
 .dsh-form footer { display: grid; gap: 7px; padding: 14px 0 19px; position: sticky; bottom: 0; background: var(--im-paper); }
 .dsh-form footer [role=alert] { color: #bc4842; font-size: 12px; overflow-wrap: anywhere; }
 .im-app .dsh-primary { width: 100%; justify-content: center; padding: 12px; color: white; background: var(--im-blue); border-radius: 10px; font-weight: 600; }
@@ -50,5 +53,5 @@
 @media (max-width: 620px) {
   .dsh-form { padding: 0 15px; }
   .dsh-switch span { max-width: 8ch; }
-  .im-app .dsh-entry { margin: 8px 14px 0; width: calc(100% - 28px); }
+  .dsh-route, .dsh-route.dsh-advanced { grid-template-columns: minmax(0, 1fr); }
 }

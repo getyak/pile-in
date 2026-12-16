@@ -96,9 +96,20 @@ export class CloudAgents {
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         ...(body && { body: JSON.stringify(body) }),
       });
-      if (!response.ok) { await response.body?.cancel(); throw unavailable(); }
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (!body) {
+          const code = [401, 403].includes(response.status) ? 'model_auth' :
+            response.status === 404 ? 'model_path' : response.status === 429 ? 'model_rate' : 'model_list';
+          throw new APIError(502, code, t('servererrors.webAgentUnavailable'));
+        }
+        throw unavailable();
+      }
       return await response.json();
-    } catch { throw unavailable(); }
+    } catch (error) {
+      if (error instanceof APIError) throw error;
+      throw unavailable();
+    }
   }
 
   list(owner, origin) {
@@ -127,7 +138,7 @@ export class CloudAgents {
       const { data } = await this.provider(connection);
       recheck();
       if (!Array.isArray(data)) throw unavailable();
-      const models = data.map(item => item?.id).filter(id => typeof id === 'string' && modelPattern.test(id)).sort();
+      const models = [...new Set(data.map(item => item?.id).filter(id => typeof id === 'string' && modelPattern.test(id) && id !== connection.key))].sort();
       if (action === 'cloud-models') return { models };
       const name = field(input.name, 80);
       const instructions = input.instructions ? field(input.instructions, 3000) : '';

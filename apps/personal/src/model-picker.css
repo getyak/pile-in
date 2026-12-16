@@ -1,0 +1,29 @@
+.model-picker {
+  --model-accent: var(--im-blue, var(--friends-accent));
+  --model-line: var(--im-line, var(--friends-border));
+  --model-tint: var(--im-blue-soft, color-mix(in srgb, var(--model-accent) 9%, transparent));
+  display: grid; gap: 6px; min-width: 0; font-size: 13px;
+}
+.model-picker button, .model-caption {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.model-picker button { font: inherit; cursor: pointer; background: transparent; color: inherit; border: 0; padding: 0; text-align: start; }
+.model-picker button:disabled { cursor: default; opacity: .5; }
+.model-picker svg { flex: none; }
+.model-caption { font-weight: 550; }
+.model-caption span { margin-inline-end: auto; }
+.model-caption button { font-size: 12px; font-weight: 450; color: var(--model-accent); }
+.model-picker .model-load, .model-current, .model-options {
+  border-radius: 9px; border: 1px solid var(--model-line); min-height: 39px;
+}
+.model-picker .model-load { justify-content: center; color: white; background: var(--model-accent); border-color: transparent; font-weight: 550; }
+.model-current { display: flex; min-width: 0; }
+.model-current button { padding: 8px 11px; }
+.model-current button:first-child { flex: 1; }
+.model-current button + button { border-inline-start: 1px solid var(--model-line); color: var(--model-accent); }
+.model-picker button span { overflow-wrap: anywhere; }
+.model-options { padding: 4px; min-width: 0; }
+.model-options > div { overflow: auto; max-height: 155px; overscroll-behavior: contain; }
+.model-options button { width: 100%; padding: 9px; border-radius: 6px; }
+.model-options button:is(:hover, :focus-visible, [aria-pressed=true]) { color: var(--model-accent); background: var(--model-tint); }
+.model-picker small[role=alert] { color: #bf5144; opacity: 1; }

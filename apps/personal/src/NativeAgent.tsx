@@ -1,28 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, Bot, Check, ChevronRight, Cpu, KeyRound, Layers, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, BookOpen, Check, Cpu, KeyRound, Layers, LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import { AgentToolAccess } from "./AgentToolAccess";
 import { useI18n } from "./use-i18n";
 import type { Contact, Decision, Run } from "./types";
+import { ModelPicker } from "./ModelPicker";
 import "./native-agent.css";
 
-const services = {
-  openai: ["OpenAI", "gpt-6.2-sol"], deepseek: ["DeepSeek", "deepseek-flash"],
-  anthropic: ["Anthropic", ""], google: ["Google", ""], custom: ["", ""],
-} as const;
+const services = { openai: "OpenAI", deepseek: "DeepSeek", anthropic: "Anthropic", google: "Google", custom: "" };
 type Provider = keyof typeof services;
 type Model = { id: string; provider: Provider; model: string; url: string };
 const protocols = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
-
-export function NativeAgentEntry({ onClick }: { onClick: () => void }) {
-  const { t } = useI18n();
-  return <button className="dsh-entry" data-testid="dsh-new" onClick={onClick}>
-    <span className="dsh-symbol"><Cpu size={20} /></span>
-    <span><strong>{t("catalog.dshNew")}</strong><small>{t("catalog.dshIntro")}</small></span>
-    <ChevronRight size={17} />
-  </button>;
-}
 
 export function NativeAgent({ contact, onSaved, onClose }: {
   contact?: Contact; onSaved: (agent: Contact) => Promise<void>; onClose: () => void;
@@ -31,49 +20,65 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   const current = contact?.binding?.type === "local" ? contact.binding.modelProfileId : undefined;
   const [models, setModels] = useState<Model[]>();
   const [selected, setSelected] = useState(current ?? "");
+  const [source, setSource] = useState<Model>();
   const [name, setName] = useState(contact?.name ?? "");
   const [role, setRole] = useState(contact?.instructions ?? "");
   const [provider, setProvider] = useState<Provider>("openai");
-  const [model, setModel] = useState<string>(services.openai[1]);
+  const [model, setModel] = useState("");
+  const [endpoints, setEndpoints] = useState<Partial<Record<Provider, string>>>({});
+  const [secret, setSecret] = useState("");
+  const [revision, setRevision] = useState(0);
   const [protocol, setProtocol] = useState(protocols[0]);
   const [url, setURL] = useState("");
   const [windowSize, setWindowSize] = useState("");
   const [research, setResearch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const input = useRef<HTMLInputElement>(null);
   const saved = useRef<Contact | undefined>(undefined);
   const handle = useRef(contact?.handle || "agent-" + key().slice(0, 12));
   const submitting = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
-    void api<{ profiles: Model[] }>("/model-profiles", undefined, "GET", controller.signal).then(({ profiles }) => {
+    void api<{ profiles: Model[]; endpoints: Record<Provider, string> }>("/model-profiles", undefined, "GET", controller.signal).then(({ profiles, endpoints }) => {
       if (controller.signal.aborted) return;
+      setEndpoints(endpoints); setURL(endpoints.openai);
       setModels(profiles);
       setSelected(current || profiles[0]?.id || "");
     }).catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
     return () => controller.abort();
   }, [current]);
   const newModel = !selected;
-  const custom = provider === "custom";
+  const custom = provider === "custom" || (provider === "openai" && url.trim().replace(/\/+$/, "") !== endpoints.openai);
+  const resetConnection = (value = "") => {
+    setSecret(value); setModel(""); setRevision(v => v + 1); setError("");
+  };
+  const route = source ? { sourceId: source.id } : custom ? { provider: "custom", protocol, url: url.trim(), key: secret.trim() }
+    : { provider, key: secret.trim() };
+  const modelName = models?.find(m => m.id === selected)?.model || model.trim();
+  const loopback = custom && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim());
+  const canConnect = !!source || loopback || (!!secret.trim() && (!custom || !!url.trim()));
+  const active = models?.find(item => item.id === selected);
+  const startConnection = (reuse?: Model) => {
+    setSource(reuse); resetConnection(); setSelected("");
+    setProvider("openai"); setURL(endpoints.openai || ""); setProtocol(protocols[0]); setWindowSize("");
+  };
   const save = async () => {
-    if (submitting.current) return;
+    if (submitting.current || !modelName) return;
     submitting.current = true;
     setBusy(true); setError("");
     try {
       let modelProfileId = selected;
       if (!modelProfileId) {
         const profile = await api<Model>("/model-profiles", {
-          provider, model: model.trim(), key: input.current?.value.trim() || "",
-          ...(custom && { protocol, url: url.trim(), ...(windowSize && { contextWindow: Number(windowSize) }) }),
+          ...route, model: model.trim(), ...(custom && windowSize && { contextWindow: Number(windowSize) }),
         });
-        if (input.current) input.current.value = "";
+        resetConnection(); setSource(undefined);
         modelProfileId = profile.id;
-        setModels(list => [...(list || []), profile]); setSelected(profile.id);
+        setModels(list => list?.some(item => item.id === profile.id) ? list : [...(list || []), profile]); setSelected(profile.id);
       }
       const existing = saved.current || contact;
       const agent = await api<Contact>(existing ? "/contacts/" + existing.id : "/contacts", {
-        kind: "agent", name: name.trim() || (models?.find(m => m.id === modelProfileId)?.model || model).slice(0, 80),
+        kind: "agent", name: name.trim() || modelName.slice(0, 80),
         handle: handle.current, instructions: role, version: existing?.version, clientId: key(),
         binding: { type: "local", localAgentId: "dsh", modelProfileId },
       });
@@ -98,46 +103,71 @@ export function NativeAgent({ contact, onSaved, onClose }: {
     try {
       await api("/model-profiles/" + id, undefined, "DELETE");
       setModels(list => list?.filter(item => item.id !== id));
-      if (selected === id) setSelected("");
+      if (selected === id) setSelected(models?.find(item => item.id !== id)?.id || "");
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   };
   return <Modal className="im-dialog dsh-dialog" title={contact ? t("catalog.dshEdit") : t("catalog.dshNew")} onClose={() => { if (!busy) onClose(); }}>
     <form data-testid="dsh-form" onSubmit={e => { e.preventDefault(); void save(); }} className="dsh-form">
       <fieldset disabled={busy || !models}>
-        <div className="dsh-ident"><span className="dsh-symbol"><Bot size={26}/></span>
-          <input data-testid="dsh-name" aria-label={t("catalog.dshName")} placeholder={t("catalog.dshName")} value={name} maxLength={80} onChange={e => setName(e.target.value)}/>
-        </div>
-        {Boolean(models?.length) && <div className="dsh-models">
-          {models?.map(m => <div key={m.id}><button type="button" className="dsh-choice" aria-pressed={selected === m.id}
-            data-testid={`dsh-choose-${m.id}`} onClick={() => setSelected(m.id)}><Cpu size={17}/><span>{m.model}<small>{services[m.provider][0] || m.url}</small></span>{selected === m.id && <Check size={16}/>}</button>
-            {current !== m.id && <button type="button" className="im-icon" title={t("catalog.dshDisconnect")} aria-label={t("catalog.dshDisconnect")} onClick={() => void disconnect(m.id)}><Trash2 size={15}/></button>}</div>)}
-          {!newModel && <button type="button" className="dsh-more" data-testid="dsh-add-model" onClick={() => setSelected("")}><Plus size={16}/>{t("catalog.dshAdd")}</button>}
-        </div>}
+        {!!models?.length && !newModel && <>
+          <div className="dsh-models">
+            {models?.map(m => <div key={m.id}><button type="button" className="dsh-choice" aria-pressed={selected === m.id}
+              data-testid={`dsh-choose-${m.id}`} onClick={() => { resetConnection(); setSelected(m.id); }}><Cpu size={17}/><span>{m.model}<small>{services[m.provider] || m.url}</small></span>{selected === m.id && <Check size={16}/>}</button>
+              {current !== m.id && <button type="button" className="im-icon" title={t("catalog.dshDisconnect")} aria-label={t("catalog.dshDisconnect")} onClick={() => void disconnect(m.id)}><Trash2 size={15}/></button>}</div>)}
+          </div>
+          <div className="dsh-actions">
+            {active && <button type="button" className="dsh-more" data-testid="dsh-reuse" onClick={() => startConnection(active)}><KeyRound size={15}/>{t("catalog.dshReuse")}</button>}
+            <button type="button" className="dsh-more" data-testid="dsh-add-model" onClick={() => startConnection()}><Plus size={16}/>{t("catalog.dshNewConnection")}</button>
+          </div>
+        </>}
         {newModel && <div className="dsh-fields">
-          <label>{t("catalog.dshService")}<select data-testid="dsh-provider" value={provider} onChange={e => {
-            const next = e.target.value as Provider; setProvider(next); setModel(services[next][1]); if (input.current) input.current.value = "";
-          }}>{Object.entries(services).map(([id, [title]]) => <option key={id} value={id}>{title || t("catalog.dshCustom")}</option>)}</select></label>
-          {custom && <>
-            <label>{t("catalog.dshProtocol")}<select data-testid="dsh-protocol" value={protocol} onChange={e => setProtocol(e.target.value)}>{protocols.map(p => <option key={p}>{p}</option>)}</select></label>
-            <label>Base URL<input data-testid="dsh-endpoint" type="url" required value={url} placeholder="https://…/v1" onChange={e => { setURL(e.target.value); if (input.current) input.current.value = ""; }}/></label>
-            <label>{t("catalog.dshLimit")}<input type="number" min="1" data-testid="dsh-window" value={windowSize} onChange={e => setWindowSize(e.target.value)}/></label>
+          {!!models?.length && <button className="im-text-button" type="button" data-testid="dsh-saved" onClick={() => {
+            resetConnection(); setSelected(source?.id || current || models[0]!.id); setSource(undefined);
+          }}>‹ {t("catalog.dshSaved")}</button>}
+          {source ? <div className="dsh-source">{source.model}<small>{source.url}</small></div> : <>
+            <div className="dsh-route">
+              <label>{t("catalog.dshService")}<select data-testid="dsh-provider" value={provider} onChange={e => {
+                const next = e.target.value as Provider;
+                setProvider(next); setURL(endpoints[next] || ""); setProtocol(protocols[0]); setWindowSize(""); resetConnection();
+              }}>{Object.entries(services).map(([id, title]) => <option key={id} value={id}>{id === "openai" && custom && provider === "openai" ? t("catalog.dshGateway") : title || t("catalog.dshCustom")}</option>)}</select></label>
+              {(provider === "openai" || custom) && <label>Base URL<input data-testid="dsh-endpoint" type="url" required
+                value={url} placeholder="https://…/v1" spellCheck={false} autoComplete="off"
+                onChange={e => { setURL(e.target.value); resetConnection(); }}/></label>}
+            </div>
+            {custom && <details className="dsh-options">
+              <summary data-testid="dsh-advanced">{t("catalog.dshProtocol")} · {protocol}</summary>
+              <div className="dsh-route dsh-advanced">
+                <label>{t("catalog.dshProtocol")}<select data-testid="dsh-protocol" value={protocol}
+                  onChange={e => { setProtocol(e.target.value); resetConnection(secret); }}>{protocols.map(p => <option key={p}>{p}</option>)}</select></label>
+                <label>{t("catalog.dshLimit")}<input type="number" min="1" data-testid="dsh-window" value={windowSize} onChange={e => setWindowSize(e.target.value)}/></label>
+              </div>
+            </details>}
+            <label>API Key<input data-testid="dsh-key" type="password" autoComplete="off" required={!loopback}
+              value={secret} onChange={e => resetConnection(e.target.value)} placeholder="••••••••••••"/></label>
           </>}
-          <label>API Key<input data-testid="dsh-key" ref={input} type="password" autoComplete="off" required={!custom} placeholder="••••••••••••"/></label>
-          <label>{t("catalog.dshModel")}<input data-testid="dsh-model" value={model} required placeholder="Model ID" autoCapitalize="off" spellCheck={false} onChange={e => setModel(e.target.value)} /></label>
+          <ModelPicker key={revision} prefix="dsh" value={model} onChange={setModel} disabled={!canConnect}
+            load={signal => api("/model-profiles/discover", route, "POST", signal)} />
         </div>}
+        <details className="dsh-options" open={!!contact}>
+          <summary data-testid="dsh-options">{t("catalog.dshOptional")}</summary>
+          <div className="dsh-fields">
+            <label>{t("catalog.dshName")}<input data-testid="dsh-name" placeholder={modelName || t("catalog.dshName")}
+              value={name} maxLength={80} onChange={e => setName(e.target.value)}/></label>
+            <label>{t("catalog.dshRole")}<textarea data-testid="dsh-role" rows={2} value={role} maxLength={3000} onChange={e => setRole(e.target.value)} placeholder={t("catalog.dshExample")}/></label>
+            <strong>{t("catalog.dshBuiltIn")}</strong>
+            <div className="dsh-cap"><Layers size={17}/><span>{t("catalog.dshTools")}<small>{t("catalog.dshHint")}</small></span></div>
+            {!contact && <label className="dsh-cap"><BookOpen size={17}/><span>{t("catalog.dshSkills")}<small>{t("catalog.sources")} · {t("catalog.compare")}</small></span>
+              <input type="checkbox" data-testid="dsh-research" checked={research} onChange={e => setResearch(e.target.checked)} /></label>}
+          </div>
+        </details>
         <p className="dsh-help"><KeyRound size={14}/>{t(newModel ? "catalog.dshPrivacy" : "catalog.dshSwitch")}</p>
-        <label>{t("catalog.dshRole")}<textarea data-testid="dsh-role" rows={2} value={role} maxLength={3000} onChange={e => setRole(e.target.value)} placeholder={t("catalog.dshExample")}/></label>
-        <strong>{t("catalog.dshBuiltIn")}</strong>
-        <div className="dsh-cap"><Layers size={17}/><span>{t("catalog.dshTools")}<small>{t("catalog.dshHint")}</small></span></div>
-        {!contact && <label className="dsh-cap"><BookOpen size={17}/><span>{t("catalog.dshSkills")}<small>{t("catalog.sources")} · {t("catalog.compare")}</small></span>
-          <input type="checkbox" data-testid="dsh-research" checked={research} onChange={e => setResearch(e.target.checked)} /></label>}
       </fieldset>
       {contact && <AgentToolAccess contact={contact}/>}
       <footer>
         {error && <span role="alert" data-testid="dsh-error">{error}</span>}
-        <button type="submit" className="dsh-primary" data-testid="dsh-save" disabled={busy || !models}>
+        {(!newModel || modelName) && <button type="submit" className="dsh-primary" data-testid="dsh-save" disabled={busy || !models || !modelName || (newModel && !canConnect)}>
           {busy && newModel ? <><LoaderCircle size={15}/>{t("catalog.dshTesting")}</> : <>{t(contact ? newModel ? "catalog.dshTest" : "catalog.dshSave" : newModel ? "catalog.dshVerify" : "catalog.dshCreate")}<ArrowRight size={16}/></>}
-        </button>
+        </button>}
       </footer>
     </form>
   </Modal>;

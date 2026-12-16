@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bot, ChevronRight, Clock3, Loader2, RefreshCw, Search, X } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronRight, Clock3, Cloud, Cpu, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
@@ -78,10 +78,11 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
   </form>;
 }
 
-export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
+export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onCreate, onCloud, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
   inventoryRevision?: string | null;
   checks: LocalReplyChecks; onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
   onConfigure?: (contact: Contact) => void; onCustomize?: () => void; recentContactIds?: readonly string[];
+  onCreate: () => void; onCloud?: () => void;
   onSchedule?: (contact: Contact) => void;
   onOpenRemote: (id: string, current: () => boolean) => Promise<void>;
   initialTab?: AgentPickerTab; initialSearch?: string;
@@ -290,6 +291,11 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
   };
   return <section className="im-local-picker" data-testid="im-local-picker" aria-busy={loading || Boolean(busy)}>
     <div className="im-local-toolbar">
+      <div className="im-local-secondary">
+        <button type="button" data-testid="dsh-new" disabled={Boolean(busy)} onClick={onCreate}><Cpu size={16}/>{t("catalog.dshShortcut")}</button>
+        {onCustomize && <button type="button" data-testid="im-local-customize" disabled={Boolean(busy)} onClick={onCustomize}><Bot size={16} />{t("contacts.editor.titleAgent")}</button>}
+        {onCloud && <button type="button" data-testid="im-local-cloud" disabled={Boolean(busy)} onClick={onCloud}><Cloud size={16}/>{t("catalog.dshCloud")}</button>}
+      </div>
       <div className="im-local-tab-row">
       <div className="im-local-tabs" role="tablist" aria-label={t("localagents.aria.assistantSource")} onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -332,7 +338,6 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
       </>}
     </div>
     <footer>
-      {onCustomize && <div className="im-local-secondary"><button type="button" data-testid="im-local-customize" disabled={Boolean(busy)} onClick={onCustomize}><Bot size={16} />{t("contacts.editor.titleAgent")}</button></div>}
       <button type="button" className="im-text-button" data-testid="im-local-connect" disabled={Boolean(busy)} onClick={onConnect}>{t("discovery.page.action.connectionSettings")}<ChevronRight size={14} /></button>
     </footer>
   </section>;

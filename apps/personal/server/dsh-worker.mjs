@@ -60,10 +60,11 @@ function providers(profile) {
   const overrides = contextWindow ? { contextWindow } : {};
   const route = { baseURL: url, apiKeyEnv: 'PILE_MODEL_KEY' };
   if (reasoning) route.reasoning = reasoning;
-  if (provider === 'custom') {
-    route.api = protocol;
-    route.models = [{ id: model, ...overrides }];
-  } else if (contextWindow) route.modelOverrides = { [model]: overrides };
+  // A live endpoint can offer IDs newer than the installed pi-ai catalog.
+  // Declared entries still inherit catalog capabilities for known IDs.
+  route.models = [{ id: model, ...overrides }];
+  if (provider === 'custom') route.api = protocol;
+  if (provider === 'openai') route.api = 'openai-responses';
   return { [provider]: route };
 }
 

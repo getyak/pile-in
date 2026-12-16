@@ -16,3 +16,12 @@
 .cloud-history p:first-child { background:var(--friends-fill); color:white; margin-inline-start:auto }
 .cloud-grant { border-top:1px solid var(--friends-border); padding-top:10px; flex-wrap:wrap }
 .cloud-directory .cloud-delete { color:#c33737; justify-self:start }
+
+.im-app .im-cloud-dialog .friends-panel { overflow: auto; text-align: start; }
+.im-cloud-dialog .modal-header { flex: none; }
+.im-cloud-dialog .cloud-directory { min-width: 0; }
+.im-cloud-dialog .cloud-directory fieldset { padding: 20px 24px; border: none; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.im-cloud-dialog .cloud-directory :is(input,select,textarea) { background: var(--im-paper); font-size: 13px; line-height: 1.5; }
+.im-cloud-dialog .cloud-directory small { font-size: 12px; line-height: 1.5; }
+.im-cloud-dialog .cloud-directory .friends-button { font-size: 13px; min-height: 38px; }
+.im-cloud-dialog .cloud-directory .friends-button.primary { padding: 12px; background: var(--im-blue); }
