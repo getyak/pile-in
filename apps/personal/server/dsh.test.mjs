@@ -75,8 +75,9 @@ async function fixture(t) {
         if (!count) delta = call('web_search', { query: 'IANA example domain' });
         else if (JSON.parse(last.content).status !== 'succeeded') delta = { content: 'no evidence' };
         else if (count === 1) {
-          assert(last.content.includes('https://example.com/'));
-          delta = call('web_fetch', { url: 'https://example.com/' });
+          const source = JSON.parse(last.content).result.content[0].text;
+          assert.equal(source, 'https://example.com/');
+          delta = call('web_fetch', { url: source });
         } else {
           assert(last.content.includes('Example Domain'));
           delta = { content: 'Example Domain https://example.com/' };
