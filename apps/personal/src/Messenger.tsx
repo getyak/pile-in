@@ -40,6 +40,7 @@ import { AgentDirectoryDisclosure, ContactDirectoryRow, StartChatContacts } from
 import { ContactLabelFilters, ContactLabels, ContactLabelsProvider, contactLabelTarget, friendLabelTarget, matrixAgentLabelTarget, matrixLabelTarget, useContactLabels, useMatrixContactLabelNames } from "./ContactLabels";
 import { ContactStatusDetails } from "./ContactStatusDetails";
 import { AgentOnboarding } from "./AgentOnboarding";
+import { AgentForkAction, ForkOrigin } from "./AgentFork";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
 import { AgentMentionPicker } from "./AgentMentionPicker";
@@ -372,7 +373,7 @@ function Messenger() {
     setApprovalNotice(undefined);
   }, []);
   const [approvalAgentId, setApprovalAgentId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" } | null>(null);
+  const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" | "fork" } | null>(null);
   const profileId = profile?.id ?? null;
   const setProfileId = useCallback((id: string | null) => setProfile(id ? { id } : null), []);
   const [groupEditor, setGroupEditor] = useState<Thread | "new" | null>(null);
@@ -2155,6 +2156,7 @@ function Messenger() {
                   </div>
                   {description && <p>{description}</p>}
                   <ContactStatusDetails contact={contact} />
+                  <ForkOrigin contact={contact} />
                   <ContactLabels agents={agentPage} target={contactLabelTarget(contact.id)} />
                 </div>
                 {canOpenAgentSharing(contact) && <button type="button" className="im-contact-share im-icon"
@@ -2162,6 +2164,7 @@ function Messenger() {
               </div>
               <div className="im-profile-actions">
                 <button className="im-primary" onClick={() => void startChat(contact)} disabled={busy === contact.id || (contact.id !== guideContactId && !canStartContactChat(contact))} data-testid="im-start-chat"><MessageCircle size={16} aria-hidden="true" />{contact.kind === "human" ? translate("messenger.contact.openLocalChat") : translate("message.send.label")}</button>
+                <AgentForkAction contact={contact} onOpen={() => setProfile({ id: contact.id, initialSection: "fork" })} />
                 <button className="im-secondary" onClick={() => setContactEditor(contact)} data-testid="im-edit-contact">{translate("messenger.contact.editIdentity")}</button>
                 {contact.kind === "agent" && <button className="im-text-button" onClick={() => setProfileId(contact.id)} data-testid="im-agent-profile-open">{translate("messenger.contact.agentSettings")}<ChevronRight size={14} aria-hidden="true" /></button>}
               </div>
@@ -2558,7 +2561,7 @@ function Messenger() {
     {shareCard && <Modal title={translate("messenger.contact.shareAgent")} className="im-dialog im-agent-share-dialog" onClose={() => setShareCardId(undefined)}>
       <AgentShareControls key={shareCard.id} contact={shareCard} openConfiguration={() => { setShareCardId(undefined); setProfileId(shareCard.id); setContactEditor(shareCard); }} />
     </Modal>}
-    {profileContact && <AgentProfile key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
+    {profileContact && <AgentProfile initialFork={profile?.initialSection === "fork"} onForked={id => { setProfileId(null); openImportedAgent(id); }} key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
       onWorkingDirectoryChanged={workingDirectory.reload}
       onAntigravity={() => { setProfileId(null); setLocalPicker("antigravity"); }}
       onShare={canOpenAgentSharing(profileContact) ? () => openAgentSharing(profileContact.id) : undefined}

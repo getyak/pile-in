@@ -220,3 +220,7 @@ Dev-only HTTP routes on the bridge listener let e2e inject incoming messages. Th
 经交叉签名验证的设备通过完整名片的 `folderAgents` 列出支持目录工具的 Pi 发布标识。只有单独的 `folder-call` 请求能打开目录工具，群聊和普通好友通道不接受。来源审批与普通对话分开，运行历史按请求隔离。双方通过原 Olm 设备通道交换 `folder` 请求和响应，按设备、会话代次、发布标识、请求和随机标识核对。单次等待 25 秒。工具参数和返回值使用内存收件队列，离线不会重新开放目录。选择、撤销、修改预览与写入都在发起方完成。具体限制见 [API 说明](api.md#caller-folder-in-an-encrypted-pi-conversation)。
 
 Group timelines also render ordinary self-joins as centered membership notices without a chat bubble. A membership transition from join to join is a profile update. The special welcome reason is still used to verify the official introduction during onboarding.
+
+### Fork 的本机连接
+
+已核验好友名片的模板入口显示为 Fork。接收者可以选自己的 Codex、Claude Code、Pi 或已验证的 API 模型连接。模型标识只在接收者的桌面和本机服务之间传递，名片、目录和好友消息都不增加模型凭据或连接信息。原作者的模板开关、版本校验与撤回规则继续适用。所有新副本和关联角色的名称默认对 Matrix 好友隐藏。选择 API 模型时不提供命令行助手的工作目录。

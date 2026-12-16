@@ -41,7 +41,7 @@ export type FederatedAgentConversation = {
   roomId: string; groupRoomId?: string; publicationId: string; targetKey: string; name: string; avatar: AgentAvatar | null; updatedAt: number;
 };
 export type FederatedFriendScope = { ownerMxid: string; peerMxid: string; roomId: string };
-export type AgentTemplateRuntime = { id: "codex" | "claude" | "pi"; name: string };
+export type AgentTemplateRuntime = { id: "codex" | "claude" | "pi" | `model_${string}`; name: string };
 export type AgentTemplateImport = {
   requestId: string; publicationId: string; targetKey: string; templateKey: string; name: string; localAgentId: AgentTemplateRuntime["id"];
   workingProjectId?: string;

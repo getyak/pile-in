@@ -329,6 +329,9 @@ test("template import accepts local runtime and version references without calle
   const input = { requestId: "request-ID-0123456789", publicationId: "publication", targetKey: "a".repeat(64), templateKey: "b".repeat(64), name: "My Agent",
     localAgentId: "codex", files: [{ path: "SOUL.md", revision: 2, shareId: "identity-share-1234" }] };
   const local = { ...input, workingProjectId: "project_00000000-0000-4000-8000-000000000000" };
+  const model = { ...input, localAgentId: "model_00000000-0000-4000-8000-000000000000" };
+  assert.deepEqual(readMatrixCommand({ action: "agent-template-import", roomId, input: model }), { action: "agent-template-import", roomId, input: model });
+  assert.throws(() => readMatrixCommand({ action: "agent-template-import", roomId, input: { ...model, workingProjectId: local.workingProjectId } }));
   assert.deepEqual(readMatrixCommand({ action: "agent-template-import", roomId, input: local }), { action: "agent-template-import", roomId, input: local });
   assert.throws(() => readMatrixCommand({ action: "agent-template-import", roomId, input: { ...input, workingProjectId: "/tmp" } }));
   assert.deepEqual(readMatrixCommand({ action: "agent-template-import", roomId, input }), { action: "agent-template-import", roomId, input });

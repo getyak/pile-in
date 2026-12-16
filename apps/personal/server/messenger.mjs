@@ -287,10 +287,13 @@ export class Messenger {
     return this.publicContact(contact);
   }
 
-  createAgentFromTemplate({ name, localAgentId, files }) {
+  createAgentFromTemplate({ name, localAgentId, files, origin, appearance, instructions, linkedBinding }) {
     return this.store.transaction(() => {
-      const contact = this.saveContact({ kind: 'agent', name, handle: id('fork').slice(0, 29), binding: { type: 'local', localAgentId },
+      const binding = linkedBinding ?? (localAgentId.startsWith('model_')
+        ? { type: 'local', localAgentId: 'dsh', modelProfileId: localAgentId } : { type: 'local', localAgentId });
+      const contact = this.saveContact({ kind: 'agent', name, handle: id('fork').slice(0, 29), binding, ...appearance, instructions,
         ...(['codex', 'pi'].includes(localAgentId) ? { federatedVisibility: 'private' } : {}) });
+      if (origin) this.store.put('contact', { ...this.store.require('contact', contact.id), forkOrigin: origin });
       for (const { path, text } of files) this.workspaces.save(contact.id, { path, text, expectedRevision: 0 });
       return { contactId: contact.id, name: contact.name };
     });
