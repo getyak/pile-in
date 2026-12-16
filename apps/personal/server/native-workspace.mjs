@@ -5,8 +5,9 @@ import { join } from 'node:path';
 // Backups can contain a live binding even if the OS credential store was
 // omitted. Query only for existence, never return transcripts or credentials.
 export function hasNativeBindings(db) {
-  if (db.prepare(`SELECT 1 FROM documents
-      WHERE kind IN ('native_approval_source', 'native_service_source') LIMIT 1`).get()) return true;
+  if (db.prepare(`SELECT 1 FROM documents AS source
+      JOIN documents AS connection ON connection.kind = 'connection' AND connection.id = source.id
+      WHERE source.kind IN ('native_approval_source', 'native_service_source') LIMIT 1`).get()) return true;
   // Registration can have committed before the first service snapshot.
   return Boolean(db.prepare(`SELECT 1 FROM idempotency AS receipt
     JOIN documents AS connection ON connection.kind = 'connection'

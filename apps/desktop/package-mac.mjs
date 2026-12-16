@@ -1,7 +1,7 @@
 // Package the local Mac app or sign and notarize a distribution build.
 import { packager } from "@electron/packager";
 import { createReadStream, existsSync } from "node:fs";
-import { builtinModules, createRequire } from "node:module";
+import { isBuiltin, createRequire } from "node:module";
 import { cp, mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
@@ -48,9 +48,8 @@ if (zipDirectory) {
 // Main and utility code are bundled or use built-in Node modules. A staging
 // directory with no node_modules prevents accidentally shipping local profiles.
 const main = await readFile(join(buildDir, "main/index.js"), "utf8");
-const allowed = new Set([...builtinModules, ...builtinModules.map(name => `node:${name}`), "electron"]);
 for (const match of main.matchAll(/require\(["']([^"']+)["']\)/g)) {
-  if (!match[1].startsWith(".") && !allowed.has(match[1])) throw new Error(`Unbundled main dependency: ${match[1]}`);
+  if (!match[1].startsWith(".") && match[1] !== "electron" && !isBuiltin(match[1])) throw new Error(`Unbundled main dependency: ${match[1]}`);
 }
 if (existsSync(outputDirectory)) throw new Error(`Package already exists: ${outputDirectory}`);
 await mkdir(out, { recursive: true });
