@@ -31,7 +31,7 @@ type VerificationView = { device?: string; phase: 'incoming' | 'waiting' | 'read
   emoji?: [string, string][]; decimal?: number[] };
 export type WorkspaceView = {
   state: ViewState; note?: string; welcomeStatus?: WelcomeStatus; rooms?: RoomRow[]; messages?: MessageRow[]; roomId?: string;
-  members?: { id: string; name: string }[];
+  topic?: string; members?: { id: string; name: string }[];
   device?: { mxid: string; id: string; home: string; trust: DeviceTrust }; verification?: VerificationView;
   pins?: { ids: string[]; canEdit: boolean; busy: boolean; preview?: PinPreview };
   image?: BlobPreviewView; textFile?: PreviewView<TextFileContent>; audio?: BlobPreviewView; history?: HistoryView;
@@ -1127,6 +1127,7 @@ export class MatrixWorkspace {
       const participant = typeof name === 'string' && name !== row.from ? name.trim().slice(0, 80).toWellFormed() : undefined;
       return [{ ...row, participant, ...(typeof txn === 'string' && { ownTransactionId: txn }) }];
     });
+    const topic = room?.currentState.getStateEvents(EventType.RoomTopic, '')?.getContent().topic;
     const pinState = room?.currentState.getStateEvents(EventType.RoomPinnedEvents, '');
     const writtenPins = room && this.writtenPins.get(room);
     if (room && writtenPins && pinState?.getId() !== writtenPins.previous) this.writtenPins.delete(room);
@@ -1145,7 +1146,8 @@ export class MatrixWorkspace {
     };
     this.current = 'live';
     this.render({ state: 'live', note, welcomeStatus: welcomeRoom ? this.welcomeStatus : undefined, rooms: rooms.map(roomRow), roomId: room?.roomId, messages, pins,
-      members: welcomeRoom && room ? room.getJoinedMembers().map(member => ({
+      topic: typeof topic === 'string' ? topic.trim().slice(0, 500).toWellFormed() : undefined,
+      members: room ? room.getJoinedMembers().map(member => ({
         id: member.userId, name: member.name.trim().slice(0, 80).toWellFormed() || member.userId,
       })) : undefined,
       device: { mxid: this.session.mxid, home: this.session.home, id: this.session.device, trust: this.trust }, verification,

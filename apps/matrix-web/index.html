@@ -52,8 +52,18 @@
             <button type="button" id="room-find" data-testid="chat-history-open" aria-haspopup="dialog" hidden>搜索</button>
           </div>
           <dialog id="room-info" class="room-dialog" data-testid="matrix-group-info" aria-label="群资料">
-            <header><strong>群成员</strong><button type="button" class="room-close" data-testid="matrix-group-close" aria-label="关闭">×</button></header>
-            <input type="search" aria-label="搜索群成员" placeholder="搜索群成员" autocomplete="off" data-testid="group-member-search">
+            <header><strong>群资料</strong><button type="button" class="room-close" data-testid="matrix-group-close" aria-label="关闭">×</button></header>
+            <div class="room-identity">
+              <span aria-hidden="true"></span>
+              <div><h3 dir="auto"></h3><small></small></div>
+            </div>
+            <p class="room-intro" data-testid="matrix-group-intro" dir="auto"></p>
+            <nav>
+              <button type="button" data-testid="matrix-group-members" aria-pressed="true">群成员</button>
+              <button type="button" data-testid="matrix-group-examples" aria-pressed="false">Agent 示例</button>
+            </nav>
+            <input type="search" aria-label="搜索名字、账号或服务器" placeholder="搜索名字、账号或服务器" autocomplete="off" data-testid="group-member-search">
+            <p class="room-notice" hidden>以下是虚构人物和离线 Agent，无法读取群消息。</p>
             <div class="room-results"></div>
             <button type="button" id="leave-welcome" data-testid="matrix-group-leave">退出群聊</button>
           </dialog>

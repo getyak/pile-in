@@ -1,4 +1,5 @@
 import './style.css';
+import { memberServer } from '../../desktop/src/shared/group-directory.ts';
 import { roomInfo, monogram } from './room-info.ts';
 import { roomSearch } from './room-search.ts';
 import { bindAttachmentComposer } from './attachment-composer.ts';
@@ -237,7 +238,13 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
         target.scrollIntoView({ block: 'nearest' });
       });
       meta.className = 'message-meta';
-      meta.append(author, time);
+      author.dir = 'auto';
+      const server = document.createElement('bdi');
+      server.dir = 'ltr';
+      server.dataset.testid = 'group-sender-server';
+      server.textContent = memberServer(row.from);
+      server.hidden = !welcomeEmbed || row.from === owner && !row.welcomeContact;
+      meta.append(author, server, time);
       node.dataset.testid = 'matrix-web-message';
       node.dataset.messageId = row.id;
       node.tabIndex = -1;
@@ -585,7 +592,7 @@ function render(view: WorkspaceView) {
   const rooms = view.rooms ?? [];
   const changedRoom = changedDevice || activeRoom !== view.roomId;
   if (changedRoom || !view.roomId) { search.clear(); info.clear(); }
-  if (welcomeEmbed && view.roomId) info.update(view.members);
+  if (view.roomId) info.update(view, live.mxid, welcomeEmbed);
   activeRoom = view.roomId;
   if (changedRoom) {
     clearDraft();

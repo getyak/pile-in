@@ -1049,7 +1049,9 @@ function groupRoster(room: Room, own: string): MatrixSnapshot["groupRoster"] {
     return requestId && !event?.isRedacted() && event?.getSender() === member.userId
       ? [{ ...groupMember(room, member.userId), requestId }] : [];
   }) : [];
-  return { joined, invited, requests, canInvite };
+  const topic = room.currentState.getStateEvents(EventType.RoomTopic, "")?.getContent().topic;
+  return { joined, invited, requests, canInvite,
+    ...(typeof topic === "string" && { topic: topic.trim().slice(0, 500).replace(/[\ud800-\udfff]/gu, "") }) };
 }
 
 function roomSummary(room: Room): MatrixRoomSummary | undefined {
