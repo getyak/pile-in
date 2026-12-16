@@ -3,6 +3,7 @@ import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 // on 127.0.0.1:19179. Never start/reset that server or use real service accounts.
 // Run after building: AGENTSTUDIO_DESKTOP_EVIDENCE_DIR=<registered artifact> \
 //   node dev/personal-connect-synthetic.mjs --synthetic
+// Add --accounts for two independent logins per web service, labels, restart and removal.
 // Add --direct-text to check only direct sends through the Muse and Dots pages.
 // Optional: AGENTSTUDIO_PACKAGED_APP=/absolute/AgentRoom.app
 import { createRequire } from 'node:module';
@@ -163,7 +164,7 @@ const connect = async service => {
   }, { timeout: 45000, intervals: [200, 500] }).toBe(true);
   // Let the actual UI poll receive terminal ready; do not replace its flow with a
   // test-only renderer state. Refresh then exposes the resulting connection badge.
-  await expect(page.getByTestId(`personal-service-connect-${service}`)).toContainText('已连接', { timeout: 45000 });
+  await expect(page.getByTestId(`personal-service-connect-${service}`)).toContainText('添加账号', { timeout: 45000 });
   verify(true, `${service} completes its native synthetic sign-in and backend registration`);
   if (service === 'grokbot' && loginWindow && !loginWindow.isClosed()) await loginWindow.close();
   connectedServices.push(service);
@@ -195,7 +196,10 @@ const providerSnapshot = async (cueInstanceId, samples) => application.evaluate(
 }, { profile, cueInstanceId, marker, samples, fakeOrigin });
 const launch = async () => {
   application = await launchDesktopTest(_electron, { executablePath, args: packagedApp ? [] : [join(root, 'apps/desktop')], env });
-  page = await application.firstWindow();
+  await expect.poll(() => {
+    page = application.windows().find(win => win.url().includes('/renderer/personal/index.html'));
+    return Boolean(page);
+  }, { timeout: 30000 }).toBe(true);
   await page.getByTestId("im-app").waitFor();
 
   page.on('pageerror', error => errors.push(String(error.message).split('\n')[0]));
@@ -230,6 +234,83 @@ async function checkDirectText(serviceId) {
     verify(await current.getByTestId('fake-service-user-text').last().textContent() === text.replace(/\r\n/g, '\n'),
       `${serviceId} received exact text for turn ${index + 1} and returned a correlated reply`);
   }
+}
+
+async function checkAccounts() {
+  phase = 'pa-accounts';
+  await api('/workspace/onboarding', { action: 'complete', name: 'Synthetic', clientId: randomUUID() });
+  await page.reload();
+  await page.getByTestId('im-nav-discover').click();
+  await page.getByTestId('discovery-tab-personal').click();
+  const catalog = async service => (await native({ kind: 'services' })).instances.filter(i => i.service === service);
+  const pairs = [];
+  for (const service of ['muse', 'dots']) {
+    const add = page.getByTestId(`personal-service-connect-${service}`);
+    for (const number of [1, 2]) {
+      phase = `add-${service}-${number}`;
+      await add.click();
+      const flowId = await currentFlow();
+      // A previously connected account must never auto-login this new window.
+      let login;
+      await expect.poll(async () => {
+        for (const window of application.windows()) {
+          if (window.url().startsWith(`${fakeOrigin}/${service}/`) && await window.getByTestId('fake-service-login').isVisible()) {
+            login = window; return true;
+          }
+        }
+        return false;
+      }, { timeout: 30000 }).toBe(true);
+      await login.getByTestId('fake-service-login').click();
+      await expect.poll(async () => (await native({ kind: 'progress', flowId })).state, { timeout: 45000 }).toBe('ready');
+      await expect.poll(async () => (await catalog(service)).filter(i => i.status === 'ready' && i.connectionId).length, { timeout: 45000 }).toBe(number);
+      const instance = (await catalog(service)).find(i => i.account.number === number);
+      await expect(add).toBeEnabled({ timeout: 15000 });
+      await expect(page.getByTestId(`discovery-service-chat-${instance.connectionId}`)).toBeVisible();
+      await page.getByTestId(`personal-service-edit-${instance.id}`).click();
+      const label = number === 1 ? '个人' : '工作';
+      await page.getByTestId('personal-service-label').fill(label);
+      await page.getByTestId('personal-service-label-save').click();
+      await expect(page.getByTestId(`personal-service-account-${instance.id}`)).toContainText(label);
+      pairs.push({ ...instance, label });
+    }
+    verify(new Set((await catalog(service)).map(i => i.connectionId)).size === 2, service + ' has separate accounts and chats');
+  }
+  await page.getByTestId('discovery-services').evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await capture('pa-accounts');
+  await mainWindow({ kind: 'resize', width: 760, height: 640 });
+  const panel = page.getByTestId('discovery-services');
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await panel.evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await capture('pa-small');
+  phase = 'restore-accounts';
+  await application.close(); application = undefined;
+  await launch();
+  for (const { service, id, label, connectionId } of pairs) {
+    phase = 'restoring-' + service;
+    await expect.poll(async () => (await catalog(service)).some(i => i.id === id && i.connectionId === connectionId &&
+      i.account.label === label && i.status === 'ready'), { timeout: 45000 }).toBe(true);
+  }
+  verify(true, 'login sessions, labels and registrations survive restart');
+  phase = 'viewer-isolation';
+  const drivers = application.windows().filter(win => win.url().startsWith(fakeOrigin + '/dots/'));
+  expect(drivers).toHaveLength(2);
+  const target = (await catalog('dots'))[0];
+  const opened = application.waitForEvent('window');
+  await native({ kind: 'open', instanceId: target.id });
+  const viewer = await opened;
+  await viewer.waitForURL(fakeOrigin + '/dots/');
+  await expect(viewer.getByTestId('fake-service-login')).toHaveCount(0);
+  await viewer.goto(fakeOrigin + '/dots/other');
+  verify(drivers.every(win => win.url() === fakeOrigin + '/dots/'), 'viewer navigation leaves both automation pages at their original targets');
+  for (const service of ['muse', 'dots']) {
+    const [first, second] = await catalog(service);
+    await native({ kind: 'remove', instanceId: first.id });
+    const remaining = await catalog(service);
+    verify(remaining.length === 1 && remaining[0].id === second.id && remaining[0].status === 'ready', service + ' retains the other account');
+  }
+  await expect.poll(() => viewer.isClosed()).toBe(true);
+  verify(!errors.length, 'no renderer exceptions in account management');
+  console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
 }
 
 async function checkConnections() {
@@ -332,7 +413,8 @@ try {
   const fakePage = await fetch(`${fakeOrigin}/muse/`, { signal: AbortSignal.timeout(3000) }).then(response => response.text());
   verify(health.ok === true && fakePage.includes('Muse (fake)') && fakePage.includes('id="login"'), 'the existing local synthetic service is reachable');
   await launch();
-  if (process.argv.includes('--direct-text')) {
+  if (process.argv.includes('--accounts')) await checkAccounts();
+  else if (process.argv.includes('--direct-text')) {
     for (const service of ['muse', 'dots']) await checkDirectText(service);
     verify(!errors.length, 'no renderer exceptions during direct chat');
     await writeFile(join(evidence, 'results.json'), JSON.stringify({ passed: true, phase, checks, errors }, null, 2));

@@ -54,6 +54,7 @@ function fixture(outcomes = ['success'], service = 'cue') {
     personalStartup: Promise.resolve(), personalStartupFailed: false, quitting: false, switchingWorkspace: false, nativeOperations: 0,
     createHash, localLogin: {}, mainWindow: { webContents: { send() {} } },
     personalServices: {
+      accountInfo: () => undefined,
       list: async () => present ? [{ id: instance.instanceId, service, name: instance.name, status: 'ready', canOpen: false }] : [],
       snapshot: async () => ({ port: 19455, instances: await context.personalServices.list(), tasks: [] }),
       services: () => [],

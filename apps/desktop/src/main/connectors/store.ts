@@ -14,6 +14,14 @@ export type InstanceRecord = {
   token: string;
   name: string;
   createdAt: string;
+  /** Local to this service. Never derived from a credential or a provider ID. */
+  account?: { number: number; label?: string; name?: string; email?: string };
+  /** Absent on legacy Muse/Dots records, which keep their original partition. */
+  partitionId?: string;
+  /** Stable even if an account label changes. Never rewrite existing registrations. */
+  registrationName?: string;
+  /** Private comparison only. Never returned by accountInfo. */
+  ownerHash?: string;
   /** Connector-specific state (tokens, the chosen bot, ...). */
   data: unknown;
   /** The agents-bridge connection id, once the renderer registered the instance. */

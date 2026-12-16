@@ -5,6 +5,7 @@ import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readF
 import { join } from "node:path";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { NotSentError, SERVICES, type AvatarImage, type ConnectorSummary, type DirectConnectorEvent, type LoginProgress, type ServiceId, type NativeApproval } from "./connectors/types";
+import type { ServiceAccount } from "../../../personal/src/desktop-contract";
 import type { InboundMessage } from "./connectors/protocol";
 import type { ConnectorsEnv } from "./connectors/manager";
 import { t } from "../shared/locale";
@@ -17,6 +18,8 @@ export interface PersonalServicesManager {
   start(): Promise<void>;
   stop(): Promise<void>;
   list(): ConnectorSummary[];
+  accountInfo?(id: string): ServiceAccount | undefined;
+  setAccountLabel?(id: string, label: string): void;
   registrations(): { instanceId: string; name: string; token: string }[];
   begin(service: ServiceId): string;
   progress(id: string): LoginProgress;
@@ -123,6 +126,17 @@ export class PersonalServices {
     }).finally(() => { this.avatarRequests.delete(id); });
     this.avatarRequests.set(id, pending);
   }
+  accountInfo(id: string) {
+    const info = this.manager?.accountInfo?.(id);
+    if (!info) return;
+    const { number, shared, label, name, email, persona } = info;
+    return this.cleanValue({ number, shared, label, name, email, persona });
+  }
+  async setAccountLabel(id: string, label: string) {
+    await this.initialize();
+    if (!this.manager?.setAccountLabel) throw new Error("Account not found");
+    this.manager.setAccountLabel(id, label);
+  }
   async begin(service: ServiceId): Promise<string> {
     if (!SERVICES.some((entry) => entry.id === service)) throw new Error("Unknown personal service");
     await this.initialize(); const flowId = this.manager!.begin(service); this.loginFlows.add(flowId); return flowId;
@@ -147,6 +161,7 @@ export class PersonalServices {
   async publicProgress(flowId: string): Promise<PublicPersonalServicesProgress> {
     const progress = await this.progress(flowId);
     if (progress.state === "ready") return { state: "ready", instances: progress.instances.map(({ instanceId, name }) => ({ instanceId, name })) };
+    if (progress.state === "failed" && progress.message === "No new assistants") return { state: "failed", message: t("connections.services.noNew") };
     if (progress.state === "failed" && /This account has no Grok Bot/.test(progress.message)) return { state: "failed", message: t("desktopstatus.services.noGrokBotAccount") };
     if (progress.state === "failed" && /^Grok sign-in timed out/.test(progress.message)) return { state: "failed", message: t("desktopstatus.services.grokSignInTimedOut") };
     if (progress.state === "failed") return { state: "failed", message: /^Sign-in page (could not load|load timed out)/.test(progress.message) ? t("desktopstatus.services.signInPageFailedToLoad") : t("desktopstatus.services.signInIncomplete") };

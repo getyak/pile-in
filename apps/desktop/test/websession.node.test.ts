@@ -114,7 +114,18 @@ describe("background session startup", () => {
   it("keeps requested connector, ready login and owned popups hidden during automation", async () => {
     vi.stubEnv('AGENTROOM_AUTOMATION_MODE', 'background');
     const session = new WebSession({ partition: 'persist:synthetic-hidden', url: 'https://example.invalid/', title: 'Synthetic', show: true });
-    await session.open(); session.show();
+    await session.open();
+    const closed = vi.fn();
+    session.showViewer(closed);
+    session.showViewer(closed);
+    expect(fake.windows).toHaveLength(2);
+    expect(fake.windows[1]!.visible).toBe(false);
+    expect(fake.windows[1]!.focus).not.toHaveBeenCalled();
+    expect(fake.windows[1]!.options.webPreferences?.partition).toBe('persist:synthetic-hidden');
+    expect(session.webContents).toBe(fake.windows[0]!.webContents);
+    fake.windows[1]!.close();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(fake.windows[0]!.destroyed).toBe(false);
     expect(fake.windows[0]!.visible).toBe(false);
     expect(fake.windows[0]!.focus).not.toHaveBeenCalled();
     fake.windows = [];

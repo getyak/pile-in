@@ -23,6 +23,7 @@ export type WebChatConfig = {
   name: string;
   description: string;
   partition: string;
+  openOwnedSession?: boolean;
   url: string;
   driver: string;
   pollMs: number;
@@ -68,6 +69,7 @@ export class WebChatConnector implements Connector {
   private workingSince = 0;
   private baselined = false;
   private avatarImg: AvatarImage | null = null;
+  personaName?: string;
   private profileCheckedAt = 0;
   /** History is loaded lazily; baseline once the page shows the same messages twice. */
   private baselineProbe: { ids: string; since: number } | null = null;
@@ -101,8 +103,11 @@ export class WebChatConnector implements Connector {
     return this.data;
   }
 
-  /** "View in Muse": the service in the user's browser. The session window itself never shows. */
+  /** Personal mode must open the selected account, independent of the default browser. */
   open() {
+    if (this.cfg.openOwnedSession) return this.session.showViewer(() => {
+      if (this.running && this.status.status === "needs_login") void this.session.recover().catch(() => {});
+    });
     if (!backgroundAutomation()) void shell.openExternal(this.cfg.url);
   }
 
@@ -188,6 +193,7 @@ export class WebChatConnector implements Connector {
       .eval<{ name: string | null; avatar: { src?: string; frame?: string } | null }>("globalThis.__agentstudio.profile ? globalThis.__agentstudio.profile() : null")
       .catch(() => null);
     if (!this.running) return;
+    this.personaName = typeof p?.name === "string" ? p.name.trim().slice(0, 80) : undefined;
     if (!p?.avatar) return;
     let img: AvatarImage | null = null;
     if (p.avatar.frame?.startsWith("data:image/png;base64,")) {

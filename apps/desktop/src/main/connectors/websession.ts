@@ -29,6 +29,7 @@ export function browserUserAgent(): string {
 
 export class WebSession {
   private win: BrowserWindow | null = null;
+  private viewer: BrowserWindow | null = null;
   private loginWin: BrowserWindow | null = null;
 
   constructor(private readonly opts: WebSessionOptions) {
@@ -106,6 +107,8 @@ export class WebSession {
 
   close() {
     this.closing = true;
+    this.viewer?.destroy();
+    this.viewer = null;
     this.loginWin?.destroy();
     this.win?.destroy();
     this.win = null;
@@ -113,10 +116,27 @@ export class WebSession {
     this.closing = false;
   }
 
-  /** Shows the session window so the user can act in the service directly. */
-  show() {
-    if (!this.webContents) void this.open();
-    if (!backgroundAutomation()) { this.win?.show(); this.win?.focus(); }
+  async clearAccount() {
+    const session = electronSession.fromPartition(this.opts.partition);
+    await session.clearData();
+  }
+
+  /** Share this account's login, never the driver's live composer or navigation. */
+  showViewer(onClosed: () => void) {
+    if (!this.viewer) {
+      const viewer = new BrowserWindow({
+        width: 1120, height: 800, ...automationWindowOptions(),
+        webPreferences: { partition: this.opts.partition, contextIsolation: true, sandbox: true, nodeIntegration: false },
+      });
+      this.viewer = viewer;
+      viewer.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      viewer.on("closed", () => {
+        this.viewer = null;
+        if (!this.closing) onClosed();
+      });
+      void viewer.loadURL(this.opts.url).catch(() => {});
+    }
+    if (!backgroundAutomation()) { this.viewer.show(); this.viewer.focus(); }
   }
 
   async reload(url = this.opts.url) {

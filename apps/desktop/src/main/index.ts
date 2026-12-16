@@ -725,17 +725,21 @@ function registerPersonalIpc() {
         const instances = await personalServices.list();
         const saved = await personalHost.syncNativeServices(await personalServices.snapshot(instances));
         const live = instances.map(instance => ({ id: instance.id, service: instance.service, name: instance.name, status: instance.status,
-          canOpen: instance.canOpen, avatarDataUrl: instance.avatarDataUrl, hasCredentials: true, connectionId: nativeConnections.get(instance.id) }));
+          account: personalServices!.accountInfo(instance.id), canOpen: instance.canOpen, avatarDataUrl: instance.avatarDataUrl, hasCredentials: true, connectionId: nativeConnections.get(instance.id) }));
         return { state: "catalog", providers: personalServices.services(), instances: [
           ...live, ...(saved || []).filter(instance => !live.some(item => item.id === instance.id)),
         ] };
+      }
+      if (action.kind === "account-label") {
+        await personalServices.setAccountLabel(action.instanceId, action.label);
+        return { state: "ready" };
       }
       if (action.kind === "connect") return { state: "waiting", flowId: await personalServices.begin(action.serviceId), message: t("desktopstatus.connection.completeSignIn") };
       if (action.kind === "progress") {
         const progress = await personalServices.progress(action.flowId);
         if (progress.state === "ready") {
           const connectionIds = [];
-          const instances = progress.instances.length ? progress.instances : await personalServices.registrations();
+          const instances = progress.instances;
           for (const instance of instances) connectionIds.push(await registerNativeInstance(instance));
           if (instances.some(instance => nativeRemovals.has(instance.instanceId))) return { state: "failed", flowId: action.flowId, message: t("desktopstatus.connection.disconnecting") };
           return { state: "ready", flowId: action.flowId, instances: progress.instances.map(instance => ({ instanceId: instance.instanceId, name: instance.name })), connectionIds };
