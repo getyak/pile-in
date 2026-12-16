@@ -129,7 +129,10 @@ try {
   const grid = page.getByTestId('im-pinned');
   const guide = grid.getByTestId(`im-chat-${scoutChat}`);
   await expect(guide).toHaveAccessibleName(/Scout/);
-  expect((await guide.innerText()).trim()).toBe('');
+  const unread = guide.getByTestId(`im-unread-${scoutChat}`);
+  await expect(unread).toBeVisible();
+  await expect(unread).toHaveText('1');
+  expect((await guide.innerText()).trim()).toBe((await unread.innerText()).trim());
   await expect(guide.getByTestId('im-avatar')).toHaveCSS('border-radius', '50%');
   await page.getByTestId('im-search').hover();
   await shot('avatar-grid');

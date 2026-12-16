@@ -120,6 +120,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-read" node dev/friends-read-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-main-chat" node dev/friends-main-chat-acceptance.mjs
           node dev/owned-workspace-inbox-acceptance.mjs
+          node dev/desktop-directory-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/account-drafts" node dev/account-drafts-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/conversation-draft-row" node dev/conversation-draft-row-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-friend-thread" node dev/web-friend-thread-acceptance.mjs
