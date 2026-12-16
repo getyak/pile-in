@@ -13,7 +13,8 @@ import { ConnectorHost, newToken } from "./host";
 import { ConnectorStore, type InstanceRecord } from "./store";
 import { GROK_DEFAULTS, GrokBotConnector, GrokClient, grokLogin, type GrokConfig, type GrokData, type GrokLoginResult } from "./grokbot";
 import { WebChatConnector, snapshotOf, type WebChatConfig, type WebChatData } from "./webchat";
-import { DOTS_DRIVER, MUSE_DRIVER, MUSE_LOGIN_STATE } from "./drivers";
+import { DOTS_HOME } from "./websession";
+import { DOTS_DRIVER, DOTS_LOGIN_READY, MUSE_DRIVER, MUSE_LOGIN_STATE } from "./drivers";
 import { openSystemBrowser } from "./system-browser";
 import { grokAvatar } from "./grokavatar";
 import { cueWebSignIn, createCueApiKey, handleCueLink, type CueWebConfig } from "./cueweb";
@@ -113,7 +114,7 @@ export function connectorsEnvFromProcess(env = process.env): ConnectorsEnv {
       listBudgetPerMinute: 80,
     },
     museUrl: env.AGENTSTUDIO_MUSE_URL || "https://muse.ai/",
-    dotsUrl: env.AGENTSTUDIO_DOTS_URL || "https://chatgpt.com/dots/home",
+    dotsUrl: env.AGENTSTUDIO_DOTS_URL || DOTS_HOME,
     show: env.AGENTSTUDIO_CONNECTOR_SHOW === "1",
     openExternalInWindow: env.AGENTSTUDIO_CONNECTOR_OPEN_IN_WINDOW === "1",
   };
@@ -608,7 +609,8 @@ export class ConnectorManager {
         ? Boolean((await wc.mainFrame.executeJavaScript(MUSE_LOGIN_STATE) as { signedIn: boolean }).signedIn)
         : (await snapshotOf(connector.session, cfg.driver, wc)).signedIn, signal, () => {
         if (!signal.aborted) login.progress = { state: "waiting", message: `Sign in to ${cfg.name} in the Pile In window that opened. Your sign-in stays in this service's own session on this Mac.` };
-      }, service === "muse" ? async (wc) => Boolean((await wc.mainFrame.executeJavaScript(MUSE_LOGIN_STATE) as { ready: boolean }).ready) : undefined);
+      }, service === "muse" ? async (wc) => Boolean((await wc.mainFrame.executeJavaScript(MUSE_LOGIN_STATE) as { ready: boolean }).ready)
+        : (wc) => connector.session.eval<boolean>(DOTS_LOGIN_READY, wc));
     } catch (err) {
       connector.session.close();
       throw err;

@@ -158,6 +158,13 @@ globalThis.__agentstudio = {
 return true;
 })()`;
 
+// Show a usable sign-in action even if the page is still loading media.
+export const DOTS_LOGIN_READY = String.raw`(() => {
+  if (location.origin !== 'https://chatgpt.com' && location.origin !== 'https://auth.openai.com') return false;
+  const controls = document.querySelectorAll('[data-testid="login-button"],button[data-login-button],[data-mobile-auth-entry-action="login"],a[href^="/auth/login"],input[type="email"],input[autocomplete="username"]');
+  return [...controls].some(el => el.getClientRects().length && !el.disabled && el.getAttribute('aria-disabled') !== 'true');
+})()`;
+
 export const DOTS_DRIVER = String.raw`(() => {
 ${COMMON}
 const COMPOSERS = ['#prompt-textarea', 'textarea[name="prompt"]', '[contenteditable="true"][role="textbox"]', 'div.ProseMirror[contenteditable="true"]', 'textarea[aria-label*="Chat" i]', 'textarea[aria-label*="Message" i]'];

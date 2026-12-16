@@ -114,6 +114,8 @@ This connector drives `chatgpt.com/dots` (the "orbit" routes) in the same way. T
 | Classic | `[data-message-author-role]`, `[data-message-id]` | `#prompt-textarea` (contenteditable) | `[data-testid="send-button"]`, `[data-testid="stop-button"]` |
 | New "octane" | turns marked by `[data-user-message-actions]` / `[data-assistant-message-actions]` | `textarea[name="prompt"]` | `button[data-composer-submit]` |
 
+For the default Dots URL the 90-second timeout covers the initial navigation. After the expected document responds successfully, its scripts can finish downloading while the flow remains cancellable. A visible login control can open the window before all resources finish loading. A page response alone never registers a connection.
+
 The authenticated Dots pages could not be inspected without an account. This is the connector most likely to need calibration.
 
 ## What comes over from each service
