@@ -9,9 +9,9 @@ const prefix = 'agentroom-runner/';
 const entry = 'paired-runner-cli.mjs';
 const runtimeFiles = [
   'acp-client.mjs', 'agent-binding-identity.mjs', 'agent-info.mjs', 'agent-profiles.mjs', 'agent-workspaces.mjs',
-  'agentroom-pi-receipt.mjs', 'agentroom-pi-tools.mjs', 'agentroom-tool-proxy.mjs', 'artifact-store.mjs',
+  'agentroom-pi-receipt.mjs', 'agentroom-pi-tools.mjs', 'agentroom-tool-proxy.mjs', 'artifact-store.mjs', 'artifact-tools.mjs',
   'codex-isolation.mjs', 'conversation-codex.mjs', 'conversation-pi.mjs', 'conversation-order.mjs', 'decision-views.mjs', 'decisions.mjs',
-  'chat-attachments.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'library-material-index.mjs', 'local-agents.mjs', 'mcp-access.mjs', entry,
+  'chat-attachments.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'library-material-index.mjs', 'local-agents.mjs', 'mcp-access.mjs', 'web-tools.mjs', entry,
   'friends-message-media.mjs', 'paired-runner-worker.mjs', 'pi-isolation.mjs', 'play-executor.mjs', 'native-workspace.mjs', 'store.mjs', 'tool-sessions.mjs', 'chat-tool-transport.mjs', 'vault.mjs',
 ];
 const compress = promisify(gzip);
