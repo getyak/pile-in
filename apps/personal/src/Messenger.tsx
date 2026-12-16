@@ -23,7 +23,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Copy, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -32,7 +32,7 @@ import { WorkspaceWelcome } from "./WorkspaceTools";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from "./WorkspaceGuide";
 import { RoomieChat } from "./RoomieChat";
-import { NativeAgent, NativeAgentEntry } from "./NativeAgent";
+import { NativeAgent } from "./NativeAgent";
 import { LocalAgentPicker, type AgentPickerTarget } from "./LocalAgentPicker";
 import { AgentCard } from "./AgentCard";
 import { AgentOriginTag } from "./AgentOriginTag";
@@ -336,6 +336,7 @@ function Messenger() {
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
   const replyChecks = useLocalReplyChecks();
   const [localPicker, setLocalPicker] = useState<AgentPickerTarget | null>(null);
+  const [cloudOwner, setCloudOwner] = useState<string>();
   const [nativeAgent, setNativeAgent] = useState<Contact | "new" | null>(null);
   const [contactEditorKind, setContactEditorKind] = useState<"agent" | "human">("agent");
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(null);
@@ -551,7 +552,7 @@ function Messenger() {
   const localReading = useLocalConversationUnread(didRead);
   const localThreadVisible = !notificationRouting && screen === "chats" && !agentActivityOpen && selected === thread?.id &&
     !ownedWorkspace && !preferences && !newChat && !details && !playOpen && !reading && !source && !onboardingOpen &&
-    !discoveryOpen && !localPicker && !nativeAgent && !contactEditor && !profileId && !groupEditor && !friendsOpen && !friendsChat;
+    !discoveryOpen && !localPicker && !cloudOwner && !nativeAgent && !contactEditor && !profileId && !groupEditor && !friendsOpen && !friendsChat;
   useConversationRead(thread, localThreadVisible, readTimeline, didRead, messageLimit);
   const workspaceReadKey = sourceChat?.conversationPreferenceReady && conversationReading.available(sourceChat.conversationPreferenceKey)
     ? sourceChat.conversationPreferenceKey : undefined;
@@ -663,7 +664,7 @@ function Messenger() {
   notificationOpen.current = target => {
     setPreferences(false); setNewChat(false); setSource(null); setProfileId(null);
     setFriendsOpen(false); setFriendsContact(undefined); setShareAgentId(undefined); setShareCardId(undefined);
-    setGroupEditor(null); setPlayOpen(false); setContactEditor(null); setLocalPicker(null); setNativeAgent(null);
+    setGroupEditor(null); setPlayOpen(false); setContactEditor(null); setLocalPicker(null); setNativeAgent(null); setCloudOwner(undefined);
     setOnboardingOpen(false); setDiscoveryOpen(false); setMeOpen(false);
     if (target.kind === "device") {
       const peer = friendsState?.devicePeers?.find(item => item.code === target.threadId);
@@ -1579,6 +1580,9 @@ function Messenger() {
     }),
   ] : [];
   const friendsActorCode = friendsState?.profile?.code;
+  const cloudActor = friendsActorCode && friendsState?.auth?.signedIn && friendsState.cloudAgents && !friendsOffline ? friendsActorCode : undefined;
+  useEffect(() => { if (cloudOwner !== cloudActor) setCloudOwner(undefined); }, [cloudActor, cloudOwner]);
+  const createWithAPI = () => { setNewChat(false); setLocalPicker(null); setPreferences(false); setNativeAgent("new"); };
   const draftScope = friendsError ? undefined : friendDraftScope(friendsState);
   const showFriendDraft = Boolean(friendDraft && friendDraft.scope === draftScope &&
     friendDraft.threadId === thread?.id && friendDraft.threadId === selected && screen === "chats" &&
@@ -2043,6 +2047,11 @@ function Messenger() {
           <span className="im-row-copy"><strong>{translate("messenger.newChat.inviteAgent")}</strong><small>{translate("requests.heading.invitations")}</small></span>
           <ChevronRight size={16} className="im-muted" />
         </button>}
+        {agentPage && cloudActor && !search && !hasLabelFilter && <button type="button" className="im-chat-row" data-testid="im-cloud-agents" onClick={() => setCloudOwner(cloudActor)}>
+          <span className="im-avatar im-avatar-group" aria-hidden="true"><Cloud size={19} /></span>
+          <span className="im-row-copy"><strong>{translate("catalog.dshCloud")}</strong><small>{translate("catalog.dshCloudHint")}</small></span>
+          <ChevronRight size={16} className="im-muted" />
+        </button>}
         {agentPage && pinnedGuide && contactRow(pinnedGuide)}
         {agentPage && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
         {agentPage && pinnedAgents.map(contactRow)}
@@ -2414,6 +2423,7 @@ function Messenger() {
       <div className="im-new-chat" data-testid="im-new-chat">
         <div className="im-new-shortcuts">
           <button data-testid="im-new-group" onClick={() => { setNewChat(false); setGroupEditor("new"); }}><Users size={18} />{translate("friends.groups.new")}</button>
+          <button data-testid="im-new-api" onClick={createWithAPI}><Cpu size={18} />{translate("catalog.dshShortcut")}</button>
           <button data-testid="im-new-notes" onClick={startNotes}><FileText size={18} />{translate("messenger.header.organize")}</button>
         </div>
         <button className="im-new-action" data-testid="im-new-contact" onClick={() => openDirectory("add")}>
@@ -2422,7 +2432,7 @@ function Messenger() {
         </button>
         <button className="im-new-action" data-testid="im-new-agent" onClick={() => { setNewChat(false); setLocalPicker("local"); }}>
           <span className="im-action-symbol"><Bot size={20} /></span>
-          <span>{translate("messenger.newChat.addAgent")}<small>{translate("messenger.newChat.addAgentHint")}</small></span><ChevronRight size={16} />
+          <span>{translate("catalog.dshExisting")}<small>{translate("messenger.newChat.addAgentHint")}</small></span><ChevronRight size={16} />
         </button>
         <button className="im-new-action" data-testid="im-new-agent-invite" onClick={() => openDirectory("agents")}>
           <span className="im-action-symbol"><Link2 size={20} /></span>
@@ -2459,8 +2469,9 @@ function Messenger() {
         setNativeAgent(null);
       }} />}
     {localPicker && <Modal title={translate("profile.agents.add")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <NativeAgentEntry onClick={() => { setLocalPicker(null); setNativeAgent("new"); }} />
-      <LocalAgentPicker checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker === "gemini" ? "local" : localPicker}
+      <LocalAgentPicker onCreate={createWithAPI}
+        onCloud={cloudActor ? () => { setLocalPicker(null); setPreferences(false); setCloudOwner(cloudActor); } : undefined}
+        checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker === "gemini" ? "local" : localPicker}
         initialSearch={localPicker === "antigravity" ? "Antigravity" : localPicker === "gemini" ? "Gemini CLI" : ""}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}
@@ -2474,9 +2485,10 @@ function Messenger() {
         }}
         onConnect={() => { setLocalPicker(null); setPreferences(true); }}
       />
-      {friendsActorCode && friendsState?.auth?.signedIn && friendsState.cloudAgents && !friendsOffline &&
-        <section className="friends-panel"><CloudAgents key={friendsActorCode} actor={friendsActorCode}
-          friends={[...acceptedFriends.values()].map(item => item.person)} /></section>}
+    </Modal>}
+    {cloudOwner && cloudOwner === cloudActor && <Modal title={translate("catalog.dshCloud")} className="im-dialog im-cloud-dialog" onClose={() => setCloudOwner(undefined)}>
+      <section className="friends-panel"><CloudAgents key={cloudOwner} actor={cloudOwner} onLocal={() => { setCloudOwner(undefined); createWithAPI(); }}
+        friends={[...acceptedFriends.values()].map(item => item.person)} /></section>
     </Modal>}
     {friendDraft && showFriendDraft && <Modal title={friendDraft.send ? translate("messenger.modal.sendConfirm") : translate("timeline.action.draftToFriend")} className="im-dialog im-friends-dialog im-friends-center" onClose={closeFriendDraft}>
       <FriendDraftHandoff key={JSON.stringify([friendDraft.scope, friendDraft.threadId, friendDraft.send?.clientId])}

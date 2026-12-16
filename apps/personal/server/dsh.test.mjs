@@ -31,6 +31,11 @@ async function fixture(t) {
   const childGate = Promise.withResolvers();
   const remote = createServer(async (req, res) => {
     try {
+      if (req.url === '/v1/models') {
+        if (req.headers.authorization !== 'Bearer ' + key) return res.writeHead(401).end(key);
+        return res.end(JSON.stringify({ data: [{ id: 'vendor/one' }, { id: 'second' }, { id: 'vendor/one' }, { id: key }, { id: 'invalid model' }, null] }));
+      }
+      if (req.url === '/redirect/models') return res.writeHead(302, { Location: '/v1/models' }).end();
       let raw = ''; for await (const chunk of req) raw += chunk;
       const data = JSON.parse(raw);
       if (req.url === '/mcp') {
@@ -181,6 +186,29 @@ async function fixture(t) {
   return { api, model, agent, profile, read, wait, send, pending, list: type => app.store.list(type), restart: async afterClose => { await app.close(); await afterClose?.(); await start(); },
     calls: () => calls, requests: () => requests };
 }
+
+test('live model listing stays read-only and a saved credential cannot be redirected', async t => {
+  const f = await fixture(t);
+  const draft = { provider: 'custom', protocol: 'openai-completions', url: f.profile.url + '/', key };
+  const path = '/model-profiles/discover';
+  const expected = { models: ['second', 'vendor/one'] };
+  assert.deepEqual(await f.api(path, draft), expected);
+  assert.deepEqual(await f.api(path, { sourceId: f.profile.id }), expected);
+  await assert.rejects(f.api(path, { ...draft, key: 'invalid-key' }), { code: 'model_auth' });
+  await assert.rejects(f.api(path, { ...draft, url: draft.url.replace('/v1/', '/redirect') }), { code: 'model_list' });
+  for (const target of [path, '/model-profiles']) {
+    await assert.rejects(f.api(target, { sourceId: f.profile.id, url: 'https://example.test', model: 'second' }), { code: 'invalid_endpoint' });
+  }
+  const same = await f.api('/model-profiles', { sourceId: f.profile.id, model: 'first' });
+  assert.equal(same.id, f.profile.id);
+  assert.equal(f.list('dsh_profile').length, 1);
+  assert.equal(f.requests(), 2);
+  const next = await f.api('/model-profiles', { sourceId: f.profile.id, model: 'second' });
+  assert.equal(next.url, f.profile.url);
+  assert.equal(f.requests(), 4);
+  await f.api('/model-profiles/' + next.id, {}, 'DELETE');
+  assert.deepEqual(await f.api(path, { sourceId: f.profile.id }), expected);
+});
 
 test('native tool challenge rejects a wrong reply and exposes no key. Stop cancels the exact child and protects a busy binding', async t => {
   const f = await fixture(t);

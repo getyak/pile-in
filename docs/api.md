@@ -1025,6 +1025,10 @@ Use that code with `messages`, `message-history`, `read-position` and text `send
 
 Native clients opt in to device alerts with `mobile-push-register {token, groupMessages:1, deviceMessages:1, pushEnvironment}`. Use `development` for development signing and `production` for distribution. Earlier clients retain their existing registration protocol. A device message and its target-session outbox entry commit together. Before retrying, Friends checks that the same endpoints and token remain eligible and the message is unread. A `device` alert carries the receiving login’s directional code in `noticeId`. The app verifies the account, service and device thread before navigating. The optional AES-GCM preview is rendered by the iOS notification extension. This protects the APNs payload only. Friends stores the conversation.
 
+### Personal model discovery
+
+Desktop IPC allows POST `/api/model-profiles/discover` for a draft connection or an existing profile ID (`sourceId`). The response is `{ models: string[] }`. This request performs only a provider listing. GET `/api/model-profiles` includes the default endpoints alongside verified profiles. See [native model setup](personal/dsh.md) for the verification and credential rules.
+
 ### Cloud Agent actions
 
 Authenticated POST /api/friends actions require actorCode. cloud-list returns sanitized connections, endpoints, agents and directed shares. cloud-models checks apiKey plus baseUrl or a saved connectionId. cloud-create adds clientId, model, name and optional instructions. cloud-chat reads the last 30 private turns for agentId. cloud-send adds text and clientId. A null answer is pending and an empty answer indicates failure. cloud-share takes agentId, recipient, clientId and optionally shareDuration (1d, 7d or 30d). cloud-renew requires agentId, cardId, expectedExpiresAt, shareDuration and clientId. cloud-revoke takes agentId and cardId. cloud-delete takes agentId. Recipient reads and sends reuse the Agent card API. See [operator notes](personal/friends.md#cloud-agent-contacts).

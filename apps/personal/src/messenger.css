@@ -325,8 +325,9 @@
 .im-member-choice small { color: var(--im-muted); font-size: 10px; }
 .im-member-choice > select { width: 140px; font-size: 10px; min-height: 32px; padding: 4px; }
 .im-new-chat { padding: 12px 15px 16px; }
-.im-new-shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px 5px 12px; border-bottom: 1px solid var(--im-line); margin-bottom: 6px; }
+.im-new-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 2px 5px 12px; border-bottom: 1px solid var(--im-line); margin-bottom: 6px; }
 .im-new-shortcuts button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px; border-radius: 10px; background: var(--im-blue-soft); color: var(--im-blue); font-size: 13px; }
+@media (max-width: 480px) { .im-new-shortcuts button { flex-direction: column; font-size: 12px; gap: 4px; } }
 .im-new-shortcuts button:hover { background: var(--im-hover); }
 .im-new-action .im-action-symbol { flex: none; width: 36px; height: 36px; border-radius: 11px; }
 .im-new-action:first-of-type .im-action-symbol { border-radius: 50%; }

@@ -20,26 +20,89 @@ const fail = (code, message, status = 400) => { throw new APIError(status, code,
 const visible = ({ id, provider, model, url, protocol, verifiedAt, contextWindow }) => ({
   id, provider, model, url, protocol, verifiedAt, contextWindow,
 });
+export const modelEndpoints = Object.fromEntries(endpoints);
 export const modelProfiles = store => store.list('dsh_profile').map(visible);
 
-export function profileInput(input) {
-  const { provider, model, protocol } = input;
-  if (typeof model !== 'string' || !/^[a-zA-Z0-9._:/+@-]{1,200}$/.test(model)) fail('invalid_model', '请填写模型 ID');
-  const profile = { id: id('model'), type: 'dsh', provider, model, url: endpoints.get(provider) };
+const validModel = model => typeof model === 'string' && /^[a-zA-Z0-9._:/+@-]{1,200}$/.test(model);
+
+function modelRoute(input) {
+  const { provider, protocol } = input;
+  const profile = { provider, url: endpoints.get(provider) };
   if (provider === 'custom') {
     let url;
     try { url = new URL(input.url); } catch { fail('invalid_endpoint', '请输入完整的模型服务地址'); }
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-    if (url.username || url.password || url.search || url.hash || !(url.protocol === 'https:' || local && url.protocol === 'http:') ||
+    if (url.username || url.password || url.href.includes('?') || url.href.includes('#') || !(url.protocol === 'https:' || local && url.protocol === 'http:') ||
         !protocols.includes(protocol)) fail('invalid_endpoint', '请检查 API 协议和地址。远程服务需要 HTTPS，地址不能包含凭据。');
     profile.protocol = protocol;
-    profile.url = url.href.replace(/\/$/, '');
+    profile.url = url.href.replace(/\/+$/, '');
     if (!input.key && !local) fail('missing_key', '需要 API Key');
     if (input.contextWindow !== undefined) {
       if (!Number.isSafeInteger(input.contextWindow) || input.contextWindow < 1) fail('invalid_window', '请输入有效的上下文窗口');
       profile.contextWindow = input.contextWindow;
     }
   } else if (!profile.url || !input.key) fail('invalid_model', '请选择服务商并填写 API Key');
+  return profile;
+}
+
+// A saved key never leaves the host for a caller-provided destination.
+function resolveConnection(store, input) {
+  if (input.sourceId === undefined) return input;
+  if (['url', 'provider', 'protocol', 'key'].some(field => field in input)) fail('invalid_endpoint', '已保存的密钥只能使用原连接。');
+  const source = store.require('dsh_profile', input.sourceId);
+  const { provider, url, protocol } = source;
+  if (provider !== 'custom' && endpoints.get(provider) !== url) fail('invalid_endpoint', '请重新连接模型服务。');
+  return { provider, url, protocol, model: input.model, key: store.vault.authorization(source).Authorization?.slice(7) };
+}
+
+// A listing is read-only. Never save a draft credential or follow a redirect with it.
+export async function discoverModels(store, draft, signal) {
+  const input = resolveConnection(store, draft);
+  const { provider, protocol, url } = modelRoute(input);
+  const key = validateBearerToken(input.key);
+  const anthropic = provider === 'anthropic' || protocol === 'anthropic-messages';
+  const google = provider === 'google' || protocol === 'google-generative-ai';
+  const target = anthropic ? url.replace(/\/v1$/, '') + '/v1/models?limit=1000'
+    : url + (google ? '/models?pageSize=1000' : '/models');
+  const headers = { Accept: 'application/json' };
+  if (anthropic) headers['anthropic-version'] = '2023-06-01';
+  if (key) {
+    if (anthropic) headers['x-api-key'] = key;
+    else if (google) headers['x-goog-api-key'] = key;
+    else headers.Authorization = 'Bearer ' + key;
+  }
+  try {
+    const response = await fetch(target, {
+      headers, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if ([401, 403].includes(response.status)) fail('model_auth', '请检查 API Key 和模型列表权限。', 422);
+      if (response.status === 404) fail('model_path', '请检查 API 地址和版本路径。', 422);
+      if (response.status === 429) fail('model_rate', '请求过于频繁，请稍后重试。', 429);
+      fail('model_list', '无法获取模型列表。', 502);
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 4 * 1024 * 1024) fail('model_list', '模型列表响应过大。', 502);
+      chunks.push(chunk);
+    }
+    const data = JSON.parse(Buffer.concat(chunks).toString());
+    const ids = google ? data.models.map(item => item?.name?.replace(/^models\//, '')) : data.data.map(item => item?.id);
+    const models = [...new Set(ids.filter(value => validModel(value) && (!key || !value.includes(key))))].sort();
+    return { models };
+  } catch (error) {
+    if (error instanceof APIError) throw error;
+    fail('model_list', '无法获取模型列表。', 502);
+  }
+}
+
+export function profileInput(input) {
+  const { provider, model } = input;
+  if (!validModel(model)) fail('invalid_model', '请填写模型 ID');
+  const profile = { id: id('model'), type: 'dsh', model, ...modelRoute(input) };
   if (provider === 'openai' && model === 'gpt-6.2-sol') {
     profile.contextWindow = 1050000;
     profile.reasoning = 'medium';
@@ -47,7 +110,12 @@ export function profileInput(input) {
   return profile;
 }
 
-export async function createModelProfile(store, input, signal) {
+export async function createModelProfile(store, draft, signal) {
+  const input = resolveConnection(store, draft);
+  if (draft.sourceId !== undefined) {
+    const source = store.require('dsh_profile', draft.sourceId);
+    if (source.model === input.model) return visible(source);
+  }
   const profile = profileInput(input);
   const key = validateBearerToken(input.key);
   const nonce = randomUUID();
@@ -60,6 +128,7 @@ export async function createModelProfile(store, input, signal) {
   });
   signal?.throwIfAborted();
   if (!called || !result.includes(nonce)) fail('tool_check_failed', '模型未通过工具往返验证。请确认模型和协议支持工具调用。', 422);
+  if (draft.sourceId !== undefined) store.require('dsh_profile', draft.sourceId);
   profile.verifiedAt = now();
   if (key) profile.credentialRef = store.vault.create(key, profile);
   try { store.put('dsh_profile', profile); }

@@ -1,0 +1,139 @@
+// Isolated personal workspace, real local model discovery and DSH verification. No provider account.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createPersonalServer } from '../apps/personal/server/index.mjs';
+
+const { chromium, expect } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@playwright/test');
+const evidence = process.env.AGENTROOM_EVIDENCE_DIR;
+assert.ok(evidence);
+await mkdir(evidence, { recursive: true });
+const dataDir = await mkdtemp(join(tmpdir(), 'pile-model-picker-'));
+const key = randomUUID();
+let browser, personal, probes = 0;
+const provider = createServer(async (req, res) => {
+  if (req.headers.authorization !== 'Bearer ' + key) return res.writeHead(401).end();
+  if (req.url === '/v1/models') {
+    const ids = ['aura-mini', 'atlas', 'atlas-pro', 'nova', 'nova-plus', 'orchid', 'river', 'atlas', 'bad id'];
+    return res.end(JSON.stringify({ data: ids.map(id => ({ id })) }));
+  }
+  if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  const { model, messages } = JSON.parse(raw);
+  const last = messages.at(-1);
+  probes++;
+  const delta = last.role === 'tool' ? { content: last.content } :
+    { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'verify_connection', arguments: '{}' } }] };
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const [content, finish] of [[{ role: 'assistant', ...delta }, null], [{}, delta.tool_calls ? 'tool_calls' : 'stop']]) {
+    res.write('data: ' + JSON.stringify({ id: 'test', object: 'chat.completion.chunk', model, created: 1,
+      choices: [{ index: 0, delta: content, finish_reason: finish }] }) + '\n\n');
+  }
+  res.end('data: [DONE]\n\n');
+});
+try {
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
+  personal = await createPersonalServer({ dataDir, port: 0, staticDir: resolve('apps/personal/dist'),
+    discoverLocalAgents: async () => ({ agents: [{ id: 'codex', name: 'Codex', installed: true,
+      auth: { status: 'configured' }, execution: { supported: true } }] }) });
+  await personal.listen();
+  browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
+  const page = await browser.newPage({ viewport: { width: 1210, height: 772 } });
+  const ui = id => page.getByTestId(id);
+  const shot = async name => {
+    const modal = ui('personal-modal');
+    assert.ok(await modal.evaluate(node => node.scrollWidth <= node.clientWidth && node.clientHeight <= window.innerHeight));
+    await modal.screenshot({ path: join(evidence, name + '.png') });
+  };
+  await page.goto('http://127.0.0.1:' + personal.address().port);
+  await ui('im-new').click();
+  await shot('shortcuts');
+  await ui('im-new-api').click();
+  await expect(ui('im-local-picker')).toHaveCount(0);
+  await expect(ui('dsh-endpoint')).toHaveValue('https://api.openai.com/v1');
+  await expect(ui('dsh-name')).toBeHidden();
+  await shot('api');
+  await ui('dsh-key').fill('discard-on-host-change');
+  await ui('dsh-endpoint').fill('http://127.0.0.1:' + provider.address().port + '/v1/');
+  await expect(ui('dsh-key')).toHaveValue('');
+  await ui('dsh-key').fill('invalid-key');
+  await ui('dsh-load').click();
+  await expect(ui('dsh-load-error')).toContainText('API Key');
+  await ui('dsh-key').fill(key);
+  await ui('dsh-load').click();
+  await expect(ui('dsh-option-atlas')).toHaveCount(1);
+  await shot('models');
+  await ui('dsh-manual').click();
+  await expect(ui('dsh-reload')).toHaveCount(0);
+  await ui('dsh-manual').click();
+  await ui('dsh-search').fill('atlas-pro');
+  await ui('dsh-option-atlas-pro').click();
+  await expect(ui('dsh-save')).toBeEnabled();
+  await ui('dsh-key').fill(key + 'x');
+  await expect(ui('dsh-save')).toHaveCount(0);
+  await expect(ui('dsh-model')).toHaveCount(0);
+  await ui('dsh-key').fill(key);
+  await ui('dsh-load').click();
+  await ui('dsh-option-atlas-pro').click();
+  assert.equal(probes, 0);
+  assert.equal(personal.store.list('dsh_profile').length, 0);
+  await shot('selected');
+  await ui('dsh-save').click();
+  await expect(ui('dsh-switch')).toContainText('atlas-pro', { timeout: 15000 });
+  assert.equal(probes, 2);
+  await ui('im-new').click();
+  await ui('im-new-agent').click();
+  await expect(ui('im-local-picker')).toBeVisible();
+  await expect(ui('cloud-directory')).toHaveCount(0);
+  await shot('directory');
+  await ui('dsh-new').click();
+  await expect(ui('dsh-key')).toHaveCount(0);
+  await expect(ui('dsh-save')).toBeEnabled();
+  await shot('reuse');
+  await ui('dsh-reuse').click();
+  await expect(ui('dsh-key')).toHaveCount(0);
+  await ui('dsh-load').click();
+  await ui('dsh-option-nova').click();
+  await expect(ui('dsh-save')).toBeEnabled();
+  await ui('dsh-saved').click();
+  await ui('dsh-add-model').click();
+  await page.setViewportSize({ width: 390, height: 620 });
+  await ui('dsh-manual').click();
+  await ui('dsh-model').fill('manual-id');
+  await shot('narrow');
+  await ui('dsh-provider').selectOption('deepseek');
+  await expect(ui('dsh-model')).toHaveCount(0);
+  await expect(ui('dsh-key')).toHaveValue('');
+  assert.equal(probes, 2);
+  await ui('personal-modal-close').click();
+  await page.setViewportSize({ width: 1210, height: 772 });
+  const first = personal.store.list('dsh_profile')[0];
+  const other = async model => {
+    const response = await page.request.post(new URL('/api/model-profiles', page.url()).href, { data: { sourceId: first.id, model } });
+    assert.equal(response.status(), 201);
+    return response.json();
+  };
+  const second = await other('nova');
+  const third = await other('river');
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + second.id).click();
+  await ui('dsh-save').click();
+  await expect(ui('dsh-switch')).toContainText('nova');
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + third.id).click();
+  page.once('dialog', dialog => dialog.accept());
+  await ui('dsh-remove-' + third.id).click();
+  await expect(ui('dsh-choose-' + second.id)).toHaveAttribute('aria-pressed', 'true');
+  console.log('Model listing, auth errors, invalidation, verification, chat, saved profile and narrow manual flow passed.');
+} finally {
+  await browser?.close();
+  await personal?.close();
+  provider.closeAllConnections();
+  provider.close();
+  await rm(dataDir, { recursive: true, force: true });
+}

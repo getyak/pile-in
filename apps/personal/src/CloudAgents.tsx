@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { activeLocale } from "@agentstudio/i18n";
 import { ArrowLeft, Bot, Cloud, Plus, Send, Share2 } from "lucide-react";
-import { api, key } from "./api";
+import { ModelPicker, modelListError } from "./ModelPicker";
+import { useI18n } from "./use-i18n";
+import { api, key, RequestError } from "./api";
 import "./cloud-agents.css";
 
 type Friend = { name: string; code: string };
@@ -16,14 +18,16 @@ const base = "https://api.openai.com/v1";
 const label = (en: string, cn: string, tw: string, ja: string) =>
   ({ en, "zh-Hans": cn, "zh-Hant": tw, ja })[activeLocale()];
 
-export function CloudAgents({ actor, friends }: { actor: string; friends: Friend[] }) {
+export function CloudAgents({ actor, friends, onLocal }: { actor: string; friends: Friend[]; onLocal?: () => void }) {
+  const { t } = useI18n();
+  const standalone = !!onLocal;
   const [directory, setDirectory] = useState<Directory>();
   const [agent, setAgent] = useState<Agent>();
   const [mode, setMode] = useState<"list" | "create" | "chat" | "share">("list");
   const [connection, setConnection] = useState("");
   const [endpoint, setEndpoint] = useState(base);
   const [secret, setSecret] = useState("");
-  const [models, setModels] = useState<string[]>([]);
+  const [revision, setRevision] = useState(0);
   const [model, setModel] = useState("");
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -40,6 +44,13 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
     api<T>("/friends", { action: "cloud-" + action, actorCode: actor, ...fields }, undefined, signal);
   const failure = label("Couldn’t connect. Check your key and model.", "连接失败，请检查密钥和模型。", "連線失敗，請檢查金鑰和模型。", "接続できません。キーとモデルを確認してください。");
   const pending = turns.at(-1)?.answer === null;
+  const resetModels = (value = "") => {
+    setSecret(value); setModel(""); setRevision(v => v + 1); setError("");
+  };
+  const beginCreate = (data: Directory) => {
+    setConnection(data.connections[0]?.id ?? ""); setEndpoint(data.endpoints[0] || base);
+    resetModels(); setMode("create");
+  };
   const readDirectory = async (signal?: AbortSignal) => {
     const result = await call<Directory>("list", {}, signal);
     if (!Array.isArray(result.agents) || !Array.isArray(result.connections) ||
@@ -48,11 +59,15 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
   };
   useEffect(() => {
     const controller = new AbortController();
-    void readDirectory(controller.signal).then(setDirectory).catch(() => {
+    void readDirectory(controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      setDirectory(data);
+      if (standalone && !data.agents.length) beginCreate(data);
+    }).catch(() => {
       if (!controller.signal.aborted) setError(label("Couldn't load Agents", "无法载入 Agent", "無法載入 Agent", "読み込み失敗"));
     });
     return () => controller.abort();
-  }, [actor]);
+  }, [actor, standalone]);
   useEffect(() => {
     if (mode !== "chat" || !agent || !pending) return;
     const controller = new AbortController();
@@ -72,12 +87,15 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
     if (busy) return;
     setBusy(true); setError("");
     try { await task(); }
-    catch (e) { setError(mode === "create" ? failure : e instanceof Error ? e.message : failure); }
+    catch (e) {
+      setError(e instanceof RequestError && e.code.startsWith("model_") ? t(modelListError(e)) :
+        e instanceof RequestError ? e.message : failure);
+    }
     finally { setBusy(false); }
   }
   const credentials = connection ? { connectionId: connection } : { baseUrl: endpoint, apiKey: secret.trim() };
   const reset = () => {
-    setSecret(""); setModels([]); setModel(""); setName(""); setInstructions(""); setText(""); setRecipient("");
+    resetModels(); setName(""); setInstructions(""); setText(""); setRecipient("");
     setTurns([]); setAgent(undefined); setConfirmDelete(false); setError(""); setMode("list");
   };
   const create = label("Create Agent", "创建 Agent", "建立 Agent", "Agent を作成");
@@ -88,17 +106,18 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
   const shares = directory?.shares.filter(item => item.agentId === agent?.id) ?? [];
   return <section className="cloud-directory" data-testid="cloud-directory">
     <fieldset disabled={busy}>
+      {!(standalone && !directory?.agents.length && mode === "create") &&
       <div className="cloud-row" ref={header} style={{ scrollMarginTop: 72 }}>
-        {mode === "list" ? <Cloud size={19} /> : <button type="button" className="cloud-icon" data-testid="cloud-back"
+        {mode === "list" ? !standalone && <Cloud size={19} /> : <button type="button" className="cloud-icon" data-testid="cloud-back"
           aria-label={label("Back", "返回", "返回", "戻る")} onClick={() => {
             if (mode === "share") { setConfirmDelete(false); setError(""); setMode("chat"); } else reset();
           }}><ArrowLeft size={18} /></button>}
-        <strong>{agent?.name ?? (mode === "create" ? create : label("Cloud Agents", "云端 Agent", "雲端 Agent", "クラウド Agent"))}</strong>
+        <strong>{agent?.name ?? (mode === "create" ? create : standalone ? "" : label("Cloud Agents", "云端 Agent", "雲端 Agent", "クラウド Agent"))}</strong>
         {mode === "list" && <button type="button" className="friends-button" disabled={!directory} data-testid="cloud-new"
-          onClick={() => { setConnection(directory?.connections[0]?.id ?? ""); setMode("create"); }}><Plus size={16} />{create}</button>}
+          onClick={() => directory && beginCreate(directory)}><Plus size={16} />{create}</button>}
         {mode === "chat" && <button type="button" className="friends-button" data-testid="cloud-share"
           onClick={() => void run(async () => { setDirectory(await readDirectory()); setRecipient(""); setDuration("7d"); setMode("share"); })}><Share2 size={16} />{share}</button>}
-      </div>
+      </div>}
       {mode === "list" && directory?.agents.map(item => <button key={item.id} type="button" className="cloud-row cloud-item"
         data-testid="cloud-contact" onClick={() => void run(async () => {
           const data = await call<{ turns: Turn[] }>("chat", { agentId: item.id });
@@ -106,28 +125,24 @@ export function CloudAgents({ actor, friends }: { actor: string; friends: Friend
         })}><Bot size={22} /><strong>{item.name}</strong><small>{directory.shares.some(s => s.agentId === item.id && s.requested)
           ? label("Renewal requested", "申请续期", "申請續期", "延長申請") : item.model}</small></button>)}
       {mode === "create" && directory && <>
-        <label>{label("Connection", "模型连接", "模型連線", "接続先")}
-          <select data-testid="cloud-connection" value={connection} onChange={e => { setConnection(e.target.value); setModels([]); setSecret(""); }}>
+        {!!directory.connections.length && <label>{label("Connection", "模型连接", "模型連線", "接続先")}
+          <select data-testid="cloud-connection" value={connection} onChange={e => { setConnection(e.target.value); resetModels(); }}>
             {directory.connections.map(c => <option key={c.id} value={c.id}>{c.url === base ? "OpenAI" : c.url} · ••••{c.hint}</option>)}
             <option value="">{label("New connection", "新建连接", "新增連線", "新しい接続")}</option>
           </select>
-        </label>
+        </label>}
         {!connection && <>
-          <label>Base URL<select data-testid="cloud-endpoint" value={endpoint} onChange={e => {
-            setEndpoint(e.target.value); setSecret(""); setModels([]);
+          <label>Base URL<select data-testid="cloud-endpoint" disabled={directory.endpoints.length === 1} value={endpoint} onChange={e => {
+            setEndpoint(e.target.value); resetModels();
           }}>{directory.endpoints.map(url => <option key={url} value={url}>{url === base ? "OpenAI · " : ""}{url}</option>)}</select></label>
+          {onLocal && <small>{t("catalog.dshCloudHost")} <button className="friends-text" data-testid="cloud-local" type="button" onClick={onLocal}>{t("catalog.dshShortcut")}</button></small>}
           <label>API Key<input data-testid="cloud-key" type="password" autoComplete="off" spellCheck={false} placeholder="sk-…" value={secret}
-            onChange={e => { setSecret(e.target.value); setModels([]); }} /></label>
+            onChange={e => resetModels(e.target.value)} /></label>
         </>}
         <small>{label("Your Pile In server stores the key encrypted and sends messages to the provider.", "Pile In 服务器会加密保存密钥，并把对话发给模型服务商。", "Pile In 伺服器會加密儲存金鑰，並將對話傳給模型供應商。", "キーはサーバーで暗号化して保存し、会話はモデル提供元に送信します。")}</small>
-        {!models.length ? <button className="friends-button primary" type="button" disabled={!connection && !secret.trim()} data-testid="cloud-load"
-          onClick={() => void run(async () => {
-            const result = await call<{ models: string[] }>("models", credentials);
-            if (!result.models.length) throw new Error(failure);
-            setModels(result.models); setModel(result.models.find(id => id.startsWith("gpt-")) ?? result.models[0]!);
-          })}>{label("Load models", "验证并获取模型", "驗證並取得模型", "モデルを取得")}</button> : <>
-          <label>{label("Model", "模型", "模型", "モデル")}<select data-testid="cloud-model" value={model} onChange={e => setModel(e.target.value)}>
-            {models.map(id => <option key={id}>{id}</option>)}</select></label>
+        <ModelPicker key={revision} prefix="cloud" value={model} onChange={setModel} disabled={!connection && !secret.trim()}
+          load={signal => call("models", credentials, signal)} />
+        {model && <>
           <label>{label("Agent name", "Agent 名称", "Agent 名稱", "名前")}<input data-testid="cloud-name" maxLength={80} value={name}
             placeholder={model} onChange={e => setName(e.target.value)} /></label>
           <textarea data-testid="cloud-role" maxLength={3000} value={instructions} onChange={e => setInstructions(e.target.value)}

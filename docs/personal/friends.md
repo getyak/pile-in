@@ -300,7 +300,7 @@ Web「请求」用 `card-received` 的 `scope: "pending"` 查询当前账号待�
 
 ### Cloud Agent contacts
 
-Web Contacts and the desktop Friends panel share a Cloud Agents directory. On iPhone, open Agents → Cloud Agents. Enter an OpenAI API key, load the model list, select a Responses-capable text model and optionally customize the name and instructions. A second contact can reuse the connection. Model discovery does not prove that the key has permission or funds for inference.
+Web and desktop share a Cloud Agents directory under Agents. The desktop picker opens it in its own dialog. Its first visit with an empty directory goes straight to the form. On iPhone, open Agents → Cloud Agents. Enter an OpenAI API key, load the model list, select a Responses-capable text model and optionally customize the name and instructions. A second contact can reuse the connection. Model discovery does not prove that the key has permission or funds for inference.
 
 The signed-in owner runs their own conversation on the Friends service. Sharing sends a directed invitation to an accepted friend through Agent invitations. The recipient accepts and opens the existing card chat. No Mac needs to be online. Only the role instructions and this conversation's recent context go to the provider. Do not put secrets in instructions. The service operator can access content and decrypt keys. The provider charges the owner, including requests already dispatched before revocation. There is no per-friend monetary budget. Existing card anti-abuse and history limits apply. Removing the friendship revokes cloud access. Delete a contact to remove its private history, revoke its shares and delete its connection if unused.
 

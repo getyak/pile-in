@@ -22,7 +22,7 @@ import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
 import { MCPOAuth } from './mcp-oauth.mjs';
-import { createModelProfile, deleteModelProfile, modelProfiles } from './dsh.mjs';
+import { createModelProfile, deleteModelProfile, discoverModels, modelEndpoints, modelProfiles } from './dsh.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { discoverLocalAgents, readLocalCodexUsage } from './local-agents.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
@@ -1050,8 +1050,13 @@ export async function createPersonalServer(options = {}) {
           return json(response, 200, state);
         }
       }
+      if (method === 'POST' && path === '/api/model-profiles/discover') {
+        const controller = new AbortController();
+        response.once('close', () => controller.abort());
+        return json(response, 200, await discoverModels(store, await readJSON(request), controller.signal));
+      }
       if (path === '/api/model-profiles') {
-        if (method === 'GET') return json(response, 200, { profiles: modelProfiles(store) });
+        if (method === 'GET') return json(response, 200, { profiles: modelProfiles(store), endpoints: modelEndpoints });
         if (method === 'POST') {
           const controller = new AbortController();
           response.once('close', () => controller.abort());

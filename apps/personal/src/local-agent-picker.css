@@ -1,5 +1,5 @@
 .im-app .im-dialog.modal:has(.im-local-picker) { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); }
-.im-app .im-dialog:has(.im-local-picker) .modal-inner { height: min(740px, calc(100dvh - 48px)); max-height: none; overflow: hidden; }
+.im-app .im-dialog:has(.im-local-picker) .modal-inner { height: auto; max-height: calc(100dvh - 48px); overflow: hidden; }
 .im-app .im-dialog:has(.im-local-picker) .modal-header { padding: 18px 24px; }
 .im-local-picker { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; text-align: left; min-width: 0; }
 .im-local-toolbar { flex-shrink: 0; padding: 14px 24px 12px; border-bottom: 1px solid var(--im-line); }
@@ -17,7 +17,7 @@
 .im-local-search input::-webkit-search-cancel-button { display: none; }
 .im-local-search > button { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 5px; }
 .im-local-search > button:hover { background: var(--im-hover); }
-.im-local-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 24px 20px; scrollbar-gutter: stable; }
+.im-local-content { flex: 1 1 auto; max-height: 470px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 24px 20px; scrollbar-gutter: stable; }
 .im-local-content > p { font-size: 12px; line-height: 1.8; color: var(--im-muted); margin: 0 0 14px; }
 .im-local-loading { display: flex; align-items: center; gap: 8px; }
 .im-local-choices { display: grid; }
@@ -47,10 +47,10 @@
 .im-local-empty > p { color: var(--im-muted); font-size: 13px; line-height: 1.8; margin: 0 0 16px; }
 .im-local-empty > div { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .im-local-load-error { margin: 14px 0; font-size: 12px; line-height: 1.7; }
-.im-local-picker footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; flex-shrink: 0; margin: 0; padding: 14px 24px; border-top: 1px solid var(--im-line); background: var(--im-paper); }
-.im-local-secondary { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.im-local-secondary > button { display: inline-flex; align-items: center; gap: 7px; color: var(--im-ink); font-size: 12px; min-height: 32px; }
-.im-local-secondary > button:hover:not(:disabled) { color: var(--im-blue); }
+.im-local-picker footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; flex-shrink: 0; margin: 0; padding: 14px 24px; border-top: 1px solid var(--im-line); background: var(--im-paper); }
+.im-local-secondary { display: flex; gap: 8px; margin-bottom: 10px; }
+.im-local-secondary > button { display: inline-flex; align-items: center; gap: 7px; justify-content: center; flex: 1; padding: 8px; border-radius: 9px; font-size: 13px; min-height: 40px; background: var(--im-well); color: var(--im-ink); }
+.im-local-secondary > button:first-child, .im-local-secondary > button:hover:not(:disabled) { color: var(--im-blue); background: var(--im-blue-soft); }
 .im-local-picker footer > .im-text-button { font-size: 12px; color: var(--im-muted); }
 .im-contact-disclosure { font-size: 12px; border-top: 1px solid var(--im-line); padding-top: 14px; }
 .im-contact-disclosure > summary { cursor: pointer; color: var(--im-muted); padding: 3px 0; }
@@ -59,15 +59,15 @@
 .im-contact-disclosure-body .im-avatar-picker { flex-wrap: wrap; }
 @media (max-width: 420px) {
   .im-app .im-dialog.modal:has(.im-local-picker) { width: calc(100vw - 20px); max-height: calc(100dvh - 24px); }
-  .im-app .im-dialog:has(.im-local-picker) .modal-inner { height: calc(100dvh - 24px); }
+  .im-app .im-dialog:has(.im-local-picker) .modal-inner { height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
   .im-app .im-dialog:has(.im-local-picker) .modal-header { padding: 12px 16px; }
   .im-local-toolbar { padding: 10px 16px 12px; }
-  .im-local-content { padding: 14px 16px; }
+  .im-local-content { padding: 14px 16px; max-height: none; }
   .im-local-picker footer { padding: 10px 16px; }
   .im-local-candidate-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
   .im-local-candidate-main > button { grid-column: 2; justify-self: start; min-height: 40px; }
   .im-local-management { margin-left: 0; }
-  .im-local-secondary { gap: 8px 16px; }
+  .im-local-secondary > button { flex-direction: column; gap: 4px; padding: 6px 3px; font-size: 12px; }
 }
 @media (pointer: coarse) { .im-local-picker button { min-height: 44px; } }
 
