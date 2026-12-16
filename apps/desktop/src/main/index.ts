@@ -38,12 +38,12 @@ import { isAgentNotifyMode } from "../shared/notifications";
 import { DesktopNotifier } from "./notifications";
 import { PersonalNotifications } from "./personal-notifications";
 import { DesktopStorage } from "./storage";
-import { ConnectorManager, connectorsEnvFromProcess } from "./connectors/manager";
+import { ConnectorManager, connectorsEnvFromProcess, nativeConnectorsEnabled } from "./connectors/manager";
 import { buildDiagnostics, writeDiagnostics } from "./diagnostics";
 import { FederatedAgentBridgeError, PersonalHost, type MobilePairingPrompt } from "./personal-host";
 import { PersonalServices } from "./personal-services";
 import { LocalLoginHost, localExecutionEnv } from "./local-login";
-import { resolveWorkspaceProfile, testWorkspaceArgs, type TestWorkspaceAction } from "./workspace-profile";
+import { coreProfile, resolveWorkspaceProfile, testWorkspaceArgs, type TestWorkspaceAction } from "./workspace-profile";
 import { resolveAutomation } from "./automation";
 import type { NativeIntegrationReply } from "@agentstudio/personal/desktop-contract";
 import { defaultFriendsOrigin, friendShareUrl, readDesktopFriendShareUrl, type AgentCardShareTarget, type FriendShareTarget } from "@agentstudio/personal/friend-share-links";
@@ -75,7 +75,9 @@ protocol.registerSchemesAsPrivileged([
 
 // ---- profile isolation (must happen before "ready") ----------------------------
 
-const workspaceProfile = resolveWorkspaceProfile(app.getPath("appData"), process.env, process.argv.slice(1));
+const originalProfile = resolveWorkspaceProfile(app.getPath("appData"), process.env, process.argv.slice(1));
+const workspaceProfile = nativeConnectorsEnabled ? originalProfile : coreProfile(originalProfile);
+const confirmProfile = join(workspaceProfile.userData, "core-profile-accepted");
 const automation = resolveAutomation(process.env, __APP_REVISION__);
 if (automation.enabled && !automation.visible && process.platform === "darwin") app.setActivationPolicy("accessory");
 const userDataDir = process.env.AGENTROOM_USER_DATA_DIR || process.env.AGENTSTUDIO_USER_DATA_DIR;
@@ -469,6 +471,10 @@ function registerIpc() {
 
   ipcMain.handle(IPC.connectors, async (e, op: unknown, a?: unknown, b?: unknown) => {
     if (!fromRenderer(e)) throw new Error("forbidden");
+    if (!nativeConnectorsEnabled) {
+      if (op === "services" || op === "list") return [];
+      throw new Error("Native connectors are unavailable in Core");
+    }
     const str = (v: unknown) => {
       if (typeof v !== "string" || v.length > 200) throw new Error("bad argument");
       return v;
@@ -711,6 +717,10 @@ function registerPersonalIpc() {
       if (action.kind === "local-login") return localLogin.begin(action.agentId);
       if (action.kind === "local-login-status") return localLogin.status(action.flowId);
       if (action.kind === "local-login-cancel") return localLogin.cancel(action.flowId);
+      if (personalServices.disabled) {
+        if (action.kind === "services") return { state: "catalog", providers: [], instances: [] };
+        return { state: "failed", message: t("desktopstatus.connection.incomplete") };
+      }
       if (action.kind === "services") {
         const instances = await personalServices.list();
         const saved = await personalHost.syncNativeServices(await personalServices.snapshot(instances));
@@ -895,7 +905,7 @@ function configureUpdates() {
 
   updater = new DesktopUpdater({
     version, enabled,
-    find: async () => findUpdate(version, process.arch, await supportsMacUpdate(bundle)),
+    find: async () => findUpdate(version, process.arch, await supportsMacUpdate(bundle), nativeConnectorsEnabled ? "compatibility" : "core"),
     download: (release, signal) => fetchMacUpdate(release, app.getPath("temp"), signal),
     saveDownload: (release, signal) => saveMacUpdate(release, app.getPath("downloads"), signal),
     changed: state => {
@@ -989,6 +999,18 @@ if (!gotLock) {
     if (connectors?.handleLink(url) || personalServices?.handleLink(url)) focusWindow();
   });
   app.whenReady().then(() => {
+    if (workspaceProfile !== originalProfile && !automation.enabled && !existsSync(confirmProfile)) {
+      const zh = app.getLocale().startsWith("zh");
+      const choice = dialog.showMessageBoxSync({
+        type: "info", title: "Pile In Core", defaultId: 0, cancelId: 0,
+        message: zh ? "要在 Core 中使用独立工作区吗？" : "Use a separate workspace in Core?",
+        detail: zh ? "原工作区有实验连接器。原有聊天、账号和待处理任务会保留在原版 Pile In 中。Core 从空白工作区开始。" :
+          "This workspace has experimental connectors. Keep using your previous Pile In app for its chats, accounts and pending tasks. Core will start with an empty workspace.",
+        buttons: zh ? ["退出", "打开独立工作区"] : ["Quit", "Open separate workspace"],
+      });
+      if (choice !== 1) { app.quit(); return; }
+      writeFileSync(confirmProfile, "1", { mode: 0o600, flag: "wx" });
+    }
     app.setAboutPanelOptions({ applicationName: "Pile In", applicationVersion: __APP_VERSION__, version: __APP_REVISION__ });
     // Run from source, the app is Electron's own bundle: give it Pile In's icon in the Dock.
     if (process.platform === "darwin" && !app.isPackaged && existsSync(appIcon)) app.dock?.setIcon(appIcon);
@@ -999,7 +1021,7 @@ if (!gotLock) {
       notifier = new DesktopNotifier(storage, () => {
         focusWindow(); mainWindow?.webContents.send(IPC.notifyClicked);
       });
-      connectors = new ConnectorManager(connectorsEnvFromProcess(), dir);
+      if (nativeConnectorsEnabled) connectors = new ConnectorManager(connectorsEnvFromProcess(), dir);
     } else {
       if (process.platform === "darwin") {
         personalNotifications = new PersonalNotifications(join(workspaceProfile.personalData, "desktop-notifications.json"),
@@ -1033,11 +1055,12 @@ if (!gotLock) {
           return personalHost.managedMatrix(deviceId);
         },
       }, welcomeRoom);
-      personalServices = new PersonalServices({ userData: dir, env: connectorsEnvFromProcess(),
+      personalServices = new PersonalServices({ userData: dir, disabled: !nativeConnectorsEnabled, env: connectorsEnvFromProcess(),
         onAvatarsChanged: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(PERSONAL_IPC.changed, {}); },
       });
       localLogin = new LocalLoginHost({ onChanged: () => { mainWindow?.webContents.send(PERSONAL_IPC.changed, {}); } });
       personalHost = new PersonalHost({
+        connectorFree: !nativeConnectorsEnabled,
         dataDir: workspaceProfile.personalData,
         workerPath: join(__dirname, "personal/worker.mjs"), staticDir: join(__dirname, "../renderer/personal"),
         // Finder launches have a minimal PATH. Add ordinary installation paths
@@ -1148,7 +1171,7 @@ if (!gotLock) {
       if (restored) for (const instance of await personalServices!.registrations()) await registerNativeInstance(instance, "restore");
       if (restored) await personalHost!.syncNativeServices(await personalServices!.snapshot());
     })().catch(() => { /* request() exposes runtime errors without exposing provider diagnostics */ });
-    else void connectors.start().catch(() => console.error("[agentstudio] connectors failed to start"));
+    else if (nativeConnectorsEnabled) void connectors.start().catch(() => console.error("[agentstudio] connectors failed to start"));
     createWindow();
     if (waitingAgentCard) { openAgentCardWindow(waitingAgentCard); waitingAgentCard = null; }
     void matrixHost?.startSaved()

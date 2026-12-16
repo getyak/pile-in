@@ -31,6 +31,7 @@ export interface PersonalServicesManager {
   avatarDirect?(id: string): Promise<AvatarImage | null>;
 }
 export type PersonalServicesOptions = {
+  disabled?: boolean;
   userData: string;
   env?: ConnectorsEnv;
   onAvatarsChanged?(): void;
@@ -78,7 +79,9 @@ export class PersonalServices {
     this.manifestPath = join(this.directory, "manifest.json");
   }
 
+  get disabled() { return this.options.disabled === true; }
   services() {
+    if (this.disabled) return [];
     return SERVICES.map((service) => ({ ...service, notice: t("desktopstatus.services.notice") }));
   }
   hasUnresolvedTasks() { return this.storageFault || this.manifest.tasks.some(task => unresolved(task)) || Boolean(this.manifest.approvals?.some(card => card.state === "pending")); }
@@ -90,7 +93,7 @@ export class PersonalServices {
     return this.loginFlows.size > 0;
   }
   async restore(): Promise<boolean> {
-    if (!existsSync(this.manifestPath)) return false;
+    if (this.disabled || !existsSync(this.manifestPath)) return false;
     await this.initialize(); return true;
   }
   async list(): Promise<PersonalServiceSummary[]> {
@@ -228,7 +231,7 @@ export class PersonalServices {
     finally { if (fd !== undefined) closeSync(fd); try { unlinkSync(temporary); } catch { /* renamed */ } }
   }
   private async initialize(): Promise<void> {
-    if (this.stopping || this.storageFault) throw new Error("Personal services are unavailable; original records have been retained");
+    if (this.disabled || this.stopping || this.storageFault) throw new Error("Personal services are unavailable; original records have been retained");
     if (this.manager) return;
     if (this.initializing) return this.initializing;
     const pending = this.initializeOwned();

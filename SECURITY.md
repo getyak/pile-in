@@ -10,6 +10,14 @@ Pile In holds sensitive things: your chats, your agents' approvals, and the sign
 
 We aim to acknowledge a report within 3 working days and to agree on a fix and disclosure date with you. We'll credit you in the release notes unless you'd rather not be named.
 
+## Connector distribution checks
+
+Use `node --experimental-strip-types --test dev/publish-mac.test.mjs` to check
+driver exclusion, update channel selection and rejection of incompatible build
+receipts. The Mac preview launches the packaged app with synthetic credentials
+and checks that Core refuses connector login and preserves the prior profile.
+See [distribution](docs/connectors.md#distribution) for the compatibility path.
+
 ## Scope
 
 The default personal workspace also includes its SQLite records and AES-GCM file vault, fixed personal IPC and owned utility, accepted-run snapshots, artifact/tool capabilities, preview isolation, and opt-in Tailscale device/node endpoints. See [architecture](docs/architecture.md) and [detailed design](docs/detailed-design.md).

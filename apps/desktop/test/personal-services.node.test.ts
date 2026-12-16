@@ -773,3 +773,25 @@ it("exposes only the original public Grok start link and distinguishes an expire
  f.manager().nextProgress={state:"failed",message:"Grok sign-in timed out; the old login link has expired"};
  expect((await f.services.publicProgress("flow_grokbot")) as any).toMatchObject({state:"failed",message:expect.stringContaining("已超时")});
 });
+
+it("Core leaves prior credentials and queued tasks untouched even on a direct call", async () => {
+  const userData = await mkdtemp(join(tmpdir(), "core-service-"));
+  const directory = join(userData, "personal-services");
+  const createManager = vi.fn(() => { throw new Error("must not load"); });
+  try {
+    await mkdir(directory);
+    const manifest = join(directory, "manifest.json");
+    const credentials = join(directory, "connectors.bin");
+    await writeFile(manifest, "synthetic pending ledger");
+    await writeFile(credentials, "synthetic sealed data");
+    const service = new PersonalServices({ userData, disabled: true, createManager });
+    expect(await service.restore()).toBe(false);
+    expect(service.services()).toEqual([]);
+    await expect(service.list()).rejects.toThrow(/unavailable/);
+    await expect(service.begin("cue")).rejects.toThrow(/unavailable/);
+    await service.stop();
+    expect(createManager).not.toHaveBeenCalled();
+    expect(await readFile(manifest, "utf8")).toBe("synthetic pending ledger");
+    expect(await readFile(credentials, "utf8")).toBe("synthetic sealed data");
+  } finally { await rm(userData, { recursive: true, force: true }); }
+});

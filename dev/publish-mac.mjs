@@ -18,7 +18,7 @@ export function macRelease(tag, version) {
   if (!versionTag.test(tag) || tag !== 'v' + version) {
     throw new Error('The release tag must match the desktop package version, including any alpha, beta or rc suffix.');
   }
-  return { tag, version, prerelease: version.includes('-'), asset: `AgentRoom-${version}-macOS-${architecture}-update.zip` };
+  return { tag, version, prerelease: version.includes('-'), asset: `Pile-In-Core-${version}-macOS-${architecture}-update.zip` };
 }
 
 async function describeFile(path, name, maximum) {
@@ -33,7 +33,7 @@ async function readProvenance(folder, target, revision, asset, forUpdate) {
   const files = await Promise.all(metadataNames.map(name => describeFile(join(folder, name), name, 16 * 1024)));
   const [manifest, checksums] = await Promise.all(metadataNames.map(name => readFile(join(folder, name), 'utf8')));
   const info = JSON.parse(manifest);
-  if (!/^[a-f0-9]{40}$/.test(revision) || info.sourceRef !== revision || info.version !== target.version ||
+  if (!/^[a-f0-9]{40}$/.test(revision) || info.connectorProfile !== 'core' || info.sourceRef !== revision || info.version !== target.version ||
       info.architecture !== architecture || info.asset !== asset || !/^[a-f0-9]{64}$/.test(info.sha256) ||
       info.signing !== (forUpdate ? 'certificate' : 'ad-hoc') || info.notarized !== forUpdate || info.hardenedRuntime !== forUpdate) {
     throw new Error('The archive provenance does not match the tagged source and required signing mode.');
@@ -62,7 +62,7 @@ export function verifyGitHubAssets(release, target, files, draft) {
   }
   if (!draft) {
     const previous = target.prerelease ? '0.0.0-alpha.0' : '0.0.0';
-    const selected = selectUpdate([release], previous, architecture, true);
+    const selected = selectUpdate([release], previous, architecture, true, 'core');
     if (selected?.version !== target.version || !selected.archive) throw new Error('The desktop updater could not select the published archive.');
   }
 }
@@ -160,7 +160,7 @@ async function publish(folder, target, revision) {
     let createError;
     try {
       gh(['release', 'create', target.tag, '--repo', repository, '--verify-tag', '--draft',
-        '--title', `Pile In ${target.version} for macOS`, ...(notes ? ['--notes', notes] : ['--generate-notes']), ...channel]);
+        '--title', `Pile In Core ${target.version} for macOS`, ...(notes ? ['--notes', notes] : ['--generate-notes']), ...channel]);
     } catch (error) {
       createError = error;
     }

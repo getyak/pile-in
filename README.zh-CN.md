@@ -15,7 +15,7 @@
 
 ## 在聊天里一起把事做完
 
-- **给 AI 一个群成员的位置。** 从内置向导 **Scout** 开始，把你已经在用的 Codex、Claude Code 或 Pi 添加到「Agent」。取个名字、设定角色，直接私聊，或者拉进群里，需要时 @ 它。ChatGPT Dots、Muse、Grok Bot 和 Cue 的个人连接在自己的 Mac 工作区内使用。[连接器指南](docs/connectors.md)
+- **给 AI 一个群成员的位置。** 从内置向导 **Scout** 开始，把你已经在用的 Codex、Claude Code 或 Pi 添加到「Agent」。取个名字、设定角色，直接私聊，或者拉进群里，需要时 @ 它。ChatGPT Dots、Muse、Grok Bot 和 Cue 仅在 Mac 兼容版中提供。[连接器指南](docs/connectors.md)
 - **带朋友进来。** 在「联系人」中查找对方，发送好友申请。成为好友后，可以在 Mac、iPhone 和网页上私聊、参与群聊。在 Mac 上可以把符合条件的 Codex 或 Pi 以 Agent 名片形式发给朋友，并设置谁可以申请对话。
 - **回到聊天就能找到结果。** 在群里提出文档或网站方案，确认参与者，再预览保存的版本。遇到需要你决定的操作，可以从原对话或审批箱打开，看清来源、目标和具体内容。
 
@@ -31,7 +31,7 @@
 
 ## 开始使用
 
-1. **Mac · Alpha。** 下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download) · [Mac 版本说明](docs/releases/0.2.0-alpha.27.md)
+1. **Mac · Alpha。** 切换到 Core 需手动安装。若使用实验连接器，请保留原版和原工作区。[查看版本区别](docs/connectors.md#distribution)。下载 Apple Silicon 压缩包，把 Pile In 移到「应用程序」，和内置向导 Scout 开始对话。发布页提供签名并公证的构建、校验和及版本说明。[Mac 下载](https://github.com/getyak/pile-in/releases) · [安装引导](https://pilein.im/#download) · [Mac 版本说明](docs/releases/0.2.0-alpha.27.md)
 2. **iPhone 与网页。** 在 iOS 26 或更高版本的 iPhone 上安装 TestFlight，再打开公开邀请。TestFlight 开放加入时，依次点「接受」「安装」。如果暂时无法加入，可先登录网页版。[TestFlight 公测入口与安装步骤](https://pilein.im/#ios-testflight) · [iPhone 指南](apps/ios/README.md) · [打开网页版](https://app.pilein.im/app) · [网页指南](docs/personal/web-workspace.md)
 3. **Linux 和 Windows。** 在 Linux 或 Windows 的 WSL 2 上运行 Codex 或 Pi，配对后就能从网页发起任务。[配对指南](docs/personal/paired-runner.md) · [Windows 说明](docs/personal/windows.md)
 

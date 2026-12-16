@@ -1,7 +1,7 @@
 // A real Electron journey proving hidden automation, using only isolated records.
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 
@@ -17,6 +17,13 @@ const front = () => process.platform === 'darwin' ? execFileSync('/usr/bin/lsapp
 const before = front();
 const target = process.env.AGENTSTUDIO_PACKAGED_APP;
 const executablePath = target ? join(target, 'Contents/MacOS/AgentRoom') : require('electron');
+const core = process.env.PILE_IN_CONNECTORS === 'core';
+const prior = join(env.AGENTSTUDIO_USER_DATA_DIR, 'personal-services');
+if (core) {
+  await mkdir(prior, { recursive: true });
+  await writeFile(join(prior, 'connectors.bin'), 'synthetic sealed data');
+  await writeFile(join(prior, 'manifest.json'), 'synthetic pending tasks');
+}
 const app = await launchDesktopTest(_electron, { executablePath, args: target ? [] : [join(root, 'apps/desktop')], env }, {
   runtimePath: target ? executablePath : undefined,
 });
@@ -25,6 +32,14 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
   await expect(page.getByTestId('im-app')).toBeVisible();
+  if (core) {
+    expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(join(env.AGENTSTUDIO_USER_DATA_DIR, 'pile-in-core'));
+    const invoke = input => page.evaluate(request => window.agentStudioPersonal.nativeIntegration(request), input);
+    expect(await invoke({ kind: 'services' })).toEqual({ state: 'catalog', providers: [], instances: [] });
+    expect((await invoke({ kind: 'connect', serviceId: 'cue' })).state).toBe('failed');
+    expect(await readFile(join(prior, 'connectors.bin'), 'utf8')).toBe('synthetic sealed data');
+    expect(await readFile(join(prior, 'manifest.json'), 'utf8')).toBe('synthetic pending tasks');
+  }
   const state = () => app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; return { visible: win.isVisible(), focused: win.isFocused(), focusable: win.isFocusable(), title: win.getTitle() }; });
   const initial = await state();
   expect(initial).toMatchObject({ visible: false, focused: false, focusable: false });

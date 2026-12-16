@@ -1,20 +1,23 @@
 // Package the local Mac app or sign and notarize a distribution build.
 import { packager } from "@electron/packager";
 import { createReadStream, existsSync } from "node:fs";
-import { builtinModules, createRequire } from "node:module";
+import { isBuiltin, createRequire } from "node:module";
 import { cp, mkdtemp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { inspectMacSigning, loadMacSigning, macSigningOptions } from "./macos-signing.mjs";
+import { connectorProfile, verifyConnectorBuild } from "./connector-build.mjs";
 import { desktopSource } from "../../dev/desktop-test-env.mjs";
 
 if (process.platform !== "darwin") throw new Error("Build this local macOS app on a Mac.");
 const directory = dirname(fileURLToPath(import.meta.url));
+const profile = connectorProfile();
 const signing = await loadMacSigning();
 const notaryProfile = process.env.AGENTROOM_MAC_NOTARY_PROFILE;
 const releaseKeychain = process.env.AGENTROOM_MAC_RELEASE_KEYCHAIN;
+if (notaryProfile && profile !== "core") throw new Error("Notarization requires a Core package");
 if (notaryProfile && signing.identity === "-") throw new Error("Distribution requires a pinned Developer ID Application certificate.");
 const require = createRequire(import.meta.url);
 const pkg = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
@@ -45,9 +48,8 @@ if (zipDirectory) {
 // Main and utility code are bundled or use built-in Node modules. A staging
 // directory with no node_modules prevents accidentally shipping local profiles.
 const main = await readFile(join(buildDir, "main/index.js"), "utf8");
-const allowed = new Set([...builtinModules, ...builtinModules.map(name => `node:${name}`), "electron"]);
 for (const match of main.matchAll(/require\(["']([^"']+)["']\)/g)) {
-  if (!match[1].startsWith(".") && !allowed.has(match[1])) throw new Error(`Unbundled main dependency: ${match[1]}`);
+  if (!match[1].startsWith(".") && match[1] !== "electron" && !isBuiltin(match[1])) throw new Error(`Unbundled main dependency: ${match[1]}`);
 }
 if (existsSync(outputDirectory)) throw new Error(`Package already exists: ${outputDirectory}`);
 await mkdir(out, { recursive: true });
@@ -56,6 +58,7 @@ try {
   const app = join(stage, "app");
   await mkdir(app);
   await cp(buildDir, join(app, "out"), { recursive: true });
+  verifyConnectorBuild(join(app, "out"), profile);
   await writeFile(join(app, "package.json"), JSON.stringify({
     name: "agentstudio", productName: "AgentRoom", version: pkg.version,
     private: true, main: "out/main/index.js",
@@ -98,6 +101,7 @@ try {
   if (notaryProfile) execFileSync("/usr/bin/xcrun", ["stapler", "validate", updateBundle], { stdio: "pipe" });
   const ui = await readFile(join(updateBundle, "Contents/Resources/app/out/renderer/personal/index.html"));
   const receipt = {
+    connectorProfile: profile,
     bundle, electron: electronVersion, arch: process.arch,
     ...signatureReceipt, hardenedRuntime: Boolean(notaryProfile), notarized: Boolean(notaryProfile),
     uiEntrySha256: createHash("sha256").update(ui).digest("hex"),

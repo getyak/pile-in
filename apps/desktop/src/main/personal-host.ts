@@ -127,6 +127,7 @@ type RuntimeInfo = { electron?: string; node: string; sqlite: string };
 type UtilityIdentity = { pid: number; creationTime: number; type: string; name: string };
 export type MobilePairingPrompt = { code: string; deviceName: string; expiresAt: number };
 type HostOptions = {
+  connectorFree?: boolean;
   dataDir: string;
   workerPath: string;
   staticDir: string;
@@ -289,7 +290,7 @@ export class PersonalHost {
         this.options.onUnavailable?.();
         this.options.onChanged({});
       });
-      try { child.postMessage({ type: "start", ownerId, dataDir: this.options.dataDir, staticDir: this.options.staticDir,
+      try { child.postMessage({ type: "start", ownerId, ...(this.options.connectorFree && { connectorFree: true }), dataDir: this.options.dataDir, staticDir: this.options.staticDir,
         buildRef: this.options.buildRef, codexCommand: this.options.codexCommand }); }
       catch { fail(t("desktopstatus.host.unreachable")); }
     });

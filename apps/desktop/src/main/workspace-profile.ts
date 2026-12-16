@@ -1,3 +1,5 @@
+import { savedNativeWorkspace } from "../../../personal/server/native-workspace.mjs";
+import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const profilePrefix = "--agentroom-test-profile=";
@@ -23,4 +25,16 @@ export function testWorkspaceArgs(args: string[], action: TestWorkspaceAction, p
   if (!["enter", "reset", "leave"].includes(action)) throw new Error("Invalid test workspace action");
   if (action !== "leave" && !validProfile(profileId)) throw new Error("Invalid test profile ID");
   return [...args.filter(value => !value.startsWith(profilePrefix) && value !== normalFlag), action === "leave" ? normalFlag : `${profilePrefix}${profileId}`];
+}
+
+/** Never attach a connector-free runtime to stored loopback registrations.
+ * Keep the choice stable if a user later removes their compatibility install. */
+export function coreProfile(profile: ReturnType<typeof resolveWorkspaceProfile>) {
+  const userData = join(profile.userData, "pile-in-core");
+  const present = (path: string) => Boolean(lstatSync(path, { throwIfNoEntry: false }));
+  if (!present(userData) && !present(join(profile.userData, "connectors.bin")) &&
+      !present(join(profile.userData, "personal-services", "connectors.bin")) &&
+      !savedNativeWorkspace(profile.personalData)) return profile;
+  if (present(userData) && !lstatSync(userData).isDirectory()) throw new Error("Invalid Core profile directory");
+  return { ...profile, userData, personalData: join(userData, "personal") };
 }
