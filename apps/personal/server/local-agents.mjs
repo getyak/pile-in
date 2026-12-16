@@ -925,9 +925,14 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
       args.push('-c',await restrictedCodexMcp(command,isolated.deps,nativeDisabled,signal,cwd),...brokerArgs);
       if (capability.serviceTier) args.push('-c',`service_tier=${JSON.stringify(capability.serviceTier)}`);
       const env = toolSession ? { ...isolated.deps.env, AGENTROOM_TOOL_ENDPOINT:toolSession.endpoint, AGENTROOM_TOOL_TOKEN:toolSession.token, ELECTRON_RUN_AS_NODE:'1' } : isolated.deps.env;
-      let text = '';
+      let text = '', currentItem;
       const dialogue = codexDialogue({conversation:conversationSession,selection,workspace:cwd,home:isolated.deps.home,sessionsRoot,serviceTier:capability.serviceTier,prompt,mediaFiles,toolSession,
-        onProgress:delta => { text += delta; if (Buffer.byteLength(text) <= deps.maxOutputBytes) emit('progress',{phase:'writing',text}); }});
+        onProgress: (delta, itemId) => {
+          const boundary = itemId !== currentItem;
+          if (boundary) { text = ''; currentItem = itemId; }
+          text += delta;
+          if (Buffer.byteLength(text) <= deps.maxOutputBytes) emit('progress', { phase: 'writing', text, boundary });
+        }});
       emit('started'); emit('progress',{phase:'thinking',text});
       let result;
       try {

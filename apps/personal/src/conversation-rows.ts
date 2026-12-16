@@ -47,26 +47,32 @@ export function conversationRows(thread: Thread, pending?: PendingConversationMe
   const source = new Map(thread.messages.map((message, index) => [message.id, { at: message.createdAt, index }]));
   const runs = new Map(thread.runs.map(run => [run.id, run]));
   const lastReply = new Map<string, string>();
+  const latestInput = new Map<string, string>();
+  const liveAnchor = new Map<string, string>();
   for (const message of thread.messages) {
-    if (message.role === "assistant" && message.runId) lastReply.set(message.runId, message.id);
+    if (message.agentUpdate && message.runId) liveAnchor.set(message.runId, message.id);
+    if (message.steering?.state === "accepted") liveAnchor.set(message.steering.runId, message.id);
+    if (message.role === "assistant" && message.runId && !message.agentUpdate) lastReply.set(message.runId, message.id);
   }
   const rows: ConversationRow[] = [];
   const add = (key: string, id: string, content: RowContent, at?: string, sourceMessageId?: string, legacyOffset?: number) => {
     const origin = sourceMessageId ? source.get(sourceMessageId) : undefined;
-    const stamp = thread.timelineOrder?.[key];
+    const anchor = content.type === "reply" ? liveAnchor.get(id) : undefined;
+    const stamp = thread.timelineOrder?.[anchor ? `message:${anchor}` : key];
     rows.push({
       key, id, ...content,
       at: [stamp?.at, at, origin?.at, thread.createdAt].find(validTime),
-      sequence: stamp && Number.isSafeInteger(stamp.sequence) && stamp.sequence > 0 ? stamp.sequence : undefined,
-      legacyOffset: legacyOffset ?? (origin ? origin.index * 2 + 1 : thread.messages.length * 2),
+      sequence: stamp && Number.isSafeInteger(stamp.sequence) && stamp.sequence > 0 ? stamp.sequence + (anchor ? 0.25 : 0) : undefined,
+      legacyOffset: anchor ? source.get(anchor)!.index * 2 + 1 : legacyOffset ?? (origin ? origin.index * 2 + 1 : thread.messages.length * 2),
       sourceMessageId: origin ? sourceMessageId : undefined,
     });
   };
 
   thread.messages.forEach((message, index) => {
+    if (message.steering?.state === "accepted") latestInput.set(message.steering.runId, message.id);
     const run = message.role === "assistant" && message.runId ? runs.get(message.runId) : undefined;
     add(`message:${message.id}`, message.id, { type: "message", message, run, lastInRun: run && lastReply.get(run.id) === message.id },
-      message.createdAt, message.replyTo || run?.messageId, index * 2);
+      message.createdAt, message.replyTo || (run && latestInput.get(run.id)) || run?.messageId, index * 2);
   });
   for (const run of thread.runs) {
     if (run.collaboration || !source.has(run.messageId) || lastReply.has(run.id) || run.status === "completed" && !run.groupTask) continue;

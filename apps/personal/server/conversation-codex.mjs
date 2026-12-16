@@ -73,6 +73,14 @@ export function codexDialogue({conversation, selection, workspace, home, session
   const previous = conversation.session.receipt;
   const settings = {cwd:workspace,model:selection.model,modelProvider:selection.provider,approvalPolicy:'never',sandbox:'read-only',...(serviceTier ? {serviceTier} : {})};
   let phase='initialize', threadId, turnId, file, result;
+  let steering, requestId = 4;
+  const seen = new Set();
+  const publishItem = item => {
+    if (item?.type !== 'agentMessage' || !['commentary', 'partial_answer'].includes(item.phase) ||
+        !item.id || seen.has(item.id) || typeof item.text !== 'string') return;
+    seen.add(item.id);
+    conversation.onUpdate?.(item.text);
+  };
   const unavailable = (reason, loaded = []) => {
     toolSession.catalog(loaded, reason);
     result = { catalogFailure: true };
@@ -92,14 +100,28 @@ export function codexDialogue({conversation, selection, workspace, home, session
         send({id:message.id,error:{code:-32601,message:'Client action unavailable'}});
         return;
       }
-      if (message.method === 'item/agentMessage/delta' && phase === 'turn' && message.params?.threadId === threadId &&
-          message.params?.turnId === turnId && typeof message.params.delta === 'string') onProgress?.(message.params.delta);
+      if (steering && message.id === steering.id && !message.method) {
+        const { settle } = steering;
+        steering = undefined;
+        const refused = !message.result && [-32601, -32602].includes(message.error?.code);
+        settle(refused ? 'rejected' : message.result?.turnId === turnId && !message.error ? 'accepted' : 'unknown');
+        return;
+      }
+      if (phase === 'turn' && message.params?.threadId === threadId && message.params?.turnId === turnId) {
+        if (message.method === 'item/agentMessage/delta' && typeof message.params.delta === 'string' &&
+            !seen.has(message.params.itemId)) onProgress?.(message.params.delta, message.params.itemId);
+        if (message.method === 'item/completed') publishItem(message.params.item);
+      }
       if (message.method === 'turn/completed' && phase === 'turn' && message.params?.threadId === threadId && message.params.turn?.id === turnId) {
+        conversation.onSteering?.(null);
+        steering?.settle('unknown');
+        steering = undefined;
         const {turn} = message.params;
         const answer = turn.items?.filter(item => item.type === 'agentMessage' && (item.phase === 'final_answer' || item.phase == null)).at(-1);
         if (turn.status === 'failed' && typeof turn.error?.message === 'string') {
           result = { terminalError: turn.error.message };
         } else if (turn.status === 'completed' && !turn.error && answer?.text?.trim()) {
+          for (const item of turn.items) publishItem(item);
           result = {threadId,turnId,file,markdown:answer.text};
         } else {
           throw failure();
@@ -147,6 +169,12 @@ export function codexDialogue({conversation, selection, workspace, home, session
         dispatch(send);
       } else if (phase === 'start' && message.id === 3 && uuid.test(value.turn?.id) && value.turn.status === 'inProgress') {
         turnId=value.turn.id; phase='turn';
+        conversation.onSteering?.((message, settle) => {
+          const id = ++requestId;
+          steering = { id, settle };
+          send({ id, method: 'turn/steer', params: { threadId, expectedTurnId: turnId,
+            clientUserMessageId: message.id, input: [{ type: 'text', text: message.text }] } });
+        });
       } else throw failure();
     },
     interruptCatalog(code) {

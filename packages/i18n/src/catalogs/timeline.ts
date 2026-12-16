@@ -1,6 +1,9 @@
 import type { NamespaceCatalogs } from "../types.js";
 
 const en = {
+  "steer.sending": "Adding to this reply…",
+  "steer.accepted": "Added to this turn",
+  "steer.unknown": "Delivery unconfirmed. Check before sending again.",
   "queued.saved": "Saved, waiting for the assistant",
   "queued.waitingFor": "Waiting for {names} to finish",
   "queued.waitingPrerequisite": "Waiting for the earlier task to finish",
@@ -100,6 +103,9 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "steer.sending": "正在补充到本轮…",
+    "steer.accepted": "已补充到本轮",
+    "steer.unknown": "未确认是否收到，请核对后再发送",
     "queued.saved": "已保存，等待助手处理",
     "queued.waitingFor": "等待 {names} 完成",
     "queued.waitingPrerequisite": "等待前序任务完成",
@@ -196,6 +202,9 @@ export default {
     loadMore: "查看更早的消息",
   },
   "zh-Hant": {
+    "steer.sending": "正在補充到這一輪…",
+    "steer.accepted": "已補充到這一輪",
+    "steer.unknown": "未確認是否收到，請核對後再傳送",
     "queued.saved": "已儲存，等待助手處理",
     "queued.waitingFor": "等待 {names} 完成",
     "queued.waitingPrerequisite": "等待前序任務完成",
@@ -292,6 +301,9 @@ export default {
     loadMore: "查看更早的訊息",
   },
   ja: {
+    "steer.sending": "今回の返信に追加中…",
+    "steer.accepted": "今回の返信に追加しました",
+    "steer.unknown": "受信を確認できません。再送前に確認してください。",
     "queued.saved": "保存済み。アシスタントの処理待ち",
     "queued.waitingFor": "{names} の完了を待機中",
     "queued.waitingPrerequisite": "前のタスクの完了を待機中",

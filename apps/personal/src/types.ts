@@ -77,6 +77,8 @@ export type TormieNoteSaved = {
 };
 export type ChatActionResult = { threadId: string; title: string; messageId: string | null; status: string; directTo?: string; agentsWoken?: boolean };
 export type Message = {
+  agentUpdate?: boolean;
+  steering?: { runId: string; state: "sending" | "accepted" | "unknown" };
   chatActionId?: string;
   chatActionReceipt?: ChatActionResult;
   ownedWorkspaceExecution?: "pending" | "failed";
@@ -143,7 +145,7 @@ export type Run = {
   imPolicy?: { allowSilence: boolean; allowReactions: boolean };
   contextDispatch?: { mode: "bootstrap" | "delta" | "rebuild"; messageCount: number; retainedMessageCount: number; bytes: number; receiptState: "prepared" | "sending" | "result_received" | "completed" | "unknown" | "not_sent" | "cancelled" | "closed_without_reply"; reason?: string };
   inputReceipt?: { state: "supplied" | "acknowledged"; messageIds: string[]; suppliedAt: string; acknowledgedAt?: string };
-  progress?: { phase: "preparing" | "waiting" | "thinking" | "writing"; text: string; updatedAt: string };
+  progress?: { bubbles?: string[]; phase: "preparing" | "waiting" | "thinking" | "writing"; text: string; updatedAt: string };
   executionSnapshot?: ExecutionSnapshot;
 };
 export type Artifact = {

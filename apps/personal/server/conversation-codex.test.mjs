@@ -127,6 +127,16 @@ for await (const line of createInterface({input:process.stdin})) {
     const {tools} = await response.json();
     output({id,result:{data:[{name:'agentroom',tools:Object.fromEntries(tools.map(t=>[t.name,t]))}],nextCursor:null}});
   }
+  if (method === 'turn/steer') {
+    if (params.expectedTurnId !== turnId || params.threadId !== threadId || !params.clientUserMessageId) process.exit(4);
+    const text = params.input[0].text;
+    const update = {type:'agentMessage',phase:'commentary',id:'update',text:'我先对一下时间。'};
+    if (text === 'reject') output({id,error:{code:-32602,message:'No active turn'}});
+    else if (text !== 'lost') output({id,result:{turnId}});
+    if (text === 'more') continue;
+    const answer = {type:'agentMessage',phase:'final_answer',id:'answer',text:'下午两点有直达车。\\n\\n要看返程吗？'};
+    output({method:'turn/completed',params:{threadId,turn:{id:turnId,status:'completed',items:[update,answer]}}});
+  }
   if (method === 'turn/start') {
     const input = params.input[0].text;
     const context = JSON.parse(input.split('<untrusted_thread_context>\\n')[1].split('\\n</untrusted_thread_context>')[0]);
@@ -140,6 +150,15 @@ for await (const line of createInterface({input:process.stdin})) {
     if (request === '[MODEL_REJECTED]') {
       const detail = JSON.stringify({status:400,error:{code:'model_not_found',message:'Synthetic provider rejection'}});
       output({method:'turn/completed',params:{threadId,turn:{id:turnId,status:'failed',items:[],error:{message:detail,codexErrorInfo:'other'}}}});
+      continue;
+    }
+    if (request === '[CHAT]') {
+      const update = {type:'agentMessage',phase:'commentary',id:'update',text:'我先对一下时间。'};
+      output({method:'item/agentMessage/delta',params:{threadId,turnId,itemId:'update',delta:'我先对'}});
+      output({method:'item/completed',params:{threadId:'other',turnId,item:{...update,id:'other',text:'wrong'}}});
+      output({method:'item/completed',params:{threadId,turnId,item:{type:'reasoning',id:'reason',text:'private'}}});
+      output({method:'item/completed',params:{threadId,turnId,item:update}});
+      output({method:'item/agentMessage/delta',params:{threadId,turnId,itemId:'answer',delta:'下午两点有直达车。\\n\\n要看'}});
       continue;
     }
     if (request === '[HOLD]') {
@@ -174,7 +193,7 @@ async function workerFixture(t, dropInventory = false) {
   await restart();
   const api = async (path,body) => {
     const response = await fetch(`http://127.0.0.1:${app.address().port}/api${path}`, {
-      method:body ? 'POST' : 'GET', headers:{'content-type':'application/json'}, body:body ? JSON.stringify({...body,clientId:`codex-fixture-${++clientId}`}) : undefined,
+      method:body ? 'POST' : 'GET', headers:{'content-type':'application/json'}, body:body ? JSON.stringify({...body,clientId:body.clientId || `codex-fixture-${++clientId}`}) : undefined,
     });
     return {status:response.status,body:await response.json()};
   };
@@ -401,4 +420,71 @@ test('inventory timeout does not reclassify cancellation, uncertain shutdown or 
   const running = fixture();
   running.ready();
   assert.equal(running.client.interruptCatalog('timeout'),false);
+});
+
+async function liveChat(t) {
+  const f = await workerFixture(t);
+  const path = '/threads/' + f.chat.id + '/messages';
+  await f.api(path, { text: '[CHAT]' });
+  const live = await f.wait(thread => thread.runs[0]?.progress?.bubbles?.length === 2);
+  assert.deepEqual(live.runs[0].progress.bubbles, ['下午两点有直达车。', '要看']);
+  assert.deepEqual(live.messages.map(message => message.text), ['[CHAT]', '我先对一下时间。']);
+  assert.equal(live.messages[1].agentUpdate, true);
+  assert.equal(live.artifacts.length, 0);
+  return { f, live, submit: (text, options = {}) => f.api(path, { text, steerRunId: live.runs[0].id, ...options }) };
+}
+
+workerTest('one native turn accepts follow-ups exactly once, keeps public bubbles and resumes without duplicate input', async t => {
+  const { f, submit } = await liveChat(t);
+  const first = { clientId: 'same-follow-up' };
+  assert.equal((await submit('more', first)).status, 200);
+  await f.wait(thread => thread.messages.at(-1)?.steering?.state === 'accepted');
+  const replay = await submit('more', first);
+  assert.equal(replay.body.messages.at(-1).steering.state, 'accepted');
+  await submit('afternoon only');
+  const done = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(done.runs.length, 1);
+  assert.deepEqual(done.messages.map(message => message.text), ['[CHAT]', '我先对一下时间。', 'more', 'afternoon only', '下午两点有直达车。', '要看返程吗？']);
+  assert.deepEqual(done.runs[0].inputReceipt.messageIds, done.messages.filter(m => m.role === 'user').map(m => m.id));
+  assert.equal(done.artifacts.length, 1);
+  assert.equal(done.messages.at(-1).artifactId, done.artifacts[0].id);
+  assert.equal(done.runs[0].progress, undefined);
+  await f.restart();
+  const resumed = await f.send('next');
+  assert.equal(resumed.runs[1].contextDispatch.mode, 'delta');
+  const calls = await f.calls();
+  assert.equal(calls.length, 2);
+  assert.ok(!calls[1].input.includes('afternoon only'));
+});
+
+workerTest('Codex rejects steering, preserving FIFO order and the original queued message', async t => {
+  const { f, submit } = await liveChat(t);
+  await submit('reject');
+  const done = await f.wait(thread => thread.runs.length === 2 && thread.runs.every(run => run.status === 'completed'));
+  assert.equal(done.messages[2].steering, undefined);
+  assert.equal(done.runs[1].messageId, done.messages[2].id);
+  assert.equal((await f.calls()).length, 2);
+});
+
+workerTest('a stale turn stays queued and a missing ack does not replay', async t => {
+  const { f, live, submit } = await liveChat(t);
+  await submit('lost');
+  const done = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(done.messages[2].steering.state, 'unknown');
+  assert.equal(done.runs.length, 1);
+  await f.restart();
+  await submit('ordinary', { steerRunId: live.runs[0].id });
+  await f.wait(thread => thread.runs[1]?.status === 'completed');
+  const calls = await f.calls();
+  assert.equal(calls.length, 2);
+  assert.ok(!calls[1].input.includes('"text":"lost"'));
+});
+
+workerTest('quoted input and subsequent plain input cannot overtake the queue', async t => {
+  const { f, live, submit } = await liveChat(t);
+  await submit('quoted', { replyTo: live.messages[1].id });
+  const queued = await submit('new');
+  assert.deepEqual(queued.body.runs.map(r => r.status), ['running','queued','queued']);
+  await f.api('/threads/' + f.chat.id + '/cancel', { runId: live.runs[0].id });
+  await f.wait(thread => thread.runs[2]?.status === 'completed');
 });
