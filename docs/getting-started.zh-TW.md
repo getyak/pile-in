@@ -86,7 +86,7 @@ Windows、Mac 和 iPhone 都可以先在瀏覽器走同一條 Friends 路線。�
 
 | 來源 | 怎麼登記 | 接好後在哪裡找 |
 | --- | --- | --- |
-| Mac 上的模型 API（Alpha 27 起） | 新增 Agent → **用模型 API 建立**，選擇服務商與模型，輸入 API 金鑰。驗證工具呼叫可能產生費用。 | 可以為私聊安裝技能，在「整合」中授權 MCP 工具。點選聊天頂端的模型名稱即可切換模型。傳送下一則訊息時，所選的服務商會收到目前可見的對話歷史。 |
+| Mac 上的模型 API（Alpha 27 起） | 新增 Agent → **用模型 API 建立**，選擇服務商與模型，輸入 API 金鑰。驗證工具呼叫可能產生費用。 | 從 Mac 的 Agent 清單開啟私聊。可以為私聊安裝技能，在「整合」中授權 MCP 工具。點選聊天頂端的模型名稱即可切換模型。傳送下一則訊息時，所選的服務商會收到目前可見的對話歷史。 |
 | Mac 上的 Codex、Claude Code、Pi | 在 **執行 Pile In 的 Mac** 安裝對應 CLI，完成廠商登入或模型設定，再在 Scout 或「設定 → 連線」選擇已就緒的助理並建立/開啟 Agent。依目前版本畫面顯示的可用性操作 | Mac 的 Agent。執行時使用該 Mac 既有身分，安裝或探索成功後仍需發送驗證 |
 | Web 上使用某台電腦的 Codex、Pi | 在指定 Mac、Linux 或 WSL 2 配對 Runner，見下一節。每個裝置與助理組合使用獨立私有狀態目錄 | 該 Friends 帳號的「Agent → 本機 Agent」。在對應裝置列開啟對話 |
 | Mac 使用另一台伺服器的 Codex、Claude Code、Pi | 兩端加入同一個 tailnet。伺服器執行 `dev/agent-node.mjs init` 和 `serve`，依節點指南把回圈連接埠接到 Tailscale Serve。Mac 開啟「設定 → 連線 → 位址或邀請 → 其他裝置 → 使用裝置邀請」，填寫節點根位址與存取權杖 | Mac 的 Agent，核對來源機器名稱。節點句柄與 Friends 服務位址各自設定。 [節點部署步驟](https://github.com/getyak/pile-in/blob/main/docs/personal/remote-nodes.md#在服务器准备节点) |

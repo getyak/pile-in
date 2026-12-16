@@ -2,7 +2,7 @@ import "./style.css";
 import "./start.css";
 import "./install.css";
 
-import { copy } from "./demo-copy.js";
+import { copy, roomMembers } from "./demo-copy.js";
 
 const language = document.documentElement.lang;
 const text = copy[language] ?? copy.en;
@@ -106,13 +106,14 @@ function note(room, vote) {
 
 function render() {
   const room = rooms[current];
+  const members = roomMembers[current];
   const session = state.get(current);
   for (const label of roomLabels) label.textContent = room.title;
   for (const button of scenarioButtons) button.setAttribute("aria-pressed", String(button.dataset.scenario === current));
-  const humans = room.members.filter((key) => people[key].friend).length;
-  detail.textContent = fill(humans === 1 ? ui.detailOne : ui.detailMany, { friends: humans, ai: room.members.length - humans });
+  const humans = members.filter((key) => people[key].friend).length;
+  detail.textContent = fill(humans === 1 ? ui.detailOne : ui.detailMany, { friends: humans, ai: members.length - humans });
   if (current === invitedRoom) detail.textContent += ui.previewInvite;
-  memberList.replaceChildren(...room.members.map((key) => {
+  memberList.replaceChildren(...members.map((key) => {
     const person = people[key];
     const row = el("div", { className: "member" });
     const label = el("div");

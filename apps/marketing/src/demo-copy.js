@@ -1,5 +1,12 @@
 // The demo's copy in every language the site publishes. The page's <html lang>
 // picks one, so a translated homepage shows a translated conversation.
+// The same participants sit in each room across all translated conversations.
+export const roomMembers = {
+  weekend: ["ava", "max", "kit", "scout"],
+  opinion: ["ava", "kit", "scout"],
+  make: ["ava", "max", "kit", "draft"],
+};
+
 export const copy = {
   en: {
     people: {
