@@ -48,3 +48,14 @@ test("a corrupt cache can recover a legacy draft without discarding its backup",
   assert.ok(items.has("agentstudio.personal.draft.A"));
   assert.deepEqual(createDraftStore(() => { throw new Error("denied"); }).read("A", true), emptyDraft());
 });
+
+test("interrupted legacy cleanup cannot resurrect a cleared Scout draft after restart", () => {
+  const { drafts, storage, items } = fixture();
+  items.set("agentroom.roomie.draft", "legacy");
+  storage.removeItem = () => { throw new Error("denied"); };
+  assert.equal(drafts.read("guide", true).text, "legacy");
+  const restarted = createDraftStore(() => storage);
+  assert.equal(restarted.read("guide", true).text, "legacy");
+  assert.ok(restarted.save("guide", emptyDraft(), true));
+  assert.equal(createDraftStore(() => storage).read("guide", true).text, "");
+});
