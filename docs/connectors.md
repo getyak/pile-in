@@ -1,5 +1,22 @@
 # Connectors on the Mac: Grok Bot, Muse, ChatGPT Dots, Cue
 
+## Distribution
+
+The public Mac workflow builds **Core**. It omits the native Grok Bot, Muse, ChatGPT Dots and Cue drivers, their login flows and their loopback host. Local CLI login, personal chat, A2A and MCP remain available. This build choice does not change an already installed app.
+
+| Build | Command | Update assets |
+| --- | --- | --- |
+| Core | `pnpm package:mac:core` | `Pile-In-Core-…` |
+| Local compatibility | `pnpm package:mac` or `pnpm dev:desktop` with the default environment | historical `AgentRoom-…` and `Pile-In-…` only |
+
+**Switching to Core is manual.** Keep your previous app available and quit it before opening Core. Existing installations do not pick up Core ZIPs through the updater. Core cannot install compatibility updates either. The executable and bundle identities stay unchanged. No compatibility ZIP is published by this workflow.
+
+- Ordinary profiles reuse the same local history. Back up the profile before switching builds.
+- A saved `connectors.bin` in the profile or under `personal-services/` routes Core to an independent `pile-in-core/` subdirectory. On first use, quit or accept a fresh workspace. The original chats, encrypted credentials, pending operations and browser partitions remain in the previous app. No credentials are copied. Reopen the previous build to continue there. The separate profile stays selected if credentials are later removed.
+- The build records the connector modules and profile in `main/build-info.json`. Packaging checks the staged files. Archiving checks the packaged files and receipt again. Publishing requires matching Core provenance and checksum. A local compatibility package cannot be notarized by this path.
+
+## Compatibility build
+
 These native connector implementations serve two separate modes. `AGENTSTUDIO_WORKSPACE=matrix` retains the original Matrix bridge and storage described below. Default personal startup only attempts to restore **its own** `personal-services/manifest.json`; with no manifest, it does not initialize the connector manager. Explicitly opening the service catalog or connecting initializes it lazily. An existing personal manifest restores its own instances and registers them with the owned backend. Personal mode never reads or migrates the legacy Matrix connector store or unrelated browser profiles. See [Personal workspace native services](#personal-workspace-native-services) for that separate lifecycle and [the connection ledger](personal/connection-acceptance.md) for actual evidence; public identity metadata is not remote-account proof.
 
 Hullo connects these agents through each user's own web session, and so does AgentRoom. None of them offers an API for third-party inboxes. Pile In differs in one way: the connectors run inside the Mac app, so the user's sign-ins never leave the Mac.

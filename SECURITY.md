@@ -31,3 +31,11 @@ Out of scope:
 ## Supported versions
 
 Pile In is alpha. Fixes land on the main development branch; there are no maintained release branches yet.
+
+## Connector distribution checks
+
+Use `node --experimental-strip-types --test dev/publish-mac.test.mjs` to check
+driver exclusion, update channel selection and rejection of incompatible build
+receipts. The Mac preview launches the packaged app with synthetic credentials
+and checks that Core refuses connector login and preserves the prior profile.
+See [distribution](docs/connectors.md#distribution) for the compatibility path.
