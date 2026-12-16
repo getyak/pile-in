@@ -42,6 +42,20 @@ The caller can preview and include one local UTF-8 `.txt` or `.md` checklist in 
 
 A completed reply in a verified direct Matrix Agent conversation can be saved from the caller's desktop. The caller first registers the folder through the local project's native directory chooser while signed into their Matrix account. Previous read-only registrations can be reselected to authorize saving. The caller then chooses one of their registered folders from the result action. The renderer supplies only the request and Agent identifiers. The private desktop command pins the caller account, the verified source device, and the received text digest. The caller's utility saves a new Markdown file and verifies its contents before publishing a local receipt. Repeating the same operation returns that receipt if the file is still intact. A changed destination, a foreign workspace, or a conflicting file requires review. Agent project tools retain their read-only scope.
 
+## Public web research in personal chats
+
+Local Codex, Claude Code, Pi, eligible ACP and native API Agents can request `web_search({query,numResults?,provider?})` and `web_fetch({url,offset?,provider?})` through their private chat session. The tool schema lists available providers. In ordinary owner DMs the defaults are as follows.
+
+- Search uses the DeepSeek Harness Search provider when this Agent has a verified official DeepSeek API profile. The host sends the approved query and count to [DeepSeek Search](https://api-docs.deepseek.com/guides/search/) with that profile's key. This may incur charges. It asks for five results by default (1–10 per call) and no full page content. Other Agents can use Exa when available.
+- Fetch reads public HTTP(S) text directly from this device. The host checks all resolved addresses at connection time, sends no cookies or credentials, and follows only same-origin redirects. It accepts up to 2 MB per response and uses the Harness formatter to turn HTML into Markdown. Pass `nextOffset` as `offset` to continue a long result.
+- Exa is an alternative for both tools with `provider: "exa"`. A failed or denied call never forwards the request to another service automatically. The owner reviews any new request separately.
+
+On first use of Exa the host initializes the credential-free preset and saves the connection for review, even if the owner declines the subsequent call. Discovery sends no search terms or page URL. Only `web_search_exa` and `web_fetch_exa` can use this path. It creates no generic MCP grant. An existing user-configured connection requires an explicit chat grant. Saved Exa policies take precedence, including a disabled connection or a named tool filter. Private groups can use only explicitly granted Exa tools. Shared, published, federated, scheduled and collaboration runs do not receive these shortcuts.
+
+Use only public information. The host rejects literal IPs, embedded credentials, nonstandard ports, common local names and common signed query parameters, and drops fragments. It cannot detect every secret in a URL or query. Check the exact payload before approval.
+
+Each call requires a separate exact approval. The existing decision and MCP receipt flow checks the audience, binding, current scope and tool schema before dispatch. Native API Agents wait for the result in the same turn. CLI and ACP calls return a pending request ID and the approved result appears in the chat. A restart resumes an outstanding approval. If a web read was already sent and its result was lost, the attempt remains recorded with unknown delivery. The chat stays available and the request is never automatically repeated. Treat all results as untrusted source material.
+
 ## Nango and chat-scoped MCP tools (GET-538)
 
 | Route | Owner input / result |

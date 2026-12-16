@@ -228,7 +228,7 @@ function approvalCategory(decision) {
     case 'chat_action': return 'action';
     default:
       if (decision.kind !== undefined) return undefined;
-      if (decision.operationType === 'mcp') return 'tool';
+      if (decision.operationType === 'mcp' || decision.operationType === 'web') return 'tool';
       if (decision.operationType === 'a2a') return 'agent';
       return undefined;
   }

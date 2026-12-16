@@ -7,6 +7,9 @@ export const canonical = value => JSON.stringify(value, function (_key, item) {
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item;
 });
 export const connectionBinding = connection => ({ ...connectionIdentity(connection), sessionId: connection.sessionId || null, protocolVersion: connection.protocolVersion || null });
+// Built-in web operations have a private target bound to this one request.
+// They never create a general-purpose connection to a page or model endpoint.
+const targetFor = (store, run) => store.get('mcp_request', run.id)?.webTarget ?? store.require('connection', run.connectionId);
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
 const payloadHash = payload => digest(canonical(payload));
 const localOnlyDecision = item => ['provider_approval', 'chat_action', 'acp_permission'].includes(item.kind);
@@ -35,20 +38,20 @@ export class Decisions {
         return prior;
       }
       if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', t('serverchat.decisions.runInactive'));
-      const connection = this.store.require('connection', run.connectionId);
-      if (!['mcp','a2a'].includes(spec.operationType) || connection.type !== spec.operationType) fail('invalid_effect', t('serverchat.decisions.effectMismatch'));
+      const connection = targetFor(this.store, run);
+      if (!['mcp','a2a','web'].includes(spec.operationType) || connection.type !== spec.operationType) fail('invalid_effect', t('serverchat.decisions.effectMismatch'));
       const identity = connectionBinding(connection);
       if (spec.preparedBinding && canonical(spec.preparedBinding) !== canonical(identity)) fail('approval_identity_changed', t('serverchat.decisions.catalogMismatch'));
       const scopeFingerprint = digest(canonical({ threadId, contactId: run.contactId || null, audience: audience(run),
         operationType: spec.operationType, payload: spec.payload, identity, schemaFingerprint: spec.schemaFingerprint || null }));
-      const exactOnly = thread.purpose === 'federated_tool';
+      const exactOnly = thread.purpose === 'federated_tool' || this.store.get('mcp_request', runId)?.web === true;
       const grant = !exactOnly && spec.operationType === 'mcp' && spec.schemaFingerprint ? this.store.list('decision_grant').find(item =>
         item.scopeFingerprint === scopeFingerprint && item.state === 'active' && item.expiresAt > this.clock() && item.used < item.maxUses) : null;
       const decision = { id: id('dec'), runId, version: 1, requestType: 'authorization', authority: 'agentroom', operationType: spec.operationType,
         title: spec.title, summary: spec.summary, preview: spec.preview, payload: structuredClone(spec.payload), endpoint: connection.url,
-        identity: { label: connection.name, authentication: connection.credentialRef ? 'bearer' : 'none', identityVerified: false },
+        identity: { label: connection.name, authentication: connection.credentialRef || connection.profileId ? 'bearer' : 'none', identityVerified: false },
         ...(spec.schemaFingerprint ? { schemaFingerprint: spec.schemaFingerprint } : {}), ...(exactOnly ? { exactOnly: true } : {}),
-        choices: [{ key: 'approve', label: spec.operationType === 'mcp' ? '允许这次调用' : '发送这次内容' }, { key: 'reject', label: '不执行' }],
+        choices: [{ key: 'approve', label: spec.operationType !== 'a2a' ? '允许这次调用' : '发送这次内容' }, { key: 'reject', label: '不执行' }],
         state: grant ? 'decided' : 'pending', decision: grant ? { choice: 'approve', decidedAt: now(), basis: 'grant' } : null,
         ...(grant ? { grantId: grant.id } : {}), deliveryState: 'not_sent', actionState: 'not_started', verificationState: 'not_started', createdAt: now() };
       this.store.put('decision_identity', { id: decision.id, ...connectionIdentity(connection), binding: identity,
@@ -159,7 +162,7 @@ export class Decisions {
       if (command.choice === 'approve') this.assertIdentity(decision, run, thread);
       if (command.grantDuration === 'conversation_exact') {
         const identity = this.store.require('decision_identity', decision.id);
-        if (thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', t('serverchat.decisions.noPersistentGrant'), 400);
+        if (decision.exactOnly || thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', t('serverchat.decisions.noPersistentGrant'), 400);
         const grant = { id: id('grant'), threadId: thread.id, scopeFingerprint: identity.scopeFingerprint,
           state: 'active', authorityEpoch: 1, expiresAt: this.clock() + 3_600_000, maxUses: 10, used: 0, createdAt: now() };
         this.store.put('decision_grant', grant); decision.grantId = grant.id;
@@ -186,7 +189,7 @@ export class Decisions {
   }
 
   assertIdentity(decision, run, thread) {
-    const connection = this.store.require('connection', run.connectionId), stored = this.store.get('decision_identity', decision.id);
+    const connection = targetFor(this.store, run), stored = this.store.get('decision_identity', decision.id);
     const matches = stored?.binding ? canonical(stored.binding) === canonical(connectionBinding(connection))
       : stored ? stored.connectionId === connection.id && stored.url === connection.url
         && stored.credentialRef === (connection.credentialRef || null) && stored.credentialVersion === (connection.credentialVersion || 0)

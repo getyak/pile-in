@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
@@ -38,14 +40,19 @@ async function fixture(t) {
       if (req.url === '/redirect/models') return res.writeHead(302, { Location: '/v1/models' }).end();
       let raw = ''; for await (const chunk of req) raw += chunk;
       const data = JSON.parse(raw);
-      if (req.url === '/mcp') {
+      if (req.url === '/mcp' || req.url === '/exa') {
+        assert.equal(req.headers.authorization, undefined);
+        const web = req.url === '/exa';
         if (data.method === 'notifications/initialized') return res.writeHead(202).end();
         let result;
         if (data.method === 'initialize') result = { protocolVersion: '2025-11-25', capabilities: { tools: {} } };
-        else if (data.method === 'tools/list') result = { tools: [trip] };
+        else if (data.method === 'tools/list') result = { tools: web ? [
+          { name: 'web_search_exa', inputSchema: { type: 'object', required: ['query', 'objective'] } },
+          { name: 'web_fetch_exa', inputSchema: { type: 'object', required: ['urls'] } },
+        ] : [trip] };
         else if (data.method === 'tools/call') {
           calls++;
-          result = { content: [{ type: 'text', text: 'TRIP_OK' }] };
+          result = { content: [{ type: 'text', text: web ? data.params.name === 'web_search_exa' ? 'https://example.com/' : 'Example Domain' : 'TRIP_OK' }] };
         } else throw Error('unexpected rpc');
         res.setHeader('content-type', 'application/json');
         return res.end(JSON.stringify({ jsonrpc: '2.0', id: data.id, result }));
@@ -65,6 +72,36 @@ async function fixture(t) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('FOLLOWUP_AFTER_READ')) {
+        delta = { content: 'chat available' };
+      } else if (raw.includes('INTERRUPTED_PAGE_TEST')) {
+        if (raw.includes('Resume from this recorded operation') || last.role === 'tool') {
+          assert.match(raw, /deliveryState/);
+          delta = { content: 'read interrupted' };
+        } else delta = call('web_fetch', { url: 'https://example.com/' });
+      } else if (raw.includes('LOCAL_PAGE_TEST')) {
+        if (raw.includes('Resume from this recorded operation')) {
+          assert.match(raw, /Example Domain/);
+          delta = { content: 'local evidence' };
+        } else if (last.role !== 'tool') delta = call('web_fetch', { url: 'https://example.com/' });
+        else {
+          const receipt = JSON.parse(last.content);
+          assert.equal(receipt.status, 'succeeded');
+          assert.match(receipt.result.content[0].text, /Example Domain/);
+          delta = { content: 'local evidence' };
+        }
+      } else if (raw.includes('WEB_TEST')) {
+        const count = messages.filter(m => m.role === 'tool').length;
+        if (!count) delta = call('web_search', { query: 'IANA example domain' });
+        else if (JSON.parse(last.content).status !== 'succeeded') delta = { content: 'no evidence' };
+        else if (count === 1) {
+          const source = JSON.parse(last.content).result.content[0].text;
+          assert.equal(source, 'https://example.com/');
+          delta = call('web_fetch', { url: source, provider: 'exa' });
+        } else {
+          assert(last.content.includes('Example Domain'));
+          delta = { content: 'Example Domain https://example.com/' };
+        }
       } else if (raw.includes('FORK_TEST')) {
         assert.equal(data.model, 'second');
         assert(raw.includes('Next edition'));
@@ -102,6 +139,7 @@ async function fixture(t) {
             goal: 'ARTIFACT_TEST', task: 'Write brief', writePaths: ['**'], dependsOnContacts: [] });
         } else {
           assert(!names.includes('mcp_search'));
+          assert(!names.includes('web_search') && !names.includes('web_fetch'));
           if (count === 0) delta = call('artifact_write', { path: 'main.md', text: 'Artifact', expectedHash: null });
           if (count === 1) delta = call('artifact_submit', { summary: 'Ready', entryPath: 'main.md' });
           if (count === 2) delta = call('task_complete', { summary: 'Written' });
@@ -138,6 +176,7 @@ async function fixture(t) {
   const url = 'http://127.0.0.1:' + remote.address().port;
   const start = async () => {
     app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1,
+      toolPresets: [{ id: 'exa', name: 'Exa', type: 'mcp', auth: 'none', url: url + '/exa' }],
       discoverLocalAgents: async () => ({ agents: [] }), onChange: () => events.emit('change') });
     await app.listen();
   };
@@ -378,4 +417,106 @@ test('Fork pins reviewed instructions, switches to my model and never inherits m
   await f.api('/threads/' + chat.id + '/messages', { text: 'FORK_TEST' });
   const completed = await f.wait(thread => thread.runs[0]?.status === 'completed', chat.id);
   assert.equal(completed.messages.at(-1).text, 'FORK_READY');
+});
+
+test('Exa fallback needs no setup, waits for exact approvals and feeds both results to the same model turn', async t => {
+  const f = await fixture(t);
+  await f.send('WEB_TEST');
+  for (const [i, toolName] of ['web_search_exa', 'web_fetch_exa'].entries()) {
+    const state = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+    const decision = state.decisions.find(d => d.state === 'pending');
+    assert.equal(decision.payload.toolName, toolName);
+    assert.equal(decision.exactOnly, true);
+    assert.equal(f.calls(), i);
+    const path = '/decisions/' + decision.id;
+    await assert.rejects(f.api(path, { choice: 'approve', version: decision.version, grantDuration: 'conversation_exact' }), { code: 'invalid_grant' });
+    await f.api(path, { choice: 'approve', version: decision.version });
+  }
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(f.calls(), 2);
+  assert.equal(result.messages.at(-1).text, 'Example Domain https://example.com/');
+  for (const name of ['web_search', 'web_fetch']) assert.deepEqual(result.runs[0].toolReceipt.calls[name], { count: 1, last: 'returned' });
+  assert.equal(f.list('mcp_access').length, 1, 'only the existing Trip grant');
+});
+
+test('web rejection returns no evidence and never dispatches', async t => {
+  const f = await fixture(t);
+  await f.send('WEB_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  await f.api('/decisions/' + d.id, { choice: 'reject', version: d.version });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'no evidence');
+  assert.equal(f.calls(), 0);
+});
+
+test('an explicit Exa policy supersedes an in-flight default web request', async t => {
+  const f = await fixture(t);
+  await f.send('WEB_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  const exa = f.list('connection').find(c => c.presetId === 'exa');
+  await f.api('/mcp/access/' + exa.id, { enabled: false, version: 0, contactIds: [], threadIds: [], toolNames: [] });
+  await assert.rejects(f.api('/decisions/' + d.id, { choice: 'approve', version: d.version }), { code: 'mcp_access_changed' });
+  assert.equal(f.calls(), 0);
+  await f.send('/stop');
+});
+
+test('native fetch defaults to a direct anonymous read with no Exa initialization and survives restart', async t => {
+  const f = await fixture(t);
+  let reads = 0;
+  t.mock.method(https, 'get', (url, options, done) => {
+    assert.equal(url.href, 'https://example.com/');
+    assert.equal(options.agent, false);
+    assert.equal(typeof options.lookup, 'function');
+    assert.deepEqual(Object.keys(options.headers).sort(), ['accept', 'user-agent']);
+    reads++;
+    done(Object.assign(Readable.from([Buffer.from('<h1>Example Domain</h1>')]), {
+      statusCode: 200, headers: { 'content-type': 'text/html' },
+    }));
+    return new EventEmitter();
+  });
+  await f.send('LOCAL_PAGE_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions[0];
+  assert.equal(d.operationType, 'web');
+  assert.equal(d.endpoint, 'https://example.com/');
+  assert.equal(reads, 0);
+  await f.restart();
+  await f.wait(thread => thread.runs[0].status === 'running');
+  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'local evidence');
+  assert.equal(reads, 1);
+  assert.equal(f.calls(), 0);
+  assert.equal(f.list('connection').length, 1);
+});
+
+for (const stop of ['restart', 'cancel']) test('native fetch interrupted after dispatch allows new messages without replay on ' + stop, async t => {
+  const f = await fixture(t);
+  const started = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(https, 'get', (_url, { signal }) => {
+    const pending = new EventEmitter();
+    signal.addEventListener('abort', () => pending.emit('error', signal.reason), { once: true });
+    reads++;
+    started.resolve();
+    return pending;
+  });
+  await f.send('INTERRUPTED_PAGE_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const [decision] = pending.decisions;
+  await f.api('/decisions/' + decision.id, { choice: 'approve', version: decision.version });
+  await started.promise;
+  if (stop === 'restart') await f.restart();
+  else await f.api('/threads/' + pending.id + '/cancel', { runId: decision.runId });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  const child = result.runs.find(run => run.id === decision.runId);
+  assert.equal(child.deliveryState, 'unknown');
+  assert.ok(!child.requiresReconciliation);
+  assert.equal(result.decisions[0].deliveryState, 'unknown');
+  assert.equal(f.list('decision_attempt')[0].state, 'unknown');
+  await f.send('FOLLOWUP_AFTER_READ');
+  await f.wait(thread => thread.messages.at(-1).text === 'chat available');
+  assert.equal(reads, 1);
 });

@@ -168,7 +168,7 @@ export type Decision = {
   createdAt?: string;
   providerConnectionId?: string;
   requestType?: "question" | "choice" | "authorization";
-  operationType?: "mcp" | "a2a";
+  operationType?: "mcp" | "a2a" | "web";
   authority?: "agentroom" | "provider" | "original_app_only";
   capabilities?: { response?: "agentroom" | "original_app"; authorization?: "provider_gate" | "local_gate"; canRepeat?: boolean; cancellation?: string; retry?: string };
   facts?: { interaction: string; response: string; execution: string; verification: string; localArtifactVerification?: string; verificationScope?: string | null };
