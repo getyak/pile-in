@@ -563,6 +563,59 @@ test('revoking a trusted peer stops its queued tool request before the executor'
   assert.equal(f.calls(), 0);
 });
 
+test('a trusted peer cannot select native text mode for a local agent', async t => {
+  const f = await fixture(t);
+  const invite = await enable(f, { trustedPeerAddresses: ['127.0.0.1'] });
+  const params = deviceMessage('invalid-native-target', 'hello');
+  params.message.metadata = { nativeDirectText: true };
+  assert.equal((await deviceRPC(invite, f.contact.id, 'message/send', params)).status, 409);
+  assert.equal(f.host.store.list('shared_task').length, 0);
+});
+
+test('trusted desktop DMs to native services preserve literal text on both hops', async t => {
+  const f = await fixture(t);
+  const connection = f.host.store.put('connection', { id: 'native_dm', name: 'Synthetic', type: 'a2a', url: 'http://127.0.0.1:1/a2a/bot' });
+  f.host.store.put('native_service_source', { id: connection.id, identity: connectionIdentity(connection), status: 'ready', service: 'muse' });
+  await f.api(f.host, '/contacts');
+  const contactId = 'connection_native_dm';
+  const sent = [];
+  const literal = '{"request":"do not unwrap","action":"reply","text":"example"}';
+  f.host.worker.callRPC = async (target, method, params) => {
+    assert.equal(method, 'message/send');
+    assert.equal(target.id, connection.id);
+    sent.push(params.message);
+    return { kind: 'message', role: 'agent', messageId: 'reply', parts: [{ kind: 'text', text: literal }] };
+  };
+  const invite = await enable(f, { contactIds: [contactId], trustedPeerAddresses: ['127.0.0.1'] });
+  const enrolled = await f.api(f.peer, '/nodes/connect', invite);
+  const contact = (await f.api(f.peer, '/contacts')).body.contacts.find(c => c.binding?.connectionId === enrolled.body.connections[0].id);
+  const chat = (await f.api(f.peer, '/chats', { kind: 'direct', memberIds: [contact.id], clientId: 'native-peer-chat' })).body;
+  const send = async (input) => {
+    const turn = sent.length;
+    const body = { ...input, clientId: `native-peer-turn-${turn}` };
+    const accepted = await f.api(f.peer, `/threads/${chat.id}/messages`, body);
+    assert.ok(accepted.status < 300);
+    const completed = await until(() => {
+      const thread = f.peer.store.require('thread', chat.id);
+      return thread.runs[turn]?.finishedAt && thread;
+    });
+    assert.equal(completed.runs[turn].status, 'completed', completed.runs[turn].error);
+    assert.equal(completed.messages.at(-1).text, literal);
+    assert.equal(sent.length, turn + 1);
+    assert.equal(sent[turn].metadata, undefined);
+    return completed;
+  };
+  await send({ text: '你好' });
+  const second = await send({ text: literal });
+  assert.deepEqual(sent.map(item => item.parts), [[{ kind: 'text', text: '你好' }], [{ kind: 'text', text: literal }]]);
+  assert.deepEqual(second.runs[1].inputReceipt.messageIds, [second.runs[1].messageId]);
+  const third = await send({ text: 'x'.repeat(29_999), replyTo: second.messages.at(-1).id, attachments: [{ name: 'notes.txt', text: 'explicit material' }] });
+  const text = sent[2].parts[0].text;
+  assert.ok(text.includes(literal) && text.includes('explicit material') && !text.includes('你好'));
+  assert.equal(third.runs[2].inputReceipt.messageIds.length, 2);
+  assert.equal(f.host.store.list('shared_task').length, 3);
+});
+
 test('trusted peers forward a source-owned service through its original connection exactly once', async t => {
   const f = await fixture(t);
   const saved = await f.api(f.host, '/connections', {

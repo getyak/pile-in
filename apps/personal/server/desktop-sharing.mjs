@@ -74,6 +74,11 @@ export class DesktopSharing {
     const connection = this.store.get('connection', binding.connectionId);
     return trusted && connection && (connection.type === 'a2a' || connection.type === 'mcp' && contact.chatBackend) ? 'tools' : 'source';
   }
+  nativeDirect(contact) {
+    if (!contact?.discovered || contact.binding?.type !== 'connection') return false;
+    const connection = this.store.get('connection', contact.binding.connectionId);
+    return Boolean(connection && nativeSource(this.store, connection));
+  }
   shareIdentity(contact) {
     if (!this.shareable(contact) || this.access(contact, true) !== 'tools') return undefined;
     const binding = contact.binding;
@@ -357,6 +362,7 @@ export class DesktopSharing {
             const deviceAccess = this.access(c, Boolean(grant) || trusted(latest.config));
             return { id: c.id, name: c.name, description: c.description, agentInfo: publicAgentInfo(c.agentInfo), ...(includeAppearance ? { appearance: sharedAppearance(c) } : {}),
               url: `${origin}/agents/${c.id}`, taskIdScheme: 'messageId',
+              ...(deviceAccess === 'tools' && !grant && this.nativeDirect(c) ? { nativeDirectText: true } : {}),
               deviceAccess, availability: deviceAccess === 'source' ? 'unsupported' : c.availability === 'ready' ? 'configured' : c.availability,
               activity: { running: runs.filter(r => ['running', 'verifying'].includes(r.status)).length, waiting: runs.filter(r => r.status === 'needs_input').length } };
           }) });
@@ -403,7 +409,18 @@ export class DesktopSharing {
       const scope = this.scopeFor(latest.grant, contact);
       const access = contact ? this.access(contact, Boolean(scope) || trusted(latest.config)) : 'source';
       if (access === 'source') fail(409, 'contact_unavailable', t('serverconnect.sharing.contactUnavailable'));
-      const { request: userRequest, content, legacyToolRounds } = access === 'tools' ? dispatchContext(message.parts)
+      // The marker is outside the text so a pasted JSON example remains literal.
+      const nativeDirectText = message.metadata?.nativeDirectText === true;
+      if (nativeDirectText && (latest.grant || access !== 'tools' || !this.nativeDirect(contact) || message.parts.length !== 1)) {
+        fail(409, 'contact_unavailable', t('serverconnect.sharing.contactUnavailable'));
+      }
+      const plain = message.parts[0].text;
+      if (nativeDirectText && plain.length > 100_000) fail(413, 'request_too_large', t('serverconnect.sharing.messageTooLarge'));
+      // The ordinary composer validates up to 30k characters. A formatted turn
+      // with explicit reference material can be larger, so store it as one text attachment.
+      const { request: userRequest, content, legacyToolRounds } = nativeDirectText
+        ? (plain.length <= 30_000 ? { request: plain, content: '' } : { request: '', content: plain })
+        : access === 'tools' ? dispatchContext(message.parts)
         : { request: '请以你的 Agent 身份回复对方提供的对话。只使用所附内容，不读取这台机器的其他聊天或记忆。', content: message.parts.map(p => p.text).join('\n\n') };
       const task = this.store.transaction(() => {
         // Discovery yielded: a duplicate may already have committed.
@@ -422,7 +439,7 @@ export class DesktopSharing {
         this.store.put('thread', thread);
         const accepted = this.messenger.appendMessage(thread, { text: userRequest, attachments }, this.validateInput);
         if (access === 'tools') {
-          accepted.runs[0].deviceToolGrant = scope ? { grantId: latest.grant.id, version: scope.version, address } : { version: latest.config.toolGrantVersion, address };
+          accepted.runs[0].deviceToolGrant = scope ? { grantId: latest.grant.id, version: scope.version, address } : { version: latest.config.toolGrantVersion, address, ...(nativeDirectText ? { nativeDirectText } : {}) };
           this.store.put('thread', accepted);
         }
         return this.store.put('shared_task', { id: taskId, messageId: message.messageId, generation, contactId, contactName: contact.name, fingerprint,

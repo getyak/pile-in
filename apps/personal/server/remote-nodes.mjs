@@ -56,6 +56,7 @@ async function inspect(origin, headers) {
       agent.url !== `${origin}/agents/${agent.id}`) throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.agentAddressMismatch'));
     const deviceAccess = manifest.kind === 'desktop' && ['tools', 'chat', 'source'].includes(agent.deviceAccess) ? agent.deviceAccess : undefined;
     return { id: agent.id, name: agent.name, url: agent.url, agentInfo: publicAgentInfo(agent.agentInfo, { source: '来源设备' }), availability: ['configured', 'not_installed', 'login_required', 'unsupported', 'configuration_required'].includes(agent.availability) ? agent.availability : 'unknown', description: typeof agent.description === 'string' ? agent.description.slice(0, 300) : '',
+      ...(deviceAccess === 'tools' && !manifest.scopedInvitation && agent.nativeDirectText === true ? { nativeDirectText: true } : {}),
       deviceAccess, ...(manifest.kind === 'desktop' ? { appearance: readSharedAppearance(agent.appearance) } : {}),
       activity: { running: Math.max(0, Math.min(1000, Number(agent.activity?.running) || 0)), waiting: Math.max(0, Math.min(1000, Number(agent.activity?.waiting) || 0)) } };
   });

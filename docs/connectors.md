@@ -226,4 +226,6 @@ Main waits for the utility to confirm the native instance and connection before 
 
 Ordinary direct chat with a discovered native service sends the current text once. The service maintains its own chat history. An explicit reply includes only the readable quoted text, and an unavailable quote blocks the send. Current text files, explicit memories, configured links and instructions accompany the message when present. Pile In records only the supplied message IDs and treats the service reply as text. These turns do not use Pile In chat tools. Service-native tools and approvals are unchanged.
 
+For a service on another trusted desktop, both apps must support plain text and the sender must refresh the device directory. Scoped invitations and older peers keep their existing protocol.
+
 Other eligible personal A2A chats, including native group chats and linked custom personas, receive the host-mediated chat-tool protocol described in [API contracts](api.md#agent-callable-chat-tools-get-542). Providers must return a strict `tool_call` envelope to use it; merely connecting does not prove the provider follows that protocol. The host validates every call, keeps owner approval for writes and does not transmit its private local tool token. Native task-ledger correlation follows `dispatchMessageId` for each continuation, preserving unknown-result protection.
