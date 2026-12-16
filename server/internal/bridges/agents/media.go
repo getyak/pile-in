@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -30,9 +31,17 @@ func publicMediaIP(ip netip.Addr) bool {
 	return ip.Is4() || netip.MustParsePrefix("2000::/3").Contains(ip)
 }
 
+// Require an absolute HTTP URL with an unambiguous authority. In particular,
+// reject userinfo, escaped hosts, backslashes and scheme-relative URLs before
+// parsing. The separate per-address policy below also applies after DNS.
+var mediaURL = regexp.MustCompile(`(?i)^https?://[^/@%?#\\[:space:]]+([/?#][^\\[:cntrl:]]*)?$`)
+
 func agentMedia(ctx context.Context, baseURL, raw string) (*http.Response, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil || base.Hostname() == "" || base.User != nil {
+		return nil, errMediaOrigin
+	}
+	if !mediaURL.MatchString(raw) {
 		return nil, errMediaOrigin
 	}
 	target, err := url.Parse(raw)

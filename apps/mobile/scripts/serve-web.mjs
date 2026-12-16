@@ -55,7 +55,10 @@ function exportFiles(rootDir) {
       if (entry.isDirectory()) visit(path);
       if (!entry.isFile()) continue;
       files.set(path, path);
-      if (entry.name === "index.html") files.set(dir, path);
+      if (entry.name === "index.html") {
+        files.set(dir, path);
+        files.set(dir + sep, path);
+      }
     }
   }
   visit(rootDir);

@@ -15,6 +15,8 @@ beforeAll(async () => {
   mkdirSync(join(dir, "_expo"));
   writeFileSync(join(dir, "_expo", "a.js"), "console.log(1)");
   if (process.platform !== "win32") symlinkSync(join(dir, "index.html"), join(dir, "shortcut.html"));
+  mkdirSync(join(dir, "docs"));
+  writeFileSync(join(dir, "docs", "index.html"), "docs");
   server = createWebServer(dir);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -31,6 +33,9 @@ describe("serve-web", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/javascript");
     expect(res.headers.get("cache-control")).toContain("immutable");
+  });
+  it.each(["/docs", "/docs/"])("uses the subdirectory index at %s", async path => {
+    expect(await (await fetch(base + path)).text()).toBe("docs");
   });
   it("falls back to index.html for app routes", async () => {
     const res = await fetch(`${base}/inbox/some-room`);

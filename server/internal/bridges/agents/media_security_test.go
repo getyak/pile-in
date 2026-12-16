@@ -33,7 +33,7 @@ func TestAgentMediaScope(t *testing.T) {
 		w.Write([]byte("image"))
 	}))
 	defer agent.Close()
-	for _, raw := range []string{other.URL, agent.URL + "/redirect", "file:///image", "/image"} {
+	for _, raw := range []string{other.URL, agent.URL + "/redirect", "file:///image", "/image", "//example.org/image", "https://user@example.org/image", "https://bad\\host/image", "https://bad%20host/image"} {
 		if resp, err := agentMedia(context.Background(), agent.URL+"/agent", raw); err == nil {
 			resp.Body.Close()
 			t.Error("unapproved media accepted")

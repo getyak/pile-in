@@ -31,3 +31,20 @@ Out of scope:
 ## Supported versions
 
 Pile In is alpha. Fixes land on the main development branch; there are no maintained release branches yet.
+
+## Security regression checks
+
+Before merging changes to agent media or local HTTP serving, check the CodeQL
+annotations for both Go and JavaScript and run these tests from the repository root.
+
+- `(cd server && go test -tags nocrypto ./internal/bridges/agents -run TestAgentMediaScope)`
+  checks direct and redirected destinations with two disposable loopback servers.
+  Only the configured origin can receive a local request. Public address
+  classification uses literals without making Internet requests.
+- `pnpm --filter @agentstudio/mobile test` checks directory indexes, SPA fallback,
+  malformed paths and exclusion of symlinks and files outside the build inventory.
+- `node --test apps/personal/server/local-agents.test.mjs` checks the CLI launch
+  policy. Simulated Windows command selection does not exercise a Windows host.
+
+Record failures on the affected revision. A clean pull request scan only covers
+the diff. Recheck open alerts after the default branch scan completes.
