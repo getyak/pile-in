@@ -97,6 +97,10 @@ function nativeDirectText(store, thread, run, creation, visibleMessages, request
   creation?.options.chatTools?.capture({ thread, run }, messages.flatMap(message => message.chatToolReads || []));
   recordSuppliedMessages(store, thread, run, messages);
 
+  if (run.deviceToolGrant?.nativeDirectText) {
+    // The trusted sender has already formatted only the selected references.
+    return [run.contactSnapshot.instructions, request.text || request.attachments[0].text].filter(Boolean).join('\n\n');
+  }
   const references = [];
   if (quote) references.push('> ' + quote.text.replace(/\r\n?|\n/g, '\n> '));
   for (const { name, text, media } of request.attachments || []) if (!media) references.push(`File: ${name}\n${text}`);
@@ -1290,12 +1294,16 @@ export class PersonalWorker {
     const ordinaryMaterialChat = chatMessage && !acceptedDecision && request?.contactId === 'self' &&
       !thread.taskTeam && tormieOwnerChat(thread);
     const native = nativeSource(this.store, connection);
+    const node = connection.node && this.store.get('remote_node', connection.node.id);
+    const desktopPeer = node?.kind === 'desktop';
+    const nativePeer = desktopPeer && node.agents?.find(agent => agent.id === connection.node.agentId)?.nativeDirectText;
+    const relay = thread.purpose === 'device_request' && run.deviceToolGrant?.nativeDirectText;
+    if (relay && !native && !reconciling) throw new APIError(409, 'native_not_ready', t('serverrun.run.nativeConnectionNotReady'));
     // Keep linked personas, task workflows and already dispatched tool rounds on their original protocol.
-    const plainChat = reconciling ? run.nativePlainText === true : Boolean(native && ordinaryMaterialChat &&
-      run.contactSnapshot.discovered && !run.remoteToolRound && !run.agentSchedule && !run.collaboration && !run.artifactHandoff);
+    const plainChat = reconciling ? run.nativePlainText === true : Boolean(relay || ((native || nativePeer) && ordinaryMaterialChat &&
+      run.contactSnapshot.discovered && !run.remoteToolRound && !run.agentSchedule && !run.collaboration && !run.artifactHandoff));
     let context = !plainChat && !noteAction && !reconciling && !acceptedDecision && run.contactSnapshot
       ? threadContext(this.store, thread, run, this.options.creationService) : acceptedDecision?.payload?.context || null;
-    const desktopPeer = connection.node && this.store.get('remote_node', connection.node.id)?.kind === 'desktop';
     // Desktop peers use the conversation when present and only fall back to sources.
     const peerMaterialsInContext = ordinaryMaterialChat && desktopPeer && context?.messages.some(message => message.id === run.messageId);
     thread = { ...thread, messages: visibleMessages };
@@ -1389,6 +1397,7 @@ export class PersonalWorker {
       let recoveredReceipt = false;
       try {
         result = await this.callA2A(connection, 'message/send', { message: { kind: 'message', role: 'user', messageId: dispatchMessageId,
+          ...(plainChat && nativePeer ? { metadata: { nativeDirectText: true } } : {}),
           parts: [{ kind: 'text', text }, ...binaryParts] }, configuration: { blocking: false } }, signal, dispatchMessageId);
       } catch (error) {
         const canReadReceipt = noteAction || (desktopPeer && transientDeviceTransport(error));
