@@ -272,11 +272,12 @@ try {
   const museChatId = new URL(page.url()).searchParams.get('thread');
   for (let turn = 1; turn <= 2; turn++) {
     const turnMarker = `${marker}_TURN_${turn}`;
-    await page.getByTestId('im-message-input').fill(`合成 Muse 聊天 ${turn} / Synthetic Muse chat ${turnMarker}`);
+    const input = `合成 Muse 聊天 ${turn} / Synthetic Muse chat ${turnMarker}`;
+    await page.getByTestId('im-message-input').fill(input);
     await page.getByTestId('im-send').click();
     let reply;
     await expect.poll(async () => { reply = await api(`/threads/${museChatId}`); return reply.runs[turn - 1]?.status; }, { timeout: 60000 }).toBe('completed');
-    verify(reply.decisions.length === 0 && reply.messages.at(-1).text.startsWith('Muse echo:') && reply.messages.at(-1).text.includes(turnMarker), `Muse chat turn ${turn} returns its actual correlated synthetic reply without approval`);
+    verify(reply.decisions.length === 0 && reply.messages.at(-1).text === `Muse echo: ${input}`, `Muse chat turn ${turn} returns its actual correlated synthetic reply without approval`);
     await expect(page.getByTestId('im-pending-bar')).toHaveCount(0);
   }
   await capture('muse-contact-chat');
