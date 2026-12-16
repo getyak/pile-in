@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { syntheticLocalProbe } from './local-reply.mjs';
 
 // This fixture only implements one-shot exec, never a resumable app-server.
-export async function nativeCodexFixture(directory, { model, reply, expectedText, guest = false }) {
+export async function nativeCodexFixture(directory, { model, reply, expectedText, guest = false }, base = process.env) {
   // Guest execution pins a specific read-only CLI. For a direct message use
   // the same single-turn version as the local registration fixture.
   const version = guest ? '0.163.0' : '1.2.3';
@@ -35,5 +35,15 @@ else if (args.includes('exec')) {
   out({ type: 'turn.completed' });
 } else process.exitCode = 1;
 `, { mode: 0o700 });
-  return { AGENTSTUDIO_CODEX_BIN: command, CODEX_HOME: home };
+  // Keep the test process and real CLI mode untouched. The child must not
+  // inherit an account or route that conflicts with the synthetic file login.
+  const env = { ...base };
+  for (const key of Object.keys(env)) {
+    if (/^(CODEX|OPENAI|CHATGPT|ANTHROPIC|CLAUDE|GEMINI|OPENCODE|PI)_/.test(key)) delete env[key];
+  }
+  for (const agent of ['PI', 'CLAUDE', 'GEMINI', 'OPENCODE']) {
+    env[`AGENTSTUDIO_${agent}_BIN`] = join(directory, `unavailable-${agent}`);
+  }
+  return { ...env, AGENTSTUDIO_CODEX_BIN: command, CODEX_HOME: home,
+    CLAUDE_CONFIG_DIR: join(directory, 'claude'), PI_CODING_AGENT_DIR: join(directory, 'pi') };
 }

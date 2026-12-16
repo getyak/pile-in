@@ -20,9 +20,9 @@ const email = 'native-drafts@example.test';
 const name = 'Native Drafts';
 const synthetic = process.argv.includes('--synthetic');
 const model = synthetic ? 'synthetic-model' : process.env.AGENTROOM_OWNED_WORKSPACE_REAL_MODEL || 'gpt-6.1-sol';
-const cli = synthetic ? await nativeCodexFixture(profile, {
+const launchEnv = synthetic ? await nativeCodexFixture(profile, {
   model, expectedText: 'Join NativeDraft- and 7342 without spaces', reply: 'NativeDraft-7342',
-}) : {};
+}) : process.env;
 
 async function companionPort() {
   const reservation = createServer();
@@ -35,7 +35,7 @@ async function companionPort() {
 async function openDesktop() {
   app = await launchDesktopTest(_electron, {
     args: [resolve(AGENTROOM_NATIVE_ROOT)],
-    env: { ...process.env, ...cli, AGENTSTUDIO_USER_DATA_DIR: profile, AGENTSTUDIO_MOCK_KEYCHAIN: '1',
+    env: { ...launchEnv, AGENTSTUDIO_USER_DATA_DIR: profile, AGENTSTUDIO_MOCK_KEYCHAIN: '1',
       AGENTROOM_FRIENDS_URL: service.origin, AGENTSTUDIO_WORKSPACE: 'personal', TMPDIR: AGENTROOM_EVIDENCE_DIR },
   });
   page = await app.firstWindow();
@@ -133,6 +133,7 @@ try {
     .toMatch(/^(completed|blocked|failed|unknown)$/);
   const delivered = await desktop('/threads/' + firstChat.id);
   assert.equal(delivered.status, 'completed');
+  assert.equal((await readDraft(secondKey)).text, 'A different unsent workspace draft');
   assert.equal(delivered.messages.filter(message => message.role === 'user' && message.text === seed + '.').length, 1);
   assert.ok(delivered.messages.some(message => message.role === 'assistant' && /NativeDraft-7342/.test(message.text)));
   assert.ok(delivered.runs.some(run => run.status === 'completed' && run.localAgentId === 'codex' && run.executionSnapshot?.model === model));

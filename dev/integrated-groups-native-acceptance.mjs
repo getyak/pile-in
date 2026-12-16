@@ -12,12 +12,13 @@ if (!root) throw new Error('Set managed AGENTROOM_EVIDENCE_DIR');
 const real = process.argv.includes('--real'), publicTest = process.argv.includes('--public');
 const output = await mkdtemp(join(root, real ? 'native-real-' : 'native-synthetic-'));
 const env = cleanDesktopTestEnv({ ...process.env, AGENTSTUDIO_USER_DATA_DIR: join(output, 'profile'), AGENTSTUDIO_MOCK_KEYCHAIN: '1', AGENTROOM_AUTO_GROUP_NETWORK: publicTest ? '1' : '0', AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_CLAUDE_BIN: '/missing-play-claude', AGENTSTUDIO_PI_BIN: '/missing-play-pi' });
-if (!real) Object.assign(env, await nativeCodexFixture(output, {
+const welcome = '合成原生验收：欢迎加入群聊，一起想个有趣的小点子。';
+const launchEnv = real ? env : await nativeCodexFixture(output, {
   model: 'synthetic-model',
   guest: true,
   expectedText: '请用一句中文欢迎我',
-  reply: JSON.stringify({ action: 'reply', text: '合成原生验收：欢迎加入群聊，一起想个有趣的小点子。' }),
-}));
+  reply: JSON.stringify({ action: 'reply', text: welcome }),
+}, env);
 let app, page, browser, guest, priorClipboard, invitation; const checks = [], polls = [];
 const report = { realCLI: real, publicTest, syntheticInputsOnly: true, checks, polls, status: 'running' };
 const save = () => writeFile(join(output, 'receipt.json'), JSON.stringify(report, null, 2));
@@ -28,7 +29,7 @@ const request = async (path, body) => page.evaluate(async ({ path, body }) => {
 }, { path, body });
 try {
   const packaged = process.env.AGENTROOM_TEST_EXECUTABLE;
-  app = await launchDesktopTest(_electron, { executablePath: packaged || require('electron'), args: packaged ? [] : [resolve('apps/desktop')], env, timeout: 30000 });
+  app = await launchDesktopTest(_electron, { executablePath: packaged || require('electron'), args: packaged ? [] : [resolve('apps/desktop')], env: launchEnv, timeout: 30000 });
   if (!real) app.process().stderr?.on('data', bytes => { void appendFile(join(output, 'electron-startup.log'), bytes); });
   await writeFile(join(output, 'native-state.json'), JSON.stringify(await app.evaluate(({ app, BrowserWindow }) => ({ ready: app.isReady(), windows: BrowserWindow.getAllWindows().map(win => ({ id: win.id, url: win.webContents.getURL() })) })), null, 2));
   page = await app.firstWindow(); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1240, height: 900 }));
@@ -85,6 +86,7 @@ try {
   await expect.poll(async () => { const current = await request(`/playrooms/${room.id}`); return current.jobs[0]?.status; }, { timeout: real ? 120000 : 20000, intervals: [200, 1000] }).toBe('completed');
   const answered = await request(`/playrooms/${room.id}`); const reply = answered.messages.at(-1);
   assert.ok(reply?.role === 'assistant' && reply.text.trim(), 'Assistant did not publish a response');
+  if (!real) assert.equal(reply.text, welcome);
   await expect(guest.getByTestId('im-timeline')).toContainText(reply.text, { timeout: publicTest ? 30000 : 5000 });
   await guest.screenshot({ path: join(output, 'guest-room.png'), fullPage: true }); await page.screenshot({ path: join(output, 'native-owner-room.png') });
   await check(real ? 'actual configured Codex produces a reply through the restricted native executor' : 'synthetic CLI completes native-to-guest message transport');
