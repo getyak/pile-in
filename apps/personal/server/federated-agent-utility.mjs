@@ -1,3 +1,4 @@
+import { forkRuntimes } from './agent-forks.mjs';
 import { CallerFolders } from './caller-folder.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { hasControlCharacters } from './message-control.mjs';
@@ -47,7 +48,6 @@ const profileContact = contact => contact?.kind === 'agent' && contact.added !==
 const profileNames = profile => profile.names ?? profile.agents.map(({ name }) => name);
 const identityStates = ['pending', 'approved', 'rejected', 'conflict'];
 const retryableCallStates = ['pending', 'allowed', 'running', 'unknown'];
-const templateRuntimes = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
 
 function extendsDirectory(previous, incoming) {
   if (previous.cards.length !== incoming.cards.length) return false;
@@ -669,14 +669,6 @@ export class FederatedAgentUtility {
       cards: selected ? profile.cards.filter(card => selected.has(card.id)) : profile.cards };
   }
 
-  #templateRuntimes() {
-    return Object.entries(templateRuntimes).flatMap(([id, name]) => {
-      const contact = this.store.get('contact', `agent_${id}`);
-      return contact?.kind === 'agent' && contact.binding?.type === 'local' && contact.binding.localAgentId === id && contact.availability === 'ready' && contact.profile?.agentId === id
-        ? [{ id, name }] : [];
-    });
-  }
-
   #importTemplate(owner, scope, input) {
     const { channel, scopeKey } = this.#deviceScope(owner, scope);
     const hasDirectory = input && Object.hasOwn(input, 'workingProjectId');
@@ -684,7 +676,7 @@ export class FederatedAgentUtility {
         (hasDirectory && (typeof input.workingProjectId !== 'string' || !/^project_[a-f0-9-]{36}$/.test(input.workingProjectId))) || !localRequestId(input.requestId) || !token(input.publicationId) ||
         typeof input.targetKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.targetKey) || typeof input.name !== 'string' ||
         typeof input.templateKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.templateKey) ||
-        !input.name.trim() || input.name.length > 80 || /[\u0000-\u001f\u007f]/u.test(input.name) || typeof input.localAgentId !== 'string' || !Object.hasOwn(templateRuntimes, input.localAgentId) ||
+        !input.name.trim() || input.name.length > 80 || /[\u0000-\u001f\u007f]/u.test(input.name) || typeof input.localAgentId !== 'string' || !/^(codex|claude|pi|model_[a-f0-9-]{36})$/.test(input.localAgentId) ||
         !Array.isArray(input.files) || !input.files.length || input.files.length > shareableIdentityPaths.length) throw invalid();
     const seen = new Set();
     const files = input.files.map(file => {
@@ -707,8 +699,8 @@ export class FederatedAgentUtility {
         if (!original) throw new APIError(409, 'agent_template_changed', t('serverconnect.federated.templateChanged'));
         return { path: original.path, text: original.text };
       });
-      if (!this.#templateRuntimes().some(option => option.id === localAgentId)) throw new APIError(409, 'local_agent_unavailable', t('serverconnect.federated.localRunnerRequired'));
-      return this.application.createAgentFromTemplate({ name, localAgentId, files: revisions, ...directory });
+      if (!forkRuntimes(this.store).some(option => option.id === localAgentId)) throw new APIError(409, 'local_agent_unavailable', t('serverconnect.federated.localRunnerRequired'));
+      return this.application.createAgentFromTemplate({ name, localAgentId, files: revisions, origin: { name: target.card.name, version: input.templateKey, linked: false }, ...directory });
     });
     this.host.options.onChange?.({ contactId: result.contactId });
     return result;
@@ -956,7 +948,7 @@ export class FederatedAgentUtility {
       (!selectedTarget || entry.targetKey === selectedTarget)).slice(0, 30).map(entry => ({ ...entry.proposal, targetKey: entry.targetKey,
         sentAt: entry.sentAt, state: entry.receipt?.state ?? (this.clock() - entry.createdAt > 86_400_000 ? 'expired' : null) }));
     const templateOptions = cards.some(card => card.allowTemplateImport && (!selectedTarget || card.targetKey === selectedTarget))
-      ? { templateRuntimes: this.#templateRuntimes() } : {};
+      ? { templateRuntimes: forkRuntimes(this.store) } : {};
     if (selectedTarget) return { ready: true, cards: cards.filter(card => card.targetKey === selectedTarget), outgoing, ...templateOptions,
       candidates: [], shared: null, requests: [], grants: [], artifacts: [], identityOutbox, identityRequests: [] };
     const contextRoomId = groupRoomId ?? scope.roomId;

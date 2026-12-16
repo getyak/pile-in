@@ -80,6 +80,18 @@ try {
   await page.getByTestId('im-agent-card-details-toggle').evaluate(summary => summary.blur());
   await page.screenshot({ path: join(output, 'remote-card-desktop.png') });
   await page.getByTestId('im-contact-business-card').screenshot({ path: join(output, 'business-card.png') });
+  if (!native) {
+    await page.getByTestId('im-contact-fork').click();
+    await expect(page.getByTestId('agent-fork-create')).toBeEnabled();
+    await expect(page.getByTestId('agent-fork-runtime')).toHaveCount(0);
+    await page.getByTestId('agent-fork-name').fill('Linked QA');
+    await page.getByTestId('agent-fork-create').click();
+    await expect(page.getByTestId('im-chat-info')).toContainText('Linked QA');
+    const linked = peer.store.list('contact').find(c => c.forkOrigin?.linked);
+    expect(linked.binding).toEqual({ type: 'connection', connectionId: added.connections[0].id });
+    expect(peer.store.list('connection')).toHaveLength(1);
+    await open();
+  }
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.getByTestId('im-contact-business-card').screenshot({ path: join(output, 'business-card-dark.png') });
   await page.emulateMedia({ colorScheme: 'light', contrast: 'more' });
@@ -148,6 +160,25 @@ try {
     await expect(ownerPage.getByTestId('im-agent-card-quota')).toContainText('ChatGPT Pro');
     await expect(ownerPage.getByTestId('im-agent-card-quota')).toContainText('7 天剩余 64%');
     await expect(ownerPage.getByTestId('im-agent-card-meter')).toHaveCount(1);
+    await api(host, '/contacts/agent_codex/workspace', { path: 'SOUL.md', text: '先核对来源，再写出结论。', expectedRevision: 0, clientId: 'fork-soul-fixture' });
+    await api(host, '/contacts/agent_codex/workspace', { path: 'AGENTS.md', text: '引用原始资料，并保留原文链接。', expectedRevision: 0, clientId: 'fork-guide-fixture' });
+    host.store.put('dsh_profile', { id: 'model_12345678-1234-1234-1234-123456789012', model: 'DeepSeek Chat', provider: 'deepseek' });
+    await ownerPage.getByTestId('im-contact-business-card').screenshot({ path: join(output, 'fork-card.png') });
+    await ownerPage.getByTestId('im-contact-fork').click();
+    await ownerPage.getByTestId('agent-fork-name').fill('研究搭档');
+    await ownerPage.getByTestId('agent-fork-runtime').click();
+    await ownerPage.getByTestId('im-agent-profile').screenshot({ path: join(output, 'fork-connection.png') });
+    await ownerPage.getByTestId('agent-fork-runtime-model_12345678-1234-1234-1234-123456789012').click();
+    await expect(ownerPage.getByTestId('agent-fork-runtime')).toContainText('DeepSeek Chat');
+    await expect(ownerPage.getByTestId('agent-fork-runtime')).toBeFocused();
+    await ownerPage.getByTestId('agent-fork-files').click();
+    await ownerPage.getByTestId('agent-fork-file-AGENTS.md').uncheck();
+    await ownerPage.getByTestId('im-agent-profile').screenshot({ path: join(output, 'fork-files.png') });
+    await ownerPage.keyboard.press('Escape');
+    await expect(ownerPage.getByTestId('agent-fork-files')).toBeFocused();
+    await expect(ownerPage.getByTestId('agent-fork-name')).toHaveValue('研究搭档');
+    await ownerPage.getByTestId('im-agent-profile').screenshot({ path: join(output, 'fork-setup.png') });
+    await ownerPage.getByTestId('agent-fork-back').click();
     await ownerPage.getByTestId('im-contact-share').click();
     await expect(ownerPage.getByTestId('im-agent-sharing')).toBeVisible();
     await ownerPage.getByTestId('personal-modal-close').click();
@@ -166,6 +197,24 @@ try {
     expect(await settings.evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
     await settings.getByTestId('im-agent-card').screenshot({ path: join(output, 'agent-settings-card.png') });
     await ownerPage.getByTestId('personal-modal-close').click();
+    await ownerPage.getByTestId('im-agent-profile-open').click();
+    await ownerPage.screenshot({ path: join(output, 'fork-profile-mobile.png') });
+    await ownerPage.getByTestId('agent-fork-open').click();
+    await ownerPage.getByTestId('agent-fork-name').fill('研究搭档');
+    await ownerPage.getByTestId('agent-fork-files').click();
+    await ownerPage.getByTestId('agent-fork-file-AGENTS.md').uncheck();
+    await ownerPage.getByTestId('agent-fork-back').click();
+    await ownerPage.screenshot({ path: join(output, 'fork-setup-mobile.png') });
+    expect(await settings.evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
+    await ownerPage.emulateMedia({ colorScheme: 'dark' });
+    await ownerPage.screenshot({ path: join(output, 'fork-dark.png') });
+    await ownerPage.getByTestId('agent-fork-create').click();
+    await expect(ownerPage.getByTestId('im-chat-info')).toContainText('研究搭档');
+    const copies = host.store.list('contact').filter(item => item.forkOrigin);
+    expect(copies).toHaveLength(1);
+    expect((await api(host, '/contacts/' + copies[0].id + '/workspace')).files.map(file => file.path)).toEqual(['SOUL.md']);
+    await ownerPage.getByTestId('im-chat-info').click();
+    await expect(ownerPage.getByTestId('agent-fork-origin')).toContainText('Codex');
     await ownerPage.close();
 
     for (const audience of ['friend', 'public']) {

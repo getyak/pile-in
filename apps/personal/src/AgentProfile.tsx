@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Clock3, FolderOpen, GitFork, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
@@ -8,8 +8,10 @@ import { ContactStatusDetails } from "./ContactStatusDetails";
 import type { AgentControl, AgentGoal, AgentSchedule } from "./agent-control-types";
 import type { Contact } from "./types";
 import "./agent-profile.css";
+import "./agent-fork.css";
 import antigravityIcon from "@agentstudio/brand/assets/antigravity.png";
 import { isGeminiCli } from "./google-agents";
+import { AgentFork, canForkAgent } from "./AgentFork";
 import { AgentCard } from "./AgentCard";
 import { ContactLabels, contactLabelTarget } from "./ContactLabels";
 import { AgentOriginTag } from "./AgentOriginTag";
@@ -36,13 +38,24 @@ const formatDate = (value: string, timeZone?: string) => {
   catch { return new Date(value).toLocaleString("zh-CN"); }
 };
 
-export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, onAntigravity, initialRunsOpen = false }: {
+export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, onAntigravity, initialRunsOpen = false }: {
+  initialFork?: boolean;
+  onForked: (id: string) => void;
   onAntigravity?: () => void;
   contact: Contact; onClose: () => void; onEdit: () => void; onChanged: () => Promise<void>; onOpenThread: (id: string) => void; pendingApprovals: number; onApprovals: () => void; onShare?: () => void; onGroupShare?: () => void; onWorkingDirectoryChanged?: () => void; initialRunsOpen?: boolean;
 }) {
   useI18n();
   const description = contact.card?.description ?? contactDescription(contact);
   const workspace = contact.kind === "agent" && contact.binding?.type === "local" && !contact.systemRole && contact.added !== false;
+  const linked = contact.connectionType === "a2a";
+  const canFork = canForkAgent(contact);
+  const [forkOpen, setForkOpen] = useState(Boolean(initialFork && canFork));
+  const forkButton = useRef<HTMLButtonElement>(null);
+  const forkSaving = useRef(false);
+  const restoreFork = useRef(false);
+  useLayoutEffect(() => {
+    if (!forkOpen && restoreFork.current) { forkButton.current?.focus(); restoreFork.current = false; }
+  }, [forkOpen]);
   const workingDirectoryPath = desktopBridge()?.chooseExecutionProject && supportsWorkingDirectory(contact) ? `/contacts/${contact.id}/working-directory` : undefined;
   const workingDirectory = useWorkingDirectory(workingDirectoryPath,
     contact.binding?.type === "local" ? contact.binding.localAgentId : undefined, onWorkingDirectoryChanged);
@@ -151,15 +164,27 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
     finally { if (mounted.current) setChangingVisibility(false); }
   };
 
-  return <Modal title={contact.kind === "agent" ? t("messenger.contact.agentSettings") : t("messenger.contact.infoTitle")} onClose={onClose} className="im-dialog im-agent-dialog">
+  const title = forkOpen ? t(linked ? "agentprofile.fork.linked" : "agentprofile.fork.title")
+    : contact.kind === "agent" ? t("card.title.card") : t("messenger.contact.infoTitle");
+  return <Modal title={title} onClose={() => { if (!forkSaving.current) onClose(); }} className="im-dialog im-agent-dialog">
     <article className="im-agent-profile profile-card-surface" data-testid="im-agent-profile" data-contact-id={contact.id}>
+      {forkOpen && <AgentFork contact={contact} saving={forkSaving} onBack={() => initialFork ? onClose() : setForkOpen(false)} onCreated={onForked} />}
+      <div hidden={forkOpen}>
       <header className="im-agent-profile-identity profile-card-header" hidden={soulEditing}>
         <AgentCardIdentity contact={ownedAgentCardPortrait(contact)} description={description}>
           <div className="im-agent-profile-name"><AgentOriginTag origin={contact.agentOrigin} deviceName={contact.presence?.deviceName} /><span className="im-agent-profile-handle">@{contact.handle}</span></div>
           <ContactStatusDetails contact={contact} />
+          {contact.forkOrigin && <div className="fork-lineage" data-testid="agent-fork-origin"><GitFork size={13} />
+            {t(contact.forkOrigin.linked ? "agentprofile.fork.uses" : "agentprofile.fork.from", { name: contact.forkOrigin.name })}</div>}
           <ContactLabels agents target={contactLabelTarget(contact.id)} />
         </AgentCardIdentity>
-        {onShare && <button className="im-secondary im-agent-share-button" type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={14} aria-hidden="true" />{t("agentprofile.action.share")}</button>}
+        {(onShare || canFork) && <div className="profile-quick-actions">
+          {canFork && <button className="profile-fork" type="button" ref={forkButton} data-testid="agent-fork-open" disabled={!!busy}
+            onClick={() => { restoreFork.current = true; setForkOpen(true); }}>
+            <GitFork size={16} aria-hidden="true" />{t(linked ? "agentprofile.fork.linked" : "agentprofile.fork.open")}
+          </button>}
+          {onShare && <button type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={16} aria-hidden="true" />{t("agentprofile.action.share")}</button>}
+        </div>}
       </header>
       {contact.kind === "agent" && (soulWorkspace || contact.binding) && <AgentSoul key={String(soulWorkspace)} contact={contact}
         workspace={soulWorkspace} editing={soulEditing} onEditing={setSoulEditing} onChanged={onChanged} workspaceRevision={workspaceRevision} onWorkspaceSaved={setUpdatedSoul} />}
@@ -200,7 +225,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
         </form>}
         {control && <section className="im-agent-section im-agent-history" data-testid="im-agent-history"><h3>{t("agentprofile.section.recentRuns")}</h3>{control.recentRuns.length ? control.recentRuns.map(run => <div className="im-agent-history-item" key={run.runId} data-testid={`im-agent-run-${run.runId}`}><div><span>{runLabel(run.status)}</span><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{run.error && <p>{run.error}</p>}</div><button type="button" className="im-text-button" data-testid={`im-agent-run-open-${run.runId}`} onClick={() => onOpenThread(run.threadId)}>{t("matrixagentcard.action.viewChat")}<ChevronRight size={14} /></button></div>) : <p className="im-field-hint">{t("agentprofile.empty.noRuns")}</p>}</section>}
       </section>}
-      <button type="button" className="im-agent-basic" data-testid="im-agent-basic" onClick={onEdit}><Settings2 size={17} /><span>{t("agentprofile.section.basic")}<small>{contact.kind === "agent" ? `${contact.providerName || t("agentprofile.basic.assistant")} · ${contact.execution?.model || t("agentprofile.model.default")}${contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}` : t("agentprofile.basic.contactDetails")}</small></span><ChevronRight size={16} /></button>
+      <button type="button" className="im-agent-basic" data-testid="im-agent-basic" onClick={onEdit}><Settings2 size={17} /><span>{t("agentprofile.section.basic")}<small>{contact.kind === "agent" ? `${contact.providerName || t("agentprofile.basic.assistant")} · ${contact.binding?.type === "local" && contact.binding.localAgentId === "dsh" ? "API" : contact.execution?.model || t("agentprofile.model.default")}${contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}` : t("agentprofile.basic.contactDetails")}</small></span><ChevronRight size={16} /></button>
       {workingDirectoryPath && <WorkingDirectoryPicker directory={workingDirectory} />}
       {workspace && <>
         <button type="button" className="im-agent-basic" data-testid="im-agent-workspace-open" aria-expanded={workspaceOpen}
@@ -230,6 +255,7 @@ export function AgentProfile({ contact, onClose, onEdit, onChanged, onOpenThread
         {notice && <p className="im-agent-notice" role="status" data-testid="im-agent-notice"><Check size={15} />{notice}</p>}
       {contact.kind === "agent" && <AgentCard contact={contact} />}
       {contact.kind === "human" && <p className="im-field-hint">{t("agentprofile.hint.localContact")}</p>}
+      </div>
       </div>
     </article>
   </Modal>;

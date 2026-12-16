@@ -103,7 +103,7 @@ export function FederatedAgentCards({ cards = [], profiles, names = [], profiles
             {!compact && !!card?.skills.length && <ul className="friends-directory-skills" aria-label={t("matrixagents.chat.publishedSkills")}>{card.skills.map(skill => <li key={skill}>{skill}</li>)}</ul>}
           </div>
           {card?.allowTemplateImport && onIdentity && <button type="button" className="im-text-button" data-testid="federated-agent-local"
-            onClick={() => onIdentity(card)}>{t("matrixagents.identity.useHere")}</button>}
+            onClick={() => onIdentity(card)}>{t("agentprofile.fork.open")}</button>}
           {card && onCall && (card.availability === "ready" || previous) && <button className="contact-agent-action" type="button"
             data-testid="federated-agent-call-open" aria-label={t("federated.aria.cardAction", { name, action })}
             onClick={() => onCall(card)}>{action}</button>}

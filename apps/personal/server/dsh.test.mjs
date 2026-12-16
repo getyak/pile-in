@@ -60,6 +60,11 @@ async function fixture(t) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('FORK_TEST')) {
+        assert.equal(data.model, 'second');
+        assert(raw.includes('Next edition'));
+        assert(!raw.includes('Third edition'));
+        delta = { content: 'FORK_READY' };
       } else if (raw.includes('COMPOSE_TEST')) {
         const count = messages.filter(message => message.role === 'tool').length;
         const result = count ? JSON.parse(last.content) : null;
@@ -140,7 +145,7 @@ async function fixture(t) {
   await start();
   const api = async (path, body, method = body ? 'POST' : 'GET') => {
     const response = await fetch('http://127.0.0.1:' + app.address().port + '/api' + path, {
-      method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify({ ...body, clientId: randomUUID() }),
+      method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify({ clientId: randomUUID(), ...body }),
     });
     const value = await response.json();
     if (error) throw error;
@@ -156,10 +161,10 @@ async function fixture(t) {
   const chat = await api('/chats', { kind: 'direct', memberIds: [agent.id] });
   const connection = await api('/connections', { name: 'Trip', type: 'mcp', url: url + '/mcp' });
   await api('/mcp/access/' + connection.id, { enabled: true, version: 0, contactIds: [agent.id], threadIds: [chat.id], toolNames: [trip.name] });
-  const read = () => app.store.require('thread', chat.id);
-  const wait = predicate => new Promise((resolve, reject) => {
+  const read = (id = chat.id) => app.store.require('thread', id);
+  const wait = (predicate, threadId) => new Promise((resolve, reject) => {
     const check = () => {
-      const thread = read();
+      const thread = read(threadId);
       if (!error && !predicate(thread) && !['blocked', 'unknown'].includes(thread.runs[0]?.status)) return;
       events.off('change', check);
       clearTimeout(timer);
@@ -300,4 +305,46 @@ test('Sol uses the Responses protocol, including a complete tool round trip on a
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[0], { path: '/v1/responses', model: profile.model, effort: 'medium', answer: undefined });
   assert.ok(JSON.stringify(requests[1].answer).includes(nonce));
+});
+
+test('Fork pins reviewed instructions, switches to my model and never inherits memory or grants', async t => {
+  const f = await fixture(t);
+  const second = await f.model('second');
+  const path = '/contacts/' + f.agent.id;
+  const save = (file, text, expectedRevision = 0) => f.api(path + '/workspace', { path: file, text, expectedRevision });
+  await save('SOUL.md', 'First edition');
+  await save('skills/trip/SKILL.md', 'Read maps');
+  await save('USER.md', 'private');
+  await save('MEMORY.md', 'private');
+  const snapshot = () => f.api(path + '/fork');
+  const preview = await snapshot();
+  assert(!JSON.stringify(preview).includes('private'));
+  assert(!JSON.stringify(preview).includes('credentialRef'));
+  const create = (fields = {}) => f.api(path + '/fork', {
+    name: 'Copy', version: preview.version, runtime: second.id, paths: ['SOUL.md'], includeInstructions: false, ...fields,
+  });
+  await assert.rejects(create({ paths: ['MEMORY.md'] }), { status: 400 });
+  await assert.rejects(create({ runtime: 'model_invalid' }), { status: 409 });
+  await assert.rejects(create({ binding: f.agent.binding }), { status: 400 });
+  await save('SOUL.md', 'Next edition', 1);
+  await assert.rejects(create(), { status: 409 });
+  const fields = { clientId: randomUUID(), version: (await snapshot()).version, paths: ['SOUL.md', 'skills/trip/SKILL.md'] };
+  const before = f.requests();
+  const copy = await create(fields);
+  assert.notEqual(copy.contactId, f.agent.id);
+  assert.equal(f.requests(), before);
+  await save('SOUL.md', 'Third edition', 2);
+  assert.deepEqual(await create(fields), copy);
+  await assert.rejects(create({ ...fields, name: 'Other' }), { status: 409 });
+  const contact = await f.api('/contacts/' + copy.contactId);
+  assert.deepEqual(contact.binding, binding(second.id));
+  assert.equal(contact.forkOrigin.name, f.agent.name);
+  assert.equal(contact.projectGrant, undefined);
+  assert.deepEqual((await f.api('/contacts/' + copy.contactId + '/workspace')).files.map(file => file.text), ['Next edition', 'Read maps']);
+  assert.equal(f.list('thread').some(thread => thread.memberIds?.includes(copy.contactId)), false);
+  assert.equal(f.list('contact').filter(c => c.forkOrigin).length, 1);
+  const chat = await f.api('/chats', { kind: 'direct', memberIds: [copy.contactId] });
+  await f.api('/threads/' + chat.id + '/messages', { text: 'FORK_TEST' });
+  const completed = await f.wait(thread => thread.runs[0]?.status === 'completed', chat.id);
+  assert.equal(completed.messages.at(-1).text, 'FORK_READY');
 });

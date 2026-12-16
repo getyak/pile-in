@@ -1046,3 +1046,7 @@ Pile In 反馈小助手 is a regular Agent in the chat list and Agent filter. Th
 Long-press a received message to open `room-message-report` or `room-message-block`. Friends reports reference an existing visible message. A block removes the relationship and mutual follows and suppresses new requests and the sender's group messages. For Matrix, the homeserver receives an event report or an ignore request through the SDK. The report does not upload plaintext.
 
 In Settings, `room-safety-settings` opens the Friends block list and `room-delete-account`. Confirming creates a private deletion request. Keep the returned reference. Acknowledging it signs out the device. Deletion is completed by the operator within seven days.
+
+### Agent card and fork
+
+The directory action `im-contact-fork` and profile action `agent-fork-open` open `agent-fork`. Edit `agent-fork-name`, choose `agent-fork-runtime` → `agent-fork-runtime-<id>`, review `agent-fork-files` → `agent-fork-file-<path>` (or suffix `instructions`) and use `agent-fork-back` or Escape to return. `agent-fork-create` opens a fresh chat. `agent-fork-refresh` recovers from changed inputs. The new profile shows `agent-fork-origin`. Linked A2A roles omit the runtime picker. Verified Matrix shares reuse the Agent template controls above.

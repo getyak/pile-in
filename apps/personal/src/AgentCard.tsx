@@ -24,12 +24,12 @@ export function AgentCard({ contact }: { contact: Contact }) {
   const binding = contact.connectionType === "mcp" ? contact.chatBackend : contact.binding;
   const local = binding?.type === "local";
   const backend = binding?.type === "local" ? binding.localAgentId : null;
-  const supported = backend !== null && ["codex", "claude", "pi"].includes(backend);
+  const supported = backend !== null && ["codex", "claude", "pi", "dsh"].includes(backend);
   const configuration = contact.execution;
   const info = fresh?.agentInfo || contact.agentInfo, quota = info?.quota;
   const profile = (fresh || contact).a2aCard;
   const stale = Boolean(info?.checkedAt && Date.now() - Date.parse(info.checkedAt) > 120_000) || ["offline", "reconnecting", "attention"].includes((fresh || contact).presence?.state || "");
-  const model = info?.model || configuration?.model;
+  const model = info?.model || configuration?.model || (backend === "dsh" ? contact.providerName : undefined);
   const provider = info?.provider || configuration?.provider;
   const thinking = info?.thinking || configuration?.thinking;
   const account = (fresh || contact).localCodexAccount;

@@ -22,6 +22,7 @@ import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
 import { MCPOAuth } from './mcp-oauth.mjs';
+import { previewFork, forkAgent } from './agent-forks.mjs';
 import { createModelProfile, deleteModelProfile, modelProfiles } from './dsh.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { discoverLocalAgents, readLocalCodexUsage } from './local-agents.mjs';
@@ -1214,6 +1215,17 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && path === '/api/host/discovery') {
         const detected = await localAgents();
         return json(response, 200, collectHostDiscovery({ contacts: messenger.sync(detected), integrations: store.list('connection'), localAgents: detected }));
+      }
+      if ((match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/fork$/))) {
+        const sourceId = match[1];
+        if (method === 'GET') return json(response, 200, previewFork(messenger, sourceId));
+        if (method === 'POST') {
+          const body = await readJSON(request);
+          const result = store.idempotent('fork:' + sourceId, body.clientId, body, () => forkAgent(messenger, sourceId, body));
+          notify({ contactId: result.contactId });
+          mobileCompanion?.publish();
+          return json(response, 201, result);
+        }
       }
       if (method === 'POST' && path === '/api/contacts/local') {
         const body = await readJSON(request);

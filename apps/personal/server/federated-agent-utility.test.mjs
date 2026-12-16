@@ -577,7 +577,12 @@ test('an opted-in friend template creates an independent local role from selecte
   const importRole = (changes = {}) => f.command({ action: 'import-agent-template', scope, input: { ...input, ...changes } });
   await assert.rejects(importRole(), { code: 'agent_template_unavailable' });
   await publish(2, true);
-  const shown = (await view()).cards[0];
+  const modelId = 'model_12345678-1234-1234-1234-123456789012';
+  local.put('dsh_profile', { id: modelId, provider: 'test', model: 'My model', credentialRef: 'private-ref' });
+  const offered = await view();
+  assert(offered.templateRuntimes.some(item => item.id === modelId));
+  assert(!JSON.stringify(offered.templateRuntimes).includes('private-ref'));
+  const shown = offered.cards[0];
   assert.equal(shown.allowTemplateImport, true);
   input.templateKey = shown.templateKey;
   await assert.rejects(importRole({ files: [{ path: 'MEMORY.md', revision: 1, shareId: file.shareId }] }), { code: 'federated_authority_invalid' });
@@ -600,6 +605,10 @@ test('an opted-in friend template creates an independent local role from selecte
   workspace.save(created.contactId, { path: file.path, expectedRevision: 1, text: 'A changed the role' });
   assert.equal((await view()).cards[0].identityFiles.find(item => item.path === file.path).text, 'B shared role');
   assert.equal(workspace.get('agent_codex').files[0].text, 'A private memory');
+  const apiCopy = await importRole({ requestId: 'verified-request-ID-api', localAgentId: modelId });
+  const apiContact = local.get('contact', apiCopy.contactId);
+  assert.deepEqual(apiContact.binding, { type: 'local', localAgentId: 'dsh', modelProfileId: modelId });
+  assert.equal(apiContact.forkOrigin.name, card.name);
   await publish(5);
   await publish(4, true);
   await assert.rejects(importRole({ requestId: 'verified-request-ID-002' }), { code: 'agent_template_unavailable' });

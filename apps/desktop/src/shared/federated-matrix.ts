@@ -198,7 +198,7 @@ function readTemplateImport(value: unknown): AgentTemplateImport {
   const project = (value as Record<string, unknown>).workingProjectId;
   if (Object.hasOwn(value, "workingProjectId") && (typeof project !== "string" || !/^project_[a-f0-9-]{36}$/.test(project))) throw new Error(t("matrixsetup.error.invalidWorkingDirectory"));
   const { name, requestId, publicationId, targetKey, templateKey, localAgentId, files } = value as Record<string, unknown>;
-  if (localAgentId !== "codex" && localAgentId !== "claude" && localAgentId !== "pi") throw new Error(t("matrixsetup.error.localRunnerRequired"));
+  if (typeof localAgentId !== "string" || !/^(codex|claude|pi|model_[a-f0-9-]{36})$/.test(localAgentId)) throw new Error(t("matrixsetup.error.localRunnerRequired"));
   if (!Array.isArray(files) || !files.length || files.length > 3) throw new Error(t("matrixsetup.error.importFileVersionRequired"));
   const refs = files.map(file => {
     if (!file || Object.keys(file).length !== 3 || !identityPath(file.path)) throw new Error(t("matrixsetup.error.invalidTemplateFile"));
@@ -206,7 +206,7 @@ function readTemplateImport(value: unknown): AgentTemplateImport {
   });
   if (new Set(refs.map(file => file.path)).size !== refs.length) throw new Error(t("matrixsetup.error.duplicateTemplateFile"));
   return { requestId: verificationId(requestId), publicationId: agentIdentifier(publicationId), targetKey: readAgentTargetKey(targetKey), templateKey: readAgentTargetKey(templateKey),
-    name: field(name, "matrixsetup.field.localAgentName", 320), localAgentId, files: refs, ...(typeof project === "string" && { workingProjectId: project }) };
+    name: field(name, "matrixsetup.field.localAgentName", 320), localAgentId: localAgentId as AgentTemplateImport["localAgentId"], files: refs, ...(typeof project === "string" && { workingProjectId: project }) };
 }
 
 function readWorkspaceReferences(value: unknown) {

@@ -150,3 +150,27 @@
 .im-agent-card-history-data li > span:last-child { text-align: right; }
 .im-agent-card-history-track { display: block; height: 5px; border-radius: 999px; background: var(--im-card-soft); }
 .im-agent-card-history-track > span { display: block; height: 100%; border-radius: inherit; background: var(--im-blue); }
+
+.im-contact-identity-card[data-contact-kind="agent"] { container: identity / inline-size; border-radius: 20px; }
+.im-contact-identity-card[data-contact-kind="agent"] .im-contact-card-head {
+  padding-block: 26px 20px;
+  background: linear-gradient(135deg, var(--profile-tint), var(--profile-paper) 78%);
+  border-start-start-radius: 20px;
+  border-start-end-radius: 20px;
+}
+.im-contact-identity-card[data-contact-kind="agent"] .im-contact-summary { align-items: center; gap: 19px; }
+.im-contact-identity-card[data-contact-kind="agent"] .im-contact-summary > .im-avatar.large {
+  flex: none; width: 80px; height: 80px;
+  box-shadow: 0 0 0 3px var(--profile-paper), 0 0 0 4px var(--profile-line);
+}
+.im-contact-identity-card[data-contact-kind="agent"] .im-contact-share { align-self: flex-start; }
+.im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions { margin-top: 22px; gap: 8px; }
+.im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions button { min-height: 40px; padding: 8px 14px; border-radius: 11px; font-size: 13px; }
+.im-contact-card-head .im-profile-actions .im-fork-action { color: var(--profile-accent); border-color: color-mix(in srgb, var(--profile-accent) 24%, transparent); }
+.im-contact-card-head .im-profile-actions .im-text-button { margin-inline-start: auto; }
+@container identity (max-width: 500px) {
+  .im-contact-identity-card[data-contact-kind="agent"] .im-contact-summary { gap: 13px; }
+  .im-contact-identity-card[data-contact-kind="agent"] .im-contact-summary > .im-avatar.large { width: 58px; height: 58px; }
+  .im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions button { margin: 0; justify-content: center; padding-inline: 5px; white-space: normal; }
+}

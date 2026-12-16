@@ -271,6 +271,7 @@ export type AgentCardDetails = {
 };
 
 export type Contact = {
+  forkOrigin?: { name: string; version: string; linked: boolean };
   taskTeamIdentity?: string;
   agentInfo?: AgentInfo;
   a2aCard?: { name: string; description: string; noteActions?: true; skills: { name: string; description: string; examples: string[] }[] };
