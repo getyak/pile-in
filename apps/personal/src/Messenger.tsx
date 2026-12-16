@@ -1811,7 +1811,10 @@ function Messenger() {
     if (friends.length === 1) openDirectoryChat(first);
     else if (first.kind === "matrix") {
       const result = await matrix.act({ action: "group-create", title, members: friends.map(f => f.id),
-        expectedAccount: first.account, expectedDeviceId: first.deviceId });
+        expectedAccount: first.account, expectedDeviceId: first.deviceId }).catch((error: unknown) => {
+        // Matrix room creation has no client id. A missing receipt can still mean success.
+        throw new Error([errorText(error), translate("contacts.group.checkChats")].join(" "));
+      });
       if (!result.activeRoomId) throw new Error(translate("contacts.group.checkChats"));
       openMatrixRoom(result.activeRoomId);
     } else {

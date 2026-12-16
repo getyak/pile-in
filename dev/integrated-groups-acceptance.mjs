@@ -43,6 +43,9 @@ async function checkMatrixInvite(origin, threadId, link, peer) {
   const pendingRoom = { ...acceptedRoom, id: '!pending:matrix.example.test', title: '待确认', accepted: false, peerMxid: '@pending:matrix.example.test' };
   await page.addInitScript(({ account, rooms }) => {
     window.matrixInviteCommands = [];
+    if (new URL(location.href).searchParams.has('twoMatrixFriends')) {
+      rooms.push({ ...rooms[0], id: '!second:matrix.example.test', peerMxid: '@second:matrix.example.test', alias: '阿林' });
+    }
     window.agentStudioPersonal = {
       onChanged: () => () => {},
       onCommand: () => () => {},
@@ -54,10 +57,14 @@ async function checkMatrixInvite(origin, threadId, link, peer) {
       },
       async matrix(command) {
         if (command.action !== 'status') window.matrixInviteCommands.push(command);
+        if (command.action === 'group-create') throw new Error('Unknown delivery');
         return { state: 'ready', account, rooms };
       },
     };
-  }, { account: { mxid, homeserver: 'https://matrix.example.test' }, rooms: [acceptedRoom, pendingRoom] });
+  }, { account: { mxid, deviceId: 'PICKER', homeserver: 'https://matrix.example.test' }, rooms: [acceptedRoom, pendingRoom,
+    { ...acceptedRoom, id: '!hidden:matrix.example.test', peerMxid: '@hidden:matrix.example.test', contactPreferences: { archived: true } },
+    { ...acceptedRoom, id: '!removing:matrix.example.test', peerMxid: '@removing:matrix.example.test', contactRemovalPending: true },
+  ] });
   page.on('pageerror', e => errors.push(e.message));
   try {
     await page.goto(`${origin}/?thread=${threadId}`);
@@ -98,6 +105,20 @@ async function checkMatrixInvite(origin, threadId, link, peer) {
     assert.equal(sent.roomId, acceptedRoom.id);
     assert.equal(sent.expectedAccount, mxid);
     assert.equal(sent.text.split('\n').at(-1), link.href);
+    await page.goto(`${origin}/?thread=${threadId}&twoMatrixFriends=1`);
+    await ui('im-new').click();
+    await ui('im-new-group').click();
+    await ui('im-group-filter-human').click();
+    await expect(ui('im-group-filter-human')).toHaveText('联系人3');
+    await ui('im-member-matrix-' + acceptedRoom.peerMxid).check();
+    await ui('im-group-search').fill('阿林');
+    await ui('im-member-matrix-@second:matrix.example.test').check();
+    await ui('im-group-name').fill('加密群聊');
+    await ui('im-group-save').click();
+    await expect(ui('im-group-error')).toContainText('请先到会话列表确认');
+    const commands = await page.evaluate(() => window.matrixInviteCommands.filter(c => c.action === 'group-create'));
+    assert.deepEqual(commands, [{ action: 'group-create', title: '加密群聊', members: [acceptedRoom.peerMxid, '@second:matrix.example.test'],
+      expectedAccount: mxid, expectedDeviceId: 'PICKER' }]);
   } finally { await page.close(); }
 }
 try {
@@ -160,6 +181,7 @@ try {
   const link = new URL(invites[0].text.split('\n').at(-1));
   assert.equal(link.origin, host.playrooms.publicOrigin);
   const shared = host.playrooms.current(thread.id);
+  assert.equal(shared.maxGuests, 5, 'Selecting one recipient must preserve capacity for later invitations');
   const invitationFromFriend = host.playrooms.invitation(shared.id);
   assert.equal(link.href, invitationFromFriend.url);
   await checkMatrixInvite(origin, thread.id, link, peer);
