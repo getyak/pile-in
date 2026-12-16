@@ -67,11 +67,20 @@ try {
   const a = await desktop('first'), b = await desktop('second');
   assert.equal(a.account, b.account);
   assert.notEqual(a.source, b.source);
+  const [peer] = (await a.api('friends')).devicePeers;
+  await a.api('friends', { action: 'send', actorCode: a.account, code: peer.code, clientId: crypto.randomUUID(),
+    receiptVersion: 1, content: { version: 1, parts: [{ type: 'text', text: 'Synthetic device transfer' }] } });
   const key = `workspace/${a.source}/${a.id}`;
   const remote = `im-desktop-chat-${a.source}-${a.id}`;
   const focus = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await Promise.all([a.page.goto(a.url), b.page.goto(b.url)]);
   await expect(b.page.getByTestId(remote)).toBeVisible();
+  const transfer = a.page.getByTestId('device-chat-' + peer.code);
+  await expect(transfer).toHaveCount(0);
+  await a.page.getByTestId('my-devices').click();
+  await expect(a.page.getByTestId('im-device-history').getByTestId('device-chat-' + peer.code)).toBeVisible();
+  await a.page.getByTestId('my-devices').click();
+  await expect(transfer).toHaveCount(0);
   await expect.poll(() => a.page.evaluate(() => window.failedWrite)).toBe(true);
   await expect(a.page.getByTestId('im-pinned').getByTestId('im-chat-' + a.id)).toBeVisible();
   await a.page.evaluate(() => { window.failMigration = false; });

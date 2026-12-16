@@ -1669,7 +1669,7 @@ function Messenger() {
     const preview = peer.preview;
     const label = preview?.kind === "image" ? translate("webworkspace.preview.image") :
       preview?.kind === "file" ? translate("webworkspace.preview.attachment") : translate("devices.chats.title");
-    return [{ id: peer.code, testId: "device-chat-" + peer.code, preferenceKey: peer.preferenceKey, title: peer.name, kind: "human",
+    return [{ id: peer.code, deviceOnly: true, testId: "device-chat-" + peer.code, preferenceKey: peer.preferenceKey, title: peer.name, kind: "human",
       updatedAt: peer.lastMessageAt ?? 0, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
       online: peer.online, portrait: <DeviceIcon kind={peer.kind} />, preview: preview?.text, fallback: label,
       selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
@@ -2081,9 +2081,9 @@ function Messenger() {
             {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
               onClick={() => void refreshFriends({ fresh: true })}>{translate("contacts.desktop.retry")}</button>}
           </div>}
-        {screen === "chats" && !showArchive && !search.trim() && filter === "all" && <DeviceChats peers={friendsState?.devicePeers} open={openFriendChat} />}
         {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId} accountDirectory={Boolean(localSource)}
+          devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
             return (await openThread(id))?.id === id && currentId.current === id;

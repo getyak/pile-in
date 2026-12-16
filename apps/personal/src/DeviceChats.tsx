@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Globe, Laptop, MonitorSmartphone, Pencil, Smartphone } from "lucide-react";
 import { useI18n } from "./use-i18n";
@@ -64,17 +64,17 @@ function RenameDevice({ device, close }: { device: DeviceIdentity; close: () => 
   </dialog>, document.body);
 }
 
-export function DeviceChats({ peers = [], open }: { peers?: DevicePeer[]; open: (peer: DevicePeer) => void }) {
+export function DeviceChats({ peers = [], open, children }: { children?: ReactNode; peers?: DevicePeer[]; open: (peer: DevicePeer) => void }) {
   const { t, locale } = useI18n();
   const { state, error, refresh } = useFriendsAccount();
   const current = state?.currentDevice;
   const [expanded, setExpanded] = useState(false);
   const [editing, edit] = useState<DeviceIdentity>();
-  if (!current && !peers.length) return null;
+  if (!current && !peers.length) return children ?? null;
   const unread = peers.some(peer => peer.unread);
   const online = peers.filter(peer => !error && peer.online);
   const rows = [...online, ...peers.filter(peer => error || !peer.online)];
-  return <div className="device-chats">
+  return <><div className="device-chats">
     <button type="button" data-testid="my-devices" aria-expanded={expanded} onClick={() => {
       if (!expanded) void refresh();
       setExpanded(!expanded);
@@ -107,5 +107,5 @@ export function DeviceChats({ peers = [], open }: { peers?: DevicePeer[]; open: 
     </div>}
     {editing && current && (editing.code === current.code || peers.some(peer => peer.code === editing.code)) &&
       <RenameDevice device={editing} close={() => edit(undefined)} />}
-  </div>;
+  </div>{expanded && children}</>;
 }
