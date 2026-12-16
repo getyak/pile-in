@@ -44,6 +44,14 @@ pnpm --filter @agentstudio/desktop build
 node dev/native-automation-acceptance.mjs
 ```
 
+检查双会话草稿和群聊邀请时，先完成上面的桌面构建，再依次运行下面两项验收。草稿脚本的 `--synthetic` 使用独立的模拟 Codex，省略该参数会使用本机配置的真实 Codex。群聊脚本默认使用模拟助手和本机访客链接，会短暂使用系统剪贴板。两项测试都通过正常的联系人添加流程，覆盖助手回复检查和单次发送。模型服务和原生会话续接需要单独验证。
+
+```sh
+export AGENTROOM_EVIDENCE_DIR="$(mktemp -d)"
+AGENTROOM_NATIVE_ROOT="$PWD/apps/desktop" node dev/account-drafts-native-acceptance.mjs --synthetic
+node dev/integrated-groups-native-acceptance.mjs
+```
+
 使用打包目标时传 `AGENTSTUDIO_PACKAGED_APP=/绝对路径/AgentRoom.app`，入口直接启动该文件，不用应用名或 Bundle ID 查找。恢复副本保存为 `.bundle` 或归档，不保留可被 LaunchServices 发现的 `.app` 副本；替换前保留原资料和恢复引用，不能删除唯一证据。
 
 依据：[Electron BrowserWindow 的 show、focus 与后台渲染行为](https://www.electronjs.org/docs/latest/api/browser-window)。
