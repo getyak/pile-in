@@ -118,9 +118,18 @@ try {
   await expect(page.getByTestId('im-draft-files')).toContainText('合成预览.png');
   await page.getByTestId('im-message-input').fill('我们来讨论一个想法：怎样让人和 Agent 自然地一起协作？');
   await page.getByTestId('im-send').click();
-  await waitThread(directId, t => t.runs[0]?.status === 'completed');
-  await expect(page.getByTestId('im-message')).toHaveCount(2);
-  check('direct message invokes the bound agent and attributes its real returned reply');
+  const firstTurn = await waitThread(directId, t => t.runs[0]?.status === 'completed');
+  const paragraphs = firstTurn.messages.filter(message => message.role === 'assistant');
+  expect(paragraphs).toHaveLength(3);
+  expect(paragraphs.every(message => message.contactId === researcher.id && message.runId === firstTurn.runs[0].id)).toBe(true);
+  expect(firstTurn.artifacts).toHaveLength(1);
+  const visible = page.getByTestId('im-message');
+  await expect(visible).toHaveCount(4);
+  for (const [index, message] of paragraphs.entries()) {
+    await expect(visible.nth(index + 1)).toHaveAttribute('data-message-id', message.id);
+    await expect(visible.nth(index + 1)).toContainText(message.text);
+  }
+  check('one direct turn publishes the three conversational paragraphs as individually addressable replies');
   await expect.poll(() => page.getByTestId('im-message-attachment').getByTestId('chat-inline-image').evaluate(image => image.naturalWidth)).toBe(1);
   await page.getByTestId('im-message-attachment').click();
   await expect.poll(async () => page.getByTestId('im-attachment-image').evaluate(image => image.naturalWidth)).toBe(1);
@@ -176,12 +185,12 @@ try {
       return route.fulfill({ status, json: value });
     });
     try {
-      const reply = (await request(`/threads/${directId}`)).messages.find(message => message.role === 'assistant');
+      const reply = paragraphs.at(-1);
       const action = page.getByTestId('im-draft-to-friend');
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await expect(action).toHaveCount(1, { timeout: 15000 });
+      await expect(action).toHaveCount(3, { timeout: 15000 });
       await page.getByTestId('im-message').last().hover();
-      await action.click();
+      await page.getByTestId('im-message').last().getByTestId('im-draft-to-friend').click();
       await expect(page.getByTestId('friends-draft-recipients').getByRole('button')).toHaveCount(2);
       await expect(page.getByTestId('friends-message-input')).toHaveCount(0);
       expect(sent).toHaveLength(0);
@@ -199,7 +208,7 @@ try {
 
       await page.keyboard.press('Escape');
       await page.getByTestId('im-message').last().hover();
-      await action.click();
+      await page.getByTestId('im-message').last().getByTestId('im-draft-to-friend').click();
       await page.getByTestId(`friends-draft-select-${sameNamed[0].code}`).click();
       await expect(page.getByTestId('friends-message-input')).toHaveValue(reply.text);
       profile = otherAccount;
@@ -263,7 +272,7 @@ try {
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('friends-message-input')).toHaveCount(0);
       await page.reload();
-      await expect(action).toHaveCount(2, { timeout: 15000 });
+      await expect(action).toHaveCount(4, { timeout: 15000 });
       await expect(input).toHaveValue('发送');
       await input.press('Enter');
       await expect(page.getByTestId('friends-draft-recipients').or(page.getByTestId('friends-chat'))).toBeVisible();
