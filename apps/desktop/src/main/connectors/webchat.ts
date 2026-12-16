@@ -14,7 +14,7 @@ import { askPrompt, parseDrafts, truncate, HISTORY_ON_CONNECT, MAX_TEXT, type Ag
 import { OPEN, buttonChoices } from "./choices";
 import { createHash } from "node:crypto";
 import { shell } from "electron";
-import { UnknownApprovalError, type AvatarImage, type Connector, type ConnectorState, type Emitter, type Trace } from "./types";
+import { NotSentError, UnknownApprovalError, type AvatarImage, type Connector, type ConnectorState, type Emitter, type Trace } from "./types";
 import { WebSession } from "./websession";
 import { recoveryStep } from "./recovery";
 import type { WebContents } from "electron";
@@ -92,6 +92,8 @@ export class WebChatConnector implements Connector {
   }
 
   state(): ConnectorState {
+    // A composer can appear before the service has finished rendering history.
+    if (this.status.status === "ready" && !this.baselined) return { status: "starting" };
     return this.status;
   }
 
@@ -122,14 +124,15 @@ export class WebChatConnector implements Connector {
     for (let i = 0; !this.baselined && i < 40; i++) await new Promise((r) => setTimeout(r, 250));
     // Reconnecting: give the page up to 45 s to come back before giving up on this message.
     for (let i = 0; this.status.status === "reconnecting" && i < 90; i++) await new Promise((r) => setTimeout(r, 500));
-    if (this.status.status === "reconnecting") throw new Error(`${this.cfg.name} is reconnecting. Try again in a minute.`);
-    const snap = await this.snapshot();
+    if (this.status.status === "reconnecting") throw new NotSentError(`${this.cfg.name} is reconnecting. Try again in a minute.`);
+    // Snapshot reads precede any attempt to type or submit the message.
+    const snap = await this.snapshot().catch(() => { throw new NotSentError("The service page is not available yet."); });
     if (!snap.signedIn) {
       this.status = { status: "needs_login", message: `Sign in to ${this.cfg.name} again.` };
-      throw new Error(`${this.cfg.name} is signed out. Open it from Pile In's Connect screen and sign in again.`);
+      throw new NotSentError(`${this.cfg.name} is signed out. Open it from Pile In's Connect screen and sign in again.`);
     }
     const personal = msg.session_id.startsWith("personal:");
-    if (personal && (!this.baselined || snap.busy || this.pending.size || this.approvals.size)) throw new Error("The service has an unfinished conversation; open it before sending another task.");
+    if (personal && (!this.baselined || !snap.ready || snap.busy || this.pending.size || this.approvals.size)) throw new NotSentError("The service has an unfinished conversation; open it before sending another task.");
     // Anything already on the page is history, not a reply to this message
     // (except a reply still streaming in, which we keep waiting for).
     for (const m of snap.messages) if (!this.pending.has(m.id)) this.seen.add(m.id);
