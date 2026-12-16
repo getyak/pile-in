@@ -221,10 +221,36 @@ try {
 
   await page.getByTestId("im-new").click(); await page.getByTestId("im-new-notes").click();
   await page.getByTestId("im-attach").setInputFiles({ name: "reading-notes.md", mimeType: "text/markdown", buffer: Buffer.from("# 20 分钟阅读安排\n\n合成验收资料。准备2分钟，阅读16分钟，记录2分钟。") });
-  await sendThroughUI("整理这份合成阅读安排。");
+  const probe = "整理这份合成阅读安排。";
+  await sendThroughUI(probe);
   const sampleId = new URL(page.url()).searchParams.get("thread");
   const sample = await waitCompleted(sampleId);
   metadata.local = { threadId: sampleId, status: sample.status, artifacts: sample.artifacts };
+  // Never overwrite a rich clipboard or return its contents to the test process.
+  const restore = await application.evaluateHandle(({ clipboard }, probe) => {
+    if (clipboard.availableFormats().some(format => format !== "text/plain") || clipboard.readText() === probe) return false;
+    const previous = clipboard.readText();
+    return () => {
+      if (clipboard.readText() === probe) previous ? clipboard.writeText(previous) : clipboard.clear();
+    };
+  }, probe);
+  if (await restore.evaluate(fn => Boolean(fn))) {
+    const session = await page.context().newCDPSession(page);
+    try {
+      // Keep the real window hidden. Chromium still requires document focus for copy.
+      await session.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const message = page.getByTestId("im-message").filter({ hasText: probe }).first();
+      await message.hover();
+      await message.getByTestId("im-message-copy").click();
+      await expect.poll(() => application.evaluate(({ clipboard }, probe) => clipboard.readText() === probe, probe)).toBe(true);
+      verify(await page.evaluate(() => navigator.clipboard.readText().then(() => false, e => e.name === "NotAllowedError")),
+        "message copy writes the original text while renderer clipboard reads stay denied");
+    } finally {
+      await restore.evaluate(fn => fn());
+      await session.detach();
+    }
+  } else console.log("SKIP message copy to preserve the current clipboard");
+  await restore.dispose();
   let reader = await openLatestReader();
   await expect(reader).toContainText("20 分钟阅读安排");
   await exportArtifact(sample.artifacts[0]);

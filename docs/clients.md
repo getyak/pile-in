@@ -1027,6 +1027,8 @@ Expired cloud invitations in Contacts expose cloud-request-renewal. The owner ca
 
 ### Selecting and forwarding text
 
+In the personal Mac app, `im-message-copy` copies the original message text, including links and line breaks, without a text selection. Only the trusted main chat document may request sanitized clipboard writes in the personal session. Clipboard reads remain blocked.
+
 Web and desktop expose `message-select` beside `im-message-copy`. In `message-selection`, check `message-select-row` and use `message-selection-copy` or `message-selection-forward`. Choose `message-forward-target`, then inspect `message-forward-review` and append via `message-forward-add`. This leaves the composer unsent. The source dialog rejects a changed, missing or reordered selection.
 
 On iOS, long press a text message and use `room-select-messages`, `room-select-row-<id>`, `room-selection-copy` or `room-selection-forward`. Friends, supported paired Agent threads and encrypted Matrix text messages share the reaction menu. Encrypted Matrix text uses system sharing. Text forwarding does not transfer attachments or a reply relationship.
