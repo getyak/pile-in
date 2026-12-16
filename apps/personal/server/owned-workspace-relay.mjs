@@ -1,3 +1,4 @@
+import { accountSource, scoutAgent, scoutThread } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { randomUUID } from 'node:crypto';
@@ -263,6 +264,16 @@ export class OwnedWorkspaceRelay {
           AND operation IN ('approval-detail','approval-answer');
       END;`);
     this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir);
+    this.im = directory.mobileSources.im;
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS account_im_send_state AFTER UPDATE OF state ON owned_workspace_sends
+      WHEN NEW.state IN ('canceled','unavailable','unknown') BEGIN
+        DELETE FROM account_im_events WHERE NEW.state='canceled' AND owner=NEW.owner AND executor=NEW.source_id
+          AND client_id=NEW.client_id AND local_id IS NULL;
+        UPDATE account_im_events SET revision=revision+1,payload=json_set(payload,'$.executionState',
+          CASE WHEN NEW.state='unknown' THEN 'needs-check' ELSE 'failed' END)
+          WHERE NEW.state<>'canceled' AND owner=NEW.owner AND executor=NEW.source_id AND client_id=NEW.client_id AND local_id IS NULL;
+      END;`);
+
   }
 
   expireSends() {
@@ -287,10 +298,27 @@ export class OwnedWorkspaceRelay {
     const isPublisher = publisherActions.has(input.action);
     if (!session || isPublisher && browser) throw new APIError(401, 'friend_login_required', t('servererrors.friendLoginRequired'));
     if (input.actorCode !== session.code) throw new APIError(409, 'friend_login_changed', t('servererrors.friendLoginChanged'));
-    const sourceId = validate(input.sourceId, identifier);
+    let sourceId = validate(input.sourceId, identifier);
     return this.directory.transaction(() => {
       const now = this.clock();
       this.db.prepare('DELETE FROM owned_workspace_requests WHERE expires_at<=?').run(now);
+      const accountScout = sourceId === accountSource;
+      if (accountScout) {
+        if (isPublisher || input.agentId !== scoutAgent || input.threadId !== scoutThread || input.directoryKey !== undefined) throw unavailable();
+        const routes = this.im.scouts(session.code);
+        if (!routes.length) throw unavailable();
+        const online = route => {
+          const source = this.db.prepare('SELECT * FROM mobile_sources WHERE owner=? AND source_id=?').get(session.code, route.source_id);
+          const p = this.presence(source, now);
+          return Boolean(p?.enabled && p.signed_in && now - p.seen_at < heartbeatLifetime);
+        };
+        if (input.action === 'owned-history-read') return this.im.read(session.code, input, routes.some(online), null, conflicted);
+        if (!['owned-workspace-send-enqueue','owned-workspace-send-status','owned-workspace-send-cancel'].includes(input.action)) throw unavailable();
+        const target = this.im.executor(session.code, validate(input.clientId, receipt), online);
+        if (!target) throw unavailable();
+        sourceId = target.source_id;
+        input = { ...input, sourceId, threadId: target.thread_id };
+      } else if (!isPublisher && input.agentId === scoutAgent) throw unavailable();
       const source = this.db.prepare('SELECT * FROM mobile_sources WHERE owner=? AND source_id=?').get(session.code, sourceId);
       if (!source || (isPublisher && source.publisher_device !== session.device)) throw unavailable();
       const agents = new Set(JSON.parse(source.agents).map(agent => agent.id));
@@ -323,7 +351,14 @@ export class OwnedWorkspaceRelay {
     const append = input.action === 'owned-history-append';
     const key = [source.owner, source.source_id, validate(threadId, identifier)];
     const presence = this.presence(source, now);
-    if (!agents.has(validate(agentId, identifier)) || !presence?.enabled) throw unavailable();
+    if (!agents.has(validate(agentId, identifier))) throw unavailable();
+    const route = this.im.route(...key);
+    if (!append && route && route.agent_id === agentId) {
+      return this.im.read(source.owner, input, Boolean(presence?.enabled && presence.signed_in &&
+        now - presence.seen_at < heartbeatLifetime), route, conflicted);
+    }
+    // The authenticated publisher can import before its first worker heartbeat.
+    if (!presence?.enabled && !(append && route && !presence)) throw unavailable();
     const indexed = this.db.prepare(`SELECT t.* FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
       ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
       WHERE t.owner=? AND t.source_id=? AND t.thread_id=? AND t.agent_id=?`).get(...key, agentId);
@@ -373,6 +408,7 @@ export class OwnedWorkspaceRelay {
           .get(...key).first ?? 1;
         this.db.prepare(`DELETE FROM workspace_history WHERE ${scope} AND position>=?`).run(...key, start);
         this.db.prepare(`UPDATE workspace_history SET staged=0 WHERE ${all} AND staged=1`).run(...key);
+        if (route) this.im.ingest(route, start);
         this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
           WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
         this.directory.bump(source.owner);
@@ -431,13 +467,24 @@ export class OwnedWorkspaceRelay {
       return this.sendQueue.project(row, sourceOnline);
     }
     if (input.action === 'owned-workspace-send-cancel') {
-      return this.sendQueue.cancel(source, target, row, sourceOnline, now);
+      const result = this.sendQueue.cancel(source, target, row, sourceOnline, now);
+      if (row?.state === 'queued' && result.state === 'canceled') this.directory.bump(source.owner);
+      return result;
     }
-    if (!row && (!presence?.enabled || !agents.has(target.agentId))) throw unavailable();
+    if (!row && ((!presence?.enabled && (presence || !this.im.route(source.owner, source.source_id, target.threadId))) ||
+        !agents.has(target.agentId))) throw unavailable();
     if (typeof input.text !== 'string' || input.text.length > 30_000 || !input.text.trim()) throw invalid();
     if (input.directoryKey !== undefined && (typeof input.directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.directoryKey))) throw invalid();
     const payload = input.directoryKey ? { text: input.text.trim(), directoryKey: input.directoryKey } : input.text.trim();
-    return this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
+    const route = this.im.route(source.owner, source.source_id, target.threadId);
+    if (target.agentId === scoutAgent && !route) throw unavailable();
+    if (route && route.agent_id !== target.agentId) throw unavailable();
+    const result = this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
+    if (!row && route && result.state === 'queued') {
+      this.im.accept(route, target.clientId, input.text.trim(), now);
+      this.directory.bump(source.owner);
+    }
+    return result;
   }
 
   publisherSendOperation(source, agents, input, sessionHash, now) {
@@ -465,7 +512,7 @@ export class OwnedWorkspaceRelay {
       LEFT JOIN friend_login_sessions s ON p.source_session=s.token_hash AND s.expires_at>? AND s.browser=0
         AND m.publisher_device=s.device_key AND s.code=m.owner
       WHERE p.owner=? AND p.enabled=1`).all(now, owner).map(row => [row.source_id, row]));
-    return sources.map(source => {
+    return this.im.catalog(owner, sources.map(source => {
       const presence = seen.get(source.id);
       if (!presence) return source;
       const online = Boolean(presence.signed_in) && now - presence.seen_at < heartbeatLifetime;
@@ -475,7 +522,7 @@ export class OwnedWorkspaceRelay {
         webApprovalDecisions: { online: online && now - presence.approval_decisions_seen_at < heartbeatLifetime
           && Boolean(presence.approval_preview_seen_at) && now - presence.approval_preview_seen_at < heartbeatLifetime },
       }) };
-    });
+    }));
   }
 
   requireApprovalPreview(presence, now) {
@@ -733,8 +780,9 @@ export class OwnedWorkspaceRelay {
     if (!remainsAvailable) {
       this.sendQueue.withdraw(source, now);
       this.db.prepare('DELETE FROM workspace_history WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
-      this.db.prepare('UPDATE mobile_source_threads SET history_version=NULL WHERE owner=? AND source_id=?')
+      this.db.prepare('UPDATE mobile_source_threads SET history_version=NULL,account_kind=NULL WHERE owner=? AND source_id=?')
         .run(source.owner, source.source_id);
+      this.im.prune(source.owner, source.source_id);
     }
     this.db.prepare(`INSERT INTO owned_workspace_presence (owner,source_id,epoch,seen_at,enabled,source_session)
       VALUES (?,?,?,0,?,NULL) ON CONFLICT(owner,source_id) DO UPDATE SET epoch=excluded.epoch,seen_at=0,

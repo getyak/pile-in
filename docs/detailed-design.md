@@ -1,5 +1,7 @@
 # Pile In 详细设计
 
+启用[账号会话](personal/account-im.md)后，Friends 在一次事务中保存用户文字和执行请求。领取任务的设备按原请求 ID 返回执行结果。Scout 的账号会话键独立于执行设备。
+
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
 状态基线：`v0.2.0-alpha.1`。本文解释当前实现；「后续设计」尚未编码。进程与部署见[架构](architecture.md)，交互见[设计](design.md)，具体字段以 [API](api.md) 为准。

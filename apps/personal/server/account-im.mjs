@@ -1,0 +1,162 @@
+// Logical conversations belong to a Friends account. Physical source/thread
+// pairs are execution routes and import cursors, never Scout's public identity.
+import { digest } from './store.mjs';
+
+export const accountSource = 'pile-in-account';
+export const scoutAgent = 'pile-in-scout';
+export const dialogAgent = 'pile-in-dialog';
+export const scoutThread = 'scout';
+const appearance = { color: 'teal', icon: 'auto', avatar: null, avatarAgent: 'agentroom' };
+const guide = { id: scoutAgent, name: 'Scout', description: '', status: 'ready', appearance };
+const conversation = (source, thread, agent) => agent === scoutAgent ? [accountSource, scoutThread] : [source, thread];
+
+export class AccountIM {
+  constructor(db) {
+    this.db = db;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS account_im_events (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, source TEXT NOT NULL, thread TEXT NOT NULL,
+        executor TEXT NOT NULL, local_thread TEXT NOT NULL, local_id TEXT, client_id TEXT,
+        message_id TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(owner,executor,local_thread,local_id), UNIQUE(owner,executor,client_id),
+        UNIQUE(owner,source,thread,message_id),
+        FOREIGN KEY(owner,executor) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS account_im_order ON account_im_events(owner,source,thread,sequence);
+      CREATE VIEW IF NOT EXISTS account_im_routes AS
+        SELECT t.* FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
+          ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
+        WHERE t.account_kind IS NOT NULL AND t.history_version IS NOT NULL;
+    `);
+  }
+
+  route(owner, source, thread) {
+    return this.db.prepare('SELECT * FROM account_im_routes WHERE owner=? AND source_id=? AND thread_id=?').get(owner, source, thread);
+  }
+
+  scouts(owner) {
+    return this.db.prepare(`SELECT r.*,m.agents FROM account_im_routes r JOIN mobile_sources m
+      ON r.owner=m.owner AND r.source_id=m.source_id WHERE r.owner=? AND r.agent_id=? ORDER BY m.rowid,r.thread_id`).all(owner, scoutAgent);
+  }
+
+  catalog(owner, sources) {
+    const routes = this.scouts(owner);
+    if (!routes.length) return sources;
+    const result = sources.map(source => ({ ...source, agents: source.agents.filter(agent => agent.id !== scoutAgent) }));
+    const online = routes.some(route => sources.some(source => source.id === route.source_id && source.webChat?.online));
+    result.push({ id: accountSource, name: 'Pile In', agents: [guide], webChat: { online },
+      updatedAt: new Date(Math.max(...routes.map(route => route.updated_at))).toISOString() });
+    return result;
+  }
+
+  // A request remains bound to the same executor across retries, even if
+  // presence changes between enqueue, status and cancellation.
+  executor(owner, clientId, online) {
+    const prior = this.db.prepare(`SELECT source_id,thread_id FROM owned_workspace_sends
+      WHERE owner=? AND agent_id=? AND client_id=?`).get(owner, scoutAgent, clientId);
+    const routes = this.scouts(owner);
+    if (prior) return routes.find(r => r.source_id === prior.source_id && r.thread_id === prior.thread_id);
+    const ready = r => JSON.parse(r.agents).some(a => a.id === scoutAgent && a.status === 'ready');
+    return routes.find(r => ready(r) && online(r)) ?? routes.find(ready) ?? routes.find(online) ?? routes[0];
+  }
+
+  prune(owner, source) {
+    this.db.prepare(`DELETE FROM account_im_events AS e WHERE owner=? AND executor=? AND NOT EXISTS
+      (SELECT 1 FROM account_im_routes r WHERE r.owner=e.owner AND r.source_id=e.executor AND r.thread_id=e.local_thread
+       AND (r.agent_id=?)=(e.source=?))`).run(owner, source, scoutAgent, accountSource);
+  }
+
+  // Imported snapshots may replace a prefix when delivery metadata changes.
+  // They cannot truncate the account log or reorder another executor's messages.
+  ingest(route, first) {
+    const { owner, source_id: executor, thread_id: localThread, agent_id: agent } = route;
+    const [source, thread] = conversation(executor, localThread, agent);
+    const rows = this.db.prepare(`SELECT payload,position FROM workspace_history WHERE owner=? AND source_id=?
+      AND thread_id=? AND staged=0 AND position>=? ORDER BY position`);
+    const insert = this.db.prepare(`INSERT INTO account_im_events
+      (owner,source,thread,executor,local_thread,local_id,message_id,payload) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(owner,executor,local_thread,local_id) DO UPDATE SET payload=excluded.payload, revision=revision+1
+      WHERE payload<>excluded.payload`);
+    for (const row of rows.iterate(owner, executor, localThread, first)) {
+      const message = JSON.parse(row.payload);
+      const id = agent === scoutAgent ? digest(JSON.stringify([executor, localThread, message.id])) : message.id;
+      if (message.outgoingClientId) {
+        const pending = this.db.prepare(`SELECT sequence,message_id,payload FROM account_im_events
+          WHERE owner=? AND executor=? AND local_thread=? AND client_id=?`).get(owner, executor, localThread, message.outgoingClientId);
+        if (pending) {
+          const accepted = JSON.parse(pending.payload);
+          const payload = JSON.stringify({ ...message, id: pending.message_id, text: accepted.text, createdAt: accepted.createdAt });
+          this.db.prepare(`UPDATE account_im_events SET local_id=?,payload=?,revision=revision+1
+            WHERE sequence=? AND payload<>?`).run(message.id, payload, pending.sequence, payload);
+          continue;
+        }
+      }
+      // Coalesce only the generated welcome, never equal user-authored messages.
+      if (agent === scoutAgent && row.position === 1 && message.role === 'assistant' &&
+          message.text.startsWith('嗨，我是') && this.db.prepare(`SELECT 1 FROM account_im_events
+            WHERE owner=? AND source=? AND thread=? AND json_extract(payload,'$.text')=? AND executor<>? LIMIT 1`)
+            .get(owner, source, thread, message.text, executor)) continue;
+      insert.run(owner, source, thread, executor, localThread, message.id, id, JSON.stringify({ ...message, id }));
+    }
+  }
+
+  accept(route, clientId, text, now) {
+    const { owner, source_id: executor, thread_id: localThread, agent_id: agent } = route;
+    const [source, thread] = conversation(executor, localThread, agent);
+    const id = 'im_' + digest(JSON.stringify([owner, source, thread, clientId]));
+    const payload = JSON.stringify({ id, role: 'user', text, createdAt: new Date(now).toISOString(),
+      queued: true, executionState: 'waiting-agent', outgoingClientId: clientId });
+    this.db.prepare(`INSERT INTO account_im_events
+      (owner,source,thread,executor,local_thread,client_id,message_id,payload) VALUES (?,?,?,?,?,?,?,?)`)
+      .run(owner, source, thread, executor, localThread, clientId, id, payload);
+  }
+
+  summary(owner, source, thread) {
+    const row = this.db.prepare(`SELECT max(sequence) AS tail, sum(revision) AS revision,
+      count(*) FILTER (WHERE json_extract(payload,'$.role')='assistant') AS replies
+      FROM account_im_events WHERE owner=? AND source=? AND thread=?`).get(owner, source, thread);
+    const updatedAt = this.db.prepare(`SELECT json_extract(payload,'$.createdAt') AS at FROM account_im_events
+      WHERE owner=? AND source=? AND thread=? ORDER BY sequence DESC LIMIT 1`).get(owner, source, thread)?.at;
+    return { historyVersion: digest(JSON.stringify(row)), readSequence: row.replies, updatedAt: Date.parse(updatedAt) || 0 };
+  }
+
+  scout(owner, online) {
+    const routes = this.scouts(owner);
+    if (!routes.length) return;
+    const state = this.summary(owner, accountSource, scoutThread);
+    return { sourceId: accountSource, sourceName: 'Pile In', agentId: scoutAgent, id: scoutThread,
+      title: 'Scout', online, appearance, accountKind: 'scout', ...state,
+      readBaseline: Math.min(state.readSequence, routes[0].read_baseline ?? 0) };
+  }
+
+  read(owner, input, online, route, conflict) {
+    const { sourceId, threadId, agentId, beforeMessageId, afterHash } = input;
+    const key = [owner, sourceId, threadId];
+    const state = this.summary(...key);
+    const version = state.historyVersion;
+    const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(state.updatedAt).toISOString() };
+    const scope = 'owner=? AND source=? AND thread=?';
+    let end = Number.MAX_SAFE_INTEGER;
+    if (beforeMessageId !== undefined) {
+      if (typeof beforeMessageId !== 'string' || afterHash !== undefined) throw conflict();
+      const cursor = this.db.prepare(`SELECT sequence FROM account_im_events WHERE ${scope} AND message_id=?`).get(...key, beforeMessageId);
+      if (!cursor) throw conflict();
+      end = cursor.sequence;
+    } else {
+      base.readSequence = state.readSequence;
+      base.readBaseline = Math.min(base.readSequence, route?.read_baseline ?? this.scouts(owner)[0]?.read_baseline ?? 0);
+    }
+    const messages = [];
+    if (afterHash === version) return { online, version, delta: true, thread: { ...base, messages } };
+    const rows = this.db.prepare(`SELECT payload FROM account_im_events WHERE ${scope} AND sequence<?
+      ORDER BY sequence DESC LIMIT 101`).all(...key, end);
+    let remaining = 240_000;
+    for (const row of rows) {
+      remaining -= Buffer.byteLength(row.payload) + 1;
+      if (remaining < 0 || messages.length === 100) break;
+      messages.unshift(JSON.parse(row.payload));
+    }
+    return { online, version, thread: { ...base, messages,
+      ...(rows.length > messages.length && { truncated: true, historyCursor: messages[0].id }) } };
+  }
+}

@@ -1740,3 +1740,72 @@ test('offline device first message creates a private inbox row and one encrypted
   assert.equal((await call('read-position', phone.token, { actorCode, code: peer.code, messageId: result.message.id })).status, 200);
   assert.ok((await state(phone)).devicePeers.every(p => !p.unread));
 });
+
+test('one account Scout survives two imports, offline enqueue, retry, restart and source removal', async t => {
+  const { call, login, now, addTime, restart } = await fixture(t);
+  const first = await login('account-im');
+  addTime(61_000);
+  const second = await login('account-im');
+  addTime(61_000);
+  const web = await login('account-im', true);
+  const other = await login('other-im');
+  const actorCode = first.code;
+  const agentId = 'pile-in-scout';
+  const scope = { actorCode, sourceId: 'pile-in-account', agentId, threadId: 'scout' };
+  const read = (fields = {}) => call('owned-history-read', null, { ...scope, ...fields }, web);
+  const agent = { id: agentId, name: 'Scout', description: '', status: 'ready' };
+  const register = async (device, sourceId) => {
+    const threadId = 'local-' + sourceId;
+    const generation = randomUUID();
+    const target = { actorCode, sourceId, threadId, agentId };
+    const message = { id: 'same-id', role: 'assistant', text: sourceId, createdAt: new Date(now()).toISOString() };
+    const historyVersion = digest(digest('') + JSON.stringify(message));
+    const post = (action, fields) => call(action, device.token, { actorCode, sourceId, ...fields });
+    assert.equal((await call('mobile-source-publish', device.token, { sourceId, sourceName: sourceId, agents: [agent] })).status, 200);
+    assert.equal((await post('mobile-source-thread-index', { generation, previous: null, batch: 0, complete: true,
+      threads: [{ id: threadId, agentId, accountKind: 'scout', title: 'Scout', updatedAt: now(), readSequence: 1, historyVersion }] })).status, 200);
+    assert.equal((await post('owned-history-append', { ...target, generation, previousHash: digest(''), messages: [message], complete: true })).status, 200);
+    const claim = { epoch: 1, claim: randomToken() };
+    assert.equal((await post('owned-workspace-claim', claim)).status, 200);
+    return { target, post, claim, generation, message, historyVersion };
+  };
+  const a = await register(first, 'mac-a');
+  await register(second, 'mac-b');
+  const index = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.deepEqual(index.threads.map(row => [row.sourceId, row.id, row.readSequence]), [['pile-in-account', 'scout', 2]]);
+  assert.equal((await call('owned-history-read', other.token, { ...scope, actorCode: other.code })).status, 404);
+  assert.equal((await call('owned-history-read', second.token, a.target)).status, 404);
+  assert.equal((await call('conversation-read', second.token, { actorCode, key: 'workspace/pile-in-account/scout',
+    operation: 'observe', sequence: 2 })).status, 200);
+  addTime(61_000);
+  const before = await read();
+  assert.equal(before.online, false);
+  assert.deepEqual(before.thread.messages.map(m => m.text), ['mac-a', 'mac-b']);
+  assert.notEqual(before.thread.messages[0].id, before.thread.messages[1].id);
+  const clientId = randomUUID();
+  const send = { ...scope, text: 'Queued once', clientId };
+  assert.equal((await call('owned-workspace-send-enqueue', null, send, web)).state, 'queued');
+  await restart();
+  assert.equal((await call('owned-workspace-send-enqueue', second.token, send)).state, 'queued');
+  assert.equal((await call('owned-workspace-send-enqueue', second.token, { ...send, text: 'Changed' })).status, 409);
+  const queued = await read();
+  assert.equal(queued.thread.messages.length, 3);
+  assert.equal(queued.thread.messages.at(-1).outgoingClientId, clientId);
+  assert.equal((await read({ afterHash: queued.version })).delta, true);
+  const renewed = { epoch: 2, claim: randomToken() };
+  assert.equal((await a.post('owned-workspace-claim', renewed)).durableSendPending, true);
+  const { request } = await a.post('owned-workspace-send-claim', renewed);
+  assert.equal(request.clientId, clientId);
+  assert.equal(request.threadId, a.target.threadId);
+  const local = { id: 'local-message', role: 'user', text: send.text, createdAt: new Date(now()).toISOString(), outgoingClientId: clientId };
+  const generation = randomUUID();
+  const version = digest(a.historyVersion + JSON.stringify(local));
+  assert.equal((await a.post('mobile-source-thread-index', { generation, previous: a.generation, batch: 0, complete: true,
+    threads: [{ id: a.target.threadId, agentId, accountKind: 'scout', title: 'Scout', updatedAt: now(), readSequence: 1, historyVersion: version }] })).status, 200);
+  assert.equal((await a.post('owned-history-append', { ...a.target, generation, previousHash: a.historyVersion, messages: [local], complete: true })).status, 200);
+  const delivered = await read();
+  assert.equal(delivered.thread.messages.length, 3);
+  assert.equal(delivered.thread.messages.at(-1).id, queued.thread.messages.at(-1).id);
+  assert.equal((await a.post('owned-agent-source-remove', {})).status, 200);
+  assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
+});

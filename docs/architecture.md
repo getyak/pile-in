@@ -1,5 +1,7 @@
 # Pile In 架构
 
+[账号会话与 Scout](personal/account-im.md)记录 Friends 消息日志、执行设备选择与旧工作区迁移。
+
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
 状态基线：`v0.2.0-alpha.1`。本文说明当前实现；标为「后续设计」的内容进入[实施方案](plans/architecture-evolution.md)，不代表已经上线。主仓库为 [getyak/pile-in](https://github.com/getyak/pile-in)。

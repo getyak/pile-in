@@ -243,6 +243,9 @@ function Messenger() {
   const sources = ownedWorkspaceActor ? friendsState?.desktopDirectory : undefined;
   const localSource = sources?.find(source => source.id === friendsState?.localOwnedWorkspaceId);
   const remoteSources = (sources ?? []).filter(source => source !== localSource);
+  const accountScout = ownedThreadIndex.threads.find(item => item.accountKind === "scout");
+  const localAccountThreads = new Map(ownedThreadIndex.threads.filter(item =>
+    item.accountKind && item.sourceId === friendsState?.localOwnedWorkspaceId).map(item => [item.id, item]));
   const localThreads = localInbox(data?.threads ?? [], localSource);
   const [sourceNotice, setSourceNotice] = useState<{ account: string; source: string; name: string }>();
   const ownedWorkspaceEntry = ownedWorkspaceChat && ownedThreadIndex.threads.find(item =>
@@ -329,6 +332,15 @@ function Messenger() {
   const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const [rooThreadId, setRooThreadId] = useState<string | null>(null);
   const guideThreadId = rooThreadId ?? data?.workspace?.guideThreadId ?? data?.workspace?.guide?.threadId;
+  if (accountScout && guideThreadId && friendsState?.localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
+  const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
+  const accountThread = selected && localAccountThreads.get(selected);
+  useEffect(() => {
+    if (roomieOpen || !accountThread || !ownedWorkspaceAccount || screen !== "chats" || ownedWorkspaceRequest || friendsOpen || matrixRoomId) return;
+    setSelected(null);
+    setOwnedWorkspace({ account: ownedWorkspaceAccount, chat: { sourceId: accountThread.sourceId, sourceName: accountThread.sourceName,
+      agentId: accountThread.agentId, threadId: accountThread.id, title: accountThread.title } });
+  }, [roomieOpen, accountThread, ownedWorkspaceAccount, screen, ownedWorkspaceRequest, friendsOpen, matrixRoomId]);
   const guideContactId = data?.workspace?.guideContactId ?? data?.workspace?.guide?.contactId;
   useEffect(() => { if (data?.workspace?.onboardingCompleted === false && !selected) setMobileDetail(true); }, [data?.workspace?.onboardingCompleted, selected]);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
@@ -338,7 +350,6 @@ function Messenger() {
   const [nativeAgent, setNativeAgent] = useState<Contact | "new" | null>(null);
   const [contactEditorKind, setContactEditorKind] = useState<"agent" | "human">("agent");
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(null);
-  const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
   const [friendsLookupCode, setFriendsLookupCode] = useState<string>();
   const [friendDraft, setFriendDraft] = useState<{ scope: string; threadId: string; text: string;
     send?: NonNullable<ReturnType<typeof friendDraftSendIntent>> & { revision: number } }>();
@@ -778,12 +789,12 @@ function Messenger() {
 
   useEffect(() => {
     const guide = data?.workspace?.guide;
-    if (connected && guide && data.workspace?.onboardingCompleted === false && !currentId.current && screen === "chats" && !agentActivityOpen &&
+    if (!ownedWorkspace && connected && guide && data.workspace?.onboardingCompleted === false && !currentId.current && screen === "chats" && !agentActivityOpen &&
         !matrixRoomId && !matrixAgent && !friendsChat && !roomieOpen && !new URL(location.href).searchParams.has("artifact")) {
       openThread(guide.threadId, false);
       const url = new URL(location.href); url.searchParams.set("thread", guide.threadId); history.replaceState(null, "", url);
     }
-  }, [connected, data, openThread, screen, selected, roomieOpen, matrixRoomId, matrixAgent, friendsChat, agentActivityOpen]);
+  }, [ownedWorkspace, connected, data, openThread, screen, selected, roomieOpen, matrixRoomId, matrixAgent, friendsChat, agentActivityOpen]);
 
   const openArtifact = (id: string, revisionId?: string) => {
     cancelNotificationRouting();
@@ -1751,11 +1762,12 @@ function Messenger() {
   ].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.key.localeCompare(b.key)).map(item => item.row)
     : remotePeople.filter(item => item.order === undefined).map(item => item.row);
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor && screen === "chats" ? ownedThreadIndex.threads
-    .filter(item => item.sourceId !== friendsState?.localOwnedWorkspaceId)
+    .filter(item => item.accountKind || item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
-      title: item.title, searchTerms: item.sourceName, kind: "agent", updatedAt: item.updatedAt,
+      title: item.title, searchTerms: item.sourceName,
+      kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: item.updatedAt,
       online: item.online, portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} />,
       fallback: item.online ? item.sourceName : translate("messenger.fallback.offline", { name: item.sourceName }),
@@ -2085,8 +2097,8 @@ function Messenger() {
             {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
               onClick={() => void refreshFriends({ fresh: true })}>{translate("contacts.desktop.retry")}</button>}
           </div>}
-        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => search.trim() || !item.taskTeam?.finishedAt)} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
-          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={guideThreadId} accountDirectory={Boolean(localSource)}
+        {screen === "chats" && <ConversationList directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
+          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
           devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
           onOpen={async id => {
             pendingReadOpen.current = undefined;

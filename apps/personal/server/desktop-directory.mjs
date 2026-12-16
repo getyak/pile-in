@@ -24,10 +24,11 @@ export function directoryContactName(store, contact, value = contact.name) {
 
 // Only display metadata crosses this boundary. In particular a connection name
 // can default to its URL, and a legacy task title can contain the user's prompt.
-export function desktopRows(store, routed) {
+export function desktopRows(store, routed, accountIM = false) {
   const rows = [];
   const names = new Map();
   for (const person of store.list('contact')) {
+    if (accountIM && person.systemRole === 'guide') continue;
     if (person.id === 'self' || !validId(person.id) || person.externalGuest || person.groupLegacy ||
         !['agent', 'human'].includes(person.kind)) continue;
     const name = directoryContactName(store, person);

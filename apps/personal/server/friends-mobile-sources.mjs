@@ -1,3 +1,4 @@
+import { AccountIM, accountSource, scoutAgent, scoutThread } from './account-im.mjs';
 import { randomBytes } from 'node:crypto';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { APIError, digest } from './store.mjs';
@@ -17,7 +18,7 @@ const indexedId = value => typeof value === 'string' && sourceIdPattern.test(val
 // Both the badge and read acknowledgments must describe the same visible rows.
 // A publisher can advertise newer metadata before its final history batch arrives.
 const visibleThreads = `
-  SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.title,thread.updated_at,
+  SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.account_kind,thread.title,thread.updated_at,
     CASE WHEN thread.history_version IS NULL THEN thread.read_sequence ELSE COALESCE(tail.replies,0) END AS read_sequence,
     CASE WHEN thread.history_version IS NULL THEN thread.read_baseline
       ELSE min(COALESCE(thread.read_baseline,0),COALESCE(tail.replies,0)) END AS read_baseline,
@@ -124,6 +125,8 @@ export class FriendsMobileSources {
     const threadColumns = db.prepare('PRAGMA table_info(mobile_source_threads)').all().map(column => column.name);
     if (!threadColumns.includes('read_sequence')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_sequence INTEGER');
     if (!threadColumns.includes('history_version')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN history_version TEXT');
+    if (!threadColumns.includes('account_kind')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN account_kind TEXT');
+    this.im = new AccountIM(db);
     if (!threadColumns.includes('read_baseline')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_baseline INTEGER');
   }
 
@@ -199,7 +202,7 @@ export class FriendsMobileSources {
     const removed = this.db.prepare(`
       DELETE FROM mobile_source_threads WHERE owner=? AND source_id=? AND agent_id NOT IN (SELECT value FROM json_each(?))
     `).run(owner, sourceId, JSON.stringify([...identifiers]));
-    if (removed.changes) this.pruneHistory(owner, sourceId);
+    if (removed.changes) { this.pruneHistory(owner, sourceId); this.im.prune(owner, sourceId); }
     this.pruneAgentPortraits(owner, sourceId, projection);
     if (!present || present.source_name !== sourceName.trim() || present.agents !== JSON.stringify(projection) ||
         removed.changes) this.onChange?.(owner);
@@ -208,7 +211,7 @@ export class FriendsMobileSources {
   }
 
   checkCatalogSource(owner, sourceId, sourceName) {
-    if (!indexedId(sourceId) || typeof sourceName !== 'string' || !sourceName.trim() || sourceName.length > 80) throw invalid();
+    if (!indexedId(sourceId) || sourceId === accountSource || typeof sourceName !== 'string' || !sourceName.trim() || sourceName.length > 80) throw invalid();
     if (this.retired(owner, sourceId)) throw retiredSource();
   }
 
@@ -272,8 +275,8 @@ export class FriendsMobileSources {
       throw changedIndex();
     }
     const insert = this.db.prepare(`
-      INSERT OR IGNORE INTO mobile_source_threads(owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version)
-      VALUES (?,?,?,?,?,?,?,?,?,?)
+      INSERT OR IGNORE INTO mobile_source_threads(owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)
     `);
     const prior = this.db.prepare(`
       SELECT read_baseline FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=?
@@ -283,10 +286,13 @@ export class FriendsMobileSources {
       AND thread_id=? AND agent_id=? AND staged=? ORDER BY position DESC LIMIT 1`);
     for (const thread of threads) {
       if (!thread || typeof thread !== 'object' || Array.isArray(thread) ||
-          Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion'].includes(key)) ||
+          Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion', 'accountKind'].includes(key)) ||
           !indexedId(thread.id) || !agents.has(thread.agentId) ||
           typeof thread.title !== 'string' || !thread.title.trim() || thread.title.length > 80 ||
           !Number.isSafeInteger(thread.updatedAt) || thread.updatedAt < 0 || thread.updatedAt > 8.64e15) throw invalid();
+      if ((thread.agentId === scoutAgent) !== (thread.accountKind === 'scout') ||
+          thread.accountKind !== undefined && (!['scout', 'agent', 'human', 'group', 'pair'].includes(thread.accountKind) ||
+            !thread.historyVersion)) throw invalid();
       const { readSequence, readBaseline } = thread;
       if (readSequence !== undefined && (!Number.isSafeInteger(readSequence) || readSequence < 0) ||
           readBaseline !== undefined && (!Number.isSafeInteger(readBaseline) || readBaseline < 0 ||
@@ -304,7 +310,7 @@ export class FriendsMobileSources {
       const baseline = prior.get(owner, sourceId, previous, thread.id)?.read_baseline ??
         readBaseline ?? (readSequence === undefined ? null : 0);
       if (!insert.run(owner, sourceId, generation, thread.id, thread.agentId, thread.title.trim(), thread.updatedAt,
-        readSequence ?? null, baseline, thread.historyVersion ?? null).changes) throw invalid();
+        readSequence ?? null, baseline, thread.historyVersion ?? null, thread.accountKind ?? null).changes) throw invalid();
     }
     if (!complete) {
       this.db.prepare('UPDATE mobile_source_thread_indexes SET next_batch=? WHERE owner=? AND source_id=?').run(batch + 1, owner, sourceId);
@@ -313,6 +319,11 @@ export class FriendsMobileSources {
         .run(generation, owner, sourceId);
       this.db.prepare('DELETE FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation<>?').run(owner, sourceId, generation);
       this.pruneHistory(owner, sourceId);
+      this.im.prune(owner, sourceId);
+      // A v1 transcript may already have the exact hash, so no new upload will follow.
+      for (const route of this.db.prepare(`SELECT * FROM account_im_routes r WHERE owner=? AND source_id=?
+        AND NOT EXISTS (SELECT 1 FROM account_im_events e WHERE e.owner=r.owner AND e.executor=r.source_id
+          AND e.local_thread=r.thread_id AND e.local_id IS NOT NULL)`).all(owner, sourceId)) this.im.ingest(route, 1);
       this.onChange?.(owner);
     }
     return { ok: true, ...(checkpoints.length && { checkpoints }) };
@@ -326,10 +337,12 @@ export class FriendsMobileSources {
   }
 
   hasThread(owner, sourceId, threadId) {
+    if (sourceId === accountSource) return threadId === scoutThread && this.im.scouts(owner).length > 0;
     return Boolean(this.indexedThread(owner, sourceId, threadId));
   }
 
   threadReadSequence(owner, sourceId, threadId) {
+    if (sourceId === accountSource || this.im.route(owner, sourceId, threadId)) return this.im.summary(owner, sourceId, threadId).readSequence;
     return this.indexedThread(owner, sourceId, threadId)?.read_sequence ?? undefined;
   }
 
@@ -349,7 +362,7 @@ export class FriendsMobileSources {
     // Pinned rows travel with page one and never consume a recent cursor slot.
     const page = pinned => this.db.prepare(`
       ${visibleThreads}
-      WHERE thread.owner=? AND thread.source_id IN (${[...sourcesById.keys()].map(() => '?').join(',')}) ${position}
+      WHERE thread.owner=? AND thread.agent_id<>'${scoutAgent}' AND thread.source_id IN (${[...sourcesById.keys()].map(() => '?').join(',')}) ${position}
         ${pins.length ? `AND ${pinned ? '' : 'NOT'} EXISTS (SELECT 1 FROM friend_conversation_preferences p
           WHERE p.owner=thread.owner AND p.key='workspace/'||thread.source_id||'/'||thread.thread_id AND p.pinned=1)` : ''}
       ORDER BY thread.updated_at DESC,thread.source_id DESC,thread.thread_id DESC LIMIT ${pinned ? -1 : 51}
@@ -359,14 +372,19 @@ export class FriendsMobileSources {
     const threads = [...firstPins, ...rows.slice(0, 50)].map(row => {
       const source = sourcesById.get(row.source_id);
       const appearance = source.agents.find(agent => agent.id === row.agent_id)?.appearance;
+      const central = row.account_kind && this.im.summary(owner, source.id, row.thread_id);
       return { sourceId: source.id, sourceName: source.name, online: source.webChat.online,
         id: row.thread_id, agentId: row.agent_id, title: row.title, updatedAt: row.updated_at,
         ...(row.history_version && { historyVersion: row.history_version }),
         ...(appearance && { appearance }),
-        ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }) };
+        ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }),
+        ...(central && { ...central, accountKind: row.account_kind, updatedAt: Math.max(central.updatedAt, row.updated_at),
+          readBaseline: Math.min(central.readSequence, row.read_baseline ?? 0) }) };
     });
-    const last = threads.at(-1);
-    return { threads, snapshot, ...(rows.length > 50 && { nextCursor: { updatedAt: last.updatedAt, sourceId: last.sourceId, threadId: last.id } }) };
+    const last = rows[49];
+    const scout = !before && this.im.scout(owner, sourcesById.get(accountSource)?.webChat?.online ?? false);
+    if (scout) threads.unshift(scout);
+    return { threads, snapshot, ...(rows.length > 50 && { nextCursor: { updatedAt: last.updated_at, sourceId: last.source_id, threadId: last.thread_id } }) };
   }
 
   catalogRevision(owner) {
@@ -455,7 +473,7 @@ export class FriendsMobileSources {
   }
 
   remove(owner, sourceId) {
-    if (typeof sourceId !== 'string' || !sourceIdPattern.test(sourceId)) throw invalid();
+    if (typeof sourceId !== 'string' || sourceId === accountSource || !sourceIdPattern.test(sourceId)) throw invalid();
     const source = this.db.prepare('SELECT source_origin,publisher_device FROM mobile_sources WHERE owner=? AND source_id=?').get(owner, sourceId);
     if (source?.publisher_device) {
       this.db.prepare(`DELETE FROM mobile_source_portraits WHERE owner=? AND source_id IN

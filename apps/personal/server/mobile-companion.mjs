@@ -1,3 +1,4 @@
+import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -305,7 +306,7 @@ export function createMobileCompanion({
       return Boolean(connection && !connection.node);
     },
   };
-  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, appendMessage, executionProjects, onThreadChanged, missing,
+  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM: () => config.accountIM, appendMessage, executionProjects, onThreadChanged, missing,
     durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions
@@ -493,14 +494,25 @@ export function createMobileCompanion({
     });
   }
 
-  const catalog = () => (config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
-    .map(availableAgent).filter(Boolean).slice(0, 100).map(contact => {
+  const catalog = () => {
+    const internal = [];
+    if (config.accountIM) {
+      const guide = availableAgent(scoutAgent);
+      if (guide) internal.push({ id: scoutAgent, name: 'Scout', description: '', status: messenger.publicContact(guide).availability || 'unknown',
+        appearance: sharedAppearance(guide) });
+      if (store.list('thread').some(thread => threadAgent(thread) === dialogAgent)) {
+        internal.push({ id: dialogAgent, name: 'Pile In', description: '', status: 'ready' });
+      }
+    }
+    return internal.concat((config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
+    .map(availableAgent).filter(Boolean).slice(0, 100 - internal.length).map(contact => {
       const info = messenger.publicContact(contact);
       return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
         canShare: config.allowSharing && info.binding?.type === 'local' && ['codex', 'pi'].includes(info.binding.localAgentId),
         ...(config.allowSharing && groupSharing?.canShareMobile(contact) && { canShareToGroup: true }) };
-    });
+    }));
+  };
 
   function threadIndex(agents, histories) {
     const published = new Set(agents.map(agent => agent.id));
@@ -526,7 +538,11 @@ export function createMobileCompanion({
           historyVersion = hash;
         }
       }
-      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
+      const accountKind = !config.accountIM || !historyVersion ? null : agentId === scoutAgent ? 'scout' :
+        agentId !== dialogAgent ? 'agent' : thread.kind === 'group' ? 'group' :
+          thread.memberIds.filter(id => id !== 'self').length > 1 ? 'pair' : 'human';
+      if (!accountKind && [scoutAgent, dialogAgent].includes(agentId)) return [];
+      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
     }).sort((first, second) => first.id.localeCompare(second.id));
   }
@@ -599,7 +615,7 @@ export function createMobileCompanion({
       const threads = publishThreadIndex ? threadIndex(input.agents, histories) : [];
       // The service stores the first baseline. Reading locally should not republish the index.
       const threadSnapshot = threads.map(({ readBaseline, ...thread }) => thread);
-      const rows = publishDesktop && desktopRows(store, new Set(config.allowWebChats ? threads.map(thread => thread.id) : []));
+      const rows = publishDesktop && desktopRows(store, new Set(config.allowWebChats ? threads.map(thread => thread.id) : []), config.accountIM);
       const desktopHash = rows && digest(JSON.stringify(rows.map(({ readBaseline, ...row }) => row)));
       const fingerprint = digest(JSON.stringify([input, threadSnapshot, desktopHash]));
       if (fingerprint === lastPublished && Date.now() - publishedAt < 30_000) return;
@@ -622,7 +638,10 @@ export function createMobileCompanion({
       lastPublished = fingerprint;
       publishedAt = Date.now();
       changed(true);
-    })().catch(() => {}).finally(() => {
+    })().catch(error => {
+      // Registration and the first heartbeat can race at login.
+      if (config.accountIM && error?.code === 'owned_workspace_unavailable') scheduleThreadIndex();
+    }).finally(() => {
       catalogTask = null;
       if (catalogQueued) {
         catalogQueued = false;
@@ -1080,11 +1099,14 @@ export function createMobileCompanion({
   return {
     address: () => server.address(),
     ownedSourceId: () => canPublishCatalog() ? source().sourceId : undefined,
-    conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread)
+    conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread) === scoutAgent
+      ? `workspace/${accountSource}/${scoutThread}` : canPublishCatalog() && threadAgent(thread)
       ? `workspace/${source().sourceId}/${thread.id}` : undefined,
     conversationPreferenceReady: threadId => indexedThreads.has(threadId),
     historySync: () => Boolean(config.syncHistory),
-    setHistorySync(enabled) {
+    accountIM: () => Boolean(config.accountIM),
+    setHistorySync(enabled, accountIM = false) {
+      config.accountIM = accountIM;
       config.syncHistory = enabled;
       lastPublished = undefined;
       lastThreadIndex = undefined;

@@ -1,5 +1,7 @@
 # Pile In 交互与视觉设计
 
+启用[账号会话](personal/account-im.md)后，聊天列表只显示一个账号 Scout。来源设备离线时仍可阅读已提交的文字，等待执行的发送保留排队状态。
+
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
 本文对应 `v0.2.0-alpha.1` 的个人桌面。实现位置是 `apps/personal/src` 和 Electron 宿主；对象与执行规则见[详细设计](detailed-design.md)。[旧设计快照](design-history.md)保留早期 Matrix/Hullo 研究，不再定义默认个人界面的外观。

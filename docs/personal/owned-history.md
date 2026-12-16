@@ -1,5 +1,7 @@
 # Owned Agent history sync
 
+This page describes the original optional history projection. See [account conversations](account-im.md) for the server log, shared Scout and migration of existing workspaces.
+
 ## Turning it on
 
 Upgrade Friends first, then the Mac publisher and readers. In My Workspaces on the source Mac, enable **Sync Agent chats from this Mac**. The switch is scoped to the signed-in owner, server origin and local workspace ID. For an explicitly configured mobile companion set both `allowWebChats` and `syncHistory` to true and restart the publisher. Leave sync off to use the existing live route. A server without protocol 1 receives the old index only.

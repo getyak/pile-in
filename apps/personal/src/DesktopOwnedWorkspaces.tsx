@@ -38,11 +38,12 @@ function HistorySync({ actorCode, sourceId }: { actorCode: string; sourceId: str
   const origin = state?.origin;
   if (!origin || state.profile?.code !== actorCode || state.localOwnedWorkspaceId !== sourceId ||
       state.localHistorySync === undefined) return null;
+  const central = state.accountIMProtocol === 1;
   async function change(enabled: boolean) {
     setSaving(true);
     setFailure("");
     try {
-      await friendAction("local-history-sync", { sourceId, origin, expectedProfileCode: actorCode, enabled });
+      await friendAction("local-history-sync", { sourceId, origin, expectedProfileCode: actorCode, enabled, ...(central && { accountIM: true }) });
       await refresh({ fresh: true });
     } catch (error) {
       setFailure(friendError(error));
@@ -51,10 +52,10 @@ function HistorySync({ actorCode, sourceId }: { actorCode: string; sourceId: str
     }
   }
   return <div className="im-history-sync">
-    <label><input type="checkbox" role="switch" data-testid="im-history-sync" checked={state.localHistorySync}
+    <label><input type="checkbox" role="switch" data-testid="im-history-sync" checked={central ? state.localAccountIM === true : state.localHistorySync}
       disabled={saving} aria-describedby="history-sync-scope" onChange={event => void change(event.target.checked)} />
-      {t("webworkspace.owned.historySync")}</label>
-    <small id="history-sync-scope">{t("webworkspace.owned.historyScope", { origin })}</small>
+      {t(central ? "webworkspace.owned.accountSync" : "webworkspace.owned.historySync")}</label>
+    <small id="history-sync-scope">{t(central ? "webworkspace.owned.accountScope" : "webworkspace.owned.historyScope", { origin })}</small>
     {failure && <p role="alert">{failure}</p>}
   </div>;
 }

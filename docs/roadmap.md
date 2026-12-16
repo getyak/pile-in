@@ -1,5 +1,7 @@
 # Pile In 路线图
 
+[账号会话](personal/account-im.md)已接入 Friends 的文字日志和统一 Scout。旧工作区按来源确认迁移。富媒体、工具与专用配对通道仍有独立边界。
+
 ## 当前版本与验证范围
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
