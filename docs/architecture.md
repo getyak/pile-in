@@ -2,7 +2,7 @@
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
-状态基线：`v0.2.0-alpha.1`。本文说明当前实现；标为「后续设计」的内容进入[实施方案](plans/architecture-evolution.md)，不代表已经上线。主仓库为 [getyak/agentroom](https://github.com/getyak/pile-in)。
+状态基线：`v0.2.0-alpha.1`。本文说明当前实现；标为「后续设计」的内容进入[实施方案](plans/architecture-evolution.md)，不代表已经上线。主仓库为 [getyak/pile-in](https://github.com/getyak/pile-in)。
 
 [跨端会话列表](personal/dialog-sync.md)说明 Friends 账号快照、置顶顺序、设备可见范围和待拆分的模块。
 

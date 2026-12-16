@@ -75,7 +75,9 @@ flowchart TD
 | **Friends 与 iPhone** | Friends 服务保存账号会话，Mac、网页和原生 SwiftUI iPhone 客户端共用。iPhone 可以用同一个账号打开已选的 Mac Agent 会话。配对后，来源版本支持的审批、实时活动等能力也可以在手机上使用。 |
 | **网页与配对运行器** | 网页可把任务交给 macOS、Linux 或 Windows WSL 2 上的 Codex 或 Pi 运行器。助手和模型凭据留在运行设备，配对会话由服务保存。 |
 
-Mac 私人工作区的对话和作品文件保存在本机。执行时，选定的上下文会交给该次使用的模型提供商或远端服务。Pile In 也支持单独连接的加密 Matrix 会话。[架构](docs/architecture.md) · [好友服务](docs/personal/friends.md) · [配对运行器](docs/personal/paired-runner.md) · [Matrix 配置](docs/legacy-matrix.md)
+Mac 私人工作区的对话和文件保存在本机。开启[历史同步](docs/personal/owned-history.md)后，Friends 会保存获准同步的文字副本。普通 Friends 消息以明文保存在服务器上。[Matrix 加密房间](docs/matrix-events.md)使用端到端加密。调用 Agent 时，模型或服务可能收到设备解密后选取的上下文。[切换模型服务商](docs/personal/dsh.md)后，新服务商可能在下一轮收到可见的聊天历史和工具结果。
+
+[架构](docs/architecture.md) · [好友服务](docs/personal/friends.md) · [配对运行器](docs/personal/paired-runner.md) · [旧版 Matrix 栈](docs/legacy-matrix.md)
 
 ### 开发者从哪里读起
 
@@ -104,11 +106,11 @@ pnpm dev:desktop
 
 Pile In 原名 AgentRoom。Issue、PR 和发布记录继续在本仓库维护。[贡献指南](CONTRIBUTING.md) · [仓库迁移](docs/repository.md) · [路线图](docs/roadmap.md) · [安全报告](SECURITY.md) · [行为准则](CODE_OF_CONDUCT.md)
 
-## 免责声明
+## 代码许可与第三方服务
 
-**仅供个人学习和研究。** 请使用自己的账号和可信设备。接入第三方服务前，先阅读[连接器说明](docs/connectors.md)和[本机权限与凭据存储说明](docs/personal/README.md)。
+Pile In 的代码采用 [Apache-2.0](LICENSE) 许可。遵守许可条款即可商用、修改和再分发代码。接入第三方服务需要另行取得授权。第三方素材见[归属声明](NOTICES.md)。
 
-- **个人使用。** 项目原有免责声明排除商业用途、为他人运行服务和规模化自动化。
+- **连接器支持范围。** Mac 实验连接器支持在自己的可信设备上使用本人的账号。连接前请阅读[连接器说明](docs/connectors.md)和[本机凭据存储说明](docs/personal/README.md)。
 - **第三方服务。** Grok Bot、Muse、ChatGPT Dots 和 Cue 各有独立接入方式。Cue 的收发消息使用 Manus 公开 API，其余方式属于非官方接入，可能失效或受到服务限制。使用者须遵守相关服务条款和适用法律。
 - **归属与担保。** Pile In 独立于所连接的服务商。第三方名称及品牌素材归各自所有者。软件按许可证「原样」提供。
 
