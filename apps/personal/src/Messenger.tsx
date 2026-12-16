@@ -98,7 +98,7 @@ import { DirectoryRecovery, isOwnerDirectChat, supportsWorkingDirectory, useWork
 import { ConversationList, ListToolbar, NavigationRail, navigateList, type ConversationEntry, type MessengerScreen as Screen } from "./MessengerNavigation";
 import { Connections } from "./Connections";
 import { DesktopUpdateControl } from "./DesktopUpdateControl";
-import { emptyDraft, localPendingText, rejectWorkingDirectory, restoreDraft, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
+import { emptyDraft, localPendingText, rejectWorkingDirectory, createDraftStore, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
 import { t } from "@agentstudio/i18n";
 import { Avatar, availabilityLabel, ContactEditor, GroupEditor } from "./MessengerDialogs";
@@ -111,7 +111,7 @@ import type { FriendShareTarget } from "./friend-share-links";
 import "./messenger.css";
 import "./messenger-navigation.css";
 
-const draftCache = new Map<string, Draft>();
+const drafts = createDraftStore(() => localStorage);
 const read = <T,>(name: string, fallback: T): T => {
   try { return JSON.parse(localStorage.getItem(`agentstudio.messenger.${name}`) || "null") ?? fallback; } catch { return fallback; }
 };
@@ -123,15 +123,6 @@ const write = (name: string, value: unknown) => {
 const cachedContact = (contact: Contact): Contact => contact.binding?.type === "local" || contact.chatBackend?.type === "local"
   ? { ...contact, agentInfo: undefined, localCodexAccount: undefined, replyCheck: undefined, replyIssue: undefined, lastReplyAt: undefined, presence: undefined }
   : contact;
-const savedDraft = (id: string) => {
-  const cached = draftCache.get(id);
-  if (cached) return cached;
-  let legacy: unknown = null;
-  try { legacy = JSON.parse(localStorage.getItem(`agentstudio.personal.draft.${id}`) || "null"); } catch { /* Preserve corrupt backups without breaking navigation. */ }
-  const draft = restoreDraft(read(`draft.${id}`, null), legacy, id === "new");
-  draftCache.set(id, draft);
-  return draft;
-};
 const selectedId = () => new URL(location.href).searchParams.get("thread") || (location.hash.startsWith("#thr_") ? location.hash.slice(1) : null);
 const remoteTextFileLimit = 8 * 1024;
 const remoteTextMessageLimit = 16 * 1024;
@@ -283,7 +274,7 @@ function Messenger() {
     if (recent.size > 8) recent.delete(recent.keys().next().value!);
     write(`thread.${value.id}`, value);
   }, []);
-  const [draft, setDraftState] = useState<Draft>(() => selected ? savedDraft(selected) : emptyDraft());
+  const [draft, setDraftState] = useState<Draft>(() => selected ? drafts.read(selected) : emptyDraft());
   const draftRef = useRef(draft); draftRef.current = draft;
   const [error, setError] = useState(""), [draftWarning, setDraftWarning] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
@@ -497,11 +488,10 @@ function Messenger() {
   const focusControl = <button ref={focusToggle} className="im-icon im-focus-toggle" aria-label={listHidden ? translate("messenger.focus.showList") : translate("messenger.focus.hideListReading")} title={`${listHidden ? translate("messenger.focus.showList") : translate("messenger.focus.hideList")} (⌘\\)`} aria-expanded={!listHidden} aria-controls="im-list" data-testid="im-focus-toggle" onClick={toggleList}><PanelLeft size={19} /></button>;
 
   const persistDraft = (id: string, value: Draft, requireSaved = false) => {
-    if (!write(`draft.${id}`, value)) {
+    if (!drafts.save(id, value, requireSaved)) {
       setDraftWarning(true);
       if (requireSaved) return false;
     }
-    draftCache.set(id, value);
     if (currentId.current === id) { draftRef.current = value; setDraftState(value); }
     return true;
   };
@@ -640,18 +630,7 @@ function Messenger() {
     viewEpoch.current += 1;
     currentId.current = id; setSelected(id); setScreen("chats"); setApprovalAgentId(null); setMobileDetail(true);
     if (screen !== "chats") { setFilter("all"); setSearch(""); }
-    let nextDraft = savedDraft(id);
-    if (id === guideThreadId && !nextDraft.text && !nextDraft.pending) {
-      const legacy = localStorage.getItem("agentroom.roomie.draft");
-      if (legacy) {
-        const migrated = { ...nextDraft, text: legacy, revision: nextDraft.revision + 1 };
-        if (write(`draft.${id}`, migrated)) {
-          localStorage.removeItem("agentroom.roomie.draft");
-          draftCache.set(id, migrated);
-          nextDraft = migrated;
-        }
-      }
-    }
+    const nextDraft = drafts.read(id, id === guideThreadId);
     setThread(recentThreads.current.get(id) ?? read(`thread.${id}`, null)); setDraftState(nextDraft);
     draftRef.current = nextDraft; setError(""); setReading(null); setDetails(false); setMessageLimit(80); nearBottom.current = !fromNotification; setNewMessages(false);
     if (push) { const url = new URL(location.href); url.hash = ""; url.searchParams.delete("workspace"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.searchParams.set("thread", id); history.pushState(null, "", url); }
@@ -830,7 +809,7 @@ function Messenger() {
     });
   };
   const draftArtifactDiscussion = async (threadId: string, text: string, handoff: ArtifactHandoffDraft, prepareOnly = false) => {
-    const original = currentId.current === threadId ? draftRef.current : savedDraft(threadId);
+    const original = currentId.current === threadId ? draftRef.current : drafts.read(threadId);
     if (original.artifactHandoff || original.pending) throw new Error(translate("messenger.error.chat.pendingRequest"));
     if (prepareOnly) return;
     const opened = await openThread(threadId);
@@ -1124,12 +1103,12 @@ function Messenger() {
       } else if (request.accountDraft) {
         accountDraft.clearSent({ receipt: request.accountDraft });
       }
-      const current = currentId.current === id ? draftRef.current : savedDraft(id);
+      const current = currentId.current === id ? draftRef.current : drafts.read(id);
       const sentMedia = new Set((request.body.attachments as { mediaId?: string }[] | undefined)?.map(item => item.mediaId).filter(Boolean) || []);
       const remaining = current.revision === request.revision ? { ...emptyDraft(), mode: current.mode || (task ? request.body.mode as Draft["mode"] : undefined), connectionId: current.connectionId || (task ? request.body.connectionId as string : undefined) } : { ...current, attachments: current.attachments.filter(attachment => !attachment.media || !sentMedia.has(attachment.media.id)), pending: undefined };
       if (request.create) {
         const ownsView = currentId.current === id && viewEpoch.current === sendingView;
-        const settled = settleCreatedDraft(current, request.revision, savedDraft(result.id), ownsView);
+        const settled = settleCreatedDraft(current, request.revision, drafts.read(result.id), ownsView);
         persistDraft(id, settled.source);
         if (settled.target) persistDraft(result.id, { ...settled.target, mode: settled.target.mode || request.body.mode as Draft["mode"], connectionId: settled.target.connectionId ?? request.body.connectionId as string | undefined });
         if (ownsView) openThread(result.id);
@@ -1142,7 +1121,7 @@ function Messenger() {
         ["working_directory_changed", "working_directory_unavailable"].includes(e.code);
       if (rejected) {
         if (syncedSubmission.current?.clientId === request.body.clientId) syncedSubmission.current = undefined;
-        const current = currentId.current === id ? draftRef.current : savedDraft(id);
+        const current = currentId.current === id ? draftRef.current : drafts.read(id);
         if (directoryRejected) {
           const marked = rejectWorkingDirectory(current, request.body.clientId);
           if (marked !== current) persistDraft(id, marked);
@@ -1366,7 +1345,7 @@ function Messenger() {
         });
         added.push(attachment);
       }
-      const current = currentId.current === id ? draftRef.current : savedDraft(id);
+      const current = currentId.current === id ? draftRef.current : drafts.read(id);
       const attachments = [...current.attachments, ...added];
       const total = (binary: boolean) => attachments.filter(item => Boolean(item.media) === binary)
         .reduce((bytes, item) => bytes + (item.size ?? new TextEncoder().encode(item.text).length), 0);
@@ -2004,7 +1983,7 @@ function Messenger() {
         [...receivedConversations, ...ownedConversations].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
-      if (!currentId.current || write(`draft.${currentId.current}`, draftRef.current)) return true;
+      if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
       setDraftWarning(true);
       return false;
     }} />} />

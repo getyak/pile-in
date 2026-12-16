@@ -5,6 +5,20 @@ struct RoomAccountDraftValue: Equatable, Sendable {
     let text: String
 }
 
+struct RoomAccountDraftReply: Decodable, Sendable {
+    struct Draft: Decodable, Sendable {
+        let key: String
+        let version: Int
+        let text: String
+    }
+    let draft: Draft
+
+    func value(for key: String) throws -> RoomAccountDraftValue {
+        guard draft.key == key, draft.version >= 0 else { throw CancellationError() }
+        return .init(version: draft.version, text: draft.text)
+    }
+}
+
 struct RoomLocalAccountDraft: Codable, Equatable {
     let text: String
     let version: Int?

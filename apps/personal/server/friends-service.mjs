@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
+import { FriendsDrafts } from './friends-drafts.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
 import { committedReceipt, hasVisibleText, messageContent, messageInput, messagePreview, wantsSendReceipt } from './friends-message-content.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
@@ -54,16 +55,6 @@ const directImageFields = {
   'send-direct-image': ['action', 'actorCode', 'code', 'clientId', 'caption', 'replyTo', 'base64', 'receiptVersion'],
   'read-direct-image': ['action', 'actorCode', 'code', 'messageId'],
 };
-// A list row can show the author's unsent words alongside the newest message. The account snapshot carries a short
-// draft preview, and the conversation provides the full text.
-const draftPreviewLimit = 120;
-function draftPreview(text) {
-  const collapsed = text.replace(/\s+/gu, ' ').trim();
-  if (collapsed.length <= draftPreviewLimit) return collapsed;
-  // Never cut a character in half: a trailing high surrogate would reach the row as a replacement character.
-  const last = collapsed.charCodeAt(draftPreviewLimit - 1);
-  return collapsed.slice(0, last >= 0xd800 && last <= 0xdbff ? draftPreviewLimit - 1 : draftPreviewLimit);
-}
 const webAgentPath = '/api/web-agents';
 const runnerAPI = '/api/agent-runner';
 // Keep the original routes for callers that already saved them. Extensionless
@@ -79,7 +70,6 @@ const profilePresenceTTL = 45_000;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const clientPattern = /^[A-Za-z0-9_-]{22,80}$/;
 const messagePattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const draftEditIdentifier = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const reactionEmoji = new Set(['👍', '❤️', '😂', '🎉', '🤔', '👀', '✅']);
 const reactionTables = { direct: 'friend_message_reactions', group: 'friend_group_message_reactions' };
 const cookieName = 'agentroom_friends';
@@ -437,6 +427,7 @@ class FriendDirectory {
     this.browserKey = this.db.prepare("SELECT value FROM settings WHERE key='browser_key'").get().value;
     this.groups = new FriendGroups(this, dataDir, diningCatalog);
     this.media = new FriendMessageMedia(this);
+    this.drafts = new FriendsDrafts(this, { invalid, conflict });
   }
 
   revision(code) {
@@ -1487,65 +1478,6 @@ class FriendDirectory {
     });
   }
 
-  conversationDraft(owner, key) {
-    this.requireConversationAccess(owner, key);
-    const draft = this.db.prepare('SELECT version,text FROM friend_conversation_drafts WHERE owner=? AND key=?').get(owner, key);
-    return { key, version: draft?.version ?? 0, text: draft?.text ?? '' };
-  }
-
-  // A conversation the author can no longer read takes its preview out of the snapshot with its preference row, so
-  // the author's own words never outlive the access that let them write them.
-  conversationDraftPreviews(owner) {
-    const previews = {};
-    for (const { key, text } of this.db.prepare("SELECT key,text FROM friend_conversation_drafts WHERE owner=? AND text<>''").all(owner)) {
-      const preview = draftPreview(text);
-      if (!preview) continue;
-      try {
-        this.requireConversationAccess(owner, key);
-      } catch (error) {
-        if (error instanceof APIError && [403, 404].includes(error.status)) continue;
-        throw error;
-      }
-      previews[key] = preview;
-    }
-    return previews;
-  }
-
-  setConversationDraft(owner, { key, version, text, editId }) {
-    if (!Number.isSafeInteger(version) || version < 0 || typeof text !== 'string' ||
-        !text.isWellFormed() || text.includes('\0') || text.length > 30_000 ||
-        (editId !== undefined && (typeof editId !== 'string' || !draftEditIdentifier.test(editId)))) throw invalid();
-    return this.transaction(() => {
-      const current = this.conversationDraft(owner, key);
-      if (current.text === text && (version === current.version || version + 1 === current.version)) return { draft: current };
-      if (current.version !== version) throw conflict();
-      return this.advanceConversationDraft(owner, current, text, editId);
-    });
-  }
-
-  clearDeliveredDraft(owner, { key, version, editId }) {
-    if (version === undefined && editId === undefined ||
-        version !== undefined && (!Number.isSafeInteger(version) || version < 0) ||
-        editId !== undefined && (typeof editId !== 'string' || !draftEditIdentifier.test(editId))) throw invalid();
-    return this.transaction(() => {
-      const current = this.conversationDraft(owner, key);
-      const previous = this.db.prepare('SELECT edit_id FROM friend_conversation_drafts WHERE owner=? AND key=?').get(owner, key);
-      if (current.version !== version && (editId === undefined || editId !== previous?.edit_id)) throw conflict();
-      if (!current.text && editId === undefined) return { draft: current };
-      return this.advanceConversationDraft(owner, current, '');
-    });
-  }
-
-  advanceConversationDraft(owner, current, text, editId) {
-    const draft = { key: current.key, version: current.version + 1, text };
-    this.db.prepare(`
-      INSERT INTO friend_conversation_drafts(owner,key,version,text,edit_id) VALUES (?,?,?,?,?)
-      ON CONFLICT(owner,key) DO UPDATE SET version=excluded.version,text=excluded.text,edit_id=excluded.edit_id
-    `).run(owner, draft.key, draft.version, text, editId ?? null);
-    this.bump(owner);
-    return { draft };
-  }
-
   attachReactions(scope, messages) {
     if (!messages.length) return;
     const byId = new Map(messages.map(message => [message.id, message]));
@@ -2280,7 +2212,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
           conversationMute: true, conversationDrafts: true,
-          conversationDraftPreviews: directory.conversationDraftPreviews(person.code),
+          conversationDraftPreviews: directory.drafts.previews(person.code),
           conversationPreferenceSources: directory.conversationPreferenceSources(person.code),
           ...(accountIdentity.browser && { boundSessionRevocation: true, receivedAgentResume: true, receivedAgentExcerpt: true }),
           ownedAgentThreads: mobileSources.readThreadIndex(person.code,
@@ -2502,9 +2434,9 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         case 'contact-preferences-set': result = directory.setContactPreferences(code, input); break;
         case 'conversation-preferences-set': result = directory.setConversationPreference(code, input, digest(accountIdentity.token)); break;
         case 'conversation-pins-swap': result = directory.swapConversationPins(code, input, digest(accountIdentity.token)); break;
-        case 'conversation-draft': result = { draft: directory.conversationDraft(code, input.key) }; break;
-        case 'conversation-draft-set': result = directory.setConversationDraft(code, input); break;
-        case 'conversation-draft-clear': result = directory.clearDeliveredDraft(code, input); break;
+        case 'conversation-draft': result = { draft: directory.drafts.read(code, input.key) }; break;
+        case 'conversation-draft-set': result = directory.drafts.set(code, input); break;
+        case 'conversation-draft-clear': result = directory.drafts.clearDelivered(code, input); break;
         case 'watch': {
           if (session) directory.touchProfile(code);
           const closed = new AbortController();

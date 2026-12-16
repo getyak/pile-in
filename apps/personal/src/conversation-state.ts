@@ -73,3 +73,48 @@ export function restoreDraft(modern: unknown, legacy: unknown, create = false): 
   }
   return draft;
 }
+
+// Cache ordinary edits even when storage is full. A send or a migration needs
+// a durable write before it can replace the last recoverable draft.
+export function createDraftStore(storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem">) {
+  const cache = new Map<string, ConversationDraft>();
+  const migratedGuides = new Set<string>();
+  const key = (id: string) => `agentstudio.messenger.draft.${id}`;
+  function load(name: string) {
+    try { return JSON.parse(storage().getItem(name) || "null"); } catch { return null; }
+  }
+  function save(id: string, value: ConversationDraft, requireSaved = false) {
+    try {
+      storage().setItem(key(id), JSON.stringify(migratedGuides.has(id) ? { ...value, guideMigrated: true } : value));
+    } catch {
+      if (!requireSaved) cache.set(id, value);
+      return false;
+    }
+    cache.set(id, value);
+    return true;
+  }
+  function read(id: string, guide = false): ConversationDraft {
+    let draft = cache.get(id);
+    if (!draft) {
+      const stored = load(key(id));
+      if (stored?.guideMigrated === true) migratedGuides.add(id);
+      draft = restoreDraft(stored, load(`agentstudio.personal.draft.${id}`), id === "new");
+      cache.set(id, draft);
+    }
+    if (!guide || draft.text || draft.pending || migratedGuides.has(id)) return draft;
+    const oldKey = "agentroom.roomie.draft";
+    let text;
+    try { text = storage().getItem(oldKey); } catch { return draft; }
+    if (!text) return draft;
+    const migrated = { ...draft, text, revision: draft.revision + 1 };
+    // Persist this with the text so even interrupted cleanup cannot resurrect a cleared draft.
+    migratedGuides.add(id);
+    if (!save(id, migrated, true)) {
+      migratedGuides.delete(id);
+      return draft;
+    }
+    try { storage().removeItem(oldKey); } catch { /* The new draft is already durable. */ }
+    return migrated;
+  }
+  return { read, save };
+}
