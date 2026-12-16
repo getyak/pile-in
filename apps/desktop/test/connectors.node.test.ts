@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { buttonChoices } from "../src/main/connectors/choices";
 import { cursorChecksum, grokHistory, parseEntry, widgetChoices } from "../src/main/connectors/grokbot";
-import { cueAccountKey, callbackToken, historyOf, messageOf, confirmationChoices, CUE_DISMISS, questionChoices } from "../src/main/connectors/cue";
+import { sharedCueClient, type CueClient, callbackToken, historyOf, messageOf, confirmationChoices, CUE_DISMISS, questionChoices } from "../src/main/connectors/cue";
 import { ConnectorHost } from "../src/main/connectors/host";
 import { RECOVERY, recoveryStep } from "../src/main/connectors/recovery";
 import { askPrompt, parseDrafts } from "../src/main/connectors/protocol";
@@ -12,12 +12,16 @@ import { UnknownApprovalError, type Connector } from "../src/main/connectors/typ
 const json = (o: unknown) => new TextEncoder().encode(JSON.stringify(o));
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 
-it("shares Cue clients only within the same account and process", async () => {
-  const key = cueAccountKey("synthetic-a");
-  expect(cueAccountKey("synthetic-a")).toBe(key);
-  expect(cueAccountKey("synthetic-b")).not.toBe(key);
-  vi.resetModules();
-  expect((await import("../src/main/connectors/cue")).cueAccountKey("synthetic-a")).not.toBe(key);
+it("shares the polling budget only for the same Cue account within a manager", () => {
+  const clients = new Set<CueClient>();
+  const config = { apiUrl: "https://example.invalid", pollActiveMs: 1, pollIdleMs: 2, listBudgetPerMinute: 10 };
+  const first = sharedCueClient(clients, config, "synthetic-a");
+  expect(sharedCueClient(clients, config, "synthetic-a")).toBe(first);
+  expect(sharedCueClient(clients, config, "synthetic-b")).not.toBe(first);
+  expect(sharedCueClient(new Set(), config, "synthetic-a")).not.toBe(first);
+  expect(clients.size).toBe(2);
+  clients.delete(first);
+  expect(sharedCueClient(clients, config, "synthetic-a")).not.toBe(first);
 });
 
 describe("proto", () => {

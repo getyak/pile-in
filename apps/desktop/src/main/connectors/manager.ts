@@ -17,7 +17,7 @@ import { DOTS_DRIVER, MUSE_DRIVER, MUSE_LOGIN_STATE } from "./drivers";
 import { openSystemBrowser } from "./system-browser";
 import { grokAvatar } from "./grokavatar";
 import { cueWebSignIn, createCueApiKey, handleCueLink, type CueWebConfig } from "./cueweb";
-import { CUE_DEFAULTS, CueAuthError, CueClient, CueConnector, cueAccountKey, type CueConfig, type CueData } from "./cue";
+import { CUE_DEFAULTS, CueAuthError, CueClient, CueConnector, sharedCueClient, type CueConfig, type CueData } from "./cue";
 import { SERVICES, type AvatarImage, type Connector, type ConnectorSummary, type DirectConnectorEvent, type LoginProgress, type ServiceId, type Trace } from "./types";
 import type { InboundMessage } from "./protocol";
 const personalAvatars = new WeakMap<Buffer, AvatarImage>();
@@ -133,7 +133,7 @@ export class ConnectorManager {
   /** One client per Grok Bot account (keyed by machine id), shared by all its bots. */
   private readonly grokClients = new Map<string, GrokClient>();
   /** One client per Manus API key, shared by all its Cue agents (they share a rate limit). */
-  private readonly cueClients = new Map<string, CueClient>();
+  private readonly cueClients = new Set<CueClient>();
 
   constructor(
     private readonly env: ConnectorsEnv,
@@ -407,13 +407,7 @@ export class ConnectorManager {
   }
 
   private cueClient(apiKey: string): CueClient {
-    const key = cueAccountKey(apiKey);
-    let c = this.cueClients.get(key);
-    if (!c) {
-      c = new CueClient({ ...this.env.cue, trace: this.trace }, apiKey);
-      this.cueClients.set(key, c);
-    }
-    return c;
+    return sharedCueClient(this.cueClients, { ...this.env.cue, trace: this.trace }, apiKey);
   }
 
   /**
@@ -493,7 +487,7 @@ export class ConnectorManager {
       await this.finish(login, fresh.map((agent) => ({ record: this.newRecord("cue", agent.name || "Cue", { apiKey, agent } satisfies CueData) })));
     } catch (err) {
       const inUse = [...this.running.values()].some((r) => r.record.service === "cue" && (r.record.data as CueData).apiKey === apiKey);
-      if (!inUse) this.cueClients.delete(cueAccountKey(apiKey));
+      if (!inUse) this.cueClients.delete(client);
       throw err;
     }
   }

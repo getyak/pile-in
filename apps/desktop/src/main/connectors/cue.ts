@@ -5,7 +5,6 @@
 // agent has a main task, its conversation; AgentRoom reads it with
 // task.listMessages and talks with task.sendMessage / task.confirmAction.
 
-import { createHmac, randomBytes } from "node:crypto";
 import { askPrompt, parseDrafts, truncate, HISTORY_ON_CONNECT, MAX_TEXT, type AgentEvent, type AgentInfo, type Attachment, type Choice, type InboundMessage } from "./protocol";
 import { UnknownApprovalError, type AvatarImage, type Connector, type ConnectorState, type Emitter, type Trace } from "./types";
 
@@ -491,9 +490,11 @@ export class CueConnector implements Connector {
   }
 }
 
-// A client map only lives for this process. Do not produce a credential
-// fingerprint that can be correlated between launches.
-const clientMapKey = randomBytes(32);
-export function cueAccountKey(apiKey: string): string {
-  return createHmac("sha256", clientMapKey).update(apiKey).digest("hex");
+// Personal accounts share a polling budget. Each live client already owns
+// its credential, so the pool needs neither a second copy nor a fingerprint.
+export function sharedCueClient(clients: Set<CueClient>, config: CueConfig, apiKey: string) {
+  for (const client of clients) if (client.apiKey === apiKey) return client;
+  const client = new CueClient(config, apiKey);
+  clients.add(client);
+  return client;
 }

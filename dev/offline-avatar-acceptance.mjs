@@ -14,9 +14,14 @@ const work = await mkdtemp(join(tmpdir(), 'pile-in-avatar-'));
 const profile = join(work, 'profile');
 const assets = join(work, 'fixture/dist/renderer/assets');
 const contents = join(work, 'fixture-install/Contents');
-const env = cleanDesktopTestEnv({ ...process.env, AGENTSTUDIO_USER_DATA_DIR: profile,
+const env = cleanDesktopTestEnv({
+  HOME: work, TMPDIR: tmpdir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+  CODEX_HOME: join(work, 'codex'), CLAUDE_CONFIG_DIR: join(work, 'claude'), PI_CODING_AGENT_DIR: join(work, 'pi'),
+  AGENTSTUDIO_USER_DATA_DIR: profile,
   AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_MOCK_KEYCHAIN: '1', AGENTSTUDIO_GROKBOT_APP: join(work, 'fixture-install') });
-delete env.AGENTROOM_AUTOMATION_VISIBLE;
+for (const cli of ['CODEX', 'PI', 'CLAUDE', 'GEMINI', 'OPENCODE', 'AGY']) {
+  env[`AGENTSTUDIO_${cli}_BIN`] = join(work, 'absent', cli);
+}
 let app;
 try {
   await mkdir(assets, { recursive: true });
