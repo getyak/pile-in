@@ -134,6 +134,7 @@ export class ConnectorManager {
   private readonly grokClients = new Map<string, GrokClient>();
   /** One client per Manus API key, shared by all its Cue agents (they share a rate limit). */
   private readonly cueClients = new Set<CueClient>();
+  private readonly pendingCueClients = new Map<Login, CueClient>();
 
   constructor(
     private readonly env: ConnectorsEnv,
@@ -206,6 +207,8 @@ export class ConnectorManager {
     await Promise.all([...this.grokClients.values()].map(client => client.close()));
     this.stopped = true;
     this.running.clear();
+    this.pendingCueClients.clear();
+    this.cueClients.clear();
     await this.host.close();
   }
 
@@ -271,6 +274,7 @@ export class ConnectorManager {
     this.running.delete(id);
     this.host.remove(id);
     await r.connector.stop().catch(() => {});
+    if (r.record.service === "cue") this.releaseUnusedCueClients();
     this.persist();
   }
 
@@ -406,6 +410,15 @@ export class ConnectorManager {
     return c;
   }
 
+  private releaseUnusedCueClients() {
+    for (const client of this.cueClients) {
+      if ([...this.pendingCueClients.values()].includes(client)) continue;
+      const active = [...this.running.values()].some(({ record }) =>
+        record.service === "cue" && (record.data as CueData).apiKey === client.apiKey);
+      if (!active) this.cueClients.delete(client);
+    }
+  }
+
   private cueClient(apiKey: string): CueClient {
     return sharedCueClient(this.cueClients, { ...this.env.cue, trace: this.trace }, apiKey);
   }
@@ -478,6 +491,7 @@ export class ConnectorManager {
   private async cueConnect(login: Login, apiKey: string) {
     login.progress = { state: "waiting", message: "Checking the key…" };
     const client = this.cueClient(apiKey);
+    this.pendingCueClients.set(login, client);
     try {
       await client.me();
       const agents = await client.listAgents();
@@ -485,10 +499,9 @@ export class ConnectorManager {
       const fresh = agents.filter((a) => !have.has(a.taskId));
       login.progress = { state: "waiting", message: `Connecting ${fresh.length} ${fresh.length === 1 ? "agent" : "agents"}…` };
       await this.finish(login, fresh.map((agent) => ({ record: this.newRecord("cue", agent.name || "Cue", { apiKey, agent } satisfies CueData) })));
-    } catch (err) {
-      const inUse = [...this.running.values()].some((r) => r.record.service === "cue" && (r.record.data as CueData).apiKey === apiKey);
-      if (!inUse) this.cueClients.delete(client);
-      throw err;
+    } finally {
+      this.pendingCueClients.delete(login);
+      this.releaseUnusedCueClients();
     }
   }
 
