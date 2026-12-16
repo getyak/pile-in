@@ -143,11 +143,13 @@ The Mac app's default personal renderer calls `window.agentStudioPersonal`, expo
 ```ts
 type DesktopCommand = "new" | "search" | "settings"
 type DesktopMethod = "GET" | "POST" | "DELETE"
-type PersonalServiceId = "grokbot" | "muse" | "dots" | "cue"
+type GatewayServiceId = "openclaw" | "hermes"
+type PersonalServiceId = "grokbot" | "muse" | "dots" | "cue" | GatewayServiceId
 type NativeIntegrationRequest =
   | {kind: "services"}
   | {kind: "account-label"; instanceId: string; label: string}
-  | {kind: "connect"; serviceId: PersonalServiceId}
+  | {kind: "connect"; serviceId: Exclude<PersonalServiceId, GatewayServiceId>}
+  | {kind: "connect-gateway"; serviceId: GatewayServiceId; endpoint: string; value: string}
   | {kind: "progress" | "cancel"; flowId: string}
   | {kind: "choose"; flowId: string; choiceId: string}
   | {kind: "submit"; flowId: string; value: string}

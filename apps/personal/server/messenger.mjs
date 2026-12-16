@@ -69,7 +69,7 @@ export class Messenger {
       const contactId = `connection_${connection.id}`, previous = this.store.get('contact', contactId);
       const handle = `remote-${connection.id.replace(/[^a-z0-9]/gi, '').slice(-12).toLowerCase()}`;
       const service = nativeSource(this.store, connection)?.service;
-      const fallback = { grokbot: 'Grok Bot', muse: 'Muse', dots: 'ChatGPT Dots', cue: 'Cue' }[service] || (connection.type === 'mcp' ? '工具助手' : '个人助手');
+      const fallback = { grokbot: 'Grok Bot', muse: 'Muse', dots: 'ChatGPT Dots', cue: 'Cue', openclaw: 'OpenClaw', hermes: 'Hermes Agent' }[service] || (connection.type === 'mcp' ? '工具助手' : '个人助手');
       const naming = discoveredContactName(previous, connection.name, fallback, handle);
       this.putDiscovered({ id: contactId, kind: 'agent', name: connection.name, handle,
         description: connection.node ? `${connection.node.name} 上的助手` : connection.type === 'mcp' ? '已连接的工具助手' : '已连接的个人 Agent', instructions: '', color: 'teal',

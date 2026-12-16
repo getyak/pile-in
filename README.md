@@ -116,8 +116,9 @@ Pile In was previously called AgentRoom. Issues, pull requests, and releases con
 
 [Apache-2.0](LICENSE) permits commercial use, modification and redistribution of the code subject to its terms. It grants no access to third-party services. See [notices](NOTICES.md) for third-party materials.
 
-- **Mac builds.** Future Core downloads omit the four experimental native connectors. Switching is manual. Keep your current build if you use these services. [Profiles and updates](docs/connectors.md#distribution)
+- **Mac builds.** Future Core downloads omit the native PA connectors. Switching is manual. Keep your current build if you use these services. [Profiles and updates](docs/connectors.md#distribution)
 - **Connector support.** We support using the experimental Mac connectors with your own accounts on your own trusted devices. Check [connector limitations](docs/connectors.md) and [local credential storage](docs/personal/README.md) before connecting.
+- **Self-hosted PAs.** The Mac compatibility build can connect to your [OpenClaw Gateway and Hermes API Server](docs/connectors.md#self-hosted-pas) for text chat.
 - **Third-party services.** Grok Bot, Muse, ChatGPT Dots, and Cue use service-specific integrations. Cue messaging uses the documented Manus API. The other integrations are unofficial, may stop working, and may be subject to service restrictions. You are responsible for following applicable terms and laws.
 - **Affiliation and warranty.** Pile In is independent of the providers it connects to. Their names and marks belong to their respective owners. The software is provided as is under the license.
 

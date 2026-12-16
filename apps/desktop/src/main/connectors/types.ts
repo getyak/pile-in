@@ -3,13 +3,20 @@
 
 import type { AgentEvent, AgentInfo, InboundMessage } from "./protocol";
 
-export type ServiceId = "grokbot" | "muse" | "dots" | "cue";
+export type GatewayService = "openclaw" | "hermes";
+export type ServiceId = "grokbot" | "muse" | "dots" | "cue" | GatewayService;
 
 export const SERVICES: { id: ServiceId; name: string; description: string }[] = [
   { id: "grokbot", name: "Grok Bot", description: "Your Grok Bot (SpaceX AI). Sign in with your Cursor account in the browser." },
   { id: "muse", name: "Muse", description: "Meta's Muse agent. Sign in to muse.ai in a Pile In window." },
   { id: "dots", name: "ChatGPT Dots", description: "OpenAI's Dots agent in ChatGPT. Sign in to chatgpt.com in a Pile In window." },
   { id: "cue", name: "Cue", description: "Your Cue agents (by Manus), through a Manus API key." },
+];
+
+export const PERSONAL_SERVICES: typeof SERVICES = [
+  ...SERVICES,
+  { id: "openclaw", name: "OpenClaw", description: "Your OpenClaw Gateway with Chat Completions enabled." },
+  { id: "hermes", name: "Hermes Agent", description: "Your Hermes API Server with API_SERVER_KEY configured." },
 ];
 
 /** Where a connector sends what the agent says. */

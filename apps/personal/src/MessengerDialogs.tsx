@@ -39,7 +39,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
   const effectiveBackend = isToolConnection ? selectedChatBackend : selectedBackend;
   const [name, setName] = useState(contact?.name || preferred?.name || "");
   const initialName = useRef(contact?.name);
-  const serviceName = contact?.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue" }[contact.avatarService] : null;
+  const serviceName = contact?.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue", openclaw: "OpenClaw", hermes: "Hermes Agent" }[contact.avatarService] : null;
   const suggestedName = contact?.sourceName ? suggestContactName(contact.sourceName, serviceName || t(contact.connectionType === "mcp" ? "contacts.source.tool" : "contacts.source.personal"), contact.handle) : "";
   const [handle, setHandle] = useState(contact?.handle || `${kind === "agent" ? "agent" : "person"}-${key().slice(0, 6)}`);
   const [description, setDescription] = useState(contact?.description || "");
@@ -128,7 +128,7 @@ const contactSource = (contact: Contact) => {
   if (contact.kind === "human") return contact.externalGuest ? t("contacts.source.guest") : t("contacts.source.local");
   if (contact.providerName && contact.providerName !== contact.name) return contact.providerName;
   if (contact.binding?.type === "local") return ({ codex: "Codex", claude: "Claude Code", pi: "Pi", opencode: "OpenCode", gemini: "Gemini CLI", "acp_gemini": "Gemini CLI", "acp_antigravity-acp": "Google Antigravity", hermes: "Hermes" } as Record<string, string>)[contact.binding.localAgentId] || t("contacts.source.acp");
-  return contact.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue" }[contact.avatarService] : contact.connectionType === "mcp" ? t("contacts.source.tool") : t("contacts.source.connected");
+  return contact.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue", openclaw: "OpenClaw", hermes: "Hermes Agent" }[contact.avatarService] : contact.connectionType === "mcp" ? t("contacts.source.tool") : t("contacts.source.connected");
 };
 
 export function GroupEditor({ thread, latestThread, contacts, initialMembers = [], friends, onStartFriends, onInviteFriend, onClose, onSaved, onOpenProfile }: {

@@ -127,7 +127,7 @@ describe("personal service catalog and private sign-in capabilities", () => {
   });
   it("lists four services without network, keychain, storage creation or legacy discovery", async () => {
     const f = await fixture();
-    expect(f.services.services().map((entry) => entry.id)).toEqual(["grokbot", "muse", "dots", "cue"]);
+    expect(f.services.services().map((entry) => entry.id)).toEqual(["grokbot", "muse", "dots", "cue", "openclaw", "hermes"]);
     expect(await f.services.restore()).toBe(false);
     await expect(stat(join(f.directory, "personal-services"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(f.factory).not.toHaveBeenCalled();

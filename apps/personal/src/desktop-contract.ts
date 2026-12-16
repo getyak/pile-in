@@ -13,11 +13,13 @@ export type DesktopCommand = "new" | "search" | "settings";
 export type DesktopLocalePreference = Locale | "system";
 export type DesktopLocaleCommand = { kind: "state" } | { kind: "set"; preference: DesktopLocalePreference };
 export type DesktopMethod = "GET" | "POST" | "DELETE";
-export type PersonalServiceId = "grokbot" | "muse" | "dots" | "cue";
+export type GatewayServiceId = "openclaw" | "hermes";
+export type PersonalServiceId = "grokbot" | "muse" | "dots" | "cue" | GatewayServiceId;
 export type NativeIntegrationRequest =
   | { kind: "services" }
   | { kind: "account-label"; instanceId: string; label: string }
-  | { kind: "connect"; serviceId: PersonalServiceId }
+  | { kind: "connect"; serviceId: Exclude<PersonalServiceId, GatewayServiceId> }
+  | { kind: "connect-gateway"; serviceId: GatewayServiceId; endpoint: string; value: string }
   | { kind: "progress" | "cancel"; flowId: string }
   | { kind: "choose"; flowId: string; choiceId: string }
   | { kind: "submit"; flowId: string; value: string }

@@ -1,6 +1,6 @@
 // Private owner-to-worker projection. Never exposed as an HTTP/preload mutation.
 import { connectionIdentity, now } from './store.mjs';
-const services = ['grokbot', 'muse', 'dots', 'cue'];
+const services = ['grokbot', 'muse', 'dots', 'cue', 'openclaw', 'hermes'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const png = value => typeof value === 'string' && value.length <= 683_000 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value);
 export function nativeSource(store, connection) {

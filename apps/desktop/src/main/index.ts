@@ -734,6 +734,8 @@ function registerPersonalIpc() {
         await personalServices.setAccountLabel(action.instanceId, action.label);
         return { state: "ready" };
       }
+      if (action.kind === "connect-gateway") return { state: "waiting", flowId: await personalServices.begin(action.serviceId,
+        { endpoint: action.endpoint, value: action.value }), message: t("desktopstatus.services.checkingAccount") };
       if (action.kind === "connect") return { state: "waiting", flowId: await personalServices.begin(action.serviceId), message: t("desktopstatus.connection.completeSignIn") };
       if (action.kind === "progress") {
         const progress = await personalServices.progress(action.flowId);

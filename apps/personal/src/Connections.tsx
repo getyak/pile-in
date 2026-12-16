@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { activeLocale, dateTimeFormat, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ArrowUpRight, Bot, Check, ChevronRight, FileText, KeyRound, Pencil, Laptop, LibraryBig, Link2, Loader2, Plus, RefreshCw, Search, Terminal, Trash2, Unplug, X } from "lucide-react";
+import openclawIcon from "@agentstudio/brand/assets/openclaw.png";
+import hermesIcon from "@agentstudio/brand/assets/hermes.png";
 import grokIcon from "@agentstudio/brand/assets/grokbot.png";
 import museIcon from "@agentstudio/brand/assets/muse-mark.png";
 import chatgptIcon from "@agentstudio/brand/assets/chatgpt.png";
@@ -22,7 +24,7 @@ import { CcSwitchInventory } from "./CcSwitchInventory";
 import { containsConnectionSecret } from "./quick-discovery";
 import { webLink } from "./web-links";
 import { offersBrowserAuthorization } from "./integration-errors";
-import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId } from "./desktop-contract";
+import type { NativeIntegrationReply, NativeIntegrationRequest, PersonalServiceId, GatewayServiceId } from "./desktop-contract";
 import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Bootstrap, Contact, Connection, Integrations, LocalAgent, Run } from "./types";
 
@@ -34,7 +36,32 @@ const PROVIDERS: { id: PersonalServiceId; name: string; descriptionId: MessageId
   { id: "muse", name: "Muse", descriptionId: "connections.provider.muse", icon: museIcon },
   { id: "dots", name: "ChatGPT Dots", descriptionId: "connections.provider.dots", icon: chatgptIcon },
   { id: "cue", name: "Cue", descriptionId: "connections.provider.cue", icon: cueIcon },
+  { id: "openclaw", name: "OpenClaw", descriptionId: "connections.provider.openclaw", icon: openclawIcon },
+  { id: "hermes", name: "Hermes Agent", descriptionId: "connections.provider.hermes", icon: hermesIcon },
 ];
+function GatewayForm({ service, busy, cancel, connect }: {
+  service: GatewayServiceId; busy: boolean; cancel: () => void; connect: (endpoint: string, value: string) => void;
+}) {
+  const [endpoint, setEndpoint] = useState(service === "openclaw" ? "http://127.0.0.1:18789" : "http://127.0.0.1:8642");
+  const [value, setValue] = useState("");
+  return <form className="integration-url-form gateway-form" onSubmit={event => {
+    event.preventDefault();
+    connect(endpoint.trim(), value.trim());
+    setValue("");
+  }}>
+    <label>{t("connections.gateway.endpoint")}
+      <input type="url" autoComplete="off" spellCheck={false} required maxLength={2048} value={endpoint} disabled={busy}
+        data-testid="personal-gateway-address" onChange={event => { setEndpoint(event.target.value); setValue(""); }} /></label>
+    <label>{service === "openclaw" ? t("connections.gateway.token") : "API_SERVER_KEY"}
+      <input type="password" autoComplete="new-password" spellCheck={false} required maxLength={8000} value={value} disabled={busy}
+        data-testid="personal-gateway-key" onChange={event => setValue(event.target.value)} /></label>
+    <p className="field-help">{t("connections.gateway.help")}</p>
+    <div className="form-actions">
+      <button className="text-button" type="button" disabled={busy} onClick={cancel} data-testid="personal-gateway-cancel">{t("common.cancel")}</button>
+      <button className="integration-button" disabled={busy || !endpoint.trim() || !value.trim()} data-testid="personal-gateway-submit">{t("connections.connect")}</button>
+    </div>
+  </form>;
+}
 const platformLabel: Partial<Record<string, string>> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 const FLOW_KEY = "agentstudio.personal.native-connection-flow";
 const terminal = (state: string) => ["ready", "failed", "cancelled"].includes(state);
@@ -132,6 +159,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const personalOnly = Boolean(assistants);
   const nativeAvailable = !directory && Boolean(desktop?.nativeIntegration);
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
+  const [gateway, setGateway] = useState<GatewayServiceId | null>(null);
   const [editingAccount, setEditingAccount] = useState<{ id: string; label: string } | null>(null);
   const [catalog, setCatalog] = useState<NativeIntegrationReply | null>(null);
   const [loading, setLoading] = useState(true);
@@ -349,9 +377,16 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     if (previous?.signature === signature) return previous.body;
     const body = { ...input, clientId: key() }; requestBodies.current.set(id, { signature, body }); return body;
   };
-  const beginService = (id: PersonalServiceId, title: string) => perform(`service-${id}`, async () => {
-    setInputValue(""); await applyProgress(await native({ kind: "connect", serviceId: id }), { scope: "service", title });
-  }, false);
+  const beginService = (id: PersonalServiceId, title: string) => {
+    if (id === "openclaw" || id === "hermes") {
+      setGateway(gateway === id ? null : id);
+      return;
+    }
+    setGateway(null);
+    return perform(`service-${id}`, async () => {
+      setInputValue(""); await applyProgress(await native({ kind: "connect", serviceId: id }), { scope: "service", title });
+    }, false);
+  };
   const beginLogin = (agent: LocalAgent) => {
     if (agent.id !== "codex" && agent.id !== "claude") return;
     const agentId = agent.id;
@@ -435,8 +470,13 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   </Row>;
   const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(item => customRow(item));
   const current = flow?.progress;
+  const loginPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (current && current.state !== "ready") loginPanel.current?.scrollIntoView({ block: "nearest" });
+  }, [flow?.flowId, current?.state]);
 
   const providers = (showNativeProviders ? PROVIDERS : []).map(provider => {
+    const selfHosted = provider.id === "openclaw" || provider.id === "hermes";
     const allInstances = (catalog?.instances || []).filter(item => item.service === provider.id);
     const accountText = (item: typeof allInstances[number]) => {
       const account = item.account;
@@ -454,6 +494,12 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         action={<button className="integration-button" data-testid={`personal-service-connect-${provider.id}`} disabled={!nativeAvailable || Boolean(busy) || activeFlow} onClick={() => void beginService(provider.id, provider.name)}>
           {busy === `service-${provider.id}` ? t("connections.services.opening") : instances.length ? <><Plus size={14} />{t("connections.services.addAccount")}</> : t("connections.connect")}
         </button>} />
+      {gateway && gateway === provider.id && <GatewayForm key={gateway} service={gateway} busy={Boolean(busy) || activeFlow}
+        cancel={() => setGateway(null)} connect={(endpoint, value) => void perform(`service-${gateway}`, async () => {
+          const reply = await native({ kind: "connect-gateway", serviceId: gateway, endpoint, value });
+          setGateway(null);
+          await applyProgress(reply, { scope: "service", title: provider.name });
+        }, false)} />}
       <InstanceGroup key={assistants?.query ? "search" : "all"} {...(instances.length > 2 && assistants?.query ? { open: true } : {})} className={instances.length > 2 ? "integration-instances" : undefined} data-testid={`personal-service-instances-${provider.id}`}>
       {instances.length > 2 && <summary data-testid={`personal-service-instances-toggle-${provider.id}`}>{t("connections.services.instances", { count: instances.length })}{needsAttention > 0 && <small>{t("connections.services.needsAttention", { count: needsAttention })}</small>}</summary>}
       {instances.map(instance => {
@@ -483,7 +529,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
             <button type="submit" className="integration-button" data-testid="personal-service-label-save" disabled={Boolean(busy)}>{t("common.save")}</button>
             <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => setEditingAccount(null)}>{t("common.cancel")}</button>
           </form>}
-          <p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
+          <p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!selfHosted && !instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
           {instance.status === "ready" && !instance.connectionId && instanceId && <button className="integration-button" data-testid="personal-service-reconnect" disabled={Boolean(busy)} onClick={() => void perform(`reconnect-${instanceId}`, () => nativeAction({ kind: "reconnect", instanceId }))}>{t("connections.instance.continue")}</button>}
           {assistants && instance.status === "ready" && instance.connectionId && <button className="integration-button"
             data-testid={`discovery-service-chat-${instance.connectionId}`} onClick={() => assistants.open(instance.connectionId!)}>{t("approvals.decision.openChat")}</button>}
@@ -493,7 +539,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       })}
       </InstanceGroup>
     </div>;
-    return { id: provider.id, name: provider.name, names: instances.flatMap(names), saved: instances.length > 0, row };
+    return { id: provider.id, name: provider.name, selfHosted, names: instances.flatMap(names), saved: instances.length > 0, row };
   });
   const presets = (integrations?.presets || []).map(preset => {
     const authorized = preset.auth === "oauth";
@@ -542,7 +588,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const missing = (catalog?.instances || []).filter(instance => !instance.service).map(instance => <div className="integration-instance" data-testid="personal-service-missing" key={instance.id}>
     <div><strong>{instance.name}</strong><p>{t("connections.instance.missing")}</p></div>
   </div>);
-  const login = flow && current && !(flow.scope === "service" && current.state === "ready") && <div className={`integration-flow flow-${current.state}`} data-testid="personal-integration-flow" aria-label={flow.title}>
+  const login = flow && current && !(flow.scope === "service" && current.state === "ready") && <div className={`integration-flow flow-${current.state}`} ref={loginPanel} data-testid="personal-integration-flow" aria-label={flow.title}>
     <div className="integration-flow-heading"><strong>{flow.title}</strong>{terminal(current.state) && <button className="icon-button" aria-label={t("connections.flow.close")} onClick={() => { rememberFlow(null); flowRef.current = null; setFlow(null); setInputValue(""); }}><X size={16} /></button>}</div>
     <p role="status" aria-live="polite">{current.message || (current.state === "ready" ? t("connections.flow.ready") : current.state === "cancelled" ? t("connections.flow.cancelled") : current.state === "failed" ? t("connections.flow.failed") : t("connections.flow.waiting"))}</p>
     {current.state === "waiting" && <div className="integration-flow-actions"><Loader2 className="working" size={15} /><span>{t("connections.flow.waitingLocal")}</span></div>}
@@ -580,6 +626,17 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     {error && !manual && <p className="error-text" role="alert" data-testid="personal-integrations-error">{error}</p>}
   </>;
 
+  const gatewayGroup = (items: typeof providers) => {
+    const rows = items.filter(item => item.selfHosted);
+    if (!rows.length) return null;
+    return <div className="gateway-group" data-testid="personal-gateways">
+      <h3>{t("connections.gateway.heading")}</h3>
+      <p className={assistants ? "plugin-hint" : "integration-intro"}>{t("connections.gateway.intro")}</p>
+      {assistants ? <div className="plugin-grid plugin-services">{rows.map(item => <div className="plugin-entry" key={item.id}>{item.row}</div>)}</div>
+        : rows.map(item => item.row)}
+    </div>;
+  };
+
   if (assistants) {
     const matches = providers.filter(item => [item.name, ...item.names].some(name => name.toLowerCase().includes(assistants.query)));
     if (!matches.length && !login && !missing.length && !notice && !error) {
@@ -592,8 +649,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       </>}
       {feedback}{login}{missing}
       <div className="plugin-grid plugin-services">
-        {matches.map(item => <div className="plugin-entry" key={item.id}>{item.row}</div>)}
+        {matches.filter(item => !item.selfHosted).map(item => <div className="plugin-entry" key={item.id}>{item.row}</div>)}
       </div>
+      {gatewayGroup(matches)}
     </section>;
   }
 
@@ -641,7 +699,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1}>{t("connections.section.personalAgents")}</h3></div>
       <p className="integration-intro">{t("connections.services.intro")}</p>
       {!nativeAvailable && <p className="integration-note">{t("connections.services.macNote")}</p>}
-      {providers.map(item => item.row)}
+      {providers.filter(item => !item.selfHosted).map(item => item.row)}
+      {gatewayGroup(providers)}
       {missing}
       {login}
     </section>}
