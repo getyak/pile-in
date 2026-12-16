@@ -322,9 +322,12 @@ export class Messenger {
     if (!['direct', 'group'].includes(body.kind)) fail(t('serverchat.group.kindRequired'));
     if (body.kind !== 'group' && body.groupAvatar !== undefined) fail(t('serverchat.group.avatarOnlyGroup'));
     const groupAvatar = body.kind === 'group' ? validateGroupAvatar(body.groupAvatar) : null;
-    const memberIds = this.members(body.memberIds);
+    // A mixed group starts private. Invitees become members only after joining.
+    const preparing = body.kind === 'group' && body.prepareInvites === true;
+    const memberIds = preparing && Array.isArray(body.memberIds) && !body.memberIds.length
+      ? [SELF] : this.members(body.memberIds);
     const legacyRoom = legacyRoomId ? this.store.get('play_room', legacyRoomId) : null;
-    if (body.kind === 'group' && memberIds.length < 3 && !(legacyRoom && !legacyRoom.threadId)) fail(t('serverchat.group.minMembers'), 400, 'group_min_members');
+    if (body.kind === 'group' && memberIds.length < 3 && !preparing && !(legacyRoom && !legacyRoom.threadId)) fail(t('serverchat.group.minMembers'), 400, 'group_min_members');
     if (body.kind === 'direct' && memberIds.length !== 2) fail(t('serverchat.group.directMembers'));
     if (body.kind === 'direct') {
       const peer = this.store.require('contact', memberIds.find(x => x !== SELF));

@@ -907,7 +907,7 @@ export async function createPersonalServer(options = {}) {
           if (expectedProfileCode !== undefined && (typeof expectedProfileCode !== 'string' ||
               !((body.action === 'respond' && ['accept', 'decline', 'withdraw'].includes(body.decision)) ||
                 (body.action === 'group-answer' && ['join', 'decline'].includes(body.decision)) ||
-                ['send', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email', 'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew']
+                ['send', 'group-create', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email', 'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew']
                   .includes(body.action)))) invalid(t('servercore.friends.accountRequest'));
 
           if (['watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));

@@ -8,11 +8,11 @@ import { Check, ChevronDown, Plus, Search, Settings2, UserPlus, Users, X } from 
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import { GroupAvatarEditor } from "./GroupAvatarEditor";
-import { Avatar, groupAvatarMembers, avatarIcons, avatarLabel } from "./ContactAvatar";
+import { Avatar, friendPersonPortrait, groupAvatarMembers, avatarIcons, avatarLabel } from "./ContactAvatar";
 import { AgentOptions } from "./AgentOptions";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName } from "./contact-directory.mjs";
 import { suggestContactName } from "../server/contact-names.mjs";
-import type { GroupInviteFriend } from "./GroupInvitationMessage";
+import { canInvite, chatRoute, friendKey, friendSearchText, type DirectoryFriend } from "./friend-directory";
 export { Avatar } from "./ContactAvatar";
 import type { AgentAvatar, AgentConfiguration, Contact, ResponsePolicy, Thread } from "./types";
 
@@ -131,9 +131,10 @@ const contactSource = (contact: Contact) => {
   return contact.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue" }[contact.avatarService] : contact.connectionType === "mcp" ? t("contacts.source.tool") : t("contacts.source.connected");
 };
 
-export function GroupEditor({ thread, latestThread, contacts, initialMembers = [], inviteFriends = [], onInviteFriend, onClose, onSaved, onOpenProfile }: {
-  thread?: Thread; contacts: Contact[]; initialMembers?: string[]; onClose: () => void; onSaved: (thread: Thread) => Promise<void>; onOpenProfile?: (contact: Contact) => void;
-  latestThread?: Thread; inviteFriends?: GroupInviteFriend[]; onInviteFriend?: (friend: GroupInviteFriend) => void;
+export function GroupEditor({ thread, latestThread, contacts, initialMembers = [], friends, onStartFriends, onInviteFriend, onClose, onSaved, onOpenProfile }: {
+  thread?: Thread; contacts: Contact[]; initialMembers?: string[]; onClose: () => void; onSaved: (thread: Thread, recipients: DirectoryFriend[]) => Promise<void>; onOpenProfile?: (contact: Contact) => void;
+  latestThread?: Thread; friends: DirectoryFriend[]; onInviteFriend: (friend: DirectoryFriend) => void;
+  onStartFriends: (friends: DirectoryFriend[], title: string, clientId: string) => Promise<void>;
 }) {
   useI18n();
   const [baseThread, setBaseThread] = useState(thread);
@@ -165,11 +166,34 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
     ]);
     setBaseThread(latestThread);
   }, [baseThread, contacts, latestThread]);
-  const pair = !thread && members.length < 2;
+  const [picked, setPicked] = useState<DirectoryFriend[]>([]);
+  const inviteFriends = thread ? friends.filter(canInvite) : friends;
+  const available = new Map(inviteFriends.map(friend => [friendKey(friend), friend]));
+  const pickedKeys = new Set(picked.map(friendKey));
+  const recipients = picked.map(friend => available.get(friendKey(friend)) ?? friend);
+  const stale = recipients.some(friend => !available.has(friendKey(friend)));
+  const count = members.length + recipients.length;
+  const pair = !thread && count < 2;
+  const route = chatRoute(members.length, recipients);
+  const review = route === "review";
+  const local = route === "local" || review;
+  const limit = route === "friends" ? 7 : route === "encrypted" ? 30 : review ? 10 : undefined;
+  const issue = stale ? t("messenger.error.friend.relationshipChanged")
+    : route === "directOnly" ? t("contacts.group.onlyDirect")
+    : limit && recipients.length > limit ? t("contacts.group.inviteLimit", { count: limit }) : "";
+  const invalid = !!issue || (!count && thread?.memberIds?.length !== 1) || (!pair && !title.trim());
+  const removeFriend = (id: string) => setPicked(previous => previous.filter(item => friendKey(item) !== id));
+  const friendCopy = (friend: DirectoryFriend) => <>
+    <Avatar contact={friendPersonPortrait(friend.id, friend.name)} size="small" />
+    <span className="im-picker-contact-copy"><strong dir="auto">{friend.name}</strong>
+      <small title={friend.id}>{friend.id}</small>
+      {!canInvite(friend) && <small className="im-picker-status">{t("contacts.group.directOnly")}</small>}
+    </span>
+  </>;
   const directory = contacts.filter(contact => contact.id !== "self" && !contact.externalGuest).sort(compareDirectoryContacts);
   const query = search.trim().toLocaleLowerCase();
   const matching = directory.filter(contact => (category === "all" || contact.kind === category) && [contactDisplayName(contact), contact.name, `@${contact.handle}`, contact.providerName, contact.sourceName, contactSource(contact)].join(" ").toLocaleLowerCase().includes(query));
-  const matchingFriends = category === "agent" ? [] : inviteFriends.filter(friend => `${friend.name} ${friend.id} ${friend.kind === "matrix" ? "Matrix" : "Pile In"}`.toLocaleLowerCase().includes(query));
+  const matchingFriends = category === "agent" ? [] : inviteFriends.filter(friend => friendSearchText(friend).toLocaleLowerCase().includes(query));
   const agents = matching.filter(contact => contact.kind === "agent");
   const ready = agents.filter(contact => agentDirectoryGroup(contact) === "ready");
   const offline = agents.filter(contact => agentDirectoryGroup(contact) === "offline");
@@ -177,23 +201,32 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
   const people = matching.filter(contact => contact.kind === "human");
   const unavailableCount = offline.length + setup.length;
   const toggleMember = (id: string, selected: boolean) => setMembers(current => selected ? current.includes(id) ? current : [...current, id] : current.filter(member => member !== id));
-  const count = members.length;
-  const selectionHint = thread ? t("contacts.group.hintThread", { count: count + 1 }) : count === 0 ? t("contacts.group.hintNone") : count === 1 ? t("contacts.group.hintOne") : t("contacts.group.hintMany", { count: count + 1 });
+  const selectionHint = issue || (review ? t("contacts.group.reviewHint")
+    : route === "friends" || route === "encrypted" ? t("contacts.group.inviteHint", { count: recipients.length })
+    : thread ? t("contacts.group.hintThread", { count: count + 1 }) : count === 0 ? t("contacts.group.hintNone") : count === 1 ? t("contacts.group.hintOne") : t("contacts.group.hintMany", { count: count + 1 }));
   const renderChoice = (contact: Contact) => <label className="im-picker-contact" key={contact.id} data-selected={members.includes(contact.id)} data-testid={`im-picker-contact-${contact.id}`}>
     <input type="checkbox" checked={members.includes(contact.id)} data-testid={`im-member-${contact.id}`} onChange={event => toggleMember(contact.id, event.target.checked)} />
     <Avatar contact={contact} size="small" />
     <span className="im-picker-contact-copy"><strong>{contactDisplayName(contact)}</strong><small title={`${contactSource(contact)} · @${contact.handle}`}>{contactSource(contact)} · @{contact.handle}</small>{(contact.kind !== "agent" || agentDirectoryGroup(contact) !== "ready") && <small className="im-picker-status">{pickerAvailability(contact)}</small>}</span>
   </label>;
-  return <Modal title={t(thread ? "contacts.group.titleManage" : "contacts.group.titlePick")} onClose={onClose} className="im-dialog im-group-dialog">
+  return <Modal title={t(thread ? "contacts.group.titleManage" : "contacts.group.titlePick")} onClose={() => { if (!busy) onClose(); }} className="im-dialog im-group-dialog">
     <form className="im-group-form" data-testid="im-group-editor" aria-busy={busy} onSubmit={async event => {
-      event.preventDefault(); if (busy || !members.length || (!pair && !title.trim())) return;
+      event.preventDefault(); if (busy || invalid) return;
       setBusy(true); setError("");
       try {
-        const fields = pair ? { kind: "direct", memberIds: members } : { kind: "group", title, memberIds: members, allowSilence: silence === "inherit" ? null : silence === "allow", ...(baseThread ? { version: baseThread.version, responsePolicies: Object.fromEntries(Object.entries(responsePolicies).filter(([id]) => members.includes(id))) } : {}) };
+        if (!local) {
+          const signature = JSON.stringify([route, title, ...pickedKeys]);
+          if (request.current?.signature !== signature) request.current = { signature, clientId: key() };
+          await onStartFriends(recipients, title.trim(), request.current.clientId);
+          return;
+        }
+        const fields = pair ? { kind: "direct", memberIds: members } : { kind: "group", title,
+          ...(members.length || !thread ? { memberIds: members } : {}), ...(review && { prepareInvites: true }),
+          allowSilence: silence === "inherit" ? null : silence === "allow", ...(baseThread ? { version: baseThread.version, responsePolicies: Object.fromEntries(Object.entries(responsePolicies).filter(([id]) => members.includes(id))) } : {}) };
         const signature = JSON.stringify(fields);
         if (request.current?.signature !== signature) request.current = { signature, clientId: key() };
         const saved = await api<Thread>(thread ? `/chats/${thread.id}` : "/chats", { ...fields, clientId: request.current.clientId });
-        await onSaved(saved);
+        await onSaved(saved, recipients);
       } catch (e) { setError(e instanceof Error ? e.message : t("contacts.group.saveFailed")); }
       finally { setBusy(false); }
     }}>
@@ -204,16 +237,22 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
             <div className="im-picker-filters" role="group" aria-label={t("contacts.group.filterLabel")}>{([["all", t("contacts.group.filterAll")], ["agent", t("contacts.group.filterAgent")], ["human", t("contacts.group.filterHuman")]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={category === value} data-testid={`im-group-filter-${value}`} onClick={() => setCategory(value)}>{label}<span>{directory.filter(contact => value === "all" || contact.kind === value).length + (value === "agent" ? 0 : inviteFriends.length)}</span></button>)}</div>
           </div>
           <div className="im-picker-results" data-testid="im-group-results">
-            {ready.length > 0 && <section><h3>{t("contacts.directory.ready")}<span>{ready.length}</span></h3>{ready.map(renderChoice)}</section>}
-            {matchingFriends.length > 0 && <section><h3>{t("contacts.group.sectionFriends")}<span>{matchingFriends.length}</span></h3>{matchingFriends.map(friend =>
-              <button type="button" key={`${friend.kind}:${friend.id}`} className="im-picker-contact im-picker-friend"
-                data-testid="im-group-invite-friend" onClick={() => onInviteFriend?.(friend)}>
-                <Avatar contact={{ id: friend.id, name: friend.name, kind: "human", color: "teal" }} size="small" />
-                <span className="im-picker-contact-copy"><strong>{friend.name}</strong><small>{friend.kind === "matrix" ? t("contacts.group.matrixFriend") : t("contacts.group.pileInFriend")} · {friend.id}</small></span>
-                <span className="im-picker-invite-label"><UserPlus size={15} />{t("contacts.group.inviteToGroup")}</span>
-              </button>
-            )}</section>}
+            {matchingFriends.length > 0 && <section><h3>{t("contacts.group.sectionFriends")}<span>{matchingFriends.length}</span></h3>
+              {matchingFriends.map(friend => {
+                const id = friendKey(friend);
+                return thread ? <button type="button" key={id} className="im-picker-contact im-picker-friend"
+                  data-testid="im-group-invite-friend" onClick={() => onInviteFriend(friend)}>
+                  {friendCopy(friend)}
+                  <span className="im-picker-invite-label"><UserPlus size={15} />{t("contacts.group.inviteToGroup")}</span>
+                </button> : <label key={id} className="im-picker-contact" data-selected={pickedKeys.has(id)}>
+                  <input type="checkbox" data-testid={`im-member-${friend.kind}-${friend.id}`} checked={pickedKeys.has(id)}
+                    onChange={event => event.target.checked ? setPicked(previous => [...previous, friend]) : removeFriend(id)} />
+                  {friendCopy(friend)}
+                </label>;
+              })}
+            </section>}
             {people.length > 0 && <section><h3>{t("contacts.group.filterHuman")}<span>{people.length}</span></h3>{people.map(renderChoice)}</section>}
+            {ready.length > 0 && <section><h3>{t("contacts.directory.ready")}<span>{ready.length}</span></h3>{ready.map(renderChoice)}</section>}
             {unavailableCount > 0 && <section className="im-picker-unavailable"><button type="button" aria-expanded={showUnavailable} aria-controls={unavailableId} data-testid="im-group-unavailable-toggle" onClick={() => setShowUnavailable(current => !current)}><span>{t("contacts.directory.offline")}<span>{unavailableCount}</span></span><ChevronDown size={15} /></button><div id={unavailableId} hidden={!showUnavailable}><p>{t("contacts.group.unavailableHint")}</p>
               {offline.length > 0 && <section><h3>{t("contacts.group.sectionOffline")}</h3>{offline.map(renderChoice)}</section>}
               {setup.length > 0 && <section><h3>{t("contacts.directory.setup")}</h3>{setup.map(renderChoice)}</section>}
@@ -222,19 +261,24 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
           </div>
         </section>
         <section className="im-picker-review" aria-label={t("contacts.group.reviewLabel")}>
-          {!pair && <div className="im-picker-identity"><GroupAvatarEditor members={groupAvatarMembers(["self", ...members], contacts)} /><label>{t("contacts.group.nameLabel")}<input required maxLength={80} placeholder={t("contacts.group.namePlaceholder")} value={title} onChange={event => setTitle(event.target.value)} data-testid="im-group-name" /></label></div>}
+          {!pair && <div className="im-picker-identity"><GroupAvatarEditor members={[...groupAvatarMembers(["self", ...members], contacts), ...recipients.map(f => friendPersonPortrait(f.id, f.name))]} /><label>{t("contacts.group.nameLabel")}<input required maxLength={80} placeholder={t("contacts.group.namePlaceholder")} value={title} onChange={event => setTitle(event.target.value)} data-testid="im-group-name" /></label></div>}
           <div className="im-picker-selection-heading"><h3>{t("contacts.group.reviewLabel")}<span data-testid="im-group-selection-count" role="status" aria-live="polite">{count}</span></h3><small>{t("contacts.group.excludingYou")}</small></div>
           <div className="im-picker-selected" data-testid="im-group-selected">
             <div className="im-picker-selected-row im-picker-self">{contacts.find(contact => contact.id === "self") ? <Avatar contact={contacts.find(contact => contact.id === "self")} size="small" /> : <span className="im-picker-owner-icon"><Users size={17} /></span>}<span className="im-picker-contact-copy"><strong>{t("timeline.sender.you")}</strong><small>{t("contacts.group.autoJoin")}</small></span><Check size={15} aria-hidden="true" /></div>
+            {recipients.map(friend => <div className="im-picker-selected-row" key={friendKey(friend)} data-testid={`im-selected-${friend.kind}-${friend.id}`}>
+              {friendCopy(friend)}
+              <button type="button" className="im-picker-small-button" aria-label={t("contacts.group.removeMember", { name: friend.name, handle: friend.id })}
+                data-testid={`im-member-remove-${friend.kind}-${friend.id}`} onClick={() => removeFriend(friendKey(friend))}><X size={15} /></button>
+            </div>)}
             {members.map(id => { const contact = contacts.find(person => person.id === id); return <div className="im-picker-selected-row" key={id} data-testid={`im-selected-${id}`}>
               {contact ? <Avatar contact={contact} size="small" /> : <span className="im-picker-owner-icon"><Users size={17} /></span>}
               <span className="im-picker-contact-copy"><strong>{contact ? contactDisplayName(contact) : t("contacts.group.missingContact")}</strong><small title={contact ? `${contactSource(contact)} · @${contact.handle}` : id}>{contact ? `${contactSource(contact)} · @${contact.handle}` : id}</small>{contact && (contact.kind !== "agent" || agentDirectoryGroup(contact) !== "ready") && <small className="im-picker-status">{pickerAvailability(contact)}</small>}</span>
               {thread && contact && !contact.externalGuest && onOpenProfile && <button type="button" className="im-picker-small-button" aria-label={t("contacts.group.viewSettings", { name: contactDisplayName(contact), handle: contact.handle })} title={t("contacts.group.contactSettings")} data-testid={`im-member-profile-${id}`} onClick={() => onOpenProfile(contact)}><Settings2 size={15} /></button>}
               <button type="button" className="im-picker-small-button" aria-label={t("contacts.group.removeMember", { name: contact ? `${contactDisplayName(contact)} @${contact.handle}` : id })} title={t("contacts.group.removeMemberTitle")} data-testid={`im-member-remove-${id}`} onClick={() => toggleMember(id, false)}><X size={15} /></button>
             </div>; })}
-            {count === 0 && <div className="im-picker-start" data-testid="im-pair-hint"><Users size={29} strokeWidth={1.3} aria-hidden="true" /><strong>{t("contacts.group.startTitle")}</strong><p>{t("contacts.group.startHint1")}<br />{t("contacts.group.startHint2")}</p></div>}
+            {!thread && count === 0 && <div className="im-picker-start" data-testid="im-pair-hint"><Users size={29} strokeWidth={1.3} aria-hidden="true" /><strong>{t("contacts.group.startTitle")}</strong><p>{t("contacts.group.startHint1")}<br />{t("contacts.group.startHint2")}</p></div>}
           </div>
-          {!pair && <details className="im-picker-settings"><summary data-testid="im-group-settings-toggle"><Settings2 size={15} />{t("contacts.group.settingsSummary")}<ChevronDown size={15} /></summary><div className="im-picker-settings-body">
+          {local && !pair && <details className="im-picker-settings"><summary data-testid="im-group-settings-toggle"><Settings2 size={15} />{t("contacts.group.settingsSummary")}<ChevronDown size={15} /></summary><div className="im-picker-settings-body">
             <label>{t("preferences.allowSilence")}<select data-testid="im-group-silence" value={silence} onChange={event => setSilence(event.target.value)}><option value="inherit">{t("contacts.group.silenceInherit")}</option><option value="allow">{t("contacts.group.silenceAllow")}</option><option value="require">{t("contacts.group.silenceRequire")}</option></select></label>
             {thread && members.map(id => { const contact = contacts.find(person => person.id === id); return contact?.kind === "agent" ? <label key={id}><span>{contactDisplayName(contact)}<small>{contactSource(contact)} · @{contact.handle}</small></span><select aria-label={t("contacts.group.policyLabel", { name: contactDisplayName(contact), handle: contact.handle })} data-testid={`im-policy-${id}`} value={responsePolicies[id] || "auto"} onChange={event => setPolicies(current => ({ ...current, [id]: event.target.value as ResponsePolicy }))}><option value="auto">{t("contacts.group.policyAuto")}</option><option value="mention">{t("contacts.group.policyMention")}</option><option value="always">{t("contacts.group.policyAlways")}</option><option value="manual">{t("contacts.group.policyManual")}</option></select></label> : null; })}
             <p>{t("contacts.group.settingsNote")}</p>
@@ -243,8 +287,8 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
       </fieldset>
       <footer className="im-picker-footer">
         {error && <p role="alert" className="im-error" data-testid="im-group-error">{error}</p>}
-        <p data-testid="im-group-selection-hint">{selectionHint}{!pair && !title.trim() && <span>{t(thread ? "contacts.group.nameThenSave" : "contacts.group.nameThenCreate")}</span>}</p>
-        <div><button type="button" className="im-secondary" disabled={busy} data-testid="im-group-cancel" onClick={onClose}>{t("common.cancel")}</button><button className="im-primary" disabled={busy || !count || (!pair && !title.trim())} data-testid="im-group-save">{busy ? t("contacts.saving") : thread ? t("contacts.saveChanges") : pair ? t("contacts.group.startChat") : <><Plus size={16} />{t("contacts.group.createGroup")}</>}</button></div>
+        <p data-testid="im-group-selection-hint">{selectionHint}{!issue && !pair && !title.trim() && <span>{t(thread ? "contacts.group.nameThenSave" : "contacts.group.nameThenCreate")}</span>}</p>
+        <div><button type="button" className="im-secondary" disabled={busy} data-testid="im-group-cancel" onClick={onClose}>{t("common.cancel")}</button><button className="im-primary" disabled={busy || invalid} data-testid="im-group-save">{busy ? t("contacts.saving") : thread ? t("contacts.saveChanges") : pair ? t("contacts.group.startChat") : review ? t("contacts.group.createReview") : !local ? t("friends.groups.createAndInvite") : <><Plus size={16} />{t("contacts.group.createGroup")}</>}</button></div>
       </footer>
     </form>
   </Modal>;
