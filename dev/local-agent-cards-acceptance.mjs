@@ -117,8 +117,13 @@ try {
     // Another discovery has removed a supported depth while the editor was open.
     await codex.getByTestId('im-model-thinking').selectOption('low');
     const original = server.store.require('contact', 'agent_codex');
-    const restricted = { ...profile, models: [{ ...profile.models[0], thinkingLevels: ['high'] }] };
-    server.store.put('contact', { ...original, profile: restricted });
+    // Update the discovery source too. A concurrent /contacts refresh must not
+    // overwrite the restriction with the old fixture before the save arrives.
+    const availableModels = profile.models;
+    profile.models = [{ ...availableModels[0], thinkingLevels: ['high'] }];
+    const observed = await page.request.get(new URL('/api/contacts', page.url()).href);
+    expect(observed.ok()).toBe(true);
+    expect(server.store.require('contact', 'agent_codex').profile.models[0].thinkingLevels).toEqual(['high']);
     await byId('im-local-model-save').click();
     await expect(codex).toContainText('不支持所选思考等级');
     await expect(codex).not.toContainText('设置已保存');
@@ -130,6 +135,7 @@ try {
     await byId('im-local-model-save').click();
     await expect(codex).toContainText('设置已保存');
     await expect(codex).not.toContainText('请换一个模型');
+    profile.models = availableModels;
     expect(codexProbes).toBe(1);
     expect(server.store.get('contact', 'agent_codex').added).toBe(false);
     expect(server.store.get('contact', 'agent_opencode').added).toBe(false);
