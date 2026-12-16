@@ -427,6 +427,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     back();
     await refreshState();
   });
+  const server = origin && URL.canParse(origin) ? new URL(origin).host : browser ? window.location.host : "";
   const agentOwners = new Map(view?.people.map(person => [person.code, person.name]));
   const linkPreview = origin && view?.agents.find(agent => agent.id === shareLinkAgent && agent.owner === profile.code && agent.access === "source" && agent.canCall);
   const dining = verified && view && showRoom && view.dining !== undefined && view.people.length >= 2 && <FriendDining key={profile.code + ":" + (view.dining?.id ?? groupId)}
@@ -443,7 +444,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         <summary data-testid="friends-group-roster-toggle"><Users size={15} aria-hidden="true" /> {webThread ? t("friends.group.details") : t("friends.group.memberSummary", { people: view.people.length, agents: view.agents.length })}</summary>
         <div className={webThread ? "web-peer-roster-content" : "friends-group-roster-content"}>
         {webThread && dining}
-        <GroupPeople people={view.people.map(person => ({ key: person.code, name: person.name + " " + person.code,
+        <GroupPeople people={view.people.map(person => ({ key: person.code, server, name: person.name + " " + person.code,
           row: <div className="group-person"><Avatar contact={friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name)} size="small" />
             <span><strong dir="auto">{person.name}</strong><small>{person.code}</small></span></div>,
         }))} />
@@ -496,7 +497,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
                 actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
             : <Avatar contact={friendPersonPortrait(!browser && mine ? "self" : message.from, message.name)} size="tiny" />;
-          const author = message.name + (message.agentId ? " · Agent" : "");
+          const author = message.name + (message.agentId ? " · Agent" : "") + (server ? " · " + server : "");
           const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
           const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.name}
             onJump={id => jumpToFriendMessage(timeline.current, id)} />;

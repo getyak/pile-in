@@ -2,6 +2,8 @@
 
 「来都来了」使用每个部署共同配置的 Matrix 房间 ID 和联邦路由。用户只完成 Pile In 登录。站内官方群应以真实成员事件显示加入，退出后保留退出状态。不同部署继续使用各自的 Friends 账号和 Matrix 主服务器。用户通过标题栏打开内置 Agent，并在各自的私聊中使用它们。
 
+群资料按 Matrix 用户 ID 中的服务器名称分组，保留域名后的端口。普通加密房间读取群主题。官方群里的「Agent 示例」是客户端随包提供的六组虚构人物和离线助手，来自三个示例域名。它们不注册账号、不产生入群事件、不收发消息，也不影响成员人数和 Agent 授权。真实成员列表和搜索结果留在加密工作区内。
+
 ## 配置
 
 1. 每个部署使用自己的 Synapse 主服务器提供予本部署分配的账号。生产 Synapse 的 Application Service token 放在该部署的 Friends 服务，且仅能操作该主服务器的 `^@ar_[0-9a-f]{64}:<转义后的本服名称>$` 用户命名空间。应用服务配置 `exclusive: false`，允许相同命名空间中的现有原生会话创建账号。承载受管账号的 homeserver 关闭对外直接注册，原生注册如已启用继续使用部署自己的受管签发。应用服务的 aliases 和 rooms 列表为空。将 `refreshable_access_token_lifetime` 和 `refresh_token_lifetime` 设为最多两分钟。Friends 服务仅转交受限时长的 access token，丢弃 refresh token。续接使用原浏览器设备标识申请新限时 access token。

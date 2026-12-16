@@ -1,4 +1,4 @@
-.group-people { display: grid; gap: 5px; min-width: 0; }
+.group-people { display: grid; gap: 5px; min-width: 0; align-content: start; grid-template-columns: minmax(0, 1fr); }
 .group-people > label {
   display: flex; align-items: center; gap: 8px; padding: 0 12px; margin: 4px 0 8px;
   color: var(--im-muted, var(--web-muted)); border-radius: 10px; background: var(--im-well, #8881);
@@ -9,22 +9,68 @@
   font: inherit; font-size: 13px; color: var(--im-ink, var(--web-ink)); background: transparent;
 }
 .group-people > p { font-size: 13px; text-align: center; color: var(--im-muted, var(--web-muted)); }
-.group-people > div { min-width: 0; }
 .group-person, .matrix-group-identity { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
-.group-person > span:last-of-type, .matrix-group-identity > div { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.group-person > span:not(.im-avatar), .matrix-group-identity > div { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .group-person strong { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
 .group-person small, .matrix-group-identity small { color: var(--im-muted, var(--web-muted)); font-size: 12px; overflow-wrap: anywhere; }
-.matrix-group-identity strong { overflow-wrap: anywhere; }
-.matrix-group-info { width: min(460px, 94vw); }
-.matrix-group-info-body { padding: 16px 22px 22px; display: grid; gap: 14px; }
 .matrix-group-info-body nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--im-line); }
 .matrix-group-info-body nav button {
   font-size: 13px; padding: 9px 0; color: var(--im-muted); border-bottom: 2px solid transparent;
 }
-.matrix-group-info-body nav button[aria-pressed=true] { color: var(--im-blue); border-color: currentColor; }
-.matrix-group-info-body .group-people { max-height: 41dvh; overflow: auto; }
-.matrix-group-info-body .group-people > label { position: sticky; top: 2px; z-index: 1; margin-inline: 2px; background: var(--im-well); }
-.matrix-group-info-body footer { border-top: 1px solid var(--im-line); padding-top: 14px; display: flex; gap: 12px; justify-content: flex-end; }
+.im-app .matrix-group-info-body nav button[aria-pressed=true] { color: var(--im-blue); border-color: currentColor; }
+.matrix-group-info-body .group-people { height: clamp(190px, 42dvh, 365px); overflow: auto; padding: 2px; }
+.matrix-group-info-body .group-people > label { position: sticky; top: 0; box-shadow: 0 0 0 5px var(--im-paper); z-index: 1; margin-inline: 2px; background: var(--im-well); }
+.matrix-group-info-body footer { border-top: 1px solid var(--im-line); padding-top: 8px; display: flex; gap: 12px; justify-content: flex-end; }
 .matrix-group-info-body .group-leave { color: var(--danger); }
 .matrix-members-trigger { position: relative; }
 .matrix-members-trigger small { position: absolute; top: 0; right: 0; background: var(--im-blue); color: white; font-size: 10px; border-radius: 12px; padding: 1px 4px; }
+
+.group-server h4 {
+  display: flex; align-items: center; gap: 7px; margin: 0 0 4px; padding: 7px 10px;
+  color: var(--im-muted, var(--web-muted)); background: var(--im-well, #8881);
+  border-radius: 8px; font-size: 12px; line-height: 1.4; font-weight: 600;
+}
+.group-server h4 bdi { font-size: 12px; overflow-wrap: anywhere; }
+.group-server h4 small { margin-inline-start: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.group-server h4 svg { flex: none; }
+.group-server + .group-server { margin-top: 6px; }
+.group-server .group-person { padding: 7px 8px; }
+.group-sender-server { font-size: 11px; overflow-wrap: anywhere; }
+.group-sender-server::before { content: "· "; }
+.group-account { flex: 1; min-width: 0; }
+.group-account summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; }
+.group-account summary::-webkit-details-marker { display: none; }
+.group-account summary small:last-child { width: 100%; }
+.group-account summary small:last-child::after { content: " ›"; }
+.group-account[open] summary small:last-child { display: none; }
+.group-account > small { display: block; user-select: text; margin-top: 3px; }
+.group-example-pair { display: flex; align-items: center; }
+.group-example-pair .im-avatar + .im-avatar { margin-inline-start: -9px; box-shadow: 0 0 0 2px var(--im-paper); }
+.group-offline { white-space: nowrap; }
+.group-offline::before { content: ""; display: inline-block; background: currentColor; width: 6px; height: 6px; border-radius: 50%; margin-inline-end: 5px; }
+.im-app .im-dialog.matrix-group-info.modal { width: min(486px, calc(100vw - 20px)); border-radius: 20px; }
+.im-app .im-dialog.matrix-group-info .modal-header { padding: 10px 20px; border: 0; }
+.im-app .im-dialog.matrix-group-info .modal-header h2 { font-size: 15px; }
+.matrix-group-info-body { display: grid; padding: 2px clamp(14px, 4vw, 22px) 14px; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.matrix-group-identity strong { font-size: 19px; line-height: 1.35; overflow-wrap: anywhere; }
+.matrix-group-identity small svg { margin-inline-end: 4px; vertical-align: -1px; }
+.matrix-group-identity button { display: inline-flex; gap: 4px; align-items: center; flex: none; }
+.matrix-group-info-body .group-intro {
+  margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap;
+  max-height: 15dvh; overflow: auto;
+}
+.matrix-group-info-body .group-people > p { margin: 0 0 6px; font-size: 12px; }
+@media (max-width: 440px) {
+  .im-app .im-dialog.matrix-group-info.modal { height: fit-content; }
+  .im-app .im-dialog.matrix-group-info .modal-inner { height: auto; max-height: calc(100dvh - 30px); }
+  .matrix-group-info-body nav { gap: 0 12px; }
+  .matrix-group-identity { gap: 9px; }
+  .matrix-group-identity .im-avatar.large { width: 46px; height: 46px; }
+  .matrix-group-identity small { text-wrap: pretty; word-break: keep-all; }
+  .matrix-group-identity strong { font-size: 17px; }
+}
+@media (prefers-color-scheme: dark) {
+  .im-app .matrix-group-info-body nav button { color: var(--im-muted); }
+  .im-app .matrix-group-info-body nav button[aria-pressed=true], .im-app .matrix-group-identity button { color: var(--im-ink); }
+  .im-app .matrix-group-info-body .group-leave { color: #ff9a93; }
+}

@@ -230,10 +230,10 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .room-results small { display: block; color: var(--muted); margin-bottom: 4px; }
 #room-people { display: flex; gap: 8px; align-items: center; border: 0; padding: 0; min-height: 36px; font-size: .9rem; }
 #room-people span { width: 30px; display: flex; flex-wrap: wrap; gap: 1px; justify-content: center; }
-#room-people b { width: 14px; height: 14px; border-radius: 4px; font: 600 10px/14px system-ui; background: #d5e5ff; color: #25366a; }
-#room-people b:nth-child(even) { background: #ffdbce; color: #77382b; }
-#room-people b:nth-child(3) { background: #c9eddb; color: #215f44; }
-#room-info .room-results div { padding: 8px; }
+:is(#room-people, .room-identity) b { width: 14px; height: 14px; border-radius: 4px; font: 600 10px/14px system-ui; background: #d5e5ff; color: #25366a; }
+:is(#room-people, .room-identity) b:nth-child(even) { background: #ffdbce; color: #77382b; }
+:is(#room-people, .room-identity) b:nth-child(3) { background: #c9eddb; color: #215f44; }
+
 #room-info small { display: block; color: var(--muted); }
 [data-welcome-embed] .message[data-portrait]:not(.welcome-contact) { position: relative; margin-inline-start: 36px; max-width: min(80%, 600px); }
 [data-welcome-embed] .message.mine[data-portrait]:not(.welcome-contact) { margin-inline: 0 36px; }
@@ -258,3 +258,39 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 @media (max-width: 310px) {
   [data-welcome-embed] .welcome-encryption { display: none; }
 }
+
+#room-info { padding: 14px clamp(14px, 4vw, 22px); height: min(94dvh, 655px); width: min(96vw, 486px); font-size: 14px; }
+#room-info > * { flex-shrink: 0; }
+#room-info .room-identity { display: flex; align-items: center; gap: 14px; overflow-wrap: anywhere; }
+#room-info .room-identity span {
+  flex: none; display: flex; flex-wrap: wrap; gap: 2px; width: 58px; height: 58px;
+  align-content: center; justify-content: center; border-radius: 16px; overflow: hidden;
+}
+#room-info .room-identity b { width: 28px; height: 28px; font: 600 14px/28px system-ui; text-align: center; }
+#room-info .room-identity b:only-child { width: 100%; height: 100%; font-size: 24px; line-height: 58px; }
+#room-info h3 { font-size: 19px; margin: 0; }
+#room-info .room-intro { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 15dvh; overflow: auto; }
+#room-info nav { display: flex; gap: 20px; border-bottom: 1px solid var(--line); }
+#room-info nav button { padding: 0; min-height: 38px; border: 0; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
+#room-info nav button[aria-pressed=true] { color: var(--focus); border-color: currentColor; font-weight: 600; }
+#room-info input { font-size: 14px; min-height: 38px; }
+#room-info .room-notice { color: var(--muted); font-size: 12px; }
+#room-info .room-results { min-height: 155px; }
+#room-info h4 {
+  display: flex; justify-content: space-between; gap: 6px; margin: 4px 0; padding: 6px 10px;
+  color: var(--muted); background: color-mix(in srgb, var(--muted) 8%, transparent); border-radius: 8px; font-size: 12px;
+}
+#room-info .room-results div { display: flex; gap: 12px; padding: 7px; align-items: center; }
+#room-info .room-results b {
+  flex: none; width: 34px; height: 34px; border-radius: 50%; line-height: 34px;
+  background: #c9eddb; color: #215f44; text-align: center;
+}
+#room-info .room-results div:nth-child(3n) b { background: #ffdbce; color: #77382b; }
+#room-info .room-results div:nth-child(3n + 1) b { background: #d5e5ff; color: #25366a; }
+#room-info .room-results div > small { margin-inline-start: auto; white-space: nowrap; }
+#room-info summary { cursor: pointer; list-style: none; }
+#room-info summary::-webkit-details-marker, #room-info details[open] summary small { display: none; }
+#room-info .room-results small { margin: 2px 0 0; font-size: 12px; }
+#room-info details { min-width: 0; flex: 1; }
+#room-info #leave-welcome { align-self: flex-end; border: 0; }
+.message-meta bdi { overflow-wrap: anywhere; font-size: 12px; }

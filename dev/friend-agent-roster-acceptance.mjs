@@ -25,7 +25,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const room = { id: '!friend:example.test', title: 'Neo', kind: 'contact', membership: 'join', accepted: true, encrypted: true,
   peerMxid: '@neo:example.test', peerMembership: 'join', updatedAt: Date.now() };
 const group = { id: '!group:example.test', title: '周末计划', kind: 'group', membership: 'join', encrypted: true, updatedAt: room.updatedAt };
-group.portraits = [{ mxid: '@owner:example.test', name: '小雨' }, { mxid: room.peerMxid, name: 'Neo' }, { mxid: '@lin:example.test', name: '小林' }];
+group.portraits = [{ mxid: '@owner:example.test', name: '小雨' }, { mxid: room.peerMxid, name: 'Neo' }, { mxid: '@lin:studio.test:8448', name: '小林' }];
 const snapshot = { state: 'ready', account: { mxid: '@owner:example.test', deviceId: 'SYNTHETIC', homeserver: 'https://example.test' }, rooms: [room, group] };
 const publication = { agentId: 'researcher', name: '研究助手', avatar: null, capability: 'conversation', availability: 'ready',
   publicationId: 'published-researcher', publicationVersion: 1, targetKey: 'researcher-key', skills: ['文档摘要', '资料整理'] };
@@ -54,9 +54,9 @@ try {
   const groupMessages = [
     { ...peerMessage, id: '$plan', text: '周六去湖边走走？' },
     { ...peerMessage, id: '$link', text: '集合地点 https://example.test/walk' },
-    { ...peerMessage, id: '$join', welcomeContact: true, senderName: '小林' },
+    { ...peerMessage, id: '$join', sender: '@lin:studio.test:8448', welcomeContact: true, senderName: '小林' },
     { ...peerMessage, id: '$mine', sender: snapshot.account.mxid, text: '好，我带相机。' },
-    { ...peerMessage, id: '$route', sender: '@lin:example.test', senderName: '小林', text: '路线图我放在这儿了。' },
+    { ...peerMessage, id: '$route', sender: '@lin:studio.test:8448', senderName: '小林', text: '路线图我放在这儿了。' },
   ];
   const invites = [];
   let requestId = '$knock';
@@ -113,7 +113,7 @@ try {
         messages: command.history ? [{ ...peerMessage, id: '$old', text: '上次的集合地点', sentAt: peerMessage.sentAt - 86400000 }, ...groupMessages] : groupMessages,
         hasEarlier: !command.history,
         pins: { eventIds: pinned, canEdit: true, timelineRevision: 1 },
-        groupRoster: { joined: group.portraits, invited: [], canInvite: true,
+        groupRoster: { topic: '周六沿湖散步，记得带上相机。', joined: group.portraits, invited: [], canInvite: true,
           requests: requestId ? [{ mxid: '@new:example.test', name: '小夏', requestId }] : [] },
         groupParticipation: { proactive: groupProactive, canManage: true, canManageAgents: true, agents: groupAgents } }), ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
       { agents: { ...roster, cards: profiles?.length && publicationAvailable
@@ -336,9 +336,16 @@ try {
   await expect(page.getByTestId('matrix-chat-date')).toHaveCount(1);
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-chat.png') });
   await page.getByTestId('matrix-group-title').click();
-  await page.getByTestId('group-member-search').fill('小林');
+  await expect(page.getByTestId('matrix-group-intro')).toContainText('沿湖散步');
+  await expect(page.getByTestId('matrix-group-examples')).toHaveCount(0);
+  await expect(page.getByTestId('group-server-heading')).toHaveCount(2);
+  await expect(page.getByTestId('group-sender-server').last()).toHaveText('studio.test:8448');
+  await page.getByTestId('group-member-search').fill('studio.test 小林');
   await expect(page.getByTestId('group-member-row')).toHaveCount(1);
   await page.getByTestId('group-member-search').clear();
+  await expect(page.getByTestId('group-member-row')).toHaveCount(3);
+  const avatar = await page.getByTestId('group-member-row').first().getByTestId('im-avatar').boundingBox();
+  assert(avatar && avatar.width === avatar.height, 'Roster portraits stay square');
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-info.png') });
   await page.getByTestId('matrix-group-requests').click();
   await page.getByTestId('matrix-group-send-invite').click();
@@ -456,6 +463,8 @@ try {
   assert.equal(composerCommands[9].publicationId, publication.publicationId);
 
   // Simulate a linked community, including a later switch to a different Friends identity.
+  group.title = '来都来了';
+  await page.evaluate(() => window.refreshRoster());
   await page.evaluate(({ id, mxid }) => {
     const original = window.agentStudioPersonal.request;
     window.agentStudioPersonal.request = async input => input.path === '/api/friends' ? {
@@ -466,6 +475,18 @@ try {
   }, { id: group.id, mxid: snapshot.account.mxid });
   await page.getByTestId('matrix-room-row').filter({ hasText: group.title }).click();
   await page.getByTestId('matrix-group-title').click();
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'community-info.png'), animations: 'disabled' });
+  await page.getByTestId('matrix-group-examples').click();
+  await expect(page.getByTestId('group-example-row')).toHaveCount(6);
+  await expect(page.getByTestId('group-member-row')).toHaveCount(0);
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-examples.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert(await page.getByTestId('matrix-group-info').evaluate(node => node.scrollWidth <= node.clientWidth));
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-examples-narrow.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.getByTestId('matrix-group-members').click();
+  await expect(page.getByTestId('group-member-row')).toHaveCount(3);
   await page.getByTestId('matrix-group-leave').click();
   await page.getByTestId('matrix-group-leave').click();
   await expect(page.getByTestId('matrix-room-row').filter({ hasText: group.title })).toHaveCount(0);

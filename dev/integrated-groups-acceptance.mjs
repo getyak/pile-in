@@ -236,6 +236,7 @@ try {
   await senderInbox.close();
   await owner.getByTestId('group-sharing-open').click({ timeout: 5000 });
   await expect(owner.getByTestId('group-roster')).toContainText('路线搭子');
+  await expect(owner.getByTestId('group-roster').getByTestId('group-server-heading')).toContainText('本机工作区');
   await assertRosterLayout(owner);
   await owner.screenshot({ path: join(evidence, 'screenshots', 'integrated-owner-roster.png') });
   await owner.getByTestId('group-tab-invite').click();
@@ -251,6 +252,7 @@ try {
     await page.goto(invitation.localUrl); await page.getByTestId('play-nickname').fill(name); await page.getByTestId('play-join').click();
     await expect(page.getByTestId('group-guest-chat')).toBeVisible(); await expect(page.getByTestId('im-timeline')).not.toContainText('PRIVATE_');
     await page.getByTestId('group-guest-people').click();
+    await expect(page.getByTestId('group-roster').getByTestId('group-server-heading')).toContainText(new URL(invitation.localUrl).host);
     await assertRosterLayout(page);
     await page.screenshot({ path: join(evidence, 'screenshots', `integrated-guest-roster-${width}.png`) });
     await page.getByTestId('group-guest-people').click();

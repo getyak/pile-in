@@ -1,3 +1,4 @@
+import { memberServer } from "../../desktop/src/shared/group-directory";
 import { ChatHistory } from "./ChatHistory";
 import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
 import { GroupJoin } from "./GroupJoin";
@@ -703,6 +704,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     id: `${message.sender}/${agent.name}`, kind: "agent" as const, name: agent.name, color: "teal",
     avatarAgent: agent.runtime, avatar: null,
   } : friendPersonPortrait(mine ? "self" : message.sender, senderName);
+  const server = isGroup && memberServer(message.sender);
   const byline = agent ? <span className="matrix-chat-agent-byline">
     <strong>{agent.name}</strong><small>{mine ? t("matrixconversations.agent.myAgent") : t("matrixconversations.agent.ofOwner", { name: senderName })}</small>
   </span> : <strong className="matrix-chat-sender">{senderName}</strong>;
@@ -735,7 +737,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
       <Avatar contact={portrait} size="small" />}
     <div className="im-peer-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
       {isGroup && !continued && (agent || !mine) ? <details className="matrix-group-sender">
-        <summary data-testid="matrix-group-message-sender-toggle">{byline}<ChevronRight size={12} aria-hidden="true" /></summary>
+        <summary data-testid="matrix-group-message-sender-toggle">{byline}{server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server">{server}</bdi>}<ChevronRight size={12} aria-hidden="true" /></summary>
         <p dir="ltr" data-testid="matrix-group-message-sender-id">{message.sender}</p>
       </details> : agent && byline}
       {message.replyTo && (original?.text != null ? <button type="button" className="im-reply-quote matrix-reply-quote"
@@ -751,10 +753,11 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
   </article>;
 }
 
-export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, shareAgents, shareContacts, contactRooms, act, onBack, onOpenAgent, onOpenRoom, onOpenContactRequest, friendsCardAction, onImported, onOpenContact, contactMxids, bridge, identityReady, contactDetailsOpen, setContactDetailsOpen, composerRef, mediaDrafts, toolbar }: {
+export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ownAgents, shareAgents, shareContacts, contactRooms, act, onBack, onOpenAgent, onOpenRoom, onOpenContactRequest, friendsCardAction, onImported, onOpenContact, contactMxids, bridge, identityReady, contactDetailsOpen, setContactDetailsOpen, composerRef, mediaDrafts, toolbar }: {
   contactDetailsOpen: "chat" | "agents" | null; setContactDetailsOpen(value: "chat" | "agents" | null): void;
   composerRef: RefObject<HTMLTextAreaElement | null>; mediaDrafts: MatrixMediaDrafts;
   toolbar: ReactNode;
+  official?: boolean;
   roomId: string; room?: MatrixRoomSummary; mxid?: string; deviceId?: string; ownName?: string; ownAgents: readonly Contact[]; act: MatrixAction; onBack(): void;
   shareAgents: readonly Contact[]; shareContacts: readonly MatrixMentionPerson[]; contactRooms: readonly MatrixRoomSummary[];
   onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void; onOpenContactRequest(roomId: string): void;
@@ -1010,7 +1013,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
           onClick={() => setGroupAgentsOpen(true)}><Sparkles size={19} aria-hidden="true" /></button>
       </div>}
     </header>
-    {groupInfo && isGroup && room && canSend && <MatrixGroupInfo room={room} own={mxid} roster={chatTimeline.groupRoster}
+    {groupInfo && isGroup && room && canSend && <MatrixGroupInfo official={official} room={room} own={mxid} roster={chatTimeline.groupRoster}
       friends={contactRooms.filter(isEstablishedMatrixContact).map(friend => ({ mxid: friend.peerMxid, name: matrixRoomName(friend) }))}
       close={() => setGroupInfo(false)} agents={() => { setGroupInfo(false); setGroupAgentsOpen(true); }}
       leave={async () => {
@@ -1051,7 +1054,7 @@ export function MatrixChat({ roomId, room, mxid, deviceId, ownName, ownAgents, s
           const startsDay = startsPeerMessageDay(day, new Date(previous?.sentAt ?? NaN));
           const dateLabel = startsDay && <div className="im-date im-peer-message-date" data-testid="matrix-chat-date"><span>{peerMessageDay.format(day)}</span></div>;
           if (message.welcomeContact) return <Fragment key={message.id}>{dateLabel}
-            <GroupJoin name={message.senderName ?? message.sender} time={message.sentAt} /></Fragment>;
+            <GroupJoin server={memberServer(message.sender)} name={message.senderName ?? message.sender} time={message.sentAt} /></Fragment>;
           const canReact = canSend && mxid && message.text !== null && message.id.startsWith("$");
           const agentCard = message.agentCard;
           const replyPublication = message.sender === peer ? message.agent?.publicationId : undefined;

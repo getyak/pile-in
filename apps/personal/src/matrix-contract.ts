@@ -192,6 +192,7 @@ export type MatrixVerificationView =
 
 export type MatrixGroupMember = { mxid: string; name: string };
 export type MatrixGroupRoster = {
+  topic?: string;
   joined: MatrixGroupMember[];
   invited: MatrixGroupMember[];
   requests: (MatrixGroupMember & { requestId: string })[];
