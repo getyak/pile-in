@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { locales, missingLocales, pageFile, pagePath, pageUrl, pages } from "./locales.mjs";
 import { routes } from "./sitemap.mjs";
+import { copy, roomMembers } from "./src/demo-copy.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFile(root + path, "utf8");
@@ -41,4 +42,17 @@ test("the languages a page still lacks are reported", () => {
   const gaps = pages.map((page) => (page.path || "/") + ": " + missingLocales(page).join(", "));
   assert.equal(gaps.length, pages.length);
   console.log("marketing language gaps:\n  " + gaps.join("\n  "));
+});
+
+test("every demo room has its full roster in every published language", () => {
+  for (const { hreflang } of locales) {
+    const { people, rooms } = copy[hreflang];
+    assert.deepEqual(Object.keys(rooms).sort(), Object.keys(roomMembers).sort());
+    for (const [name, room] of Object.entries(rooms)) {
+      const members = roomMembers[name];
+      const speakers = new Set([...room.messages, room.followup].map(([id]) => id));
+      assert.deepEqual(new Set(members), speakers, hreflang + " " + name);
+      for (const id of members) assert.ok(people[id]?.name && people[id]?.role);
+    }
+  }
 });
