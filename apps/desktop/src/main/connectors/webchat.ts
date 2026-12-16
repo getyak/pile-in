@@ -124,15 +124,16 @@ export class WebChatConnector implements Connector {
     for (let i = 0; !this.baselined && i < 40; i++) await new Promise((r) => setTimeout(r, 250));
     // Reconnecting: give the page up to 45 s to come back before giving up on this message.
     for (let i = 0; this.status.status === "reconnecting" && i < 90; i++) await new Promise((r) => setTimeout(r, 500));
-    if (this.status.status === "reconnecting") throw new NotSentError(`${this.cfg.name} is reconnecting. Try again in a minute.`);
+    if (this.status.status === "reconnecting") throw new NotSentError(`${this.cfg.name} is reconnecting. Try again in a minute.`, "not_ready");
     // Snapshot reads precede any attempt to type or submit the message.
-    const snap = await this.snapshot().catch(() => { throw new NotSentError("The service page is not available yet."); });
+    const snap = await this.snapshot().catch(() => { throw new NotSentError("The service page is not available yet.", "not_ready"); });
     if (!snap.signedIn) {
       this.status = { status: "needs_login", message: `Sign in to ${this.cfg.name} again.` };
-      throw new NotSentError(`${this.cfg.name} is signed out. Open it from Pile In's Connect screen and sign in again.`);
+      throw new NotSentError(`${this.cfg.name} is signed out. Open it from Pile In's Connect screen and sign in again.`, "not_ready");
     }
     const personal = msg.session_id.startsWith("personal:");
-    if (personal && (!this.baselined || !snap.ready || snap.busy || this.pending.size || this.approvals.size)) throw new NotSentError("The service has an unfinished conversation; open it before sending another task.");
+    if (personal && (!this.baselined || !snap.ready)) throw new NotSentError("The conversation is still loading.", "not_ready");
+    if (personal && (snap.busy || this.pending.size || this.approvals.size)) throw new NotSentError("The service has an unfinished conversation; open it before sending another task.");
     // Anything already on the page is history, not a reply to this message
     // (except a reply still streaming in, which we keep waiting for).
     for (const m of snap.messages) if (!this.pending.has(m.id)) this.seen.add(m.id);
@@ -143,9 +144,10 @@ export class WebChatConnector implements Connector {
     if (personal) this.personalReply = { messageId: msg.message_id, text: text.trim(), echoed: false,
       boundaryId: snap.messages.at(-1)?.id ?? null, echoId: null };
     try {
-    const res = await this.session.eval<{ ok: boolean; error?: string; pressEnter?: boolean }>(
+    const res = await this.session.eval<{ ok: boolean; error?: string; notSent?: boolean; pressEnter?: boolean }>(
       `globalThis.__agentstudio.submit(${JSON.stringify(text)})`,
     );
+    if (res.ok === false && res.notSent === true) throw new NotSentError("The composer is not ready.", "not_ready");
     if (!res.ok) throw new Error(res.error ?? `Couldn't send to ${this.cfg.name}`);
     if (res.pressEnter) await this.session.pressEnter();
     this.cfg.trace?.("webchat.sent", { agent: this.cfg.name, ask: !!msg.ask });

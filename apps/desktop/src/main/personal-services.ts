@@ -388,7 +388,7 @@ export class PersonalServices {
       if (this.stopping) return;
       if (error instanceof NotSentError) {
         this.sends.delete(task.id); task.state = "failed"; task.uncertain = false; task.updatedAt = now();
-        task.explanation = t("desktopstatus.services.pendingConversation"); this.save(); return;
+        task.explanation = error.reason === "not_ready" ? t("desktopstatus.services.notReadyToSend") : t("desktopstatus.services.pendingConversation"); this.save(); return;
       }
       this.sends.delete(task.id); task.state = "unknown"; task.uncertain = true; task.updatedAt = now();
       task.explanation = t("desktopstatus.services.sendUnconfirmed"); this.save();

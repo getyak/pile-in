@@ -5,7 +5,7 @@
 // Every driver defines the same three entry points on globalThis.__agentstudio:
 //   snapshot() -> { signedIn, ready, busy, messages: [{ id, role, text, actions: [label] }], problem }
 //     (problem: a connection error the page shows, or null)
-//   submit(text) -> { ok, error? }
+//   submit(text) -> { ok, error?, notSent? } (notSent only before touching the composer)
 //   click(messageId, label) -> { ok, error? }
 //
 // The Muse selectors come from beeper-muse (https://github.com/nishu-builder/beeper-muse,
@@ -138,8 +138,8 @@ globalThis.__agentstudio = {
   },
   submit(text) {
     const f = composer();
-    if (!f || f.disabled || f.readOnly) return { ok: false, error: 'Muse is not ready (open muse.ai and finish signing in).' };
-    if (busy()) return { ok: false, error: 'Muse is still working on the last message.' };
+    if (!f || f.disabled || f.readOnly) return { ok: false, notSent: true, error: 'Muse is not ready (open muse.ai and finish signing in).' };
+    if (busy()) return { ok: false, notSent: true, error: 'Muse is still working on the last message.' };
     f.focus();
     setNative(f, text);
     const send = [...document.querySelectorAll('button[aria-label="Send"]')].filter(visible);
@@ -190,8 +190,8 @@ globalThis.__agentstudio = {
   },
   submit(text) {
     const c = composer();
-    if (!c) return { ok: false, error: 'Dots is not ready (open ChatGPT and finish signing in).' };
-    if (busy()) return { ok: false, error: 'Dots is still working on the last message.' };
+    if (!c) return { ok: false, notSent: true, error: 'Dots is not ready (open ChatGPT and finish signing in).' };
+    if (busy()) return { ok: false, notSent: true, error: 'Dots is still working on the last message.' };
     c.focus();
     if (c instanceof HTMLTextAreaElement || c instanceof HTMLInputElement) setNative(c, text);
     else if (c.isContentEditable && !c.matches('.ProseMirror') && !c.childElementCount && /[\r\n\t]|  /.test(text)) {
