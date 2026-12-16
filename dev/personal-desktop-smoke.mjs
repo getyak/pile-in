@@ -227,11 +227,15 @@ try {
   const sample = await waitCompleted(sampleId);
   metadata.local = { threadId: sampleId, status: sample.status, artifacts: sample.artifacts };
   // Never overwrite a rich clipboard or return its contents to the test process.
-  const restore = await application.evaluateHandle(({ clipboard }, probe) => {
-    if (clipboard.availableFormats().some(format => format !== "text/plain") || clipboard.readText() === probe) return false;
-    const previous = clipboard.readText();
-    return () => {
-      if (clipboard.readText() === probe) previous ? clipboard.writeText(previous) : clipboard.clear();
+  const restore = await application.evaluateHandle(async ({ clipboard }, probe) => {
+    const items = await clipboard.read();
+    if (items.length > 1 || items.some(item => item.types.some(type => type !== "text/plain"))) return false;
+    const previous = await clipboard.readText();
+    if (previous === probe) return false;
+    return async () => {
+      if (await clipboard.readText() !== probe) return;
+      if (previous) await clipboard.writeText(previous);
+      else clipboard.clear();
     };
   }, probe);
   if (await restore.evaluate(fn => Boolean(fn))) {
@@ -242,7 +246,7 @@ try {
       const message = page.getByTestId("im-message").filter({ hasText: probe }).first();
       await message.hover();
       await message.getByTestId("im-message-copy").click();
-      await expect.poll(() => application.evaluate(({ clipboard }, probe) => clipboard.readText() === probe, probe)).toBe(true);
+      await expect.poll(() => application.evaluate(async ({ clipboard }, probe) => await clipboard.readText() === probe, probe)).toBe(true);
       verify(await page.evaluate(() => navigator.clipboard.readText().then(() => false, e => e.name === "NotAllowedError")),
         "message copy writes the original text while renderer clipboard reads stay denied");
     } finally {
