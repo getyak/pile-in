@@ -2446,7 +2446,7 @@ function Messenger() {
       onSaved={refreshSafely} />}
     {nativeAgent && <NativeAgent contact={nativeAgent === "new" ? undefined : nativeAgent}
       onClose={() => setNativeAgent(null)} onSaved={async agent => {
-        if (nativeAgent === "new") await startChat(agent, true);
+        if (nativeAgent === "new" || nativeAgent.id !== agent.id) await startChat(agent, true);
         else await refresh();
         setNativeAgent(null);
       }} />}
@@ -2549,7 +2549,11 @@ function Messenger() {
       onApprovals={() => { setProfileId(null); setGroupEditor(null); setMeOpen(false); switchScreen("approvals"); setApprovalAgentId(profileContact.id); }}
       onOpenThread={id => { setProfileId(null); setGroupEditor(null); setMeOpen(false); openThread(id); }} />}
     {contactEditor && contactEditor !== "new" && contactEditor.binding?.type === "local" && contactEditor.binding.localAgentId === "dsh" ?
-      <NativeAgent contact={contactEditor} onClose={() => setContactEditor(null)} onSaved={async () => { await refresh(); setContactEditor(null); }}/> :
+      <NativeAgent contact={contactEditor} onClose={() => setContactEditor(null)} onSaved={async agent => {
+        if (agent.id === contactEditor.id) await refresh();
+        else { await startChat(agent, true); setProfileId(null); }
+        setContactEditor(null);
+      }}/> :
       contactEditor && <ContactEditor contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
     {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}

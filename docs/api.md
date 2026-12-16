@@ -1027,7 +1027,7 @@ Native clients opt in to device alerts with `mobile-push-register {token, groupM
 
 ### Personal model discovery
 
-Desktop IPC allows POST `/api/model-profiles/discover` for a draft connection or an existing profile ID (`sourceId`). The response is `{ models: string[] }`. This request performs only a provider listing. GET `/api/model-profiles` includes the default endpoints alongside verified profiles. See [native model setup](personal/dsh.md) for the verification and credential rules.
+Desktop IPC allows POST `/api/model-profiles/discover` for a draft connection or an existing profile ID (`sourceId`). The response is `{ models: string[] }`. This request performs only a provider listing. GET `/api/model-profiles` includes the default endpoints alongside verified profiles. Each visible profile includes an opaque `connectionId` for comparing saved model connections. Only server-verified reuse via `sourceId` inherits the source group. Independent profiles and legacy roots use their own IDs. This metadata grants no access to a credential or contact. See [native model setup](personal/dsh.md) for the verification and credential rules.
 
 ### Cloud Agent actions
 

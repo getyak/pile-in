@@ -10,7 +10,7 @@ import "./native-agent.css";
 
 const services = { openai: "OpenAI", deepseek: "DeepSeek", anthropic: "Anthropic", google: "Google", custom: "" };
 type Provider = keyof typeof services;
-type Model = { id: string; provider: Provider; model: string; url: string };
+type Model = { id: string; connectionId?: string; provider: Provider; model: string; url: string };
 const protocols = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
 
 export function NativeAgent({ contact, onSaved, onClose }: {
@@ -34,6 +34,8 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   const [research, setResearch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [continueAgent, setContinueAgent] = useState(false);
+  const fresh = useRef(new Map<string, { handle: string; clientId: string; agent?: Contact }>());
   const saved = useRef<Contact | undefined>(undefined);
   const handle = useRef(contact?.handle || "agent-" + key().slice(0, 12));
   const submitting = useRef(false);
@@ -50,7 +52,7 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   const newModel = !selected;
   const custom = provider === "custom" || (provider === "openai" && url.trim().replace(/\/+$/, "") !== endpoints.openai);
   const resetConnection = (value = "") => {
-    setSecret(value); setModel(""); setRevision(v => v + 1); setError("");
+    setContinueAgent(false); setSecret(value); setModel(""); setRevision(v => v + 1); setError("");
   };
   const route = source ? { sourceId: source.id } : custom ? { provider: "custom", protocol, url: url.trim(), key: secret.trim() }
     : { provider, key: secret.trim() };
@@ -58,6 +60,12 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   const loopback = custom && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim());
   const canConnect = !!source || loopback || (!!secret.trim() && (!custom || !!url.trim()));
   const active = models?.find(item => item.id === selected);
+  const previous = models?.find(item => item.id === current);
+  const destination = active ?? (newModel ? source : undefined);
+  const sameConnection = previous && destination && previous.url === destination.url &&
+    (previous.connectionId ?? previous.id) === (destination.connectionId ?? destination.id);
+  const changingConnection = !!contact && !!models && current !== selected && !sameConnection;
+  const separate = changingConnection && !continueAgent;
   const startConnection = (reuse?: Model) => {
     setSource(reuse); resetConnection(); setSelected("");
     setProvider("openai"); setURL(endpoints.openai || ""); setProtocol(protocols[0]); setWindowSize("");
@@ -75,6 +83,21 @@ export function NativeAgent({ contact, onSaved, onClose }: {
         resetConnection(); setSource(undefined);
         modelProfileId = profile.id;
         setModels(list => list?.some(item => item.id === profile.id) ? list : [...(list || []), profile]); setSelected(profile.id);
+      }
+      if (separate) {
+        // One DM per Agent. A new identity leaves the old Agent and all of its
+        // chats, role, group memberships and grants on the original connection.
+        let request = fresh.current.get(modelProfileId);
+        if (!request) {
+          request = { handle: "agent-" + key().slice(0, 12), clientId: key() };
+          fresh.current.set(modelProfileId, request);
+        }
+        request.agent ??= await api<Contact>("/contacts", {
+          kind: "agent", name: modelName.slice(0, 80), handle: request.handle, clientId: request.clientId,
+          binding: { type: "local", localAgentId: "dsh", modelProfileId },
+        });
+        await onSaved(request.agent);
+        return;
       }
       const existing = saved.current || contact;
       const agent = await api<Contact>(existing ? "/contacts/" + existing.id : "/contacts", {
@@ -149,7 +172,13 @@ export function NativeAgent({ contact, onSaved, onClose }: {
           <ModelPicker key={revision} prefix="dsh" value={model} onChange={setModel} disabled={!canConnect}
             load={signal => api("/model-profiles/discover", route, "POST", signal)} />
         </div>}
-        <details className="dsh-options" open={!!contact}>
+        {changingConnection && <div className="dsh-boundary" data-testid="dsh-boundary">
+          <strong dir="auto">{destination?.url ?? (custom ? url.trim() : endpoints[provider])}</strong>
+          <label className="dsh-cap"><input type="checkbox" data-testid="dsh-continue" checked={continueAgent}
+            onChange={e => setContinueAgent(e.target.checked)}/>{t("catalog.dshContinue")}</label>
+          <small>{t(separate ? "catalog.dshSeparate" : "catalog.dshShareHistory")}</small>
+        </div>}
+        {!separate && <details className="dsh-options" open={!!contact}>
           <summary data-testid="dsh-options">{t("catalog.dshOptional")}</summary>
           <div className="dsh-fields">
             <label>{t("catalog.dshName")}<input data-testid="dsh-name" placeholder={modelName || t("catalog.dshName")}
@@ -160,15 +189,15 @@ export function NativeAgent({ contact, onSaved, onClose }: {
             {!contact && <label className="dsh-cap"><BookOpen size={17}/><span>{t("catalog.dshSkills")}<small>{t("catalog.sources")} · {t("catalog.compare")}</small></span>
               <input type="checkbox" data-testid="dsh-research" checked={research} onChange={e => setResearch(e.target.checked)} /></label>}
           </div>
-        </details>
-        <p className="dsh-help"><KeyRound size={14}/>{t(newModel ? "catalog.dshPrivacy" : "catalog.dshSwitch")}</p>
+        </details>}
+        {(newModel || !changingConnection) && <p className="dsh-help"><KeyRound size={14}/>{t(newModel ? "catalog.dshPrivacy" : "catalog.dshSwitch")}</p>}
       </fieldset>
-      {contact && <AgentToolAccess contact={contact}/>}
+      {contact && !separate && <AgentToolAccess contact={contact}/>}
       </div>
       <footer>
         {error && <span role="alert" data-testid="dsh-error">{error}</span>}
         {(!newModel || modelName) && <button type="submit" className="dsh-primary" data-testid="dsh-save" disabled={busy || !models || !modelName || (newModel && !canConnect)}>
-          {busy && newModel ? <><LoaderCircle size={15}/>{t("catalog.dshTesting")}</> : <>{t(contact ? newModel ? "catalog.dshTest" : "catalog.dshSave" : newModel ? "catalog.dshVerify" : "catalog.dshCreate")}<ArrowRight size={16}/></>}
+          {busy && newModel ? <><LoaderCircle size={15}/>{t("catalog.dshTesting")}</> : <>{t(separate ? "catalog.dshFresh" : contact ? newModel ? "catalog.dshTest" : "catalog.dshSave" : newModel ? "catalog.dshVerify" : "catalog.dshCreate")}<ArrowRight size={16}/></>}
         </button>}
       </footer>
     </form>

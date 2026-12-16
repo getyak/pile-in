@@ -210,6 +210,8 @@ test('live model listing stays read-only and a saved credential cannot be redire
   assert.equal(f.requests(), 2);
   const next = await f.api('/model-profiles', { sourceId: f.profile.id, model: 'second' });
   assert.equal(next.url, f.profile.url);
+  assert.equal(next.connectionId, f.profile.id);
+  assert.equal((await f.api('/model-profiles')).profiles.find(p => p.id === next.id).connectionId, next.connectionId);
   assert.equal(f.requests(), 4);
   await f.api('/model-profiles/' + next.id, {}, 'DELETE');
   assert.deepEqual(await f.api(path, { sourceId: f.profile.id }), expected);
@@ -221,6 +223,7 @@ test('native tool challenge rejects a wrong reply and exposes no key. Stop cance
   assert.equal((await f.api('/model-profiles')).profiles.length, 1);
   await assert.rejects(f.api('/model-profiles/' + f.profile.id, {}, 'DELETE'), { status: 409 });
   const second = await f.model('second');
+  assert.notEqual(second.connectionId, f.profile.connectionId, 'separately entered credentials at the same URL remain distinct');
   const switchModel = () => f.api('/contacts/' + f.agent.id, { version: f.agent.version, binding: binding(second.id) });
   const decision = await f.pending();
   assert.equal(f.read().runs[0].dshWaitingFor, decision.runId);

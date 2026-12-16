@@ -15,7 +15,8 @@ await mkdir(evidence, { recursive: true });
 const dataDir = await mkdtemp(join(tmpdir(), 'pile-model-picker-'));
 const key = randomUUID();
 let browser, personal, probes = 0;
-const provider = createServer(async (req, res) => {
+const received = [];
+const respond = async (req, res) => {
   if (req.headers.authorization !== 'Bearer ' + key) return res.writeHead(401).end();
   if (req.url === '/v1/models') {
     const ids = ['aura-mini', 'atlas', 'atlas-pro', 'nova', 'nova-plus', 'orchid', 'river', 'atlas', 'bad id'];
@@ -24,10 +25,11 @@ const provider = createServer(async (req, res) => {
   if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
   let raw = '';
   for await (const chunk of req) raw += chunk;
-  const { model, messages } = JSON.parse(raw);
+  const { model, messages, tools } = JSON.parse(raw);
   const last = messages.at(-1);
   probes++;
-  const delta = last.role === 'tool' ? { content: last.content } :
+  received.push({ port: req.socket.localPort, raw });
+  const delta = !tools?.some(tool => tool.function.name === 'verify_connection') ? { content: 'Synthetic response.' } : last.role === 'tool' ? { content: last.content } :
     { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'verify_connection', arguments: '{}' } }] };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for (const [content, finish] of [[{ role: 'assistant', ...delta }, null], [{}, delta.tool_calls ? 'tool_calls' : 'stop']]) {
@@ -35,8 +37,10 @@ const provider = createServer(async (req, res) => {
       choices: [{ index: 0, delta: content, finish_reason: finish }] }) + '\n\n');
   }
   res.end('data: [DONE]\n\n');
-});
+};
+const provider = createServer(respond), separate = createServer(respond);
 try {
+  await new Promise(resolve => separate.listen(0, '127.0.0.1', resolve));
   await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
   personal = await createPersonalServer({ dataDir, port: 0, staticDir: resolve('apps/personal/dist'),
     discoverLocalAgents: async () => ({ agents: [{ id: 'codex', name: 'Codex', installed: true,
@@ -122,6 +126,7 @@ try {
   const third = await other('river');
   await ui('dsh-switch').click();
   await ui('dsh-choose-' + second.id).click();
+  await expect(ui('dsh-boundary')).toHaveCount(0);
   await ui('dsh-save').click();
   await expect(ui('dsh-switch')).toContainText('nova');
   await ui('dsh-switch').click();
@@ -129,10 +134,76 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await ui('dsh-remove-' + third.id).click();
   await expect(ui('dsh-choose-' + second.id)).toHaveAttribute('aria-pressed', 'true');
+  await ui('personal-modal-close').click();
+  const original = personal.store.list('contact').find(c => c.binding?.modelProfileId === second.id);
+  const send = async marker => {
+    await ui('im-message-input').fill(marker);
+    await ui('im-send').click();
+    await expect.poll(() => personal.store.list('thread').some(thread =>
+      thread.messages.some(m => m.text === marker) && thread.runs.some(r => r.status === 'completed' &&
+        thread.messages.some(m => m.id === r.messageId && m.text === marker))), { timeout: 15000 }).toBe(true);
+  };
+  await send('OLD_PRIVATE_MARKER');
+  const otherURL = 'http://127.0.0.1:' + separate.address().port + '/v1';
+  const response = await page.request.post(new URL('/api/model-profiles', page.url()).href, { data: {
+    provider: 'custom', protocol: 'openai-completions', key, url: otherURL, model: 'orchid',
+  } });
+  assert.equal(response.status(), 201);
+  const isolated = await response.json();
+  const alternate = await page.request.post(new URL('/api/model-profiles', page.url()).href, {
+    data: { sourceId: isolated.id, model: 'river' },
+  });
+  assert.equal(alternate.status(), 201);
+  const alternateId = (await alternate.json()).id;
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + isolated.id).click();
+  await expect(ui('dsh-boundary')).toContainText(otherURL);
+  await expect(ui('dsh-continue')).not.toBeChecked();
+  await shot('separate');
+  await ui('dsh-continue').check();
+  await ui('dsh-choose-' + second.id).click();
+  await ui('dsh-choose-' + isolated.id).click();
+  await expect(ui('dsh-continue')).not.toBeChecked();
+  await ui('personal-modal-close').click();
+  await expect(ui('dsh-switch')).toContainText('nova');
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + isolated.id).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('separate-narrow');
+  // Fail chat opening after the contact was saved. Retry the first profile
+  // after the same failure on a different profile, without creating it twice.
+  const failChat = route => route.request().method() === 'POST' ? route.abort('failed') : route.continue();
+  await page.route('**/api/chats', failChat);
+  await ui('dsh-save').click();
+  await expect(ui('dsh-error')).toBeVisible();
+  await ui('dsh-choose-' + alternateId).click();
+  await ui('dsh-save').click();
+  await expect(ui('dsh-error')).toBeVisible();
+  await page.unroute('**/api/chats', failChat);
+  await ui('dsh-choose-' + isolated.id).click();
+  await ui('dsh-save').click();
+  await expect(ui('dsh-switch')).toContainText('orchid');
+  assert.equal(personal.store.list('contact').filter(c => c.binding?.modelProfileId === isolated.id).length, 1);
+  assert.equal(personal.store.require('contact', original.id).binding.modelProfileId, second.id);
+  await send('NEW_CHAT_MARKER');
+  const delivered = received.filter(item => item.port === separate.address().port);
+  assert.ok(delivered.some(item => item.raw.includes('NEW_CHAT_MARKER')));
+  assert.ok(delivered.every(item => !item.raw.includes('OLD_PRIVATE_MARKER')));
+  await ui('dsh-switch').click();
+  await ui('dsh-choose-' + second.id).click();
+  await ui('dsh-continue').check();
+  await ui('dsh-save').click();
+  await expect(ui('dsh-switch')).toContainText('nova');
+  await send('OPTED_IN_MARKER');
+  assert.ok(received.some(item => item.port === provider.address().port && item.raw.includes('OPTED_IN_MARKER') &&
+    item.raw.includes('NEW_CHAT_MARKER') && !item.raw.includes('OLD_PRIVATE_MARKER')));
+  console.log('Fresh connection, cancellation, same-route reuse and explicit continuity verified at both local endpoints.');
   console.log('Model listing, auth errors, invalidation, verification, chat, saved profile and narrow manual flow passed.');
 } finally {
   await browser?.close();
   await personal?.close();
+  separate.closeAllConnections();
+  separate.close();
   provider.closeAllConnections();
   provider.close();
   await rm(dataDir, { recursive: true, force: true });

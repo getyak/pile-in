@@ -56,3 +56,9 @@
   .dsh-switch span { max-width: 8ch; }
   .dsh-route, .dsh-route.dsh-advanced { grid-template-columns: minmax(0, 1fr); }
 }
+
+.dsh-boundary { display: grid; gap: 7px; padding-block: 10px; border-block: 1px solid var(--im-line); overflow-wrap: anywhere; }
+.dsh-boundary strong { font-size: 12px; font-weight: 500; }
+.dsh-boundary small { line-height: 1.45; font-size: 12px; }
+.dsh-form fieldset .dsh-boundary .dsh-cap { gap: 7px; cursor: pointer; }
+.dsh-boundary .dsh-cap input[type=checkbox] { flex: none; margin: 0; }
