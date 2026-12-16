@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, "index.html"), "<html>app</html>");
   mkdirSync(join(dir, "_expo"));
   writeFileSync(join(dir, "_expo", "a.js"), "console.log(1)");
+  if (process.platform !== "win32") symlinkSync(join(dir, "index.html"), join(dir, "shortcut.html"));
   server = createWebServer(dir);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -38,6 +39,11 @@ describe("serve-web", () => {
   });
   it("404s for missing assets", async () => {
     expect((await fetch(`${base}/missing.png`)).status).toBe(404);
+  });
+  it("serves only the regular files in the export", async () => {
+    writeFileSync(join(dir, "later.txt"), "not in the export");
+    expect((await fetch(`${base}/later.txt`)).status).toBe(404);
+    expect((await fetch(`${base}/shortcut.html`)).status).toBe(404);
   });
   it("never leaves the root", () => {
     expect(resolvePath(dir, "/../../etc/passwd")).toBeNull();

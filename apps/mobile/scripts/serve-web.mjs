@@ -3,8 +3,8 @@
 // SPA fallback to index.html. Dependency-free on purpose.
 //
 // Env: PORT (default 18300), HOST (default 127.0.0.1), WEB_BUILD_DIR.
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { createReadStream, readdirSync } from "node:fs";
+import { stat, lstat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,18 +45,25 @@ export function resolvePath(rootDir, urlPath) {
   return full;
 }
 
-async function fileAt(path) {
-  try {
-    const s = await stat(path);
-    if (s.isFile()) return { path, size: s.size };
-    if (s.isDirectory()) return fileAt(join(path, "index.html"));
-  } catch {
-    // not found
+// Serve only regular files in the export built before this server starts.
+// Never open a pathname assembled from an incoming request.
+function exportFiles(rootDir) {
+  const files = new Map();
+  function visit(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) visit(path);
+      if (!entry.isFile()) continue;
+      files.set(path, path);
+      if (entry.name === "index.html") files.set(dir, path);
+    }
   }
-  return null;
+  visit(rootDir);
+  return files;
 }
 
 export function createWebServer(rootDir = root) {
+  const files = exportFiles(rootDir);
   return createServer(async (req, res) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { Allow: "GET, HEAD" }).end();
@@ -67,23 +74,22 @@ export function createWebServer(rootDir = root) {
       res.writeHead(400).end("bad path");
       return;
     }
-    let file = await fileAt(target);
-    // SPA fallback: unknown paths without a file extension get index.html.
-    if (!file && !extname(target)) file = await fileAt(join(rootDir, "index.html"));
-    if (!file) {
+    const path = files.get(target) ?? (!extname(target) && files.get(rootDir));
+    const info = path && await lstat(path).catch(() => null);
+    if (!info || !info.isFile()) {
       res.writeHead(404, { "Content-Type": "text/plain" }).end("not found");
       return;
     }
-    const type = TYPES[extname(file.path).toLowerCase()] ?? "application/octet-stream";
-    const hashed = file.path.includes(`${sep}_expo${sep}`) || file.path.includes(`${sep}assets${sep}`);
+    const type = TYPES[extname(path).toLowerCase()] ?? "application/octet-stream";
+    const hashed = path.includes(`${sep}_expo${sep}`) || path.includes(`${sep}assets${sep}`);
     res.writeHead(200, {
       "Content-Type": type,
-      "Content-Length": file.size,
+      "Content-Length": info.size,
       "Cache-Control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
       "X-Content-Type-Options": "nosniff",
     });
     if (req.method === "HEAD") res.end();
-    else createReadStream(file.path).pipe(res);
+    else createReadStream(path).on("error", () => res.destroy()).pipe(res);
   });
 }
 

@@ -1596,7 +1596,7 @@ const acceptsGzip = (header = '') => {
     const [coding, ...parameters] = part.trim().split(';');
     const name = coding.trim().toLowerCase();
     if (!['gzip', 'x-gzip', '*'].includes(name)) continue;
-    const quality = parameters.map(parameter => /^\s*q=(.*?)\s*$/i.exec(parameter)).find(Boolean);
+    const quality = parameters.map(parameter => /^q=(.*)$/i.exec(parameter.trim())).find(Boolean);
     weights.set(name === '*' ? '*' : 'gzip', quality ? (qvalue.test(quality[1]) ? Number(quality[1]) : 0) : 1);
   }
   return (weights.get('gzip') ?? weights.get('*') ?? 0) > 0;
@@ -1836,7 +1836,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
           const allowedHeaders = managedReservation || welcomeSession ? ['Content-Type', matrixWebBindingHeader]
             : [managedEligibility ? matrixWebBindingHeader : 'Content-Type'];
           const permitted = allowedHeaders.map(header => header.toLowerCase());
-          const headers = (request.headers['access-control-request-headers'] || '').toLowerCase().split(/\s*,\s*/).filter(Boolean);
+          const headers = (request.headers['access-control-request-headers'] || '').toLowerCase().split(',').map(header => header.trim()).filter(Boolean);
           if (request.headers['access-control-request-method'] !== method ||
               (managed && (headers.length !== permitted.length || new Set(headers).size !== headers.length)) ||
               headers.some(header => !permitted.includes(header))) throw forbidden();

@@ -52,8 +52,8 @@ export class ConnectorHost {
   async listen(): Promise<void> {
     if (this.server) return;
     const server = createServer((req, res) => {
-      this.handle(req, res).catch((err) => {
-        this.log("connector request failed", { err: String(err) });
+      this.handle(req, res).catch(() => {
+        this.log("connector request failed");
         if (!res.headersSent) json(res, 500, { error: { code: "internal", message: "internal error" } });
       });
     });
@@ -246,7 +246,7 @@ export class ConnectorHost {
         return json(res, 200, {});
       } catch (err) {
         if (err instanceof UnknownApprovalError) return json(res, 404, { error: { code: "not_found", message: "unknown approval" } });
-        return json(res, 502, { error: { code: "upstream_error", message: err instanceof Error ? err.message : String(err) } });
+        return json(res, 502, { error: { code: "upstream_error", message: "The agent did not confirm the decision." } });
       }
     }
     return json(res, 404, { error: { code: "not_found", message: "not found" } });
@@ -258,7 +258,7 @@ export function newToken(): string {
 }
 
 function tokenMatches(header: string | undefined, want: string): boolean {
-  const got = header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
+  const got = header && /^Bearer\s/i.test(header) ? header.slice(7).trim() : "";
   const a = Buffer.from(got);
   const b = Buffer.from(want);
   return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);

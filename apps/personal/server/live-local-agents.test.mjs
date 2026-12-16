@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, chmod, copyFile, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -12,20 +12,9 @@ async function fixture(t, mode = 'success') {
   await mkdir(join(home, '.pi/agent'), { recursive: true });
   const settings = model => writeFile(join(home, '.pi/agent/settings.json'), JSON.stringify({ defaultProvider: 'fixture', defaultModel: model, defaultThinkingLevel: 'high' }));
   await settings('model-a');
-  await writeFile(command, `
-const fs=require('node:fs');const args=process.argv.slice(2);const write=x=>process.stdout.write(JSON.stringify(x)+'\\n');
-if(args.includes('--version'))console.log('pi 0.85.1');
-else if(args.includes('rpc')){process.stdin.setEncoding('utf8');process.stdin.on('data',line=>{const c=JSON.parse(line);write({id:c.id,success:true,data:{models:['model-a','model-b',...(${JSON.stringify(mode)}==='catalog'?Array.from({length:500},(_,i)=>'catalog-'+i):[])].map(id=>({provider:'fixture',id,reasoning:true,headers:{Authorization:'SYNTHETIC_SECRET'},transportPadding:'x'.repeat(${mode === 'catalog' ? 500 : 0}),thinkingLevelMap:{minimal:null,xhigh:'high'}}))}});});}
-else { let prompt='';process.stdin.setEncoding('utf8');process.stdin.on('data',x=>prompt+=x);process.stdin.on('end',()=>{
-fs.writeFileSync(${JSON.stringify(trace)},JSON.stringify({args,prompt}));
-if (${JSON.stringify(mode)} === 'lifecycle-noise') for(let n=0;n<100;n++)write({type:'turn_end',message:{role:'toolResult',content:[{type:'text',text:'PRIVATE_TOOL_RESULT'.repeat(1700)}]}});
-write({type:'agent_start'});write({type:'message_start',message:{role:'assistant'}});
-const bytes=Buffer.from(JSON.stringify({type:'message_update',assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'hello 🌿'}})+'\\n');const at=bytes.indexOf(Buffer.from('🌿'))+1;process.stdout.write(bytes.subarray(0,at));
-setTimeout(()=>{process.stdout.write(bytes.subarray(at));write({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'PRIVATE_REASONING_NOT_FOR_UI'}});},20);
-setTimeout(()=>{write({type:'message_end',message:{role:'assistant',provider:'fixture',model:'model-a',stopReason:${JSON.stringify(['error', 'auth'].includes(mode) ? 'error' : 'stop')},errorMessage:${JSON.stringify(mode === 'auth' ? '401 Invalid API Key SYNTHETIC_PRIVATE_VALUE' : '')},content:[{type:'text',text:${JSON.stringify(mode === 'oversized-final' ? 'x'.repeat(10000) : 'authoritative final reply')}}]}});write({type:'agent_end'});write({type:'agent_settled'});},90);
-}); }
-`, { mode: 0o700 });
-  const deps = { home, env: { ...process.env, PATH: '/usr/bin:/bin' }, commands: { pi: command, codex: '/missing-codex', claude: '/missing-claude', gemini: '/missing-gemini', opencode: '/missing-opencode' }, spawn: (cmd, args, options) => spawn(process.execPath, [cmd, ...args], options) };
+  await copyFile(new URL('../../../dev/fixtures/live-local-pi.cjs', import.meta.url), command);
+  await chmod(command, 0o700);
+  const deps = { home, env: { ...process.env, FIXTURE_MODE: mode, PATH: '/usr/bin:/bin' }, commands: { pi: command, codex: '/missing-codex', claude: '/missing-claude', gemini: '/missing-gemini', opencode: '/missing-opencode' }, spawn: (cmd, args, options) => spawn(process.execPath, [cmd, ...args], options) };
   return { home, trace, work, deps, settings };
 }
 

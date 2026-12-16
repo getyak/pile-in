@@ -45,6 +45,7 @@ export class CloudAgents {
       const url = new URL(site);
       return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
     })];
+    this.allowedEndpoints = new Set(this.urls);
     this.active = new Map();
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS cloud_connections(
@@ -76,12 +77,12 @@ export class CloudAgents {
     if (!input.connectionId) {
       const url = input.baseUrl ?? openAI;
       const key = field(input.apiKey, 1024);
-      if (!this.urls.includes(url) || !/^[!-~]+$/.test(key)) throw invalid();
+      if (!this.allowedEndpoints.has(url) || !/^[!-~]+$/.test(key)) throw invalid();
       return { url, key, id: randomUUID() };
     }
     if (input.apiKey || input.baseUrl) throw invalid();
     const row = this.db.prepare('SELECT * FROM cloud_connections WHERE owner=? AND id=?').get(owner, field(input.connectionId));
-    if (!row || !this.urls.includes(row.url)) throw invalid();
+    if (!row || !this.allowedEndpoints.has(row.url)) throw invalid();
     const { secret, id, url } = row;
     const cipher = createDecipheriv('aes-256-gcm', masterKey(this.dir), secret.slice(0, 12));
     cipher.setAAD(Buffer.from(JSON.stringify([owner, id, url])));

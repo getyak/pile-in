@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as reservePort } from 'node:net';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,11 +52,14 @@ const friends = createServer(async (request, response) => {
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm' };
 let csp;
+const builtFiles = new Map();
 const frontend = createServer(async (request, response) => {
   const path = request.url === '/' ? '/index.html' : request.url;
   if (request.method !== 'GET' || (path !== '/index.html' && !/^\/assets\/[A-Za-z0-9_.-]+$/.test(path))) return response.writeHead(404).end();
   try {
-    const content = await readFile(join(dist, path));
+    const file = builtFiles.get(path);
+    if (!file) return response.writeHead(404).end();
+    const content = await readFile(file);
     response.writeHead(200, { 'Content-Type': types[extname(path)], 'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': csp }).end(content);
   } catch { response.writeHead(404).end(); }
@@ -72,6 +75,10 @@ try {
     cwd: app, env: { ...process.env, AGENTROOM_MATRIX_WEB_ORIGIN: appOrigin, AGENTROOM_MATRIX_WEB_FRIENDS_ORIGIN: friendsOrigin,
       AGENTROOM_MATRIX_WEB_HOMESERVERS: homeserver }, stdio: 'inherit', timeout: 45_000,
   });
+  builtFiles.set('/index.html', join(dist, 'index.html'));
+  for (const entry of await readdir(join(dist, 'assets'), { withFileTypes: true })) {
+    if (entry.isFile()) builtFiles.set('/assets/' + entry.name, join(dist, 'assets', entry.name));
+  }
   const headers = await readFile(join(dist, '_headers'), 'utf8');
   csp = headers.match(/Content-Security-Policy: ([^\n]+)/)?.[1];
   assert.ok(csp?.includes(`connect-src 'self' ${friendsOrigin} ${homeserver}`));

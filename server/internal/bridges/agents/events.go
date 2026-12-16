@@ -38,6 +38,7 @@ type approvalRef struct {
 // eventTarget is everything applyEvent needs to act on one agent session.
 // AgentClient builds it from a UserLogin; tests build it by hand.
 type eventTarget struct {
+	BaseURL   string
 	AgentID   string
 	OwnerMXID string
 	// Send posts a message from the agent ghost into the agent's DM and returns its event and room ids.
@@ -128,7 +129,7 @@ func (c *Connector) applyMessage(ctx context.Context, log zerolog.Logger, t *eve
 		if name == "" {
 			name = path.Base(a.URL)
 		}
-		data, mimeType, err := c.downloadFile(ctx, a.URL)
+		data, mimeType, err := c.downloadFile(ctx, t.BaseURL, a.URL)
 		if err == nil {
 			if a.MimeType != "" {
 				mimeType = a.MimeType
@@ -137,7 +138,7 @@ func (c *Connector) applyMessage(ctx context.Context, log zerolog.Logger, t *eve
 		}
 		if err != nil {
 			// The file couldn't come over: a link is better than nothing.
-			log.Warn().Err(err).Str("name", name).Msg("Failed to bring an attachment over, sending a link")
+			log.Warn().Msg("Failed to bring an attachment over, sending a link")
 			if _, _, err := t.Send(ctx, &event.MessageEventContent{MsgType: event.MsgText, Body: fmt.Sprintf("📎 %s: %s", name, a.URL)}, extra, "", ts); err != nil {
 				return errUpstream{fmt.Errorf("failed to send attachment link: %w", err)}
 			}

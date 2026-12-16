@@ -45,9 +45,9 @@ async function fixture(t, configured = true) {
       });
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify(credentials));
-    } catch (error) {
-      response.writeHead(500);
-      response.end(JSON.stringify({ error: error.message }));
+    } catch {
+      response.writeHead(500, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: 'fixture request failed' }));
     }
   });
   await new Promise(resolve => matrix.listen(0, '127.0.0.1', resolve));

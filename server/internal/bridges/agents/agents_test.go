@@ -77,6 +77,7 @@ type sent struct {
 
 // fakeSession is a callbackSession with an in-memory room.
 type fakeSession struct {
+	baseURL   string
 	mu        sync.Mutex
 	hash      []byte
 	msgs      []sent
@@ -93,6 +94,7 @@ func (fs *fakeSession) tokenHash() []byte { return fs.hash }
 
 func (fs *fakeSession) target() *eventTarget {
 	return &eventTarget{
+		BaseURL:   fs.baseURL,
 		AgentID:   "agentstudio-agents:agent-abc",
 		OwnerMXID: "@u_x:agentstudio.local",
 		Send: func(_ context.Context, c *event.MessageEventContent, extra map[string]any, replyTo string, ts time.Time) (id.EventID, id.RoomID, error) {
@@ -209,6 +211,7 @@ func TestMessageMarkersAndAttachments(t *testing.T) {
 		_, _ = w.Write([]byte("\x89PNG fake"))
 	}))
 	t.Cleanup(files.Close)
+	fs.baseURL = files.URL
 
 	// Said in the service's own app, imported from history, with its time.
 	code, body := post(t, url, "cbtok", `{"type":"message","text":"from my phone","from_user":true,"via":"Grok Bot","history":true,"ts":"2026-11-01T10:00:00Z"}`)
