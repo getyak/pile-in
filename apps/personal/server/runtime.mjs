@@ -98,7 +98,7 @@ function nativeDirectText(store, thread, run, creation, visibleMessages, request
   recordSuppliedMessages(store, thread, run, messages);
 
   const references = [];
-  if (quote) references.push(quote.text.replace(/^/gm, '> '));
+  if (quote) references.push('> ' + quote.text.replace(/\r\n?|\n/g, '\n> '));
   for (const { name, text, media } of request.attachments || []) if (!media) references.push(`File: ${name}\n${text}`);
   for (const key of run.memoryIds) {
     const memory = store.get('memory', key);

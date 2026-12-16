@@ -215,15 +215,19 @@ async function checkDirectText(serviceId) {
     ready = await native({ kind: 'progress', flowId });
     return ready.state;
   }, { timeout: 60000 }).toBe('ready');
-  // Exercise the first send before any service catalog refresh.
+  // Registration and the web page reaching a sendable state are separate.
   const contact = (await api('/contacts')).contacts.find(c => c.binding?.connectionId === ready.connectionIds[0]);
+  if (contact.availability !== 'ready') {
+    await expect.poll(async () => (await native({ kind: 'services' })).instances
+      .find(item => item.connectionId === ready.connectionIds[0])?.status, { timeout: 45000 }).toBe('ready');
+  }
   const chat = await api('/chats', { kind: 'direct', memberIds: [contact.id], clientId: randomUUID() });
-  const inputs = [`你好 ${marker}`, '下一行\n  indented\n\n\n继续'];
+  const inputs = [`你好 ${marker}`, '下一行\r\n  indented\n\n\n继续'];
   for (const [index, text] of inputs.entries()) {
     await api(`/threads/${chat.id}/messages`, { text, clientId: randomUUID() });
     await expect.poll(async () => (await api(`/threads/${chat.id}`)).runs[index]?.status, { timeout: 60000 }).toBe('completed');
     const current = await windowFor(new RegExp(`^/${serviceId}/`));
-    verify(await current.getByTestId('fake-service-user-text').last().textContent() === text,
+    verify(await current.getByTestId('fake-service-user-text').last().textContent() === text.replace(/\r\n/g, '\n'),
       `${serviceId} received exact text for turn ${index + 1} and returned a correlated reply`);
   }
 }
