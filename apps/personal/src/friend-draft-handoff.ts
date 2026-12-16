@@ -54,18 +54,26 @@ export function friendDraftSendIntent(thread: Thread, input: string, replyTo?: s
   if (!chinese && !english) return undefined;
 
   const reply = thread.messages.at(-1);
-  const request = thread.messages.at(-2);
-  if (!reply || !request || request.role !== "user" || (replyTo && replyTo !== reply.id)) return undefined;
+  if (!reply || (replyTo && replyTo !== reply.id)) return undefined;
   if (!/^[A-Za-z0-9_-]{10,68}$/.test(reply.id)) return undefined;
   const run = thread.runs.find(item => item.id === reply.runId);
-  if (run?.messageId !== request.id || !canDraftToFriend(thread, reply, run)) return undefined;
+  if (!run || !canDraftToFriend(thread, reply, run)) return undefined;
+  const start = thread.messages.findLastIndex(message => message.id === run.messageId);
+  const request = thread.messages[start];
+  if (request?.role !== "user") return undefined;
+  const sequence = thread.messages.slice(start + 1);
+  // Any intervening input or other speaker breaks the recipient inference.
+  if (!sequence.every(message => message.role === "assistant" && message.runId === run.id && message.contactId === run.contactId)) return undefined;
+  const paragraphs = sequence.filter(message => !message.agentUpdate);
+  if (!paragraphs.every(message => canDraftToFriend(thread, message, run)) || (replyTo && paragraphs.length > 1)) return undefined;
+  const text = paragraphs.map(message => message.text).join("\n\n");
 
   const draft = request.text.normalize("NFKC").trim();
   const originalRecipient = /^(?:请|麻烦)?(?:帮我|替我)?(?:写|起草|拟)[^？?。!！\n]{0,64}?(?:发给|给)\s*([^的？?。，,！!\n]{1,32})的[^？?\n]{1,64}$/u.exec(draft)?.[1] ??
     /^(?:please\s+)?(?:write|draft) [^?!\n]{1,80}?(?: to send to| for) ([\p{L}\p{N}][\p{L}\p{N} .'-]{0,31})$/iu.exec(draft.replace(/[.!]+$/u, ""))?.[1];
   if (!originalRecipient) return undefined;
   const recipientName = (chinese?.[1] ?? chinese?.[2] ?? english?.[1] ?? originalRecipient).trim();
-  return recipientName ? { recipientName, text: reply.text, clientId: `agent-draft-${reply.id}` } : undefined;
+  return recipientName ? { recipientName, text, clientId: `agent-draft-${reply.id}` } : undefined;
 }
 
 export function canDraftToFriend(thread: Thread, message: Message, run: Run | undefined) {
@@ -74,5 +82,5 @@ export function canDraftToFriend(thread: Thread, message: Message, run: Run | un
     run?.status === "completed" && run.contactSnapshot?.kind === "agent" &&
     Boolean(run.contactId && run.contactId !== "self" && thread.memberIds.includes(run.contactId)) &&
     message.role === "assistant" && message.runId === run.id && message.contactId === run.contactId &&
-    !message.noteStatistics && Boolean(message.text.trim());
+    !message.agentUpdate && !message.noteStatistics && Boolean(message.text.trim());
 }

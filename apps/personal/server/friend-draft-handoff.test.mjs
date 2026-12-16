@@ -121,3 +121,17 @@ test('drafting, quoted send words, and unrelated replies cannot arm a direct sen
   assert.equal(draftHandoff.friendDraftSendIntent({ ...draftThread, runs: [{ ...run, messageId: 'different-turn' }] }, '发送'), undefined);
   assert.equal(draftHandoff.friendDraftSendIntent(draftThread, '发送', 'another-reply'), undefined);
 });
+
+test('draft confirmation joins only the final paragraphs and never includes a public progress update', () => {
+  const progress = { ...reply, id: 'msg-progress', text: '我先写一版。', agentUpdate: true };
+  const paragraph = { ...reply, id: 'msg-first-part', text: '小林，你好。' };
+  const multi = { ...draftThread, messages: [draftRequest, progress, paragraph, draftReply] };
+  assert.equal(canDraftToFriend(multi, progress, run), false);
+  assert.deepEqual(draftHandoff.friendDraftSendIntent(multi, '发送'), {
+    recipientName: '小林', text: '小林，你好。\n\n介绍草稿', clientId: 'agent-draft-msg-draft-case18',
+  });
+  assert.equal(draftHandoff.friendDraftSendIntent(multi, '发送', draftReply.id), undefined);
+  for (const extra of [{ ...paragraph, runId: 'unrelated' }, { role: 'user', text: '先别发' }]) {
+    assert.equal(draftHandoff.friendDraftSendIntent({ ...multi, messages: [draftRequest, extra, draftReply] }, '发送'), undefined);
+  }
+});
